@@ -1,0 +1,122 @@
+# TX-35 ATC: a machine folder with its own post
+
+The TX-35 with its automatic tool changer, as a PutiaCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
+and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PutiaCNC post package). Put the
+folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux, `%APPDATA%\PutiaCNC\machines\tx35\` on Windows,
+`~/Library/Application Support/PutiaCNC/machines/tx35/` on a Mac, or `$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command
+line:
+
+```bash
+putia-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
+putia-gcode --check-post examples/machines/tx35                             # lints the post, prints its test program
+```
+
+## Controller
+
+What the post assumes, all taken from the VCarve post the machine came with (no other documentation of the controller is in this
+repository, so check these against yours): metric (`G21`), work offset `G54`, `G28` and `G53` understood, the tool change done by the
+controller's own `M06` macro with the tool number in the same line (`M06T11`), length offsets by `G43 H#` with `H` equal to the slot,
+`M3`/`M03` with `S`, arcs `G2`/`G3` in the XY plane with `I`/`J` from the arc's start, modal `G1`, `F` and axis words, no dwell
+(`G4`) needed after `M3`, files with the extension `.nc` and CR LF line endings, and no comments in the file.
+
+## What it writes
+
+```
+G0 G28 G91                 header, as VCarve writes it: home, G54, safe modes, Z fully up in machine coordinates, mm
+G54
+G17 G80 G49 G0 G40 G90
+G53 G0 Z0
+G21
+M06T11                     first tool: slot, length offset, spindle (no work Z move before the G43)
+G43H11
+S14000M03
+G0X77.000Y23.000           across at the height the changer left the tool...
+G0Z14.280                  ...then down on Z alone to the safe height
+...
+G0Z14.280                  before every later tool change: up to the safe height, to the park height, spindle stop
+G0Z29.520
+M5
+M06T10
+G43H10
+S18000M03
+G0X120.272Y26.503
+G0Z14.280
+...
+G0Z14.280                  the end: spindle stop, up to the park height, X0 Y0
+M5
+G0Z29.520
+G0X0.000Y0.000
+M30
+```
+
+Differences from the VCarve files, all on purpose (spec goal 1, checked by `tests/tx35.rs`):
+
+- `M5` before every `M06` but the first, so the spindle stop does not rest on the tool-change macro. Setting
+  `stop_spindle_before_tool_change` to `false` leaves it out (VCarve's form).
+- The first tool is loaded before the first move, in the same order as every later tool change (`M06`, `G43`, spindle), and without
+  VCarve's `G54 X0 Y0` between them.
+- An `M5` before the park at the end (VCarve leaves the stop to `M30`).
+
+## Settings (`post_props` in `machine.json`)
+
+| Property | Default | What it does |
+|---|---|---|
+| `stop_spindle_before_tool_change` | `true` | `M5` before every `M06` while the spindle runs. Off: no `M5` of the program's own before `M06`. The export checks the text either way. |
+| `preselect_next_tool` | `false` | `T#` of the next tool right after `M06`, for a changer that fetches it while the job runs. |
+| `arcs` | `true` | Circles and rounded corners as `G2`/`G3`. Off: short straight moves (trochoidal loops are always arcs). |
+| `park_z` | `29.52` | The park height (mm, work Z): the last move goes up to it before going to X0 Y0, and so does the lift before every tool change (VCarve's home Z). Never lower than the job's safe height; the export notes it when it raises it. |
+
+## The tool rack: putting your own tools in
+
+Every tool a job uses needs its slot: the export stops and names every tool without one. Until the machine manager has its "Tool
+rack" tab (phase 4c), put the slots in `machine.json` by hand:
+
+1. Find each tool's `id`: in PutiaCNC's tool library file (`tool-libraries.json` in the config folder), or in your project file
+   (`"tools": [{ "id": "tmve317ucph7", "name": "6 mm flat end mill", ... }]`).
+2. List them under `"toolTable"` with the slot the tool sits in. `length_offset` is only needed when the offset register is not the
+   slot number:
+
+   ```json
+   "toolTable": [
+     { "tool_id": "tmve317ucph7", "number": 11 },
+     { "tool_id": "tmve317ucjjb", "number": 10, "length_offset": 20 }
+   ]
+   ```
+
+3. Choose the machine again in File → Machines (or use `--machine` on the command line): a project carries a copy of its machine,
+   rack included.
+
+The two entries shipped here are the tools of `tests/data/tx35_two_tools.project.json` (T11 at 14000 rpm, T10 at 18000 rpm, VCarve's
+speeds). A tool can also carry its own number (`"number": 5` on the tool), used when the rack does not list it.
+
+The safe Z (`"safe": 14.28`, the height the tool travels at between cuts) is the one VCarve's TX-35 jobs used; in PutiaCNC the
+machine decides it for every project. The work area (600 × 600 × 100 mm) and the rapid rate (5000 mm/min) in `machine.json` are
+placeholders, not the TX-35's figures: set your machine's (they only decide the "larger than the work area" note and the time
+estimate).
+
+## What was tested
+
+- Against VCarve's output (`tests/data/tx35/vcarve/flower.nc`, `logo.nc`; there are no VCarve projects, so structurally): the header,
+  each tool-change block and the footer are VCarve's, line for line, but the differences above; every move line keeps the word style of
+  VCarve's move blocks (letters in the order G X Y Z I J F, three decimals with the zeros, one for F, `G1`, axes and `F` only when they
+  change, `G0`/`G2`/`G3` on every line, `I`/`J` from the arc's start).
+- The export's own checks on every program this post writes: the moves are the program's moves (the cross-check, the park height
+  included), the `T` at each `M06` is the rack slot, a `G43` with its `H` after every `M06` before any Z move, no work Z move before the
+  first `G43`, after every `M06` X and Y first and then Z alone, one `M5` per tool change (none with the setting off), one spindle start
+  per tool, the spindle on for every cut.
+- `tests/golden/tx35/`: the comparison project's file with the spindle stop on and off.
+
+Not tested on the machine yet. Before cutting with it:
+
+1. An air cut with the job's Z zero set 20 mm above the stock and the length offsets active: after every `M06` watch that X and Y move at
+   the changer's height and Z comes down on its own, and that no Z move happens before the first `G43`.
+2. A two-tool job on scrap, measuring the depth of the second tool's cut.
+
+## Known limits
+
+- Millimetres only (a user post does not write inches: an inch job is refused).
+- No comments in the file, so the summary PutiaCNC writes at the top of other programs is left out; the "What this will do" panel
+  still reads the program.
+- A dwell the job asks for (a pen's rest) cannot be written (`dwell = "none"`): it is left out with a note.
+- Helical ramps stay short straight moves (`arcs = "xy"`).
+- The tool rack is edited by hand until phase 4c.

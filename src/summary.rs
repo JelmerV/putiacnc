@@ -1,5 +1,9 @@
 //! "What will this do?": a few plain lines about a generated program, read from the G-code itself and the project, for the person
 //! standing at the machine: where the zero is, what the first moves do, which tools it asks for, how deep and how long, how it ends.
+//!
+//! The text is read word by word, with or without spaces between the words (`G0 X10 Y-2.5` as the built-ins write it, `G0X78.413Y21.588`,
+//! `M06T10`, `S18000M03` and `M3S14000` as a tool-changer post such as the TX-35 writes it), lines that continue the last motion
+//! without a G (`X23.000`), comments and the message of a stop left out.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
 use crate::toolpath::Output;
@@ -11,12 +15,58 @@ pub struct Row { pub label: &'static str, pub text: String, pub warn: bool }
 
 fn row(label: &'static str, text: impl Into<String>, warn: bool) -> Row { Row { label, text: text.into(), warn } }
 
-/// The value after a letter on a G-code line ("Z-1.5" -> -1.5), when the line has it.
-fn word(line: &str, letter: char) -> Option<f64> {
-    line.split_whitespace().find_map(|t| t.strip_prefix(letter).and_then(|v| v.parse::<f64>().ok()))
+/// The words of a program line: letter (upper case), the word as written ("X-1.5") and its value, with or without spaces between
+/// them, leaving out comments (`(…)`, `; …`) and the message of a stop (`M0 message`).
+fn words(line: &str) -> Vec<(char, &str, f64)> {
+    let code = match line.find("M0 ") { Some(i) => &line[..i + 2], None => line };
+    let b = code.as_bytes();
+    let (mut out, mut i, mut depth) = (Vec::new(), 0, 0u32);
+    while i < b.len() {
+        match b[i] {
+            b'(' => { depth += 1; i += 1; }
+            b')' => { depth = depth.saturating_sub(1); i += 1; }
+            b';' if depth == 0 => break,
+            c if depth == 0 && c.is_ascii_alphabetic() => {
+                let mut j = i + 1;
+                while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'+' | b'-' | b'.')) { j += 1; }
+                if let Ok(v) = code[i + 1..j].parse::<f64>() { out.push(((c as char).to_ascii_uppercase(), &code[i..j], v)); }
+                i = j.max(i + 1);
+            }
+            _ => i += 1,
+        }
+    }
+    out
 }
 
-fn is_move(line: &str) -> bool { line.starts_with("G0 ") || line.starts_with("G1 ") || line.starts_with("G0\t") }
+/// One program line as read: its words and, for a line that moves in work coordinates, its motion (0 rapid, 1 cut, 2 and 3 arcs; a
+/// line of axis words without a G continues the last motion).
+struct Read<'a> { w: Vec<(char, &'a str, f64)>, motion: Option<u8> }
+
+impl Read<'_> {
+    /// The value of the first word with this letter.
+    fn get(&self, letter: char) -> Option<f64> { self.w.iter().find(|x| x.0 == letter).map(|x| x.2) }
+    /// The line has this word ("M3" as `M3` or `M03`).
+    fn has(&self, letter: char, v: f64) -> bool { self.w.iter().any(|x| x.0 == letter && x.2 == v) }
+    /// A rapid or straight cut (not an arc).
+    fn is_move(&self) -> bool { matches!(self.motion, Some(0 | 1)) }
+    fn is_rapid(&self) -> bool { self.motion == Some(0) }
+    /// Its axis words as written, with a space between them ("X78.413 Y21.588").
+    fn xyz(&self) -> String { self.w.iter().filter(|x| matches!(x.0, 'X' | 'Y' | 'Z')).map(|x| x.1).collect::<Vec<_>>().join(" ") }
+}
+
+/// Every line, read with the motion carried from line to line.
+fn read(lines: &[String]) -> Vec<Read<'_>> {
+    let mut mode: Option<u8> = None;
+    lines.iter().map(|l| {
+        let w = words(l);
+        for x in &w { if x.0 == 'G' && (0.0..=3.0).contains(&x.2) && x.2.fract() == 0.0 { mode = Some(x.2 as u8); } }
+        let axes = w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'));
+        // machine coordinates and moves home are not work moves
+        let other = w.iter().any(|x| x.0 == 'G' && (x.2 == 53.0 || x.2 == 28.0 || x.2 == 30.0));
+        let motion = if axes && !other { mode } else { None };
+        Read { w, motion }
+    }).collect()
+}
 
 fn strip_number(l: &str) -> &str {
     let b = l.as_bytes();
@@ -51,38 +101,65 @@ fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
     if matches!(o.p.kind.as_str(), "relief" | "photo") { data.relief.is_some() } else { data.loops.iter().any(|l| l.op == o.id) }
 }
 
+/// The tools of a program for a tool changer that writes length offsets, as its text loads them: for every `M6` followed by a `G43`,
+/// the tool number (`T`), its `H` and the speed of the spindle start that follows, before the next move; the name from the program's
+/// tool changes when the numbers agree. Empty when the text writes no `G43` (every built-in post).
+fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<String>, String)> {
+    if !r.iter().any(|x| x.has('G', 43.0)) { return vec![]; }
+    let names: Vec<(u16, &str)> = out.program.events.iter().filter_map(|e| match e { crate::program::Event::ToolChange { tool } => Some((tool.number, tool.name.as_str())), _ => None }).collect();
+    let mut t: Option<f64> = None;
+    let mut found = Vec::new();
+    for (i, x) in r.iter().enumerate() {
+        if let Some(v) = x.get('T') { t = Some(v); }
+        if !x.has('M', 6.0) { continue; }
+        let Some(number) = t else { continue };
+        let after = r[i + 1..].iter().take_while(|y| y.motion.is_none() && !y.has('M', 6.0));
+        let (mut h, mut s) = (None, None);
+        for y in after {
+            if y.has('G', 43.0) { h = h.or(y.get('H').map(|v| v as i64)); }
+            if y.has('M', 3.0) { s = s.or(y.get('S').map(|v| format!("{}", v as i64))); }
+        }
+        let name = names.get(found.len()).filter(|n| n.0 as f64 == number).map_or(String::new(), |n| n.1.to_string());
+        found.push((number as i64, h, s, name));
+    }
+    found
+}
+
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
     let un = units.name();
     // numbered programs ("N120 G0 Z5") are read without their numbers
     let plain: Vec<String> = out.lines.iter().map(|x| strip_number(x).to_string()).collect();
     let l = &plain;
+    let r = read(l);
     let mut rows = Vec::new();
 
-    // zero: the header comment says it, for the main piece and for a plug piece alike
-    if let Some(h) = l.iter().find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')'))) {
-        if let Some((_, z)) = h.split_once("; ") {
-            // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
-            let wcs = data.wcs_name();
-            let selects = l.iter().any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
-            rows.push(row(tr("Zero"), if selects { tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)]) } else { z.to_string() }, false));
-        }
+    // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
+    let wcs = data.wcs_name();
+    let zero = l.iter().find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')')))
+        .and_then(|h| h.split_once("; ").map(|(_, z)| z.to_string()))
+        .or_else(|| (out.comments == crate::post::CommentStyle::None && !piece).then(|| crate::toolpath::zero_text(&data.stock, units)));
+    if let Some(z) = zero {
+        // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
+        let selects = l.iter().any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
+        rows.push(row(tr("Zero"), if selects { tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)]) } else { z }, false));
     }
 
     // the first sideways move with no lift before it: the tool goes wherever it stands
-    let first_xy = l.iter().position(|x| is_move(x) && (word(x, 'X').is_some() || word(x, 'Y').is_some()));
-    // a lift counts when it is a rapid Z move, also in machine coordinates (G53) as a machine's own start code may do it
-    let lifted = first_xy.is_some_and(|i| l[..i].iter().any(|x| (x.starts_with("G0 ") || x.contains("G53")) && word(x, 'Z').is_some()));
+    let first_xy = r.iter().position(|x| x.is_move() && (x.get('X').is_some() || x.get('Y').is_some()));
+    // a lift counts when it is a rapid Z move, also in machine coordinates (G53) as a machine's own start code or a tool-changer post's
+    // header does it
+    let lifted = first_xy.is_some_and(|i| r[..i].iter().any(|x| (x.is_rapid() || x.has('G', 53.0)) && x.get('Z').is_some()));
     if first_xy.is_some() && !lifted {
         rows.push(row(tr("Before you start"), tr("Raise the tool clear of the stock and clamps. The program does not lift first: its first move travels sideways at the height the tool is at."), true));
     }
 
-    // start: spindle, dwell, first move
-    if let Some(i) = l.iter().position(|x| x.starts_with("M3 ")) {
-        let rpm = word(&l[i], 'S').map(|v| format!("{}", v as i64));
-        let wait = l.get(i + 1).filter(|x| x.starts_with("G4 ")).and_then(|x| word(x, 'P'));
+    // start: spindle (M3 S12000, M3S14000, S18000M03), dwell, first move
+    if let Some(i) = r.iter().position(|x| x.has('M', 3.0)) {
+        let rpm = r[i].get('S').map(|v| format!("{}", v as i64));
+        let wait = r.get(i + 1).filter(|x| x.has('G', 4.0)).and_then(|x| x.get('P'));
         let mut t = match rpm { Some(r) => tr_f("Starts the spindle at {rpm} rpm", &[("rpm", &r)]), None => tr("Starts the spindle").to_string() };
         if let Some(w) = wait { t += &tr_f(" and waits {s} s", &[("s", &w)]); }
-        if let Some(f) = first_xy { t += &tr_f(", then moves to {xy}", &[("xy", &l[f].split_once(' ').map_or("", |x| x.1).split(" F").next().unwrap_or(""))]); }
+        if let Some(f) = first_xy { t += &tr_f(", then moves to {xy}", &[("xy", &r[f].xyz())]); }
         rows.push(row(tr("Start"), t + ".", false));
     }
 
@@ -92,7 +169,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     }
 
     // a pen plotter: nothing spins
-    let plotter = l.iter().any(|x| x.starts_with("(Pen:")) && !l.iter().any(|x| x.starts_with("M3 "));
+    let plotter = l.iter().any(|x| x.starts_with("(Pen:")) && !r.iter().any(|x| x.has('M', 3.0));
     if plotter {
         rows.push(row(tr("Spindle"), tr("Stays off: the pen draws. Put the paper under it, set Z0 on the paper's surface, and make sure the pen is held so that it can lift and lower by Z alone.").to_string(), false));
     }
@@ -114,8 +191,20 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         }
     }
     let stops: Vec<&str> = l.iter().filter_map(|x| crate::toolpath::stop_message(x)).filter_map(|m| m.strip_prefix("Change tool to ")).map(|m| m.split(", then").next().unwrap_or("")).collect();
-    let m6 = l.iter().filter(|x| x.contains(" M6 ")).count().saturating_sub(1);
+    // tool changes the controller makes (T5 M6, M06T10); the first M6 loads the first tool
+    let m6 = r.iter().filter(|x| x.has('M', 6.0)).count().saturating_sub(1);
     let changes = stops.len().max(m6);
+    // a tool changer with length offsets (G43 H): each tool as the text loads it, with its offset and speed
+    let racked = racked_tools(&r, out);
+    if !racked.is_empty() && !piece {
+        names = vec![racked.iter().map(|(t, h, s, name)| {
+            let mut x = format!("T{t}");
+            if !name.is_empty() { x += &format!(" {name}"); }
+            if let Some(s) = s { x += &tr_f(" at {rpm} rpm", &[("rpm", s)]); }
+            if let Some(h) = h.filter(|h| h != t) { x += &format!(" (H{h})"); }
+            x
+        }).collect::<Vec<_>>().join(tr(", then "))];
+    }
     let mut t = if names.is_empty() { String::new() } else { names.join(", ") };
     if changes == 0 { if !t.is_empty() { t += tr(". No tool change."); } }
     else if !stops.is_empty() {
@@ -129,10 +218,15 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     if !stops.is_empty() {
         rows.push(row(tr("At a tool change"), tr("Touch off Z0 again with the new tool before you resume: the controller does not know how long each tool is."), true));
     }
+    if !racked.is_empty() {
+        let slots = racked.iter().map(|(t, h, ..)| match h { Some(h) => format!("T{t}/H{h}"), None => format!("T{t}") }).collect::<Vec<_>>().join(", ");
+        rows.push(row(tr("Tool rack"), tr_f("The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.", &[("slots", &slots)]), true));
+    }
 
-    // pauses the operator asked for (a tool change has its own row)
-    let pauses: Vec<String> = l.iter().filter_map(|x| crate::toolpath::stop_message(x)).filter(|m| !m.starts_with("Change tool to "))
+    // pauses the operator asked for (a tool change has its own row); a post that writes no comments writes a bare M0
+    let mut pauses: Vec<String> = l.iter().filter_map(|x| crate::toolpath::stop_message(x)).filter(|m| !m.starts_with("Change tool to "))
         .map(|m| format!("\u{201c}{m}\u{201d}")).collect();
+    for _ in l.iter().zip(&r).filter(|(x, rd)| rd.has('M', 0.0) && crate::toolpath::stop_message(x).is_none()) { pauses.push(tr("an M0 with no message").to_string()); }
     if !pauses.is_empty() {
         let n = pauses.len() as u64;
         let text = if plotter { crate::i18n::tr_nf(n, "The program stops {n} time: {what}. Resume it when you are ready.", "The program stops {n} times: {what}. Resume it when you are ready.", &[("what", &pauses.join(", "))]) }
@@ -141,7 +235,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     }
 
     // how deep, how much, how long
-    let deepest = l.iter().filter(|x| x.starts_with("G1 ")).filter_map(|x| word(x, 'Z')).fold(f64::MAX, f64::min);
+    let deepest = r.iter().filter(|x| x.motion == Some(1)).filter_map(|x| x.get('Z')).fold(f64::MAX, f64::min);
     let k = units.factor();
     let mut t = String::new();
     if deepest < f64::MAX {
@@ -153,13 +247,13 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     t += &if plotter { tr_f("{len} {un} of drawing, about {time} in all.", &all) } else { tr_f("{len} {un} of cutting, about {time} in all.", &all) };
     rows.push(row(if plotter { tr("Drawing") } else { tr("Cutting") }, t, false));
 
-    // the end
-    let tail = &l[l.len().saturating_sub(6)..];
-    let lift = tail.iter().rev().find(|x| x.starts_with("G0 ")).and_then(|x| word(x, 'Z')).or_else(|| tail.iter().rev().filter(|x| x.starts_with("G0 ")).find_map(|x| word(x, 'Z')));
+    // the end: the last lift, the spindle stop and the park among the last six lines
+    let tail = &r[r.len().saturating_sub(6)..];
+    let lift = tail.iter().rev().filter(|x| x.is_rapid()).find_map(|x| x.get('Z'));
     let mut t = Vec::new();
     if let Some(z) = lift { t.push(tr_f("lifts to Z {z} {un}", &[("z", &crate::toolpath::num(z)), ("un", &un)])); }
-    if tail.iter().any(|x| x.starts_with("M5")) { t.push(tr("stops the spindle").into()); }
-    if let Some(x) = tail.iter().rev().find(|x| x.starts_with("G0 X")) { t.push(tr_f("goes to {xy}", &[("xy", &x.trim_start_matches("G0 "))])); }
+    if tail.iter().any(|x| x.has('M', 5.0)) { t.push(tr("stops the spindle").into()); }
+    if let Some(x) = tail.iter().rev().find(|x| x.is_rapid() && x.get('X').is_some()) { t.push(tr_f("goes to {xy}", &[("xy", &x.xyz())])); }
     if !t.is_empty() { let mut s = t.join(", "); if let Some(c) = s.chars().next() { s = c.to_uppercase().collect::<String>() + &s[c.len_utf8()..]; } rows.push(row(tr("End"), s + ".", false)); }
 
     // air cut: nothing is cut

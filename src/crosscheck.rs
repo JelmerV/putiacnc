@@ -16,6 +16,8 @@
 //! - An arc in the text that the program does not have is a fitted arc: it replaces a run of the program's cuts. Its end must match
 //!   the last of them, and every point of the run must lie on the arc within the fitter's own tolerance (`arcs::ON_CIRCLE`) plus the
 //!   rounding of the numbers, going round the arc's way.
+//! - A park with a height (`ProgramEnd.park` with Z, the post's `park_z` property) is two moves: up to the park height first, then across
+//!   to its X and Y. A text that goes across first, or both at once, or leaves the height out, does not match.
 //!
 //! Tolerance per axis: half a unit of the output's last decimal, in mm (0.0005 mm for 3 decimals; 0.0254 × 0.5 × 10⁻⁴ mm for 4-decimal
 //! inches), plus 1e-9 for the arithmetic.
@@ -47,11 +49,12 @@ impl Tol {
     }
 }
 
-/// A motion event of the program.
+/// A motion event of the program. `lift`: the first half of a park with a height (up to it, before going across), which does not
+/// complete the event.
 #[derive(Clone, Copy)]
-enum Want<'a> { Line { to: &'a Xyz, rapid: bool }, Arc { to: &'a Xyz, center: [f64; 2], cw: bool } }
+enum Want { Line { to: Xyz, rapid: bool, lift: bool }, Arc { to: Xyz, center: [f64; 2], cw: bool } }
 
-impl Want<'_> {
+impl Want {
     fn to(&self) -> &Xyz { match self { Want::Line { to, .. } | Want::Arc { to, .. } => to } }
 }
 
@@ -68,6 +71,8 @@ pub struct Checker<'a> {
     source: &'a [Option<usize>],
     /// Axes the machine's own code moved: the text's value is not the program's until a move of the post writes it again.
     stale: [bool; 3],
+    /// The park's lift to its height has been matched; its move across comes next.
+    lifted: bool,
     err: Option<String>,
     /// Moves found in the machine's own start and end code (not checked).
     pub machine_moves: usize,
@@ -82,19 +87,28 @@ fn mm(p: &[Option<f64>; 3]) -> String {
 
 impl<'a> Checker<'a> {
     pub fn new(events: &'a [Event], source: &'a [Option<usize>], rb: &ReadBack, tol: Tol) -> Checker<'a> {
-        Checker { ev: events, i: 0, pos: [None; 3], tol, motion_always: rb.motion_always, source, stale: [false; 3], err: None, machine_moves: 0, checked: 0 }
+        Checker { ev: events, i: 0, pos: [None; 3], tol, motion_always: rb.motion_always, source, stale: [false; 3], lifted: false, err: None, machine_moves: 0, checked: 0 }
     }
 
     /// The next motion event from `self.i`: its index and what it asks for.
-    fn next(&self) -> Option<(usize, Want<'a>)> {
+    fn next(&self) -> Option<(usize, Want)> {
         let ev = self.ev;
         (self.i..ev.len()).find_map(|j| match &ev[j] {
-            Event::Rapid { to } => Some((j, Want::Line { to, rapid: true })),
-            Event::Feed { to, .. } => Some((j, Want::Line { to, rapid: false })),
-            Event::Arc(a) => Some((j, Want::Arc { to: &a.to, center: a.center, cw: a.cw })),
-            Event::ProgramEnd { park: Some(p) } => Some((j, Want::Line { to: p, rapid: true })),
+            Event::Rapid { to } => Some((j, Want::Line { to: *to, rapid: true, lift: false })),
+            Event::Feed { to, .. } => Some((j, Want::Line { to: *to, rapid: false, lift: false })),
+            Event::Arc(a) => Some((j, Want::Arc { to: a.to, center: a.center, cw: a.cw })),
+            // a park with a height: up first, then across
+            Event::ProgramEnd { park: Some(p) } if !self.lifted && p.z().is_some() && (p.x().is_some() || p.y().is_some()) =>
+                Some((j, Want::Line { to: Xyz::new(None, None, p.z()), rapid: true, lift: true })),
+            Event::ProgramEnd { park: Some(p) } => Some((j, Want::Line { to: *p, rapid: true, lift: false })),
             _ => None,
         })
+    }
+
+    /// The program's move `j` is done (the tool at `w`); a park's lift leaves the event for its move across.
+    fn take(&mut self, j: usize, want: &Want, w: [Option<f64>; 3]) {
+        self.pos = w;
+        if matches!(want, Want::Line { lift: true, .. }) { self.lifted = true; } else { self.i = j + 1; }
     }
 
     fn apply(&self, to: &Xyz) -> [Option<f64>; 3] { let mut p = self.pos; for (a, v) in p.iter_mut().enumerate() { if let Some(x) = to.get(a) { *v = Some(x); } } p }
@@ -151,14 +165,14 @@ impl<'a> Checker<'a> {
             let w = self.apply(want.to());
             let kind_ok = matches!(want, Want::Line { rapid: r, .. } if r == rapid);
             if kind_ok && self.same(&to, &w, want.to().mask()) {
-                self.pos = w;
-                self.i = j + 1;
+                self.take(j, &want, w);
                 return;
             }
-            if matches!(want, Want::Line { .. }) && self.idle(&w) { self.pos = w; self.i = j + 1; continue; }
+            if matches!(want, Want::Line { .. }) && self.idle(&w) { self.take(j, &want, w); continue; }
             // a text move that goes nowhere (a template writing where the tool already is)
             if (0..3).all(|a| m.written & (1 << a) == 0 || from[a].zip(to[a]).is_some_and(|(p, q)| (p - q).abs() <= 1e-12)) { return; }
-            let what = match want { Want::Arc { .. } => tr("an arc"), Want::Line { rapid: true, .. } => tr("a rapid (G0)"), Want::Line { rapid: false, .. } => tr("a cut") };
+            let what = match want { Want::Arc { .. } => tr("an arc"), Want::Line { lift: true, .. } => tr("the lift to the park height"), Want::Line { rapid: true, .. } => tr("a rapid (G0)"),
+                                    Want::Line { rapid: false, .. } => tr("a cut") };
             return self.fail(m, tr_f("the text goes to {got}, but the program's next move is {what} to {want} (mm).", &[("got", &mm(&to)), ("what", &what), ("want", &mm(&w))]));
         }
     }
@@ -170,7 +184,7 @@ impl<'a> Checker<'a> {
         };
         // an arc of the program: one for one
         if let Some((j, Want::Arc { to: t, center, cw: wcw })) = self.next() {
-            let w = self.apply(t);
+            let w = self.apply(&t);
             let tc = self.tol.ij + self.tol.axis[0].max(self.tol.axis[1]);
             if wcw == cw && self.same(&to, &w, t.mask()) && (c[0] - center[0]).abs() <= tc && (c[1] - center[1]).abs() <= tc { self.pos = w; self.i = j + 1; return; }
             return self.fail(m, tr_f("the arc does not match the program's arc to {want} around X{cx} Y{cy}.", &[("want", &mm(&w)), ("cx", &format!("{:.4}", center[0])), ("cy", &format!("{:.4}", center[1]))]));
@@ -213,8 +227,7 @@ impl<'a> Checker<'a> {
             if !self.idle(&w) {
                 return Err(tr_f("The G-code ends before the program's move to {want} (mm, event {j}). Export stopped: the post does not write the program's moves (check its move templates).", &[("want", &mm(&w)), ("j", &j)]));
             }
-            self.pos = w;
-            self.i = j + 1;
+            self.take(j, &want, w);
         }
         Ok(())
     }
@@ -345,6 +358,27 @@ mod tests {
         // a park template that writes the height the tool is at
         let ev = vec![rapid(None, None, Some(5.0)), rapid(Some(1.0), Some(1.0), None), Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), None)) }];
         assert_eq!(check(&ev, "G21 G90\nG0 Z5\nG0 X1 Y1\nG0 Z5\nG0 X0 Y0"), Ok(4));
+    }
+
+    #[test]
+    fn a_park_with_a_height_goes_up_first_then_across() {
+        // the end of a program whose park has a height (the post's park_z): up to it, then over to X0 Y0
+        let ev = vec![rapid(None, None, Some(5.0)), Event::SpindleOn { rpm: 1000.0 }, rapid(Some(10.0), Some(10.0), None), rapid(None, None, Some(5.0)),
+                      Event::SpindleOff, Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), Some(29.52))) }];
+        let rb = ReadBack { motion_always: false, ..ReadBack::default() };
+        let head = "G21\nG0Z5.000\nM3S1000\nG0X10.000Y10.000\nG0Z5.000\nM5\n";
+        assert_eq!(check_with(&ev, &format!("{head}G0Z29.520\nG0X0.000Y0.000\nM30"), &rb, 1.0, &[]), Ok(5));
+        // across first, both at once, or the height left out (as phase 4a's TX-35 program ended: tests/fixtures/tx35-phase4a): refused
+        for (tail, line) in [("G0X0.000Y0.000\nG0Z29.520", 7), ("G0X0.000Y0.000Z29.520", 7), ("G0X0.000Y0.000", 7)] {
+            let e = check_with(&ev, &format!("{head}{tail}\nM30"), &rb, 1.0, &[]).unwrap_err();
+            assert!(e.contains(&format!("line {line} ")) && e.contains("the lift to the park height") && e.contains("Z29.5200"), "{tail}: {e}");
+        }
+        let old = include_str!("../tests/fixtures/tx35-phase4a/rack_two_tools.nc");
+        let tail: Vec<&str> = old.lines().rev().take(4).collect();
+        assert_eq!(tail, ["M30", "G0X0.000Y0.000", "M5", "G0Z5.000"], "the fixture's last lines");
+        // a park without a height (every built-in) is one move, as before
+        let flat = vec![rapid(None, None, Some(5.0)), rapid(Some(1.0), Some(1.0), None), Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), None)) }];
+        assert_eq!(check(&flat, "G21 G90\nG0 Z5\nG0 X1 Y1\nG0 X0 Y0"), Ok(3));
     }
 
     #[test]

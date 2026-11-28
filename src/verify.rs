@@ -72,11 +72,16 @@ pub struct ReadBack {
     /// Tool numbers that are pens: after `M6` with one of these, moves with the spindle off are drawing, not cutting. (The built-ins
     /// also say so with a `(Pen: …)` comment, which needs a post that writes comments.)
     pub pens: Vec<u16>,
+    /// `M6` is a tool change the controller makes (a tool changer), whose macro leaves the tool clear above the work at the changer's
+    /// height: a sideways move after it is not a move "before the program has set the tool's height". (After a tool change on a
+    /// machine with length offsets the work Z is only known again once the program writes one; it goes across first, then down.)
+    pub m6_clears: bool,
 }
 
 impl Default for ReadBack {
     fn default() -> ReadBack {
-        ReadBack { comments: Comments::Paren, ij_incremental: true, numbered: false, motion_always: true, dwell: Dwell::Seconds, decimals: [Some(3); 3], ij_decimals: Some(3), pens: vec![] }
+        ReadBack { comments: Comments::Paren, ij_incremental: true, numbered: false, motion_always: true, dwell: Dwell::Seconds, decimals: [Some(3); 3], ij_decimals: Some(3), pens: vec![],
+                   m6_clears: false }
     }
 }
 
@@ -120,8 +125,10 @@ pub enum Fact<'a> {
     Tool { line: usize, text: &'a str, number: f64 },
     /// `M6`: the tool changes to the one `T` selected.
     Change { line: usize, text: &'a str },
-    /// The spindle starts (`M3`, `M4`) or stops (`M5`, `M2`, `M30`).
-    Spindle { line: usize, on: bool },
+    /// The spindle starts (`M3`, `M4`) or stops (`M5`, `M2`, `M30`); `text` is the line, `s` the speed in effect (the last `S`).
+    Spindle { line: usize, text: &'a str, on: bool, s: Option<f64> },
+    /// The program stops for the operator (`M0`, `M1`).
+    Pause { line: usize },
     /// `G43`, with its `H` word.
     Offset { line: usize, text: &'a str, h: Option<f64> },
     /// A line that moves in another frame (`G53` machine coordinates, `G28` home, a relative move): the axes it gives are not known
@@ -167,6 +174,8 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
     let (mut spindle, mut spindle_s): (bool, Option<f64>) = (false, None);
     let mut feed: Option<f64> = None;
     let mut seen_sideways = false;
+    // a tool changer's M6 leaves the tool clear above the work (`ReadBack::m6_clears`)
+    let mut cleared = false;
     // a pen plotter draws with the spindle off: the program says so with a comment (or a pen's tool number), until the next M3
     let mut pen = false;
     let mut tool: Option<f64> = None;
@@ -201,15 +210,17 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
         }
         if m.contains(&6) {
             if tool.is_some_and(|t| t >= 0.0 && rb.pens.iter().any(|&p| p as f64 == t)) { pen = true; }
+            if rb.m6_clears { cleared = true; }
             sink(&Fact::Change { line: line_no, text });
         }
+        if m.contains(&0) || m.contains(&1) { sink(&Fact::Pause { line: line_no }); }
         if m.contains(&3) || m.contains(&4) {
             spindle = true;
             pen = false;
             if !spindle_s.is_some_and(|s| s > 0.0) { flag("s0", line_no); }
-            sink(&Fact::Spindle { line: line_no, on: true });
+            sink(&Fact::Spindle { line: line_no, text, on: true, s: spindle_s });
         }
-        if m.contains(&5) || m.contains(&2) || m.contains(&30) { spindle = false; sink(&Fact::Spindle { line: line_no, on: false }); }
+        if m.contains(&5) || m.contains(&2) || m.contains(&30) { spindle = false; sink(&Fact::Spindle { line: line_no, text, on: false, s: spindle_s }); }
         if g.contains(&43) { sink(&Fact::Offset { line: line_no, text, h: has('H') }); }
 
         let (x, y, z) = (has('X'), has('Y'), has('Z'));
@@ -226,7 +237,7 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
         if (x.is_some() || y.is_some()) && !seen_sideways {
             seen_sideways = true;
             // nothing set the tool's height before the first sideways move: it goes wherever the tool stands
-            if pos[2].is_none() && z.is_none() { flag("nolift", line_no); }
+            if pos[2].is_none() && z.is_none() && !cleared { flag("nolift", line_no); }
         }
         if cut {
             if !spindle && !pen { flag("spindle", line_no); }
@@ -291,27 +302,62 @@ pub fn hazards(lines: &[String]) -> Vec<String> { trace(lines).hazards }
 /// What the tool-changer checks expect, from the program and the post (plain data).
 #[derive(Debug, Clone, Default)]
 pub struct AtcExpect {
-    /// The post's `stop_spindle_before_tool_change` property is on: no `M6` while the spindle runs.
-    pub stop_before_change: bool,
-    /// The post writes `G43 H#` (`caps.length_offset`): after every `M6`, a `G43` with that tool's `H` before the first Z move.
+    /// The post's `stop_spindle_before_tool_change` property: `Some(true)`, the spindle is stopped before every `M6` with exactly one
+    /// `M5` (none when it is not running); `Some(false)`, the program writes no `M5` of its own before an `M6` (the controller's
+    /// tool-change macro stops the spindle); `None`, the post has no such property and its stops are not judged.
+    pub stop_before_change: Option<bool>,
+    /// The post writes `G43 H#` (`caps.length_offset`): no work Z move before the first `G43`; after every `M6`, a `G43` with that
+    /// tool's `H` before the first Z move, and X and Y first, then Z alone (the tool stands at the changer's height).
     pub length_offset: bool,
     /// The program's tool changes, in order: (tool number, length offset).
     pub tools: Vec<(u16, u16)>,
 }
 
-/// The checks of a program for a machine with an automatic tool changer, on the facts of [`read`]: the spindle is stopped before
-/// every `M6` (when the post's property says so), every `M6` is followed by its length offset before the first Z move (when the post
-/// writes them), the spindle runs before every cutting move (a pen draws with it off), and the tool loaded at each `M6` is the one the
-/// program changes to. The first failure is kept: line number, text and what was expected.
-pub struct AtcCheck { exp: AtcExpect, spindle: Option<usize>, tool: Option<(f64, usize)>, changes: usize, pending: Option<(u16, usize)>, err: Option<String> }
+/// The checks of a program for a machine with an automatic tool changer, on the facts of [`read`]:
+/// - the tool loaded at each `M6` is the one the program changes to (and every `T` word is one of its tools);
+/// - the spindle runs before every cutting move (a pen draws with it off), and starts once per tool: an `M3` while it already runs at
+///   that speed, with no `M5` or `M6` since, means the post starts it twice;
+/// - with the `stop_spindle_before_tool_change` property on, the spindle is stopped at every `M6`, by one `M5` (an `M5` that finds it
+///   stopped, right before the `M6`, is a stop written twice, or one for a spindle that never ran); with it off, no `M5` right before
+///   an `M6` (the controller's macro stops it);
+/// - when the post writes length offsets: no Z move in work coordinates before the first `M6` and its `G43` (a machine-coordinate
+///   `G53 G0 Z0` is not one), a `G43` with the tool's `H` after every `M6` before the first Z move, and after every `M6` X and Y before
+///   Z: the first move that moves Z moves Z alone.
+///
+/// "Right before an `M6`": since the last move line, spindle start or stop for the operator. The first failure is the error
+/// ([`AtcCheck::finish`]); the checks go on, so that [`AtcCheck::failures`] lists every one (for tests).
+pub struct AtcCheck {
+    exp: AtcExpect,
+    spindle: Option<usize>,
+    tool: Option<(f64, usize)>,
+    changes: usize,
+    pending: Option<(u16, usize)>,
+    /// Work Z moves are allowed: a `G43` has been read (or a work Z before the first `M6` has been reported once).
+    z_free: bool,
+    /// The line of the last `M6`, until the first move that moves Z alone.
+    approach: Option<usize>,
+    /// Right before an `M6`: how many `M5`, and the first that found the spindle stopped already.
+    stops: usize,
+    idle_stop: Option<usize>,
+    /// The spindle start in effect since the last `M5` or `M6`: its line and speed.
+    started: Option<(usize, Option<f64>)>,
+    fails: Vec<String>,
+}
 
 impl AtcCheck {
-    pub fn new(exp: AtcExpect) -> AtcCheck { AtcCheck { exp, spindle: None, tool: None, changes: 0, pending: None, err: None } }
+    pub fn new(exp: AtcExpect) -> AtcCheck {
+        AtcCheck { exp, spindle: None, tool: None, changes: 0, pending: None, z_free: false, approach: None, stops: 0, idle_stop: None, started: None, fails: vec![] }
+    }
 
-    fn fail(&mut self, msg: String) { if self.err.is_none() { self.err = Some(msg); } }
+    fn fail(&mut self, msg: String) { self.fails.push(msg); }
+
+    /// Every failure so far, in the order of the text.
+    pub fn failures(&self) -> &[String] { &self.fails }
+
+    /// A move, a spindle start or a stop for the operator: what comes after is no longer "right before" an `M6`.
+    fn settle(&mut self) { self.stops = 0; self.idle_stop = None; }
 
     pub fn fact(&mut self, f: &Fact) {
-        if self.err.is_some() { return; }
         match f {
             Fact::Tool { line, text, number } => {
                 if !self.exp.tools.iter().any(|t| t.0 as f64 == *number) {
@@ -324,21 +370,51 @@ impl AtcCheck {
                 let text = text.trim();
                 let k = self.changes;
                 self.changes += 1;
-                if let Some(on) = self.spindle.filter(|_| self.exp.stop_before_change) {
-                    return self.fail(tr_f("G-code line {line} ({text}): M6 (tool change) while the spindle runs (started on line {on}, no M5 since). The post's stop_spindle_before_tool_change is on: write M5 before M6.", &[("line", line), ("text", &text), ("on", &on)]));
+                match self.exp.stop_before_change {
+                    Some(true) => {
+                        if let Some(on) = self.spindle {
+                            self.fail(tr_f("G-code line {line} ({text}): M6 (tool change) while the spindle runs (started on line {on}, no M5 since). The post's stop_spindle_before_tool_change is on: write M5 before M6.", &[("line", line), ("text", &text), ("on", &on)]));
+                        } else if let Some(at) = self.idle_stop {
+                            self.fail(tr_f("G-code line {line} ({text}): the M5 on line {at} stops a spindle that is not running (stopped already, or never started) right before this M6. One M5 when the spindle runs, none when it does not: the post writes the stop twice.", &[("line", line), ("text", &text), ("at", &at)]));
+                        }
+                    }
+                    Some(false) if self.stops > 0 => {
+                        self.fail(tr_f("G-code line {line} ({text}): M5 right before this M6, but the post's stop_spindle_before_tool_change is off (the controller's tool-change macro stops the spindle): leave the M5 out, or turn the property on.", &[("line", line), ("text", &text)]));
+                    }
+                    _ => {}
                 }
+                self.settle();
+                self.started = None;
                 let Some(&(number, offset)) = self.exp.tools.get(k) else {
                     return self.fail(tr_f("G-code line {line} ({text}): an M6 (tool change) the program does not have (it changes tools {n} times).", &[("line", line), ("text", &text), ("n", &self.exp.tools.len())]));
                 };
                 match self.tool {
                     Some((t, _)) if t == number as f64 => {}
-                    Some((t, tl)) => return self.fail(tr_f("G-code line {line} ({text}): M6 loads T{t} (line {tl}), but the program changes to T{want} here.", &[("line", line), ("text", &text), ("t", &t), ("tl", &tl), ("want", &number)])),
-                    None => return self.fail(tr_f("G-code line {line} ({text}): M6 with no T word before it; the program changes to T{want} here.", &[("line", line), ("text", &text), ("want", &number)])),
+                    Some((t, tl)) => self.fail(tr_f("G-code line {line} ({text}): M6 loads T{t} (line {tl}), but the program changes to T{want} here.", &[("line", line), ("text", &text), ("t", &t), ("tl", &tl), ("want", &number)])),
+                    None => self.fail(tr_f("G-code line {line} ({text}): M6 with no T word before it; the program changes to T{want} here.", &[("line", line), ("text", &text), ("want", &number)])),
                 }
-                if self.exp.length_offset { self.pending = Some((offset, *line)); }
+                if self.exp.length_offset {
+                    self.pending = Some((offset, *line));
+                    self.approach = Some(*line);
+                }
             }
-            Fact::Spindle { line, on } => self.spindle = if *on { Some(*line) } else { None },
+            Fact::Spindle { line, text, on: true, s } => {
+                if let Some((at, _)) = self.started.filter(|(_, was)| was == s) {
+                    self.fail(tr_f("G-code line {line} ({text}): the spindle is started again at the same speed (started on line {at}, with no M5 or M6 since): the post starts it twice for one tool.", &[("line", line), ("text", &text.trim()), ("at", &at)]));
+                }
+                self.started = Some((*line, *s));
+                self.spindle = Some(*line);
+                self.settle();
+            }
+            Fact::Spindle { line, on: false, .. } => {
+                if self.spindle.is_none() && self.idle_stop.is_none() { self.idle_stop = Some(*line); }
+                self.stops += 1;
+                self.spindle = None;
+                self.started = None;
+            }
+            Fact::Pause { .. } => self.settle(),
             Fact::Offset { line, text, h } => {
+                self.z_free = true;
                 if let Some((want, _)) = self.pending.take() {
                     if *h != Some(want as f64) {
                         let got = h.map_or("no H".to_string(), |h| format!("H{h}"));
@@ -349,8 +425,20 @@ impl AtcCheck {
             // a machine-coordinate Z (G53 G0 Z0, all the way up) is safe before the offset; G28 is not a work Z either
             Fact::Lost { .. } => {}
             Fact::Move(m) => {
-                if let (Some((want, at)), true) = (self.pending, m.written & 4 != 0) {
-                    return self.fail(tr_f("G-code line {line} ({text}): a Z move after the M6 on line {at} with no G43 H{want} (length offset) before it.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at), ("want", &want)]));
+                self.settle();
+                let z = m.written & 4 != 0;
+                if let (Some((want, at)), true) = (self.pending, z) {
+                    self.pending = None;
+                    self.fail(tr_f("G-code line {line} ({text}): a Z move after the M6 on line {at} with no G43 H{want} (length offset) before it.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at), ("want", &want)]));
+                } else if self.exp.length_offset && !self.z_free && self.changes == 0 && z {
+                    self.z_free = true;
+                    self.fail(tr_f("G-code line {line} ({text}): a Z move in work coordinates before the first tool change and its G43 (length offset): no tool length is applied yet, so the height is off by the tool's length. Lift in machine coordinates (G53 G0 Z0) until the first tool change has set its offset.", &[("line", &m.line), ("text", &m.text.trim())]));
+                }
+                if let (Some(at), true) = (self.approach, z) {
+                    self.approach = None;
+                    if m.written != 4 {
+                        self.fail(tr_f("G-code line {line} ({text}): Z moves together with X or Y after the M6 on line {at}. After a tool change the tool stands at the changer's height: move X and Y first, then Z alone.", &[("line", &m.line), ("text", &m.text.trim()), ("at", &at)]));
+                    }
                 }
                 if m.motion != Motion::Rapid && !m.spindle && !m.pen {
                     self.fail(tr_f("G-code line {line} ({text}): a cutting move while the spindle is off.", &[("line", &m.line), ("text", &m.text.trim())]));
@@ -361,7 +449,7 @@ impl AtcCheck {
 
     /// The first failure, or that every tool change of the program was in the text.
     pub fn finish(self) -> Result<(), String> {
-        if let Some(e) = self.err { return Err(e); }
+        if let Some(e) = self.fails.into_iter().next() { return Err(e); }
         if self.changes < self.exp.tools.len() {
             return Err(tr_f("The G-code has {got} tool changes (M6), but the program changes tools {n} times.", &[("got", &self.changes), ("n", &self.exp.tools.len())]));
         }
@@ -437,7 +525,8 @@ mod tests {
         let t = read(lines, rb, &mut |f| v.push(match f {
             Fact::Tool { line, number, .. } => format!("{line}: T{number}"),
             Fact::Change { line, .. } => format!("{line}: M6"),
-            Fact::Spindle { line, on } => format!("{line}: spindle {}", if *on { "on" } else { "off" }),
+            Fact::Spindle { line, on, .. } => format!("{line}: spindle {}", if *on { "on" } else { "off" }),
+            Fact::Pause { line } => format!("{line}: pause"),
             Fact::Offset { line, h, .. } => format!("{line}: G43 H{}", h.map_or("-".into(), |h| h.to_string())),
             Fact::Lost { line, axes } => format!("{line}: lost {axes}"),
             Fact::Move(m) => format!("{}: {:?}{} {:?} written {} {}", m.line, m.motion, if m.coded { "" } else { " (modal)" }, m.to, m.written, if m.spindle { "spindle" } else { "" }),
@@ -515,7 +604,7 @@ mod tests {
         read(&l(text), &ReadBack::default(), &mut |f| c.fact(f));
         c.finish()
     }
-    fn exp(stop: bool, h: bool, tools: &[(u16, u16)]) -> AtcExpect { AtcExpect { stop_before_change: stop, length_offset: h, tools: tools.to_vec() } }
+    fn exp(stop: bool, h: bool, tools: &[(u16, u16)]) -> AtcExpect { AtcExpect { stop_before_change: Some(stop), length_offset: h, tools: tools.to_vec() } }
 
     /// A good two-tool program for a changer that writes G43 and stops the spindle first.
     const GOOD: &str = "G21 G90\nG53 G0 Z0\nT5 M6\nG43 H5\nM3 S10000\nG0 Z5\nG0 X1 Y1\nG1 Z-1 F100\nG0 Z5\nM5\nT7 M6\nG43 H17\nM3 S12000\nG0 X2\nG1 Z-1\nG0 Z5\nM5\nM30";
@@ -561,6 +650,90 @@ mod tests {
         assert!(e.contains("line 14") && e.contains("spindle is off"), "{e}");
         let pen = "G21 G90\nT5 M6\nG43 H5\n(Pen: the spindle stays off)\nG0 Z5\nG1 Z0 F300\nG1 X5\nM30";
         assert_eq!(atc(pen, exp(true, true, &[(5, 5)])), Ok(()));
+    }
+
+    // ---------- phase 4b: the TX-35 checks ----------
+
+    /// Every failure of the ATC checks on a text (they go on after the first).
+    fn failures(text: &str, exp: AtcExpect) -> Vec<String> {
+        let mut c = AtcCheck::new(exp);
+        read(&l(text), &ReadBack::default(), &mut |f| c.fact(f));
+        c.failures().to_vec()
+    }
+
+    #[test]
+    fn a_tool_changers_m6_leaves_the_tool_at_a_known_height() {
+        // after M6 the changer has the tool clear above the work: a sideways move then is not a move at an unknown height
+        let text = l("G21 G90\nG53 G0 Z0\nT1 M6\nG43 H1\nM3 S1000\nG0 X5 Y5\nG0 Z5\nG1 Z-1 F100\nM5\nM30");
+        assert!(trace(&text).hazards.iter().any(|h| h.contains("tool's height")), "without m6_clears it is one");
+        assert!(read(&text, &ReadBack { m6_clears: true, ..ReadBack::default() }, &mut |_| {}).hazards.is_empty());
+        // VCarve's own file: its only hazard was G54 X0 Y0 after M06T11
+        assert!(read(&logo(), &ReadBack { m6_clears: true, ..tx35() }, &mut |_| {}).hazards.is_empty());
+    }
+
+    #[test]
+    fn no_work_z_before_the_first_tool_change_and_its_g43() {
+        let e = atc("G21 G90\nG0 Z5\nT5 M6\nG43 H5\nM3 S1\nG0 X1 Y1\nG0 Z5\nM5\nM30", exp(false, true, &[(5, 5)])).unwrap_err();
+        assert!(e.contains("line 2 (G0 Z5)") && e.contains("before the first tool change and its G43"), "{e}");
+        // in machine coordinates it is fine; a post without length offsets is not asked
+        assert_eq!(atc("G21 G90\nG53 G0 Z0\nT5 M6\nG43 H5\nM3 S1\nG0 X1 Y1\nG0 Z5\nM5\nM30", exp(false, true, &[(5, 5)])), Ok(()));
+        assert_eq!(atc("G21 G90\nG0 Z5\nT5 M6\nM3 S1\nG0 X1 Y1\nG0 Z5\nM5\nM30", exp(false, false, &[(5, 5)])), Ok(()));
+        // after an M6 that has no G43 it is the missing G43, said once
+        let f = failures("G21 G90\nT5 M6\nM3 S1\nG0 X1 Y1\nG0 Z5\nG1 Z-1 F100\nM5\nM30", exp(false, true, &[(5, 5)]));
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert!(f[0].contains("with no G43 H5"), "{f:?}");
+    }
+
+    #[test]
+    fn after_an_m6_x_and_y_come_first_then_z_alone() {
+        let e = atc(&GOOD.replace("G0 X2\nG1 Z-1", "G0 X2 Z5\nG1 Z-1"), exp(true, true, &[(5, 5), (7, 17)])).unwrap_err();
+        assert!(e.contains("line 14 (G0 X2 Z5)") && e.contains("after the M6 on line 11") && e.contains("X and Y first, then Z alone"), "{e}");
+        // the first Z move ends the rule: a ramp after it is a cut like any other
+        assert_eq!(atc(&GOOD.replace("G1 Z-1\nG0 Z5\nM5\nM30", "G1 Z-1\nG1 X3 Z-2\nG0 Z5\nM5\nM30"), exp(true, true, &[(5, 5), (7, 17)])), Ok(()));
+        // without length offsets the post is not asked
+        assert_eq!(atc(&GOOD.replace("G0 X2\nG1 Z-1", "G0 X2 Z5\nG1 Z-1").replace("G43 H5\n", "").replace("G43 H17\n", ""), exp(true, false, &[(5, 5), (7, 17)])), Ok(()));
+    }
+
+    #[test]
+    fn one_m5_per_tool_change_when_the_property_is_on_and_none_when_it_is_off() {
+        let x = &[(5, 5), (7, 17)];
+        // two M5: the second stops a spindle that is stopped
+        let e = atc(&GOOD.replace("M5\nT7", "M5\nM5\nT7"), exp(true, true, x)).unwrap_err();
+        assert!(e.contains("line 12") && e.contains("M5 on line 11 stops a spindle that is not running"), "{e}");
+        // an M5 before the first M6, when the spindle never ran
+        let e = atc(&GOOD.replace("G53 G0 Z0\nT5", "G53 G0 Z0\nM5\nT5"), exp(true, true, x)).unwrap_err();
+        assert!(e.contains("M5 on line 3 stops a spindle that is not running"), "{e}");
+        // with the property off: no M5 of the program's own before an M6
+        let e = atc(GOOD, exp(false, true, x)).unwrap_err();
+        assert!(e.contains("line 11") && e.contains("stop_spindle_before_tool_change is off"), "{e}");
+        assert_eq!(atc(&GOOD.replace("M5\nT7", "T7"), exp(false, true, x)), Ok(()));
+        // a pause's M5 is not one: M5, M0, then the change (the spindle stays off)
+        let paused = GOOD.replace("M5\nT7", "M5\nM0\nT7");
+        assert_eq!(atc(&paused, exp(false, true, x)), Ok(()));
+        assert_eq!(atc(&paused, exp(true, true, x)), Ok(()));
+        // a post without the property (the built-in Mach3 / LinuxCNC) is not judged
+        assert_eq!(atc(&GOOD.replace("M5\nT7", "M5\nM5\nT7"), AtcExpect { stop_before_change: None, ..exp(true, true, x) }), Ok(()));
+    }
+
+    #[test]
+    fn the_spindle_starts_once_per_tool() {
+        let x = &[(5, 5), (7, 17)];
+        let e = atc(&GOOD.replace("M3 S12000\n", "S12000M03\nM3 S12000\n"), exp(true, true, x)).unwrap_err();
+        assert!(e.contains("line 14 (M3 S12000)") && e.contains("started again at the same speed (started on line 13"), "{e}");
+        // a new speed for the same tool is no second start; after M5 or M6 the spindle starts afresh (VCarve's form: no M5 at all)
+        assert_eq!(atc(&GOOD.replace("M3 S12000\n", "M3 S12000\nM3 S14000\n"), exp(true, true, x)), Ok(()));
+        let mut c = AtcCheck::new(exp(false, true, &[(11, 11), (10, 10)]));
+        read(&logo(), &tx35(), &mut |f| c.fact(f));
+        assert_eq!(c.finish(), Ok(()));
+    }
+
+    #[test]
+    fn stops_and_spindle_speeds_are_facts() {
+        let (f, _) = facts(&l("G21\nS12000M03\nM0\nM1\nM5"), &ReadBack::default());
+        assert_eq!(f, ["2: spindle on", "3: pause", "4: pause", "5: spindle off"]);
+        let mut s = vec![];
+        read(&l("G21\nS12000M03\nM3S14000"), &ReadBack::default(), &mut |f| if let Fact::Spindle { s: v, .. } = f { s.push(*v); });
+        assert_eq!(s, [Some(12000.0), Some(14000.0)]);
     }
 
     #[test]
