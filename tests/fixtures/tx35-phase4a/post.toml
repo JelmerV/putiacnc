@@ -1,0 +1,59 @@
+[post]
+format_version = 1
+name = "TX-35 ATC"
+extension = "nc"
+line_ending = "crlf"
+
+[caps]
+arcs = "xy"               # no Z on arc lines: helical ramps become lines
+max_arc_sweep = 180
+tool_change = "atc"
+length_offset = true
+spindle = "controlled"
+dwell = "none"            # the controller waits for spindle speed
+comments = "none"
+
+[properties]              # shown in the machine manager, values saved in machine.json
+stop_spindle_before_tool_change = { type = "bool", default = true, title = "Stop spindle (M5) before M06" }
+preselect_next_tool = { type = "bool", default = false, title = "Pre-select next tool after M06" }
+
+[format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
+xyz  = { decimals = 3, trim = false }
+feed = { decimals = 1, trim = false }
+rpm  = { decimals = 0 }
+
+[words]                   # modal = written only when the value changes
+X = { format = "xyz", modal = true }
+Y = { format = "xyz", modal = true }
+Z = { format = "xyz", modal = true }
+I = { format = "xyz", incremental = true }
+J = { format = "xyz", incremental = true }
+F = { format = "feed", modal = true }
+S = { format = "rpm" }
+
+[modal]                   # a code is written only when its group changes
+motion = { codes = ["G0", "G1", "G2", "G3"], always = ["G0", "G2", "G3"] }
+
+[templates]
+on_open = """
+G0 G28 G91
+G54
+G17 G80 G49 G0 G40 G90
+G53 G0 Z0
+G21
+"""
+on_section_tool = """
+?stop_spindle_before_tool_change: M5
+M06T{tool.number}
+?preselect_next_tool: T{next_tool.number}
+G43H{tool.offset}
+{S}M03
+"""
+on_rapid    = "{G}{X}{Y}{Z}"
+on_linear   = "{G}{X}{Y}{Z}{F}"
+on_circular = "{G}{X}{Y}{I}{J}{F}"
+on_close = """
+G0{Z:park}
+G0{X:park}{Y:park}
+M30
+"""

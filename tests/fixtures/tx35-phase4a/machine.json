@@ -1,0 +1,15 @@
+{
+  "id": "tx35",
+  "name": "TX-35 ATC",
+  "rapid": 2000,
+  "tsc": 1.2,
+  "x": 300,
+  "y": 200,
+  "z": 60,
+  "notes": "",
+  "post": "local",
+  "toolTable": [
+    { "tool_id": "tmve317ucph7", "number": 11 },
+    { "tool_id": "tmve317ucjjb", "number": 10 }
+  ]
+}
