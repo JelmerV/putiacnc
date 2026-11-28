@@ -1,4 +1,5 @@
 ; Summary, written by PutiaCNC
+; Zero:                   XY0 = lower-left corner of the piece, Z0 = top surface
 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
@@ -11,7 +12,7 @@
 ; Cutting:                Down to Z -8 mm. 968 mm of cutting, about 1 min 35 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PutiaCNC - Marlin (no spindle control)
-; Stock 200 x 150 x 8 mm; XY0 = lower-left corner of stock, Z0 = top surface
+; Plug piece 200 x 150 x 8 mm; XY0 = lower-left corner of the piece, Z0 = top surface
 G21 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file
 ; Spindle: by hand. The program stops to ask you to start and stop it

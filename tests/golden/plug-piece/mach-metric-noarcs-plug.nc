@@ -1,4 +1,5 @@
 (Summary, written by PutiaCNC)
+(Zero:                   XY0 = lower-left corner of the piece, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X48.45)
 (                        Y41.55.)
 (Tools:                  1 tool change -M6-.)
