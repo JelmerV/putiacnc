@@ -280,10 +280,10 @@ fn only_the_trochoidal_ranges_are_fitted_without_arcs() {
     // a range that holds no arc changes nothing
     p.meta.troch = vec![(0, 3)];
     assert_eq!(render(Dialect::Grbl, &p), plain);
-    // a range that starts right at the loops does not know where the tool is when they start: like the text fitter, it waits for X and Y
+    // a range that starts right at the loops knows where the tool is from the moves before it (phase 4a; the text fitter waited for X
+    // and Y): the same text as the range that starts before them (`a_range_starts_from_where_the_program_has_the_tool`)
     p.meta.troch = vec![(first, first + 48)];
-    let (late, _) = crate::arcs::fit_arcs(&base_lines[first..first + 48], 3, 1.0);
-    assert_eq!(&render(Dialect::Grbl, &p).lines[first..first + late.len()], &late[..]);
+    assert_eq!(render(Dialect::Grbl, &p).lines, r.lines);
 }
 
 #[test]
@@ -1050,4 +1050,52 @@ fn a_dwell_the_controller_cannot_do_is_left_out_with_a_note() {
     c.events.insert(first + 20, Event::Dwell { seconds: 0.5, why: DwellWhy::Requested });
     let r = render_props(&pkg(&format!("[caps]\ndwell = \"none\"\n{MACHINE_PROPS}")), &c, &props(&[(ARCS, PropValue::Bool(true))]));
     assert_eq!(r.notes, vec!["This post cannot dwell (caps.dwell = \"none\"): 1 requested pause (G4) was left out.".to_string()]);
+}
+
+// ---------- phase 4a: the fitter's position comes from the program ----------
+
+/// After a stop whose message has X and Y words, a circle of cuts that starts where the tool already is (no XY move in between): the
+/// fitter starts from the program's position, not from "X10 Y2" in the stop's text (which the text fitter read). The golden case
+/// `arc-start-after-stop` shows the same through the generator.
+#[test]
+fn the_fitter_takes_no_position_from_the_text_of_a_stop_or_a_tool_line() {
+    let (base, first) = circle_program();
+    // the circle starts at (40, 20), where the rapid before the plunge put the tool; put a stop with X/Y words after the plunge
+    let mut p = base.clone();
+    p.events.insert(first, stop("move X10 Y2 away"));
+    let on = props(&[(ARCS, PropValue::Bool(true))]);
+    for d in [Dialect::Grbl, Dialect::Mach] {
+        let r = render_props(builtin(d), &p, &on);
+        // the same arcs as without the stop: the run starts at (40, 20)
+        let arcs = |r: &Rendered| r.lines.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).cloned().collect::<Vec<_>>();
+        assert_eq!(arcs(&r), arcs(&render_props(builtin(d), &base, &on)), "{d:?}");
+        assert!(r.lines.iter().any(|l| l.contains("X10 Y2")), "{d:?}: the message is in the text");
+        // the text fitter, reading "X10 Y2" as the position, starts elsewhere
+        let mut plain = p.clone();
+        plain.meta.troch.clear();
+        let text = crate::arcs::fit_arcs(&render(d, &plain).lines, 3, 1.0).0;
+        assert_ne!(arcs(&r), text.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).cloned().collect::<Vec<_>>(), "{d:?}");
+    }
+    // a Mach3 tool line with X and Y words in the tool's name: no position either
+    let mut t = base.clone();
+    t.events.insert(first, tool(1, "X5 Y-3 cutter"));
+    let r = render_props(builtin(Dialect::Mach), &t, &on);
+    assert!(r.lines.contains(&"T1 M6 (Tool 1: X5 Y-3 cutter)".to_string()));
+    assert_eq!(r.arcs, render_props(builtin(Dialect::Mach), &base, &on).arcs);
+}
+
+/// A trochoidal range that starts with its cuts: the fitter knows where the tool is from the moves before the range, so the first
+/// cut can start an arc (before phase 4a the position was unknown until the range itself gave X and Y).
+#[test]
+fn a_range_starts_from_where_the_program_has_the_tool() {
+    let (mut p, first) = circle_program();
+    p.meta.troch = vec![(first, first + 48)];
+    let r = render(Dialect::Grbl, &p);
+    let i = r.lines.iter().position(|l| l == "G1 Z-1 F200").unwrap();
+    assert!(r.lines[i + 1].starts_with("G3 ") && r.lines[i + 1].ends_with(" F800"), "the first cut starts the first arc: {:?}", &r.lines[i..i + 3]);
+    assert_eq!(r.source[i + 1], Some(first));
+    // the same arcs as a range that starts before the rapid to the circle
+    let mut q = p.clone();
+    q.meta.troch = vec![(first - 2, first + 48)];
+    assert_eq!(render(Dialect::Grbl, &q).lines, r.lines);
 }

@@ -1,10 +1,11 @@
 //! The post engine: a [`Program`] rendered with a [`Package`].
 //!
 //! Steps, in the order the generator ran them before the IR:
-//! 1. **Arcs.** Runs of short cuts are fitted as arcs (`arcs::fit_items`) on the numbers as the post writes them (in the output
+//! 1. **Arcs.** Runs of short cuts are fitted as arcs (`arcs::fit_items_from`) on the numbers as the post writes them (in the output
 //!    units, rounded by the X/Y format): over the whole program with the `arcs` property on, else over the trochoidal ranges only;
-//!    nothing when `caps.arcs = "none"` (with a note). Fitting comes before rendering, so that a post with modal words renders the
-//!    arcs in order.
+//!    nothing when `caps.arcs = "none"` (with a note). The fitter's position comes from the program's moves only (from where the tool
+//!    is at the start of a range), never from the text of other lines. Fitting comes before rendering, so that a post with modal words
+//!    renders the arcs in order.
 //! 2. **Events.** Each event through its handler's template, in order: a fitted arc through `on_circular`, in place of the cuts it
 //!    replaces. The engine keeps the full current position in work mm (for `{X:park}`, modal axes and an `Arc` event's centre),
 //!    what each modal word last wrote and the last motion code.
@@ -78,8 +79,8 @@ struct Renderer<'a> {
     st: State,
     lines: Vec<String>,
     source: Vec<Option<usize>>,
-    /// Whether each line is a comment (only kept while reading lines for the arc fitter).
-    comments: Option<Vec<bool>>,
+    /// A scratch renderer of the arc plan: it only counts the lines an event writes.
+    planning: bool,
     /// The events that are tool changes, in order, and how many have been rendered.
     tools: &'a [usize],
     tool_k: usize,
@@ -108,7 +109,7 @@ impl Package {
         let k = m.units.factor();
         let tools: Vec<usize> = prog.events.iter().enumerate().filter(|(_, e)| matches!(e, Event::ToolChange { .. })).map(|(i, _)| i).collect();
         let mut r = Renderer { pkg: self, prog, props: &props, inch, k, st: State::default(), lines: Vec::with_capacity(prog.events.len() + 8),
-                               source: Vec::with_capacity(prog.events.len() + 8), comments: None, tools: &tools, tool_k: 0, scratch: String::new(), dropped_dwells: 0 };
+                               source: Vec::with_capacity(prog.events.len() + 8), planning: false, tools: &tools, tool_k: 0, scratch: String::new(), dropped_dwells: 0 };
         let mut notes = Vec::new();
         let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, &mut notes)?;
 
@@ -206,9 +207,20 @@ impl<'a> Renderer<'a> {
         let mut count = 0;
         let mut items: Vec<Item> = Vec::new();
         let mut from: Vec<usize> = Vec::new();
+        // the program's own position (work mm) up to the range being planned: where the tool is when the range starts
+        let (mut px, mut py, mut walked) = (None, None, 0usize);
         for (a, b) in ranges {
             items.clear();
             from.clear();
+            for e in &self.prog.events[walked.min(a)..a] {
+                let to = match e { Event::Rapid { to } | Event::Feed { to, .. } => Some(to), Event::Arc(c) => Some(&c.to), Event::ProgramEnd { park: Some(p) } => Some(p), _ => None };
+                if let Some(to) = to {
+                    px = to.x().or(px);
+                    py = to.y().or(py);
+                }
+            }
+            walked = walked.max(a);
+            let start = match (rd(&xf, px), rd(&yf, py)) { (Some(x), Some(y)) => Some([x, y]), _ => None };
             for i in a..b.min(n) {
                 match &self.prog.events[i] {
                     Event::Feed { to, write_feed, .. } if to.z().is_none() && (to.x().is_some() || to.y().is_some()) => {
@@ -217,21 +229,21 @@ impl<'a> Renderer<'a> {
                     }
                     Event::Feed { to, .. } | Event::Rapid { to } => { items.push(Item::Other { x: rd(&xf, to.x()), y: rd(&yf, to.y()) }); from.push(i); }
                     Event::Arc(c) => { items.push(Item::Other { x: rd(&xf, c.to.x()), y: rd(&yf, c.to.y()) }); from.push(i); }
-                    // any other event: the lines it writes, read the way the text fitter read them (a comment gives nothing, other lines
-                    // the X and Y words in them); an event that writes no line is not there for the fitter
+                    // any other event: each line it writes breaks a run, as a line did for the text fitter, but gives no position: the
+                    // position comes from the program's moves only, never from X/Y words in a stop message or a tool name (the text
+                    // fitter read those, phase 4a); an event that writes no line is not there for the fitter
                     _ => {
                         let mut s = Renderer { pkg: self.pkg, prog: self.prog, props: self.props, inch, k, st: State::default(), lines: vec![], source: vec![],
-                                               comments: Some(vec![]), tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(), dropped_dwells: 0 };
+                                               planning: true, tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(), dropped_dwells: 0 };
                         s.event(i)?;
-                        for (l, c) in s.lines.iter().zip(s.comments.unwrap_or_default()) {
-                            let (x, y) = if c { (None, None) } else { arcs::xy(l) };
-                            items.push(Item::Other { x, y });
+                        for _ in &s.lines {
+                            items.push(Item::Other { x: None, y: None });
                             from.push(i);
                         }
                     }
                 }
             }
-            for f in arcs::fit_items(&items, dec, k, sweep) {
+            for f in arcs::fit_items_from(&items, start, dec, k, sweep) {
                 fits.push(Fit { first: from[f.first], last: from[f.last], end: f.end, ij: f.ij, cw: f.cw });
                 count += 1;
             }
@@ -293,8 +305,8 @@ impl<'a> Renderer<'a> {
             Event::Dwell { seconds, why } => {
                 let dwell = match caps.dwell { DwellUnit::Seconds => Some(*seconds), DwellUnit::Milliseconds => Some(seconds * 1000.0), DwellUnit::None => None };
                 let flags = match why { DwellWhy::SpinUp => Flag::SpinUp, DwellWhy::Requested => Flag::Requested }.bit();
-                // the scratch renderers of the arc plan (`comments` kept) do not count
-                if dwell.is_none() && *why == DwellWhy::Requested && self.comments.is_none() { self.dropped_dwells += 1; }
+                // the scratch renderers of the arc plan do not count
+                if dwell.is_none() && *why == DwellWhy::Requested && !self.planning { self.dropped_dwells += 1; }
                 self.handler(Handler::Dwell, &Ev { flags, dwell, ..Ev::default() }, i)
             }
             Event::Rapid { to } => {
@@ -352,7 +364,6 @@ impl<'a> Renderer<'a> {
             if let Some(l) = self.line(line, ev, style) {
                 self.lines.push(l);
                 self.source.push(Some(src));
-                if let Some(c) = self.comments.as_mut() { c.push(line.comment); }
             }
         }
         Ok(())

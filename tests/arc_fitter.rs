@@ -7,6 +7,11 @@
 //! sample, the snapshot projects and the trochoidal case), in GRBL, Mach3 / LinuxCNC and Marlin (grblHAL and FluidNC are GRBL's
 //! package with another name), metric and imperial: over the whole program (arcs on) and over the trochoidal ranges alone (arcs
 //! off).
+//!
+//! Since phase 4a the engine's fitter takes its position from the program's moves only: the text fitter also read X/Y words from other
+//! lines (a stop message "M0 ; move X10 Y2 away", a Mach3 tool line "T1 M6 (Tool 1: X5 bit)") and did not know the position at the
+//! start of a trochoidal range. None of these programs shows the difference (so they still agree line for line); the golden case
+//! `arc-start-after-stop` and `post::tests::the_fitter_takes_no_position_from_the_text_of_a_stop_or_a_tool_line` do.
 use putiacnc_core::model::{Machine, ProjectData};
 use putiacnc_core::post::{builtin, text, CommentStyle, Dialect, Package, Post, PostCtx, PropValue, Rendered};
 use putiacnc_core::program::Program;
