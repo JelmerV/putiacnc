@@ -133,6 +133,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut changed = false;
     let mut geom = false;
+    let mut navigate=None;
     let _ = n;
     // shapes of a locked drawing cannot be moved, resized or aligned
     let locked = sel.iter().any(|&i| d.shape_locked(&d.loops[i]) || d.loops[i].grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)));
@@ -161,9 +162,11 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 if crate::icons::small_toggle_button(ui, Icon::Lock, app.selection_aspect_lock, if app.selection_aspect_lock { tr("Unlock aspect ratio: change width and height independently") } else { tr("Lock aspect ratio: changing width or height keeps the selection's proportions") }).clicked() { app.selection_aspect_lock = !app.selection_aspect_lock; }
                 ui.weak(crate::widgets::len_unit(ui));
             });
+            let usage=crate::usedby::row(ui,d,&sel);changed|=usage.changed;navigate=usage.navigate;
         });
     });
     app.bars_bottom = app.bars_bottom.max(_bar.response.rect.bottom());
+    if let Some(id)=navigate {app.show_right=true;app.tab=crate::app::RightTab::Ops;app.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
     if locked { geom = false; }
     if geom {
         let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();

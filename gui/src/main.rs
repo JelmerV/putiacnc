@@ -58,6 +58,7 @@ mod widgets;
 mod zoomcard;
 mod display_dpi;
 mod recovery;
+mod usedby;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
