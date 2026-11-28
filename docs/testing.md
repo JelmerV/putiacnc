@@ -28,13 +28,12 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   arc fitting on the events with the old text fitter on every golden project (since phase 4a the engine takes the fitter's position
   from the program only; the golden case `arc-start-after-stop` shows the difference). To try a package by hand:
   `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
-- **Machines and the CLI** (`src/machines.rs`, `src/post/machine.rs`, `tests/machine_folders.rs`, `tests/cli.rs`): machine folders on a temp
-  config dir (the old `machines.json` of `tests/fixtures/old-format/` moves into folders once, every test project then writes on each moved
-  machine what it wrote on that machine before, a second load changes nothing), `.putiamachine` export and import (round trip, a taken id or
-  folder, paths outside the folder, a broken post imported but reported, not exported), old projects and machine lists in the new form, and
-  `putia-gcode` run as a person runs it: `--machine` with a copy of a built-in as the machine's own post gives the same bytes, `-o` without an
-  extension, a CRLF post, `--check-post` on every built-in and on a broken package, a missing or broken own post (exit 1, no file written).
-  `MIGRATE_CONFIG=<dir> cargo test --test machine_folders -- --ignored migrate_a_config_dir` moves a config dir's old list into folders.
+- **Machines and the CLI** (`src/machines.rs`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
+  folders, `.putiamachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
+  cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
+  an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
+  comments, line numbers and CRLF. Preserving legacy machines/settings or recovering interrupted legacy migrations is not a release
+  gate; existing compatibility readers and their unit tests are best-effort helpers.
 - **Replay** (`tests/replay.rs`, `tests/common`): the G-code text is played back the way the 3D preview does it (steps with their line, arcs cut into short pieces, stops, waits, tools) and held to what the generator says: cutting length, time, end point, the passes and their lowest Z, the second tool, the levelling lap. Every random project goes through the same check.
 - **Random projects** (`tests/random_projects.rs`): projects built from a seed (stock, tools, one to three operations
   of every kind including inlay, shapes with holes, a random machine) go through the generator and the independent

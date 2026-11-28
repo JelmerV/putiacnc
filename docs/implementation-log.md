@@ -1048,3 +1048,43 @@ static lookup or a cached package) costs nothing measurable.
 - **`PostPackage.folder` is a label** (`machines/<folder>`), not a path; `Store::folder_of(id)` gives the real folder.
 - The tool rack tab (4b/4c) edits the list machine; `machine_edited` → `apply_to_project` puts it on the project copy, as for every
   other machine setting.
+
+
+## Phase 4a review fixes (28 Nov 2026)
+
+Scope correction from the owner: preserving legacy settings and machines is no longer a requirement. The two review findings about
+legacy dialect migration and interrupted legacy migration are removed from the acceptance criteria. The old comparative migration
+gate (`tests/machine_folders.rs`) is removed. Existing compatibility readers and unit tests remain as best-effort support for old
+examples and fixtures; the migration observations above describe the original implementation, not a release guarantee.
+
+The four remaining review findings are fixed:
+
+- Inline property defaults take the same validation path as machine overrides, including enum defaults and the CR/LF check. A
+  semicolon comment cannot hide a newline followed by an untracked command through a default. Multiline `start_code` remains valid
+  when it is not interpolated inside a template line.
+- `post.extension` is checked when the manifest loads, with its source line. Empty means no suffix; otherwise it is a portable file
+  suffix beginning with an ASCII letter/digit and containing letters/digits, `_`, `-` or internal dots, without a trailing dot.
+  A path such as `../tap` fails both lint and export with exit 1 instead of reaching `Path::with_extension` and panicking.
+- `installed_post_note` compares the effective post selection: unused local files beside an installed built-in do not suppress the
+  warning for a project's local post with the same file hash. The CLI keeps the project's copy and reports the selected built-in;
+  GUI synchronization shows its existing warning before using the installed selection.
+- `Output.comments` carries the selected post's comment style into `summary::add_header` and split annotations. `none` adds no
+  annotations; `semicolon` uses semicolon comments; numbering and CRLF remain consistent for whole, split and plug-piece programs.
+
+**Reviewed golden change:** 89 Marlin `.nc` files change only whole-line summary/split comments from `(text)` to `; text` (with the
+comment contents trimmed as the post engine already does). Every changed line was checked against that exact transformation;
+line counts, executable commands, moves, notes, other built-in snapshots and all `tests/data/tx35/` reference fixtures are unchanged.
+This intentionally corrects Marlin's exported comment syntax; the earlier no-output-change statement does not cover this fix.
+
+Regression coverage: post-engine defaults/enum defaults and portable suffixes; real CLI lint/export failures with no file written;
+CLI and GUI post-switch warnings with unchanged package files; whole, per-operation, per-tool and separate-plug exports using
+semicolon/no comments, continuous line numbers and uniform CRLF (`tests/post_exports.rs`).
+
+Validation after the review fixes:
+
+- `cargo test --workspace`: 50 test binaries, 833 passed, 0 failed, 11 ignored (the removed legacy gate included one ignored helper).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `cargo build -p putiacnc-gui`: passed.
+- Real `putia-gcode --check-post` and project exports reject the multiline-default and path-extension reproductions with exit 1,
+  no output file. A `comments = "none"` export contains neither a summary nor parenthesized annotations.
+- The built GUI opened a current-format local-post project while the installed machine selected `builtin:mach` with the same
+  retained `post.toml`. The visible warning banner reported the change and the G-code panel showed Mach3 / LinuxCNC.
