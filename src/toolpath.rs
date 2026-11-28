@@ -74,6 +74,8 @@ pub struct Output {
     /// The post's file extension (without the dot) and line ending: how the program is written to a file (`write_program`).
     pub extension: String,
     pub line_ending: crate::post::LineEnding,
+    /// Comment syntax for summary and split-file annotations added after rendering.
+    pub comments: crate::post::CommentStyle,
 }
 
 impl Output {
@@ -2331,7 +2333,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.time += after - before;
         e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
     }
-    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending })
+    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion

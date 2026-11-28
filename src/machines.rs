@@ -106,13 +106,16 @@ pub fn apply_to_project(d: &mut ProjectData, m: &Machine) {
 pub fn installed_post_note(copy: &Machine, installed: &Machines) -> Option<String> {
     let mine = copy.post_package.as_ref().filter(|_| crate::post::machine::choice(copy.post.as_deref()) == PostChoice::Local)?;
     let other = installed.get(&copy.id)?;
-    let (theirs, folder) = match &other.post_package {
+    let local = crate::post::machine::choice(other.post.as_deref()) == PostChoice::Local;
+    // A built-in can have unused post.toml files beside it. Their hash does not identify the post it actually uses.
+    let (theirs, folder) = match other.post_package.as_ref().filter(|_| local) {
         Some(p) => (p.hash.as_str(), p.folder.as_str()),
         None => ("", ""),
     };
-    if theirs == mine.hash { return None; }
+    if local && theirs == mine.hash { return None; }
     let short = |h: &str| if h.is_empty() { "none".to_string() } else { h.chars().take(12).collect() };
-    Some(format!("{}: this project's copy of its post (hash {}) differs from the installed machine's (hash {}{}); the project's copy is used. \
+    let selected = other.post.as_deref().unwrap_or("builtin:grbl");
+    Some(format!("{}: this project's copy of its post (hash {}) differs from the installed machine's (post {selected}, hash {}{}); the project's copy is used. \
                   To use the installed one, choose the machine again in File → Machines, or give its folder with --machine.",
                  crate::post::machine::machine_label(copy), short(&mine.hash), short(theirs), if folder.is_empty() { String::new() } else { format!(", {folder}") }))
 }
@@ -1025,6 +1028,11 @@ mod tests {
         assert_eq!(installed_post_note(&own(&src("A")), &installed), None);
         let n = installed_post_note(&own(&src("B")), &installed).unwrap();
         assert!(n.contains("machine \"TX\"") && n.contains("machines/tx") && n.contains("project's copy is used"), "{n}");
+        // Selecting a built-in leaves the local files on disk, but it changes the effective post even with an identical hash.
+        let mut switched = installed.clone();
+        switched.list[0].post = Some("builtin:mach".into());
+        let n = installed_post_note(&own(&src("A")), &switched).unwrap();
+        assert!(n.contains("post builtin:mach, hash none") && n.contains("project's copy is used"), "{n}");
         // a built-in post, or a machine that is not installed: nothing to say
         assert_eq!(installed_post_note(&Machine { id: "tx".into(), ..Machine::default() }, &installed), None);
         assert_eq!(installed_post_note(&Machine { id: "other".into(), ..own(&src("B")) }, &installed), None);

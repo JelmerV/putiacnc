@@ -75,7 +75,7 @@ struct PostToml {
     format_version: i64,
     name: String,
     #[serde(default)]
-    extension: Option<String>,
+    extension: Option<Spanned<String>>,
     #[serde(default)]
     line_ending: Option<LineEnding>,
 }
@@ -220,6 +220,13 @@ impl Package {
         }
         let m: Manifest = toml::from_str(src).map_err(|e| toml_err(e, ""))?;
         if m.post.name.trim().is_empty() { return Err(fail(None, "[post] name is empty: give the post a name".into())); }
+        let extension = m.post.extension.as_ref().map_or("nc", |e| e.get_ref().as_str());
+        // A suffix is used by Path::with_extension on every supported OS. Reject paths here, before lint/export can succeed or panic.
+        if !extension.is_empty() && (!extension.starts_with(|c: char| c.is_ascii_alphanumeric()) || extension.ends_with('.')
+            || !extension.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))) {
+            return Err(fail(m.post.extension.as_ref().map(|e| e.span().start),
+                "[post] extension must be a file suffix such as \"nc\" or \"tap\", without a leading dot or a path (letters, digits, _, -, internal dots; empty for no suffix)".into()));
+        }
 
         let d = Caps::default();
         let c = &m.caps;
@@ -367,7 +374,7 @@ impl Package {
         }
 
         Ok(Package {
-            file: file.to_string(), builtin: false, prop_in_line, name: m.post.name.clone(), extension: m.post.extension.clone().unwrap_or_else(|| "nc".into()),
+            file: file.to_string(), builtin: false, prop_in_line, name: m.post.name.clone(), extension: extension.to_string(),
             line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates,
         })
     }

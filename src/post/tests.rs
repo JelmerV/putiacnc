@@ -1029,6 +1029,33 @@ fn a_property_a_template_writes_in_a_line_must_be_one_line() {
 }
 
 #[test]
+fn inline_property_defaults_cannot_hide_extra_commands_in_comments() {
+    for (kind, options) in [("text", ""), ("enum", ", options = [\"hello\\nG0 X999\"]")] {
+        let p = pkg(&format!("[caps]\ncomments = \"semicolon\"\n[properties]\nnote = {{ type = \"{kind}\", default = \"hello\\nG0 X999\"{options} }}\n[templates]\non_open = \"({{prop.note}})\"\n"));
+        let e = p.render(&Program { events: vec![Event::Setup], ..Default::default() }, &ctx()).unwrap_err();
+        assert!(e.message.contains("`note` has more than one line"), "{kind}: {e}");
+    }
+    // A default intended for separate start-code lines is still valid when no template interpolates it.
+    let p = pkg("[properties]\nstart_code = { type = \"text\", default = \"M8\\nG4 P1\" }\n");
+    let r = render_with(&p, &Program { events: vec![Event::Setup], ..Default::default() });
+    assert!(r.lines.contains(&"M8".to_string()) && r.lines.contains(&"G4 P1".to_string()));
+}
+
+#[test]
+fn extensions_are_portable_file_suffixes() {
+    for extension in ["../tap", "a/b", "a\\b", "C:tap", ".tap", "nc.", "a\nb", "a\0b"] {
+        let src = format!("[post]\nformat_version = 1\nname = \"T\"\nextension = {}\n", serde_json::to_string(extension).unwrap());
+        let e = Package::load("bad-extension.toml", &src).unwrap_err();
+        assert_eq!(e.line, Some(4), "{extension:?}: {e}");
+        assert!(e.message.contains("extension must be a file suffix"), "{extension:?}: {e}");
+    }
+    for extension in ["", "nc", "tap", "NC", "g-code_1", "nc.txt"] {
+        let p = Package::load("ok.toml", &format!("[post]\nformat_version = 1\nname = \"T\"\nextension = \"{extension}\"\n")).unwrap();
+        assert_eq!(p.extension(), extension);
+    }
+}
+
+#[test]
 fn the_names_putiacnc_reads_must_have_their_type() {
     for (key, bad) in [(LINE_NUMBERS, "text"), (ARCS, "int"), (START_CODE, "bool"), (END_CODE, "number"), (STOP_SPINDLE_BEFORE_TOOL_CHANGE, "text")] {
         let default = match bad { "text" => "\"x\"", "int" | "number" => "1", _ => "true" };

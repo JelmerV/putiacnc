@@ -164,7 +164,8 @@ impl Package {
             return Err(fail(format!("{who}: its post property `{k}` is not a property of the post \"{}\" (its properties: {have}): correct the name, or remove it from the machine's settings (post_props in machine.json)", self.name)));
         }
         self.props.iter().enumerate().map(|(i, p)| {
-            let Some(v) = ctx.props.get(&p.key) else { return Ok(p.default.clone()) };
+            // Defaults reach the same templates as overrides, so they need the same validation (including line breaks).
+            let v = ctx.props.get(&p.key).unwrap_or(&p.default);
             let given = v;
             let v = match (&p.kind, v) {
                 (PropKind::Bool, PropValue::Bool(_)) | (PropKind::Int, PropValue::Int(_)) | (PropKind::Number, PropValue::Number(_)) | (PropKind::Text, PropValue::Text(_)) => Some(v.clone()),

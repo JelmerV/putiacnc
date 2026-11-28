@@ -607,6 +607,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn opening_a_local_project_warns_when_the_installed_machine_selected_a_builtin() {
+        let mut a = App::new(None);
+        let mut copy = putiacnc_core::model::Machine { id: "post-switch-warning".into(), name: "Shop".into(), post: Some("local".into()), ..Default::default() };
+        copy.post_package = Some(putiacnc_core::model::PostPackage::new("machines/shop",
+            [("post.toml".to_string(), putiacnc_core::post::Dialect::Grbl.source().to_string())].into()));
+        let mut installed = copy.clone();
+        installed.post = Some("builtin:mach".into());
+        a.machines = machs::Machines { v: 1, def: installed.id.clone(), list: vec![installed] };
+        a.project.data.machine = Some(copy);
+        a.sync_machine();
+        assert_eq!(a.project.data.post_name(), "Mach3 / LinuxCNC");
+        assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
+        assert!(a.error.as_deref().is_some_and(|e| e.contains("another version of the post of \"Shop\"")));
+    }
+
+    #[test]
     fn switching_machine_switches_the_units_shown() {
         let mut a = App::new(None);
         let mm = a.machines.list[0].id.clone();

@@ -102,3 +102,10 @@ integers, but `sin`, `cos`, `atan2`, `powf` and `exp` come from the platform's m
 bit between Linux, macOS and Windows. After rounding to 3 decimals (4 in inches) that very rarely flips a digit: if a
 coordinate differs by exactly one unit in the last place on another platform, that is the cause, not a regression.
 `tests/golden/** -text` in `.gitattributes` keeps the LF line endings on Windows checkouts.
+
+## Phase 4a review correction
+
+Summary headers and split-file annotations now obey `caps.comments`, including the built-in Marlin post's `semicolon` style.
+The reviewed Marlin changes replace whole-line parenthesized annotations with semicolon comments; commands, coordinates,
+feeds, pauses, line counts and notes are unchanged. Other built-in snapshots remain byte-identical. A local post with
+`comments = "none"` gets no summary or split annotations (`tests/post_exports.rs`).

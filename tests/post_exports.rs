@@ -1,0 +1,72 @@
+//! Annotations added after the post renders must obey its comment style, numbering and line ending too.
+use putiacnc_core::{generate, load_project, model::PostPackage, pieces, post::{Dialect, PropValue}, split::{generate_files, Split}, Units};
+use std::fs;
+use std::path::Path;
+
+fn project(style: &str, numbered: bool) -> putiacnc_core::ProjectData {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut d = load_project(&fs::read_to_string(root.join("tests/data/hardware_m0_aircut.project.json")).unwrap()).unwrap().data;
+    let src = Dialect::Grbl.source().replace("comments = \"paren\"", &format!("comments = \"{style}\""))
+        .replace("line_ending = \"lf\"", "line_ending = \"crlf\"")
+        .replace("?stop: M0 ; {message}", "?stop: M0").replace("?optional_stop: M1 ; {message}", "?optional_stop: M1");
+    let m = d.machine.get_or_insert_with(Default::default);
+    m.post = Some("local".into());
+    m.post_package = Some(PostPackage::new("machines/comments", [("post.toml".to_string(), src)].into()));
+    m.post_props.clear();
+    m.post_props.insert("line_numbers".into(), PropValue::Bool(numbered));
+    d
+}
+
+fn check(out: &putiacnc_core::Output, style: &str, numbered: bool) {
+    let text = out.program_text();
+    assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']), "uniform CRLF");
+    let lines: Vec<_> = out.lines.iter().enumerate().map(|(i, l)| {
+        if numbered {
+            let prefix = format!("N{} ", (i + 1) * 10);
+            l.strip_prefix(&prefix).expect("continuous numbering")
+        } else { l.as_str() }
+    }).collect();
+    assert!(lines.iter().all(|l| !l.split(';').next().unwrap().contains(['(', ')'])), "no parenthesized annotations outside semicolon comments");
+    if style == "none" {
+        assert!(lines.iter().all(|l| !l.contains(';')), "no comments at all");
+    } else {
+        assert_eq!(lines[0], "; Summary, written by PutiaCNC");
+    }
+}
+
+#[test]
+fn whole_and_split_exports_obey_the_posts_annotation_style() {
+    for style in ["none", "semicolon"] {
+        for numbered in [false, true] {
+            let d = project(style, numbered);
+            let raw = generate(&d, Units::Metric).unwrap();
+            let whole = pieces::generate_parts(&d, Units::Metric).unwrap();
+            check(&whole[0].out, style, numbered);
+            // Added comments never change the moves the final text describes.
+            let before = putiacnc_core::verify::trace(&raw.lines);
+            let after = putiacnc_core::verify::trace(&whole[0].out.lines);
+            assert_eq!((before.cut_moves, before.cut_len_mm), (after.cut_moves, after.cut_len_mm));
+            for mode in [Split::PerOperation, Split::PerTool] {
+                let files = generate_files(&d, Units::Metric, mode).unwrap();
+                assert!(files.len() > 1);
+                for f in &files { check(&f.out, style, numbered); }
+                if style == "semicolon" {
+                    assert!(files[0].out.lines.iter().any(|l| l.contains("; File 1 of")));
+                    if mode == Split::PerOperation { assert!(files[0].out.lines.iter().any(|l| l.contains("; After this file:"))); }
+                    assert!(files[1].out.lines.iter().any(|l| l.contains("; Before you start:")));
+                }
+            }
+            // A separate plug piece gets the same annotation rules as the main part.
+            let mut inlay = putiacnc_core::shapes::blank_project().data;
+            inlay.machine = d.machine.clone();
+            inlay.loops.push(putiacnc_core::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+            putiacnc_core::shapes::add_operation(&mut inlay, &[0].into(), "inlay");
+            let (pocket, plug) = (inlay.ops[0].id, inlay.ops[1].id);
+            let piece = pieces::default_piece(&inlay.stock);
+            putiacnc_core::shapes::put_plug_on_piece(&mut inlay, pocket, plug, Some(piece));
+            let parts = pieces::generate_parts(&inlay, Units::Metric).unwrap();
+            assert_eq!(parts.len(), 2);
+            for p in &parts { check(&p.out, style, numbered); }
+        }
+    }
+}

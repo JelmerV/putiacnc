@@ -167,6 +167,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
 /// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
 /// program changes (the comments are ignored by every sender and by the 3D replay).
 pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: bool) {
+    if out.comments == crate::post::CommentStyle::None { return; }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
     let rows = crate::i18n::english(|| describe(data, out, units, piece));
     let mut head = vec!["(Summary, written by PutiaCNC)".to_string()];
@@ -187,10 +188,11 @@ pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: boo
         }
         if !line.is_empty() { flush(&mut line, &mut first); }
     }
+    let head = head.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l));
     let numbered = out.numbered;
     let mut old: Vec<String> = std::mem::take(&mut out.lines);
     if numbered { old = old.iter().map(|l| strip_number(l).to_string()).collect(); }
-    head.extend(old);
+    let head = head.chain(old).collect();
     out.lines = if numbered { crate::toolpath::number_lines(head) } else { head };
 }
 

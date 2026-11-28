@@ -1,16 +1,16 @@
-N10 (Summary, written by PutiaCNC)
-N20 (Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the)
-N30 (                        speed shown, and again before a tool change and at the end to stop it.)
-N40 (                        There is no work coordinate system: jog to the zero of the job and set)
-N50 (                        it with G92 X0 Y0 Z0 first.)
-N60 (Tools:                  3 mm flat end mill, 6 mm flat end mill. No tool change.)
-N70 (Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at)
-N80 (                        12000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,)
-N90 (                        then touch off Z 0 and resume', 'Start the spindle at 10000 rpm, then)
-N100 (                        resume', 'Stop the spindle, then resume'. Resume it when you are)
-N110 (                        ready; the spindle starts again by itself.)
-N120 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 11 s in all.)
-N130 (End:                    Lifts to Z 5 mm, goes to X0 Y0.)
+N10 ; Summary, written by PutiaCNC
+N20 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+N30 ; speed shown, and again before a tool change and at the end to stop it.
+N40 ; There is no work coordinate system: jog to the zero of the job and set
+N50 ; it with G92 X0 Y0 Z0 first.
+N60 ; Tools:                  3 mm flat end mill, 6 mm flat end mill. No tool change.
+N70 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
+N80 ; 12000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
+N90 ; then touch off Z 0 and resume', 'Start the spindle at 10000 rpm, then
+N100 ; resume', 'Stop the spindle, then resume'. Resume it when you are
+N110 ; ready; the spindle starts again by itself.
+N120 ; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 11 s in all.
+N130 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 N140 ; PutiaCNC - Marlin (no spindle control)
 N150 ; Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface
 N160 G21 G90

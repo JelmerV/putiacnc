@@ -33,7 +33,9 @@ line_ending = "lf"
 
 `format_version` must be `1`: a manifest for another version is refused with a message, before anything else is read.
 `extension` is the file name's ending when the export or `putia-gcode -o` is given a name without one; `line_ending = "crlf"`
-ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PutiaCNC always did.
+ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PutiaCNC always did. The extension
+is a filename suffix without a leading dot: letters, digits, `_`, `-` and internal dots, beginning with a letter or digit and ending
+without a dot. Empty means no suffix. Paths and other characters are rejected with the manifest line before export.
 
 ```toml
 [caps]
@@ -59,7 +61,7 @@ The generator reads the capabilities **before** it generates, so they decide whi
 | `length_offset` | `false`, `true` | With `atc`, the default `on_section_tool` adds `G43 H{tool.offset}`, and the export checks that every `M6` is followed by a `G43` with that tool's `H` before the first Z move. With `atc`, `required` and `false`, the export notes that every tool after the first relies on the controller's own length handling. |
 | `spindle` | `controlled`, `manual` | `manual`: no spindle commands and no spin-up wait; the program stops and asks the operator to start the spindle (and to stop it before a pause, a tool change and at the end). |
 | `dwell` | `seconds`, `milliseconds`, `none` | The unit of `{P}`. `milliseconds`: seconds × 1000, for controllers whose `G4` reads `P` as milliseconds (Marlin); give `P` a format with `decimals` (the Marlin built-in has `decimals = 0`), as seconds × 1000 is not always a whole number in floating point. `none`: no spin-up wait, and `{P}` has no value. |
-| `comments` | `paren`, `semicolon`, `none` | How comment lines are written (see Templates). |
+| `comments` | `paren`, `semicolon`, `none` | How comment lines, the exported summary and split annotations are written (`none` omits them). |
 | `wcs_count` | `6` | Work offsets the controller has: 1 to 9. The job's choice beyond that is written as G54. |
 | `max_line_len` | none | A longer line stops the export. |
 
@@ -264,7 +266,8 @@ park_z = { type = "number", default = 30, title = "Park height" }
 ```
 
 Types: `bool`, `int`, `number`, `text`, `enum` (with `options = ["a", "b"]`). A `bool` property switches `?name:` lines;
-any property is written with `{prop.name}` (a value written that way must be one line).
+any property is written with `{prop.name}`. Inline values must contain no CR or LF, including manifest defaults and enum
+options chosen as defaults. Put multiline startup commands in `start_code` without interpolating it inside a template line.
 
 The values are the machine's: `post_props` in its `machine.json` (and in the project's copy of the machine), a property left
 out takes the package's default. The machine manager writes them (phase 4c generates a form for any package; phase 4a's

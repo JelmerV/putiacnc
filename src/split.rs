@@ -147,12 +147,14 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
             }
         }
         let mut lines = std::mem::take(&mut out.lines);
-        if !top.is_empty() { lines.splice(0..0, top); }
+        if !top.is_empty() { lines.splice(0..0, top.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l))); }
         if let Some(m) = after {
             // before the lift and the stop at the end, so the program still ends with its own last line
             if gi + 1 < n {
                 let at = lines.iter().rposition(|x| x.trim_end().ends_with("M5")).unwrap_or(lines.len());
-                lines.insert(at, format!("(After this file: {})", comment_text(&m)));
+                if let Some(l) = crate::post::text::comment_line(out.comments, &format!("After this file: {}", comment_text(&m))) {
+                    lines.insert(at, l);
+                }
             }
         }
         out.lines = lines;

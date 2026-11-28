@@ -35,6 +35,49 @@ fn machine_folder(dir: &Path, project_file: &str, post: &str, files: &[(&str, &s
 }
 
 #[test]
+fn invalid_defaults_and_extensions_fail_lint_and_export_without_writing() {
+    let t = temp("invalid-default-extension");
+    let folder = t.join("machine");
+    let out = t.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let multiline = Dialect::Grbl.source().replace("comments = \"paren\"", "comments = \"semicolon\"")
+        .replace("[properties]", "[properties]\nnote = { type = \"text\", default = \"hello\\nG0 X999\" }")
+        .replace("on_section_tool = \"(Tool: {tool.name|comment})\"", "on_section_tool = \"({prop.note})\"");
+    let bad_extension = Dialect::Grbl.source().replace("extension = \"nc\"", "extension = \"../tap\"");
+    for (src, problem) in [(&multiline, "`note` has more than one line"), (&bad_extension, "extension must be a file suffix")] {
+        machine_folder(&folder, &project("outside_holes"), "local", &[("post.toml", src)]);
+        for args in [vec!["--check-post".to_string(), folder.display().to_string()],
+                     vec![project("outside_holes"), "--machine".into(), folder.display().to_string(), "-o".into(), out.join("job").display().to_string()]] {
+            let o = run(&args.iter().map(String::as_str).collect::<Vec<_>>(), &t);
+            assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+            assert!(stderr(&o).contains(problem), "{}", stderr(&o));
+            assert!(o.stdout.is_empty() && files_in(&out).is_empty(), "no program or file on failure");
+        }
+    }
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn exported_summary_obeys_the_posts_comment_style_and_line_ending() {
+    let t = temp("comment-style");
+    let folder = t.join("machine");
+    for style in ["none", "semicolon"] {
+        let src = Dialect::Grbl.source().replace("comments = \"paren\"", &format!("comments = \"{style}\""))
+            .replace("line_ending = \"lf\"", "line_ending = \"crlf\"");
+        machine_folder(&folder, &project("outside_holes"), "local", &[("post.toml", &src)]);
+        let path = t.join(format!("{style}.nc"));
+        let o = run(&[&project("outside_holes"), "--machine", folder.to_str().unwrap(), "-o", path.to_str().unwrap()], &t);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let text = fs::read_to_string(path).unwrap();
+        assert!(!text.contains(['(', ')']), "{style}: no parenthesized header");
+        assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']));
+        assert_eq!(text.starts_with("; Summary, written by PutiaCNC\r\n"), style == "semicolon");
+        if style == "none" { assert!(!text.contains("Summary") && !text.contains(';')); }
+    }
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
 fn a_copy_of_a_built_in_as_the_machines_own_post_writes_the_same_bytes() {
     let t = temp("same");
     let cfg = t.join("cfg");
@@ -193,6 +236,13 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     let e = stderr(&o);
     assert!(e.contains("note: machine \"Shop\": this project's copy of its post") && e.contains("machines/shop"), "{e}");
     assert!(fs::read_to_string(t.join("job.nc")).unwrap().contains("(PutiaCNC - Shop B)"), "the project's copy is used");
+    // An installed built-in can retain exactly the files in the project's local copy: that is still a different selected post.
+    fs::write(dir.join("post.toml"), src("Shop B")).unwrap();
+    m.post = Some("builtin:mach".into());
+    fs::write(dir.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    let o = run(&[pf.to_str().unwrap(), "-o", t.join("job-after-switch.nc").to_str().unwrap()], &cfg);
+    assert!(o.status.success() && stderr(&o).contains("post builtin:mach, hash none"), "{}", stderr(&o));
+    assert_eq!(fs::read(t.join("job.nc")).unwrap(), fs::read(t.join("job-after-switch.nc")).unwrap(), "the project's local post is still used");
     let _ = fs::remove_dir_all(&t);
     let _ = putiacnc_core::post::builtin(Dialect::Grbl).name();
 }
