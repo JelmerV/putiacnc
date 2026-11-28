@@ -34,6 +34,13 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
   comments, line numbers and CRLF. Preserving legacy machines/settings or recovering interrupted legacy migrations is not a release
   gate; existing compatibility readers and their unit tests are best-effort helpers.
+- **The TX-35 package** (`tests/tx35.rs`, phase 4b): `examples/machines/tx35` on `tests/data/tx35_two_tools.project.json`, as the file is
+  written (CR LF), compared structurally with the VCarve files in `tests/data/tx35/vcarve/` (header, tool changes, footer line for line,
+  the word style of every move, three allowed differences listed in the test; it prints both texts on any other difference); the safety
+  rules after every `M06` (no work Z before the first `G43`, X/Y then Z alone, one `M5`, one spindle start, the park height); the phase 4a
+  output (`tests/fixtures/tx35-phase4a/`) refused by the checks; `putia-gcode` and `--check-post` on the folder; the golden
+  `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test tx35 -- --ignored
+  write_the_comparison_project` puts the new post into the comparison project's machine copy.
 - **Replay** (`tests/replay.rs`, `tests/common`): the G-code text is played back the way the 3D preview does it (steps with their line, arcs cut into short pieces, stops, waits, tools) and held to what the generator says: cutting length, time, end point, the passes and their lowest Z, the second tool, the levelling lap. Every random project goes through the same check.
 - **Random projects** (`tests/random_projects.rs`): projects built from a seed (stock, tools, one to three operations
   of every kind including inlay, shapes with holes, a random machine) go through the generator and the independent

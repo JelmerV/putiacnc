@@ -50,9 +50,16 @@ pub fn inch_refused(post: &dyn Post, machine: &Machine) -> String {
              (putia-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
 }
 
-/// The property that asks a tool-changer post to stop the spindle (`M5`) before every `M6`; with it on, the export checks the text
-/// for it (`verify::AtcCheck`). A well-known name, so the check does not depend on a template.
+/// The property that asks a tool-changer post to stop the spindle (`M5`) before every `M6`. A well-known name, read by the generator and
+/// the export's checks, so neither depends on a template. When a post has it, the generator stops the spindle before a tool change
+/// the controller makes (`tool_change = "atc"`) only with it on and only when the spindle runs (one `SpindleOff`, written by
+/// `on_command ?spindle_off`); with it off the program leaves the stop to the controller's tool-change macro. A post without it gets
+/// the stop as before (the built-in Mach3 / LinuxCNC). The export checks the text for it either way (`verify::AtcCheck`).
 pub const STOP_SPINDLE_BEFORE_TOOL_CHANGE: &str = "stop_spindle_before_tool_change";
+/// Well-known property: the height the program parks at, at its end (mm, work coordinates). The generator puts it into
+/// `ProgramEnd.park` (never below the last lift), `on_close` writes it as `{Z:park}` before `{X:park} {Y:park}`, and the cross-check
+/// requires the text to go up to it first, then across. A post without it parks at the height of the last lift (the built-ins).
+pub const PARK_Z: &str = "park_z";
 /// Well-known property: number the lines (`N10`, step 10), done by the engine after everything else. A post without it writes no
 /// line numbers.
 pub const LINE_NUMBERS: &str = "line_numbers";
@@ -64,13 +71,29 @@ pub const ARCS: &str = "arcs";
 pub const START_CODE: &str = "start_code";
 pub const END_CODE: &str = "end_code";
 /// The properties whose name the engine or the export reads, with the type they must have.
-pub const WELL_KNOWN: [(&str, PropKind); 5] = [(STOP_SPINDLE_BEFORE_TOOL_CHANGE, PropKind::Bool), (LINE_NUMBERS, PropKind::Bool), (ARCS, PropKind::Bool),
-                                              (START_CODE, PropKind::Text), (END_CODE, PropKind::Text)];
+pub const WELL_KNOWN: [(&str, PropKind); 6] = [(STOP_SPINDLE_BEFORE_TOOL_CHANGE, PropKind::Bool), (LINE_NUMBERS, PropKind::Bool), (ARCS, PropKind::Bool),
+                                              (START_CODE, PropKind::Text), (END_CODE, PropKind::Text), (PARK_Z, PropKind::Number)];
+
+/// The value of a property: the machine's (`PostCtx.props`), else the post's default; `None` when the post has no such property.
+fn prop<'a>(post: &'a dyn Post, props: &'a BTreeMap<String, PropValue>, key: &str) -> Option<&'a PropValue> {
+    let def = post.properties().iter().find(|p| p.key == key)?;
+    Some(props.get(key).unwrap_or(&def.default))
+}
 
 /// The value of a bool property: the machine's (`PostCtx.props`), else the post's default; false when the post has no such property
 /// (or it is not a bool).
 pub fn bool_prop(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> bool {
     match props.get(key).or_else(|| post.properties().iter().find(|p| p.key == key).map(|p| &p.default)) { Some(PropValue::Bool(b)) => *b, _ => false }
+}
+
+/// A bool property's value when the post has it (`None`: the post has no such property), the machine's value or else the default.
+pub fn bool_prop_of(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> Option<bool> {
+    prop(post, props, key).map(|v| matches!(v, PropValue::Bool(true)))
+}
+
+/// A number property's value when the post has it (a whole number counts), the machine's value or else the default.
+pub fn number_prop(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> Option<f64> {
+    match prop(post, props, key)? { PropValue::Number(n) => Some(*n), PropValue::Int(i) => Some(*i as f64), _ => None }
 }
 
 /// What the controller can do. The generator reads it before it generates (which events it emits); the post reads it while it
@@ -289,8 +312,9 @@ pub fn stop_message(line: &str) -> Option<&str> {
 }
 
 /// A fixed program with every kind of event, made the way the generator would make it for a post with these capabilities (stops
-/// for a manual tool change and a manual spindle, no spin-up wait without spindle control or dwell): two tools, an operation each,
-/// passes, a requested dwell, an arc, an operator stop and the end. For linting a post and for its "Test post" view.
+/// for a manual tool change and a manual spindle, no spin-up wait without spindle control or dwell; with length offsets no lift before
+/// the first tool, and after each tool change X and Y first, then Z alone): two tools, an operation each, passes, a requested dwell,
+/// an arc, an operator stop and the end. For linting a post and for its "Test post" view.
 pub fn test_program(caps: &Caps) -> Program {
     use crate::program::{ArcTo, CommentKind, DwellWhy, Event, Meta, NumberFrom, ToolRef, Xyz};
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
@@ -299,7 +323,10 @@ pub fn test_program(caps: &Caps) -> Program {
     let c = |text: &str, kind| Event::Comment { text: text.into(), kind };
     let mut ev = vec![c("PutiaCNC - test program", CommentKind::Info), c("Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface", CommentKind::Info), Event::Setup];
     let start_at = ev.len();
-    ev.push(Event::Rapid { to: Xyz::new(None, None, Some(5.0)) });
+    // with length offsets a work Z means nothing before the first G43, and after a tool change the tool comes down on Z alone
+    let lo = caps.length_offset;
+    if !lo { ev.push(Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }); }
+    let approach = |ev: &mut Vec<Event>| if lo { ev.push(Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }); };
     let spin = |ev: &mut Vec<Event>, rpm: f64| {
         if manual_spindle { ev.push(Event::Stop { message: format!("Start the spindle at {} rpm, then resume", crate::toolpath::num(rpm)), optional: false }); }
         else { ev.push(Event::SpindleOn { rpm }); }
@@ -308,8 +335,9 @@ pub fn test_program(caps: &Caps) -> Program {
     ev.push(Event::OperationStart { index: 0, name: "outside".into() });
     ev.push(tool(1, "1/8\u{2033} flat (end) mill", 3.175));
     spin(&mut ev, 18000.0);
-    ev.extend([c("Operation 1: outside, tool 3.175 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(10.0), Some(-2.5), None) },
-               Event::Rapid { to: Xyz::new(None, None, Some(0.5)) }, Event::Feed { to: Xyz::new(None, None, Some(-1.0)), feed: 250.0, write_feed: true },
+    ev.extend([c("Operation 1: outside, tool 3.175 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(10.0), Some(-2.5), None) }]);
+    approach(&mut ev);
+    ev.extend([Event::Rapid { to: Xyz::new(None, None, Some(0.5)) }, Event::Feed { to: Xyz::new(None, None, Some(-1.0)), feed: 250.0, write_feed: true },
                c("Pass 1", CommentKind::Pass), Event::Feed { to: Xyz::new(Some(20.0), None, None), feed: 800.0, write_feed: true },
                Event::Feed { to: Xyz::new(Some(30.0), Some(10.0), None), feed: 800.0, write_feed: false },
                Event::Arc(Box::new(ArcTo { to: Xyz::new(Some(20.0), Some(20.0), None), center: [20.0, 10.0], cw: false, feed: 800.0, write_feed: false })),
@@ -322,8 +350,9 @@ pub fn test_program(caps: &Caps) -> Program {
     }
     ev.push(tool(2, "6 mm", 6.0));
     spin(&mut ev, 12000.0);
-    ev.extend([c("Operation 2: pocket, tool 6 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(40.0), Some(20.0), None) },
-               Event::Feed { to: Xyz::new(None, None, Some(-0.5)), feed: 300.0, write_feed: true }, Event::Dwell { seconds: 0.13, why: DwellWhy::Requested },
+    ev.extend([c("Operation 2: pocket, tool 6 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(40.0), Some(20.0), None) }]);
+    approach(&mut ev);
+    ev.extend([Event::Feed { to: Xyz::new(None, None, Some(-0.5)), feed: 300.0, write_feed: true }, Event::Dwell { seconds: 0.13, why: DwellWhy::Requested },
                Event::Feed { to: Xyz::new(Some(50.0), Some(20.0), None), feed: 1000.0, write_feed: true }, Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }]);
     if !manual_spindle { ev.push(Event::SpindleOff); }
     ev.push(Event::Stop { message: if manual_spindle { "Stop the spindle. Operation 2 done: resume when ready".into() } else { "Operation 2 done: resume when ready".into() }, optional: false });

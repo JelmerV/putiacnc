@@ -1,0 +1,71 @@
+# The TX-35 automatic tool changer, as its VCarve post writes it (tests/data/tx35/TX-35_ATC.pp; README.md beside this file).
+# Differences from VCarve on purpose: M5 before every M06 (stop_spindle_before_tool_change, default on), the first tool loaded
+# before the first move, and an M5 before the park at the end.
+
+[post]
+format_version = 1
+name = "TX-35 ATC"
+extension = "nc"
+line_ending = "crlf"
+
+[caps]
+arcs = "xy"               # G2/G3 in the XY plane; a helical ramp stays straight moves
+max_arc_sweep = 180
+tool_change = "atc"       # M06 T#: the controller changes the tool
+tool_numbers = "required" # every tool needs a rack slot (machine.json "toolTable") or a number of its own
+length_offset = true      # G43 H# after every M06: no work Z before it, and after it X/Y first, then Z alone
+spindle = "controlled"
+dwell = "none"            # the controller waits for the spindle speed
+comments = "none"
+
+[properties]              # values in machine.json "post_props"
+stop_spindle_before_tool_change = { type = "bool", default = true, title = "Stop spindle (M5) before M06" }
+preselect_next_tool = { type = "bool", default = false, title = "Pre-select next tool after M06" }
+arcs = { type = "bool", default = true, title = "Arcs (G2/G3) for circles and rounded corners" }
+park_z = { type = "number", default = 29.52, title = "Park height at the end (mm, work Z)" }
+
+[format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
+xyz  = { decimals = 3, trim = false }
+feed = { decimals = 1, trim = false }
+rpm  = { decimals = 0 }
+
+[words]                   # modal = written only when the value changes
+X = { format = "xyz", modal = true }
+Y = { format = "xyz", modal = true }
+Z = { format = "xyz", modal = true }
+I = { format = "xyz", incremental = true }
+J = { format = "xyz", incremental = true }
+F = { format = "feed", modal = true }
+S = { format = "rpm" }
+
+[modal]                   # G1 only when the motion changes; G0, G2 and G3 on every move
+motion = { codes = ["G0", "G1", "G2", "G3"], always = ["G0", "G2", "G3"] }
+
+[templates]
+on_open = """
+G0 G28 G91
+{wcs}
+G17 G80 G49 G0 G40 G90
+G53 G0 Z0
+G21
+"""
+# the tool only: the M5 before it and the spindle start after it are the program's own events (on_command)
+on_section_tool = """
+M06T{tool.number}
+?preselect_next_tool: T{next_tool.number}
+G43H{tool.offset}
+"""
+on_rapid    = "{G}{X}{Y}{Z}"
+on_linear   = "{G}{X}{Y}{Z}{F}"
+on_circular = "{G}{X}{Y}{I}{J}{F}"
+on_command = """
+?spindle_on: {S}M03
+?spindle_off: M5
+?stop: M0
+?optional_stop: M1
+"""
+on_close = """
+G0{Z:park}
+G0{X:park}{Y:park}
+M30
+"""

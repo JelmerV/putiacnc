@@ -1,0 +1,27 @@
+{
+  "id": "tx35",
+  "name": "TX-35 ATC",
+  "rapid": 5000.0,
+  "tsc": 1.2,
+  "x": 600.0,
+  "y": 600.0,
+  "z": 100.0,
+  "notes": "Work area and rapid rate are placeholders, not the TX-35's figures: set your machine's. Safe Z 14.28 mm as VCarve's TX-35 jobs. Tool rack: see README.md.",
+  "post": "local",
+  "post_props": {
+    "preselect_next_tool": false,
+    "stop_spindle_before_tool_change": true
+  },
+  "safe": 14.28,
+  "inches": false,
+  "toolTable": [
+    {
+      "tool_id": "tx35-6mm-flat",
+      "number": 11
+    },
+    {
+      "tool_id": "tx35-3mm-flat",
+      "number": 10
+    }
+  ]
+}

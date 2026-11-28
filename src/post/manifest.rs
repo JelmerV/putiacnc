@@ -19,7 +19,8 @@ pub enum Mode {
     /// the feed when the `Feed` says `write_feed`; any other word whenever it has a value. The built-ins' rule: their text is what
     /// the generator decided, by construction.
     AsGiven,
-    /// Written when its text differs from what this word last wrote, and after a section start, a tool change or a stop.
+    /// Written when its text differs from what this word last wrote, and after a tool change or a stop on the next move along it (X and
+    /// Y on a move across, Z on a move up or down: a reset never adds an axis to a move).
     Modal,
     /// Written whenever it has a value (an axis: the full position on every move).
     Always,
@@ -407,6 +408,8 @@ impl super::Post for Package {
             // the coarser of the two (fewer decimals: the larger rounding)
             ij_decimals: match (dec(Word::I), dec(Word::J)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) },
             pens: vec![],
+            // a tool changer's M6 leaves the tool clear at the changer's height
+            m6_clears: self.caps.tool_change == ToolChangeMode::Atc,
         }
     }
 }
