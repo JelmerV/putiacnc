@@ -1,12 +1,12 @@
 //! The zoom card: minus, the zoom percentage (a menu), plus and Fit. The 2D drawing and the 3D preview share it, so zoom looks
-//! and works the same in both: 100 % is the "fit" view of that window.
+//! and works the same in both. The 2D percentage uses the display DPI for actual size.
 use putiacnc_core::i18n::{tr};
 use crate::icons::{paint_icon, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 
 /// How much one click on plus or minus zooms.
 pub const STEP: f32 = 1.25;
-/// The sizes the percentage menu offers (as fractions of the fit view).
+/// The sizes the percentage menu offers (as fractions of actual size).
 const PRESETS: [f32; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
 const BTN: f32 = 34.0;
 const PCT_W: f32 = 54.0;
@@ -21,13 +21,13 @@ pub const CARD_W: f32 = ROW_W + 8.0 + 2.0;
 pub enum Act {
     /// Zoom by this factor (more than 1 zooms in).
     By(f32),
-    /// Zoom to this fraction of the fit view (1.0 = fit width/height of the stock).
+    /// Zoom to this fraction of actual size in the 2D view.
     To(f32),
     /// Frame the stock again.
     Fit,
 }
 
-/// "100%": the zoom as a fraction of the fit view, never below 1 % and with a plus sign when it is beyond what is shown.
+/// "100%": the zoom as a fraction of actual size, never below 1 % and with a plus sign when it is beyond what is shown.
 pub fn pct_text(frac: f32) -> String {
     let p = (frac * 100.0).round().max(1.0);
     if p > 9999.0 { "9999%+".into() } else { format!("{p:.0}%") }
@@ -136,7 +136,7 @@ pub fn row(ui: &mut egui::Ui, id: &str, frac: f32, with_fit: bool, btn: Vec2, pc
         let sq = btn;
         if button(ui, sq, false, tr("Zoom out (-)"), |p, r, fg| paint_icon(p, Icon::Minus, r.center(), fg, btn.y / 36.0)).clicked() { act = Some(Act::By(1.0 / STEP)); }
         let text = pct_text(frac);
-        let pr = button(ui, Vec2::new(pct_w, btn.y), false, tr("Zoom level: 100% is the stock framed to fit. Click for sizes"), |p, r, fg| {
+        let pr = button(ui, Vec2::new(pct_w, btn.y), false, if id == "zoomcard3d" { tr("Zoom level: 100% fits the stock in the 3D view. Click for sizes") } else { tr("Zoom level: 100% is actual size using Display DPI in Preferences. Click for sizes") }, |p, r, fg| {
             p.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), fg);
         });
         let pid = egui::Id::new((id, "menu"));
@@ -200,5 +200,25 @@ mod tests {
         let (s, o) = zoom_about(3.0, Vec2::new(10.0, 20.0), Vec2::new(100.0, 100.0), STEP, 0.05, 500.0);
         let (s2, o2) = zoom_about(s, o, Vec2::new(100.0, 100.0), 1.0 / STEP, 0.05, 500.0);
         assert!((s2 - 3.0).abs() < 1e-5 && (o2 - Vec2::new(10.0, 20.0)).length() < 1e-3);
+    }
+}
+
+/// Physical pixels per inch: optional calibration, detected monitor density, then an OS scaling estimate.
+pub fn display_dpi(ctx: &egui::Context, calibrated: Option<f64>) -> f64 {
+    calibrated.filter(|d| d.is_finite() && *d >= 30.0 && *d <= 1000.0)
+        .or_else(|| crate::display_dpi::detected(ctx))
+        .unwrap_or_else(|| 96.0 * ctx.input(|i| i.viewport().native_pixels_per_point.unwrap_or(1.0)) as f64)
+}
+/// Egui points per millimetre at true size (physical DPI corrected for rendering scale).
+pub fn actual_scale(dpi: f64, pixels_per_point: f32) -> f32 { (dpi / 25.4) as f32 / pixels_per_point.max(0.01) }
+
+#[cfg(test)]
+mod physical_tests {
+    use super::*;
+    #[test]
+    fn actual_size_uses_dpi_and_render_scale() {
+        assert!((actual_scale(96.0,1.0)*25.4-96.0).abs()<1e-4);
+        assert!((actual_scale(192.0,2.0)*25.4-96.0).abs()<1e-4);
+        assert_eq!(actual_scale(144.0,1.5),actual_scale(96.0,1.0));
     }
 }

@@ -18,6 +18,7 @@ changes the project inside a drawing function, it probably belongs in core.
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `ops` (operations),
   `tools`, `clamps`, the optional 3D `relief`, and the machine.
+- Each `LoopData` has `ops: Vec<i64>`: operation IDs referencing the same editable geometry. The legacy JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
   They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
 

@@ -12,7 +12,7 @@ fn project(kind: &str, leave: Option<f64>, w: f64) -> putiacnc_core::ProjectData
     p.pass_depth = Some(2.0);
     p.w_leave = leave;
     d.loops.push(shapes::new_rect([20.0, 15.0], [20.0 + w, 45.0], 0.0, 1));
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     f.data
 }

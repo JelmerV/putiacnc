@@ -77,7 +77,7 @@ fn open_last_op(a: &mut App) {
     a.touch();
     if let Some(id) = a.project.data.ops.last().map(|o| o.id) {
         a.project.data.act = id;
-        a.sel = a.project.data.loops.iter().enumerate().filter(|(_, l)| l.op == id).map(|(i, _)| i).collect();
+        a.sel = a.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
         a.collapsed = a.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
     }
 }

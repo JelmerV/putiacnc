@@ -370,7 +370,7 @@ fn form(ui: &mut Ui, app: &mut App) {
     egui::Grid::new("mach_perf").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
         rlabel(ui, lw, tr_f("Rapid rate ({unit})", &[("unit", &sname)]));
         let mut r = m.rapid / sfac;
-        if crate::widgets::num(ui, [fw, 22.0], &mut r, 0.01, 1.0e6, 10.0 / sfac, 3, "").tip(tr("How fast the machine travels in its rapid (G0) moves. Used for the time estimate and the playback only: the G-code does not carry it, the controller moves at its own rapid speed.")).changed() { m.rapid = (r * sfac).max(1.0); changed = true; }
+        if crate::widgets::num_kind(ui, [fw, 22.0], &mut r, 0.01, 1.0e6, 10.0 / sfac, 3, "", crate::widgets::NumberKind::Feed(sfac)).tip(tr("How fast the machine travels in its rapid (G0) moves. Used for the time estimate and the playback only: the G-code does not carry it, the controller moves at its own rapid speed.")).changed() { m.rapid = (r * sfac).max(1.0); changed = true; }
         spacer(ui);
         // the whole control (label and box) sits flush with the right edge, like the checkbox and the button below
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
@@ -530,23 +530,23 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.weak(tr("Limits (0 = no limit). A tool that asks for more is held to the limit in the G-code, with a warning."));
     ui.add_space(4.0);
     let limits = egui::Grid::new("mach_limits").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
-        let lim = |ui: &mut Ui, v: &mut Option<f64>, f: f64, max: f64, step: f64| -> bool {
+        let lim = |ui: &mut Ui, v: &mut Option<f64>, f: f64, max: f64, step: f64, kind: crate::widgets::NumberKind| -> bool {
             let mut d = v.unwrap_or(0.0) / f;
-            let ch = crate::widgets::num(ui, [fw, 22.0], &mut d, 0.0, max / f, step / f, 3, "").tip(tr("0 = no limit")).changed();
+            let ch = crate::widgets::num_kind(ui, [fw, 22.0], &mut d, 0.0, max / f, step / f, 3, "",kind).tip(tr("0 = no limit")).changed();
             if ch { *v = if d > 0.0 { Some(d * f) } else { None }; }
             ch
         };
         rlabel(ui, lw, tr("Spindle min (rpm)"));
-        changed |= lim(ui, &mut m.rpm_min, 1.0, 200000.0, 100.0);
+        changed |= lim(ui, &mut m.rpm_min, 1.0, 200000.0, 100.0,crate::widgets::NumberKind::Rpm);
         spacer(ui);
         rlabel(ui, lw, tr("Spindle max (rpm)"));
-        changed |= lim(ui, &mut m.rpm_max, 1.0, 200000.0, 100.0);
+        changed |= lim(ui, &mut m.rpm_max, 1.0, 200000.0, 100.0,crate::widgets::NumberKind::Rpm);
         ui.end_row();
         rlabel(ui, lw, tr_f("Max feed ({unit})", &[("unit", &sname)]));
-        changed |= lim(ui, &mut m.feed_max, sfac, 1.0e6, 10.0);
+        changed |= lim(ui, &mut m.feed_max, sfac, 1.0e6, 10.0,crate::widgets::NumberKind::Feed(sfac));
         spacer(ui);
         rlabel(ui, lw, tr_f("Max plunge ({unit})", &[("unit", &sname)]));
-        changed |= lim(ui, &mut m.plunge_max, sfac, 1.0e6, 10.0);
+        changed |= lim(ui, &mut m.plunge_max, sfac, 1.0e6, 10.0,crate::widgets::NumberKind::Feed(sfac));
         ui.end_row();
     });
     // remember where the last column ends; the rows above use it from the next frame on (one more frame if it moved)

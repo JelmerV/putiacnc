@@ -66,6 +66,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.separator();
             if item(ui, tr("Tool library…"), "", true) { app.tools_open = true; }
             if item(ui, tr("Machines…"), "", true) { app.machines_open = true; }
+            if item(ui,tr("Recover autosave…"),"",!app.recovery.candidates.is_empty()){app.recovery.open=true;}
             if item(ui, tr("Preferences…"), "", true) { app.prefs_open = true; }
             ui.separator();
             if item(ui, tr("Quit"), "Ctrl+Q", true) { app.request(Action::Quit); }

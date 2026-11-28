@@ -134,7 +134,13 @@ fn field(ui: &mut egui::Ui, v: &mut f64, k: f64, lo: f64, hi: f64, step: f64, un
 
 /// A field and its unit in a cell of a fixed width, so the columns of the separate grids of a step line up whatever their units are.
 fn num_unit_w(ui: &mut egui::Ui, x: &mut f64, lo: f64, hi: f64, step: f64, unit: &str) -> egui::Response {
-    let r = crate::widgets::num(ui, [crate::widgets::FIELD_W, 22.0], x, lo, hi, step, 3, "");
+    let size=[crate::widgets::FIELD_W,22.0];
+    let r=match unit {
+        "mm"|"in"=>crate::widgets::num_with(ui,size,x,lo,hi,step,3,"",Some(if unit=="in" {25.4}else{1.0})),
+        "rpm"=>crate::widgets::num_kind(ui,size,x,lo,hi,step,3,"",crate::widgets::NumberKind::Rpm),
+        "mm/min"|"in/min"=>crate::widgets::num_kind(ui,size,x,lo,hi,step,3,"",crate::widgets::NumberKind::Feed(if unit=="in/min" {25.4}else{1.0})),
+        _=>crate::widgets::num(ui,size,x,lo,hi,step,3,""),
+    };
     // wide enough for "mm/min" and "in/min"
     ui.allocate_ui_with_layout(egui::vec2(UNIT_W, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(UNIT_W); ui.weak(unit); });
     r

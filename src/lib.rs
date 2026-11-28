@@ -10,6 +10,7 @@ pub mod bitmap;
 pub mod checks;
 pub mod history;
 pub mod selection;
+pub mod number;
 pub mod summary;
 pub mod verify;
 pub mod crosscheck;

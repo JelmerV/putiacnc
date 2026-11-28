@@ -133,7 +133,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if app.v3.part > app.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
     let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.project.data, app.output.as_ref()) };
     let st = &mut app.v3;
-    let hid: Vec<bool> = app.project.data.ops.iter().map(|o| app.project.data.hidden_ops.contains(&o.id)).collect();
+    let hid: Vec<bool> = app.project.data.ops.iter().map(|o| match app.solo_op {Some(id)=>id!=o.id,None=>app.project.data.hidden_ops.contains(&o.id)}).collect();
     let only_hid = st.sim.is_some() && st.ver == app.out_ver && st.built_part == st.part && st.hid != hid;
     if st.sim.is_none() || st.ver != app.out_ver || st.built_part != st.part || only_hid {
         let other_part = st.built_part != st.part;
@@ -266,7 +266,15 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
 
 pub fn tab_strip(ui: &mut Ui, app: &mut App) {
     let theme = app.theme;
+    ui.horizontal(|ui| {
     tabs(ui, &theme, &mut app.view_tab, &[(ViewTab::Design, tr("2D design")), (ViewTab::Split, tr("2D + 3D")), (ViewTab::Preview, tr("3D preview"))]);
+        if app.view_tab == ViewTab::Split {
+            egui::ComboBox::from_id_source("split_orientation").selected_text(if app.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.prefs.split_vertical, false, tr("Side by side"));
+                ui.selectable_value(&mut app.prefs.split_vertical, true, tr("Stacked"));
+            }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+        }
+    });
 }
 
 /// Painted play / pause / restart glyphs.
@@ -551,7 +559,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         if let Some(m) = o.moves.get(cur) {
             let pass = o.moves[..=cur].iter().rev().take_while(|x| x.op == m.op).find(|x| x.pass > 0).map_or(0, |x| x.pass);
             let passes = o.moves.iter().filter(|x| x.op == m.op).map(|x| x.pass).max().unwrap_or(0);
-            let name = app.project.data.ops.get(m.op).map(|op| crate::panels::label_of(crate::panels::KINDS, &op.p.kind)).unwrap_or_default();
+            let name = app.project.data.ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
             let imp = app.imperial;
             let zfmt = |z: f64| if imp { format!("{:.4} in", z / 25.4) } else { format!("{:.3} mm", z) };
@@ -650,13 +658,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // (under the playback line, which can take two lines in a narrow view)
     let n_hid = app.v3.hid.iter().filter(|&&h| h).count();
     if n_hid > 0 {
-        let text = putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all");
+        let text = if app.solo_op.is_some() {tr("Exit Solo").to_string()} else {putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all")};
         let g = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
         let r = Rect::from_min_size(Pos2::new(rect.left() + 10.0, (rect.top() + 50.0).max(label_bottom + 8.0)), g.size() + Vec2::new(18.0, 8.0));
         let resp = ui.interact(r, ui.id().with("v3_show_all"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         painter.rect_filled(r, 6.0, Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }));
         painter.galley(r.min + Vec2::new(9.0, 4.0), g, Color32::WHITE);
-        if resp.clicked() { app.project.data.hidden_ops.clear(); app.touch(); }
+        if resp.clicked() { if app.solo_op.is_some() {app.solo_op=None;} else {app.project.data.hidden_ops.clear();app.touch();} }
     }
     if app.v3.catching_up {
         let total = rp_arc.moves.len().max(1);
@@ -930,4 +938,45 @@ fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: 
         if v.len() == N { painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge))); }
     }
     for i in (0..N).step_by(N / 4) { if let (Some(a), Some(b)) = (lo[i], hi[i]) { painter.line_segment([a, b], Stroke::new(1.0_f32, edge)); } }
+}
+
+#[cfg(test)]
+mod split_layout_tests {
+    use super::*;
+    #[test]
+    fn both_split_orientations_render_and_keep_their_preference() {
+        for vertical in [false,true] {
+            let mut a = App::new(None); a.view_tab = ViewTab::Split; a.prefs.split_vertical = vertical;
+            let ctx = egui::Context::default();
+            for n in 0..4 { let _ = ctx.run(egui::RawInput { screen_rect:Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0,1000.0))), time:Some(n as f64 * 0.1), ..Default::default() }, |ctx| a.ui_frame(ctx)); }
+            let r = a.split_rect.expect("3D has a separate panel");
+            if vertical { assert!(r.width()>r.height(),"{r:?}"); } else { assert!(r.height()>r.width(),"{r:?}"); }
+            assert_eq!(a.prefs.split_vertical,vertical);
+        }
+    }
+}
+
+#[cfg(test)]
+mod solo_tests {
+    use super::*;
+    #[test]
+    fn solo_changes_only_the_views_and_restores_previous_visibility() {
+        let mut app=App::new(None);
+        app.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.regenerate();
+        let id=app.project.data.ops[0].id;
+        app.project.data.hidden_ops=vec![id];
+        app.view_tab=ViewTab::Split;
+        let ctx=egui::Context::default();
+        let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
+        for _ in 0..4 {frame(&mut app);}
+        let before=app.project.data.clone();let program=app.output.as_ref().unwrap().lines.clone();
+        app.solo_op=Some(id);
+        for _ in 0..4 {frame(&mut app);}
+        assert_eq!(app.v3.hid,vec![false,true]);
+        assert_eq!(app.project.data,before,"Solo is temporary view state, not project/operation membership");
+        assert_eq!(app.output.as_ref().unwrap().lines,program);
+        app.solo_op=None;for _ in 0..4 {frame(&mut app);}
+        assert_eq!(app.v3.hid,vec![true,false]);
+    }
 }

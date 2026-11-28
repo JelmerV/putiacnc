@@ -433,7 +433,12 @@ impl Tool {
 pub fn hex_rgb(c: [u8; 3]) -> String { format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct Operation { pub id: i64, pub p: OpParams }
+pub struct Operation {
+    pub id: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub p: OpParams,
+}
 
 impl OpParams {
     /// The operation's second tool: the flat end mill of an inlay or relief (`tool2`), or the cleanup cutter of a pocket (`rest`).
@@ -624,8 +629,10 @@ pub struct FingerSpec {
 pub struct LoopData {
     /// 1 = closed.
     #[serde(default)] pub c: u8,
-    /// Operation id this shape belongs to (0 = none).
-    #[serde(default)] pub op: i64,
+    /// Operations using this one geometry. Legacy files store a single id (0 = none);
+    /// shared outlines store an array in the same `op` field.
+    #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
+    pub ops: Vec<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub rc: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub cr: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub el: Option<f64>,
@@ -643,7 +650,31 @@ pub struct LoopData {
     pub pts: Vec<i64>,
 }
 
+/// Keep single-operation files byte-compatible while allowing several operation references.
+mod operation_ids {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Ids { One(i64), Many(Vec<i64>) }
+    pub fn deserialize<'de,D:Deserializer<'de>>(d:D)->Result<Vec<i64>,D::Error> {
+        let mut ids=match Ids::deserialize(d)? {Ids::One(0)=>vec![],Ids::One(id)=>vec![id],Ids::Many(ids)=>ids};
+        ids.retain(|id|*id!=0);ids.sort_unstable();ids.dedup();Ok(ids)
+    }
+    pub fn serialize<S:Serializer>(ids:&[i64],s:S)->Result<S::Ok,S::Error> {
+        match ids {[]=>0i64.serialize(s),[id]=>id.serialize(s),_=>ids.serialize(s)}
+    }
+}
+
 impl LoopData {
+    pub fn uses_operation(&self,id:i64)->bool {id!=0 && self.ops.contains(&id)}
+    pub fn first_operation(&self)->i64 {self.ops.first().copied().unwrap_or(0)}
+    /// Add a reference without moving geometry out of any other operation.
+    pub fn add_operation(&mut self,id:i64)->bool {
+        if id==0 || self.uses_operation(id) {return false;} self.ops.push(id);self.ops.sort_unstable();true
+    }
+    pub fn remove_operation(&mut self,id:i64)->bool {let n=self.ops.len();self.ops.retain(|&o|o!=id);n!=self.ops.len()}
+    pub fn set_operation(&mut self,id:i64) {self.ops.clear();self.add_operation(id);}
+
     pub fn path(&self) -> Vec<[i64; 2]> { self.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect() }
     pub fn closed(&self) -> bool { self.c != 0 }
 }

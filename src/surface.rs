@@ -49,7 +49,7 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
     // a cut in the air above the stock, then straight down: no ramp, no tabs
     p.ramp = false; p.tabs = false; p.surf = true;
     p.custom = Some(crate::model::CustomFeeds { so: Some(s.stepover), ..Default::default() });
-    let op = Operation { id, p };
+    let op = Operation { name: String::new(), id, p };
     if s.first { d.ops.insert(0, op); } else { d.ops.push(op); }
     d.loops.push(shapes::new_rect([-r, -r], [d.stock.w + r, d.stock.h + r], 0.0, id));
     d.oid = id;
@@ -109,11 +109,11 @@ mod tests {
     fn it_runs_first_and_other_operations_keep_their_shapes() {
         let mut d = project();
         crate::sample::fill_kind(&mut d, false, crate::sample::Kind::NamePlate).unwrap();
-        let before: Vec<(i64, usize)> = d.ops.iter().map(|o| (o.id, d.loops.iter().filter(|l| l.op == o.id).count())).collect();
+        let before: Vec<(i64, usize)> = d.ops.iter().map(|o| (o.id, d.loops.iter().filter(|l| l.uses_operation(o.id)).count())).collect();
         let t = suggest_tool(&d.tools).unwrap().clone();
         let id = add_surfacing(&mut d, &defaults(&t, false)).unwrap();
         assert_eq!(d.ops[0].id, id, "surfacing is not the first operation");
-        for (oid, n) in before { assert_eq!(d.loops.iter().filter(|l| l.op == oid).count(), n); }
+        for (oid, n) in before { assert_eq!(d.loops.iter().filter(|l| l.first_operation() == oid).count(), n); }
         assert!(generate(&d, Units::Metric).is_ok());
         // the other way: last
         let mut d2 = project();

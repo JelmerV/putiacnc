@@ -51,6 +51,8 @@ mod timeui;
 mod exportui;
 mod widgets;
 mod zoomcard;
+mod display_dpi;
+mod recovery;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
@@ -116,7 +118,7 @@ fn main() -> eframe::Result<()> {
         if let Some(n) = std::env::var("PUTIACNC_OP").ok().and_then(|v| v.parse::<usize>().ok()) {
             if let Some(id) = app.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
                 app.project.data.act = id;
-                app.sel = app.project.data.loops.iter().enumerate().filter(|(_, l)| l.op == id).map(|(i, _)| i).collect();
+                app.sel = app.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
                 app.collapsed = app.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
             }
         }
@@ -155,7 +157,7 @@ fn main() -> eframe::Result<()> {
                 if narrow { p.rest = None; }
                 let d = &mut app.project.data;
                 d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
-                d.ops.push(putiacnc_core::model::Operation { id: 1, p }); d.oid = 1; d.act = 1;
+                d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
                 d.loops.push(putiacnc_core::shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
                 if std::env::var("PUTIACNC_VIEW").as_deref() == Ok("3d") { app.view_tab = view3d::ViewTab::Preview; }
             }
@@ -169,6 +171,7 @@ fn main() -> eframe::Result<()> {
         }
         theme::apply_fonts(&cc.egui_ctx);
         theme::apply_style(&cc.egui_ctx, &app.theme);
+        app.recovery=recovery::State::start(toolmgr::config_dir());
         Box::new(app)
     }))
 }
@@ -191,6 +194,8 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.gl_info = about::gl_summary(gl); if std::env::var_os("PUTIACNC_PRINT_VERSION_INFO").is_some() { eprintln!("{}", about::version_info(ctx, &self.gl_info)); } } }
+        display_dpi::update(ctx, frame);
+        self.recovery.poll();
         self.ui_frame(ctx);
         csd::focus_ring(ctx);
         wmstate::find(frame);
@@ -200,11 +205,16 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, ctx: &egui::Context) {
+        self.solo_op=self.solo_op.filter(|id|self.project.data.ops.iter().any(|o|o.id==*id));
         widgets::set_inches(ctx, self.disp_in);
         widgets::set_fractions(ctx, self.frac_in);
         widgets::set_card_notes(ctx, self.show_card_notes);
         widgets::set_inch_precision(self.inch_dec, self.frac_den);
+        widgets::set_sidebar_collapsed(ctx, self.prefs.sidebar_collapsed.clone());
         widgets::set_mm_decimals(self.mm_dec);
+        let step=|value:Option<f64>,default:f64|value.filter(|v|v.is_finite() && *v>0.0).unwrap_or(default);
+        widgets::set_steps(ctx,[step(self.prefs.number_step,1.0),step(self.prefs.angle_step,1.0),step(self.prefs.feed_step,50.0),step(self.prefs.rpm_step,100.0)]);
+        widgets::set_number_step(ctx,1.0);
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
         csd::tab_regions_reset(ctx);
@@ -234,7 +244,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
 
         self.poll_dialog(ctx);
-        if self.pending.is_none() { canvas::handle_keys(ctx, self); }
+        if self.pending.is_none() && !self.recovery.prompt() { canvas::handle_keys(ctx, self); }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
@@ -270,7 +280,12 @@ impl App {
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
         let split = self.view_tab == view3d::ViewTab::Split;
         self.split_rect = None;
-        if split {
+        if split && self.prefs.split_vertical {
+            let h = ctx.available_rect().height();
+            let r = egui::TopBottomPanel::bottom("split3d_vertical").resizable(true).default_height((h * 0.45).max(150.0)).height_range(120.0..=(h - 160.0).max(121.0))
+                .frame(egui::Frame::none().fill(self.theme.view())).show(ctx, |ui| view3d::preview(ui, self));
+            self.split_rect = Some(r.response.rect);
+        } else if split {
             let w = ctx.available_rect().width();
             let r = egui::SidePanel::right("split3d").resizable(true).default_width((w * 0.45).max(260.0)).width_range(220.0..=(w - 260.0).max(221.0))
                 .frame(egui::Frame::none().fill(self.theme.view())).show(ctx, |ui| {
@@ -316,6 +331,9 @@ impl App {
         canvas::scale_dialog(ctx, self);
         model3d::dialog(ctx, self);
         picrelief::dialog(ctx, self);
+        recovery::dialog(ctx,self);
+        if let Some(error)=self.recovery.error.take(){self.say(app::Level::Warning,error);}
+        self.recovery.tick(&self.project,&self.path,self.modified,self.prefs.autosave_enabled.unwrap_or(true),self.prefs.autosave_seconds.unwrap_or(30),ctx.input(|i|i.pointer.any_down()));
         csd::tab_skip(ctx);
         if self.machines_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_machines(); }
         if self.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
@@ -434,7 +452,7 @@ mod layout_tests {
             p.kind = k.into();
             d.oid += 1;
             let id = d.oid;
-            d.ops.push(Operation { id, p });
+            d.ops.push(Operation { name: String::new(), id, p });
         }
     }
 

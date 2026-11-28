@@ -836,7 +836,7 @@ mod generated {
         p.kind = "drill".into();
         p.depth = depth;
         p.pass_depth = pass;
-        d.ops.push(Operation { id: 1, p });
+        d.ops.push(Operation { name: String::new(), id: 1, p });
         d
     }
 
@@ -897,7 +897,7 @@ mod generated {
         let mut p = crate::shapes::default_op_params(&t2);
         p.kind = "drill".into();
         p.depth = 3.0;
-        d.ops.push(Operation { id: 2, p });
+        d.ops.push(Operation { name: String::new(), id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
         let grbl = generate(&d, Units::Metric).unwrap();
         assert!(grbl.gcode().contains("M0 ; Change tool") && grbl.lines.last().unwrap() == "M2" && !grbl.gcode().contains("M6"));
@@ -929,7 +929,7 @@ mod generated {
         let mut p = crate::shapes::default_op_params(&t2);
         p.kind = "drill".into();
         p.depth = 3.0;
-        d.ops.push(Operation { id: 2, p });
+        d.ops.push(Operation { name: String::new(), id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
         let grbl = generate(&d, Units::Metric).unwrap();
         on(&mut d, "marlin");

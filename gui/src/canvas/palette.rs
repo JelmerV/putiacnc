@@ -30,7 +30,7 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     ui.add_space(8.0);
                     ui.label(tr("Sweep"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [56.0, 24.0], &mut app.point_sweep, -360.0, 360.0, 1.0, 0, "");
+                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
                     ui.add_space(2.0);
                     ui.weak("°");
                 }
@@ -91,7 +91,7 @@ pub(super) fn palette_divider(ui: &mut Ui) {
 pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) {
     let tools: &[(Mode, Icon, &str)] = match g {
         0 => &[(Mode::Select, Icon::Select, tr("Select / move (V)")), (Mode::Node, Icon::Node, tr("Edit points (N)"))],
-        1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
+        1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square, Alt = from centre)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle, Alt = from centre)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
         _ => &[],
     };
     for &(m, icon, tip) in tools {
@@ -158,11 +158,11 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     // hint line
     let hint = if app.node_edit.is_some() { tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes") } else if app.tab_edit.is_some() { tr("Click an outline to add a tab \u{b7} right-click removes one") } else { match app.mode {
         Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
-        Mode::Select => tr("Click or box-select \u{b7} drag to move \u{b7} Right-drag: pan"),
+        Mode::Select => tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan"),
         Mode::Node => tr("Click a shape to edit its points"),
         Mode::Line => tr("Click points \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
-        Mode::Rect => tr("Drag to draw a rectangle \u{b7} Shift for a square"),
-        Mode::Ellipse => if app.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box \u{b7} Shift for a circle") },
+        Mode::Rect => tr("Drag to draw · Shift: square · Alt: from centre"),
+        Mode::Ellipse => if app.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
         Mode::Point => tr("Click to place a drill point \u{b7} Grid and Bolt circle above"),
         Mode::Polygon => tr("Drag from the centre \u{b7} Shift points it up \u{b7} sides above"),
         Mode::Text => tr("Type the text, then click where it starts"),

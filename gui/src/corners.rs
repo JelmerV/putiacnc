@@ -87,8 +87,8 @@ impl App {
     /// The cutter diameter of the operation the selected shapes are in (the first shape that is in one).
     pub fn sel_cutter_dia(&self) -> Option<f64> {
         let d = &self.project.data;
-        self.sel.iter().filter_map(|&i| d.loops.get(i)).filter(|l| l.op != 0)
-            .find_map(|l| d.ops.iter().find(|o| o.id == l.op).and_then(|o| self.tool_dia(&o.p.tool)))
+        self.sel.iter().filter_map(|&i| d.loops.get(i))
+            .find_map(|l| d.ops.iter().find(|o| l.uses_operation(o.id)).and_then(|o| self.tool_dia(&o.p.tool)))
     }
 
     /// The cutter diameter a new operation would start with: the last operation's tool, else the first cutter.
@@ -107,7 +107,7 @@ impl App {
     pub fn dogbone_selection(&mut self, dia: f64, outside: bool, tbone: bool) -> Option<String> {
         let idx: Vec<usize> = self.sel.iter().copied().filter(|&i| self.project.data.loops.get(i).is_some_and(|l| l.closed())).collect();
         if idx.is_empty() { return Some(tr("Select one or more closed shapes.").into()); }
-        let op = self.project.data.loops[idx[0]].op;
+        let op = self.project.data.loops[idx[0]].first_operation();
         let cut = if outside { putiacnc_core::joints::Cut::Outside } else { putiacnc_core::joints::Cut::Inside };
         let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.project.data.loops[i]).collect();
         let Some((result, n)) = putiacnc_core::joints::reliefs(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }) else {
@@ -286,7 +286,7 @@ mod tests {
         assert!(msg.starts_with("4 dogbones"), "{msg}");
         assert_eq!(a.project.data.loops.len(), 1);
         assert!(a.project.data.loops[0].pts.len() / 2 > 8);
-        assert_eq!(a.project.data.loops[0].op, 1);
+        assert_eq!(a.project.data.loops[0].first_operation(), 1);
         a.do_undo();
         assert_eq!(a.project.data.loops[0].rc, Some(0.0));
         let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);

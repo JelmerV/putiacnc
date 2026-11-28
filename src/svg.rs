@@ -112,7 +112,7 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) {
         if closed && pts.len() > 1 && dist(pts[0], *pts.last().unwrap()) < 1e-4 { pts.pop(); }
         if pts.len() < 2 || (closed && pts.len() < 3) { return; }
         loops.push(LoopData {
-            c: closed as u8, op: 0, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,
+            c: closed as u8, ops: vec![], rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,
             pts: pts.iter().flat_map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64]).collect(),
         });
     };
@@ -215,9 +215,9 @@ mod tests {
             <rect x="5" y="5" width="50" height="30" rx="6"/><circle cx="30" cy="20" r="6"/></svg>"#;
         let r = import(svg.as_bytes()).unwrap();
         let mut p = shapes::blank_project();
-        p.data.ops.push(crate::model::Operation { id: 1, p: shapes::default_op_params(&p.data.tools[1].id.clone()) });
+        p.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&p.data.tools[1].id.clone()) });
         p.data.act = 1; p.data.oid = 1;
-        for mut l in r.loops { l.op = 1; p.data.loops.push(l); }
+        for mut l in r.loops { l.set_operation(1); p.data.loops.push(l); }
         let out = generate(&p.data, Units::Metric).unwrap();
         assert!(out.cut_len_mm > 100.0);
     }

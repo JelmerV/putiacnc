@@ -500,7 +500,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 }
                 if has_angle(&t.shape) {
                     rlabel(ui, lw, tr("Angle"));
-                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num(ui, [52.0, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "").changed(); ui.weak("°"); c }).inner;
+                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num_kind(ui, [52.0, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "", crate::widgets::NumberKind::Angle).changed(); ui.weak("°"); c }).inner;
                     side!(false);
                     rlabel(ui, lw, tr("Tip radius"));
                     let mut r = t.tip / k;
@@ -540,14 +540,14 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     let mut d = t.dia / k;
                     if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").changed() { t.dia = d * k; t.sys = if app.disp_in { "in" } else { "mm" }.into(); changed = true; }
                 });
-                if !pen { cell!(tr("Spindle"), "rpm", ui, { changed |= crate::widgets::num(ui, [fu, 22.0], &mut t.rpm, 0.0, 100000.0, 50.0, 0, "").changed(); }); }
+                if !pen { cell!(tr("Spindle"), "rpm", ui, { changed |= crate::widgets::num_kind(ui, [fu, 22.0], &mut t.rpm, 0.0, 100000.0, 50.0, 0, "", crate::widgets::NumberKind::Rpm).changed(); }); }
                 cell!(if pen { tr("Draw speed") } else { tr("Feed") }, sname, ui, {
                     let mut f = t.feed / fspd;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "").changed() { t.feed = f * fspd; changed = true; }
+                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).changed() { t.feed = f * fspd; changed = true; }
                 });
                 cell!(if pen { tr("Pen down") } else { tr("Plunge") }, sname, ui, {
                     let mut f = t.plunge / fspd;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "").changed() { t.plunge = f * fspd; changed = true; }
+                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).changed() { t.plunge = f * fspd; changed = true; }
                 });
                 if !pen { cell!(tr("Stepover"), "%", ui, { changed |= crate::widgets::num(ui, [fu, 22.0], &mut t.so, 1.0, 100.0, 0.5, 1, "").changed(); }); }
                 if !pen { cell!(tr("Max pass"), uname, ui, {

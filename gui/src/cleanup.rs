@@ -81,14 +81,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("clean_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Gap tolerance"));
             ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut app.clean.tol).clamp_range(0.001..=5.0).speed(0.005).max_decimals(3));
-                ui.weak("mm");
+                crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.tol, 0.001, 5.0, 0.005, 3, "");
+                ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Simplify tolerance")).tip(tr("The most an outline may move when Simplify drops points"));
             ui.horizontal(|ui| {
-                ui.add_enabled(app.clean.simplify, egui::DragValue::new(&mut app.clean.simp_tol).clamp_range(0.001..=2.0).speed(0.002).max_decimals(3));
-                ui.weak("mm");
+                ui.add_enabled_ui(app.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); });
+                ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
         });

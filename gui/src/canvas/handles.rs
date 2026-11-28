@@ -20,7 +20,7 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(tr("Rotate"));
                 ui.add_space(4.0); // as far from its field as the labels in the selection bar
-                let r = crate::widgets::num(ui, [54.0, 24.0], &mut v, -360.0, 360.0, 0.5, 1, "")
+                let r = crate::widgets::num_kind(ui, [54.0, 24.0], &mut v, -360.0, 360.0, 0.5, 1, "", crate::widgets::NumberKind::Angle)
                     .on_hover_text(tr("Turn the selection by this many degrees about the centre mark (counter-clockwise is positive). Drag a corner handle to turn it with the mouse; Shift snaps to 15°."));
                 if r.changed() && live.is_none() && v != 0.0 { delta = Some(v); typed = !r.dragged(); }
                 ui.weak("°");
@@ -128,7 +128,9 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let Some(b) = shapes::bbox_many(sel.iter().map(|&i| &d.loops[i])) else { return };
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
     let (zx, zy) = (match d.stock.zr.as_str() { "lr" | "ur" => d.stock.w, "c" => d.stock.w / 2.0, _ => 0.0 }, match d.stock.zr.as_str() { "ul" | "ur" => d.stock.h, "c" => d.stock.h / 2.0, _ => 0.0 });
-    let (mut x, mut y, mut w, mut h) = (b[0] - zx, b[1] - zy, b[2] - b[0], b[3] - b[1]);
+    let anchor = app.selection_anchor;
+    let point = putiacnc_core::selection::anchor_position(b, anchor);
+    let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut changed = false;
     let mut geom = false;
     let _ = n;
@@ -139,6 +141,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                crate::widgets::anchor_picker(ui, &mut app.selection_anchor);
                 let field = |ui: &mut Ui, label: &str, v: &mut f64, lo: f64, hi: f64| -> bool {
                     ui.label(label);
                     ui.add_space(4.0); // as far from its field as the labels in the Stock panel
@@ -148,9 +151,14 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.add_space(10.0);
                 geom |= field(ui, "Y", &mut y, -100000.0, 100000.0);
                 ui.add_space(10.0);
-                geom |= field(ui, "W", &mut w, 0.01, 100000.0);
+                let wc = field(ui, "W", &mut w, 0.01, 100000.0);
+                if wc && app.selection_aspect_lock && b[2] - b[0] > 1e-9 { h = w * (b[3] - b[1]) / (b[2] - b[0]); }
+                geom |= wc;
                 ui.add_space(10.0);
-                geom |= field(ui, "H", &mut h, 0.01, 100000.0);
+                let hc = field(ui, "H", &mut h, 0.01, 100000.0);
+                if hc && app.selection_aspect_lock && b[3] - b[1] > 1e-9 { w = h * (b[2] - b[0]) / (b[3] - b[1]); }
+                geom |= hc;
+                if crate::icons::small_toggle_button(ui, Icon::Lock, app.selection_aspect_lock, if app.selection_aspect_lock { tr("Unlock aspect ratio: change width and height independently") } else { tr("Lock aspect ratio: changing width or height keeps the selection's proportions") }).clicked() { app.selection_aspect_lock = !app.selection_aspect_lock; }
                 ui.weak(crate::widgets::len_unit(ui));
             });
         });
@@ -159,7 +167,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if locked { geom = false; }
     if geom {
         let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
-        shapes::fit_to_bbox(&mut refs, b, [x + zx, y + zy, x + zx + w.max(0.01), y + zy + h.max(0.01)]);
+        shapes::fit_to_bbox(&mut refs, b, putiacnc_core::selection::bbox_from_anchor([x+zx,y+zy],[w.max(0.01),h.max(0.01)],anchor));
         changed = true;
     }
     if changed {
@@ -236,5 +244,39 @@ mod tests {
         assert!(close(n, [0.0, 0.0, 100.0, 50.0]), "{n:?}");
         let n = resized_bbox(&app(), 4, [0.0, 10.0, 100.0, 10.0], [0.0, 0.0], [150.0, 40.0], false, false);
         assert!(close(n, [0.0, 10.0, 150.0, 10.0]), "{n:?}"); // a horizontal line keeps its height
+    }
+}
+
+#[cfg(test)]
+mod aspect_field_tests {
+    use super::*;
+    #[test]
+    fn locked_width_and_height_fields_preserve_the_selection_ratio() {
+        for (label,anchor) in [("W",0),("H",0),("W",4),("H",4),("W",8),("H",8)] {
+            let ctx = egui::Context::default();
+            let mut a = App::new(None);
+            a.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, 0)];
+            a.sel = [0].into_iter().collect();
+            a.selection_aspect_lock = true;
+            a.selection_anchor = anchor;
+            let mut point = None;
+            for n in 0..6 {
+                let events = if n >= 4 { vec![egui::Event::PointerMoved(point.unwrap()), egui::Event::PointerButton { pos: point.unwrap(), button: PointerButton::Primary, pressed: n == 4, modifiers: Modifiers::NONE }] } else { vec![] };
+                let out = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0,800.0))), time:Some(n as f64 * 0.1), events, ..Default::default() }, |ctx| {
+                    selection_bar(ctx, &mut a, Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0,800.0)));
+                });
+                for shape in out.shapes {
+                    if let egui::Shape::Text(t) = shape.shape {
+                        if t.galley.text() == label {
+                            point = Some(t.pos + Vec2::new(t.galley.size().x + 8.0 + 66.0 - 8.0, 4.0));
+                        }
+                    }
+                }
+            }
+            let b = shapes::bbox(&a.project.data.loops[0]).unwrap();
+            assert_eq!(putiacnc_core::selection::anchor_position(b,anchor),putiacnc_core::selection::anchor_position([10.0,20.0,50.0,40.0],anchor));
+            assert!((b[2]-b[0]) > 40.0, "{label}: arrow must resize the shape: {b:?}");
+            assert!(((b[2]-b[0]) / (b[3]-b[1]) - 2.0).abs() < 0.001, "{b:?}");
+        }
     }
 }

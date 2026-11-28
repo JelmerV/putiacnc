@@ -114,7 +114,7 @@ fn plain_rings_are_unchanged_when_the_option_is_off() {
 fn a_narrow_slot_is_cleared_by_loops_alone() {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/pocket_island.project.json");
     let mut proj = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
-    let op = proj.data.loops[0].op;
+    let op = proj.data.loops[0].first_operation();
     // 9 mm wide for a 6 mm tool: the tool can move only 3 mm sideways
     proj.data.loops = vec![shapes::new_rect([20.0, 20.0], [29.0, 60.0], 0.0, op)];
     for o in proj.data.ops.iter_mut() { o.p.troch = true; o.p.ramp = false; o.p.depth = 1.5; o.p.pass_depth = Some(1.5); }

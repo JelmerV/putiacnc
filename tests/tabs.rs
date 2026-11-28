@@ -49,7 +49,7 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
     assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { l: 99, u: 0.5, v: 0.5 }).is_none());
     assert!(generate(&p.data, Units::Metric).is_ok());
     // a shape that belongs to no operation does not resolve either
-    p.data.loops[0].op = 0;
+    p.data.loops[0].set_operation(0);
     assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { l: 0, u: 0.5, v: 0.0 }).is_none());
 }
 

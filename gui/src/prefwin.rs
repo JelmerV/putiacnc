@@ -53,7 +53,41 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
             });
             ui.add_space(8.0);
+            section(ui, tr("Drawing view"));
+            ui.horizontal(|ui| {
+                crate::toolmgr::rlabel(ui, lw, tr("Display DPI"));
+                let mut dpi = crate::zoomcard::display_dpi(ctx, app.prefs.display_dpi);
+                if crate::widgets::num(ui, [80.0, 24.0], &mut dpi, 30.0, 1000.0, 1.0, 1, "").changed() { app.prefs.display_dpi = Some(dpi); }
+                if ui.small_button(tr("Auto")).clicked() { app.prefs.display_dpi = None; }
+            });
+            ui.weak(tr("Auto detects monitor DPI. Adjust only to calibrate actual size against a ruler."));
+            if let Some(dpi) = crate::display_dpi::detected(ctx) {
+                ui.weak(putiacnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
+            } else {
+                ui.weak(tr("Monitor dimensions unavailable; using a system scaling estimate."));
+            }
+            ui.horizontal(|ui| {
+                crate::toolmgr::rlabel(ui, lw, tr("Toolpath opacity"));
+                let mut opacity = app.prefs.toolpath_opacity.unwrap_or(0.4);
+                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.prefs.toolpath_opacity = Some(opacity); }
+            });
+            ui.add_space(8.0);
             section(ui, tr("Units"));
+            for (label,unit,setting,default) in [
+                (tr("Length step"),"mm",&mut app.prefs.number_step,1.0),
+                (tr("Angle step"),"°",&mut app.prefs.angle_step,1.0),
+                (tr("Feed step"),"mm/min",&mut app.prefs.feed_step,50.0),
+                (tr("Spindle step"),"rpm",&mut app.prefs.rpm_step,100.0),
+            ] {
+                ui.horizontal(|ui| {
+                    crate::toolmgr::rlabel(ui,lw,label);
+                    let mut value=setting.unwrap_or(default);
+                    if crate::widgets::num(ui,[80.0,24.0],&mut value,0.001,10000.0,1.0,3,"").changed() {*setting=Some(value);}
+                    ui.weak(unit);
+                });
+            }
+            ui.weak(tr("Arrow buttons and Up/Down use these steps. Hold Shift for 10×. Length and feed steps follow display units automatically."));
+
             egui::Grid::new("pref_units").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Show lengths in"));
                 let (c, _) = seg2(ui, [tr("Millimetres"), tr("Inches")], [tr("Lengths are shown and typed in millimetres"), tr("Lengths are shown and typed in inches")], app.disp_in as usize);
@@ -105,6 +139,18 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("Decimals and fractions only change how values are shown: what you type is kept in full.")).weak());
             ui.label(egui::RichText::new(tr("The G-code units are set by the machine, not here.")).weak());
             ui.add_space(8.0);
+            section(ui, tr("Recovery"));
+            let mut autosave=app.prefs.autosave_enabled.unwrap_or(true);
+            if crate::widgets::check(ui,&mut autosave,tr("Save recovery copies automatically")).changed(){app.prefs.autosave_enabled=Some(autosave);}
+            ui.horizontal(|ui| {
+                ui.label(tr("Interval"));
+                let mut seconds=app.prefs.autosave_seconds.unwrap_or(30);
+                egui::ComboBox::from_id_source("recovery_interval").selected_text(format!("{seconds} s")).show_ui(ui,|ui|{
+                    for n in [30,60,300]{ui.selectable_value(&mut seconds,n,format!("{n} s"));}
+                });
+                app.prefs.autosave_seconds=Some(seconds);
+            });
+            ui.weak(tr("Recovery copies are separate from your saved project. After a crash, restore a copy at startup or from the File menu."));
             section(ui, tr("Data"));
             let btn_w = 96.0;
             let rows: [(&str, Option<String>, crate::app::DlgKind); 3] = [

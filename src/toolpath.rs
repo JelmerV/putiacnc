@@ -1829,10 +1829,10 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, last_ring: None, link_ok: false, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, marks: vec![], lead_skipped: 0, helix_skipped: 0, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(), used: vec![] };
     let mut notes: Vec<String> = limit_notes;
 
-    if data.loops.iter().filter(|l| !data.ops.iter().any(|o| o.id == l.op && o.p.surf)).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {
+    if data.loops.iter().filter(|l| l.ops.is_empty() || !l.ops.iter().all(|id|data.ops.iter().any(|o|o.id==*id && o.p.surf))).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {
         notes.push(tr("⚠ Shapes extend beyond the stock.").into());
     }
-    if data.loops.iter().any(|l| !data.ops.iter().any(|o| o.id == l.op)) { notes.push(tr("Some shapes have no operation (not machined).").into()); }
+    if data.loops.iter().any(|l| !data.ops.iter().any(|o| l.uses_operation(o.id))) { notes.push(tr("Some shapes have no operation (not machined).").into()); }
     if st.w > machine.x + 1e-6 || st.h > machine.y + 1e-6 || st.t > machine.z + 1e-6 {
         notes.push(tr_f("⚠ The stock is larger than the machine work area ({v} × {v2} × {v3} {un}).", &[("v", &num(fl(machine.x))), ("v2", &num(fl(machine.y))), ("v3", &num(fl(machine.z))), ("un", &un)]));
     }
@@ -1868,7 +1868,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             any = true;
             continue;
         }
-        let mut mine: Vec<&LoopData> = data.loops.iter().filter(|l| l.op == o.id).collect();
+        let mut mine: Vec<&LoopData> = data.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
         if o.p.kind != "drill" {
             let n = mine.len();
             mine.retain(|l| !crate::shapes::is_point(l));
@@ -1900,7 +1900,11 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         let kind = o.p.kind.as_str();
         let geo = ToolGeo::new(tool);
         let rr = dia / 2.0;
-        let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2).map(|l| l.path()).collect();
+        // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
+        // Feeding it twice to the even-odd region would cancel it (and duplicate on-line profile cuts).
+        let mut seen_closed = std::collections::HashSet::new();
+        let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2)
+            .filter(|l| seen_closed.insert(l.pts.as_slice())).map(|l| l.path()).collect();
         let open: Vec<Path> = mine.iter().filter(|l| !l.closed()).map(|l| l.path()).collect();
         if depth > st.t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
         // drilling goes by each shape's centre; the union of the shapes (slow when there are many) is not needed
@@ -2426,7 +2430,7 @@ mod tests {
         p.kind = "drill".into();
         p.depth = depth;
         p.pass_depth = pass;
-        d.ops.push(Operation { id: 1, p });
+        d.ops.push(Operation { name: String::new(), id: 1, p });
         d
     }
 

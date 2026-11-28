@@ -113,8 +113,9 @@ pub fn reliefs(loops: &[&LoopData], tool_dia: f64, cut: Cut, op: i64, style: Rel
     // the capsules were joined with the even-odd rule only to merge overlaps: orient them as regions again
     let caps: Vec<Path> = caps.into_iter().collect();
     let res = clip::boolean(if cut == Cut::Inside { BoolKind::Union } else { BoolKind::Difference }, &region, &caps);
+    let memberships=loops.first().filter(|l|l.uses_operation(op)).map(|l|l.ops.clone()).unwrap_or_else(||if op==0 {vec![]} else {vec![op]});
     let out: Vec<LoopData> = res.into_iter().filter(|p| p.len() >= 3).map(|p| LoopData {
-        c: 1, op, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
+        c: 1, ops: memberships.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
     }).collect();
     if out.is_empty() { None } else { Some((out, count)) }
 }
@@ -236,14 +237,14 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     let d = spec.depth;
     // the rectangle the fingers were cut into: the tabs stand out of it
     let base = [bb[0] + if e[3] == 1 { d } else { 0.0 }, bb[1] + if e[0] == 1 { d } else { 0.0 }, bb[2] - if e[1] == 1 { d } else { 0.0 }, bb[3] - if e[2] == 1 { d } else { 0.0 }];
-    let op = group[0].op;
+    let op = group[0].first_operation();
     let Some((old, _)) = make_fingers(base, &spec, op) else { return Refit::Stale };
     let same = old.len() == group.len() && old.iter().all(|o| group.iter().any(|g| g.pts.len() == o.pts.len() && g.pts.iter().zip(&o.pts).all(|(a, b)| (a - b).abs() <= 3)));
     if !same { return Refit::Stale; }
     let new_spec = FingerSpec { depth, ..spec };
     match make_fingers(base, &new_spec, op) {
         Some((mut ls, _)) => {
-            for (l, g) in ls.iter_mut().zip(group.iter()) { l.grp = g.grp; l.ug = g.ug; }
+            for (l, g) in ls.iter_mut().zip(group.iter()) { l.grp = g.grp; l.ug = g.ug; l.ops=g.ops.clone(); }
             Refit::Done(ls)
         }
         None => Refit::Unfit,

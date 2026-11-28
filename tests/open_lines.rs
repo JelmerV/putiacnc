@@ -14,7 +14,7 @@ fn an_open_line_is_cut_back_and_forth_not_retraced() {
     p.pass_depth = Some(1.0);
     // an L-shaped open line: its start and end are far apart
     d.loops.push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]], false, 1).unwrap());
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     let o = generate(&f.data, Units::Metric).unwrap();
     let cuts: Vec<_> = o.moves.iter().filter(|m| m.cut && (m.from[0] != m.to[0] || m.from[1] != m.to[1])).collect();

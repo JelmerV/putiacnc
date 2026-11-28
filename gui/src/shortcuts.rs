@@ -53,6 +53,7 @@ const RIGHT: &[Section] = &[
     (n_("Drawing and selecting"), &[
         (n_("Click"), n_("Select a shape")),
         (n_("Shift+Click"), n_("Add to or remove from the selection")),
+        (n_("Alt+Click"), n_("Cycle overlapping objects (also Ctrl-click)")),
         (n_("Drag"), n_("Box-select, or move the selection")),
         (n_("Shift+Handle"), n_("Resize keeping proportions")),
         (n_("Alt+Handle"), n_("Resize from the centre")),

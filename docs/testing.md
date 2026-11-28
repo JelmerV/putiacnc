@@ -164,3 +164,41 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 - Try a sample: Generate → Sample projects → Name plate, Finger-joint box and 3D relief, in mm and in inches, with a small and a large machine: it fits the stock, the Notes tab explains it, the toolpath generates. `PUTIACNC_SHOW_SAMPLE=1` loads it at start.
 
 - Setup sheet: File → Setup sheet… on a project with two tools, a pause, an air cut and an inlay with a separate plug piece; open the page and print preview it (A4 and Letter): it should fit on one or two pages, with no table cut off. Try it in mm and in inches. Unit tests (`src/setupsheet.rs`) check the sections, the escaping of names and notes, inch units, and the air-cut and pause rows.
+
+## Drawing and workspace regression walkthrough
+
+After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolchange.project.json`.
+
+1. Drag a rectangle or ellipse while holding Alt: the start stays at its centre. Add Shift for a square/circle. Release in each drag direction and compare the finished shape with its preview.
+2. In Preferences, set Length step to `0.1`. Click a length field's small up/down arrows; it changes by exactly 0.1 mm. Dragging or scrolling over the number must not change it. Click the number to type, and check Tab/Shift+Tab.
+3. Select a shape and press Ctrl+D. The copy has identical X/Y/W/H and is the only selection. Coincident closed copies must keep the original toolpath (including holes), without repeated cuts. Drag it away or nudge it; the original stays in place.
+4. Collapse and reopen Project, Machine, Stock, Clamps, Layers and Imported/Text. Restart and check that the collapsed state remains.
+5. In 2D + 3D, switch between Side by side and Stacked; resize each divider and use both views.
+6. Drag a selection box from left to right: only enclosed shapes are selected. Reverse the drag: touching shapes are selected, with a dashed green box. Check a diagonal line and a circle where the box overlaps only an empty corner of its bounding box.
+7. Click the lock beside selection X/Y/W/H. Increase W and then H; the other dimension must follow proportionally. Unlock and verify independent editing.
+8. In an operation's Edit shapes menu, select its shapes, Shift-click to adjust the selection, and try Add selected shapes, Remove selected shapes and Replace with selection. Adding keeps all existing links; Remove/Replace affect only the chosen operation. Undo each change.
+9. Leave Display DPI on Auto and check that Preferences shows a detected monitor DPI, or explicitly reports a system estimate if physical dimensions are unavailable. Move the window between monitors and check that the automatic value follows the active monitor. Choose 100% from the 2D zoom menu and compare a known length with a physical ruler; manually adjust DPI only to calibrate inaccurate display metadata. Toggling the machine work area or changing the bed size must not change the meaning of 100%. Fit still frames the bed.
+10. With enough operations to scroll, move a lower operation up/down. Its header must scroll into view at its new position.
+11. Inspect the faded toolpaths against the solid design outlines. Change Toolpath opacity in Preferences and toggle Toolpaths off/on.
+12. Save As to a `.putia` file, close and reopen it. Check shapes, operations and dimensions. Open legacy `.putiacnc` and `.project.json` files as well.
+
+## Precision editing and recovery walkthrough
+
+1. Select a rectangle; choose the centre and each corner in the nine-point reference picker beside X/Y/W/H. Resize using W/H and check the chosen reference stays fixed. Change X/Y and check they locate that reference.
+2. Duplicate a shape in place, then Alt-click its edge repeatedly. Selection cycles through overlapping objects, including rapid clicks, while grouped objects stay together. Ctrl-click is an alternative on desktops that reserve Alt-click for moving windows. Drag the selected copy away.
+3. Set separate length, angle, feed and spindle steps in Preferences. Click arrows and press Up/Down in focused fields; Shift multiplies the step by ten. Check mm/inches and per-minute/per-second feed displays.
+4. Type `(80-2*6)/3` into a dimension and commit it. Check typed units such as `(25+6) cm`, and invalid `1/0` leaves the value unchanged. Existing mixed fractions such as `1-3/16` retain their meaning; use parentheses for subtraction when ambiguous.
+5. Give each operation a name; collapse it and check name, tool, depth and estimated time. Rename, undo and save/reopen; G-code remains unchanged.
+6. In the combined view, Solo an operation: unrelated 2D geometry fades and unrelated 3D paths disappear. Exit Solo and verify previous visibility returns. Membership, export and time totals stay unchanged.
+7. Leave automatic recovery enabled, modify a disposable project, and allow its interval to pass. Restart after a simulated crash: restore the offered recovery copy, which opens unsaved with no save target. Save it deliberately. Confirm the original file was untouched, active windows are excluded, Later retains copies, and successful Save/discard clears the corresponding recovery. Temporary/incomplete files must never be offered.
+
+## Shared geometry across operations
+
+1. Draw one outline, select it and add Pocket, then Profile. The drawing still contains one outline. Both cards show a shared-shape note and the drawing badge lists both operation numbers.
+2. Change W/H or move a node once: both toolpaths update. Give the operations different depths/tools and check those settings remain independent. Solo each operation and check the shared outline stays visible.
+3. In Edit shapes…, Remove selected shapes from one operation; the other still cuts it. Add it back. Replace with selection affects only that operation. Undo/redo each change.
+4. Delete an operation: its geometry stays and other links remain. Delete the outline: it disappears from every operation; undo restores all links. Duplicate/array copies retain all links.
+5. Place different manual tabs in two profiles using the same outline. Move/scale it and verify both sets follow their anchors independently. Remove membership from only one profile and check only its anchors are removed.
+6. Save a `.putia` project and reopen it. Export per operation and per tool; each file must cut only its intended operation. Reorder the operations and repeat. Original single-operation JSON files keep their original toolpaths.
+
+The file's legacy `op` value remains a number for zero/one operation and becomes an array of operation IDs for shared geometry. Geometry is stored once; operation references use stable IDs, independent of list order.

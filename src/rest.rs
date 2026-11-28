@@ -90,7 +90,7 @@ mod tests {
         let mut p = crate::shapes::default_op_params(&big);
         p.kind = "pocket".into(); p.depth = 4.0;
         if rest { p.rest = Some(small); }
-        f.data.ops.push(crate::model::Operation { id: 1, p });
+        f.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         f.data.oid = 1; f.data.act = 1;
         f.data.loops.push(crate::shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
         f.data

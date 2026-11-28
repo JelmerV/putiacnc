@@ -82,7 +82,9 @@ impl App {
     }
 
     pub(super) fn reset_after_load(&mut self) {
+        self.recovery.clear();
         self.sel.clear();
+        self.pick_cycle = None; self.solo_op = None;
         self.hist = History::default();
         self.drag = Drag::None;
         self.poly.clear();
@@ -103,6 +105,7 @@ impl App {
         let p = crate::prefs::load();
         putiacnc_core::i18n::set_language(&std::env::var("PUTIACNC_LANG").ok().or(p.language.clone()).unwrap_or_else(|| "auto".into()));
         if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.theme_mode = m.to_string(); self.theme = crate::theme::detect_mode(m); }
+        self.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
         if let Some(v) = p.show_left { self.show_left = v; }
         if let Some(v) = p.show_right { self.show_right = v; }
         match p.right_tab.as_deref() { Some("gcode") => self.tab = RightTab::Gcode, Some("notes") => self.tab = RightTab::Info, Some("ops") => self.tab = RightTab::Ops, _ => {} }
@@ -146,8 +149,10 @@ impl App {
     /// Called every frame: writes the settings to disk when something changed (not while a mouse button is down).
     pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
         let mut s = self.prefs.clone();
+        s.sidebar_collapsed = crate::widgets::sidebar_collapsed(ctx);
         s.update_check = self.updater.auto;
         s.theme = Some(self.theme_mode.clone());
+        s.selection_anchor = Some(self.selection_anchor);
         s.show_left = Some(self.show_left);
         s.show_right = Some(self.show_right);
         s.right_tab = Some(match self.tab { RightTab::Ops => "ops", RightTab::Gcode => "gcode", RightTab::Info => "notes" }.to_string());
