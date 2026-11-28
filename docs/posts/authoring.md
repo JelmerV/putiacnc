@@ -6,7 +6,10 @@ the motion group and one small text template per event. The five built-in dialec
 binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
 [`docs/post-processor-spec.md`](../post-processor-spec.md); this page is the reference for writing one.
 
-Phase 4b status: the post belongs to the machine. A machine names a built-in (`"post": "builtin:grbl"`) or has its own
+Phase 4c status: the post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
+the machine's own post, **Customise…** copies a built-in into the machine's folder as `post.toml` to edit there (then **Reload**), the
+settings of `[properties]` are a form (checkboxes, number fields, drop-downs, text boxes, with each property's `title`), and **Test post**
+shows what `--check-post` prints for the machine, beside the file. A machine names a built-in (`"post": "builtin:grbl"`) or has its own
 package in its folder (`"post": "local"`, see "A machine with its own post" below), and its property values are saved with it.
 The first machine with its own post ships with PutiaCNC: the TX-35 tool changer, [`examples/machines/tx35/`](../../examples/machines/tx35)
 (see "The TX-35 package" at the end). Rhai handlers come in a later phase. Check a package with

@@ -1,10 +1,13 @@
 # TX-35 ATC: a machine folder with its own post
 
 The TX-35 with its automatic tool changer, as a PutiaCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
-and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PutiaCNC post package). Put the
-folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux, `%APPDATA%\PutiaCNC\machines\tx35\` on Windows,
-`~/Library/Application Support/PutiaCNC/machines/tx35/` on a Mac, or `$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command
-line:
+and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PutiaCNC post package).
+
+To install it in the app: make a `.putiamachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
+computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
+before anything is imported. Or put the folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux,
+`%APPDATA%\PutiaCNC\machines\tx35\` on Windows, `~/Library/Application Support/PutiaCNC/machines/tx35/` on a Mac, or
+`$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
 
 ```bash
 putia-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
@@ -57,7 +60,7 @@ Differences from the VCarve files, all on purpose (spec goal 1, checked by `test
   VCarve's `G54 X0 Y0` between them.
 - An `M5` before the park at the end (VCarve leaves the stop to `M30`).
 
-## Settings (`post_props` in `machine.json`)
+## Settings (the Post tab; `post_props` in `machine.json`)
 
 | Property | Default | What it does |
 |---|---|---|
@@ -68,23 +71,24 @@ Differences from the VCarve files, all on purpose (spec goal 1, checked by `test
 
 ## The tool rack: putting your own tools in
 
-Every tool a job uses needs its slot: the export stops and names every tool without one. Until the machine manager has its "Tool
-rack" tab (phase 4c), put the slots in `machine.json` by hand:
+Every tool a job uses needs its slot: the export stops and names every tool without one. Set the slots in the app: File → Machines…,
+the TX-35, the **Tool rack** tab. One row per slot: pick the tool from your tool library (by its name and size), type the slot number (`T`)
+and, only when the offset register is not the slot number, the length offset (`H`). A slot two rows share, a tool in two slots, slot 0 or a
+tool the library does not have is shown in red at its row. The rack is saved in this folder's `machine.json` (`toolTable`) and goes into
+every project that uses the machine; the tool library window shows each tool's slot on the project's machine.
 
-1. Find each tool's `id`: in PutiaCNC's tool library file (`tool-libraries.json` in the config folder), or in your project file
-   (`"tools": [{ "id": "tmve317ucph7", "name": "6 mm flat end mill", ... }]`).
-2. List them under `"toolTable"` with the slot the tool sits in. `length_offset` is only needed when the offset register is not the
-   slot number:
+The settings of the post (`post_props` below) are on the **Post** tab of the same window, with **Test post** (the test program as this post
+writes it, beside `post.toml`: what `putia-gcode --check-post` prints). After editing `post.toml` in the folder, press **Reload** there.
 
-   ```json
-   "toolTable": [
-     { "tool_id": "tmve317ucph7", "number": 11 },
-     { "tool_id": "tmve317ucjjb", "number": 10, "length_offset": 20 }
-   ]
-   ```
+By hand, `machine.json` holds the rack as `"toolTable"`, with the tools' ids (from the tool library file `tool-libraries.json`, or the
+project's `"tools"`); `length_offset` only when the offset register is not the slot number:
 
-3. Choose the machine again in File → Machines (or use `--machine` on the command line): a project carries a copy of its machine,
-   rack included.
+```json
+"toolTable": [
+  { "tool_id": "tmve317ucph7", "number": 11 },
+  { "tool_id": "tmve317ucjjb", "number": 10, "length_offset": 20 }
+]
+```
 
 The two entries shipped here are the tools of `tests/data/tx35_two_tools.project.json` (T11 at 14000 rpm, T10 at 18000 rpm, VCarve's
 speeds). A tool can also carry its own number (`"number": 5` on the tool), used when the rack does not list it.
@@ -119,4 +123,3 @@ Not tested on the machine yet. Before cutting with it:
   still reads the program.
 - A dwell the job asks for (a pen's rest) cannot be written (`dwell = "none"`): it is left out with a note.
 - Helical ramps stay short straight moves (`arcs = "xy"`).
-- The tool rack is edited by hand until phase 4c.
