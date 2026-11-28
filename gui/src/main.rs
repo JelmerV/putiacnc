@@ -59,6 +59,7 @@ mod zoomcard;
 mod display_dpi;
 mod recovery;
 mod usedby;
+mod hoverlink;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]

@@ -457,13 +457,15 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let o = &*rp_arc;
         let done = sim.done;
+        let hover_ops=crate::hoverlink::ids(ui.ctx());
         let mut run: Vec<Pos2> = Vec::new();
         let mut run_key: Option<(usize, bool)> = None;
         let flush = |run: &mut Vec<Pos2>, key: Option<(usize, bool)>| {
             if run.len() >= 2 {
                 if let Some((op, executed)) = key {
                     let c = crate::theme::op_color(op, dark);
-                    let (c, wd) = if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
+                    let hot=app.v3_data().ops.get(op).is_some_and(|o|hover_ops.contains(&o.id));
+                    let (c, wd) = if hot {(c,2.8_f32)} else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
                     painter.add(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
                 }
             }

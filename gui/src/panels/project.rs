@@ -251,6 +251,7 @@ pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 /// One body for both panels: `ops` picks the Operations section (right panel) or the
 /// Name / Stock / Selection / Tools sections (left panel), so editing and undo logic is shared.
 pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
+    if ops {crate::hoverlink::operation(ui.ctx(),None);}
     if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
     let op_times:Vec<f64>=crate::timeui::total_timing(app).map_or_else(||vec![0.0;app.project.data.ops.len()],|t|t.ops.iter().map(|o|o.total()).collect());
     let timings_ready=app.output.is_some() && !app.gen_stale();
@@ -429,7 +430,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             {
                 let kind_icon = match o_kind.as_str() { "pocket" => Icon::Pocket, "vcarve" => Icon::VCarve, "drill" => Icon::Drill, "inlay" | "plug" => Icon::Inlay, "draw" => Icon::Pen, _ => Icon::Profile };
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
-                let selected = hi_ids.contains(&id);
+                let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
+                if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
                 let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing")));
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);

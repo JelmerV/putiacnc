@@ -1,0 +1,12 @@
+//! Transient hover emphasis. Kept in the egui context, never in project or selection state.
+use eframe::egui;
+fn set(ctx:&egui::Context,key:&str,ids:Vec<i64>){let frame=ctx.frame_nr();ctx.data_mut(|d|d.insert_temp(egui::Id::new(key),(frame,ids)));}
+fn get(ctx:&egui::Context,key:&str)->Vec<i64>{ctx.data(|d|d.get_temp::<(u64,Vec<i64>)>(egui::Id::new(key))).filter(|(frame,_)|ctx.frame_nr().saturating_sub(*frame)<=1).map_or_else(Vec::new,|(_,ids)|ids)}
+pub fn operation(ctx:&egui::Context,id:Option<i64>){set(ctx,"hover_operation",id.into_iter().collect());}
+pub fn shape(ctx:&egui::Context,ids:Vec<i64>){set(ctx,"hover_shape",ids);}
+pub fn ids(ctx:&egui::Context)->Vec<i64>{let mut ids=get(ctx,"hover_operation");ids.extend(get(ctx,"hover_shape"));ids.sort_unstable();ids.dedup();ids}
+pub fn active(ctx:&egui::Context,id:i64)->bool{get(ctx,"hover_operation").contains(&id)||get(ctx,"hover_shape").contains(&id)}
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn emphasis_handles_shared_shapes_and_expires(){let ctx=egui::Context::default();shape(&ctx,vec![1,2]);assert!(active(&ctx,1)&&active(&ctx,2));assert!(!active(&ctx,3));operation(&ctx,Some(3));assert!(active(&ctx,3));for _ in 0..3{let _=ctx.run(Default::default(),|_|{});}assert!(!active(&ctx,1)&&!active(&ctx,3));}
+}
