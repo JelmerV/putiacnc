@@ -4,8 +4,8 @@ PutiaCNC third-party licenses
 PutiaCNC itself is released under the GNU General Public License v3.0 or later (see LICENSE).
 It includes the following third-party components.
 
-* Apache License 2.0 (258 crates)
-* MIT License (93 crates)
+* Apache License 2.0 (262 crates)
+* MIT License (95 crates)
 * Unicode License v3 (19 crates)
 * BSD 2-Clause "Simplified" License (3 crates)
 * Boost Software License 1.0 (2 crates)
@@ -6078,6 +6078,7 @@ Used by:
   - arboard 3.7.0 (https://github.com/1Password/arboard)
   - async-trait 0.1.92 (https://github.com/dtolnay/async-trait)
   - cesu8 1.1.0 (https://github.com/emk/cesu8-rs)
+  - constant_time_eq 0.6.2 (https://codeberg.org/cesarb/constant_time_eq)
   - dispatch2 0.3.1 (https://github.com/madsmtm/objc2)
   - document-features 0.2.12 (https://github.com/slint-ui/document-features)
   - ecolor 0.27.2 (https://github.com/emilk/egui)
@@ -6127,10 +6128,13 @@ Used by:
   - thiserror-impl 2.0.21 (https://github.com/dtolnay/thiserror)
   - thiserror 1.0.69 (https://github.com/dtolnay/thiserror)
   - thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
+  - typed-path 0.13.0 (https://github.com/chipsenkbeil/typed-path)
   - unicode-ident 1.0.27 (https://github.com/dtolnay/unicode-ident)
   - usvg 0.45.1 (https://github.com/linebender/resvg)
   - winapi-i686-pc-windows-gnu 0.4.0 (https://github.com/retep998/winapi-rs)
   - winapi-x86_64-pc-windows-gnu 0.4.0 (https://github.com/retep998/winapi-rs)
+  - zeroize 1.9.2 (https://github.com/RustCrypto/utils)
+  - zeroize_derive 1.5.0 (https://github.com/RustCrypto/utils)
 
 Apache License
 Version 2.0, January 2004
@@ -8913,6 +8917,66 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License
+--------------------------------------------------------------------------------
+
+Used by:
+  - nix 0.32.0 (https://github.com/nix-rust/nix)
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Carl Lerche + nix-rust Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+--------------------------------------------------------------------------------
+MIT License
+--------------------------------------------------------------------------------
+
+Used by:
+  - zip 9.9.0 (https://github.com/zip-rs/zip2)
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mathijs van de Nes
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 --------------------------------------------------------------------------------

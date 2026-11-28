@@ -1,15 +1,15 @@
-(Summary, written by PutiaCNC)
-(Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the)
-(                        speed shown, and again before a tool change and at the end to stop it.)
-(                        There is no work coordinate system: jog to the zero of the job and set)
-(                        it with G92 X0 Y0 Z0 first.)
-(Tools:                  1/8in flat end mill. No tool change.)
-(Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at)
-(                        12000 rpm, then resume', 'Stop the spindle, then resume'. Resume it)
-(                        when you are ready; the spindle starts again by itself.)
-(Cutting:                Down to Z -12 mm. 4704 mm of cutting, about 7 min 14 s in all.)
-(End:                    Lifts to Z 5 mm, goes to X0 Y0.)
-(File 1 of 2: 1/8in flat end mill operations 1, 2)
+; Summary, written by PutiaCNC
+; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+; speed shown, and again before a tool change and at the end to stop it.
+; There is no work coordinate system: jog to the zero of the job and set
+; it with G92 X0 Y0 Z0 first.
+; Tools:                  1/8in flat end mill. No tool change.
+; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
+; 12000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
+; when you are ready; the spindle starts again by itself.
+; Cutting:                Down to Z -12 mm. 4704 mm of cutting, about 7 min 14 s in all.
+; End:                    Lifts to Z 5 mm, goes to X0 Y0.
+; File 1 of 2: 1/8in flat end mill operations 1, 2
 ; PutiaCNC - Marlin (no spindle control)
 ; Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
 G21 G90

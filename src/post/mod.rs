@@ -15,14 +15,17 @@ use crate::program::Program;
 use std::collections::BTreeMap;
 
 pub mod builtin;
+pub mod check;
 mod engine;
+pub mod machine;
 mod manifest;
 mod template;
 pub mod text;
 #[cfg(test)]
 mod tests;
 
-pub use builtin::{builtin, for_job, Dialect};
+pub use builtin::{builtin, builtin_ref, Dialect};
+pub use machine::{for_machine, package_hash, MachinePost};
 pub use manifest::Package;
 
 /// A post-processor: what the controller can do, the user's options, and the program written as text.
@@ -36,11 +39,33 @@ pub trait Post: Send + Sync {
     /// How the post writes its text, for `verify` to read it back in these units: plain data, so that the read-back shares no code
     /// with the post. The generator adds what the program decides (line numbers, which tools are pens).
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack;
+    /// The post may write an inch program (`G20`): the built-ins only. A user post is mm only (the spec's non-goal), so its formats
+    /// need not convert; `toolpath::generate_with` refuses inches for it with a message instead of writing mm numbers under `G20`.
+    fn writes_inches(&self) -> bool { false }
+}
+
+/// The message for an inch program asked of a post that writes millimetres only.
+pub fn inch_refused(post: &dyn Post, machine: &Machine) -> String {
+    format!("{}: its post \"{}\" writes millimetres only (PutiaCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
+             (putia-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
 }
 
 /// The property that asks a tool-changer post to stop the spindle (`M5`) before every `M6`; with it on, the export checks the text
 /// for it (`verify::AtcCheck`). A well-known name, so the check does not depend on a template.
 pub const STOP_SPINDLE_BEFORE_TOOL_CHANGE: &str = "stop_spindle_before_tool_change";
+/// Well-known property: number the lines (`N10`, step 10), done by the engine after everything else. A post without it writes no
+/// line numbers.
+pub const LINE_NUMBERS: &str = "line_numbers";
+/// Well-known property: fit arcs (`G2`/`G3`) over the whole program, not only over trochoidal loops (which are always fitted when the
+/// post has arcs).
+pub const ARCS: &str = "arcs";
+/// Well-known properties: the machine's own lines, put in by the engine before the first lift (start) and before the last line (end),
+/// one command per line (blank lines and the spaces around a line are left out).
+pub const START_CODE: &str = "start_code";
+pub const END_CODE: &str = "end_code";
+/// The properties whose name the engine or the export reads, with the type they must have.
+pub const WELL_KNOWN: [(&str, PropKind); 5] = [(STOP_SPINDLE_BEFORE_TOOL_CHANGE, PropKind::Bool), (LINE_NUMBERS, PropKind::Bool), (ARCS, PropKind::Bool),
+                                              (START_CODE, PropKind::Text), (END_CODE, PropKind::Text)];
 
 /// The value of a bool property: the machine's (`PostCtx.props`), else the post's default; false when the post has no such property
 /// (or it is not a bool).
@@ -154,9 +179,30 @@ pub struct PropDef { pub key: String, pub title: String, pub kind: PropKind, pub
 #[derive(Debug, Clone, PartialEq)]
 pub enum PropKind { Bool, Int, Number, Text, Enum(Vec<String>) }
 
-/// A property value (an `Enum` property holds `Text`).
-#[derive(Debug, Clone, PartialEq)]
+/// A property value (an `Enum` property holds `Text`). In JSON (`Machine.post_props`) it is a plain value: `true`, `5`, `2.5`, `"text"`.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum PropValue { Bool(bool), Int(i64), Number(f64), Text(String) }
+
+impl PropValue {
+    /// What kind of value it is, for messages ("true or false", "a whole number", ...).
+    pub fn kind_name(&self) -> &'static str {
+        match self { PropValue::Bool(_) => "true or false", PropValue::Int(_) => "a whole number", PropValue::Number(_) => "a number", PropValue::Text(_) => "a text" }
+    }
+}
+
+impl PropKind {
+    /// What a value of this kind is, for messages.
+    pub fn expected(&self) -> String {
+        match self {
+            PropKind::Bool => "true or false".into(),
+            PropKind::Int => "a whole number".into(),
+            PropKind::Number => "a number".into(),
+            PropKind::Text => "a text in quotes".into(),
+            PropKind::Enum(o) => format!("one of {}", o.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", ")),
+        }
+    }
+}
 
 impl std::fmt::Display for PropValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -197,9 +243,15 @@ pub struct Rendered {
     pub line_ending: LineEnding,
     /// Warnings raised by the post (export notes).
     pub notes: Vec<String>,
-    /// Arcs fitted over the trochoidal loops (with `Meta.arcs` off), and over the whole program (with it on): for the generator's notes.
+    /// Arcs fitted over the trochoidal loops (with the `arcs` property off), and over the whole program (with it on): for the
+    /// generator's notes.
     pub troch_arcs: usize,
     pub arcs: usize,
+    /// The lines are numbered (the `line_numbers` property).
+    pub numbered: bool,
+    /// Lines of the machine's own start and end code put in (the `start_code` and `end_code` properties).
+    pub start_lines: usize,
+    pub end_lines: usize,
 }
 
 /// A post that cannot load or cannot write a program: where, and what to do about it.

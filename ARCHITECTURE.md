@@ -4,7 +4,7 @@ Two Rust crates in one workspace.
 
 | Crate | Folder | What it is |
 |---|---|---|
-| `putiacnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `putia-gcode` (project JSON in, GRBL G-code out). |
+| `putiacnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `putia-gcode` (project JSON in, G-code out with the machine's post; `--check-post` lints a post). |
 | `putiacnc-gui` | `gui/src/` | The egui/eframe window. Binary `putiacnc`. |
 
 The rule that keeps this manageable: **anything that decides something lives in the core crate, with a test.**
@@ -31,9 +31,10 @@ changes the project inside a drawing function, it probably belongs in core.
 | `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items`, on the numbers as written; `fit_arcs` reads text into the same items). The post engine uses it. |
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output`: profile, pocket, V-carve, drill, inlay, tabs, lead-in; the emitter pushes the program as events, with the move list and a time estimate. It reads the job's post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect branches. |
+| `toolpath` | `generate(&ProjectData, Units) -> Output`: profile, pocket, V-carve, drill, inlay, tabs, lead-in; the emitter pushes the program as events, with the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect branches. |
 | `program` | The intermediate representation between the generator and the text (`Program`, `Event`, `docs/post-processor-spec.md`). |
-| `post` | Post-processors (phase 2 of the spec): the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). How to write one: `docs/posts/authoring.md`. |
+| `post` | Post-processors (phase 2 of the spec): the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`putia-gcode --check-post`). How to write one: `docs/posts/authoring.md`. |
+| `machines` | The machine list: one folder per machine under `<config dir>/machines/` (`machine.json`, and `post.toml` for a post of its own; `index.json` keeps the order and the default), the move of an old `machines.json` into folders, settings saved before phase 4a in the new form (`migrate`), and a machine as one `.putiamachine` zip. |
 | `relief` | The 3D model roughing, finishing and detail (rest machining) passes. |
 | `rest` | Rest machining of pockets: what the main cutter leaves (the pocket minus the pocket "opened" by the cutter) and the area a smaller cutter must visit. |
 | `joints` | Dogbone corner reliefs and finger joints, and the box plates. |

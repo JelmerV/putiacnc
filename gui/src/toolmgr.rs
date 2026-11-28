@@ -12,13 +12,12 @@ use std::path::PathBuf;
 /// The ink shown for a pen with no colour of its own.
 pub const DEFAULT_INK: [u8; 3] = [24, 28, 48];
 
-pub fn config_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("PUTIACNC_CONFIG_DIR") { return Some(PathBuf::from(d)); }
-    if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") { return Some(PathBuf::from(x).join("putiacnc")); }
-    if cfg!(windows) { return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("PutiaCNC")); }
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some(if cfg!(target_os = "macos") { home.join("Library/Application Support/PutiaCNC") } else { home.join(".config/putiacnc") })
-}
+#[cfg(not(test))]
+pub fn config_dir() -> Option<PathBuf> { putiacnc_core::machines::config_dir() }
+
+/// Tests never touch the user's real config folder: each test process gets its own temporary one.
+#[cfg(test)]
+pub fn config_dir() -> Option<PathBuf> { Some(std::env::temp_dir().join(format!("putiacnc-gui-test-{}", std::process::id()))) }
 
 pub fn libs_path() -> Option<PathBuf> { config_dir().map(|d| d.join("tool-libraries.json")) }
 

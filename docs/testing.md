@@ -25,8 +25,15 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   built-in packages: each handler, word mode, number format, the motion group, `?` lines, filters and comment styles, every
   load error with its line, the render errors, a lint of every built-in (loads, renders `post::test_program` in mm and
   inches), and the TX-35 manifest as `docs/post-processor-spec.md` shows it. `tests/arc_fitter.rs` compares the engine's
-  arc fitting on the events with the old text fitter on every golden project. To try a package by hand:
-  `cargo run --example check_post -- path/to/post.toml` (or `builtin:grbl`), see `docs/posts/authoring.md`.
+  arc fitting on the events with the old text fitter on every golden project (since phase 4a the engine takes the fitter's position
+  from the program only; the golden case `arc-start-after-stop` shows the difference). To try a package by hand:
+  `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
+- **Machines and the CLI** (`src/machines.rs`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
+  folders, `.putiamachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
+  cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
+  an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
+  comments, line numbers and CRLF. Preserving legacy machines/settings or recovering interrupted legacy migrations is not a release
+  gate; existing compatibility readers and their unit tests are best-effort helpers.
 - **Replay** (`tests/replay.rs`, `tests/common`): the G-code text is played back the way the 3D preview does it (steps with their line, arcs cut into short pieces, stops, waits, tools) and held to what the generator says: cutting length, time, end point, the passes and their lowest Z, the second tool, the levelling lap. Every random project goes through the same check.
 - **Random projects** (`tests/random_projects.rs`): projects built from a seed (stock, tools, one to three operations
   of every kind including inlay, shapes with holes, a random machine) go through the generator and the independent

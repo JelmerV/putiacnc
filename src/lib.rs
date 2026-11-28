@@ -40,6 +40,7 @@ pub mod sample;
 pub mod surface;
 pub mod rest;
 pub mod setupsheet;
+pub mod sha256;
 pub mod linetext;
 pub mod text;
 pub mod toollib;
@@ -56,6 +57,8 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     let mut f = f;
     // older projects had one project-wide air-cut switch; it now lives on each operation
     if f.data.job.air { for o in f.data.ops.iter_mut() { o.p.air = true; } f.data.job.air = false; }
+    // before phase 4a the job had the dialect and line numbers; the machine copy has the post and its properties now
+    machines::migrate_project(&mut f.data);
     Ok(f)
 }
 

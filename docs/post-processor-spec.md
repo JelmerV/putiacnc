@@ -96,10 +96,10 @@ Design rules:
 
 - **Intent, not syntax.** The generator says `ToolChange` and `SpindleOn`; whether that becomes `T5 M6` (tool change), `M0 (Change tool…)` (program pause) or an operator prompt on Marlin is the post's choice. Today's `select_tool()` logic for each dialect moves into the posts.
 - **Every event keeps its index.** Posts return which event each output line came from (a source map). The 3D preview, the G-code panel and the time breakdown use that map instead of parsing the user's dialect.
-- **Arcs are fitted on the IR**, not on text. The post engine fits runs of `Feed` events (`arcs::fit_items`) on the numbers the post writes (output units, rounded by its X/Y format), before it renders, and writes each arc through `on_circular`; `caps.arcs = none` fits nothing. Since phase 2 this is the only fitter in use; `arcs::fit_arcs` is a thin wrapper that reads text into the same items, and a test compares the two on every golden program.
+- **Arcs are fitted on the IR**, not on text. The post engine fits runs of `Feed` events (`arcs::fit_items_from`) on the numbers the post writes (output units, rounded by its X/Y format), before it renders, and writes each arc through `on_circular`; `caps.arcs = none` fits nothing. Since phase 2 this is the only fitter in use; `arcs::fit_arcs` is a thin wrapper that reads text into the same items, and a test compares the two on every golden program. Since phase 4a the fitter's position comes from the program's moves only (where the tool is at the start of a range included), never from X/Y words in the text of a stop message or a tool name, as the text fitter read them (golden case `arc-start-after-stop`).
 - **Times stay with the generator.** The `Move` list and time estimate are built from the IR, so they do not depend on the post.
 
-**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/implementation-log.md`): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, and, until phase 4a makes them properties, `numbered`, `arcs`, `start_code`, `end_code`, `start_at` and the trochoidal ranges. A requested dwell is rounded to 0.01 s by the generator (a value, not a format).
+**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/implementation-log.md`): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, `start_at` and the trochoidal ranges; line numbers, arcs over the whole program and the machine's start and end code are properties of the post since phase 4a (`line_numbers`, `arcs`, `start_code`, `end_code`). A requested dwell is rounded to 0.01 s by the generator (a value, not a format).
 
 ## Post-processor interface
 
@@ -112,6 +112,7 @@ pub trait Post: Send + Sync {
     fn properties(&self) -> &[PropDef];     // user options, Fusion-style
     fn render(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError>;
     fn read_back(&self, units: Units) -> verify::ReadBack;  // phase 3: how verify reads the text (plain data)
+    fn writes_inches(&self) -> bool { false }  // phase 4a: the built-ins only; the generator refuses inches for any other post
 }
 
 pub struct Caps {
@@ -132,7 +133,7 @@ pub struct PropDef { pub key: String, pub title: String, pub kind: PropKind, pub
 
 pub struct PostCtx<'a> {
     pub machine: &'a Machine,
-    pub props: &'a BTreeMap<String, PropValue>,   // values saved with the machine
+    pub props: &'a BTreeMap<String, PropValue>,   // values saved with the machine (Machine.post_props; plain JSON values)
     pub safe_z: f64,
 }
 
@@ -144,6 +145,9 @@ pub struct Rendered {
     pub notes: Vec<String>,           // warnings raised by the post
     pub troch_arcs: usize,            // arcs fitted (for the generator's notes)
     pub arcs: usize,
+    pub numbered: bool,               // phase 4a: the line_numbers property was on
+    pub start_lines: usize,           // phase 4a: lines of start_code / end_code put in
+    pub end_lines: usize,
 }
 ```
 
@@ -166,7 +170,7 @@ One engine implements the trait: it loads a post package (manifest, templates, o
 
 **Built-in posts are post packages too.** GRBL, grblHAL, FluidNC, Mach3/LinuxCNC and Marlin ship as packages embedded in the binary (`include_str!`), run by the same engine as user posts. That dogfoods the format, removes the Rust dialect code, and lets any built-in be copied and customised.
 
-**Posts belong to the machine.** A machine either names a built-in (`"post": "builtin:grbl"`) or carries its own package in its folder (`"post": "local"`). There is no global post registry; sharing a post means sharing the machine folder or copying its post files into another machine. A machine whose post fails to load cannot export, and says why.
+**Posts belong to the machine.** A machine either names a built-in (`"post": "builtin:grbl"`) or carries its own package in its folder (`"post": "local"`). There is no global post registry; sharing a post means sharing the machine folder or copying its post files into another machine. A machine whose post fails to load cannot export, and says why. As built (phase 4a): `post::for_machine(&Machine)` is the one place that picks the post, from the project's machine copy; `toolpath::generate` uses it with the copy's `post_props`, so the whole program, split files, plug pieces, the GUI's generator and the checks all write with the same post. The old dialect names ("", "mach", ...) read as the built-ins they were; an unknown `builtin:<name>` is an error, never GRBL.
 
 ## Post packages: Autodesk model, template shorthand
 
@@ -267,7 +271,8 @@ One ordering difference from VCarve: the first tool is loaded by `on_section_too
 - A line starting `?name:` is written only when that property or flag is true, `?!name:` only when it is false.
 - A whole-line `( … )` is a comment and an ending `( … )` an inline comment, both written in `caps.comments` style (`(…)`, `; …`, nothing), also for whole-line comments in the machine's start and end code. `;` is plain text in a template (GRBL's `M0 ; message`).
 - Nothing else: no loops, no expressions. Unknown keys, words, formats, properties, variables, filters, flags or handlers, and a word or variable used where it has no value, are load errors with the file, the line and the fix. A spindle start or stop, an operator stop, or (with `atc`) a tool change that a template renders as nothing is a render error.
-- Line numbers (`N10`, step 10) and the machine's start code (before the first lift) and end code (before the last line) are added by the engine after everything else, for every package.
+- Line numbers (`N10`, step 10) and the machine's start code (before the first lift) and end code (before the last line) are added by the engine after everything else, for a package that has the properties `line_numbers`, `start_code` and `end_code` (phase 4a; the built-ins have them).
+- Property values come from the machine (`post_props`), else the package's defaults. A machine value of the wrong type, or for a name the package does not have, is an export error naming the machine, the property and the type it must be (an unknown name is an error rather than a note: a mistyped name would leave a setting the person believes is on at its default). Five names are read by PutiaCNC itself and must have their type: `line_numbers`, `arcs`, `stop_spindle_before_tool_change` (bool), `start_code`, `end_code` (text). A value written with `{prop.name}` must be one line, whether it comes from the manifest default or the machine.
 
 **Handlers**
 
@@ -330,9 +335,18 @@ The capability `tool_numbers` (`[caps]`) decides step 3: `"required"` (the defau
 
 ## Machine profile, UI and CLI
 
-**Machine profile.** Each machine becomes a folder under `<config dir>/putiacnc/machines/<id>/` holding `machine.json` and, for a custom post, `post.toml` and `post.rhai`. `machine.json` gains `post` (`"builtin:<name>"` or `"local"`), `post_props` (the property values) and the tool rack. The project's `job.post` is dropped: the project points at a machine, and the machine decides. The old `numbered`, `arcs`, `start_code` and `end_code` settings migrate into properties of the built-in posts on first load.
+**Machine profile.** Each machine becomes a folder under `<config dir>/putiacnc/machines/<id>/` holding `machine.json` and, for a custom post, `post.toml` and `post.rhai`. `machine.json` gains `post` (`"builtin:<name>"` or `"local"`), `post_props` (the property values) and the tool rack. The project's `job.post` is dropped: the project points at a machine, and the machine decides. Legacy machine and settings preservation is not a requirement for this milestone; older installations may need their machines configured again.
 
 **Portability.** Exporting a machine writes its whole folder as one `.putiamachine` zip, post included, so importing it on another computer gives the same G-code. A project opened without its machine asks to import the machine or pick another.
+
+**As built (phase 4a).**
+
+- **Folders.** `<config dir>/machines/<folder>/machine.json` (the `Machine`: today's fields plus `post`, `post_props` and `toolTable`) and, for `"post": "local"`, `post.toml` (later `post.rhai`) beside it. A new machine's folder is named after its id (letters, digits, `.`, `-`, `_`; numbered when taken); the folder name and the id may differ (an import into a taken folder). `machines/index.json` keeps the order of the list and the default machine (`{"v": 2, "def": "<id>", "order": [folders]}`); a folder added by hand comes after the listed ones; a folder whose `machine.json` does not read is left alone and noted. A machine deleted from the list has its folder moved to `machines/.deleted/` (never deleted). Saving writes `machine.json` only when it changed and never overwrites a folder's `post.toml` (the folder is where the post is edited); it writes the post files of a machine whose folder has none yet (a copy, an import). Core: `machines::Store` (load, save, import), `machines::read_folder`, `machines::export_folder`.
+- **Legacy scope.** Preserving legacy machine lists, settings, dialect choices or interrupted legacy migrations is not an acceptance criterion. Existing compatibility readers remain as best-effort helpers for old examples and fixtures; they do not promise equivalent output or recovery for old configurations. Current machine folders, project copies and `.putiamachine` packages remain supported.
+- **Where a local post lives at generate time: in the project's machine copy.** `Machine.post_package` holds the package's files and their SHA-256 (`post::package_hash`: each file's name, length and text). Choosing a machine copies it into the project (`machines::apply_to_project`; the package only with `"post": "local"`). Why: a project then gives the same G-code on any computer and in any later session, generating does no file access (the background generator, the split files and the CLI read nothing from disk), and a post edited in the folder cannot change a project silently between two exports. The machine folder is where the post is edited; when the project's copy differs from the installed machine's selected post or its package content, `putia-gcode` notes it and uses the copy, and the app takes the folder's when the project is opened and says so (the "update the project?" prompt is phase 4c). A copy whose files no longer match their hash, a copy with no `post.toml`, a `"post": "local"` with no copy, and a package that does not load are export errors naming the machine, the folder and the problem; there is never a silent fall back to a built-in. Loaded packages are cached by content.
+- **Files.** Summary and split annotations use the selected post's comment style (`paren`, `semicolon`, or omitted for `none`), including built-ins. `post.extension` must be empty or a portable filename suffix (an alphanumeric first character, letters/digits/`_`/`-`/internal dots; no paths or trailing dot); invalid suffixes fail lint and export with the manifest line. `Output::program_text` writes a program with its post's line ending: CRLF after every line for a `crlf` post (as VCarve writes the TX-35's files), the summary header and the comments of `split` and `pieces` included; an `lf` post's lines joined by LF with no newline after the last (byte for byte what PutiaCNC always wrote). `Output::file_path` adds the post's extension to a name without one. The CLI and the GUI export both use them.
+- **`.putiamachine`**: a zip of the folder's files at the top level (deflated, fixed date, so the same folder gives the same bytes). Import accepts the files at the top or all in one folder (that folder names the new one), takes a new id when the id is taken and numbers a taken name and folder, refuses the whole file for a path outside the folder (absolute, a drive, `..`, a backslash, a link), leaves other files out with a note, limits sizes, and imports a post that does not load as it is with a note. Export refuses a folder whose `machine.json` does not read, whose post does not load, or that uses its own post and has none.
+- **User posts are mm only**: `Post::writes_inches` is true for the built-ins only, and the generator (and `--check-post --imperial`) refuses an inch program for any other post with a message, instead of the cross-check's refusal of mm numbers under `G20`.
 
 **Machine manager**
 
@@ -357,6 +371,8 @@ putia-gcode --check-post ~/.config/putiacnc/machines/tx35
 ```
 
 The second command lints a post and prints the rendered test program, for use in a post library's CI.
+
+As built (phase 4a): `putia-gcode project.json [--machine <folder>] [--imperial] [-o out]`: `--machine` uses that folder's machine (its post, properties and tool rack) instead of the project's copy, as choosing it in the app does; `-o` without an extension takes the post's. `putia-gcode --check-post <folder | post.toml | builtin:name> [--imperial]` (`post::check::check_post`): a machine folder checks its own post (or the built-in it names) with the machine's property values, a folder with `post.toml` or a manifest path checks that package. Errors go to stderr with exit code 1 (2 for a wrong command line) and no file is written; every file of a program with plug pieces is made before the first is written.
 
 ## Verification
 
@@ -402,6 +418,16 @@ Each phase merges only when its gate passes; dates are left open until phase 0 s
 | `M5` (spindle stop) before `M06` (tool change) on the TX-35? | Yes: do not rely on the tool-change macro | Property `stop_spindle_before_tool_change`, default on; checked by `verify` |
 | Inch support in user posts? | No, mm only | No unit handling in templates or handlers |
 | Post model to follow? | Autodesk (Fusion/Inventor), with Vectric-style templates as shorthand | Handlers, modal groups, properties, capabilities |
+
+**Decisions (28 Nov 2026, phase 4a)**
+
+| Question | Decision | Effect on the plan |
+| --- | --- | --- |
+| Where does a machine's own post live at generate time? | In the project's machine copy: the package's files and their SHA-256 | Same G-code anywhere, no file access while generating; a copy that differs from the installed folder is reported (prompt in 4c) |
+| A property name the post does not have? | An export error naming the machine and the property | A typo cannot leave a setting at its default unnoticed |
+| Line numbers, arcs, start and end code? | Well-known properties of the post (`line_numbers`, `arcs`, `start_code`, `end_code`) | A user post that leaves them out has no such setting; the machine manager greys the control out |
+| Line endings in a file? | CRLF on every line for a `crlf` post; an `lf` post as before (no newline after the last line) | No built-in file changes |
+| The arc fitter's position | From the program's moves only | One reviewed golden change (`arc-start-after-stop`) |
 
 **Licence.** The fork stays GPL-3.0-or-later, as PutiaCNC is. The OpenCNC TX-35 VCarve post is not confidential, so it is committed as a test fixture and the TX-35 package can ship with the fork.
 

@@ -123,9 +123,14 @@ pub fn max_sweep(degrees: f64) -> f64 {
 /// output unit in mm (1 for mm, 25.4 for inches; the limits above are in mm, so in output units they are divided by `k`),
 /// `max_sweep` the largest sweep of one arc in radians ([`max_sweep`]). The position is unknown until the items have given both X and
 /// Y; a run is only looked at from a known position. The arcs come in order and do not overlap.
-pub fn fit_items(items: &[Item], dec: usize, k: f64, max_sweep: f64) -> Vec<Fitted> {
+pub fn fit_items(items: &[Item], dec: usize, k: f64, max_sweep: f64) -> Vec<Fitted> { fit_items_from(items, None, dec, k, max_sweep) }
+
+/// [`fit_items`] from a known position: `start` is where the tool is before the first item (`None`: unknown until the items have given
+/// X and Y). The post engine passes the program's own position at the start of a range, so a run of cuts right at the start of a
+/// trochoidal range is fitted from where the tool really is.
+pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f64, max_sweep: f64) -> Vec<Fitted> {
     let mut out = Vec::new();
-    let mut pos: Option<[f64; 2]> = None;
+    let mut pos: Option<[f64; 2]> = start;
     let mut run: Vec<[f64; 2]> = Vec::new();
     let mut i = 0;
     while i < items.len() {

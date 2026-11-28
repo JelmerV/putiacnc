@@ -14,7 +14,7 @@ fn main() {
     let mut f = shapes::blank_project();
     for (i, t) in f.data.tools.iter_mut().enumerate() { t.id = format!("t{:02}", i + 1); }
     let m = Machine { id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
-        post: Some(String::new()), numbered: Some(false), safe: Some(5.0), inches: Some(false), arcs: Some(false), spin_up: Some(2.0), ..Machine::default() };
+        post: Some("builtin:grbl".into()), safe: Some(5.0), inches: Some(false), spin_up: Some(2.0), ..Machine::default() };
     f.data.job.safe = 5.0;
     f.data.machine = Some(m);
     if let Some(n) = std::env::var("BUSY").ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -32,7 +32,7 @@ fn main() {
         fill_kind(&mut f.data, false, Kind::ShapedRelief).unwrap();
     }
     let arcs = std::env::args().nth(1).as_deref() == Some("arcs");
-    if arcs { f.data.machine.as_mut().unwrap().arcs = Some(true); }
+    if arcs { f.data.machine.as_mut().unwrap().post_props.insert("arcs".into(), putiacnc_core::post::PropValue::Bool(true)); }
     let n: usize = std::env::var("N").ok().and_then(|v| v.parse().ok()).unwrap_or(7);
     let mut ts = vec![];
     let mut info = (0, 0);

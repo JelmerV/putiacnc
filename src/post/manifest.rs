@@ -33,11 +33,15 @@ pub struct WordDef { pub format: Format, pub mode: Mode }
 #[derive(Debug, Clone)]
 pub struct Package {
     pub(crate) file: String,
+    /// One of the five built-ins embedded in the binary (they keep inch output; a user post writes mm only).
+    pub(crate) builtin: bool,
     pub(crate) name: String,
     pub(crate) extension: String,
     pub(crate) line_ending: LineEnding,
     pub(crate) caps: Caps,
     pub(crate) props: Vec<PropDef>,
+    /// By property: a template writes its value within a line (`{prop.key}`), so the value must be one line.
+    pub(crate) prop_in_line: Vec<bool>,
     /// By `Word::idx`.
     pub(crate) words: [WordDef; 8],
     /// The motion codes G0 G1 G2 G3 that are written every time (the others only when the motion changes).
@@ -71,7 +75,7 @@ struct PostToml {
     format_version: i64,
     name: String,
     #[serde(default)]
-    extension: Option<String>,
+    extension: Option<Spanned<String>>,
     #[serde(default)]
     line_ending: Option<LineEnding>,
 }
@@ -216,6 +220,13 @@ impl Package {
         }
         let m: Manifest = toml::from_str(src).map_err(|e| toml_err(e, ""))?;
         if m.post.name.trim().is_empty() { return Err(fail(None, "[post] name is empty: give the post a name".into())); }
+        let extension = m.post.extension.as_ref().map_or("nc", |e| e.get_ref().as_str());
+        // A suffix is used by Path::with_extension on every supported OS. Reject paths here, before lint/export can succeed or panic.
+        if !extension.is_empty() && (!extension.starts_with(|c: char| c.is_ascii_alphanumeric()) || extension.ends_with('.')
+            || !extension.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))) {
+            return Err(fail(m.post.extension.as_ref().map(|e| e.span().start),
+                "[post] extension must be a file suffix such as \"nc\" or \"tap\", without a leading dot or a path (letters, digits, _, -, internal dots; empty for no suffix)".into()));
+        }
 
         let d = Caps::default();
         let c = &m.caps;
@@ -264,6 +275,13 @@ impl Package {
                 (k, _) => return Err(fail(at, format!("property `{key}`: unknown type \"{k}\"; the types are bool, int, number, text and enum"))),
             };
             if p.options.is_some() && !matches!(kind, PropKind::Enum(_)) { return Err(fail(at, format!("property `{key}`: only an enum has options"))); }
+            // a name the engine or the export reads must have the type they read
+            if let Some((_, want)) = super::WELL_KNOWN.iter().find(|w| w.0 == key) {
+                if *want != kind {
+                    let t = match want { PropKind::Bool => "bool", PropKind::Text => "text", PropKind::Int => "int", PropKind::Number => "number", PropKind::Enum(_) => "enum" };
+                    return Err(fail(at, format!("property `{key}`: PutiaCNC reads this name itself, as type = \"{t}\"; give it that type, or another name")));
+                }
+            }
             props.push(PropDef { key: key.clone(), title: p.title.clone().unwrap_or_else(|| key.clone()), kind, default });
         }
 
@@ -346,13 +364,24 @@ impl Package {
             return Err(fail(m.templates.on_circular.as_ref().map(|s| s.span().start), "on_circular is empty, but caps.arcs says the controller does arcs: write the arc move, or set arcs = \"none\"".into()));
         }
 
+        let mut prop_in_line = vec![false; props.len()];
+        for t in &templates {
+            for l in &t.lines {
+                for part in l.parts.iter().chain(l.inline.iter().flat_map(|i| i.1.iter())) {
+                    if let template::Part::Var { v: template::Var::Prop(i), .. } = part { prop_in_line[*i] = true; }
+                }
+            }
+        }
+
         Ok(Package {
-            file: file.to_string(), name: m.post.name.clone(), extension: m.post.extension.clone().unwrap_or_else(|| "nc".into()),
+            file: file.to_string(), builtin: false, prop_in_line, name: m.post.name.clone(), extension: extension.to_string(),
             line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates,
         })
     }
 
     pub fn file(&self) -> &str { &self.file }
+    /// One of the five built-in posts embedded in the binary.
+    pub fn is_builtin(&self) -> bool { self.builtin }
     pub fn extension(&self) -> &str { &self.extension }
     pub fn line_ending(&self) -> LineEnding { self.line_ending }
 }
@@ -362,6 +391,7 @@ impl super::Post for Package {
     fn caps(&self) -> &Caps { &self.caps }
     fn properties(&self) -> &[PropDef] { &self.props }
     fn render(&self, prog: &crate::program::Program, ctx: &super::PostCtx) -> Result<super::Rendered, PostError> { self.render_program(prog, ctx) }
+    fn writes_inches(&self) -> bool { self.builtin }
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack {
         use crate::verify::{Comments, Dwell, ReadBack};
         let inch = units == crate::model::Units::Imperial;

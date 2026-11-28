@@ -32,7 +32,7 @@ fn every_program_lifts_before_its_first_sideways_move() {
 #[test]
 fn the_lift_comes_before_the_spindle_starts_and_follows_the_mach_header() {
     let mut f = project("outside_holes");
-    f.data.job.post = "mach".into();
+    f.data.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach"));
     let l = generate(&f.data, Units::Metric).unwrap().lines;
     let (lift, spindle) = (l.iter().position(|x| x.starts_with("G0 Z")).unwrap(), l.iter().position(|x| x.contains("M3 S")).unwrap());
     assert!(lift < spindle);

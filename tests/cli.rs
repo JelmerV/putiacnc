@@ -1,0 +1,248 @@
+//! `putia-gcode` as a person runs it (phase 4a): `--machine <folder>`, `-o` with and without an extension, the post's line ending,
+//! `--check-post`, and the errors: on stderr, exit code 1, and no file written.
+use putiacnc_core::machines::{machine_json, MACHINE_JSON};
+use putiacnc_core::model::Machine;
+use putiacnc_core::post::{Dialect, Post};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
+fn project(name: &str) -> String { root().join("tests/data").join(format!("{name}.project.json")).display().to_string() }
+
+/// A fresh, empty folder of its own for one test.
+fn temp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("putia-cli-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Runs the CLI with an empty config dir of its own (nothing from the machine running the tests).
+fn run(args: &[&str], cfg: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_putia-gcode")).args(args).env("PUTIACNC_CONFIG_DIR", cfg).output().unwrap()
+}
+fn stderr(o: &Output) -> String { String::from_utf8_lossy(&o.stderr).into_owned() }
+fn files_in(d: &Path) -> Vec<String> { let mut v: Vec<String> = fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(); v.sort(); v }
+
+/// A machine folder: the project's own machine with this post, and these post files.
+fn machine_folder(dir: &Path, project_file: &str, post: &str, files: &[(&str, &str)]) {
+    fs::create_dir_all(dir).unwrap();
+    let d = putiacnc_core::load_project(&fs::read_to_string(project_file).unwrap()).unwrap().data;
+    let m = Machine { post: Some(post.into()), ..d.machine.unwrap_or_default() };
+    fs::write(dir.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    for (n, t) in files { fs::write(dir.join(n), t).unwrap(); }
+}
+
+#[test]
+fn invalid_defaults_and_extensions_fail_lint_and_export_without_writing() {
+    let t = temp("invalid-default-extension");
+    let folder = t.join("machine");
+    let out = t.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let multiline = Dialect::Grbl.source().replace("comments = \"paren\"", "comments = \"semicolon\"")
+        .replace("[properties]", "[properties]\nnote = { type = \"text\", default = \"hello\\nG0 X999\" }")
+        .replace("on_section_tool = \"(Tool: {tool.name|comment})\"", "on_section_tool = \"({prop.note})\"");
+    let bad_extension = Dialect::Grbl.source().replace("extension = \"nc\"", "extension = \"../tap\"");
+    for (src, problem) in [(&multiline, "`note` has more than one line"), (&bad_extension, "extension must be a file suffix")] {
+        machine_folder(&folder, &project("outside_holes"), "local", &[("post.toml", src)]);
+        for args in [vec!["--check-post".to_string(), folder.display().to_string()],
+                     vec![project("outside_holes"), "--machine".into(), folder.display().to_string(), "-o".into(), out.join("job").display().to_string()]] {
+            let o = run(&args.iter().map(String::as_str).collect::<Vec<_>>(), &t);
+            assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+            assert!(stderr(&o).contains(problem), "{}", stderr(&o));
+            assert!(o.stdout.is_empty() && files_in(&out).is_empty(), "no program or file on failure");
+        }
+    }
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn exported_summary_obeys_the_posts_comment_style_and_line_ending() {
+    let t = temp("comment-style");
+    let folder = t.join("machine");
+    for style in ["none", "semicolon"] {
+        let src = Dialect::Grbl.source().replace("comments = \"paren\"", &format!("comments = \"{style}\""))
+            .replace("line_ending = \"lf\"", "line_ending = \"crlf\"");
+        machine_folder(&folder, &project("outside_holes"), "local", &[("post.toml", &src)]);
+        let path = t.join(format!("{style}.nc"));
+        let o = run(&[&project("outside_holes"), "--machine", folder.to_str().unwrap(), "-o", path.to_str().unwrap()], &t);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let text = fs::read_to_string(path).unwrap();
+        assert!(!text.contains(['(', ')']), "{style}: no parenthesized header");
+        assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']));
+        assert_eq!(text.starts_with("; Summary, written by PutiaCNC\r\n"), style == "semicolon");
+        if style == "none" { assert!(!text.contains("Summary") && !text.contains(';')); }
+    }
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_copy_of_a_built_in_as_the_machines_own_post_writes_the_same_bytes() {
+    let t = temp("same");
+    let cfg = t.join("cfg");
+    fs::create_dir_all(&cfg).unwrap();
+    for name in ["two_ops_toolchange", "pocket_island", "rack_two_tools"] {
+        let p = project(name);
+        let builtin = run(&[&p, "-o", t.join(format!("{name}-builtin.nc")).to_str().unwrap()], &cfg);
+        assert!(builtin.status.success(), "{}", stderr(&builtin));
+        // the project's machine with its own post: a copy of the built-in it uses
+        let d = putiacnc_core::load_project(&fs::read_to_string(&p).unwrap()).unwrap().data;
+        let key = putiacnc_core::post::machine::choice(d.machine.as_ref().and_then(|m| m.post.as_deref()));
+        let src = match key { putiacnc_core::post::machine::PostChoice::Builtin(d) => d.source(), _ => unreachable!() };
+        let folder = t.join(format!("{name}-machine"));
+        machine_folder(&folder, &p, "local", &[("post.toml", src)]);
+        let local = run(&[&p, "--machine", folder.to_str().unwrap(), "-o", t.join(format!("{name}-local.nc")).to_str().unwrap()], &cfg);
+        assert!(local.status.success(), "{}", stderr(&local));
+        assert_eq!(fs::read(t.join(format!("{name}-local.nc"))).unwrap(), fs::read(t.join(format!("{name}-builtin.nc"))).unwrap(), "{name}");
+        assert_eq!(stderr(&local), stderr(&builtin), "{name}: the same notes");
+    }
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_missing_or_broken_post_stops_with_its_reason_and_writes_nothing() {
+    let t = temp("missing");
+    let out = t.join("out");
+    fs::create_dir_all(&out).unwrap();
+    // a project whose machine has its own post, but the project carries no copy of it
+    let mut p: serde_json::Value = serde_json::from_str(&fs::read_to_string(project("two_ops_toolchange")).unwrap()).unwrap();
+    p["data"]["machine"]["post"] = "local".into();
+    let pf = t.join("local.project.json");
+    fs::write(&pf, p.to_string()).unwrap();
+    let o = run(&[pf.to_str().unwrap(), "-o", out.join("job.nc").to_str().unwrap()], &t);
+    assert_eq!(o.status.code(), Some(1));
+    let e = stderr(&o);
+    assert!(e.starts_with("error: machine \"My CNC machine\" uses its own post") && e.contains("carries no copy") && e.contains("--machine"), "{e}");
+    assert!(o.stdout.is_empty() && files_in(&out).is_empty(), "no file written");
+    // --machine on a folder whose post does not load: the machine, the folder, the file, the line and the fix
+    let folder = t.join("tx35");
+    machine_folder(&folder, &project("two_ops_toolchange"), "local", &[("post.toml", "[post]\nformat_version = 1\nname = \"TX\"\n[caps]\narcs = \"spiral\"\n")]);
+    let o = run(&[&project("two_ops_toolchange"), "--machine", folder.to_str().unwrap(), "-o", out.join("job.nc").to_str().unwrap()], &t);
+    assert_eq!(o.status.code(), Some(1));
+    let e = stderr(&o);
+    assert!(e.contains(&format!("machine \"My CNC machine\" (folder {}): its post does not load: {}/post.toml:5:", folder.display(), folder.display())) && e.contains("unknown variant"), "{e}");
+    assert!(files_in(&out).is_empty());
+    // a folder with its own post but no post.toml: noted when read, an error at the export
+    let empty = t.join("empty");
+    machine_folder(&empty, &project("two_ops_toolchange"), "local", &[]);
+    let o = run(&[&project("two_ops_toolchange"), "--machine", empty.to_str().unwrap(), "-o", out.join("job.nc").to_str().unwrap()], &t);
+    let e = stderr(&o);
+    assert!(o.status.code() == Some(1) && e.contains("has no post.toml") && e.contains("error: "), "{e}");
+    assert!(files_in(&out).is_empty());
+    // not a machine folder, not a project, a wrong option
+    let o = run(&[&project("two_ops_toolchange"), "--machine", out.to_str().unwrap()], &t);
+    assert!(o.status.code() == Some(1) && stderr(&o).contains("no machine.json"), "{}", stderr(&o));
+    let o = run(&[t.join("nope.json").to_str().unwrap()], &t);
+    assert!(o.status.code() == Some(1) && stderr(&o).starts_with("error: cannot read"), "{}", stderr(&o));
+    assert_eq!(run(&[&project("two_ops_toolchange"), "--frobnicate"], &t).status.code(), Some(2));
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn the_file_gets_the_posts_extension_and_line_ending() {
+    let t = temp("ending");
+    // -o without an extension: the post's (a built-in: .nc), with the same bytes as -o job.nc
+    let o = run(&[&project("two_ops_toolchange"), "-o", t.join("job").to_str().unwrap()], &t);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let lf = fs::read_to_string(t.join("job.nc")).unwrap();
+    assert!(!lf.contains('\r') && !lf.ends_with('\n') && lf.starts_with("(Summary, written by PutiaCNC)"));
+    // stdout: the same text with a newline for the terminal
+    let o = run(&[&project("two_ops_toolchange")], &t);
+    assert_eq!(String::from_utf8_lossy(&o.stdout).into_owned(), format!("{lf}\n"));
+    // a post with its own extension and CRLF: every line ends with CRLF, the summary header included
+    let src = Dialect::Grbl.source().replace("extension = \"nc\"", "extension = \"tap\"").replace("line_ending = \"lf\"", "line_ending = \"crlf\"");
+    let folder = t.join("crlf");
+    machine_folder(&folder, &project("two_ops_toolchange"), "local", &[("post.toml", &src)]);
+    let o = run(&[&project("two_ops_toolchange"), "--machine", folder.to_str().unwrap(), "-o", t.join("job2").to_str().unwrap()], &t);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let crlf = fs::read_to_string(t.join("job2.tap")).unwrap();
+    assert!(crlf.ends_with("M2\r\n") && !crlf.replace("\r\n", "").contains('\n') && !crlf.replace("\r\n", "").contains('\r'), "CRLF on every line");
+    assert_eq!(crlf, lf.lines().map(|l| format!("{l}\r\n")).collect::<String>(), "the same lines");
+    // an extension given is kept
+    let o = run(&[&project("two_ops_toolchange"), "--machine", folder.to_str().unwrap(), "-o", t.join("job3.gcode").to_str().unwrap()], &t);
+    assert!(o.status.success() && t.join("job3.gcode").exists());
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
+    let t = temp("check");
+    for d in Dialect::ALL {
+        let o = run(&["--check-post", &d.post_ref()], &t);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let r = putiacnc_core::post::check::check_post(&d.post_ref(), putiacnc_core::Units::Metric).unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout).into_owned(), format!("{}\n", r.program.join("\n")), "{d:?}");
+        assert!(stderr(&o).starts_with(putiacnc_core::post::builtin(d).name()), "{}", stderr(&o));
+        assert!(run(&["--check-post", &d.post_ref(), "--imperial"], &t).status.success());
+    }
+    // the GRBL test program of docs/posts/authoring.md
+    let doc = fs::read_to_string(root().join("docs/posts/authoring.md")).unwrap();
+    let o = run(&["--check-post", "builtin:grbl"], &t);
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(doc.contains(&format!("```\n{text}```")), "docs/posts/authoring.md shows what --check-post builtin:grbl writes:\n{text}");
+    // a broken package: the file, the line and the fix, exit 1, nothing on stdout
+    let broken = t.join("broken");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join("post.toml"), "[post]\nformat_version = 1\nname = \"B\"\n[templates]\non_dwell = \"G4 P{P}\"\n").unwrap();
+    let o = run(&["--check-post", broken.to_str().unwrap()], &t);
+    let e = stderr(&o);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(e.contains(&format!("{}/post.toml:5:", broken.display())) && e.contains("write {P}"), "{e}");
+    assert!(o.stdout.is_empty());
+    // a machine folder: its own post with the machine's property values (a mistyped one is named)
+    let folder = t.join("machine");
+    let mut m = Machine { name: "Shop".into(), post: Some("local".into()), ..Machine::default() };
+    m.post_props.insert("line_numbers".into(), putiacnc_core::post::PropValue::Bool(true));
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    fs::write(folder.join("post.toml"), Dialect::Grbl.source()).unwrap();
+    let o = run(&["--check-post", folder.to_str().unwrap()], &t);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(String::from_utf8_lossy(&o.stdout).into_owned().starts_with("N10 (PutiaCNC - test program)"));
+    assert!(stderr(&o).contains("property line_numbers = false, the machine's: true"), "{}", stderr(&o));
+    m.post_props.insert("line_numbres".into(), putiacnc_core::post::PropValue::Bool(true));
+    fs::write(folder.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    let o = run(&["--check-post", folder.to_str().unwrap()], &t);
+    assert!(o.status.code() == Some(1) && stderr(&o).contains("`line_numbres` is not a property of the post \"GRBL\""), "{}", stderr(&o));
+    // a user post writes mm only
+    let o = run(&["--check-post", broken.parent().unwrap().join("machine").to_str().unwrap(), "--imperial"], &t);
+    assert!(o.status.code() == Some(1) && stderr(&o).contains("millimetres only"), "{}", stderr(&o));
+    assert_eq!(run(&["--check-post", "builtin:fanuc"], &t).status.code(), Some(1));
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
+    let t = temp("installed");
+    let cfg = t.join("cfg");
+    // the installed machine has its own post (a GRBL copy named "Shop A")
+    let src = |name: &str| Dialect::Grbl.source().replace("name = \"GRBL\"", &format!("name = \"{name}\""));
+    let mut m = Machine { name: "Shop".into(), post: Some("local".into()), ..Machine::default() };
+    m.id = "shop".into();
+    let dir = cfg.join("machines/shop");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    fs::write(dir.join("post.toml"), src("Shop A")).unwrap();
+    // the project carries another version ("Shop B")
+    let mut d = putiacnc_core::load_project(&fs::read_to_string(project("two_ops_toolchange")).unwrap()).unwrap();
+    let mut copy = m.clone();
+    copy.post_package = Some(putiacnc_core::model::PostPackage::new("machines/shop", [("post.toml".to_string(), src("Shop B"))].into()));
+    putiacnc_core::machines::apply_to_project(&mut d.data, &copy);
+    let pf = t.join("p.project.json");
+    fs::write(&pf, putiacnc_core::save_project(&d).unwrap()).unwrap();
+    let o = run(&[pf.to_str().unwrap(), "-o", t.join("job.nc").to_str().unwrap()], &cfg);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let e = stderr(&o);
+    assert!(e.contains("note: machine \"Shop\": this project's copy of its post") && e.contains("machines/shop"), "{e}");
+    assert!(fs::read_to_string(t.join("job.nc")).unwrap().contains("(PutiaCNC - Shop B)"), "the project's copy is used");
+    // An installed built-in can retain exactly the files in the project's local copy: that is still a different selected post.
+    fs::write(dir.join("post.toml"), src("Shop B")).unwrap();
+    m.post = Some("builtin:mach".into());
+    fs::write(dir.join(MACHINE_JSON), machine_json(&m)).unwrap();
+    let o = run(&[pf.to_str().unwrap(), "-o", t.join("job-after-switch.nc").to_str().unwrap()], &cfg);
+    assert!(o.status.success() && stderr(&o).contains("post builtin:mach, hash none"), "{}", stderr(&o));
+    assert_eq!(fs::read(t.join("job.nc")).unwrap(), fs::read(t.join("job-after-switch.nc")).unwrap(), "the project's local post is still used");
+    let _ = fs::remove_dir_all(&t);
+    let _ = putiacnc_core::post::builtin(Dialect::Grbl).name();
+}

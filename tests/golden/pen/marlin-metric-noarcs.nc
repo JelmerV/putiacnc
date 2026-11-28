@@ -1,15 +1,15 @@
-(Summary, written by PutiaCNC)
-(Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the)
-(                        speed shown, and again before a tool change and at the end to stop it.)
-(                        There is no work coordinate system: jog to the zero of the job and set)
-(                        it with G92 X0 Y0 Z0 first.)
-(Tools:                  Fine pen 0.5 mm. No tool change.)
-(Pauses:                 The program stops 1 time with the spindle off: 'TEST 1 done in the air)
-(                        . Put paper under the pen, set Z 0 on it . Resume'. Resume it when you)
-(                        are ready; the spindle starts again by itself.)
-(Cutting:                Down to Z 0 mm. 488 mm of cutting, about 33 s in all.)
-(End:                    Lifts to Z 5 mm, goes to X0 Y0.)
-(Air cut (!):            Operation 1 runs 10 mm above the stock: nothing is cut.)
+; Summary, written by PutiaCNC
+; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+; speed shown, and again before a tool change and at the end to stop it.
+; There is no work coordinate system: jog to the zero of the job and set
+; it with G92 X0 Y0 Z0 first.
+; Tools:                  Fine pen 0.5 mm. No tool change.
+; Pauses:                 The program stops 1 time with the spindle off: 'TEST 1 done in the air
+; . Put paper under the pen, set Z 0 on it . Resume'. Resume it when you
+; are ready; the spindle starts again by itself.
+; Cutting:                Down to Z 0 mm. 488 mm of cutting, about 33 s in all.
+; End:                    Lifts to Z 5 mm, goes to X0 Y0.
+; Air cut (!):            Operation 1 runs 10 mm above the stock: nothing is cut.
 ; PutiaCNC - Marlin (no spindle control)
 ; Stock 100 x 80 x 1 mm; XY0 = lower-left corner of stock, Z0 = top surface
 G21 G90

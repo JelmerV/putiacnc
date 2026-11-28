@@ -97,7 +97,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     if app.tab == RightTab::Ops { ops_panel(ui, app); return; }
     if app.tab == RightTab::Info { notes_panel(ui, app); return; }
     if app.tab == RightTab::Gcode {
-        let (d, n) = (app.project.data.job.dialect_name(), app.project.data.job.numbered);
+        let (d, n) = (app.project.data.post_name(), app.project.data.numbered());
         ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
         ui.add_space(4.0);
         crate::exportui::wcs_pick(ui, app);

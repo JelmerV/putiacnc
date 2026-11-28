@@ -118,7 +118,7 @@ fn brackets_and_odd_letters_in_a_pause_message_do_not_break_the_comment() {
 #[test]
 fn line_numbers_run_on_in_every_file() {
     let mut d = project();
-    d.job.numbered = true;
+    putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true));
     let files = generate_files(&d, Units::Metric, Split::PerOperation).unwrap();
     for f in &files {
         let l = &f.out.lines;

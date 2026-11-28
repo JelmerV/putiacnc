@@ -103,8 +103,9 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
     let st = &data.stock;
     let (ox, oy) = zero_offsets(st);
     let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
-    // seconds per unit of G4's P, as the controller reads it: Marlin in milliseconds; GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
-    let p_secs = if data.job.marlin() { 0.001 } else { 1.0 };
+    // seconds per unit of G4's P, as the controller reads it (the post's caps.dwell, a fact about the controller): Marlin in milliseconds;
+    // GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
+    let p_secs = data.dwell_p_seconds();
     // per operation: the labels of its tool and its second tool
     let labels: Vec<(String, Option<String>, Option<String>)> = data.ops.iter().map(|o| {
         let name = |id: &str| data.tools.iter().find(|t| t.id == id).map(|t| tool_label(&t.name)).unwrap_or_default();

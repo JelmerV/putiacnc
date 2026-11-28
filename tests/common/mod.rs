@@ -11,7 +11,7 @@ fn len(m: &putiacnc_core::toolpath::Move) -> f64 { ((m.to[0] - m.from[0]).powi(2
 pub fn replay_problems(d: &ProjectData, o: &Output, units: Units) -> Vec<String> {
     let mut bad = Vec::new();
     let r = replay(&o.lines, d);
-    let arcs = d.machine.as_ref().is_some_and(|m| m.arcs == Some(true));
+    let arcs = d.machine.as_ref().is_some_and(|m| m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true)));
     if !r.unknown.is_empty() { bad.push(format!("replay: {} line(s) not placed, first {:?}", r.unknown.len(), o.lines.get(r.unknown[0]))); }
     if r.moves.len() != r.info.len() { bad.push("replay: moves and info differ in length".into()); return bad; }
     if r.info.windows(2).any(|w| w[0].line > w[1].line) || r.info.iter().any(|i| i.line >= o.lines.len()) { bad.push("replay: line numbers out of order".into()); }

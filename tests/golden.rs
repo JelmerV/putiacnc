@@ -123,6 +123,7 @@ fn vcarve_with_flat_tool_is_an_error() {
 mod matrix {
     use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief, DIALECTS};
     use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
+    use putiacnc_core::post::PropValue;
     use putiacnc_core::sample::{fill_kind, Kind};
     use putiacnc_core::split::{generate_files, groups, Split};
     use putiacnc_core::{load_project, setup, shapes, Units};
@@ -142,9 +143,9 @@ mod matrix {
     /// The settings of the machine and job that the matrix keeps fixed and the option cases (below) change.
     #[derive(Clone, Copy)]
     struct Opts {
-        /// Line numbers (`Machine.numbered`, which the app copies to `job.numbered`).
+        /// Line numbers (the post property `line_numbers`; before phase 4a `Machine.numbered`, which the app copied to `job.numbered`).
         numbered: bool,
-        /// The machine's own start and end lines (`Machine.start_code` / `end_code`).
+        /// The machine's own start and end lines (the post properties `start_code` / `end_code`; before phase 4a the machine's).
         start: Option<&'static str>,
         end: Option<&'static str>,
         /// The work coordinate system (`job.wcs`); `None` keeps the project's.
@@ -157,28 +158,32 @@ mod matrix {
     const PLAIN: Opts = Opts { numbered: false, start: None, end: None, wcs: None, spin_up: 2.0 };
 
     /// The machine every case runs on, so nothing depends on the local setup: the app's default machine with fixed
-    /// values. Dialect, units and arcs are the case's; `o` is `PLAIN` except for the option cases.
+    /// values. Dialect (`post`: the old dialect name, "" = GRBL, written as its built-in post), units and arcs are the case's; `o` is
+    /// `PLAIN` except for the option cases. Line numbers, arcs and the start and end code are the built-in post's properties (phase 4a;
+    /// before, the machine's own settings of those names): the same cases, the same files.
     fn machine(post: &str, units: Units, arcs: bool, o: &Opts) -> Machine {
-        Machine {
+        let mut m = Machine {
             id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
-            post: Some(post.into()), numbered: Some(o.numbered), safe: Some(5.0), inches: Some(units == Units::Imperial), arcs: Some(arcs), spin_up: Some(o.spin_up),
-            start_code: o.start.map(String::from), end_code: o.end.map(String::from),
+            post: Some(putiacnc_core::post::builtin_ref(post)), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(o.spin_up),
             ..Machine::default()
-        }
+        };
+        let p = &mut m.post_props;
+        if o.numbered { p.insert("line_numbers".into(), PropValue::Bool(true)); }
+        if arcs { p.insert("arcs".into(), PropValue::Bool(true)); }
+        if let Some(s) = o.start { p.insert("start_code".into(), PropValue::Text(s.into())); }
+        if let Some(s) = o.end { p.insert("end_code".into(), PropValue::Text(s.into())); }
+        m
     }
 
-    /// Puts the case's machine on a project the way the app does when a machine is chosen (`apply_machine_job` in
-    /// gui/src/machmgr.rs): the machine decides the dialect, the line numbers and the safe Z.
+    /// Puts the case's machine on a project the way the app does when a machine is chosen (`machines::apply_to_project`): the
+    /// project's machine copy decides the post, its properties and the safe Z.
     fn on_machine(d: &ProjectData, post: &str, units: Units, arcs: bool, o: &Opts) -> ProjectData {
         let mut d = d.clone();
         let mut m = machine(post, units, arcs, o);
         // the project's tool rack stays: it belongs to the machine the project was made on (only the rack cases have one)
         if let Some(own) = &d.machine { m.tool_table = own.tool_table.clone(); }
-        d.job.post = m.post.clone().unwrap_or_default();
-        d.job.numbered = m.numbered.unwrap_or(false);
-        d.job.safe = m.safe.unwrap_or(5.0);
+        putiacnc_core::machines::apply_to_project(&mut d, &m);
         if let Some(w) = o.wcs { d.job.wcs = w; }
-        d.machine = Some(m);
         d
     }
 
@@ -256,39 +261,8 @@ mod matrix {
 
     // ---------- big files: a digest instead of the text ----------
 
-    /// SHA-256 (FIPS 180-4), small and dependency-free: only used for the few files over `BIG`.
-    pub(super) fn sha256(data: &[u8]) -> String {
-        const K: [u32; 64] = [
-            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-            0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-            0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-            0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-        ];
-        let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-        let mut msg = data.to_vec();
-        msg.push(0x80);
-        while msg.len() % 64 != 56 { msg.push(0); }
-        msg.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
-        for block in msg.as_chunks::<64>().0 {
-            let mut w = [0u32; 64];
-            for i in 0..16 { w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]); }
-            for i in 16..64 {
-                let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-                let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-                w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-            }
-            let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-            for i in 0..64 {
-                let t1 = hh.wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25)).wrapping_add((e & f) ^ (!e & g)).wrapping_add(K[i]).wrapping_add(w[i]);
-                let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add((a & b) ^ (a & c) ^ (b & c));
-                hh = g; g = f; f = e; e = d.wrapping_add(t1); d = c; c = b; b = a; a = t1.wrapping_add(t2);
-            }
-            for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) { *x = x.wrapping_add(y); }
-        }
-        h.iter().map(|x| format!("{x:08x}")).collect()
-    }
+    /// SHA-256 (the core's, `putiacnc_core::sha256`): only used for the few files over `BIG`.
+    pub(super) fn sha256(data: &[u8]) -> String { putiacnc_core::sha256::hex(data) }
 
     const CUT: &str = "(... golden digest: middle lines left out ...)";
 
@@ -418,6 +392,9 @@ mod matrix {
             Case { slug: "rack", make: |_| load("rack_two_tools"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
             // one tool numbered on the tool (the second one used, T1), the other by first use: it skips 1 and is T2
             Case { slug: "rack-first-use", make: rack_first_use, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
+            // phase 4a: a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
+            // (no XY move between): the arc fitter takes the position from the program, not from the words of the stop line
+            Case { slug: "arc-start-after-stop", make: |_| arc_start_after_stop(), opts: PLAIN, units: METRIC, arcs: &[true], posts: ALL },
         ]
     }
 
@@ -440,6 +417,7 @@ mod matrix {
     #[test] fn golden_plug_piece() { check_case("plug-piece"); }
     #[test] fn golden_rack() { check_case("rack"); }
     #[test] fn golden_rack_first_use() { check_case("rack-first-use"); }
+    #[test] fn golden_arc_start_after_stop() { check_case("arc-start-after-stop"); }
 
     /// The dialect list of the option cases is the matrix's.
     #[test] fn all_is_every_dialect() { assert_eq!(ALL, DIALECTS.map(|d| d.0)); }
@@ -552,6 +530,28 @@ mod matrix {
         if let Some(m) = d.machine.as_mut() { m.tool_table.clear(); }
         let t = d.tools.iter_mut().find(|t| t.name == "6 mm flat end mill").expect("the 6 mm end mill");
         t.number = Some(1);
+        d
+    }
+
+    /// Two profiles round the same 16 mm circle with the 3 mm cutter, 1 mm deep in one pass, no ramp, and a pause after the first whose
+    /// message has X and Y words. The second profile starts where the first ended, so no XY move stands between the stop line and its
+    /// cuts: the fitter must start the second circle from where the tool is, not from "X10 Y2" in the stop's text (GRBL `M0 ; move X10
+    /// Y2 away`, Mach3 `M0 (move X10 Y2 away)`; Marlin writes "X 10" and was never read as a move).
+    fn arc_start_after_stop() -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 6.0;
+        let t3 = d.tools.iter().find(|t| t.name == "3 mm flat end mill").map(|t| t.id.clone()).expect("the 3 mm end mill");
+        let op = |id: i64| {
+            let mut p = shapes::default_op_params(&t3);
+            p.kind = "outside".into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
+            Operation { id, p }
+        };
+        d.ops.push(op(1));
+        d.ops[0].p.pause = Some("move X10 Y2 away".into());
+        d.ops.push(op(2));
+        d.loops.push(shapes::new_circle([30.0, 20.0], 8.0, 1));
+        d.loops.push(shapes::new_circle([30.0, 20.0], 8.0, 2));
+        d.oid = 2;
         d
     }
 

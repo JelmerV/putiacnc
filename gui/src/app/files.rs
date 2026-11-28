@@ -78,7 +78,8 @@ impl App {
             DlgKind::Model => self.import_model(&p.display().to_string()),
             DlgKind::Bitmap => self.import_bitmap(&p.display().to_string()),
             DlgKind::ExportGcode => {
-                if p.extension().is_none() { p.set_extension("nc"); }
+                // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
+                if p.extension().is_none() { p.set_extension(crate::exportui::post_extension(self)); }
                 // the drawing may have changed while the dialog was open
                 self.finish_generation();
                 if self.output.is_none() { self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))])); }
@@ -306,12 +307,12 @@ impl App {
     /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
         let Some(o) = &self.output else { return vec![] };
-        let mut v = vec![(path.to_path_buf(), o.gcode())];
+        let mut v = vec![(path.to_path_buf(), o.program_text())];
         for pp in &self.pieces {
             let suffix = if self.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let name = match path.extension() { Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()), None => format!("{stem}{suffix}") };
-            v.push((path.with_file_name(name), pp.output.gcode()));
+            v.push((path.with_file_name(name), pp.output.program_text()));
         }
         v
     }
@@ -336,7 +337,7 @@ impl App {
         match res {
             Err(e) => self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
             Ok(files) => {
-                let mut out: Vec<(std::path::PathBuf, String)> = files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.gcode())).collect();
+                let mut out: Vec<(std::path::PathBuf, String)> = files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text())).collect();
                 out.extend(self.gcode_files(&path).into_iter().skip(1));
                 let mut err = None;
                 for (p, t) in &out { if let Err(e) = std::fs::write(p, t) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
@@ -411,8 +412,11 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
             .or_else(|| if self.path.is_empty() { None } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) })
             .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+        let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter("G-code", &["nc", "gcode", "tap", "gc"]).set_file_name(format!("{name}.nc"));
+            let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
+            exts.dedup();
+            let mut dlg = rfd::FileDialog::new().add_filter("G-code", &exts).set_file_name(format!("{name}.{ext}"));
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
             dlg.save_file()
         });

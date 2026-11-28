@@ -11,11 +11,11 @@ fn sample(name: &str) -> ProjectData {
 
 fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     let mut v = vec![("plain".to_string(), base.clone())];
-    let mut d = base.clone(); d.job.post = "mach".into(); v.push(("mach".into(), d));
-    let mut d = base.clone(); d.job.numbered = true; v.push(("numbered".into(), d));
+    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach")); v.push(("mach".into(), d));
+    let mut d = base.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true)); v.push(("numbered".into(), d));
     let mut d = base.clone(); d.job.air = true; v.push(("air".into(), d));
     let mut d = base.clone(); for o in d.ops.iter_mut() { o.p.ramp = true; } v.push(("ramp".into(), d));
-    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).arcs = Some(true); v.push(("arcs".into(), d));
+    let mut d = base.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(true)); v.push(("arcs".into(), d));
     let mut d = base.clone(); d.ops[0].p.pause = Some("Flip the stock".into()); v.push(("pause".into(), d));
     v
 }
@@ -69,7 +69,7 @@ fn a_pens_rest_is_read_in_the_unit_of_the_controller() {
     let mut d = sample("hardware_pen_test");
     d.ops[1].p.dwell = Some(0.25);
     for (post, word) in [("", "G4 P0.25"), ("mach", "G4 P0.25"), ("marlin", "G4 P250")] {
-        let mut d = d.clone(); d.job.post = post.into();
+        let mut d = d.clone(); d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
         let o = generate(&d, Units::Metric).unwrap();
         let rests = o.lines.iter().filter(|l| l.starts_with("G4 ")).count(); // "G4 ": Mach3's G40 G49 G80 is no rest
         assert!(rests > 1 && o.lines.iter().filter(|l| l.as_str() == word).count() == rests, "{post:?}: every rest is {word}");
@@ -121,7 +121,7 @@ fn every_step_ends_at_its_own_time_so_a_stop_can_be_told_from_the_step_after_it(
 fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
     let d = sample("two_ops_toolchange");
     for numbered in [false, true] {
-        let mut d = d.clone(); d.job.numbered = numbered;
+        let mut d = d.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(numbered));
         let parts = putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
         let l = &parts[0].out.lines;
         let body = |x: &String| x.split_once(' ').filter(|_| numbered).map_or(x.as_str(), |p| p.1).to_string();
