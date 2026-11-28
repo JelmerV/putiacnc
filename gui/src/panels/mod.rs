@@ -121,9 +121,11 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     }
     let mut export = false;
     let mut copy: Option<String> = None;
-    // the line the 3D preview is at is highlighted; a click on a line takes the preview there
-    let cur = if app.v3.part == app.gcode_part { app.current_gcode_line() } else { None };
-    let scroll_to = if cur != app.gcode_seen { app.gcode_seen = cur; cur } else { None };
+    // the lines of the event the 3D preview is at are highlighted (the source map links them, `gcodelink`); a click on a line takes the
+    // preview there
+    let cur = if app.v3.part == app.gcode_part { app.current_gcode_lines() } else { None };
+    let first = cur.as_ref().map(|r| r.start);
+    let scroll_to = if first != app.gcode_seen { app.gcode_seen = first; first } else { None };
     let mut clicked = None;
     match (&app.output, app.tab) {
         (Some(main), RightTab::Gcode) => {
@@ -191,7 +193,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             let g = ui.painter().layout_no_wrap(o.lines[i].clone(), egui::TextStyle::Monospace.resolve(ui.style()), col);
                             let w = g.size().x.max(ui.available_width());
                             let (r, resp) = ui.allocate_exact_size(egui::vec2(w, row_h), egui::Sense::click());
-                            if cur == Some(i) { ui.painter().rect_filled(r, 2.0, hi); } else if resp.hovered() { ui.painter().rect_filled(r, 2.0, hover); }
+                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, 2.0, hi); } else if resp.hovered() { ui.painter().rect_filled(r, 2.0, hover); }
                             ui.painter().galley(r.min, g, col);
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { clicked = Some(i); }
                         }

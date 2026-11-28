@@ -66,6 +66,8 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.separator();
             if item(ui, tr("Tool library…"), "", true) { app.tools_open = true; }
             if item(ui, tr("Machines…"), "", true) { app.machines_open = true; }
+            if item(ui, tr("Import machine…"), "", true) { app.import_machine_dialog(); }
+            if item(ui, tr("Export machine…"), "", true) { app.export_machine_dialog(); }
             if item(ui, tr("Preferences…"), "", true) { app.prefs_open = true; }
             ui.separator();
             if item(ui, tr("Quit"), "Ctrl+Q", true) { app.request(Action::Quit); }

@@ -350,6 +350,19 @@ pub struct App {
     /// The text box for pasting a Grbl `$$` dump into the machine manager (`None` = closed).
     pub grbl_paste: Option<String>,
     pub machines_dirty: bool,
+    /// The machine manager's tab: the machine, its post, its tool rack.
+    pub mach_tab: crate::machmgr::MachTab,
+    /// The "Test post" window of the selected machine.
+    pub test_post_open: bool,
+    /// "Customise" found a `post.toml` in the machine's folder: the Post tab asks whether to replace it or use it.
+    pub customise_ask: bool,
+    /// A project opened whose copy of its machine's own post differs from the installed machine's: the question, until it is answered.
+    pub post_question: Option<crate::postask::Question>,
+    /// "Keep the project's post": the project's machine copy whose post stays on the project, for as long as it has that machine and nobody
+    /// changes the machine's post.
+    pub kept_post: Option<putiacnc_core::model::Machine>,
+    /// A machine file read and waiting in the import window.
+    pub mach_import: Option<crate::machimport::Pending>,
 }
 
 impl App {
@@ -367,6 +380,7 @@ impl App {
             disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
             machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
             export_open: std::env::var_os("PUTIACNC_SHOW_EXPORT").is_some(), export_split: std::env::var("PUTIACNC_EXPORT_SPLIT").map(|v| putiacnc_core::split::Split::from_id(&v)).unwrap_or_default(), split_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
+            mach_tab: crate::machmgr::MachTab::from_env(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
         };
         a.apply_prefs();
         a.project.data.tools.clear();
@@ -381,12 +395,23 @@ impl App {
         // PUTIACNC_GCODE_PART=n: the G-code tab shows that piece (1 = the first plug piece)
         if let Some(n) = std::env::var("PUTIACNC_GCODE_PART").ok().and_then(|v| v.parse::<usize>().ok()) { a.gcode_part = n; }
         if let Ok(f) = std::env::var("PUTIACNC_PLAY") { a.v3.init_frac = f.parse().ok(); }
+        // PUTIACNC_GCODE_LINE=n: line n (1 = the first) of the G-code tab clicked, once the program is there: the preview goes to its step
+        if let Some(n) = std::env::var("PUTIACNC_GCODE_LINE").ok().and_then(|v| v.parse::<usize>().ok()) { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.gcode_part; }
         if let Some(i) = std::env::var("PUTIACNC_SPEED").ok().and_then(|v| v.parse::<usize>().ok()) { a.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
         if std::env::var_os("PUTIACNC_SHOW_TOOLS").is_some() { a.tools_open = true; }
         if let Ok(q) = std::env::var("PUTIACNC_TOOL_QUERY") { a.tool_query = q; }
         // PUTIACNC_TOOL_SEL=text selects the first tool of the current library whose name contains it (for screenshots)
-        if let Ok(q) = std::env::var("PUTIACNC_TOOL_SEL") { if let Some(t) = a.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) { a.tool_sel = t.id.clone(); } }
+        // (`id:<tool id>` selects that tool, also one the project opened below brings)
+        if let Ok(q) = std::env::var("PUTIACNC_TOOL_SEL") {
+            if let Some(id) = q.strip_prefix("id:") { a.tool_sel = id.to_string(); }
+            else if let Some(t) = a.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) { a.tool_sel = t.id.clone(); }
+        }
         if std::env::var_os("PUTIACNC_SHOW_MACHINES").is_some() { a.machines_open = true; }
+        // PUTIACNC_MACH_SEL=text: the machine manager shows the first machine whose name contains it; PUTIACNC_TEST_POST: its Test post window
+        if let Ok(q) = std::env::var("PUTIACNC_MACH_SEL") { if let Some(m) = a.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) { a.mach_sel = m.id.clone(); } }
+        if std::env::var_os("PUTIACNC_TEST_POST").is_some() { a.machines_open = true; a.mach_tab = crate::machmgr::MachTab::Post; a.test_post_open = true; }
+        // PUTIACNC_IMPORT_MACHINE=file.putiamachine: the import window for that file
+        if let Ok(p) = std::env::var("PUTIACNC_IMPORT_MACHINE") { a.read_mach_import(std::path::PathBuf::from(p)); }
         if std::env::var_os("PUTIACNC_SHOW_NEST").is_some() { a.nest.open = true; }
         if std::env::var_os("PUTIACNC_SHOW_UPDATE").is_some() { a.updater.open = true; a.updater.check(false); }
         else if a.updater.auto { a.updater.check(true); }

@@ -1,0 +1,131 @@
+//! Phase 4c's walk-through, as a user would do it, by driving the `App` (the calls the buttons make, with frames of the whole window
+//! drawn in between): install the TX-35 by importing its `.putiamachine`, set its tool rack from the tool library, change `park_z`, open
+//! Test post, export `tests/data/tx35_two_tools.project.json`, and check that the file is, byte for byte (CR LF), what `putia-gcode`
+//! writes for the same machine folder.
+use crate::app::{App, DlgKind};
+use eframe::egui::{self, Pos2, Rect};
+use putiacnc_core::machines::{self as machs, Store};
+use putiacnc_core::post::{props, PropValue};
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
+
+/// A few frames of the whole window, as the person would see them (panics and egui's own checks would show here).
+fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
+    for i in 0..n {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500.0, 1000.0))), time: Some(0.1 * (i + 1) as f64), ..Default::default() };
+        let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+    }
+}
+
+/// The `putia-gcode` of this build (built when it is not there yet: `cargo test --workspace` builds it anyway).
+fn putia_gcode() -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().and_then(|d| d.parent()).unwrap().to_path_buf();
+    let bin = dir.join(if cfg!(windows) { "putia-gcode.exe" } else { "putia-gcode" });
+    if !bin.exists() {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let st = std::process::Command::new(cargo).args(["build", "-p", "putiacnc-core", "--bin", "putia-gcode"]).current_dir(root()).status().unwrap();
+        assert!(st.success() && bin.exists(), "could not build putia-gcode at {}", bin.display());
+    }
+    bin
+}
+
+#[test]
+fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the_cli_does() {
+    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let mut a = App::new(None);
+    // a config folder of its own: the other tests of this process share theirs
+    let l = Store::load(&tmp.join("config"));
+    a.machines = l.machines;
+    a.mach_store = l.store;
+    let ctx = egui::Context::default();
+    frames(&mut a, &ctx, 2);
+
+    // 1. File → Import machine…: the .putiamachine of examples/machines/tx35; the window shows what it holds, then Import
+    let file = tmp.join("tx35.putiamachine");
+    std::fs::write(&file, machs::export_folder(&root().join("examples/machines/tx35")).unwrap()).unwrap();
+    a.finish_dialog(DlgKind::MachImport, file);
+    let p = a.mach_import.as_ref().expect("the import window").preview.clone();
+    assert_eq!((p.name.as_str(), p.post_name.as_deref(), p.post_error.as_ref(), p.same_id.as_ref(), p.rack.len()), ("TX-35 ATC", Some("TX-35 ATC"), None, None, 2));
+    frames(&mut a, &ctx, 3);
+    a.import_pending_machine(false);
+    assert!(a.mach_import.is_none() && a.machines_open);
+    assert_eq!(a.mach_sel, "tx35");
+    let folder = a.mach_store.folder_of("tx35").expect("installed in its folder");
+    assert!(folder.join("post.toml").is_file() && folder.join("machine.json").is_file());
+    frames(&mut a, &ctx, 3);
+
+    // 2. the comparison project: its machine is the installed TX-35 (the same post: no question)
+    a.open(root().join("tests/data/tx35_two_tools.project.json").to_str().unwrap());
+    assert!(a.post_question.is_none(), "{:?}", a.post_question.as_ref().map(|q| &q.diff));
+    assert_eq!(a.project.data.machine.as_ref().map(|m| m.id.as_str()), Some("tx35"));
+
+    // 3. the Tool rack tab: emptied, then two slots added and their tools picked from the library by name (the rack stores ids)
+    a.mach_sel = "tx35".into();
+    a.mach_tab = crate::machmgr::MachTab::Rack;
+    a.machines.get_mut("tx35").unwrap().tool_table.clear();
+    a.machine_edited();
+    frames(&mut a, &ctx, 2);
+    // the library may have several tools of one name: the picker offers the job's own first, and those are the ones picked
+    let lib = a.tool_libs.current().tools.clone();
+    let used: Vec<String> = a.project.data.ops.iter().map(|o| o.p.tool.clone()).collect();
+    let id_of = |name: &str| lib.iter().find(|t| t.name == name && used.contains(&t.id)).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {name} of the job in the library"));
+    for (name, slot) in [("6 mm flat end mill", 11u16), ("3 mm flat end mill", 10)] {
+        let m = a.machines.get_mut("tx35").unwrap();
+        let n = putiacnc_core::toolnum::free_slot(&m.tool_table);
+        m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: id_of(name), number: n, length_offset: None });
+        m.tool_table.last_mut().unwrap().number = slot;
+        a.machine_edited();
+    }
+    assert!(putiacnc_core::toolnum::rack_problems(&a.machines.get("tx35").unwrap().tool_table, &lib).iter().all(|p| p.is_empty()));
+    assert_eq!(a.project.data.machine.as_ref().unwrap().tool_table.iter().map(|s| s.number).collect::<Vec<_>>(), vec![11, 10], "the project's copy has the rack");
+    frames(&mut a, &ctx, 2);
+
+    // 4. the Post tab: park_z typed as 31.5 (the form reads the field and checks it as the export does)
+    a.mach_tab = crate::machmgr::MachTab::Post;
+    {
+        let post = putiacnc_core::post::for_machine(a.machines.get("tx35").unwrap()).unwrap();
+        let def = putiacnc_core::post::Post::properties(&*post).iter().find(|d| d.key == "park_z").unwrap().clone();
+        assert!(props::parse_input(&def, "high", 1.0).and_then(|v| post.check_prop("park_z", &v)).is_err(), "a wrong value is not saved");
+        let v = props::parse_input(&def, "31.5", 1.0).and_then(|v| post.check_prop("park_z", &v)).unwrap();
+        machs::set_prop(a.machines.get_mut("tx35").unwrap(), "park_z", v);
+    }
+    a.machine_edited();
+    assert_eq!(a.project.data.machine.as_ref().unwrap().post_props.get("park_z"), Some(&PropValue::Number(31.5)));
+    frames(&mut a, &ctx, 2);
+
+    // 5. Test post: the window, and the report it shows (the --check-post report of the same machine)
+    a.test_post_open = true;
+    frames(&mut a, &ctx, 3);
+    assert!(a.test_post_open);
+    let r = putiacnc_core::post::check::check_machine(a.machines.get("tx35").unwrap(), &folder.display().to_string(), putiacnc_core::Units::Metric).unwrap();
+    assert!(r.summary.iter().any(|l| l.starts_with("property park_z = 29.52, the machine's: 31.5")), "{:?}", r.summary);
+    assert!(r.program.iter().any(|l| l == "G43H1"), "{:?}", r.program);
+    a.test_post_open = false;
+    a.machines_open = false;
+    frames(&mut a, &ctx, 2);
+    a.save_machines();
+
+    // 6. Export G-code… as one file
+    a.start_generation();
+    a.finish_generation();
+    assert!(a.output.is_some(), "{:?}", a.gen_error);
+    a.export_split = putiacnc_core::split::Split::One;
+    let gui = tmp.join("gui.nc");
+    a.finish_dialog(DlgKind::ExportGcode, gui.clone());
+    let got = std::fs::read(&gui).expect("the app wrote the file");
+
+    // 7. putia-gcode with the installed folder: the same bytes
+    let cli = tmp.join("cli.nc");
+    let out = std::process::Command::new(putia_gcode()).arg(root().join("tests/data/tx35_two_tools.project.json")).arg("--machine").arg(&folder).arg("-o").arg(&cli).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let want = std::fs::read(&cli).unwrap();
+    assert_eq!(got, want, "the app's file and putia-gcode's differ");
+    let text = String::from_utf8(got).unwrap();
+    assert_eq!(text.matches("\r\n").count(), text.matches('\n').count(), "CR LF after every line");
+    assert!(text.ends_with("\r\n") && text.contains("M06T11\r\nG43H11\r\n") && text.contains("G0Z31.500\r\nG0X0.000Y0.000\r\nM30\r\n"), "{}", &text[text.len().saturating_sub(120)..]);
+    let _ = std::fs::remove_dir_all(&tmp);
+}
