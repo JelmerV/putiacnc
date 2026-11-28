@@ -78,12 +78,13 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
 - [ ] Mac: how the all-scroll (four-way) move cursor looks.
 
 ## Release 0.3.2
-- [x] README screenshots refreshed (`docs/screenshot-2d.png`, `docs/screenshot-3d.png`; project built by `examples/docproject.rs`).
-- [x] Demo video replaced (`docs/demo.mp4` and the one embedded in the README); the unused GIF was removed. The sound was taken out of `docs/demo.mp4` (the website uses that file). The copy embedded in the README was uploaded again without sound.
+- [x] README screenshots refreshed (`docs/site/screenshot-2d.png`, `docs/site/screenshot-3d.png`; project built by `examples/docproject.rs`).
+- [x] Demo video replaced (`docs/site/demo.mp4` and the one embedded in the README); the unused GIF was removed. The sound was taken out of `docs/site/demo.mp4` (the website uses that file). The copy embedded in the README was uploaded again without sound.
 - [x] Maintainer tags and publishes (0.3.2 is out).
 
 ## Project page
-- [x] Project page is up at `https://tonyrh.github.io/putiacnc/` (GitHub Pages from `main` / `/docs`), verified in Google Search Console with the meta tag in `docs/index.html`, sitemap submitted, repo Website field set. Waiting for Google to index it.
+- [x] Project page is up at `https://tonyrh.github.io/putiacnc/` (GitHub Pages from `main` / `/docs`), verified in Google Search Console with the meta tag in `docs/site/index.html`, sitemap submitted, repo Website field set. Waiting for Google to index it.
+- [ ] The page moved to `docs/site/`. A branch deploy only publishes `/` or `/docs`, so before this reaches the repository that serves the page: Settings → Pages → Source: "GitHub Actions", and put back the push trigger in `.github/workflows/pages.yml`.
 
 ## Later
 - [ ] macOS notarization.
@@ -118,7 +119,7 @@ Reach and polish
 - [ ] A colour-blind-safe theme.
 - [ ] More languages (right-to-left and CJK out of scope for now; see docs/i18n-plan.md).
 - [ ] Distribution: a Windows installer, Flatpak, a notarized Mac build. (The AppImage, the macOS disk image and the portable Windows zip are done.)
-- [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/gallery.html); a short manual with videos.
+- [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.
 - [x] Shared tool and machine preset libraries on GitHub (the ready-made libraries are in `libraries/`; removals and corrections are taken as issues).
 - [x] First-run setup assistant (units, machine, starter tools).
 - [x] Machine catalogue from the makers' published specs (31 machines; setup assistant and Machines → From catalogue).

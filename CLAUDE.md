@@ -41,6 +41,7 @@ CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass befor
   between them (see `ARCHITECTURE.md`).
 - Fixtures in `tests/data/tx35/` (VCarve post and its output, CRLF) are reference inputs: never edit them.
 - Phases from the spec land in order, each only when its gate passes; phases 0–2 must not change any output.
+- Each phase writes its log as a new file in `docs/devlog/post-processors/` (conventions in `docs/devlog/README.md`).
 
 ## Testing like the end user
 

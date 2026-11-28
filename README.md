@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
-  <img src="docs/banner-light.png" alt="PutiaCNC" width="480">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/site/banner-dark.png">
+  <img src="docs/site/banner-light.png" alt="PutiaCNC" width="480">
 </picture>
 
 # PutiaCNC
@@ -11,15 +11,15 @@ A CNC toolpath studio for GRBL machines (with Mach3 / LinuxCNC and Marlin output
 (profile, pocket, V-carve, drill, inlay, 3D relief), preview the result in 2D and in a simulated 3D view of the machined
 stock, and export G-code. Projects are saved as JSON files (`"app": "putia-cnc"`).
 
-![2D design: a rounded plate with a pocketed name and four drilled holes](docs/screenshot-2d.png)
+![2D design: a rounded plate with a pocketed name and four drilled holes](docs/site/screenshot-2d.png)
 *2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
 
-![3D preview: the finished cut in light wood](docs/screenshot-3d.png)
+![3D preview: the finished cut in light wood](docs/site/screenshot-3d.png)
 *3D preview, here in inches shown as fractions (millimetres, decimal inches and fractions are a setting): the job is replayed on the stock, so you can check the finished cut before sending the G-code to the machine.*
 
 https://github.com/user-attachments/assets/125b44a8-97f7-4a43-9ab0-32ccd8410e06
 
-*The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](docs/demo.mp4)).*
+*The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](docs/site/demo.mp4)).*
 
 The workspace has two crates:
 
