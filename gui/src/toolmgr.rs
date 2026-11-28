@@ -12,7 +12,12 @@ use std::path::PathBuf;
 /// The ink shown for a pen with no colour of its own.
 pub const DEFAULT_INK: [u8; 3] = [24, 28, 48];
 
+#[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> { putiacnc_core::machines::config_dir() }
+
+/// Tests never touch the user's real config folder: each test process gets its own temporary one.
+#[cfg(test)]
+pub fn config_dir() -> Option<PathBuf> { Some(std::env::temp_dir().join(format!("putiacnc-gui-test-{}", std::process::id()))) }
 
 pub fn libs_path() -> Option<PathBuf> { config_dir().map(|d| d.join("tool-libraries.json")) }
 

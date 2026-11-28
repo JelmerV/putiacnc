@@ -47,7 +47,7 @@ fn old_projects_load_and_save_without_the_new_fields() {
 fn an_old_machine_list_loads_and_an_old_tool_library_saves_byte_for_byte() {
     let dir = root().join("tests/fixtures/old-format");
     // the machine list as main saved it before phase 4a: its dialect and settings become the built-in post and its properties
-    // (the folders it moves into are tested in src/machines.rs and tests/machine_folders.rs)
+    // (the folders it moves into are tested in src/machines.rs)
     let m = Machines::from_json(&fs::read_to_string(dir.join("machines.json")).unwrap()).unwrap();
     assert_eq!(m.list.iter().map(|m| m.post.clone().unwrap()).collect::<Vec<_>>(), ["builtin:mach", "builtin:grbl"]);
     assert!(m.list.iter().all(|m| m.post_props == BTreeMap::from([("start_code".to_string(), PropValue::Text("M8".into()))])));
