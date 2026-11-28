@@ -8,7 +8,11 @@
 //!    renders the arcs in order.
 //! 2. **Events.** Each event through its handler's template, in order: a fitted arc through `on_circular`, in place of the cuts it
 //!    replaces. The engine keeps the full current position in work mm (for `{X:park}`, modal axes and an `Arc` event's centre),
-//!    what each modal word last wrote and the last motion code.
+//!    what each modal word last wrote and the last motion code. A cut that moves no axis (it only sets the feed) writes no line when
+//!    the F word is modal: the next cut writes the feed. It forgets the modal words at a tool change and a stop (they are written
+//!    again: the controller's macro or the operator may have moved the machine), each axis on the next move along it: X and Y on a
+//!    move across, Z on a move up or down. A reset never adds an axis to a move (the X/Y move after a tool change does not come down
+//!    from the changer's height on the way, a lift after a stop does not go across).
 //! 3. **The machine's start and end code** (the `start_code` and `end_code` properties): the start code before the first line of the
 //!    event at `Meta.start_at`, the end code before the last line, whole-line `(…)` comments in the comment style.
 //! 4. **Line numbers** (`N10`, step 10) over everything, with the `line_numbers` property on.
@@ -20,7 +24,7 @@
 //! refuses inches for it, `Post::writes_inches`.)
 use super::manifest::{Mode, Package};
 use super::template::{Cond, Filter, Flag, Handler, Line, Part, Var, Word};
-use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropKind, PropValue, Rendered, SpindleCtl};
+use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropValue, Rendered, SpindleCtl};
 use crate::arcs::{self, Item};
 use crate::i18n::{tr, tr_n};
 use crate::model::Units;
@@ -164,24 +168,16 @@ impl Package {
             return Err(fail(format!("{who}: its post property `{k}` is not a property of the post \"{}\" (its properties: {have}): correct the name, or remove it from the machine's settings (post_props in machine.json)", self.name)));
         }
         self.props.iter().enumerate().map(|(i, p)| {
-            // Defaults reach the same templates as overrides, so they need the same validation (including line breaks).
-            let v = ctx.props.get(&p.key).unwrap_or(&p.default);
-            let given = v;
-            let v = match (&p.kind, v) {
-                (PropKind::Bool, PropValue::Bool(_)) | (PropKind::Int, PropValue::Int(_)) | (PropKind::Number, PropValue::Number(_)) | (PropKind::Text, PropValue::Text(_)) => Some(v.clone()),
-                (PropKind::Number, PropValue::Int(i)) => Some(PropValue::Number(*i as f64)),
-                (PropKind::Enum(o), PropValue::Text(t)) if o.contains(t) => Some(v.clone()),
-                _ => None,
-            };
-            let v = v.ok_or_else(|| {
-                let shown = match given { PropValue::Text(t) => format!("\"{t}\""), _ => given.to_string() };
-                fail(format!("{who}: its post property `{}` is {shown} ({}), but the post \"{}\" wants {}", p.key, given.kind_name(), self.name, p.kind.expected()))
-            })?;
-            // a template writes a value in one line: a line break in it would be a second line the source map and the checks do not know
-            if let (PropValue::Text(t), true) = (&v, self.prop_in_line[i]) {
-                if t.contains(['\n', '\r']) { return Err(fail(format!("{who}: its post property `{}` has more than one line, but a template writes it within one line ({{prop.{}}}): give it one line", p.key, p.key))); }
-            }
-            Ok(v)
+            // Defaults reach the same templates as overrides, so they need the same validation (including line breaks): the one check the
+            // machine manager's form makes too (`props::check`)
+            let given = ctx.props.get(&p.key).unwrap_or(&p.default);
+            super::props::check(p, self.prop_in_line[i], given).map_err(|e| match e {
+                super::props::PropProblem::NotOneLine => fail(format!("{who}: its post property `{}` has more than one line, but a template writes it within one line ({{prop.{}}}): give it one line", p.key, p.key)),
+                _ => {
+                    let shown = match given { PropValue::Text(t) => format!("\"{t}\""), _ => given.to_string() };
+                    fail(format!("{who}: its post property `{}` is {shown} ({}), but the post \"{}\" wants {}", p.key, given.kind_name(), self.name, p.kind.expected()))
+                }
+            })
         }).collect()
     }
 }
@@ -274,7 +270,7 @@ impl<'a> Renderer<'a> {
             }
             Event::Setup => self.handler(Handler::Open, &Ev::default(), i),
             Event::OperationStart { index, name } => {
-                self.st.forget();
+                // a section start changes nothing on the machine: the modal words go on (VCarve's form)
                 self.st.section = (*index, name.clone());
                 self.handler(Handler::Section, &Ev { section: Some((*index, name)), ..Ev::default() }, i)
             }
@@ -317,6 +313,8 @@ impl<'a> Renderer<'a> {
                 Ok(())
             }
             Event::Feed { to, feed, write_feed } => {
+                // a cut that moves no axis only sets the feed: with a modal F the next cut writes it (as VCarve does), so no line of its own
+                if to.is_empty() && pkg.words[Word::F.idx()].mode == Mode::Modal { return Ok(()); }
                 let ev = Ev { target: target(&self.st, to), given: given(to), motion: 1, feed: Some((*feed, *write_feed)), ..Ev::default() };
                 self.handler(Handler::Linear, &ev, i)?;
                 self.st.moved(to);
@@ -441,6 +439,12 @@ impl<'a> Renderer<'a> {
             Word::P => match ev.dwell { Some(d) => (d, true, false), None => return false },
         };
         if def.mode == Mode::AsGiven && !given { return false; }
+        // a modal axis forgotten at a reset is written again on the next move along it only: X and Y with a move across, Z with a move up
+        // or down, so that a reset never adds an axis to a move (the park's words are the park)
+        if def.mode == Mode::Modal && !park && self.st.last[w.idx()].is_none() {
+            let along = match w { Word::X | Word::Y => ev.given & 0b011 != 0, Word::Z => ev.given & 0b100 != 0, _ => true };
+            if !along { return false; }
+        }
         let start = out.len();
         if !out.is_empty() { out.push_str(lead); }
         let word_at = out.len();

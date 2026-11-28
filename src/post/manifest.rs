@@ -19,7 +19,8 @@ pub enum Mode {
     /// the feed when the `Feed` says `write_feed`; any other word whenever it has a value. The built-ins' rule: their text is what
     /// the generator decided, by construction.
     AsGiven,
-    /// Written when its text differs from what this word last wrote, and after a section start, a tool change or a stop.
+    /// Written when its text differs from what this word last wrote, and after a tool change or a stop on the next move along it (X and
+    /// Y on a move across, Z on a move up or down: a reset never adds an axis to a move).
     Modal,
     /// Written whenever it has a value (an axis: the full position on every move).
     Always,
@@ -42,6 +43,8 @@ pub struct Package {
     pub(crate) props: Vec<PropDef>,
     /// By property: a template writes its value within a line (`{prop.key}`), so the value must be one line.
     pub(crate) prop_in_line: Vec<bool>,
+    /// By property: where it is written in the manifest (a byte offset), for the form that lists them in the file's order.
+    pub(crate) prop_at: Vec<usize>,
     /// By `Word::idx`.
     pub(crate) words: [WordDef; 8],
     /// The motion codes G0 G1 G2 G3 that are written every time (the others only when the motion changes).
@@ -248,8 +251,10 @@ impl Package {
 
         // properties
         let mut props = Vec::new();
+        let mut prop_at = Vec::new();
         for (key, p) in &m.properties {
             let at = Some(p.span().start);
+            prop_at.push(p.span().start);
             let p = p.get_ref();
             if !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
                 return Err(fail(at, format!("property `{key}`: a name is lowercase letters, digits and _, starting with a letter")));
@@ -374,7 +379,7 @@ impl Package {
         }
 
         Ok(Package {
-            file: file.to_string(), builtin: false, prop_in_line, name: m.post.name.clone(), extension: extension.to_string(),
+            file: file.to_string(), builtin: false, prop_in_line, prop_at, name: m.post.name.clone(), extension: extension.to_string(),
             line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates,
         })
     }
@@ -407,6 +412,8 @@ impl super::Post for Package {
             // the coarser of the two (fewer decimals: the larger rounding)
             ij_decimals: match (dec(Word::I), dec(Word::J)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) },
             pens: vec![],
+            // a tool changer's M6 leaves the tool clear at the changer's height
+            m6_clears: self.caps.tool_change == ToolChangeMode::Atc,
         }
     }
 }

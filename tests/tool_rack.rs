@@ -32,7 +32,8 @@ fn old_projects_load_and_save_without_the_new_fields() {
     let mut files: Vec<PathBuf> = fs::read_dir(root().join("tests/data")).unwrap().flatten().map(|e| e.path()).collect();
     files.extend(fs::read_dir(root().join("examples/projects")).unwrap().flatten().map(|e| e.path()));
     let mut n = 0;
-    for f in files.iter().filter(|f| f.to_string_lossy().ends_with(".project.json") && !f.to_string_lossy().contains("rack_")) {
+    // (the projects made with a tool rack: rack_two_tools, and the TX-35 comparison project of phase 4b)
+    for f in files.iter().filter(|f| f.to_string_lossy().ends_with(".project.json") && !f.to_string_lossy().contains("rack_") && !f.to_string_lossy().contains("tx35_")) {
         let p = load_project(&fs::read_to_string(f).unwrap()).unwrap();
         let saved = save_project(&p).unwrap();
         for key in ["\"toolTable\"", "\"number\"", "\"length_offset\"", "\"tool_id\""] { assert!(!saved.contains(key), "{}: {key}", f.display()); }

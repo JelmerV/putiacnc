@@ -432,6 +432,32 @@ mod matrix {
         load_project(&fs::read_to_string(super::data(&format!("{name}.project.json"))).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}")).data
     }
 
+    // ---------- phase 4b: the TX-35 package ----------
+
+    /// `tests/data/tx35_two_tools.project.json` on the machine of `examples/machines/tx35` (its own post), with the post's
+    /// `stop_spindle_before_tool_change` on (its default) and off: the file exactly as `putia-gcode --machine examples/machines/tx35 -o`
+    /// writes it (`Output::program_text`: CRLF after every line), and its notes.
+    fn tx35_files() -> Vec<(String, String)> {
+        let dir = root().join("examples/machines/tx35");
+        let (m, notes) = putiacnc_core::machines::read_folder(&dir, "examples/machines/tx35").unwrap_or_else(|e| panic!("{e}"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let mut out = vec![];
+        for on in [true, false] {
+            let mut m = m.clone();
+            putiacnc_core::machines::set_prop(&mut m, "stop_spindle_before_tool_change", PropValue::Bool(on));
+            let mut d = load("tx35_two_tools");
+            putiacnc_core::machines::apply_to_project(&mut d, &m);
+            let parts = generate_parts(&d, Units::Metric).unwrap_or_else(|e| panic!("tx35: {e}"));
+            assert_eq!(parts.len(), 1);
+            let name = format!("tx35-stop-{}", if on { "on" } else { "off" });
+            out.push((format!("{name}.nc"), parts[0].out.program_text()));
+            out.push((format!("{name}.notes.txt"), parts[0].out.notes.iter().map(|x| format!("{x}\n")).collect()));
+        }
+        out
+    }
+
+    #[test] fn golden_tx35() { check_project("tx35", tx35_files()); }
+
     /// A new project with the bundled tools, their ids pinned (the real ones come from the clock).
     fn blank() -> ProjectData {
         let mut d = shapes::blank_project().data;
@@ -574,6 +600,7 @@ mod matrix {
         let mut known: Vec<String> = example_projects().into_iter().map(|(s, _)| s).collect();
         known.extend([Kind::NamePlate, Kind::Box, Kind::Relief, Kind::ShapedRelief, Kind::Oval].map(|k| sample_slug(k).to_string()));
         known.extend(cases().iter().map(|c| c.slug.to_string()));
+        known.push("tx35".into());
         for e in fs::read_dir(golden_dir()).unwrap().flatten().filter(|e| e.path().is_dir()) {
             let n = e.file_name().to_string_lossy().into_owned();
             assert!(known.contains(&n), "tests/golden/{n} has no project: remove it, or add the project back");

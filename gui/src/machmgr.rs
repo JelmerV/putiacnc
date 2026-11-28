@@ -7,7 +7,8 @@ use crate::app::App;
 use crate::toolmgr::{config_dir, rlabel};
 use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
 use putiacnc_core::machines::{self as machs, Loaded, Store};
-use putiacnc_core::post::{PropValue, ARCS, END_CODE, LINE_NUMBERS, START_CODE};
+#[cfg(test)]
+use putiacnc_core::post::{PropValue, LINE_NUMBERS};
 use putiacnc_core::toollib::SPEED_UNITS;
 
 /// The machine list from its folders (`<config dir>/machines/`); the first time, an old `machines.json` moves into folders (kept as
@@ -16,6 +17,17 @@ pub fn load_machines() -> Loaded {
     match config_dir() {
         Some(c) => Store::load(&c),
         None => Loaded { machines: Default::default(), store: Store::none(), notes: vec![] },
+    }
+}
+
+/// The tabs of the machine manager's right side.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum MachTab { #[default] Machine, Post, Rack }
+
+impl MachTab {
+    /// `PUTIACNC_MACH_TAB=machine|post|rack` (for screenshots), else the machine.
+    pub fn from_env() -> MachTab {
+        match std::env::var("PUTIACNC_MACH_TAB").as_deref() { Ok("post") => MachTab::Post, Ok("rack") => MachTab::Rack, _ => MachTab::Machine }
     }
 }
 
@@ -35,28 +47,52 @@ impl App {
     /// Make the project's machine match the list: a machine the project brings along is added,
     /// otherwise the project uses the default machine.
     pub fn sync_machine(&mut self) {
-        if let Some(m) = self.project.data.machine.clone() { self.machines.adopt(&m); }
+        let before = self.project.data.machine.clone();
+        self.machines.adopt_from_project(&self.project.data);
         let id = self.project.data.machine.as_ref().map(|m| m.id.clone()).filter(|id| self.machines.get(id).is_some())
             .unwrap_or_else(|| self.machines.def.clone());
         self.fill_machine_from_job(&id);
-        // the project's own copy of a machine's post that differs from the one in the machine's folder: the folder's is used from now on
-        // (asking whether to update the project is phase 4c)
-        if let Some(copy) = &self.project.data.machine {
-            if let Some(n) = machs::installed_post_note(copy, &self.machines) {
-                let _ = n;
-                self.mach_msg = tr_f("This project had another version of the post of \"{name}\": the one in the machine's folder is used now.", &[("name", &copy.name)]);
-                self.say(crate::app::Level::Warning, self.mach_msg.clone());
+        let kept = self.kept_post.clone().filter(|k| k.id == id);
+        match kept {
+            // "Keep the project's post" was the answer: the machine's other settings, the project's post
+            Some(k) => machs::apply_keeping_post(&mut self.project.data, self.machines.resolve(&id), &k),
+            None => {
+                // the project's own copy of a machine's post that differs from the one installed: the installed one is used (what happens when
+                // the question is dismissed), and the person is asked which one to use
+                if let Some(diff) = before.as_ref().and_then(|c| machs::post_difference(c, &self.machines)) {
+                    self.post_question = Some(crate::postask::Question { diff, copy: before.clone().unwrap_or_default() });
+                }
+                machs::apply_to_project(&mut self.project.data, self.machines.resolve(&id));
             }
         }
-        machs::apply_to_project(&mut self.project.data, self.machines.resolve(&id));
         self.apply_machine_units();
         self.gen_pending = true;
         self.machines_dirty = true;
     }
 
+    /// The answer to the question of `postask`: the installed machine's post (already in use) or the project's own copy, or no answer
+    /// (the window was closed): the installed one stays in use, and the banner says so.
+    pub fn answer_post_question(&mut self, a: crate::postask::Answer) {
+        let Some(q) = self.post_question.take() else { return };
+        match a {
+            crate::postask::Answer::UseMachine => self.say(crate::app::Level::Info, tr_f("\"{name}\": the machine's current post ({post}) is in use for this project.", &[("name", &q.diff.machine), ("post", &q.diff.installed_post)])),
+            crate::postask::Answer::KeepProject => {
+                if let Some(m) = self.machines.get(&q.copy.id).cloned() { machs::apply_keeping_post(&mut self.project.data, &m, &q.copy); }
+                self.say(crate::app::Level::Info, tr_f("\"{name}\": this project keeps its own post ({post}). Choose the machine again in File → Machines to use the installed one.", &[("name", &q.diff.machine), ("post", &q.diff.project_post)]));
+                self.kept_post = Some(q.copy);
+                self.gen_pending = true;
+            }
+            crate::postask::Answer::Dismissed => {
+                self.mach_msg = tr_f("This project had another version of the post of \"{name}\": the one in the machine's folder is used now.", &[("name", &q.diff.machine)]);
+                self.say(crate::app::Level::Warning, self.mach_msg.clone());
+            }
+        }
+    }
+
     /// The user picked another machine for this project.
     pub fn set_machine(&mut self, id: &str) {
         if self.machines.get(id).is_none() { return; }
+        self.kept_post = None;
         self.machines.def = id.to_string();
         self.fill_machine_from_job(id);
         machs::apply_to_project(&mut self.project.data, self.machines.resolve(id));
@@ -66,11 +102,11 @@ impl App {
         self.machines_dirty = true;
     }
 
-    /// A machine saved before safe Z and the units moved onto it takes them from the project that uses it first.
+    /// A machine saved before the units moved onto it takes them from the session. (Not the safe Z: a machine of the list always has one,
+    /// `machines::DEFAULT_SAFE_Z` when it was saved without, never the open project's.)
     fn fill_machine_from_job(&mut self, id: &str) {
-        let (safe, imperial) = (self.project.data.job.safe, self.imperial);
+        let imperial = self.imperial;
         if let Some(m) = self.machines.list.iter_mut().find(|m| m.id == id) {
-            if m.safe.is_none() { m.safe = Some(if safe > 0.0 { safe } else { 5.0 }); }
             if m.inches.is_none() { m.inches = Some(imperial); }
         }
     }
@@ -91,6 +127,19 @@ impl App {
         if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
     }
 
+    /// File → Import machine…: a `.putiamachine` (or an older machine file), shown in the import window before anything is imported.
+    pub fn import_machine_dialog(&mut self) {
+        self.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION, "json"]).pick_file());
+    }
+
+    /// File → Export machine…: the project's machine as one `.putiamachine` file, its own post included.
+    pub fn export_machine_dialog(&mut self) {
+        if let Some(id) = self.project.data.machine.as_ref().map(|m| m.id.clone()).filter(|id| self.machines.get(id).is_some()) { self.mach_sel = id; }
+        if self.machines.get(&self.mach_sel).is_none() { self.mach_sel = self.machines.def.clone(); }
+        let fname = format!("{}.{}", self.machines.resolve(&self.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>(), machs::EXTENSION);
+        self.spawn_dialog(crate::app::DlgKind::MachExport, move || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).set_file_name(fname).save_file());
+    }
+
     /// Writes the selected machine's folder as one `.putiamachine` file (its post included).
     pub fn finish_mach_export(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() { p.set_extension(machs::EXTENSION); }
@@ -99,45 +148,54 @@ impl App {
         let name = self.machines.resolve(&id).name.clone();
         let r = self.mach_store.folder_of(&id).ok_or_else(|| tr("The machine has no folder yet.").to_string())
             .and_then(|dir| machs::export_folder(&dir)).and_then(|bytes| std::fs::write(&p, bytes).map_err(|e| e.to_string()));
+        let ok = r.is_ok();
         self.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };
+        // from the File menu the machine manager is closed: the banner says it
+        if !self.machines_open { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.mach_msg.clone()); }
     }
 
-    /// Adds the machine of a `.putiamachine` file (its folder is written at once), or the machines of an older machine file (`.json`).
+    /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine); the machines of an older
+    /// machine file (`.json`) are added at once.
     pub fn finish_mach_import(&mut self, p: std::path::PathBuf) {
         let zipped = p.extension().is_some_and(|e| e.eq_ignore_ascii_case(machs::EXTENSION));
-        let r = if zipped {
-            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| self.mach_store.import(&mut self.machines, &b, &stem)).map(|i| (i.id, 1, i.notes))
-        } else {
-            std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.machines.import(&s)).map(|(id, n)| (id, n, vec![]))
-        };
-        match r {
-            Ok((id, n, notes)) => {
+        if zipped { self.read_mach_import(p); return; }
+        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.machines.import(&s)) {
+            Ok((id, n)) => {
                 self.mach_sel = id;
-                self.mach_msg = std::iter::once(tr_n(n as u64, "Imported {n} machine.", "Imported {n} machines.")).chain(notes).collect::<Vec<_>>().join(" ");
+                self.mach_msg = tr_n(n as u64, "Imported {n} machine.", "Imported {n} machines.");
                 self.machines_dirty = true;
             }
             Err(e) => self.mach_msg = e,
         }
     }
 
-    /// Call after editing a machine in the manager.
-    fn machine_edited(&mut self) {
+    /// Call after editing a machine in the manager: the project's copy follows the list machine (`machines::apply_to_project`), but keeps
+    /// its own post while "Keep the project's post" holds.
+    pub(crate) fn machine_edited(&mut self) {
         let cur = self.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         if let Some(m) = self.machines.get(&cur) {
-            let copy = machs::project_copy(m);
-            if self.project.data.machine.as_ref() != Some(&copy) {
+            let mut d = self.project.data.clone();
+            match self.kept_post.as_ref().filter(|k| k.id == cur) { Some(k) => machs::apply_keeping_post(&mut d, m, k), None => machs::apply_to_project(&mut d, m) }
+            if d.machine != self.project.data.machine {
                 let units_changed = self.project.data.machine.as_ref().map(|p| p.inches) != Some(m.inches);
-                machs::apply_to_project(&mut self.project.data, &copy);
+                self.project.data.machine = d.machine;
+                self.project.data.job.safe = d.job.safe;
                 if units_changed { self.apply_machine_units(); }
                 self.modified = true;
                 self.gen_pending = true;
             }
         }
         self.machines_dirty = true;
+    }
+
+    /// Call after the person changed a machine's post on the Post tab (picked one, customised, reloaded): the project takes it, even if it
+    /// had kept its own post.
+    pub(crate) fn post_changed(&mut self, id: &str) {
+        if self.kept_post.as_ref().is_some_and(|k| k.id == id) { self.kept_post = None; }
+        self.machine_edited();
     }
 }
 
@@ -173,7 +231,19 @@ fn body(ui: &mut Ui, app: &mut App) {
         ui.painter().line_segment([egui::pos2(sep.center().x, sep.min.y), egui::pos2(sep.center().x, sep.max.y)], ui.visuals().widgets.noninteractive.bg_stroke);
         let w = ui.available_width().max(380.0);
         ui.allocate_ui_with_layout(egui::vec2(w, h), Layout::top_down(Align::LEFT), |ui| {
-            egui::ScrollArea::vertical().id_source("machform").max_height(h).min_scrolled_height(h).auto_shrink([false, false]).show_following(ui, |ui| form(ui, app));
+            // the machine, its post, its tool rack
+            let tabs = [tr("Machine"), tr("Post"), tr("Tool rack")];
+            let tips = [tr("Name, speeds, work area, units, safe Z and limits"), tr("The post that writes this machine's G-code, and its settings"), tr("Which tool sits in which slot of the tool changer (T#), with its length offset (H#)")];
+            let (c, _) = crate::zoomcard::seg3(ui, tabs, tips, app.mach_tab as usize);
+            if let Some(i) = c { app.mach_tab = [MachTab::Machine, MachTab::Post, MachTab::Rack][i]; app.customise_ask = false; }
+            ui.add_space(6.0);
+            let hh = (h - 34.0).max(80.0);
+            let tab = app.mach_tab;
+            egui::ScrollArea::vertical().id_source(("machform", tab as usize)).max_height(hh).min_scrolled_height(hh).auto_shrink([false, false]).show_following(ui, |ui| match tab {
+                MachTab::Machine => form(ui, app),
+                MachTab::Post => crate::posttab::post_tab(ui, app),
+                MachTab::Rack => crate::racktab::rack_tab(ui, app),
+            });
         });
     });
     ui.add_space(6.0);
@@ -319,16 +389,20 @@ fn list(ui: &mut Ui, app: &mut App, h: f32) {
             else if resp.hovered() { ui.painter().rect_filled(rect, 6.0, vis.widgets.hovered.bg_fill); }
             let col = if sel { Color32::WHITE } else { vis.text_color() };
             let font = egui::TextStyle::Body.resolve(ui.style());
-            let tag = if m.id == used { tr("in use") } else { "" };
-            let gt = ui.painter().layout_no_wrap(tag.to_string(), font.clone(), col.gamma_multiply(0.7));
+            // a machine that cannot export (its post does not load, a setting it refuses) is marked
+            let broken = !machs::post_issues(m).is_empty();
+            let tag = match (m.id == used, broken) { (true, true) => tr("⚠ in use"), (false, true) => "⚠", (true, false) => tr("in use"), _ => "" };
+            let tcol = if broken { crate::msg::colour(crate::app::Level::Error, vis.dark_mode) } else { col.gamma_multiply(0.7) };
+            let gt = ui.painter().layout_no_wrap(tag.to_string(), font.clone(), tcol);
             let gn = ui.painter().layout_no_wrap(m.name.clone(), font, col);
             let clip = ui.painter().with_clip_rect(egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x - gt.size().x - 12.0, rect.max.y)));
             clip.galley(egui::pos2(rect.min.x + 10.0, rect.center().y - gn.size().y / 2.0), gn, col);
-            ui.painter().galley(egui::pos2(rect.max.x - gt.size().x - 8.0, rect.center().y - gt.size().y / 2.0), gt, col);
+            ui.painter().galley(egui::pos2(rect.max.x - gt.size().x - 8.0, rect.center().y - gt.size().y / 2.0), gt, tcol);
+            let resp = if broken { resp.on_hover_text(tr("This machine cannot export: see its Post tab.")) } else { resp };
             if resp.clicked() { pick = Some(m.id.clone()); }
         }
     });
-    if let Some(id) = pick { app.mach_sel = id; app.confirm_mach_del = false; app.mach_msg.clear(); }
+    if let Some(id) = pick { app.mach_sel = id; app.confirm_mach_del = false; app.customise_ask = false; app.mach_msg.clear(); }
 }
 
 fn form(ui: &mut Ui, app: &mut App) {
@@ -441,54 +515,18 @@ fn form(ui: &mut Ui, app: &mut App) {
         ui.end_row();
     });
     ui.add_space(2.0);
-    egui::Grid::new("mach_gcode").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
-        rlabel(ui, lw, tr("G-code output for"));
-        // the machine's own post (a folder with post.toml) is a choice too, named by its manifest
-        let own_name = m.post_package.as_ref().map(|p| putiacnc_core::post::machine::load_package(p).map(|k| { use putiacnc_core::post::Post; k.name().to_string() }).unwrap_or_else(|_| tr("its own post (does not load)").to_string()));
-        let local = putiacnc_core::post::machine::choice(m.post.as_deref()) == putiacnc_core::post::machine::PostChoice::Local;
-        let own_label = own_name.as_ref().map(|n| tr_f("{name} (this machine's own post)", &[("name", n)]));
-        let cur: String = if local { own_label.clone().unwrap_or_else(|| tr("its own post (no post.toml)").to_string()) } else { putiacnc_core::model::dialect_name(m.post.as_deref().unwrap_or("")).to_string() };
-        // both dropdowns of this block share one width that holds the longest choice
-        let gw = crate::widgets::combo_fit(ui, &["GRBL", "grblHAL", "FluidNC", tr("Mach3 / LinuxCNC"), tr("Marlin (no spindle control)"), "mm", tr("inches")]).max(fw);
-        egui::ComboBox::from_id_source("mach_post").width(gw).selected_text(cur.clone()).show_ui(ui, |ui| {
-            for (id, name) in putiacnc_core::model::DIALECTS {
-                let tip = match id {
-                    "mach" => tr("Tool changes as T1 M6 (the controller asks you to swap the tool), a safe-start line, G54 and M30 at the end"),
-                    "marlin" => tr("Motion only: no M3 or M5 and no G54. The program stops (M0 with a message) for you to start and stop the spindle by hand, has no M2 or M30 at the end, and the zero is wherever you set it with G92"),
-                    "grblhal" | "fluidnc" => tr("Written like GRBL for now; the name is kept with the machine and shown in the G-code's first line"),
-                    _ => tr("Tool changes as M0 with a message, G54 in the header and M2 at the end"),
-                };
-                if ui.selectable_label(!local && cur == name, name).tip(tip).clicked() { m.post = Some(putiacnc_core::post::builtin_ref(id)); changed = true; }
-            }
-            if let Some(own) = &own_label {
-                if ui.selectable_label(local, own.as_str()).tip(tr("The post package in this machine's folder (post.toml): edit it there")).clicked() { m.post = Some("local".into()); changed = true; }
-            }
-        });
-        ui.end_row();
+    egui::Grid::new("mach_gcode").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
+        // the post, its line numbers, arcs and the machine's own start and end code are on the Post tab (its properties)
         rlabel(ui, lw, tr("G-code units"));
         let in_now = m.inches.unwrap_or(false);
         let (c, combo_resp) = crate::zoomcard::seg2(ui, ["mm", tr("inches")], ["", tr("A project that uses this machine writes its G-code in inches")], in_now as usize);
         if let Some(i) = c { m.inches = Some(i == 1); changed = true; }
-        // the code sits after the dropdown without taking any room from the grid, so the columns never move
+        // the code sits after the switch without taking any room from the grid, so the columns never move
         ui.painter().text(egui::pos2(combo_resp.rect.right() + 6.0, combo_resp.rect.center().y), egui::Align2::LEFT_CENTER,
             if in_now { "(G20)" } else { "(G21)" }, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
-        spacer(ui);
-        // right-aligned to the edge of the panel: the cell keeps the width of a field and the text reaches out to the left of it
-        // the dropdown above makes the second column wider than a field; this empty label gives that much back, so the grid keeps its width
-        ui.allocate_exact_size(egui::vec2(lw - (gw - fw).max(0.0), 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-            let mut c = ui.child_ui(flush_right(cell, 150.0), Layout::right_to_left(Align::Center));
-        // a property of the machine's post (`line_numbers`): greyed out when the post has none
-        let has_nb = machs::bool_prop(&m, LINE_NUMBERS);
-        let mut nb = has_nb.unwrap_or(false);
-        let nb_tip = tr("Number the G-code lines (N10, N20…), for controllers that want them");
-        c.add_enabled_ui(has_nb.is_some(), |c| {
-            if crate::widgets::check(c, &mut nb, "").tip(nb_tip).changed() { machs::set_prop(&mut m, LINE_NUMBERS, PropValue::Bool(nb)); changed = true; }
-        });
-        c.add(egui::Label::new(tr("Line numbers")).wrap(false)).tip(nb_tip);
         ui.end_row();
         rlabel(ui, lw, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
-        let mut sz = m.safe.unwrap_or(5.0) / k;
+        let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
         ui.end_row();
         rlabel(ui, lw, tr("Spindle wait (s)"));
@@ -509,22 +547,6 @@ fn form(ui: &mut Ui, app: &mut App) {
             if crate::widgets::num(ui, [fw, 22.0], &mut hd, 0.0, 1000.0 / k, 0.5 / k, 3, "").tip(tr("Diameter of the collet nut or spindle nose, whatever hangs lowest. 0 = not known: not checked.")).changed() { m.holder = if hd > 0.0 { Some((hd * k).min(1000.0)) } else { None }; changed = true; }
             ui.end_row();
         }
-        rlabel(ui, lw, tr("Arcs (G2/G3)"));
-        let has_ar = machs::bool_prop(&m, ARCS);
-        let mut ar = has_ar.unwrap_or(false);
-        ui.add_enabled_ui(has_ar.is_some(), |ui| {
-            if crate::widgets::check(ui, &mut ar, "").tip(tr("Write circles and rounded corners as G2/G3 arcs: much shorter files. Grbl, Mach3 and LinuxCNC support them; check yours with the test lines first.")).changed() { machs::set_prop(&mut m, ARCS, PropValue::Bool(ar)); changed = true; }
-        });
-        spacer(ui);
-        // the dropdown above makes the second column wider than a field; this empty label gives that much back, so the grid keeps its width
-        ui.allocate_exact_size(egui::vec2(lw - (gw - fw).max(0.0), 22.0), Sense::hover());
-        let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
-        let mut c = ui.child_ui(flush_right(cell, 160.0), Layout::right_to_left(Align::Center));
-        if c.button(tr("Copy test lines")).tip(tr("A half circle to send with the spindle off and the tool well above the work. If the machine draws it, it supports arcs.")).clicked() {
-            c.ctx().output_mut(|o| o.copied_text = "G21 G90 G17\nG0 X0 Y0\nG2 X10 Y0 I5 J0 F300\n".into());
-            app.mach_msg = tr("Test lines copied. Send them with the spindle off and the tool well above the work: a half circle means arcs work, a straight move or an error means they don't.").into();
-        }
-        ui.end_row();
     });
     ui.add_space(10.0);
     ui.weak(tr("Limits (0 = no limit). A tool that asks for more is held to the limit in the G-code, with a warning."));
@@ -576,25 +598,6 @@ fn form(ui: &mut Ui, app: &mut App) {
         rlabel(ui, lw, tr("Notes"));
         changed |= ui.add(egui::TextEdit::multiline(&mut m.notes).desired_rows(3).desired_width(aw - lw - sp + 8.0)).changed(); ui.end_row();
     });
-    ui.add_space(8.0);
-    ui.weak(tr("Your own G-code"));
-    ui.add_space(4.0);
-    egui::Grid::new("mach_code").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
-        // properties of the machine's post (`start_code`, `end_code`): greyed out when the post has none
-        for (lab, tip, key) in [
-            (tr("Start"), tr("Written after the setup lines (units, absolute mode, work offset) and before the first tool is chosen: a warm-up, a probe, an M-code. One command per line."), START_CODE),
-            (tr("End"), tr("Written at the very end, after the spindle stops and the tool returns to X0 Y0, just before the program ends: park the tool, switch on a dust shoe or light. One command per line."), END_CODE),
-        ] {
-            rlabel(ui, lw, lab);
-            let has = machs::text_prop(&m, key);
-            let mut s = has.clone().unwrap_or_default();
-            let r = ui.add_enabled(has.is_some(), egui::TextEdit::multiline(&mut s).code_editor().desired_rows(3).desired_width(aw - lw - sp + 8.0).hint_text(if key == START_CODE { "e.g. M3 S8000" } else { "e.g. G53 G0 X0 Y200" })).tip(tip);
-            if r.changed() { machs::set_prop(&mut m, key, PropValue::Text(if s.trim().is_empty() { String::new() } else { s })); changed = true; }
-            ui.end_row();
-        }
-    });
-    ui.add_space(2.0);
-    ui.add(egui::Label::new(egui::RichText::new(tr("Added as typed. The time estimate and the 3D preview ignore any moves in these lines.")).small().weak()).wrap(true));
     if changed {
         if let Some(slot) = app.machines.get_mut(&app.mach_sel) { *slot = m; }
         app.mach_msg.clear();
@@ -617,9 +620,92 @@ mod tests {
         a.machines = machs::Machines { v: 1, def: installed.id.clone(), list: vec![installed] };
         a.project.data.machine = Some(copy);
         a.sync_machine();
+        // the installed one is in use while the question is open, and when it is closed without an answer the banner says so
         assert_eq!(a.project.data.post_name(), "Mach3 / LinuxCNC");
+        let q = a.post_question.clone().expect("the question");
+        assert_eq!((q.diff.installed_ref.as_str(), q.diff.installed_hash.as_str()), ("builtin:mach", ""));
+        a.answer_post_question(crate::postask::Answer::Dismissed);
         assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
         assert!(a.error.as_deref().is_some_and(|e| e.contains("another version of the post of \"Shop\"")));
+    }
+
+    /// A list machine without a safe Z (saved before it moved onto the machine) has the documented default, not the open project's.
+    #[test]
+    fn a_machine_without_a_safe_z_does_not_take_the_open_projects() {
+        let tmp = std::env::temp_dir().join(format!("putiacnc-safez-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("machines/old")).unwrap();
+        std::fs::write(tmp.join("machines/old/machine.json"), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80}"#).unwrap();
+        let mut a = App::new(None);
+        a.project.data.job.safe = 9.0;
+        let l = Store::load(&tmp);
+        a.machines = l.machines;
+        a.mach_store = l.store;
+        a.machines.def = "old".into();
+        a.sync_machine();
+        assert_eq!(a.machines.get("old").unwrap().safe, Some(machs::DEFAULT_SAFE_Z));
+        assert_eq!(a.project.data.job.safe, machs::DEFAULT_SAFE_Z, "the machine decides the project's safe Z");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// "Keep the project's post": the project keeps its copy of the post while the rest of the machine follows the list; changing the
+    /// machine's post on the Post tab ends it.
+    #[test]
+    fn keeping_the_projects_post_lasts_until_the_machines_post_changes() {
+        let grbl = putiacnc_core::post::Dialect::Grbl.source();
+        let own = |name: &str| { let mut m = putiacnc_core::model::Machine { id: "keep-post".into(), name: "Shop".into(), post: Some("local".into()), ..Default::default() };
+            m.post_package = Some(putiacnc_core::model::PostPackage::new("machines/shop", [("post.toml".to_string(), grbl.replace("name = \"GRBL\"", &format!("name = \"{name}\"")))].into())); m };
+        let mut a = App::new(None);
+        a.mach_store = Store::none();
+        a.machines = machs::Machines { v: 1, def: "keep-post".into(), list: vec![own("Installed")] };
+        a.project.data.machine = Some(own("Project"));
+        a.sync_machine();
+        assert_eq!(a.project.data.post_name(), "Installed");
+        a.answer_post_question(crate::postask::Answer::KeepProject);
+        assert_eq!(a.project.data.post_name(), "Project");
+        assert!(a.post_question.is_none() && a.kept_post.is_some());
+        // the rack edited in the manager reaches the project, the post stays the project's; closing the manager keeps it too
+        a.machines.get_mut("keep-post").unwrap().tool_table = vec![putiacnc_core::model::ToolSlot { tool_id: "t".into(), number: 4, length_offset: None }];
+        a.machine_edited();
+        assert_eq!((a.project.data.post_name().as_str(), a.project.data.machine.as_ref().unwrap().tool_table.len()), ("Project", 1));
+        a.sync_machine();
+        assert!(a.post_question.is_none());
+        assert_eq!(a.project.data.post_name(), "Project");
+        // the Post tab changes the machine's post: the project takes it
+        machs::set_post(a.machines.get_mut("keep-post").unwrap(), "builtin:mach");
+        a.post_changed("keep-post");
+        assert_eq!(a.project.data.post_name(), "Mach3 / LinuxCNC");
+        assert!(a.kept_post.is_none());
+        // "Use the machine's current post" changes nothing more
+        a.machines.get_mut("keep-post").unwrap().post = Some("local".into());
+        a.machines.get_mut("keep-post").unwrap().post_package = own("Installed").post_package;
+        a.project.data.machine = Some(own("Project"));
+        a.sync_machine();
+        a.answer_post_question(crate::postask::Answer::UseMachine);
+        assert_eq!((a.project.data.post_name().as_str(), a.banner_level_now()), ("Installed", crate::app::Level::Info));
+    }
+
+    /// The Tool rack tab's rows reach the project's copy; a post picked on the Post tab drops the settings it does not have.
+    #[test]
+    fn the_rack_and_the_post_tab_reach_the_project() {
+        let mut a = App::new(None);
+        a.mach_store = Store::none();
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        let id = a.project.data.machine.as_ref().unwrap().id.clone();
+        machs::set_prop(a.machines.get_mut(&id).unwrap(), LINE_NUMBERS, PropValue::Bool(true));
+        a.machine_edited();
+        let dropped = machs::set_post(a.machines.get_mut(&id).unwrap(), "builtin:marlin");
+        assert!(dropped.is_empty(), "Marlin has line numbers too");
+        a.post_changed(&id);
+        assert_eq!(a.project.data.machine.as_ref().unwrap().post_props.get(LINE_NUMBERS), Some(&PropValue::Bool(true)));
+        // the TX-35's post has no line numbers: the value goes, so the export does not stop on it
+        let tx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/machines/tx35/post.toml")).unwrap();
+        let m = a.machines.get_mut(&id).unwrap();
+        m.post_package = Some(putiacnc_core::model::PostPackage::new("machines/x", [("post.toml".to_string(), tx)].into()));
+        assert_eq!(machs::set_post(m, "local"), vec![LINE_NUMBERS.to_string()]);
+        a.post_changed(&id);
+        assert!(a.project.data.machine.as_ref().unwrap().post_props.is_empty());
+        assert!(machs::post_issues(a.machines.get(&id).unwrap()).is_empty());
     }
 
     #[test]

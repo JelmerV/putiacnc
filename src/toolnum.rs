@@ -12,8 +12,8 @@
 //! With `tool_numbers = "required"` a used tool that resolves to step 3 is an error naming each such tool. Two different used tools
 //! on one number are an error with every post. The length offset is the table entry's own (when the number came from the table), else
 //! the tool's (`Tool.length_offset`), else the resolved number (`H5` for `T5`, the Fanuc / Mach convention).
-use crate::i18n::tr_f;
-use crate::model::{Machine, Tool};
+use crate::i18n::{tr, tr_f};
+use crate::model::{Machine, Tool, ToolSlot};
 use crate::post::ToolNumbers;
 use crate::program::NumberFrom;
 
@@ -49,17 +49,82 @@ pub fn resolve(used: &[&Tool], machine: &Machine, mode: ToolNumbers) -> Result<V
         next = next.saturating_add(1);
         Resolved { number: n, offset: t.length_offset.unwrap_or(n), from: NumberFrom::FirstUse }
     })).collect();
-    // two different tools on one number: the wrong cutter would be loaded
-    let mut clash: Vec<String> = Vec::new();
-    for (i, a) in out.iter().enumerate() {
-        if out[..i].iter().any(|b| b.number == a.number) { continue; }
-        let same: Vec<&str> = out.iter().zip(used).filter(|(b, _)| b.number == a.number).map(|(_, t)| label(t)).collect();
-        if same.len() > 1 { clash.push(format!("T{} ({})", a.number, same.join(", "))); }
-    }
+    // two different tools on one number: the wrong cutter would be loaded (the rule the tool rack tab shows at its rows: `rack_problems`)
+    let numbers: Vec<u16> = out.iter().map(|r| r.number).collect();
+    let clash: Vec<String> = same(&numbers).iter().map(|g| format!("T{} ({})", numbers[g[0]], g.iter().map(|&i| label(used[i])).collect::<Vec<_>>().join(", "))).collect();
     if !clash.is_empty() {
         return Err(tr_f("Two tools have the same tool number, so the machine would load the wrong one: {clash}. Give each tool its own slot in the machine's tool rack.", &[("clash", &clash.join("; "))]));
     }
     Ok(out)
+}
+
+/// The positions in `keys` that share a key with another one: a group per key that occurs more than once, each in order, the groups in the
+/// order of their first position. Two tools of one program on one number (`resolve`), and two rows of a tool rack on one slot or with one
+/// tool (`rack_problems`).
+pub fn same<K: PartialEq>(keys: &[K]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = vec![];
+    for (i, k) in keys.iter().enumerate() {
+        if keys[..i].contains(k) { continue; }
+        let g: Vec<usize> = (i..keys.len()).filter(|&j| keys[j] == *k).collect();
+        if g.len() > 1 { out.push(g); }
+    }
+    out
+}
+
+/// What is wrong with a row of a machine's tool rack (`Machine.tool_table`), for the tool rack tab to show at the row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RackProblem {
+    /// Other rows (by index) have the same slot: two tools on one number, so the machine would load the wrong one (`resolve` refuses a
+    /// program that uses both).
+    SlotTaken { others: Vec<usize> },
+    /// The same tool is in other rows (by index) too: `resolve` takes the first row, the others mean nothing.
+    ToolTwice { others: Vec<usize> },
+    /// Slot 0: most controllers read `T0` as "no tool".
+    SlotZero,
+    /// The rack names a tool the tool library does not have (deleted, or from another library).
+    UnknownTool,
+}
+
+impl RackProblem {
+    /// What is wrong, for the row; `slot` gives the slot number of a row (the other rows are named by their slot, never by a tool id).
+    pub fn message(&self, slot: impl Fn(usize) -> u16) -> String {
+        let list = |o: &[usize]| o.iter().map(|&i| format!("T{}", slot(i))).collect::<Vec<_>>().join(", ");
+        match self {
+            RackProblem::SlotTaken { others } => tr_f("Another row has slot {slot} too: the machine would load the wrong tool. Give each tool its own slot.", &[("slot", &slot(others[0]))]),
+            RackProblem::ToolTwice { others } => tr_f("This tool is in another slot too ({slots}): the program uses the first one listed.", &[("slots", &list(others))]),
+            RackProblem::SlotZero => tr("Slot 0 means \"no tool\" on most controllers: use 1 or more.").into(),
+            RackProblem::UnknownTool => tr("This tool is not in the tool library: pick one.").into(),
+        }
+    }
+}
+
+/// The problems of each row of a tool rack (an empty list for a good row): two rows on one slot, one tool in two rows, slot 0, a tool
+/// `tools` (the library) does not have.
+pub fn rack_problems(table: &[ToolSlot], tools: &[Tool]) -> Vec<Vec<RackProblem>> {
+    let mut out: Vec<Vec<RackProblem>> = table.iter().map(|s| {
+        let mut v = vec![];
+        if s.number == 0 { v.push(RackProblem::SlotZero); }
+        if !tools.iter().any(|t| t.id == s.tool_id) { v.push(RackProblem::UnknownTool); }
+        v
+    }).collect();
+    let numbers: Vec<u16> = table.iter().map(|s| s.number).collect();
+    for g in same(&numbers) { for &i in &g { out[i].push(RackProblem::SlotTaken { others: g.iter().copied().filter(|&j| j != i).collect() }); } }
+    let ids: Vec<&str> = table.iter().map(|s| s.tool_id.as_str()).collect();
+    for g in same(&ids) { for &i in &g { out[i].push(RackProblem::ToolTwice { others: g.iter().copied().filter(|&j| j != i).collect() }); } }
+    out
+}
+
+/// The rack slot of a tool on a machine: the first row that lists it, as `resolve` reads it.
+pub fn slot_of<'a>(m: &'a Machine, tool_id: &str) -> Option<&'a ToolSlot> { m.tool_table.iter().find(|s| s.tool_id == tool_id) }
+
+/// The lowest slot number from 1 up that no row has: the slot of a new row.
+pub fn free_slot(table: &[ToolSlot]) -> u16 { (1..=u16::MAX).find(|n| !table.iter().any(|s| s.number == *n)).unwrap_or(u16::MAX) }
+
+/// The rack sorted by slot (rows with one slot keep their order).
+pub fn sorted(table: &[ToolSlot]) -> Vec<ToolSlot> {
+    let mut t = table.to_vec();
+    t.sort_by_key(|s| s.number);
+    t
 }
 
 #[cfg(test)]
@@ -138,5 +203,37 @@ mod tests {
         }
         // the same tool used again is not a clash (each tool comes once), and two slots of unused tools never clash
         assert!(resolve(&[&a, &c], &rack(&[("a", 5, None), ("c", 7, None), ("x", 7, None)]), ToolNumbers::Required).is_ok());
+    }
+
+    #[test]
+    fn the_rack_tab_shows_each_rows_problems() {
+        let lib = vec![tool("a", None, None), tool("b", None, None), tool("c", None, None)];
+        let slot = |id: &str, n: u16| ToolSlot { tool_id: id.into(), number: n, length_offset: None };
+        // a good rack
+        let good = vec![slot("a", 11), slot("b", 10)];
+        assert!(rack_problems(&good, &lib).iter().all(|p| p.is_empty()));
+        // two tools in slot 5, tool a in two slots, slot 0 and a tool the library does not have
+        let bad = vec![slot("a", 5), slot("b", 5), slot("a", 7), slot("c", 0), slot("gone", 9)];
+        let p = rack_problems(&bad, &lib);
+        assert_eq!(p[0], vec![RackProblem::SlotTaken { others: vec![1] }, RackProblem::ToolTwice { others: vec![2] }]);
+        assert_eq!(p[1], vec![RackProblem::SlotTaken { others: vec![0] }]);
+        assert_eq!(p[2], vec![RackProblem::ToolTwice { others: vec![0] }]);
+        assert_eq!(p[3], vec![RackProblem::SlotZero]);
+        assert_eq!(p[4], vec![RackProblem::UnknownTool]);
+        let n = |i: usize| bad[i].number;
+        assert!(p[1][0].message(n).contains("slot 5"));
+        assert!(p[2][0].message(n).contains("(T5)"));
+        // the rule `resolve` refuses a program by: the two tools of slot 5 used together
+        let (a, b) = (&lib[0], &lib[1]);
+        let m = Machine { tool_table: bad.clone(), ..Machine::default() };
+        assert!(resolve(&[a, b], &m, ToolNumbers::Required).unwrap_err().contains("T5 (tool a, tool b)"));
+        assert_eq!(same(&[5, 5, 7]), vec![vec![0, 1]]);
+        assert!(same::<u16>(&[]).is_empty());
+        // a tool's slot is the first row, a new row takes the lowest free slot, sorting keeps rows of one slot in order
+        assert_eq!(slot_of(&m, "a").map(|s| s.number), Some(5));
+        assert_eq!(slot_of(&m, "zz"), None);
+        assert_eq!(free_slot(&bad), 1);
+        assert_eq!(free_slot(&[slot("a", 1), slot("b", 2)]), 3);
+        assert_eq!(sorted(&bad).iter().map(|s| (s.tool_id.as_str(), s.number)).collect::<Vec<_>>(), vec![("c", 0), ("a", 5), ("b", 5), ("a", 7), ("gone", 9)]);
     }
 }

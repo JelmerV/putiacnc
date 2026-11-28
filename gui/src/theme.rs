@@ -2,7 +2,6 @@
 //! are read from GNOME's settings (gsettings) and fontconfig. Everywhere else, or when a
 //! setting can't be read, sensible Adwaita-like defaults are used.
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, FontId, Rounding, Stroke, TextStyle, Vec2, Visuals};
-use std::process::Command;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Theme {
@@ -12,12 +11,18 @@ pub struct Theme {
     pub size: f32,
 }
 
+#[cfg(not(test))]
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().ok()?;
+    let out = std::process::Command::new(cmd).args(args).output().ok()?;
     if !out.status.success() { return None; }
     let s = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
     if s.is_empty() { None } else { Some(s) }
 }
+
+/// Tests never ask the desktop: they get the defaults, as on a computer without GNOME, so they look the same on every PC and on CI,
+/// and nothing is written to the real home folder (GLib's `gsettings` and `gdbus` create `~/.cache` there).
+#[cfg(test)]
+fn run(_cmd: &str, _args: &[&str]) -> Option<String> { None }
 
 fn gsetting(key: &str) -> Option<String> { run("gsettings", &["get", "org.gnome.desktop.interface", key]) }
 

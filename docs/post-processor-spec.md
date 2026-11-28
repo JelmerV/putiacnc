@@ -99,7 +99,7 @@ Design rules:
 - **Arcs are fitted on the IR**, not on text. The post engine fits runs of `Feed` events (`arcs::fit_items_from`) on the numbers the post writes (output units, rounded by its X/Y format), before it renders, and writes each arc through `on_circular`; `caps.arcs = none` fits nothing. Since phase 2 this is the only fitter in use; `arcs::fit_arcs` is a thin wrapper that reads text into the same items, and a test compares the two on every golden program. Since phase 4a the fitter's position comes from the program's moves only (where the tool is at the start of a range included), never from X/Y words in the text of a stop message or a tool name, as the text fitter read them (golden case `arc-start-after-stop`).
 - **Times stay with the generator.** The `Move` list and time estimate are built from the IR, so they do not depend on the post.
 
-**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/implementation-log.md`): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, `start_at` and the trochoidal ranges; line numbers, arcs over the whole program and the machine's start and end code are properties of the post since phase 4a (`line_numbers`, `arcs`, `start_code`, `end_code`). A requested dwell is rounded to 0.01 s by the generator (a value, not a format).
+**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/implementation-log.md`): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, `start_at` and the trochoidal ranges; line numbers, arcs over the whole program and the machine's start and end code are properties of the post since phase 4a (`line_numbers`, `arcs`, `start_code`, `end_code`). A requested dwell is rounded to 0.01 s by the generator (a value, not a format). Since phase 4b `ProgramEnd.park` has a Z when the post has the well-known property `park_z`, and with `caps.length_offset` there is no first lift (the first move after each `ToolChange` is a `Rapid` with X and Y, then one with Z alone).
 
 ## Post-processor interface
 
@@ -163,6 +163,9 @@ One engine implements the trait: it loads a post package (manifest, templates, o
 | `tool_numbers = Required` (default with `Atc`) | Every used tool must have a number (rack slot or `Tool.number`), else an export error naming each tool without one |
 | `tool_numbers = FirstUse` (default with `Manual`; the built-in Mach3 / LinuxCNC) | A tool without a rack slot or number of its own is numbered by order of first use, skipping the numbers the program's numbered tools have |
 | `length_offset = false` with `Atc` and `Required` | Warning "every tool after the first relies on the controller's own tool length handling" (not with `FirstUse`: the built-in Mach3 / LinuxCNC, whose notes must not change) |
+| `length_offset = true` (phase 4b) | No first lift: a work Z means nothing before the first tool's `G43`, so the post's `on_open` lifts in machine coordinates (`G53 G0 Z0`). After every `ToolChange` the first move is split: a `Rapid` with X and Y both (wherever they were) at the height the changer left the tool, then a `Rapid` with Z alone down to the operation's safe height; a rapid is done by the two, a cut that would come first is preceded by both over the point the tool is at |
+| the property `stop_spindle_before_tool_change`, with `Atc` (phase 4b) | A post that has it decides the stop before a tool change: on, one `SpindleOff` while the spindle runs (none before the first tool, none after a pause that stopped it); off, none (the controller's macro stops it). A post without it (Mach3 / LinuxCNC) gets the stop as before |
+| the property `park_z` (phase 4b) | `ProgramEnd.park` gets the Z (work mm, never below the last lift, a note when raised); with `Atc` every tool change starts with a lift to it (Vectric's home Z) |
 | `spindle = Manual` | `SpindleOn` becomes a `Stop` asking the operator, no `SpindleOff` and no spin-up `Dwell`; the tool-change and pause messages start "Stop the spindle", the end is a stop "Stop the spindle, then resume" (today's Marlin behaviour). A requested `Dwell` (a pen's) stays |
 | `dwell = None` | No spin-up `Dwell` events |
 | `wcs_count` | The work offset: the job's choice when the controller has it, else G54 |
@@ -196,9 +199,13 @@ machines/tx35/
   post.rhai        # optional: handlers that override templates
 ```
 
-**The TX-35 manifest as an example**:
+**The TX-35 manifest as an example** (as shipped in phase 4b: `examples/machines/tx35/post.toml`, the test `the_tx35_manifest_of_the_spec_is_the_shipped_one` keeps the two the same):
 
-```
+```toml
+# The TX-35 automatic tool changer, as its VCarve post writes it (tests/data/tx35/TX-35_ATC.pp; README.md beside this file).
+# Differences from VCarve on purpose: M5 before every M06 (stop_spindle_before_tool_change, default on), the first tool loaded
+# before the first move, and an M5 before the park at the end.
+
 [post]
 format_version = 1
 name = "TX-35 ATC"
@@ -206,17 +213,20 @@ extension = "nc"
 line_ending = "crlf"
 
 [caps]
-arcs = "xy"               # no Z on arc lines: helical ramps become lines
+arcs = "xy"               # G2/G3 in the XY plane; a helical ramp stays straight moves
 max_arc_sweep = 180
-tool_change = "atc"
-length_offset = true
+tool_change = "atc"       # M06 T#: the controller changes the tool
+tool_numbers = "required" # every tool needs a rack slot (machine.json "toolTable") or a number of its own
+length_offset = true      # G43 H# after every M06: no work Z before it, and after it X/Y first, then Z alone
 spindle = "controlled"
-dwell = "none"            # the controller waits for spindle speed
+dwell = "none"            # the controller waits for the spindle speed
 comments = "none"
 
-[properties]              # shown in the machine manager, values saved in machine.json
+[properties]              # values in machine.json "post_props"
 stop_spindle_before_tool_change = { type = "bool", default = true, title = "Stop spindle (M5) before M06" }
 preselect_next_tool = { type = "bool", default = false, title = "Pre-select next tool after M06" }
+arcs = { type = "bool", default = true, title = "Arcs (G2/G3) for circles and rounded corners" }
+park_z = { type = "number", default = 29.52, title = "Park height at the end (mm, work Z)" }
 
 [format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
 xyz  = { decimals = 3, trim = false }
@@ -232,27 +242,32 @@ J = { format = "xyz", incremental = true }
 F = { format = "feed", modal = true }
 S = { format = "rpm" }
 
-[modal]                   # a code is written only when its group changes
+[modal]                   # G1 only when the motion changes; G0, G2 and G3 on every move
 motion = { codes = ["G0", "G1", "G2", "G3"], always = ["G0", "G2", "G3"] }
 
 [templates]
 on_open = """
 G0 G28 G91
-G54
+{wcs}
 G17 G80 G49 G0 G40 G90
 G53 G0 Z0
 G21
 """
+# the tool only: the M5 before it and the spindle start after it are the program's own events (on_command)
 on_section_tool = """
-?stop_spindle_before_tool_change: M5
 M06T{tool.number}
 ?preselect_next_tool: T{next_tool.number}
 G43H{tool.offset}
-{S}M03
 """
 on_rapid    = "{G}{X}{Y}{Z}"
 on_linear   = "{G}{X}{Y}{Z}{F}"
 on_circular = "{G}{X}{Y}{I}{J}{F}"
+on_command = """
+?spindle_on: {S}M03
+?spindle_off: M5
+?stop: M0
+?optional_stop: M1
+"""
 on_close = """
 G0{Z:park}
 G0{X:park}{Y:park}
@@ -260,19 +275,19 @@ M30
 """
 ```
 
-One ordering difference from VCarve: the first tool is loaded by `on_section_tool`, so the `G54 X0 Y0` (move to job zero) comes after `M06` (tool change), `G43` (length offset) and `M03` (spindle on), instead of between them. Both are safe; Z stays fully up throughout.
+Differences from VCarve on purpose: `M5` before every `M06` (the spindle stop is the program's own `SpindleOff`, written by `on_command ?spindle_off`, only with `stop_spindle_before_tool_change` on and the spindle running; none before the first tool); the first tool is loaded by `on_section_tool` before the first move, so there is no `G54 X0 Y0` between `M06`, `G43` and the spindle start; and an `M5` before the park at the end. All three are safe; Z stays up throughout: the header lifts in machine coordinates (`G53 G0 Z0`), the program writes no work Z before the first `G43`, and after every `M06` the tool goes across at the changer's height, then down on Z alone. The spindle start is `on_command ?spindle_on` (`{S}M03`), not part of `on_section_tool`, so it is written once per tool. `park_z` is the height of the park at the end and of the lift before every tool change (VCarve's home Z: 29.52 above a 14.28 safe Z in its jobs).
 
 **Template rules.** (Reference with examples: `docs/posts/authoring.md`.)
 
-- `{X}`-style words come from `[words]`: X Y Z (target; `{X:park}` the park position), I J (arc centre from its start), F, S, P (dwell in the `caps.dwell` unit). Each has a format from `[format]` (`decimals`, `inch_decimals`, `trim`, `length`; rounding as `toolpath::to_fixed`, never `-0`) and a mode: `as_given` (written when the event gives it: the axes the move changes, the feed when `Feed.write_feed`; the built-ins' rule), `modal` (`modal = true`: written when its text changes, again after a section start, a tool change and a stop) or `always` (the default). `S{S}` is an error: the word writes its letter.
+- `{X}`-style words come from `[words]`: X Y Z (target; `{X:park}` the park position), I J (arc centre from its start), F, S, P (dwell in the `caps.dwell` unit). Each has a format from `[format]` (`decimals`, `inch_decimals`, `trim`, `length`; rounding as `toolpath::to_fixed`, never `-0`) and a mode: `as_given` (written when the event gives it: the axes the move changes, the feed when `Feed.write_feed`; the built-ins' rule), `modal` (`modal = true`: written when its text changes, and after a tool change or a stop again on the next move along it: X and Y on a move across, Z on a move up or down, so that a reset never adds an axis to a move; phase 4b: a section start resets nothing) or `always` (the default). `S{S}` is an error: the word writes its letter.
 - `{G}` comes from the modal group `motion` (G0 G1 G2 G3; codes in `always` are written on every move).
 - `{name}` is a variable (`units`, `wcs`, `text`, `message`, `section.number`, `section.name`, `tool.number`, `tool.offset`, `tool.name`, `next_tool.*`, `prop.<key>`); `{name|comment}` and `{name|plain}` filter it (safe in a comment; a plain message for controllers that show everything after `M0`).
-- A placeholder with no value takes the whitespace before it; a line whose placeholders all have no value is left out.
+- A placeholder with no value takes the whitespace before it; a line whose placeholders all have no value is left out. A cut that moves no axis (it only sets the feed) writes no line when F is `modal`: the next cut writes the feed (phase 4b, VCarve's form).
 - A line starting `?name:` is written only when that property or flag is true, `?!name:` only when it is false.
 - A whole-line `( … )` is a comment and an ending `( … )` an inline comment, both written in `caps.comments` style (`(…)`, `; …`, nothing), also for whole-line comments in the machine's start and end code. `;` is plain text in a template (GRBL's `M0 ; message`).
 - Nothing else: no loops, no expressions. Unknown keys, words, formats, properties, variables, filters, flags or handlers, and a word or variable used where it has no value, are load errors with the file, the line and the fix. A spindle start or stop, an operator stop, or (with `atc`) a tool change that a template renders as nothing is a render error.
 - Line numbers (`N10`, step 10) and the machine's start code (before the first lift) and end code (before the last line) are added by the engine after everything else, for a package that has the properties `line_numbers`, `start_code` and `end_code` (phase 4a; the built-ins have them).
-- Property values come from the machine (`post_props`), else the package's defaults. A machine value of the wrong type, or for a name the package does not have, is an export error naming the machine, the property and the type it must be (an unknown name is an error rather than a note: a mistyped name would leave a setting the person believes is on at its default). Five names are read by PutiaCNC itself and must have their type: `line_numbers`, `arcs`, `stop_spindle_before_tool_change` (bool), `start_code`, `end_code` (text). A value written with `{prop.name}` must be one line, whether it comes from the manifest default or the machine.
+- Property values come from the machine (`post_props`), else the package's defaults. A machine value of the wrong type, or for a name the package does not have, is an export error naming the machine, the property and the type it must be (an unknown name is an error rather than a note: a mistyped name would leave a setting the person believes is on at its default). Six names are read by PutiaCNC itself and must have their type: `line_numbers`, `arcs`, `stop_spindle_before_tool_change` (bool), `start_code`, `end_code` (text), `park_z` (number; phase 4b). A value written with `{prop.name}` must be one line, whether it comes from the manifest default or the machine.
 
 **Handlers**
 
@@ -280,26 +295,25 @@ One ordering difference from VCarve: the first tool is loaded by `on_section_too
 | --- | --- | --- |
 | `on_open` | Once, at the setup (after the two header comments) | `{units} G90 G17 {wcs}`: units, `G90` (absolute coordinates), `G17` (XY plane), the work offset |
 | `on_section(s)` | Each operation start | Nothing (the generator writes the operation's description as `Comment` events) |
-| `on_section_tool(s)` | Each `ToolChange`: the first tool, and when the tool changes (flags `first`, `has_next`) | Per `caps`: manual `(Tool: name)` (the `Stop` before it asked the operator); atc `T# M6 (Tool #: name)`, plus `G43 H#` (length offset) with `length_offset`. `M5` and `M3 S` are the separate `SpindleOff` / `SpindleOn` events around it |
+| `on_section_tool(s)` | Each `ToolChange`: the first tool, and when the tool changes (flags `first`, `has_next`) | Per `caps`: manual `(Tool: name)` (the `Stop` before it asked the operator); atc `T# M6 (Tool #: name)`, plus `G43 H#` (length offset) with `length_offset`. `M5` and `M3 S` are the separate `SpindleOff` / `SpindleOn` events around it, so a template that starts or stops the spindle here writes it twice (refused by the export, phase 4b) |
 | `on_section_end(s)` | Each operation end, after its pause | Nothing |
 | `on_rapid` / `on_linear` / `on_circular` | Each move (a fitted arc through `on_circular`) | `{G} {X} {Y} {Z}`, `{G} {X} {Y} {Z} {F}`, `{G} {X} {Y} {Z} {I} {J} {F}` |
 | `on_dwell(d)` | Spin-up or requested pause (flags `spin_up`, `requested`) | `G4 {P}` (dwell pause) in the `caps.dwell` unit |
 | `on_command(c)` | `spindle_on`, `spindle_off`, `stop`, `optional_stop`, `coolant_on`, `coolant_off`, as `?flag:` lines of one template | `M3 {S}` (spindle on), `M5` (spindle stop), `M0 ({message})` (program pause), `M1` (optional pause), `M8` (coolant on), `M9` (coolant off) |
 | `on_comment(t)` | Comments (flags `info`, `operation`, `pass`, `warning`) | `({text})`, written per `caps.comments` |
-| `on_close` | The `ProgramEnd` | `G0 {X:park} {Y:park}`, `M30` (program end); `M5` is the `SpindleOff` before it |
+| `on_close` | The `ProgramEnd` | `G0 {X:park} {Y:park}`, `M30` (program end); `M5` is the `SpindleOff` before it. With `park_z` the park has a Z: write `G0 {Z:park}` first (the cross-check requires up, then across) |
 
 **Rhai handlers** override any template. [Rhai](https://rhai.rs) fits the Rust codebase: pure Rust, sandboxed by default, with operation and memory limits. `block()` works like Fusion's `writeBlock`: it joins words, drops empty modal words and adds the line number.
 
 ```rust
-// post.rhai: a stricter tool change; the other handlers use templates
+// post.rhai: a stricter tool change; the other handlers use templates. The spindle stop before it and the start after it are the
+// program's own events (on_command), so they are not written here (phase 4b)
 fn on_section_tool(s, ctx) {
-    if prop("stop_spindle_before_tool_change") && ctx.spindle_running { block("M5"); }
     block("G53 G0 Z0");
     block(`M06T${s.tool.number}`);
     if prop("preselect_next_tool") && has_next_section() { block(`T${next_tool().number}`); }
     if s.tool.number > 99 { error("TX-35 rack has no slot above 99"); }
     block(`G43H${s.tool.offset}`);
-    block(word("S", s.rpm), "M03");
 }
 ```
 
@@ -360,6 +374,54 @@ The capability `tool_numbers` (`[caps]`) decides step 3: `"required"` (the defau
 
 **Export window** uses the post's extension and line ending, and shows capability warnings (for example "this post has no arcs: circles are written as short lines") before saving.
 
+**As built (phase 4c).** Every decision is in the core with a test; the windows draw and call it.
+
+- **Machine manager**: three tabs, Machine (the old form without the post), **Post** and **Tool rack**. The Post tab picks one of the five
+  built-ins or the machine's own post (`machines::set_post`: the property values the new post shares are kept, the others dropped and
+  named), **Customise…** (`Store::customise`: the built-in's `post.toml` written into the machine's folder, the machine switched to
+  `"post": "local"`; the text is the built-in's, name included, so the G-code is the same until the file is edited; a `post.toml` already
+  there is replaced only after asking, or kept with "Use the one in the folder", `Store::use_own_post`), **Open folder** (`Store::folder_of`
+  in the file manager), **Reload** (`Store::reload`: the folder's post files onto the list machine, and through `apply_to_project` onto the
+  project), the capabilities in one line (`post::describe::caps_summary`, e.g. "ATC, G43 H, XY arcs, no dwell, no comments, mm, CRLF .nc"),
+  and what stops the machine from exporting (`machines::post_issues`: the load error with its file, line and fix, or a value the post refuses;
+  the machine is marked ⚠ in the list).
+- **Properties form** from `[properties]`, in the manifest's order (`Package::properties_in_file_order`): bool → checkbox, int/number → a
+  field (a length such as `park_z` in the app's units, `post::props::is_length`), enum → drop-down, text → a multi-line field (one line when a
+  template writes it in a line); each with its title (translated for the built-ins' and the TX-35's) and its help on the control and the title.
+  A value is read by `post::props::parse_input` and saved only when `Package::check_prop` accepts it, the same check the export makes
+  (`prop_values` uses it); a refused value is shown at its field and never saved. A value equal to the post's default is not stored
+  (`machines::set_prop`): the machine keeps what differs, and follows the post's default when the post changes it. The phase 4a switches for
+  line numbers, arcs and the start/end code are this form now.
+- **Test post** (a window): the post's `post.toml` beside the test program it writes, both read-only with line numbers, and above them the
+  capabilities, the settings with the machine's values, the notes or the error: the report of `post::check::check_machine`, the function
+  `putia-gcode --check-post <folder>` prints (a test asserts they are equal).
+- **Tool rack tab**: a row per slot with the tool (picked from the library, shown by shape, name and size, never by id), the slot (`T`) and an
+  optional `H`; add, remove, sort by slot; `toolnum::rack_problems` shows a slot two rows share, a tool in two rows, slot 0 and a tool the
+  library lacks at the row (the clash rule is `toolnum::same`, which `resolve` uses too). The tool manager shows each tool's slot on the
+  project's machine, with a button to the tab.
+- **The project's copy against the installed post**: when a project opens whose copy differs (`machines::post_difference`: both names and
+  hashes, the folder, the lines of each file that differ, the settings that differ), the app asks "Use the machine's current post / Keep the
+  project's post". While the question is open, and when it is closed without an answer, the installed post is in use (the old rule) and the
+  banner says so; "Keep" holds (`machines::apply_keeping_post`: the rest of the machine, rack and safe Z included, is the installed one's)
+  until another machine is picked or the machine's post is changed on the Post tab. `installed_post_note` (the CLI's note) reads the same
+  facts.
+- **Safe Z**: a machine of the list always has one; a machine loaded without one gets `machines::DEFAULT_SAFE_Z` (5 mm), never the safe Z
+  of the project that is open (`Store::load`, imports; a project's own machine copy takes that project's, `adopt_from_project`).
+- **G-code tab and 3D preview**: `Output.source` (the post's `Rendered.source`) is kept on the output and shifted by
+  `Output::insert_lines` when the summary header and the split comments are added (their lines have no event; a plug piece renames its
+  stock line in place). `gcodelink` links a line to the preview's steps through it: every line of the event of the step in progress is
+  highlighted, a click on any line of an event goes to just before that event's first step, and the 3D preview draws the steps of the
+  highlighted lines in amber. `replay` still reads the text for the preview itself; nothing reads the dialect for the link.
+- **Export window**: the post's name, extension and line ending, and `post::describe::export_info`'s warnings before saving: no arcs; a tool
+  changer: check the rack's slots and measured offsets, with the slots the program writes (`T11/H11, T10/H10`); no spindle control; no
+  comments; and for a tool changer with tools numbered by first use, in a split export, that each file is numbered on its own. The window
+  opens when there is something to choose or to say. The save dialog proposes the post's extension; files are written by
+  `Output::program_text`.
+- **File → Import machine… / Export machine…**: the import window shows what a `.putiamachine` holds (`machines::preview_import`: the
+  machine, its post and whether it loads, its settings, its rack by tool name) and, when a machine of the list has its id, asks to replace it
+  (`Store::import_replacing`: the old folder goes to `machines/.deleted/`) or add it as a new machine; a post that does not load is imported
+  as it is and the machine is marked. Export writes the project's machine.
+
 **CLI**
 
 ```bash
@@ -379,13 +441,13 @@ As built (phase 4a): `putia-gcode project.json [--machine <folder>] [--imperial]
 The refactor touches the code that decides where a spinning cutter goes, so every phase has a test gate.
 
 1. **Golden files (phase 0, before any refactor).** Generate G-code for every project in `examples/` and the built-in samples, in every built-in dialect, and commit the output under `tests/golden/`. A test regenerates and compares byte for byte. Refactors are free, but any golden change needs a reviewed reason in the commit.
-2. **Independent read-back.** `verify` keeps parsing the *final* text, not the IR. It becomes dialect-aware through a small read-only description built from the package (`verify::ReadBack`: comment style, I/J incremental, line numbers, motion codes always or modal, dwell unit, decimals of the axes, which tool numbers are pens), passed in as plain data, and gains a cross-check: the parsed motion must match the IR's motion events in order (`Rapid`, `Feed`, `Arc`, the first lift and the `ProgramEnd` park), paired by order and never through the source map. Tolerance (phase 3): half a unit of the output's last decimal, in mm, plus 1e-9 (0.0005 mm for 3 decimals; 0.0254 × 0.5 × 10⁻⁴ mm for 4-decimal inches); a fitted arc must end within that, with every point of the run it replaces within the fitter's tolerance (`arcs::ON_CIRCLE`, 0.005 mm) plus the rounding of the point, start and centre. A post that drops, reorders or mis-scales a move fails export, naming the line, its text and the expected position.
+2. **Independent read-back.** `verify` keeps parsing the *final* text, not the IR. It becomes dialect-aware through a small read-only description built from the package (`verify::ReadBack`: comment style, I/J incremental, line numbers, motion codes always or modal, dwell unit, decimals of the axes, which tool numbers are pens), passed in as plain data, and gains a cross-check: the parsed motion must match the IR's motion events in order (`Rapid`, `Feed`, `Arc`, the first lift and the `ProgramEnd` park), paired by order and never through the source map. Tolerance (phase 3): half a unit of the output's last decimal, in mm, plus 1e-9 (0.0005 mm for 3 decimals; 0.0254 × 0.5 × 10⁻⁴ mm for 4-decimal inches); a fitted arc must end within that, with every point of the run it replaces within the fitter's tolerance (`arcs::ON_CIRCLE`, 0.005 mm) plus the rounding of the point, start and centre. A post that drops, reorders or mis-scales a move fails export, naming the line, its text and the expected position. Phase 4b: a park with a height (`park_z`) is two moves for the check, up to the height first, then across; across first, both at once or no height fail.
 3. **ATC safety checks** on the final text when `tool_change = atc`:
-   - the spindle is stopped (`M5`, spindle stop) before every `M6` (tool change) when the stop property is on (the well-known property name `stop_spindle_before_tool_change`, read from `PostCtx.props`, else the package's default);
-   - every `M6` (tool change) is followed by a length offset before the first Z move, when `length_offset = true`;
-   - the spindle is running before every cutting move;
+   - the spindle is stopped (`M5`, spindle stop) before every `M6` (tool change) when the stop property is on (the well-known property name `stop_spindle_before_tool_change`, read from `PostCtx.props`, else the package's default); phase 4b: by exactly one `M5` (an `M5` right before an `M6` that finds the spindle stopped is a stop written twice, or one before the first tool), and with the property off no `M5` right before an `M6` ("right before": since the last move, spindle start or `M0`/`M1`);
+   - every `M6` (tool change) is followed by a length offset before the first Z move, when `length_offset = true`; phase 4b: also no Z move in work coordinates before the first `M6` and its `G43`, and after every `M6` X and Y first: the first move that moves Z moves Z alone;
+   - the spindle is running before every cutting move; phase 4b: and starts once per tool (an `M3` while it runs at that speed, with no `M5` or `M6` since, is refused);
    - every T number matches the resolved rack slot of the tool the IR says is cutting (as built: the `T` in effect at the k-th `M6` is the k-th `ToolChange`'s number, the number of `M6` equals the number of `ToolChange` events, and every `T` word is one of the program's tools, which leaves room for a pre-selected next tool).
-4. **Post engine tests.** Each handler, modal group, word format, `?property:` line and Rhai helper has a unit test. The TX-35 package rendered for a fixed two-tool project is compared with a VCarve file for the same job; the only allowed differences are `M5` (spindle stop) before `M06` (tool change) and the first-tool ordering. The original VCarve post is committed as a fixture.
+4. **Post engine tests.** Each handler, modal group, word format, `?property:` line and Rhai helper has a unit test. The TX-35 package rendered for a fixed two-tool project is compared with a VCarve file for the same job; the only allowed differences are `M5` (spindle stop) before `M06` (tool change) and the first-tool ordering. The original VCarve post is committed as a fixture. As built (phase 4b): there are no VCarve projects, so `tests/tx35.rs` compares structurally: `tests/data/tx35_two_tools.project.json` (two tools at VCarve's speeds, T11 at 14000 rpm and T10 at 18000 rpm, VCarve's safe Z, a circle) on `examples/machines/tx35`, as the file is written (CR LF), against `vcarve/flower.nc` and `logo.nc` after normalising spaces, `M3`/`M03`, the word order of a spindle start and VCarve's first feed move (it writes `G1`, F and its axes again even when they are in effect): the header, every tool-change block and the footer line for line, the word style of every move (letters in the order G X Y Z I J F, decimals, modal words, I/J from the start), with three allowed differences: `M5` before each `M06` (property on), the first tool without `G54 X0 Y0` and with `M06`/`G43`/spindle before the first move, an `M5` before the park. `tests/golden/tx35/` holds the program with the property on and off.
 5. **Sandbox tests.** A Rhai handler cannot open files, reach the network or loop forever; each case has a test.
 6. **On the machine.** Before the TX-35 post is called done: an air cut 20 mm above the stock with offsets active, then a two-tool job on scrap, checking depth after the tool change.
 
@@ -418,6 +480,16 @@ Each phase merges only when its gate passes; dates are left open until phase 0 s
 | `M5` (spindle stop) before `M06` (tool change) on the TX-35? | Yes: do not rely on the tool-change macro | Property `stop_spindle_before_tool_change`, default on; checked by `verify` |
 | Inch support in user posts? | No, mm only | No unit handling in templates or handlers |
 | Post model to follow? | Autodesk (Fusion/Inventor), with Vectric-style templates as shorthand | Handlers, modal groups, properties, capabilities |
+
+**Decisions (28 Nov 2026, phase 4b)**
+
+| Question | Decision | Effect on the plan |
+| --- | --- | --- |
+| Who writes the `M5` before an `M06`? | The generator (`SpindleOff`, through `on_command`), decided by the post's `stop_spindle_before_tool_change` | One `M5` per change; none with the property off (VCarve's form); the engine's rule that a `SpindleOff` must write a line stays |
+| Who starts the spindle after an `M06`? | The generator's `SpindleOn` (`on_command ?spindle_on`); `on_section_tool` writes the tool only | One start per tool; the TX-35 writes `{S}M03` in `on_command` |
+| The first move after a tool change with length offsets | The generator splits it: X and Y at the changer's height, then Z alone; no first lift before the first tool | Every post writes it safely; the engine never adds an axis to a move after a reset |
+| The park height | The well-known property `park_z` → `ProgramEnd.park` with Z; also the lift before every ATC tool change | The cross-check checks it as a real move, up first; built-ins unchanged |
+| Matching VCarve's word style | Modal words go on across a section start; a feed-only cut has no line of its own with a modal F | Only user posts with modal words notice; built-in output unchanged |
 
 **Decisions (28 Nov 2026, phase 4a)**
 

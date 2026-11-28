@@ -281,7 +281,8 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
     assert!(r.0 >= 5, "only {} pairs found", r.0);
 }
 
-/// The three texts of the machines window that are not drawn by the shared label: they show the help of their control.
+/// The texts of the machines window that are not drawn by the shared label: they show the help of their control. (Line numbers is a
+/// setting of the post since phase 4c: the Post tab's tests check it.)
 #[test]
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
@@ -301,7 +302,6 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
         ("Corner deviation (mm)", "How closely the path may cut a corner off (Grbl's $11, 0.01 mm by default): the larger it is, the faster corners are taken. Used with the acceleration."),
         ("Acceleration Y (mm/s²)", "Grbl's $121 (Y) and $122 (Z) where they differ from the first value: Z is often much slower than X and Y, and it decides how fast the machine plunges and ramps. 0 = the same as the first."),
         ("Acceleration Z (mm/s²)", "Grbl's $121 (Y) and $122 (Z) where they differ from the first value: Z is often much slower than X and Y, and it decides how fast the machine plunges and ramps. 0 = the same as the first."),
-        ("Line numbers", "Number the G-code lines (N10, N20…), for controllers that want them"),
         ("Check it against the clamps", "Off by default. When on, give the holder's diameter here and each tool's stick-out in the tool manager: the warnings and the 3D preview then check the holder against the clamps and draw it."),
     ] {
         let p = at.iter().find(|(_, t)| t == word).unwrap_or_else(|| panic!("\"{word}\" is not drawn")).0;
@@ -320,6 +320,57 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     if let Some(m) = a.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
     let r = check_scene("machines-holder", &mut a, true);
     assert!(r.0 >= 6, "only {} pairs found", r.0);
+}
+
+/// The Post tab (phase 4c): the post's drop-down beside its label, and every setting of the form, a built-in's (line numbers, arcs, the
+/// start and end code) and the TX-35's (the switches and the park height with its unit): the help on the control and on its title.
+#[test]
+fn the_post_tab_shows_help_on_the_post_and_its_settings() {
+    let mut a = project();
+    a.mach_store = putiacnc_core::machines::Store::none();
+    a.machines_open = true;
+    a.mach_tab = crate::machmgr::MachTab::Post;
+    let id = a.machines.def.clone();
+    a.mach_sel = id.clone();
+    putiacnc_core::machines::set_post(a.machines.get_mut(&id).unwrap(), "builtin:grbl");
+    let r = check_scene("post-grbl", &mut a, true);
+    assert!(r.0 >= 3, "only {} pairs found", r.0);
+    let mut a = project();
+    crate::audit::with_tx35(&mut a);
+    a.machines_open = true;
+    a.mach_tab = crate::machmgr::MachTab::Post;
+    let r = check_scene("post-tx35", &mut a, true);
+    assert!(r.0 >= 2, "only {} pairs found", r.0);
+}
+
+/// The Tool rack tab and the tool manager's slot row: each control shows its help, and the slot's label shares it.
+#[test]
+fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
+    let mut a = project();
+    crate::audit::tx35_project(&mut a);
+    // (the project's operation cards would sit under the windows, where the pointer cannot reach them)
+    a.show_left = false; a.show_right = false;
+    a.mach_sel = "tx35".into();
+    a.machines_open = true;
+    a.mach_tab = crate::machmgr::MachTab::Rack;
+    check_scene("tool-rack", &mut a, true);
+    let mut a = project();
+    crate::audit::tx35_project(&mut a);
+    a.show_left = false; a.show_right = false;
+    a.tools_open = true;
+    a.tool_sel = a.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
+    let r = check_scene("tools-slot", &mut a, true);
+    assert!(r.0 >= 3, "only {} pairs found", r.0);
+    // the slot row's label shows the help of the slot beside it
+    let mut rig = Rig::new();
+    rig.settle(&mut a);
+    let out = rig.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(9.0), ..Default::default() }, |ctx| a.ui_frame(ctx));
+    let mut at = vec![];
+    for c in &out.shapes { spots(&c.shape, &mut at); }
+    let p = at.iter().find(|(_, t)| t == "Rack slot").expect("the slot row").0;
+    let shown = rig.hover(&mut a, p);
+    assert!(show(&shown, "The slot this tool sits in on the project's machine (T#) and its length offset (H#). Set it on the machine's Tool rack tab."));
+    assert!(at.iter().any(|(_, t)| t.starts_with("T11, H11 on")), "the slot is shown");
 }
 
 #[test]

@@ -413,16 +413,56 @@ M30
 "#)
 }
 
+// ---------- phase 4b: the modal resets of the engine ----------
+
+fn tool_ev(n: u16) -> Event { Event::ToolChange { tool: Box::new(ToolRef { id: format!("t{n}"), name: format!("T{n}"), number: n, length_offset: None, from: crate::program::NumberFrom::Tool, dia: 3.0, shape: "flat".into() }) } }
+
+#[test]
+fn a_tool_change_writes_x_and_y_again_but_never_adds_z() {
+    // the changer moved the machine: the modal X and Y are written again on the next move (Y did not change, X did), but a Z the move does
+    // not give is not added to it (the tool would come down from the changer's height while it moves across)
+    let p = tx_style();
+    let ev = vec![Event::Setup, tool_ev(1), Event::SpindleOn { rpm: 10000.0 }, rapid(Some(1.0), Some(2.0), None), rapid(None, None, Some(5.0)),
+                  Event::Feed { to: Xyz::new(None, None, Some(-1.0)), feed: 100.0, write_feed: true }, rapid(None, None, Some(5.0)), Event::SpindleOff,
+                  tool_ev(2), Event::SpindleOn { rpm: 12000.0 }, rapid(Some(3.0), None, None), rapid(None, None, Some(5.0)), Event::SpindleOff,
+                  Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), Some(30.0))) }];
+    let t = render_with(&p, &Program { meta: Meta::default(), events: ev }).lines;
+    assert_eq!(t, ["G21", "M06T1", "G43H1", "S10000M03", "G0X1.000Y2.000", "G0Z5.000", "G1Z-1.000F100.0", "G0Z5.000", "M5", "M06T2", "G43H2", "S12000M03",
+                   "G0X3.000Y2.000", "G0Z5.000", "M5", "G0Z30.000", "G0X0.000Y0.000", "M30"]);
+}
+
+#[test]
+fn a_section_start_keeps_the_modal_words() {
+    // nothing moves at a section start: an axis that did not change is not written again (it was before phase 4b)
+    let p = tx_style();
+    let ev = vec![Event::Setup, tool_ev(1), Event::SpindleOn { rpm: 10000.0 }, rapid(Some(1.0), Some(2.0), None), rapid(None, None, Some(5.0)),
+                  Event::OperationStart { index: 1, name: "pocket".into() }, rapid(Some(4.0), None, None), Event::OperationEnd { index: 1 }];
+    let t = render_with(&p, &Program { meta: Meta::default(), events: ev }).lines;
+    assert_eq!(&t[t.len() - 1..], ["G0X4.000"], "{t:?}");
+}
+
+#[test]
+fn a_cut_that_only_sets_the_feed_writes_it_on_the_next_cut_when_f_is_modal() {
+    let ev = vec![Event::Setup, rapid(Some(1.0), Some(1.0), Some(5.0)), Event::Feed { to: Xyz::new(None, None, Some(-1.0)), feed: 250.0, write_feed: true },
+                  Event::Feed { to: Xyz::NONE, feed: 800.0, write_feed: true }, Event::Feed { to: Xyz::new(Some(5.0), None, None), feed: 800.0, write_feed: false }];
+    // modal F (VCarve's form): no line of its own, the next cut carries it
+    let t = render_with(&tx_style(), &Program { meta: Meta::default(), events: ev.clone() }).lines;
+    assert_eq!(&t[1..], ["G0X1.000Y1.000Z5.000", "G1Z-1.000F250.0", "X5.000F800.0"]);
+    // the built-ins (F as given) write it where the generator says, as they always did
+    let t = render_with(builtin(Dialect::Grbl), &Program { meta: Meta::default(), events: ev }).lines;
+    assert_eq!(&t[1..], ["G0 X1 Y1 Z5", "G1 Z-1 F250", "G1 F800", "G1 X5"]);
+}
+
 #[test]
 fn modal_words_padded_numbers_and_a_modal_motion_code() {
     let p = tx_style();
     let want = "\
 G21
-G0Z5.000
 M06T1
 G43H1
 S18000M03
-G0X10.000Y-2.500Z5.000
+G0X10.000Y-2.500
+G0Z5.000
 G0Z0.500
 G1Z-1.000F250.0
 X20.000F800.0
@@ -433,7 +473,8 @@ M5
 M06T2
 G43H2
 S12000M03
-G0X40.000Y20.000Z5.000
+G0X40.000Y20.000
+G0Z5.000
 G1Z-0.500F300.0
 X50.000F1000.0
 G0Z5.000
@@ -444,7 +485,9 @@ G0Z5.000
 G0X0.000Y0.000
 M30";
     // comments none: no comment lines (and no section lines, which are comments here); dwell none: P has no value, so G4 is left out;
-    // after each tool change and stop the modal words are written again (Z5.000 on the first rapid after a change)
+    // after each tool change and stop the modal words are written again, each axis on a move along it (phase 4b: the first rapid after
+    // a change writes X and Y only; before, it wrote Z5.000 with them); with length offsets the test program has no lift before the
+    // first tool, and comes down on Z alone after each change (as the generator); the park's words are the park (G0Z5.000 after M0)
     assert_eq!(render_with(&p, &test_program(p.caps())).lines.join("\n"), want);
 }
 
@@ -456,8 +499,9 @@ fn as_given_modal_and_always_words() {
     let lines = |mode: &str| render_with(&pkg(&body(mode)), &prog).lines.into_iter().filter(|l| l.starts_with("G0")).collect::<Vec<_>>();
     // as given: exactly the axes the move gives, even when the text is the same (X1 again)
     assert_eq!(lines("as_given"), vec!["G0 X1 Y2 Z3", "G0 X1", "G0 Y5", "G0 X4"]);
-    // modal: what changed as text; a move that changes no text writes no line; after a stop everything again
-    assert_eq!(lines("modal"), vec!["G0 X1 Y2 Z3", "G0 Y5", "G0 X4 Y5 Z3"]);
+    // modal: what changed as text; a move that changes no text writes no line; after a stop the axes again, each on a move along it
+    // (Y with the move across; Z waits for a move up or down: until phase 4b it came with it, "G0 X4 Y5 Z3")
+    assert_eq!(lines("modal"), vec!["G0 X1 Y2 Z3", "G0 Y5", "G0 X4 Y5"]);
     // always: the full position every time
     assert_eq!(lines("always"), vec!["G0 X1 Y2 Z3", "G0 X1 Y2 Z3", "G0 X1 Y5 Z3", "G0 X4 Y5 Z3"]);
     // a feed as given follows write_feed; modal compares the text
@@ -795,22 +839,29 @@ fn tx35_from_spec() -> String {
 }
 
 #[test]
-fn the_tx35_manifest_of_the_spec_loads_and_renders() {
+fn the_tx35_manifest_of_the_spec_is_the_shipped_one() {
     let src = tx35_from_spec();
+    let shipped = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/machines/tx35/post.toml")).unwrap();
+    assert_eq!(src, shipped, "the spec's TX-35 manifest and examples/machines/tx35/post.toml differ: keep them the same");
     let p = Package::load("docs/post-processor-spec.md", &src).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((p.name(), p.extension(), p.line_ending()), ("TX-35 ATC", "nc", LineEnding::Crlf));
     let c = p.caps();
-    assert_eq!((c.arcs, c.tool_change, c.length_offset, c.spindle, c.dwell, c.comments), (ArcSupport::Xy, ToolChangeMode::Atc, true, SpindleCtl::Controlled, DwellUnit::None, CommentStyle::None));
+    assert_eq!((c.arcs, c.tool_change, c.tool_numbers, c.length_offset, c.spindle, c.dwell, c.comments),
+               (ArcSupport::Xy, ToolChangeMode::Atc, ToolNumbers::Required, true, SpindleCtl::Controlled, DwellUnit::None, CommentStyle::None));
     assert_eq!(p.properties().iter().map(|p| (p.key.as_str(), p.default.clone())).collect::<Vec<_>>(),
-               vec![("preselect_next_tool", PropValue::Bool(false)), ("stop_spindle_before_tool_change", PropValue::Bool(true))]);
+               vec![("arcs", PropValue::Bool(true)), ("park_z", PropValue::Number(29.52)), ("preselect_next_tool", PropValue::Bool(false)), ("stop_spindle_before_tool_change", PropValue::Bool(true))]);
     let t = render_with(&p, &test_program(c)).lines;
-    // the VCarve header, tool change and footer, padded numbers, modal G1 and F, no comments, no dwell
-    assert_eq!(&t[..5], &["G0 G28 G91", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21"]);
-    let i = t.iter().position(|l| l == "M06T1").unwrap();
-    assert_eq!(&t[i - 1..i + 3], &["M5".to_string(), "M06T1".into(), "G43H1".into(), "S18000M03".into()]);
-    for l in ["G1Z-1.000F250.0", "X20.000F800.0", "X30.000Y10.000", "G3X20.000Y20.000I-10.000J0.000", "M06T2", "G43H2", "S12000M03", "G0X0.000Y0.000", "M30"] {
+    // the VCarve header, then the first tool with no lift before it (no work Z before G43) and no M5 (the spindle has not run)
+    assert_eq!(&t[..9], &["G0 G28 G91", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21", "M06T1", "G43H1", "S18000M03", "G0X10.000Y-2.500"]);
+    assert_eq!(t[9], "G0Z5.000", "Z alone after X and Y");
+    // the tool change: one M5 (the program's SpindleOff), one spindle start, X and Y, then Z alone
+    let i = t.iter().position(|l| l == "M06T2").unwrap();
+    assert_eq!(&t[i - 1..i + 5], &["M5", "M06T2", "G43H2", "S12000M03", "G0X40.000Y20.000", "G0Z5.000"]);
+    // padded numbers, modal G1 and F, no comments, no dwell
+    for l in ["G1Z-1.000F250.0", "X20.000F800.0", "X30.000Y10.000", "G3X20.000Y20.000I-10.000J0.000", "G0X0.000Y0.000", "M30"] {
         assert!(t.contains(&l.to_string()), "{l} in {t:#?}");
     }
+    assert_eq!(t.iter().filter(|l| l.ends_with("M03")).count(), 2, "one spindle start per tool");
     assert!(t.iter().all(|l| !l.contains('(') && !l.starts_with("G4 ")), "{t:#?}");
 }
 
@@ -977,7 +1028,8 @@ fn the_read_back_description_comes_from_the_package() {
     // the built-ins: what verify read before it had a description
     let rb = builtin(Dialect::Grbl).read_back(Units::Metric);
     assert_eq!(rb, ReadBack::default());
-    assert_eq!(builtin(Dialect::Mach).read_back(Units::Imperial), ReadBack { decimals: [Some(4); 3], ij_decimals: Some(4), ..ReadBack::default() });
+    // (Mach3 / LinuxCNC is a tool-changer post: its M6 leaves the tool clear, phase 4b)
+    assert_eq!(builtin(Dialect::Mach).read_back(Units::Imperial), ReadBack { decimals: [Some(4); 3], ij_decimals: Some(4), m6_clears: true, ..ReadBack::default() });
     assert_eq!(builtin(Dialect::Marlin).read_back(Units::Metric), ReadBack { comments: Comments::Semicolon, dwell: Dwell::Milliseconds, ..ReadBack::default() });
     // a TX-35-style package: modal G1, no comments, no dwell, 3 padded decimals in mm (and in inches: not a length format)
     let tx = pkg("[caps]\ncomments = \"none\"\ndwell = \"none\"\n[format]\nxyz = { decimals = 3, trim = false }\nfine = { decimals = 4 }\n[words]\nX = { format = \"xyz\", modal = true }\nY = { format = \"xyz\", modal = true }\nZ = { format = \"xyz\", modal = true }\nI = { format = \"fine\" }\nJ = { format = \"xyz\" }\n[modal]\nmotion = { codes = [\"G0\", \"G1\", \"G2\", \"G3\"], always = [\"G0\", \"G2\", \"G3\"] }");

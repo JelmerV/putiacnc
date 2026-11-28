@@ -61,6 +61,11 @@ pub struct Output {
     /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `pieces` edit these lines
     /// afterwards (a header, file comments), so for their outputs the lines hold more than `program` renders.
     pub lines: Vec<String>,
+    /// The source map, one entry per line of `lines`: the index of the event in `program` that wrote the line (`Rendered.source`), `None`
+    /// for the machine's own start and end code and for the lines added after rendering (the summary header, the comments of `split`).
+    /// Lines are only ever added through [`Output::insert_lines`], which keeps the two in step. The G-code tab and the 3D preview link a
+    /// line to its step through it (`gcodelink`), whatever the post writes.
+    pub source: Vec<Option<usize>>,
     /// What the generator decided, as events (`program.rs`), before it was written as text.
     pub program: Program,
     pub moves: Vec<Move>,
@@ -95,6 +100,17 @@ impl Output {
                 s
             }
         }
+    }
+
+    /// Puts `new` in before line `at` (at most the end), with no event in the source map: the summary header, the comments of a split
+    /// file. The one way lines are added after rendering, so `source` always has one entry per line.
+    pub fn insert_lines(&mut self, at: usize, new: Vec<String>) {
+        let at = at.min(self.lines.len());
+        // an output made by hand (tests) may have no map: it gets one of the right length first
+        if self.source.len() != self.lines.len() { self.source.resize(self.lines.len(), None); }
+        let n = new.len();
+        self.lines.splice(at..at, new);
+        self.source.splice(at..at, std::iter::repeat_n(None, n));
     }
 
     /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).
@@ -275,6 +291,16 @@ struct Em {
     manual_spindle: bool,
     /// `caps.tool_change = atc`: the controller changes the tool itself (no stop for the operator), and the machine stands still there.
     atc: bool,
+    /// `caps.length_offset`: the post writes `G43 H#` after every tool change, so the work Z is only known once the first tool is in
+    /// (no first lift), and after every tool change the first move goes across at the changer's height, then down (`rearm`).
+    length_offset: bool,
+    /// A tool change with length offsets happened and no move since: the next move is split (`go`).
+    rearm: bool,
+    /// The post's well-known `stop_spindle_before_tool_change` property, when it has one (`None`: it has not).
+    stop_prop: Option<bool>,
+    /// The park height (stock coordinates) when the controller changes tools and the post has `park_z`: the program goes up to it
+    /// before every tool change, as Vectric goes up to its home Z.
+    change_z: Option<f64>,
     /// The tools the program changes to, in order of first use (each once): their numbers are resolved after the walk (`toolnum`).
     used: Vec<Tool>,
 }
@@ -285,6 +311,11 @@ impl Em {
     fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) { self.go(true, x, y, z, fd); }
     /// A move to (x, y, z) (an axis left out stays where it is): a cut at `fd` mm/min, or a rapid. Only the axes that change are
     /// written, and the feed only when it changed; a move that writes nothing is no move.
+    ///
+    /// The first move after a tool change on a post with length offsets (`rearm`) is split, so that every post writes it safely: the
+    /// changer left the tool at its own height (in machine terms, the work Z is not known), so the tool first goes across at that height
+    /// (X and Y both given, wherever they were), then down on Z alone. A rapid is done by those two; a cut (never the first move of an
+    /// operation) is preceded by both, over the point the tool is at and down to the height it was at.
     fn go(&mut self, is_cut: bool, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) {
         let x = x.unwrap_or(self.cur[0]);
         let y = y.unwrap_or(self.cur[1]);
@@ -295,8 +326,19 @@ impl Em {
         if y != self.cur[1] { to.put(1, y - self.oy); }
         if z != self.cur[2] { to.put(2, z + self.zt); }
         let write_feed = is_cut && Some(fd) != self.lf;
-        if write_feed { self.lf = Some(fd); }
         if to.is_empty() && !write_feed { return; }
+        if self.rearm {
+            self.rearm = false;
+            let [ax, ay, az] = if is_cut { self.cur } else { [x, y, z] };
+            self.put(false, Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None), [ax, ay, self.cur[2]], 0.0, false);
+            self.put(false, Xyz::new(None, None, Some(az + self.zt)), [ax, ay, az], 0.0, false);
+            if !is_cut { return; }
+        }
+        if write_feed { self.lf = Some(fd); }
+        self.put(is_cut, to, [x, y, z], fd, write_feed);
+    }
+    /// One move event to `[x, y, z]` (`to`: the axes it gives, in work coordinates), with its `Move`, time and pass comment.
+    fn put(&mut self, is_cut: bool, to: Xyz, [x, y, z]: [f64; 3], fd: f64, write_feed: bool) {
         // the text says which pass a move belongs to, so what reads the text (the 3D replay) can label it
         // (a rapid ends the pass for the reader, so the next cut says its pass again)
         if !is_cut { self.pw = None; }
@@ -346,11 +388,28 @@ impl Em {
         if i + 1 == self.ev.len() { self.ev.pop(); } else { self.ev.push(Event::OperationEnd { index }); }
     }
     /// This tool is in the spindle from here on. Its number is the order of first use for now; `generate` resolves the numbers of all
-    /// the tools once the program is complete (first-use numbers skip the numbers of tools used later).
-    fn tool_change(&mut self, tool: &Tool, number: usize) {
+    /// the tools once the program is complete (first-use numbers skip the numbers of tools used later). `sz`: the operation's safe height.
+    fn tool_change(&mut self, tool: &Tool, number: usize, sz: f64) {
         if !self.used.iter().any(|t| t.id == tool.id) { self.used.push(tool.clone()); }
         self.ev.push(Event::ToolChange { tool: Box::new(ToolRef { id: tool.id.clone(), name: tool.name.clone(), number: number.min(u16::MAX as usize) as u16, length_offset: None,
                                                                   from: NumberFrom::FirstUse, dia: tool.dia, shape: tool.shape.clone() }) });
+        // with length offsets the changer leaves the tool at its own height: the next move goes across first, then down (`go`) to the
+        // operation's safe height, which is where the program has the tool from here (not a park height it went up to before the change)
+        if self.length_offset { self.rearm = true; self.cur[2] = sz; }
+    }
+    /// The spindle stop before a tool change. A post with the `stop_spindle_before_tool_change` property decides it for a change the
+    /// controller makes: one stop when the property is on and the spindle runs (`running`), none when it is off (the controller's
+    /// macro stops it). Otherwise (a manual change, a post without the property) it is written as it always was (`ran`).
+    fn stop_for_change(&mut self, running: bool, ran: bool) {
+        let stop = match (self.atc, self.stop_prop) { (true, Some(on)) => on && running, _ => ran };
+        if stop { self.spindle_off(); }
+    }
+    /// Before a tool change the controller makes, up from the safe height `sz` to the park height (`change_z`, never lower), and the
+    /// spindle stop (`stop_for_change`). With length offsets the tool comes back down to the safe height after the change (`go`).
+    fn leave_for_change(&mut self, sz: f64, running: bool, ran: bool) {
+        self.rapid(None, None, Some(sz));
+        if let Some(pz) = self.change_z { self.rapid(None, None, Some(pz.max(sz))); }
+        self.stop_for_change(running, ran);
     }
 }
 
@@ -1101,6 +1160,14 @@ fn zero_label(zr: &str) -> &'static str {
     match zr { "lr" => "lower-right corner", "ul" => "upper-left corner", "ur" => "upper-right corner", "c" => "center", _ => "lower-left corner" }
 }
 
+/// Where the job's zero is, as the stock comment says it after "; " ("XY0 = lower-left corner of stock, Z0 = top surface"), in `units`.
+/// The summary says the same for a post that writes no comments.
+pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
+    let (ku, imp) = (units.factor(), units == Units::Imperial);
+    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
+    format!("XY0 = {} of stock, Z0 = {}", zero_label(&st.zr), if st.zm == "top" { "top surface".to_string() } else { format!("stock bottom + {} {}", num(fl(st.zh)), units.name()) })
+}
+
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
 pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
 
@@ -1117,18 +1184,17 @@ fn select_tool(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64, dia_txt: &str,
     st.spun = true;
     match st.d {
         None => {
-            e.tool_change(tool, tno);
+            e.tool_change(tool, tno, sz);
             e.spindle_on(rpm); e.spin_wait();
         }
         Some(_) if st.t.as_deref() != Some(tool.id.as_str()) => {
-            e.rapid(None, None, Some(sz));
-            e.spindle_off();
+            e.leave_for_change(sz, st.r.is_some(), true);
             // a controller with a tool changer changes the tool itself (caps.tool_change = atc); else the program stops for the operator
             if !e.atc {
                 let m = if e.manual_spindle { format!("Stop the spindle and change tool to {} {}, then touch off Z0 and resume", dia_txt, un) } else { format!("Change tool to {} {}, then touch off Z0 and resume", dia_txt, un) };
                 e.stop(&m);
             }
-            e.tool_change(tool, tno);
+            e.tool_change(tool, tno, sz);
             e.spindle_on(rpm);
             e.spin_wait();
         }
@@ -1202,12 +1268,11 @@ fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
     let tno = st.ids.iter().position(|i| *i == tool.id).unwrap_or(0) + 1;
     let tname = tool_label(&tool.name);
     match &st.t {
-        None => e.tool_change(tool, tno),
+        None => e.tool_change(tool, tno, sz),
         Some(t) if *t != tool.id => {
-            e.rapid(None, None, Some(sz));
-            if st.spun { e.spindle_off(); }
+            e.leave_for_change(sz, st.r.is_some(), st.spun);
             if !e.atc { e.stop(&format!("Change tool to the pen {}, then touch off Z0 on the paper and resume", tname)); }
-            e.tool_change(tool, tno);
+            e.tool_change(tool, tno, sz);
         }
         _ => {}
     }
@@ -1826,7 +1891,9 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     // what the controller can do decides what is emitted; the post writes the text at the end
     let caps = post.caps();
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
-    let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, last_ring: None, link_ok: false, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, marks: vec![], lead_skipped: 0, helix_skipped: 0, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(), used: vec![] };
+    let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, last_ring: None, link_ok: false, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, marks: vec![], lead_skipped: 0, helix_skipped: 0, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
+                    length_offset: caps.length_offset, rearm: false, stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
+                    change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![] };
     let mut notes: Vec<String> = limit_notes;
 
     if data.loops.iter().filter(|l| l.ops.is_empty() || !l.ops.iter().all(|id|data.ops.iter().any(|o|o.id==*id && o.p.surf))).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {
@@ -1837,8 +1904,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         notes.push(tr_f("⚠ The stock is larger than the machine work area ({v} × {v2} × {v3} {un}).", &[("v", &num(fl(machine.x))), ("v2", &num(fl(machine.y))), ("v3", &num(fl(machine.z))), ("un", &un)]));
     }
     e.comment(CommentKind::Info, format!("PutiaCNC - {}", post.name()));
-    e.comment(CommentKind::Info, format!("Stock {} x {} x {} {}; XY0 = {} of stock, Z0 = {}", num(fl(st.w)), num(fl(st.h)), num(fl(st.t)), un, zero_label(&st.zr),
-        if st.zm == "top" { "top surface".to_string() } else { format!("stock bottom + {} {}", num(fl(st.zh)), un) }));
+    e.comment(CommentKind::Info, format!("Stock {} x {} x {} {}; {}", num(fl(st.w)), num(fl(st.h)), num(fl(st.t)), un, zero_text(st, units)));
     // units, absolute, plane, feed mode and the work coordinate system (G54 unless the job says another), as the post writes them
     e.ev.push(Event::Setup);
 
@@ -1847,8 +1913,10 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let start_at = e.ev.len();
 
     // the tool may be wherever the last job or the zeroing left it, so lift to safe Z before anything moves sideways
-    // (the moves below assume the tool is already there and write nothing, so this one has no move of its own)
-    e.ev.push(Event::Rapid { to: Xyz::new(None, None, Some(sz_init + zt)) });
+    // (the moves below assume the tool is already there and write nothing, so this one has no move of its own). Not with length offsets:
+    // a work Z means nothing before the first tool's G43, so the post's own header lifts (G53 G0 Z0), and after the first tool change the
+    // first move goes across, then down to this height (`Em::go`)
+    if !caps.length_offset { e.ev.push(Event::Rapid { to: Xyz::new(None, None, Some(sz_init + zt)) }); }
     let mut ts = ToolSt::default();
     let mut any = false;
 
@@ -2296,7 +2364,15 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             else { tr_f("No toolpath. {why}", &[("why", &why.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "))]) });
     }
     if ts.spun && e.manual_spindle { e.stop("Stop the spindle, then resume"); } else if ts.spun { e.ev.push(Event::SpindleOff); }
-    e.ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), None)) });
+    // the park: X0 Y0, at the post's park height when it has one (`park_z`, work coordinates), never below the last lift
+    let park_z = crate::post::number_prop(post, props, crate::post::PARK_Z).map(|pz| {
+        let last = e.cur[2] + zt;
+        if pz < last - 1e-9 {
+            notes.push(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))]));
+        }
+        pz.max(last)
+    });
+    e.ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), park_z)) });
     // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
     let used: Vec<&Tool> = e.used.iter().collect();
     let nums = crate::toolnum::resolve(&used, &machine, caps.tool_numbers)?;
@@ -2337,7 +2413,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.time += after - before;
         e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
     }
-    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
+    Ok(Output { lines, source, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
@@ -2351,7 +2427,7 @@ fn read_back(program: &Program, lines: &[String], source: &[Option<usize>], numb
     rb.pens = tools.iter().filter(|t| t.shape == "pen").map(|t| t.number).collect();
     let mut cc = crate::crosscheck::Checker::new(&program.events, source, &rb, crate::crosscheck::Tol::new(&rb, units.factor()));
     let mut atc = (caps.tool_change == ToolChangeMode::Atc).then(|| crate::verify::AtcCheck::new(crate::verify::AtcExpect {
-        stop_before_change: crate::post::bool_prop(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
+        stop_before_change: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
         length_offset: caps.length_offset,
         tools: tools.iter().map(|t| (t.number, t.offset())).collect(),
     }));

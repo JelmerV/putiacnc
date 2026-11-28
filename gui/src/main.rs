@@ -28,6 +28,11 @@ mod dynin;
 mod icons;
 mod layers;
 mod machmgr;
+mod machimport;
+mod postask;
+mod posttab;
+mod racktab;
+mod testpost;
 mod offset;
 mod osnap;
 mod panels;
@@ -63,6 +68,8 @@ mod tour;
 mod wmstate;
 #[cfg(test)]
 mod audit;
+#[cfg(test)]
+mod walkthrough;
 
 use app::App;
 use eframe::egui;
@@ -300,6 +307,9 @@ impl App {
         panels::confirm_dialog(ctx, self);
         toolmgr::tool_manager(ctx, self);
         machmgr::machine_manager(ctx, self);
+        testpost::window(ctx, self);
+        machimport::window(ctx, self);
+        postask::window(ctx, self);
         self.updater.poll(ctx);
         self.sync_prefs(ctx);
         update::window(ctx, self);
