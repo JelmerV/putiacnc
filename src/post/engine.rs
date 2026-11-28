@@ -2,21 +2,26 @@
 //!
 //! Steps, in the order the generator ran them before the IR:
 //! 1. **Arcs.** Runs of short cuts are fitted as arcs (`arcs::fit_items`) on the numbers as the post writes them (in the output
-//!    units, rounded by the X/Y format): over the whole program with `Meta.arcs`, else over the trochoidal ranges only; nothing when
-//!    `caps.arcs = "none"` (with a note). Fitting comes before rendering, so that a post with modal words renders the arcs in order.
+//!    units, rounded by the X/Y format): over the whole program with the `arcs` property on, else over the trochoidal ranges only;
+//!    nothing when `caps.arcs = "none"` (with a note). Fitting comes before rendering, so that a post with modal words renders the
+//!    arcs in order.
 //! 2. **Events.** Each event through its handler's template, in order: a fitted arc through `on_circular`, in place of the cuts it
 //!    replaces. The engine keeps the full current position in work mm (for `{X:park}`, modal axes and an `Arc` event's centre),
 //!    what each modal word last wrote and the last motion code.
-//! 3. **The machine's start and end code**: the start code before the first line of the event at `Meta.start_at`, the end code
-//!    before the last line, whole-line `(…)` comments in the comment style.
-//! 4. **Line numbers** (`N10`, step 10) over everything, when `Meta.numbered`.
+//! 3. **The machine's start and end code** (the `start_code` and `end_code` properties): the start code before the first line of the
+//!    event at `Meta.start_at`, the end code before the last line, whole-line `(…)` comments in the comment style.
+//! 4. **Line numbers** (`N10`, step 10) over everything, with the `line_numbers` property on.
 //!
 //! A source map follows the lines: the event of each line (a fitted arc: the first cut it replaces; start and end code: none).
+//!
+//! The property values come from the machine (`PostCtx.props`, its `post_props`), else the package's defaults; a name the package
+//! does not have, or a value of the wrong type, is an error naming the machine. (A user post writes millimetres only: the generator
+//! refuses inches for it, `Post::writes_inches`.)
 use super::manifest::{Mode, Package};
 use super::template::{Cond, Filter, Flag, Handler, Line, Part, Var, Word};
 use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropKind, PropValue, Rendered, SpindleCtl};
 use crate::arcs::{self, Item};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_n};
 use crate::model::Units;
 use crate::program::{CommentKind, DwellWhy, Event, Program, ToolRef, Xyz};
 use std::borrow::Cow;
@@ -79,6 +84,8 @@ struct Renderer<'a> {
     tools: &'a [usize],
     tool_k: usize,
     scratch: String,
+    /// Requested dwells left out because the controller cannot dwell (`caps.dwell = "none"`), for a note.
+    dropped_dwells: usize,
 }
 
 const MOTION: [&str; 4] = ["G0", "G1", "G2", "G3"];
@@ -86,14 +93,24 @@ const MOTION: [&str; 4] = ["G0", "G1", "G2", "G3"];
 impl Package {
     pub(crate) fn render_program(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError> {
         let m = &prog.meta;
-        let props = self.prop_values(ctx)?;
         let inch = m.units == Units::Imperial;
+        let props = self.prop_values(ctx)?;
+        let flag = |key: &str| self.props.iter().position(|p| p.key == key).is_some_and(|i| matches!(props[i], PropValue::Bool(true)));
+        let style = self.caps.comments;
+        // the machine's own lines, trimmed, without blank ones, whole-line (…) in the comment style
+        let code = |key: &str| -> Vec<String> {
+            match self.props.iter().position(|p| p.key == key).map(|i| &props[i]) {
+                Some(PropValue::Text(t)) => t.lines().map(str::trim).filter(|l| !l.is_empty()).filter_map(|l| text::machine_line(style, l)).collect(),
+                _ => vec![],
+            }
+        };
+        let (numbered, arcs_on, start_code, end_code) = (flag(super::LINE_NUMBERS), flag(super::ARCS), code(super::START_CODE), code(super::END_CODE));
         let k = m.units.factor();
         let tools: Vec<usize> = prog.events.iter().enumerate().filter(|(_, e)| matches!(e, Event::ToolChange { .. })).map(|(i, _)| i).collect();
         let mut r = Renderer { pkg: self, prog, props: &props, inch, k, st: State::default(), lines: Vec::with_capacity(prog.events.len() + 8),
-                               source: Vec::with_capacity(prog.events.len() + 8), comments: None, tools: &tools, tool_k: 0, scratch: String::new() };
+                               source: Vec::with_capacity(prog.events.len() + 8), comments: None, tools: &tools, tool_k: 0, scratch: String::new(), dropped_dwells: 0 };
         let mut notes = Vec::new();
-        let (fits, troch_arcs, arcs) = r.plan_arcs(&mut notes)?;
+        let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, &mut notes)?;
 
         let ev = &prog.events;
         let mut fi = 0;
@@ -112,37 +129,57 @@ impl Package {
             r.event(i)?;
             i += 1;
         }
+        if r.dropped_dwells > 0 {
+            notes.push(tr_n(r.dropped_dwells as u64, "This post cannot dwell (caps.dwell = \"none\"): {n} requested pause (G4) was left out.",
+                            "This post cannot dwell (caps.dwell = \"none\"): {n} requested pauses (G4) were left out."));
+        }
         let (mut lines, mut source) = (r.lines, r.source);
 
         // the machine's own lines, after the fitting so it never sees them: before the event at start_at, and before the last line
-        let style = self.caps.comments;
-        let conv = |v: &[String]| -> Vec<String> { v.iter().filter_map(|l| text::machine_line(style, l)).collect() };
-        let (start_code, end_code) = (conv(&m.start_code), conv(&m.end_code));
+        let (start_lines, end_lines) = (start_code.len(), end_code.len());
         if !start_code.is_empty() || !end_code.is_empty() {
             let start = source.partition_point(|s| s.is_some_and(|e| e < m.start_at));
             let last = lines.len().saturating_sub(1);
             for (j, l) in end_code.into_iter().enumerate() { lines.insert(last + j, l); source.insert(last + j, None); }
             for (j, l) in start_code.into_iter().enumerate() { lines.insert(start + j, l); source.insert(start + j, None); }
         }
-        if m.numbered { lines = super::number_lines(lines); }
+        if numbered { lines = super::number_lines(lines); }
         if let Some(max) = self.caps.max_line_len {
             if let Some((n, l)) = lines.iter().enumerate().find(|(_, l)| l.len() > max) {
                 return Err(PostError { file: self.file.clone(), line: None, message: format!("line {} of the program has {} characters, more than the controller reads (caps.max_line_len = {max}): {l}", n + 1, l.len()) });
             }
         }
-        Ok(Rendered { lines, source, extension: self.extension.clone(), line_ending: self.line_ending, notes, troch_arcs, arcs })
+        Ok(Rendered { lines, source, extension: self.extension.clone(), line_ending: self.line_ending, notes, troch_arcs, arcs, numbered, start_lines, end_lines })
     }
 
-    /// The property values: the machine's, or the defaults.
-    fn prop_values(&self, ctx: &PostCtx) -> Result<Vec<PropValue>, PostError> {
-        self.props.iter().map(|p| {
+    /// The property values, by the package's list: the machine's (`PostCtx.props`), or the defaults. A machine value for a property the
+    /// package does not have, or of the wrong type, is an error naming the machine, the property and what it must be: a mistyped name
+    /// would otherwise leave a setting the user believes is on at its default.
+    pub(crate) fn prop_values(&self, ctx: &PostCtx) -> Result<Vec<PropValue>, PostError> {
+        let fail = |message: String| PostError { file: self.file.clone(), line: None, message };
+        let who = super::machine::machine_label(ctx.machine);
+        if let Some(k) = ctx.props.keys().find(|k| !self.props.iter().any(|p| &p.key == *k)) {
+            let have = if self.props.is_empty() { "none".to_string() } else { self.props.iter().map(|p| p.key.as_str()).collect::<Vec<_>>().join(", ") };
+            return Err(fail(format!("{who}: its post property `{k}` is not a property of the post \"{}\" (its properties: {have}): correct the name, or remove it from the machine's settings (post_props in machine.json)", self.name)));
+        }
+        self.props.iter().enumerate().map(|(i, p)| {
             let Some(v) = ctx.props.get(&p.key) else { return Ok(p.default.clone()) };
-            let ok = match (&p.kind, v) {
-                (PropKind::Bool, PropValue::Bool(_)) | (PropKind::Int, PropValue::Int(_)) | (PropKind::Number, PropValue::Number(_)) | (PropKind::Text, PropValue::Text(_)) => true,
-                (PropKind::Enum(o), PropValue::Text(t)) => o.contains(t),
-                _ => false,
+            let given = v;
+            let v = match (&p.kind, v) {
+                (PropKind::Bool, PropValue::Bool(_)) | (PropKind::Int, PropValue::Int(_)) | (PropKind::Number, PropValue::Number(_)) | (PropKind::Text, PropValue::Text(_)) => Some(v.clone()),
+                (PropKind::Number, PropValue::Int(i)) => Some(PropValue::Number(*i as f64)),
+                (PropKind::Enum(o), PropValue::Text(t)) if o.contains(t) => Some(v.clone()),
+                _ => None,
             };
-            if ok { Ok(v.clone()) } else { Err(PostError { file: self.file.clone(), line: None, message: format!("property `{}`: the machine's value {v} does not fit its type", p.key) }) }
+            let v = v.ok_or_else(|| {
+                let shown = match given { PropValue::Text(t) => format!("\"{t}\""), _ => given.to_string() };
+                fail(format!("{who}: its post property `{}` is {shown} ({}), but the post \"{}\" wants {}", p.key, given.kind_name(), self.name, p.kind.expected()))
+            })?;
+            // a template writes a value in one line: a line break in it would be a second line the source map and the checks do not know
+            if let (PropValue::Text(t), true) = (&v, self.prop_in_line[i]) {
+                if t.contains(['\n', '\r']) { return Err(fail(format!("{who}: its post property `{}` has more than one line, but a template writes it within one line ({{prop.{}}}): give it one line", p.key, p.key))); }
+            }
+            Ok(v)
         }).collect()
     }
 }
@@ -151,15 +188,15 @@ impl<'a> Renderer<'a> {
     fn err(&self, message: String) -> PostError { PostError { file: self.pkg.file.clone(), line: None, message } }
 
     /// Which runs become arcs (step 1).
-    fn plan_arcs(&mut self, notes: &mut Vec<String>) -> Result<(Vec<Fit>, usize, usize), PostError> {
+    fn plan_arcs(&mut self, arcs_on: bool, notes: &mut Vec<String>) -> Result<(Vec<Fit>, usize, usize), PostError> {
         let m = &self.prog.meta;
-        if !m.arcs && m.troch.is_empty() { return Ok((vec![], 0, 0)); }
+        if !arcs_on && m.troch.is_empty() { return Ok((vec![], 0, 0)); }
         if self.pkg.caps.arcs == ArcSupport::None {
             notes.push(tr("This post writes no arcs (G2/G3): circles and trochoidal loops stay as short straight moves.").to_string());
             return Ok((vec![], 0, 0));
         }
         let n = self.prog.events.len();
-        let ranges: Vec<(usize, usize)> = if m.arcs { vec![(0, n)] } else { m.troch.clone() };
+        let ranges: Vec<(usize, usize)> = if arcs_on { vec![(0, n)] } else { m.troch.clone() };
         let (xf, yf) = (self.pkg.words[Word::X.idx()].format, self.pkg.words[Word::Y.idx()].format);
         let dec = self.pkg.words[Word::I.idx()].format.decimals(self.inch).unwrap_or(12) as usize;
         let sweep = arcs::max_sweep(self.pkg.caps.max_arc_sweep);
@@ -184,7 +221,7 @@ impl<'a> Renderer<'a> {
                     // the X and Y words in them); an event that writes no line is not there for the fitter
                     _ => {
                         let mut s = Renderer { pkg: self.pkg, prog: self.prog, props: self.props, inch, k, st: State::default(), lines: vec![], source: vec![],
-                                               comments: Some(vec![]), tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new() };
+                                               comments: Some(vec![]), tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(), dropped_dwells: 0 };
                         s.event(i)?;
                         for (l, c) in s.lines.iter().zip(s.comments.unwrap_or_default()) {
                             let (x, y) = if c { (None, None) } else { arcs::xy(l) };
@@ -200,7 +237,7 @@ impl<'a> Renderer<'a> {
             }
         }
         fits.sort_by_key(|f| f.first);
-        Ok(if m.arcs { (fits, 0, count) } else { (fits, count, 0) })
+        Ok(if arcs_on { (fits, 0, count) } else { (fits, count, 0) })
     }
 
     /// A fitted arc through `on_circular`, from the event of its first cut.
@@ -256,6 +293,8 @@ impl<'a> Renderer<'a> {
             Event::Dwell { seconds, why } => {
                 let dwell = match caps.dwell { DwellUnit::Seconds => Some(*seconds), DwellUnit::Milliseconds => Some(seconds * 1000.0), DwellUnit::None => None };
                 let flags = match why { DwellWhy::SpinUp => Flag::SpinUp, DwellWhy::Requested => Flag::Requested }.bit();
+                // the scratch renderers of the arc plan (`comments` kept) do not count
+                if dwell.is_none() && *why == DwellWhy::Requested && self.comments.is_none() { self.dropped_dwells += 1; }
                 self.handler(Handler::Dwell, &Ev { flags, dwell, ..Ev::default() }, i)
             }
             Event::Rapid { to } => {

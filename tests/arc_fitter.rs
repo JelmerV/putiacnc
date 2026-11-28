@@ -8,7 +8,7 @@
 //! package with another name), metric and imperial: over the whole program (arcs on) and over the trochoidal ranges alone (arcs
 //! off).
 use putiacnc_core::model::{Machine, ProjectData};
-use putiacnc_core::post::{builtin, text, CommentStyle, Dialect, Package, Post, PostCtx, Rendered};
+use putiacnc_core::post::{builtin, text, CommentStyle, Dialect, Package, Post, PostCtx, PropValue, Rendered};
 use putiacnc_core::program::Program;
 use putiacnc_core::sample::{fill_kind, Kind};
 use putiacnc_core::{arcs, generate, load_project, shapes, Units};
@@ -20,10 +20,8 @@ fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
 /// The golden matrix's fixed machine, in a dialect.
 fn on_machine(d: &ProjectData, post: &str, units: Units) -> ProjectData {
     let mut d = d.clone();
-    let m = Machine { id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0, post: Some(post.into()),
-        numbered: Some(false), safe: Some(5.0), inches: Some(units == Units::Imperial), arcs: Some(false), spin_up: Some(2.0), ..Machine::default() };
-    d.job.post = post.into();
-    d.job.numbered = false;
+    let m = Machine { id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
+        post: Some(putiacnc_core::post::builtin_ref(post)), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(2.0), ..Machine::default() };
     d.job.safe = 5.0;
     d.machine = Some(m);
     d
@@ -57,8 +55,10 @@ fn projects() -> Vec<(String, Make)> {
     v
 }
 
-fn render(p: &Package, prog: &Program) -> Rendered {
-    let (m, props) = (Machine::default(), BTreeMap::new());
+/// The program as the post writes it; `arcs`: with arcs over the whole program (the post's `arcs` property on).
+fn render(p: &Package, prog: &Program, arcs: bool) -> Rendered {
+    let m = Machine::default();
+    let props = if arcs { BTreeMap::from([("arcs".to_string(), PropValue::Bool(true))]) } else { BTreeMap::new() };
     p.render(prog, &PostCtx { machine: &m, props: &props, safe_z: 5.0 }).unwrap()
 }
 
@@ -81,14 +81,11 @@ fn the_ir_fitter_writes_what_the_text_fitter_wrote() {
                 let p = generate(&data, units).unwrap_or_else(|e| panic!("{name}: {e}")).program;
                 let (dec, k) = (if units == Units::Imperial { 4 } else { 3 }, units.factor());
                 let mut plain = p.clone();
-                plain.meta.arcs = false;
                 plain.meta.troch.clear();
-                let base = render(&paren, &plain);
+                let base = render(&paren, &plain, false);
                 // arcs on: the whole program
-                let mut on = p.clone();
-                on.meta.arcs = true;
                 let (fitted, n) = arcs::fit_arcs(&base.lines, dec, k);
-                let r = render(post, &on);
+                let r = render(post, &p, true);
                 assert_eq!(r.lines, after(fitted), "{name}, {d:?}, {units:?}, arcs on");
                 assert_eq!(r.arcs, n);
                 whole += n;
@@ -105,7 +102,7 @@ fn the_ir_fitter_writes_what_the_text_fitter_wrote() {
                         nt += n;
                     }
                 }
-                let r = render(post, &p);
+                let r = render(post, &p, false);
                 assert_eq!(r.lines, after(lines), "{name}, {d:?}, {units:?}, trochoidal ranges");
                 assert_eq!((r.troch_arcs, r.source), (nt, source), "{name}, {d:?}, {units:?}");
                 troch += nt;

@@ -89,10 +89,9 @@ fn random_project(seed: u64) -> ProjectFile {
     let (w, h, t) = (d.stock.w, d.stock.h, d.stock.t);
 
     let mut m = Machine::default();
-    m.post = Some(if r.chance(0.3) { "mach" } else { "" }.into());
-    d.job.post = m.post.clone().unwrap();
-    m.numbered = Some(r.chance(0.2)); d.job.numbered = m.numbered.unwrap();
-    m.arcs = Some(r.chance(0.3));
+    m.post = Some(putiacnc_core::post::builtin_ref(if r.chance(0.3) { "mach" } else { "" }));
+    if r.chance(0.2) { m.post_props.insert("line_numbers".into(), putiacnc_core::post::PropValue::Bool(true)); }
+    if r.chance(0.3) { m.post_props.insert("arcs".into(), putiacnc_core::post::PropValue::Bool(true)); }
     m.safe = Some(d.job.safe);
     m.spin_up = Some(*r.pick(&[0.0, 2.0, 2.0, 4.5]));
     if r.chance(0.2) { m.rpm_max = Some(r.f(8000.0, 18000.0).round()); }
@@ -182,7 +181,7 @@ fn problems(f: &ProjectFile) -> Vec<String> {
         // the text played back for the 3D preview, against what the generator says it wrote
         for b in common::replay_problems(d, o, *units) { bad.push(format!("{tag}: {b}")); }
         // text against generator
-        let arcs = d.machine.as_ref().is_some_and(|m| m.arcs == Some(true));
+        let arcs = d.machine.as_ref().is_some_and(|m| m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true)));
         let tol = 0.05 + o.cut_len_mm * if arcs { 0.01 } else { 0.0005 } + if *units == Units::Imperial { 0.002 * t.cut_moves as f64 } else { 0.0 };
         if (t.cut_len_mm - o.cut_len_mm).abs() > tol { bad.push(format!("{tag}: the text cuts {:.2} mm, the generator says {:.2} mm", t.cut_len_mm, o.cut_len_mm)); }
         let st = &d.stock;
@@ -216,11 +215,11 @@ fn problems(f: &ProjectFile) -> Vec<String> {
     if outs.len() == 2 {
         let (a, b) = (trace(&outs[0].1.lines), trace(&outs[1].1.lines));
         if (a.cut_len_mm - b.cut_len_mm).abs() > 0.05 + a.cut_len_mm * 0.001 + 0.003 * a.cut_moves as f64 { bad.push(format!("mm and in differ: {:.2} against {:.2} mm", a.cut_len_mm, b.cut_len_mm)); }
-        if outs[0].1.lines.len() != outs[1].1.lines.len() && d.machine.as_ref().is_none_or(|m| m.arcs != Some(true)) { bad.push(format!("mm and in: {} against {} lines", outs[0].1.lines.len(), outs[1].1.lines.len())); }
+        if outs[0].1.lines.len() != outs[1].1.lines.len() && !d.machine.as_ref().is_some_and(|m| m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))) { bad.push(format!("mm and in: {} against {} lines", outs[0].1.lines.len(), outs[1].1.lines.len())); }
         // arcs on or off: the same path (a curve for a chain of short lines)
         let mut flip = d.clone();
-        let m = flip.machine.get_or_insert_with(Default::default);
-        m.arcs = Some(m.arcs != Some(true));
+        let on = flip.machine.as_ref().is_some_and(|m| m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true)));
+        putiacnc_core::machines::set_prop(flip.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(!on));
         if let Ok(o2) = generate(&flip, Units::Metric) {
             let (t1, t2) = (trace(&outs[0].1.lines), trace(&o2.lines));
             if (t1.cut_len_mm - t2.cut_len_mm).abs() > 0.1 + t1.cut_len_mm * 0.01 { bad.push(format!("arcs on/off: {:.2} against {:.2} mm", t1.cut_len_mm, t2.cut_len_mm)); }

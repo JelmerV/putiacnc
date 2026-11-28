@@ -33,7 +33,7 @@ pub struct MachineSetup {
     pub name: String,
     pub x: f64, pub y: f64, pub z: f64,
     pub rapid: f64,
-    /// The G-code dialect (`model::DIALECTS`): "" = GRBL.
+    /// The G-code dialect (`model::DIALECTS`): "" = GRBL; the machine gets its built-in post (`post::builtin_ref`).
     pub post: String,
     pub rpm_max: Option<f64>,
     pub feed_max: Option<f64>,
@@ -59,7 +59,7 @@ impl MachineSetup {
         m.name = self.name.clone();
         m.x = self.x; m.y = self.y; m.z = self.z;
         m.rapid = self.rapid;
-        m.post = Some(self.post.clone());
+        m.post = Some(crate::post::builtin_ref(&self.post));
         m.safe = Some(5.0);
         m.rpm_max = self.rpm_max;
         m.feed_max = self.feed_max;
@@ -216,7 +216,7 @@ mod tests {
         for p in &PRESETS {
             let m = MachineSetup::from_preset(p).into_machine();
             assert!(!m.id.is_empty() && m.x > 0.0 && m.y > 0.0 && m.z > 0.0 && m.rapid > 0.0, "{}", p.id);
-            assert_eq!(m.post.as_deref(), Some(""));
+            assert_eq!(m.post.as_deref(), Some("builtin:grbl"));
             assert_eq!(m.inches, Some(false));
             assert!(crate::feeds::RIGIDITY.iter().any(|r| r.0 == m.rigid), "{}", p.id);
         }
@@ -230,10 +230,10 @@ mod tests {
         s.x = 1250.0; s.rpm_max = Some(18000.0); s.inches = true;
         let m = s.into_machine();
         assert_eq!(m.name, "Workshop router");
-        assert_eq!((m.x, m.rpm_max, m.inches, m.post.as_deref()), (1250.0, Some(18000.0), Some(true), Some("fluidnc")));
+        assert_eq!((m.x, m.rpm_max, m.inches, m.post.as_deref()), (1250.0, Some(18000.0), Some(true), Some("builtin:fluidnc")));
         s.x = -5.0; s.name = String::new(); s.post = "nonsense".into(); s.rpm_max = Some(0.0);
         let m = s.into_machine();
-        assert!(m.x > 0.0 && !m.name.is_empty() && m.post.as_deref() == Some("") && m.rpm_max.is_none());
+        assert!(m.x > 0.0 && !m.name.is_empty() && m.post.as_deref() == Some("builtin:grbl") && m.rpm_max.is_none());
     }
 
     #[test]

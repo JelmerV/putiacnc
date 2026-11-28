@@ -57,9 +57,9 @@ fn the_summary_mentions_the_pause_and_every_variant_stays_clean() {
     f.data.ops[0].p.pause = Some("Move the clamp".into());
     for (mach, arcs, numbered) in [(false, false, false), (true, false, false), (false, true, true)] {
         let mut d = f.data.clone();
-        d.job.post = if mach { "mach".into() } else { String::new() };
-        d.job.numbered = numbered;
-        d.machine.get_or_insert_with(Default::default).arcs = Some(arcs);
+        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(if mach { "mach" } else { "" }));
+        putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(numbered));
+        putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(arcs));
         for units in [Units::Metric, Units::Imperial] {
             let o = generate(&d, units).unwrap();
             assert!(verify::hazards(&o.lines).is_empty(), "{:?}", verify::hazards(&o.lines));
@@ -82,7 +82,7 @@ fn a_new_operation_does_not_inherit_the_pause() {
 #[test]
 fn the_summary_reads_numbered_programs_too() {
     let mut f = project();
-    f.data.job.numbered = true;
+    putiacnc_core::machines::set_prop(f.data.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true));
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines[0].starts_with("N10 "));
     let rows = summary::describe(&f.data, &o, Units::Metric, false);
@@ -93,7 +93,7 @@ fn the_summary_reads_numbered_programs_too() {
 #[test]
 fn mach3_gets_a_bracketed_message_because_it_has_no_semicolon_comments() {
     let mut f = project();
-    f.data.job.post = "mach".into();
+    f.data.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach"));
     f.data.ops[0].p.pause = Some("Flip the stock".into());
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines.iter().any(|x| x == "M0 (Flip the stock)"));

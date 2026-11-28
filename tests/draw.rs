@@ -165,7 +165,7 @@ fn a_drawing_takes_nothing_off_the_stock_and_raises_no_warning() {
 #[test]
 fn imperial_and_numbered_output_work_too() {
     let mut f = pen_project();
-    f.data.job.numbered = true;
+    putiacnc_core::machines::set_prop(f.data.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true));
     let l = generate(&f.data, Units::Imperial).unwrap().lines;
     assert!(l.iter().any(|x| x.contains("G20")));
     assert!(!l.iter().any(|x| x.contains("M3 ") || x.contains("M5")));

@@ -6,24 +6,30 @@ use crate::widgets::Tip;
 use crate::app::App;
 use crate::toolmgr::{config_dir, rlabel};
 use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
-use putiacnc_core::machines::Machines;
+use putiacnc_core::machines::{self as machs, Loaded, Store};
+use putiacnc_core::post::{PropValue, ARCS, END_CODE, LINE_NUMBERS, START_CODE};
 use putiacnc_core::toollib::SPEED_UNITS;
-use std::path::PathBuf;
 
-pub fn machines_path() -> Option<PathBuf> { config_dir().map(|d| d.join("machines.json")) }
-
-pub fn load_machines() -> Machines {
-    machines_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| Machines::from_json(&s).ok()).unwrap_or_default()
+/// The machine list from its folders (`<config dir>/machines/`); the first time, an old `machines.json` moves into folders (kept as
+/// `machines.json.bak`). Without a config dir: the default list, kept in memory only.
+pub fn load_machines() -> Loaded {
+    match config_dir() {
+        Some(c) => Store::load(&c),
+        None => Loaded { machines: Default::default(), store: Store::none(), notes: vec![] },
+    }
 }
 
 impl App {
     pub fn save_machines(&mut self) {
         self.machines_dirty = false;
-        let Some(p) = machines_path() else { return };
-        if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
         let mut copy = self.machines.clone();
         copy.repair();
-        if let Err(e) = std::fs::write(&p, copy.to_json()) { self.mach_msg = tr_f("Could not save the machines: {e}", &[("e", &e)]); }
+        let r = self.mach_store.save(&mut copy);
+        // a machine that just got its folder: its own post now names that folder
+        for m in self.machines.list.iter_mut() {
+            if let (Some(p), Some(c)) = (m.post_package.as_mut(), copy.get(&m.id).and_then(|c| c.post_package.as_ref())) { p.folder = c.folder.clone(); }
+        }
+        if let Err(e) = r { self.mach_msg = tr_f("Could not save the machines: {e}", &[("e", &e)]); }
     }
 
     /// Make the project's machine match the list: a machine the project brings along is added,
@@ -33,8 +39,16 @@ impl App {
         let id = self.project.data.machine.as_ref().map(|m| m.id.clone()).filter(|id| self.machines.get(id).is_some())
             .unwrap_or_else(|| self.machines.def.clone());
         self.fill_machine_from_job(&id);
-        self.project.data.machine = Some(self.machines.resolve(&id).clone());
-        self.apply_machine_job();
+        // the project's own copy of a machine's post that differs from the one in the machine's folder: the folder's is used from now on
+        // (asking whether to update the project is phase 4c)
+        if let Some(copy) = &self.project.data.machine {
+            if let Some(n) = machs::installed_post_note(copy, &self.machines) {
+                let _ = n;
+                self.mach_msg = tr_f("This project had another version of the post of \"{name}\": the one in the machine's folder is used now.", &[("name", &copy.name)]);
+                self.say(crate::app::Level::Warning, self.mach_msg.clone());
+            }
+        }
+        machs::apply_to_project(&mut self.project.data, self.machines.resolve(&id));
         self.apply_machine_units();
         self.gen_pending = true;
         self.machines_dirty = true;
@@ -45,32 +59,27 @@ impl App {
         if self.machines.get(id).is_none() { return; }
         self.machines.def = id.to_string();
         self.fill_machine_from_job(id);
-        self.project.data.machine = Some(self.machines.resolve(id).clone());
-        self.apply_machine_job();
+        machs::apply_to_project(&mut self.project.data, self.machines.resolve(id));
         self.apply_machine_units();
         self.modified = true;
         self.gen_pending = true;
         self.machines_dirty = true;
     }
 
-    /// A machine saved before dialect, line numbers and safe Z moved onto it takes them from the project that uses it first.
+    /// A machine saved before safe Z and the units moved onto it takes them from the project that uses it first.
     fn fill_machine_from_job(&mut self, id: &str) {
-        let (post, numbered, safe, imperial) = (self.project.data.job.post.clone(), self.project.data.job.numbered, self.project.data.job.safe, self.imperial);
+        let (safe, imperial) = (self.project.data.job.safe, self.imperial);
         if let Some(m) = self.machines.list.iter_mut().find(|m| m.id == id) {
-            if m.post.is_none() { m.post = Some(post); }
-            if m.numbered.is_none() { m.numbered = Some(numbered); }
             if m.safe.is_none() { m.safe = Some(if safe > 0.0 { safe } else { 5.0 }); }
             if m.inches.is_none() { m.inches = Some(imperial); }
         }
     }
 
-    /// The machine decides the G-code dialect, the line numbers and the safe Z of the project.
+    /// The machine decides the project's post (and its property values, the tool rack, the machine's own post package) and its safe Z:
+    /// the project's machine copy again from itself (`machines::apply_to_project`).
     pub fn apply_machine_job(&mut self) {
         let Some(m) = self.project.data.machine.clone() else { return };
-        let j = &mut self.project.data.job;
-        if let Some(p) = m.post { j.post = p; }
-        if let Some(n) = m.numbered { j.numbered = n; }
-        if let Some(s) = m.safe { j.safe = s; }
+        machs::apply_to_project(&mut self.project.data, &m);
     }
 
     /// The machine's G-code units become the current choice (the G-code tab can still change it for the session).
@@ -82,19 +91,33 @@ impl App {
         if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
     }
 
-    pub fn finish_mach_export(&mut self, p: std::path::PathBuf) {
+    /// Writes the selected machine's folder as one `.putiamachine` file (its post included).
+    pub fn finish_mach_export(&mut self, mut p: std::path::PathBuf) {
+        if p.extension().is_none() { p.set_extension(machs::EXTENSION); }
         let id = self.mach_sel.clone();
-        self.mach_msg = match std::fs::write(&p, self.machines.export_machine(&id)) {
-            Ok(()) => tr_f("Exported \"{name}\".", &[("name", &self.machines.resolve(&id).name)]),
+        self.save_machines();
+        let name = self.machines.resolve(&id).name.clone();
+        let r = self.mach_store.folder_of(&id).ok_or_else(|| tr("The machine has no folder yet.").to_string())
+            .and_then(|dir| machs::export_folder(&dir)).and_then(|bytes| std::fs::write(&p, bytes).map_err(|e| e.to_string()));
+        self.mach_msg = match r {
+            Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };
     }
 
+    /// Adds the machine of a `.putiamachine` file (its folder is written at once), or the machines of an older machine file (`.json`).
     pub fn finish_mach_import(&mut self, p: std::path::PathBuf) {
-        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.machines.import(&s)) {
-            Ok((id, n)) => {
+        let zipped = p.extension().is_some_and(|e| e.eq_ignore_ascii_case(machs::EXTENSION));
+        let r = if zipped {
+            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| self.mach_store.import(&mut self.machines, &b, &stem)).map(|i| (i.id, 1, i.notes))
+        } else {
+            std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.machines.import(&s)).map(|(id, n)| (id, n, vec![]))
+        };
+        match r {
+            Ok((id, n, notes)) => {
                 self.mach_sel = id;
-                self.mach_msg = tr_n(n as u64, "Imported {n} machine.", "Imported {n} machines.");
+                self.mach_msg = std::iter::once(tr_n(n as u64, "Imported {n} machine.", "Imported {n} machines.")).chain(notes).collect::<Vec<_>>().join(" ");
                 self.machines_dirty = true;
             }
             Err(e) => self.mach_msg = e,
@@ -105,10 +128,10 @@ impl App {
     fn machine_edited(&mut self) {
         let cur = self.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         if let Some(m) = self.machines.get(&cur) {
-            if self.project.data.machine.as_ref() != Some(m) {
+            let copy = machs::project_copy(m);
+            if self.project.data.machine.as_ref() != Some(&copy) {
                 let units_changed = self.project.data.machine.as_ref().map(|p| p.inches) != Some(m.inches);
-                self.project.data.machine = Some(m.clone());
-                self.apply_machine_job();
+                machs::apply_to_project(&mut self.project.data, &copy);
                 if units_changed { self.apply_machine_units(); }
                 self.modified = true;
                 self.gen_pending = true;
@@ -252,7 +275,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                     }
                 }).response.on_hover_text(tr("A ready-made machine with the maker's published figures"));
                 if ui.button(tr("From a file…")).on_hover_text(tr("A machine exported from PutiaCNC")).clicked() {
-                    app.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &["json"]).pick_file());
+                    app.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION, "json"]).pick_file());
                     ui.close_menu();
                 }
                 if ui.button(tr("From a Grbl $$ dump…")).on_hover_text(tr("Paste the settings a Grbl controller prints for $$: travel, top speeds, accelerations, spindle range")).clicked() {
@@ -261,9 +284,9 @@ fn footer(ui: &mut Ui, app: &mut App) {
                 }
             });
             ui.add_space(12.0);
-            if ui.button(tr("Export")).on_hover_text(tr("Save this machine to a file")).clicked() {
-                let fname = format!("{}-machine.json", app.machines.resolve(&app.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>());
-                app.spawn_dialog(crate::app::DlgKind::MachExport, move || rfd::FileDialog::new().add_filter(tr("Machine"), &["json"]).set_file_name(fname).save_file());
+            if ui.button(tr("Export")).on_hover_text(tr("Save this machine to a file, with its own post when it has one")).clicked() {
+                let fname = format!("{}.{}", app.machines.resolve(&app.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>(), machs::EXTENSION);
+                app.spawn_dialog(crate::app::DlgKind::MachExport, move || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).set_file_name(fname).save_file());
             }
             if ui.button(tr("Delete")).on_hover_text(tr("Delete this machine")).clicked() {
                 if app.machines.list.len() < 2 { app.mach_msg = tr("Keep at least one machine.").into(); } else { app.confirm_mach_del = true; }
@@ -420,10 +443,14 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.add_space(2.0);
     egui::Grid::new("mach_gcode").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
         rlabel(ui, lw, tr("G-code output for"));
-        let cur = putiacnc_core::model::dialect_name(m.post.as_deref().unwrap_or(""));
+        // the machine's own post (a folder with post.toml) is a choice too, named by its manifest
+        let own_name = m.post_package.as_ref().map(|p| putiacnc_core::post::machine::load_package(p).map(|k| { use putiacnc_core::post::Post; k.name().to_string() }).unwrap_or_else(|_| tr("its own post (does not load)").to_string()));
+        let local = putiacnc_core::post::machine::choice(m.post.as_deref()) == putiacnc_core::post::machine::PostChoice::Local;
+        let own_label = own_name.as_ref().map(|n| tr_f("{name} (this machine's own post)", &[("name", n)]));
+        let cur: String = if local { own_label.clone().unwrap_or_else(|| tr("its own post (no post.toml)").to_string()) } else { putiacnc_core::model::dialect_name(m.post.as_deref().unwrap_or("")).to_string() };
         // both dropdowns of this block share one width that holds the longest choice
         let gw = crate::widgets::combo_fit(ui, &["GRBL", "grblHAL", "FluidNC", tr("Mach3 / LinuxCNC"), tr("Marlin (no spindle control)"), "mm", tr("inches")]).max(fw);
-        egui::ComboBox::from_id_source("mach_post").width(gw).selected_text(cur).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_source("mach_post").width(gw).selected_text(cur.clone()).show_ui(ui, |ui| {
             for (id, name) in putiacnc_core::model::DIALECTS {
                 let tip = match id {
                     "mach" => tr("Tool changes as T1 M6 (the controller asks you to swap the tool), a safe-start line, G54 and M30 at the end"),
@@ -431,7 +458,10 @@ fn form(ui: &mut Ui, app: &mut App) {
                     "grblhal" | "fluidnc" => tr("Written like GRBL for now; the name is kept with the machine and shown in the G-code's first line"),
                     _ => tr("Tool changes as M0 with a message, G54 in the header and M2 at the end"),
                 };
-                if ui.selectable_label(cur == name, name).tip(tip).clicked() { m.post = Some(id.to_string()); changed = true; }
+                if ui.selectable_label(!local && cur == name, name).tip(tip).clicked() { m.post = Some(putiacnc_core::post::builtin_ref(id)); changed = true; }
+            }
+            if let Some(own) = &own_label {
+                if ui.selectable_label(local, own.as_str()).tip(tr("The post package in this machine's folder (post.toml): edit it there")).clicked() { m.post = Some("local".into()); changed = true; }
             }
         });
         ui.end_row();
@@ -448,9 +478,13 @@ fn form(ui: &mut Ui, app: &mut App) {
         ui.allocate_exact_size(egui::vec2(lw - (gw - fw).max(0.0), 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
             let mut c = ui.child_ui(flush_right(cell, 150.0), Layout::right_to_left(Align::Center));
-        let mut nb = m.numbered.unwrap_or(false);
+        // a property of the machine's post (`line_numbers`): greyed out when the post has none
+        let has_nb = machs::bool_prop(&m, LINE_NUMBERS);
+        let mut nb = has_nb.unwrap_or(false);
         let nb_tip = tr("Number the G-code lines (N10, N20…), for controllers that want them");
-        if crate::widgets::check(&mut c, &mut nb, "").tip(nb_tip).changed() { m.numbered = Some(nb); changed = true; }
+        c.add_enabled_ui(has_nb.is_some(), |c| {
+            if crate::widgets::check(c, &mut nb, "").tip(nb_tip).changed() { machs::set_prop(&mut m, LINE_NUMBERS, PropValue::Bool(nb)); changed = true; }
+        });
         c.add(egui::Label::new(tr("Line numbers")).wrap(false)).tip(nb_tip);
         ui.end_row();
         rlabel(ui, lw, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
@@ -476,8 +510,11 @@ fn form(ui: &mut Ui, app: &mut App) {
             ui.end_row();
         }
         rlabel(ui, lw, tr("Arcs (G2/G3)"));
-        let mut ar = m.arcs.unwrap_or(false);
-        if crate::widgets::check(ui, &mut ar, "").tip(tr("Write circles and rounded corners as G2/G3 arcs: much shorter files. Grbl, Mach3 and LinuxCNC support them; check yours with the test lines first.")).changed() { m.arcs = Some(ar); changed = true; }
+        let has_ar = machs::bool_prop(&m, ARCS);
+        let mut ar = has_ar.unwrap_or(false);
+        ui.add_enabled_ui(has_ar.is_some(), |ui| {
+            if crate::widgets::check(ui, &mut ar, "").tip(tr("Write circles and rounded corners as G2/G3 arcs: much shorter files. Grbl, Mach3 and LinuxCNC support them; check yours with the test lines first.")).changed() { machs::set_prop(&mut m, ARCS, PropValue::Bool(ar)); changed = true; }
+        });
         spacer(ui);
         // the dropdown above makes the second column wider than a field; this empty label gives that much back, so the grid keeps its width
         ui.allocate_exact_size(egui::vec2(lw - (gw - fw).max(0.0), 22.0), Sense::hover());
@@ -543,14 +580,16 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.weak(tr("Your own G-code"));
     ui.add_space(4.0);
     egui::Grid::new("mach_code").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
-        for (lab, tip, slot) in [
-            (tr("Start"), tr("Written after the setup lines (units, absolute mode, work offset) and before the first tool is chosen: a warm-up, a probe, an M-code. One command per line."), &mut m.start_code),
-            (tr("End"), tr("Written at the very end, after the spindle stops and the tool returns to X0 Y0, just before the program ends: park the tool, switch on a dust shoe or light. One command per line."), &mut m.end_code),
+        // properties of the machine's post (`start_code`, `end_code`): greyed out when the post has none
+        for (lab, tip, key) in [
+            (tr("Start"), tr("Written after the setup lines (units, absolute mode, work offset) and before the first tool is chosen: a warm-up, a probe, an M-code. One command per line."), START_CODE),
+            (tr("End"), tr("Written at the very end, after the spindle stops and the tool returns to X0 Y0, just before the program ends: park the tool, switch on a dust shoe or light. One command per line."), END_CODE),
         ] {
             rlabel(ui, lw, lab);
-            let mut s = slot.clone().unwrap_or_default();
-            let r = ui.add(egui::TextEdit::multiline(&mut s).code_editor().desired_rows(3).desired_width(aw - lw - sp + 8.0).hint_text(if lab == "Start" { "e.g. M3 S8000" } else { "e.g. G53 G0 X0 Y200" })).tip(tip);
-            if r.changed() { *slot = if s.trim().is_empty() { None } else { Some(s) }; changed = true; }
+            let has = machs::text_prop(&m, key);
+            let mut s = has.clone().unwrap_or_default();
+            let r = ui.add_enabled(has.is_some(), egui::TextEdit::multiline(&mut s).code_editor().desired_rows(3).desired_width(aw - lw - sp + 8.0).hint_text(if key == START_CODE { "e.g. M3 S8000" } else { "e.g. G53 G0 X0 Y200" })).tip(tip);
+            if r.changed() { machs::set_prop(&mut m, key, PropValue::Text(if s.trim().is_empty() { String::new() } else { s })); changed = true; }
             ui.end_row();
         }
     });
@@ -578,5 +617,38 @@ mod tests {
         assert!(a.disp_in && a.imperial, "an inch machine shows and writes inches");
         a.set_machine(&mm);
         assert!(!a.disp_in && !a.imperial);
+    }
+
+    #[test]
+    fn the_machine_decides_the_post_its_properties_and_rack_of_the_project() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        let id = a.project.data.machine.as_ref().unwrap().id.clone();
+        assert!(a.machines.get(&id).is_some(), "the project's machine is in the list");
+        // the dialect picker writes the post reference, the line-number switch a property: both reach the project's copy and the G-code
+        let m = a.machines.get_mut(&id).unwrap();
+        m.post = Some(putiacnc_core::post::builtin_ref("mach"));
+        machs::set_prop(m, LINE_NUMBERS, PropValue::Bool(true));
+        m.tool_table = vec![putiacnc_core::model::ToolSlot { tool_id: a.project.data.ops[0].p.tool.clone(), number: 9, length_offset: None }];
+        a.machine_edited();
+        let copy = a.project.data.machine.clone().unwrap();
+        assert_eq!((copy.post.as_deref(), copy.post_props.get(LINE_NUMBERS), copy.tool_table.len()), (Some("builtin:mach"), Some(&PropValue::Bool(true)), 1));
+        a.start_generation();
+        a.finish_generation();
+        let g = a.output.as_ref().unwrap().gcode();
+        assert!(g.contains(" T9 M6 (Tool 9:") && g.starts_with("N10 "), "{}", g.lines().filter(|l| l.contains("M6")).collect::<Vec<_>>().join(" | "));
+        assert_eq!(a.project.data.post_name(), "Mach3 / LinuxCNC");
+        // the machine's own post: the project carries its files; back on a built-in, it carries none
+        let m = a.machines.get_mut(&id).unwrap();
+        m.post = Some("local".into());
+        m.post_package = Some(putiacnc_core::model::PostPackage::new("machines/x", [("post.toml".to_string(), putiacnc_core::post::Dialect::Grbl.source().replace("name = \"GRBL\"", "name = \"Own\""))].into()));
+        a.machine_edited();
+        assert!(a.project.data.machine.as_ref().unwrap().post_package.is_some());
+        a.start_generation();
+        a.finish_generation();
+        assert!(a.output.as_ref().unwrap().gcode().contains("(PutiaCNC - Own)"), "{:?}", a.gen_error);
+        a.machines.get_mut(&id).unwrap().post = Some("builtin:grbl".into());
+        a.machine_edited();
+        assert!(a.project.data.machine.as_ref().unwrap().post_package.is_none());
     }
 }

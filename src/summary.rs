@@ -51,7 +51,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
 
     // zero: the header comment says it, for the main piece and for a plug piece alike
     if let Some(h) = l.iter().find(|x| x.starts_with("(Stock ")) {
-        if let Some((_, z)) = h.trim_end_matches(')').split_once("; ") { rows.push(row(tr("Zero"), tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &data.job.wcs_name())]), false)); }
+        if let Some((_, z)) = h.trim_end_matches(')').split_once("; ") { rows.push(row(tr("Zero"), tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &data.wcs_name())]), false)); }
     }
 
     // the first sideways move with no lift before it: the tool goes wherever it stands
@@ -187,7 +187,7 @@ pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: boo
         }
         if !line.is_empty() { flush(&mut line, &mut first); }
     }
-    let numbered = data.job.numbered;
+    let numbered = out.numbered;
     let mut old: Vec<String> = std::mem::take(&mut out.lines);
     if numbered { old = old.iter().map(|l| strip_number(l).to_string()).collect(); }
     head.extend(old);

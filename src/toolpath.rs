@@ -69,10 +69,43 @@ pub struct Output {
     pub cut_len_mm: f64,
     pub notes: Vec<String>,
     pub tab_marks: Vec<TabMark>,
+    /// The lines are numbered (`N10 …`; the post's `line_numbers` property): `summary::add_header` numbers its header too.
+    pub numbered: bool,
+    /// The post's file extension (without the dot) and line ending: how the program is written to a file (`write_program`).
+    pub extension: String,
+    pub line_ending: crate::post::LineEnding,
 }
 
 impl Output {
+    /// The text as one string, lines joined by `\n` (for the G-code tab, the clipboard and the golden files). A file is written with
+    /// the post's line ending: `program_text`.
     pub fn gcode(&self) -> String { self.lines.join("\n") }
+
+    /// The program as its file holds it: the post's line ending after every line for a CRLF post (as VCarve writes them), lines
+    /// joined by `\n` for an LF post (with no newline after the last, as PutiaCNC always wrote them). Every line counts, the summary
+    /// header and the comments `split` and `pieces` add included; a line never holds a line break of its own.
+    pub fn program_text(&self) -> String {
+        match self.line_ending {
+            crate::post::LineEnding::Lf => self.gcode(),
+            crate::post::LineEnding::Crlf => {
+                let mut s = String::with_capacity(self.lines.iter().map(|l| l.len() + 2).sum());
+                for l in &self.lines { s.push_str(l); s.push_str("\r\n"); }
+                s
+            }
+        }
+    }
+
+    /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).
+    pub fn file_path(&self, path: &std::path::Path) -> std::path::PathBuf {
+        if path.extension().is_some() || self.extension.is_empty() { path.to_path_buf() } else { path.with_extension(&self.extension) }
+    }
+
+    /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
+    pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+        let p = self.file_path(path);
+        std::fs::write(&p, self.program_text())?;
+        Ok(p)
+    }
 
     /// Where the estimated time goes, per operation (the index in the project's list): cutting moves, and moves between cuts.
     /// The time the moves do not account for is the wait for the spindle. Pauses for the operator and tool changes by hand
@@ -1743,12 +1776,17 @@ fn photo_op(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &Project
     Ok(())
 }
 
+/// The program for a project, written with its machine's post (`post::for_machine`: the built-in the machine copy names, or the
+/// machine's own package that the copy carries) and the machine's property values (`Machine.post_props`). A machine whose own post
+/// is missing or does not load is the error.
 pub fn generate(data: &ProjectData, units: Units) -> Result<Output, String> {
-    generate_with(data, units, crate::post::for_job(&data.job), &std::collections::BTreeMap::new())
+    let mut m = data.machine.clone().unwrap_or_default();
+    crate::machines::normalize(&mut m);
+    let post = crate::post::for_machine(&m)?;
+    generate_with(data, units, &*post, &m.post_props)
 }
 
-/// `generate` with a given post and its property values (`PostCtx.props`): for posts that are not the job's built-in (phase 4a reads
-/// the machine's post) and for tests.
+/// `generate` with a given post and its property values (`PostCtx.props`), whatever the machine copy names: for tests and test posts.
 pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>) -> Result<Output, String> {
     sanity(data)?;
     let ku = units.factor();
@@ -1759,6 +1797,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let mut machine = data.machine.clone().unwrap_or_default();
     // a speed or time factor of zero would make the time infinite
     crate::machines::normalize(&mut machine);
+    if imp && !post.writes_inches() { return Err(crate::post::inch_refused(post, &machine)); }
     let mut limit_notes: Vec<String> = Vec::new();
     let limited;
     let data = if machine.rpm_min.is_some() || machine.rpm_max.is_some() || machine.feed_max.is_some() || machine.plunge_max.is_some() {
@@ -1801,9 +1840,8 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     // units, absolute, plane, feed mode and the work coordinate system (G54 unless the job says another), as the post writes them
     e.ev.push(Event::Setup);
 
-    let custom = |s: &Option<String>| -> Vec<String> { s.as_deref().unwrap_or("").lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() };
-    let (start_code, end_code) = (custom(&machine.start_code), custom(&machine.end_code));
-    // the machine's own start lines go in front of this event, after arc fitting, so the fitting never sees them
+    // the machine's own start lines (the post's `start_code` property) go in front of this event, after arc fitting, so the fitting
+    // never sees them
     let start_at = e.ev.len();
 
     // the tool may be wherever the last job or the zeroing left it, so lift to safe Z before anything moves sideways
@@ -2268,8 +2306,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     }
     let cut_len: f64 = e.moves.iter().filter(|m| m.cut).map(|m| ((m.to[0] - m.from[0]).powi(2) + (m.to[1] - m.from[1]).powi(2) + (m.to[2] - m.from[2]).powi(2)).sqrt()).sum();
     let program = Program {
-        meta: Meta { units, wcs: caps.wcs_name(data.job.wcs), numbered: data.job.numbered, arcs: machine.arcs == Some(true),
-                     start_code, end_code, start_at, troch: std::mem::take(&mut e.troch) },
+        meta: Meta { units, wcs: caps.wcs_name(data.job.wcs), start_at, troch: std::mem::take(&mut e.troch) },
         events: std::mem::take(&mut e.ev),
     };
     // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
@@ -2277,16 +2314,16 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     if r.troch_arcs > 0 { notes.push(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)])); }
     if r.arcs > 0 { notes.push(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.")); }
     notes.extend(r.notes.iter().cloned());
-    let (start_code, end_code) = (&program.meta.start_code, &program.meta.end_code);
-    if !start_code.is_empty() || !end_code.is_empty() {
+    if r.start_lines > 0 || r.end_lines > 0 {
         notes.push(tr_f("{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.", &[("machine", &machine.name),
-            ("start", &tr_n(start_code.len() as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(end_code.len() as u64, "{n} end line", "{n} end lines"))]));
+            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))]));
     }
-    let (lines, source) = (r.lines, r.source);
+    let (lines, source, numbered) = (r.lines, r.source, r.numbered);
+    let (extension, line_ending) = (r.extension, r.line_ending);
     if e.capped > 0 { notes.push(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")); }
     // last of all, the text itself is read back by a checker that shares nothing with the code above: its hazards are notes, and its
     // moves must be the program's (the cross-check), and on a tool changer its tool changes safe (the ATC checks); those stop the export
-    notes.extend(read_back(&program, &lines, &source, post, props, units)?);
+    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units)?);
     // with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were)
     if let Some(m) = machine.motion() {
         let before: f64 = e.moves.iter().map(|mv| mv.dt).sum();
@@ -2294,16 +2331,16 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.time += after - before;
         e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
     }
-    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks })
+    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
 /// cross-check against the program's events (`crosscheck`) and, for a tool-changer post, the ATC checks, all in one pass. A
 /// cross-check or ATC failure is the error.
-fn read_back(program: &Program, lines: &[String], source: &[Option<usize>], post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>, units: Units) -> Result<Vec<String>, String> {
+fn read_back(program: &Program, lines: &[String], source: &[Option<usize>], numbered: bool, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>, units: Units) -> Result<Vec<String>, String> {
     let caps = post.caps();
     let mut rb = post.read_back(units);
-    rb.numbered = program.meta.numbered;
+    rb.numbered = numbered;
     let tools: Vec<&ToolRef> = program.events.iter().filter_map(|e| match e { Event::ToolChange { tool } => Some(&**tool), _ => None }).collect();
     rb.pens = tools.iter().filter(|t| t.shape == "pen").map(|t| t.number).collect();
     let mut cc = crate::crosscheck::Checker::new(&program.events, source, &rb, crate::crosscheck::Tol::new(&rb, units.factor()));

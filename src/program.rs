@@ -21,31 +21,24 @@ pub struct Program {
     pub events: Vec<Event>,
 }
 
-/// What the post needs besides the events: the job settings that today's text depends on. Phase 4a moves `numbered`, `arcs`,
-/// `start_code` and `end_code` into the post's properties (see the implementation log).
+/// What the post needs besides the events. Line numbers, arcs over the whole program and the machine's own start and end code are
+/// properties of the post since phase 4a (`post::LINE_NUMBERS`, `ARCS`, `START_CODE`, `END_CODE`, set per machine), not job settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Meta {
     /// The output units (the events are always in mm).
     pub units: Units,
     /// The work coordinate system word, already resolved with the post's `caps.wcs_count` (`Caps::wcs_name`).
     pub wcs: &'static str,
-    /// Number the lines (N10, N20, ...).
-    pub numbered: bool,
-    /// Fit arcs (G2/G3) over the whole program (`Machine.arcs`).
-    pub arcs: bool,
-    /// The machine's own lines, trimmed, without blank ones: inserted before the event at `start_at` and before the last line.
-    pub start_code: Vec<String>,
-    pub end_code: Vec<String>,
-    /// The event the start code goes in front of (the first lift to safe Z, right after the setup).
+    /// The event the machine's start code goes in front of (the first lift to safe Z, right after the setup).
     pub start_at: usize,
-    /// Event ranges (start, end exclusive) of trochoidal loops. With `arcs` off, only these are fitted as arcs; each range starts a
-    /// few events before its loops, so the fitter knows where the tool is.
+    /// Event ranges (start, end exclusive) of trochoidal loops. Without arcs over the whole program, only these are fitted as arcs;
+    /// each range starts a few events before its loops, so the fitter knows where the tool is.
     pub troch: Vec<(usize, usize)>,
 }
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { units: Units::Metric, wcs: "G54", numbered: false, arcs: false, start_code: vec![], end_code: vec![], start_at: 0, troch: vec![] }
+        Meta { units: Units::Metric, wcs: "G54", start_at: 0, troch: vec![] }
     }
 }
 
@@ -256,6 +249,6 @@ mod tests {
     #[test]
     fn the_default_meta_is_metric_g54() {
         let m = Program::default().meta;
-        assert_eq!((m.units, m.wcs, m.numbered, m.arcs), (Units::Metric, "G54", false, false));
+        assert_eq!((m.units, m.wcs, m.start_at), (Units::Metric, "G54", 0));
     }
 }

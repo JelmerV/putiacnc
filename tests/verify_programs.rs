@@ -44,11 +44,11 @@ fn inlay() -> ProjectData {
 /// Every setting that changes how the text looks or what it holds.
 fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     let mut v = vec![("plain".to_string(), base.clone())];
-    let mut d = base.clone(); d.job.post = "mach".into(); v.push(("mach".into(), d));
-    let mut d = base.clone(); d.job.numbered = true; v.push(("numbered".into(), d));
+    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach")); v.push(("mach".into(), d));
+    let mut d = base.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true)); v.push(("numbered".into(), d));
     let mut d = base.clone(); d.job.air = true; v.push(("air".into(), d));
     let mut d = base.clone(); for o in d.ops.iter_mut() { o.p.ramp = true; } v.push(("ramp".into(), d));
-    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).arcs = Some(true); v.push(("arcs".into(), d));
+    let mut d = base.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(true)); v.push(("arcs".into(), d));
     v
 }
 
@@ -58,7 +58,7 @@ fn check(name: &str, d: &ProjectData) {
         let t = trace(&out.lines);
         assert!(t.hazards.is_empty(), "{name} ({units:?}): {:?}", t.hazards);
         // what the text cuts, against what the generator counted; arcs shorten the program a little (a curve for a chain of short lines)
-        let tol = 0.05 + out.cut_len_mm * if d.machine.as_ref().is_some_and(|m| m.arcs == Some(true)) { 0.01 } else { 0.0005 };
+        let tol = 0.05 + out.cut_len_mm * if d.machine.as_ref().is_some_and(|m| m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))) { 0.01 } else { 0.0005 };
         assert!((t.cut_len_mm - out.cut_len_mm).abs() <= tol, "{name} ({units:?}): text cuts {:.3} mm, the generator says {:.3} mm", t.cut_len_mm, out.cut_len_mm);
         // the lowest cut: the program's Z is the drawing's Z plus the stock offset
         let st = &d.stock;

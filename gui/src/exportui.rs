@@ -10,20 +10,26 @@ const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
 ];
 
+/// The file extension of the project's post ("nc" for the built-ins).
+pub fn post_extension(app: &App) -> String {
+    putiacnc_core::post::for_machine(&app.project.data.machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into())
+}
+
 /// The names and times of the files a split would write for `name` (the project name), without generating anything.
 pub fn file_list(app: &App, mode: Split, name: &str) -> Vec<(String, f64)> {
+    let ext = post_extension(app);
     let times = crate::timeui::total_timing(app);
     let t = |ops: &[usize]| times.as_ref().map_or(0.0, |t| ops.iter().filter_map(|&i| t.ops.get(i)).map(|o| o.total()).sum());
     let mut v: Vec<(String, f64)> = vec![];
     if mode == Split::One {
-        v.push((format!("{name}.nc"), times.as_ref().map_or(0.0, |t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits)));
+        v.push((format!("{name}.{ext}"), times.as_ref().map_or(0.0, |t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits)));
     } else {
-        for (ops, suffix, _) in split::plan(&app.project.data, mode) { v.push((format!("{name}{suffix}.nc"), t(&ops))); }
+        for (ops, suffix, _) in split::plan(&app.project.data, mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
     }
     for pp in &app.pieces {
         let own = pp.output.timing(app.project.data.ops.len());
         let suffix = if app.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
-        v.push((format!("{name}{suffix}.nc"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
+        v.push((format!("{name}{suffix}.{ext}"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
     }
     v
 }
@@ -31,8 +37,9 @@ pub fn file_list(app: &App, mode: Split, name: &str) -> Vec<(String, f64)> {
 /// The work coordinate system the program runs in (G54 to G59): the drop-down at the top of the G-code tab, a setting of the job. The program starts with that word, so the machine uses the zero that was set there.
 pub fn wcs_pick(ui: &mut egui::Ui, app: &mut App) {
     const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PutiaCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
-    if app.project.data.job.marlin() { return; }
-    let (n, cur) = (app.project.data.job.wcs_count(), app.project.data.job.wcs_name());
+    // a controller with one fixed system (Marlin) has nothing to choose
+    let (n, cur) = (app.project.data.wcs_count(), app.project.data.wcs_name());
+    if n <= 1 { return; }
     let mut pick: Option<usize> = None;
     ui.horizontal(|ui| {
         let label = ui.add(egui::Label::new(tr("Work coordinates")).sense(egui::Sense::hover()));

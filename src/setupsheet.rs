@@ -175,7 +175,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     // the tools, in order; with a tool changer, or numbers from the rack or the tools, each tool's slot (T) and length offset (H)
     let tools = tools_in_order(data);
     let slots = slots(parts);
-    let atc = crate::post::Post::caps(crate::post::for_job(&data.job)).tool_change == crate::post::ToolChangeMode::Atc;
+    let atc = data.post_caps().tool_change == crate::post::ToolChangeMode::Atc;
     let show_slots = atc || slots.iter().any(|(_, r)| r.from != NumberFrom::FirstUse);
     if !tools.is_empty() {
         let slot_head = if show_slots { format!("<th class=\"n\">{}</th><th class=\"n\">H</th>", esc(tr("Slot"))) } else { String::new() };
@@ -293,7 +293,7 @@ mod tests {
         assert!(s.contains(">T1</td>") && s.contains(">T2</td>"));
         // GRBL with a rack: the numbers came from the rack, so they are listed
         d = rack();
-        d.job.post = String::new();
+        d.machine.as_mut().unwrap().post = Some("builtin:grbl".into());
         let s = sheet(&d);
         assert!(s.contains(">T5</td>") && s.contains("The program stops for each tool change"));
         // GRBL without any number: as before

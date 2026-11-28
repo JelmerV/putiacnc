@@ -13,6 +13,15 @@ fn ctx() -> PostCtx<'static> { PostCtx { machine: &MACHINE, props: &NO_PROPS, sa
 
 fn render_with(p: &Package, prog: &Program) -> Rendered { p.render(prog, &ctx()).unwrap_or_else(|e| panic!("{e}")) }
 fn render(d: Dialect, prog: &Program) -> Rendered { render_with(builtin(d), prog) }
+/// Property values for a test (a machine's `post_props`).
+fn props(kv: &[(&str, PropValue)]) -> BTreeMap<String, PropValue> { kv.iter().map(|(k, v)| (k.to_string(), v.clone())).collect() }
+fn render_props(p: &Package, prog: &Program, props: &BTreeMap<String, PropValue>) -> Rendered {
+    p.render(prog, &PostCtx { machine: &MACHINE, props, safe_z: 5.0 }).unwrap_or_else(|e| panic!("{e}"))
+}
+/// The built-in with arcs over the whole program (its `arcs` property on).
+fn render_arcs(d: Dialect, prog: &Program) -> Rendered { render_props(builtin(d), prog, &props(&[(ARCS, PropValue::Bool(true))])) }
+/// The well-known properties, for a test package that wants them.
+const MACHINE_PROPS: &str = "[properties]\nline_numbers = { type = \"bool\", default = false }\narcs = { type = \"bool\", default = false }\nstart_code = { type = \"text\", default = \"\" }\nend_code = { type = \"text\", default = \"\" }\n";
 fn text(d: Dialect, prog: &Program) -> String { render(d, prog).lines.join("\n") }
 
 /// A package from a manifest body (after a 3-line [post] header, so the body starts on line 4).
@@ -166,10 +175,10 @@ fn numbers_and_the_machines_own_code_in_every_dialect() {
     for d in Dialect::ALL {
         for units in [Units::Metric, Units::Imperial] {
             let plain = render(d, &program(d, units));
-            let mut p = program(d, units);
-            p.meta.start_code = vec!["(start: dust shoe)".into(), "M8".into()];
-            p.meta.end_code = vec!["M9".into()];
-            let r = render(d, &p);
+            let p = program(d, units);
+            let code = props(&[(START_CODE, PropValue::Text("(start: dust shoe)\n  M8  \n\n".into())), (END_CODE, PropValue::Text("M9".into()))]);
+            let r = render_props(builtin(d), &p, &code);
+            assert_eq!((r.start_lines, r.end_lines, r.numbered), (2, 1, false));
             // after the setup, before the first lift; the end code just before the last line
             let at = plain.lines.iter().position(|l| l.starts_with("G0 Z")).unwrap();
             let n = plain.lines.len();
@@ -182,8 +191,10 @@ fn numbers_and_the_machines_own_code_in_every_dialect() {
             assert_eq!(r.source[n + 1], None);
             assert_eq!(r.source[at + 2], Some(p.meta.start_at));
             // line numbers come last and cover everything
-            p.meta.numbered = true;
-            let num = render(d, &p);
+            let mut code = code.clone();
+            code.insert(LINE_NUMBERS.into(), PropValue::Bool(true));
+            let num = render_props(builtin(d), &p, &code);
+            assert!(num.numbered);
             assert_eq!(num.lines.len(), r.lines.len());
             for (i, (a, b)) in num.lines.iter().zip(&r.lines).enumerate() { assert_eq!(*a, format!("N{} {}", (i + 1) * 10, b)); }
             assert_eq!(num.source, r.source);
@@ -211,7 +222,7 @@ fn every_line_has_its_event() {
 }
 
 /// A program with a circle of short cuts (48 points, radius 10 around (30, 20)) between a lift and a plunge.
-fn circle_program(arcs: bool) -> (Program, usize) {
+fn circle_program() -> (Program, usize) {
     let mut ev = vec![Event::Setup, rapid(None, None, Some(5.0)), rapid(Some(40.0), Some(20.0), None), feed(None, None, Some(-1.0), Some(200.0))];
     let first = ev.len();
     for i in 1..=48 {
@@ -220,16 +231,16 @@ fn circle_program(arcs: bool) -> (Program, usize) {
     }
     ev.push(rapid(None, None, Some(5.0)));
     ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), None)) });
-    (Program { meta: Meta { arcs, start_at: 1, ..Meta::default() }, events: ev }, first)
+    (Program { meta: Meta { start_at: 1, ..Meta::default() }, events: ev }, first)
 }
 
 /// The program as text with no arcs at all (what the text fitter read before the IR).
-fn base(d: Dialect, p: &Program) -> Rendered { let mut q = p.clone(); q.meta.arcs = false; q.meta.troch.clear(); render(d, &q) }
+fn base(d: Dialect, p: &Program) -> Rendered { let mut q = p.clone(); q.meta.troch.clear(); render(d, &q) }
 
 #[test]
 fn a_fitted_arc_comes_from_the_first_event_of_its_run() {
-    let (p, first) = circle_program(true);
-    let r = render(Dialect::Grbl, &p);
+    let (p, first) = circle_program();
+    let r = render_arcs(Dialect::Grbl, &p);
     let plain = base(Dialect::Grbl, &p).lines;
     assert_eq!(r.lines, crate::arcs::fit_arcs(&plain, 3, 1.0).0, "the same text as fitting the lines");
     assert!(r.arcs >= 2 && r.troch_arcs == 0, "{} arcs", r.arcs);
@@ -247,12 +258,12 @@ fn a_fitted_arc_comes_from_the_first_event_of_its_run() {
     // in inches too
     let mut pi = p.clone();
     pi.meta.units = Units::Imperial;
-    assert_eq!(render(Dialect::Grbl, &pi).lines, crate::arcs::fit_arcs(&base(Dialect::Grbl, &pi).lines, 4, 25.4).0);
+    assert_eq!(render_arcs(Dialect::Grbl, &pi).lines, crate::arcs::fit_arcs(&base(Dialect::Grbl, &pi).lines, 4, 25.4).0);
 }
 
 #[test]
 fn only_the_trochoidal_ranges_are_fitted_without_arcs() {
-    let (mut p, first) = circle_program(false);
+    let (mut p, first) = circle_program();
     let plain = render(Dialect::Grbl, &p);
     assert!(plain.lines.iter().all(|l| !l.starts_with("G3 ") && !l.starts_with("G2 ")) && plain.troch_arcs == 0);
     // the range starts a few events before the loops, so the fitter knows where the tool is
@@ -277,12 +288,12 @@ fn only_the_trochoidal_ranges_are_fitted_without_arcs() {
 
 #[test]
 fn operation_markers_write_nothing_and_do_not_break_a_run() {
-    let (mut p, first) = circle_program(true);
-    let r0 = render(Dialect::Grbl, &p);
+    let (mut p, first) = circle_program();
+    let r0 = render_arcs(Dialect::Grbl, &p);
     // markers in the middle of the circle: no line, and the same arcs
     p.events.insert(first + 10, Event::OperationEnd { index: 0 });
     p.events.insert(first + 11, Event::OperationStart { index: 1, name: "pocket".into() });
-    let r = render(Dialect::Grbl, &p);
+    let r = render_arcs(Dialect::Grbl, &p);
     assert_eq!(r.lines, r0.lines);
     assert_eq!(r.arcs, r0.arcs);
 }
@@ -560,13 +571,18 @@ fn marlin_dwells_in_whole_milliseconds() {
 
 #[test]
 fn comment_styles_inline_comments_and_the_machines_code() {
-    let src = |style: &str| format!("[caps]\ntool_change = \"atc\"\ncomments = \"{style}\"\n[templates]\non_section_tool = \"T{{tool.number}} M6 (Tool {{tool.number}}: {{tool.name|comment}})\"\n");
-    let mut prog = Program { meta: Meta { start_code: vec!["(dust shoe down)".into(), "M8 (air)".into()], end_code: vec!["( off )".into()], ..Meta::default() },
-        events: vec![c("  Pass 1 ", CommentKind::Pass), tool(1, "6 mm (2 flutes)"), Event::ProgramEnd { park: None }] };
+    let src = |style: &str| format!("[caps]\ntool_change = \"atc\"\ncomments = \"{style}\"\n{MACHINE_PROPS}[templates]\non_section_tool = \"T{{tool.number}} M6 (Tool {{tool.number}}: {{tool.name|comment}})\"\n");
+    let code = props(&[(START_CODE, PropValue::Text("(dust shoe down)\nM8 (air)".into())), (END_CODE, PropValue::Text("( off )".into()))]);
+    let mut prog = Program { meta: Meta::default(), events: vec![c("  Pass 1 ", CommentKind::Pass), tool(1, "6 mm (2 flutes)"), Event::ProgramEnd { park: None }] };
     prog.meta.start_at = 1;
-    assert_eq!(render_with(&pkg(&src("paren")), &prog).lines, vec!["(  Pass 1 )", "(dust shoe down)", "M8 (air)", "T1 M6 (Tool 1: 6 mm -2 flutes-)", "( off )", "M30"]);
-    assert_eq!(render_with(&pkg(&src("semicolon")), &prog).lines, vec!["; Pass 1", "; dust shoe down", "M8 (air)", "T1 M6 ; Tool 1: 6 mm -2 flutes-", "; off", "M30"]);
-    assert_eq!(render_with(&pkg(&src("none")), &prog).lines, vec!["M8 (air)", "T1 M6", "M30"]);
+    assert_eq!(render_props(&pkg(&src("paren")), &prog, &code).lines, vec!["(  Pass 1 )", "(dust shoe down)", "M8 (air)", "T1 M6 (Tool 1: 6 mm -2 flutes-)", "( off )", "M30"]);
+    assert_eq!(render_props(&pkg(&src("semicolon")), &prog, &code).lines, vec!["; Pass 1", "; dust shoe down", "M8 (air)", "T1 M6 ; Tool 1: 6 mm -2 flutes-", "; off", "M30"]);
+    let none = render_props(&pkg(&src("none")), &prog, &code);
+    assert_eq!(none.lines, vec!["M8 (air)", "T1 M6", "M30"]);
+    // what was put in, for the generator's note: the comment lines a post without comments leaves out are not
+    assert_eq!((none.start_lines, none.end_lines), (1, 0));
+    // a post without the properties has no machine code: a value for one is an error naming the machine (below)
+    assert_eq!(render_with(&pkg(&src("paren").replace(MACHINE_PROPS, "")), &prog).lines, vec!["(  Pass 1 )", "T1 M6 (Tool 1: 6 mm -2 flutes-)", "M30"]);
 }
 
 #[test]
@@ -594,15 +610,16 @@ fn park_words_and_braces() {
 
 #[test]
 fn no_arcs_when_the_post_has_none() {
-    let (p, _) = circle_program(true);
-    let none = pkg("[caps]\narcs = \"none\"\n");
-    let r = render_with(&none, &p);
+    let (p, _) = circle_program();
+    let on = props(&[(ARCS, PropValue::Bool(true))]);
+    let none = pkg(&format!("[caps]\narcs = \"none\"\n{MACHINE_PROPS}"));
+    let r = render_props(&none, &p, &on);
     assert!(r.lines.iter().all(|l| !l.starts_with("G2 ") && !l.starts_with("G3 ")) && r.arcs == 0);
     assert_eq!(r.notes.len(), 1, "{:?}", r.notes);
     assert!(r.notes[0].contains("no arcs"));
     // and a smaller sweep makes more, shorter arcs
-    let short = pkg("[caps]\nmax_arc_sweep = 45\n");
-    let (a, b) = (render_with(&pkg(""), &p).arcs, render_with(&short, &p).arcs);
+    let short = pkg(&format!("[caps]\nmax_arc_sweep = 45\n{MACHINE_PROPS}"));
+    let (a, b) = (render_props(&pkg(MACHINE_PROPS), &p, &on).arcs, render_props(&short, &p, &on).arcs);
     assert!(b > a && b >= 8, "{a} arcs, {b} with 45 degrees");
 }
 
@@ -712,7 +729,12 @@ fn every_builtin_loads_and_renders_the_test_program() {
         let value = crate::model::DIALECTS.iter().find(|(v, _)| Dialect::from_post(v) == d).unwrap();
         assert_eq!(p.name(), value.1, "the post's name is the dialect's name");
         assert_eq!(p.file(), format!("builtin:{}/post.toml", d.key()));
-        assert!(p.properties().is_empty());
+        assert!(p.is_builtin() && !again.is_builtin());
+        // the settings that were the machine's before phase 4a, as properties with their titles and defaults
+        assert_eq!(p.properties().iter().map(|q| (q.key.as_str(), q.kind.clone(), q.default.clone())).collect::<Vec<_>>(), vec![
+            (ARCS, PropKind::Bool, PropValue::Bool(false)), (END_CODE, PropKind::Text, PropValue::Text(String::new())),
+            (LINE_NUMBERS, PropKind::Bool, PropValue::Bool(false)), (START_CODE, PropKind::Text, PropValue::Text(String::new()))], "{d:?}");
+        assert!(p.properties().iter().all(|q| q.title.len() > q.key.len()), "{d:?}: titles");
         for units in [Units::Metric, Units::Imperial] {
             let mut prog = test_program(p.caps());
             prog.meta.units = units;
@@ -732,11 +754,14 @@ fn the_builtins_capabilities() {
     // Mach3 / LinuxCNC changes tools itself but numbers them by first use (phase 3: `tool_numbers = "first_use"` in its manifest)
     assert_eq!(caps(Dialect::Mach), Caps { tool_change: ToolChangeMode::Atc, tool_numbers: ToolNumbers::FirstUse, wcs_count: 9, ..Caps::default() });
     assert_eq!(caps(Dialect::Marlin), Caps { spindle: SpindleCtl::Manual, dwell: DwellUnit::Milliseconds, comments: CommentStyle::Semicolon, wcs_count: 1, ..Caps::default() });
-    // the work offset as Job::wcs_name gave it for each dialect
-    for (post, _) in crate::model::DIALECTS {
+    // the work offset of a project is its machine's post's
+    for d in Dialect::ALL {
         for wcs in 0..10u8 {
-            let job = crate::model::Job { post: post.into(), wcs, ..Default::default() };
-            assert_eq!(for_job(&job).caps().wcs_name(wcs), job.wcs_name(), "{post} {wcs}");
+            let mut p = crate::shapes::blank_project().data;
+            p.job.wcs = wcs;
+            p.machine = Some(Machine { post: Some(d.post_ref()), ..Machine::default() });
+            assert_eq!(builtin(d).caps().wcs_name(wcs), p.wcs_name(), "{d:?} {wcs}");
+            assert_eq!(p.wcs_count(), builtin(d).caps().wcs_count as usize);
         }
     }
     assert_eq!(caps(Dialect::Mach).wcs_name(6), "G59.1");
@@ -745,14 +770,14 @@ fn the_builtins_capabilities() {
 }
 
 #[test]
-fn dialects_are_read_like_the_job_reads_them() {
+fn dialects_are_read_like_old_files_wrote_them() {
     assert_eq!(Dialect::from_post(""), Dialect::Grbl);
     assert_eq!(Dialect::from_post("something-else"), Dialect::Grbl);
-    for (post, _) in crate::model::DIALECTS {
+    for (post, name) in crate::model::DIALECTS {
         let d = Dialect::from_post(post);
-        let job = crate::model::Job { post: post.into(), ..Default::default() };
-        assert_eq!((d == Dialect::Mach, d == Dialect::Marlin), (job.mach(), job.marlin()), "{post}");
         assert_eq!(d.key(), if post.is_empty() { "grbl" } else { post });
+        assert_eq!((Dialect::from_post(&d.post_ref()), Dialect::from_key(d.key()), crate::model::dialect_name(&d.post_ref())), (d, Some(d), name));
+        assert_eq!(builtin_ref(post), d.post_ref());
     }
 }
 
@@ -793,7 +818,12 @@ fn the_tx35_manifest_of_the_spec_loads_and_renders() {
 #[cfg(test)]
 mod generated {
     use crate::model::*;
+    use crate::post::PropValue;
     use crate::toolpath::generate;
+
+    /// The project on a machine with this built-in post.
+    fn on(d: &mut ProjectData, post: &str) { d.machine.get_or_insert_with(Machine::default).post = Some(crate::post::builtin_ref(post)); }
+    fn set(d: &mut ProjectData, key: &str, v: PropValue) { let m = d.machine.get_or_insert_with(Machine::default); crate::machines::set_prop(m, key, v); }
 
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
@@ -814,27 +844,26 @@ mod generated {
     fn line_numbers_are_optional() {
         let mut d = drill_project(3.0, None);
         let plain = generate(&d, Units::Metric).unwrap();
-        assert!(!plain.lines[0].starts_with('N'));
-        d.job.numbered = true;
+        assert!(!plain.lines[0].starts_with('N') && !plain.numbered);
+        set(&mut d, crate::post::LINE_NUMBERS, PropValue::Bool(true));
         let n = generate(&d, Units::Metric).unwrap();
+        assert!(n.numbered);
         assert_eq!(n.lines.len(), plain.lines.len());
         assert_eq!(n.lines[0], format!("N10 {}", plain.lines[0]));
         assert!(n.lines[n.lines.len() - 1].starts_with(&format!("N{} M2", n.lines.len() * 10)));
         // same moves and time either way
         assert_eq!(n.moves.len(), plain.moves.len());
-        // the setting survives a save and load
+        // the setting survives a save and load, with the machine
         let j = serde_json::to_string(&d).unwrap();
-        assert!(serde_json::from_str::<ProjectData>(&j).unwrap().job.numbered);
+        assert!(serde_json::from_str::<ProjectData>(&j).unwrap().numbered() && j.contains("\"post_props\":{\"line_numbers\":true}"), "{j}");
     }
 
     #[test]
     fn the_machines_own_start_and_end_code_is_added() {
         let mut d = drill_project(3.0, None);
         let plain = generate(&d, Units::Metric).unwrap();
-        let mut m = d.machine.clone().unwrap_or_default();
-        m.start_code = Some("M3 S8000\n\n  G4 P2  \n".into());
-        m.end_code = Some("G53 G0 X0 Y200".into());
-        d.machine = Some(m);
+        set(&mut d, crate::post::START_CODE, PropValue::Text("M3 S8000\n\n  G4 P2  \n".into()));
+        set(&mut d, crate::post::END_CODE, PropValue::Text("G53 G0 X0 Y200".into()));
         let o = generate(&d, Units::Metric).unwrap();
         assert_eq!(o.lines.len(), plain.lines.len() + 3);
         // after the setup lines, before the first tool; the end block just before the final M2
@@ -847,17 +876,17 @@ mod generated {
         assert_eq!(o.moves.len(), plain.moves.len());
         assert!(o.notes.iter().any(|x| x.contains("2 start lines") && x.contains("1 end line")));
         // line numbers cover them too
-        d.job.numbered = true;
+        set(&mut d, crate::post::LINE_NUMBERS, PropValue::Bool(true));
         let nn = generate(&d, Units::Metric).unwrap();
         assert!(nn.lines[i].ends_with("M3 S8000") && nn.lines[i].starts_with('N'));
         // an empty box adds nothing
-        d.job.numbered = false;
-        d.machine.as_mut().unwrap().start_code = Some("  \n".into());
-        d.machine.as_mut().unwrap().end_code = None;
+        set(&mut d, crate::post::LINE_NUMBERS, PropValue::Bool(false));
+        set(&mut d, crate::post::START_CODE, PropValue::Text("  \n".into()));
+        set(&mut d, crate::post::END_CODE, PropValue::Text(String::new()));
         assert_eq!(generate(&d, Units::Metric).unwrap().lines, plain.lines);
-        // saved with the machine
+        // saved with the machine, as its post's properties
         let j = serde_json::to_string(d.machine.as_ref().unwrap()).unwrap();
-        assert!(!j.contains("endCode") && j.contains("startCode"));
+        assert!(!j.contains("end_code") && j.contains("\"start_code\":\"  \\n\"") && !j.contains("startCode"), "{j}");
     }
 
     #[test]
@@ -873,7 +902,7 @@ mod generated {
         let grbl = generate(&d, Units::Metric).unwrap();
         assert!(grbl.gcode().contains("M0 ; Change tool") && grbl.lines.last().unwrap() == "M2" && !grbl.gcode().contains("M6"));
 
-        d.job.post = "mach".into();
+        on(&mut d, "mach");
         let o = generate(&d, Units::Metric).unwrap();
         let g = o.gcode();
         assert!(o.lines[0].contains("Mach3"));
@@ -890,7 +919,7 @@ mod generated {
         // the same moves as the GRBL output
         assert_eq!(o.moves.len(), grbl.moves.len());
         let j = serde_json::to_string(&d).unwrap();
-        assert!(serde_json::from_str::<ProjectData>(&j).unwrap().job.mach());
+        assert_eq!(serde_json::from_str::<ProjectData>(&j).unwrap().post_name(), "Mach3 / LinuxCNC");
     }
 
     #[test]
@@ -903,7 +932,7 @@ mod generated {
         d.ops.push(Operation { id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
         let grbl = generate(&d, Units::Metric).unwrap();
-        d.job.post = "marlin".into();
+        on(&mut d, "marlin");
         let o = generate(&d, Units::Metric).unwrap();
         assert!(o.lines[0].contains("Marlin"), "{}", o.lines[0]);
         for bad in ["M3", "M5", "M2", "M30", "M6", "G54", "G17", "G94", "G4 "] { assert!(!o.lines.iter().any(|l| l.contains(bad)), "{bad} in {:?}", o.lines.iter().filter(|l| l.contains(bad)).collect::<Vec<_>>()); }
@@ -920,12 +949,12 @@ mod generated {
         let r = crate::replay::replay(&o.lines, &d);
         assert!(r.info.iter().any(|i| matches!(&i.kind, crate::replay::Kind::Stop(m) if m.starts_with("Start the spindle"))));
         assert!(r.info.iter().any(|i| matches!(&i.kind, crate::replay::Kind::Tool(_))));
-        assert_eq!(d.job.wcs_count(), 1);
+        assert_eq!((d.wcs_count(), d.dwell_p_seconds()), (1, 0.001));
         // numbered lines keep working
-        d.job.numbered = true;
+        set(&mut d, crate::post::LINE_NUMBERS, PropValue::Bool(true));
         let n = generate(&d, Units::Metric).unwrap();
         assert!(n.lines.iter().all(|l| l.starts_with('N')));
-        assert!(serde_json::from_str::<ProjectData>(&serde_json::to_string(&d).unwrap()).unwrap().job.marlin());
+        assert_eq!(serde_json::from_str::<ProjectData>(&serde_json::to_string(&d).unwrap()).unwrap().post_name(), "Marlin (no spindle control)");
     }
 }
 
@@ -955,4 +984,70 @@ fn the_read_back_description_comes_from_the_package() {
     let want = ReadBack { comments: Comments::None, motion_always: false, dwell: Dwell::None, decimals: [Some(3); 3], ij_decimals: Some(3), ..ReadBack::default() };
     assert_eq!(tx.read_back(Units::Metric), want);
     assert_eq!(tx.read_back(Units::Imperial), want);
+}
+
+// ---------- phase 4a: property values from the machine ----------
+
+#[test]
+fn the_machines_property_values_reach_the_templates() {
+    let p = pkg("[properties]\nslow = { type = \"bool\", default = false }\npark_z = { type = \"number\", default = 30 }\nmode = { type = \"enum\", default = \"a\", options = [\"a\", \"b\"] }\nlabel = { type = \"text\", default = \"x\" }\n\
+                 [templates]\non_open = \"?slow: (slow)\\n?!slow: (fast)\\nG0 Z{prop.park_z} ({prop.mode} {prop.label})\"\n");
+    let prog = Program { meta: Meta::default(), events: vec![Event::Setup] };
+    assert_eq!(render_with(&p, &prog).lines, vec!["(fast)", "G0 Z30 (a x)"], "the defaults");
+    let set = props(&[("slow", PropValue::Bool(true)), ("park_z", PropValue::Number(42.5)), ("mode", PropValue::Text("b".into())), ("label", PropValue::Text("y".into()))]);
+    assert_eq!(render_props(&p, &prog, &set).lines, vec!["(slow)", "G0 Z42.5 (b y)"]);
+    // a whole number for a number property is that number
+    assert_eq!(render_props(&p, &prog, &props(&[("park_z", PropValue::Int(12))])).lines[1], "G0 Z12 (a x)");
+}
+
+#[test]
+fn a_wrong_or_unknown_property_value_names_the_machine_the_property_and_what_it_must_be() {
+    let p = pkg("[properties]\nslow = { type = \"bool\", default = false }\nn = { type = \"int\", default = 1 }\nmode = { type = \"enum\", default = \"a\", options = [\"a\", \"b\"] }\n");
+    let prog = Program { meta: Meta::default(), events: vec![Event::Setup] };
+    let m = Machine { name: "Shop router".into(), ..Machine::default() };
+    let err = |kv: &[(&str, PropValue)]| { let pr = props(kv); p.render(&prog, &PostCtx { machine: &m, props: &pr, safe_z: 5.0 }).unwrap_err().to_string() };
+    let e = err(&[("slow", PropValue::Text("yes".into()))]);
+    assert_eq!(e, "t.toml: machine \"Shop router\": its post property `slow` is \"yes\" (a text), but the post \"T\" wants true or false");
+    assert!(err(&[("n", PropValue::Number(1.5))]).contains("`n` is 1.5 (a number), but the post \"T\" wants a whole number"));
+    assert!(err(&[("mode", PropValue::Text("c".into()))]).contains("`mode` is \"c\" (a text), but the post \"T\" wants one of \"a\", \"b\""));
+    // an unknown name is an error, not a value left at its default: a mistyped name would otherwise leave a setting off
+    let e = err(&[("slwo", PropValue::Bool(true))]);
+    assert!(e.contains("machine \"Shop router\": its post property `slwo` is not a property of the post \"T\" (its properties: mode, n, slow)"), "{e}");
+    let e = builtin(Dialect::Grbl).render(&prog, &PostCtx { machine: &m, props: &props(&[("numbered", PropValue::Bool(true))]), safe_z: 5.0 }).unwrap_err();
+    assert!(e.message.contains("`numbered` is not a property of the post \"GRBL\" (its properties: arcs, end_code, line_numbers, start_code)"), "{e}");
+}
+
+#[test]
+fn a_property_a_template_writes_in_a_line_must_be_one_line() {
+    let p = pkg("[properties]\nnote = { type = \"text\", default = \"\" }\nstart_code = { type = \"text\", default = \"\" }\n[templates]\non_open = \"({prop.note})\"\n");
+    let prog = Program { meta: Meta { start_at: 1, ..Meta::default() }, events: vec![Event::Setup, rapid(None, None, Some(5.0))] };
+    let e = p.render(&prog, &PostCtx { machine: &MACHINE, props: &props(&[("note", PropValue::Text("a\nb".into()))]), safe_z: 5.0 }).unwrap_err();
+    assert!(e.message.contains("`note` has more than one line") && e.message.contains("{prop.note}"), "{e}");
+    // the machine's start code is lines by nature: the engine puts each in, the template does not write it
+    let r = render_props(&p, &prog, &props(&[("start_code", PropValue::Text("M8\nG4 P1".into()))]));
+    assert_eq!(r.lines, vec!["()", "M8", "G4 P1", "G0 Z5"]);
+}
+
+#[test]
+fn the_names_putiacnc_reads_must_have_their_type() {
+    for (key, bad) in [(LINE_NUMBERS, "text"), (ARCS, "int"), (START_CODE, "bool"), (END_CODE, "number"), (STOP_SPINDLE_BEFORE_TOOL_CHANGE, "text")] {
+        let default = match bad { "text" => "\"x\"", "int" | "number" => "1", _ => "true" };
+        let e = load_err(&format!("[properties]\n{key} = {{ type = \"{bad}\", default = {default} }}\n"));
+        assert_eq!(e.line, Some(5), "{key}");
+        assert!(e.message.contains(&format!("property `{key}`: PutiaCNC reads this name itself")), "{e}");
+    }
+}
+
+#[test]
+fn a_dwell_the_controller_cannot_do_is_left_out_with_a_note() {
+    let prog = Program { meta: Meta::default(), events: vec![Event::Dwell { seconds: 0.5, why: DwellWhy::Requested }, rapid(None, None, Some(5.0)), Event::Dwell { seconds: 0.25, why: DwellWhy::Requested }] };
+    let r = render_with(&pkg("[caps]\ndwell = \"none\"\n"), &prog);
+    assert_eq!(r.lines, vec!["G0 Z5"]);
+    assert_eq!(r.notes, vec!["This post cannot dwell (caps.dwell = \"none\"): 2 requested pauses (G4) were left out.".to_string()]);
+    // a post that dwells: no note; arcs fitted around a dwell do not count it twice
+    assert!(render_with(&pkg(""), &prog).notes.is_empty());
+    let (mut c, first) = circle_program();
+    c.events.insert(first + 20, Event::Dwell { seconds: 0.5, why: DwellWhy::Requested });
+    let r = render_props(&pkg(&format!("[caps]\ndwell = \"none\"\n{MACHINE_PROPS}")), &c, &props(&[(ARCS, PropValue::Bool(true))]));
+    assert_eq!(r.notes, vec!["This post cannot dwell (caps.dwell = \"none\"): 1 requested pause (G4) was left out.".to_string()]);
 }

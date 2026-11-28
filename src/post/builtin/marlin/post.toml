@@ -17,6 +17,12 @@ dwell = "milliseconds"    # Marlin's G4 reads P as milliseconds (S would be seco
 comments = "semicolon"    # (text) is written as ; text, also in the machine's own start and end code
 wcs_count = 1             # no coordinate systems to pick: the operator sets the zero with G92
 
+[properties]              # set per machine in File → Machines (saved in its machine.json as post_props); the engine reads these names
+line_numbers = { type = "bool", default = false, title = "Line numbers (N10, N20…)" }
+arcs = { type = "bool", default = false, title = "Arcs (G2/G3) for circles and rounded corners" }
+start_code = { type = "text", default = "", title = "Start code: your own lines after the setup, before the first move" }
+end_code = { type = "text", default = "", title = "End code: your own lines just before the program ends" }
+
 [format]
 xyz = { decimals = 3, inch_decimals = 4, length = true }
 feed = { decimals = 1, inch_decimals = 2, length = true }

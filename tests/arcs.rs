@@ -37,9 +37,9 @@ fn walk(g: &str) -> (f64, f64, usize) {
 fn arcs_keep_the_path_and_shorten_the_file() {
     for name in ["outside_holes", "pocket_island", "vbit_profile", "two_ops_toolchange"] {
         let mut p = load_project(&sample(name)).unwrap();
-        p.data.machine.get_or_insert_with(Default::default).arcs = Some(false);
+        putiacnc_core::machines::set_prop(p.data.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(false));
         let plain = generate(&p.data, Units::Metric).unwrap();
-        p.data.machine.as_mut().unwrap().arcs = Some(true);
+        putiacnc_core::machines::set_prop(p.data.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(true));
         let arc = generate(&p.data, Units::Metric).unwrap();
         let (lp, _, n0) = walk(&plain.gcode());
         let (la, gap, n1) = walk(&arc.gcode());
@@ -59,7 +59,7 @@ fn arcs_keep_the_path_and_shorten_the_file() {
 fn off_by_default_and_in_inches() {
     let mut p = load_project(&sample("outside_holes")).unwrap();
     assert!(!generate(&p.data, Units::Metric).unwrap().gcode().contains("G2 "));
-    p.data.machine.get_or_insert_with(Default::default).arcs = Some(true);
+    putiacnc_core::machines::set_prop(p.data.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(true));
     let g = generate(&p.data, Units::Imperial).unwrap().gcode();
     let (_, gap, n) = walk(&g);
     assert!(n > 0 && gap < 0.004 / 25.4 * 2.0, "inches: {n} arcs, gap {gap}");

@@ -28,7 +28,7 @@ fn grbl_has_six_systems_and_mach_nine() {
     let mut d = project();
     d.job.wcs = 7; // G59.2: not for GRBL, so it falls back to G54 rather than writing a word the controller rejects
     assert_eq!(words(&generate(&d, Units::Metric).unwrap().gcode()), ["G54"]);
-    d.job.post = "mach".into();
+    d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach"));
     assert_eq!(words(&generate(&d, Units::Metric).unwrap().gcode()), ["G59.2"]);
 }
 
