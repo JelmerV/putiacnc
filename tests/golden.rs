@@ -116,7 +116,7 @@ fn vcarve_with_flat_tool_is_an_error() {
 }
 
 // ================================================================================================================
-// The golden matrix (phase 0 of docs/post-processor-spec.md): the full output of every example project and every
+// The golden matrix (phase 0 of docs/devlog/post-processors-and-machines/spec.md): the full output of every example project and every
 // built-in sample, in every built-in dialect, both unit systems, arcs off and on, as one file and split per tool.
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================

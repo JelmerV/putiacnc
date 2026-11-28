@@ -1,4 +1,4 @@
-//! Phase 3 of docs/post-processor-spec.md: tool numbers from the machine's tool rack, the tool or the order of first use; the new
+//! Phase 3 of docs/devlog/post-processors-and-machines/spec.md: tool numbers from the machine's tool rack, the tool or the order of first use; the new
 //! fields in old files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
 //! posts that must fail.
 use putiacnc_core::machines::Machines;

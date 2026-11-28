@@ -1,7 +1,7 @@
 # Golden G-code
 
 These files freeze what PutiaCNC writes today, so a refactor (the post-processor work in
-`docs/post-processor-spec.md`) can prove it changes nothing by accident. `tests/golden.rs` (module `matrix`)
+[`docs/devlog/post-processors-and-machines/spec.md`](../../docs/devlog/post-processors-and-machines/spec.md)) can prove it changes nothing by accident. `tests/golden.rs` (module `matrix`)
 regenerates every file and compares it **byte for byte**.
 
 ## What is here

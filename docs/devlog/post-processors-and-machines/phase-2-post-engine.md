@@ -137,7 +137,7 @@ on purpose so that it stays identical by construction (both phase 4a items, see 
 unknown at the start of a range until both X and Y have been seen, as in the text; and it reads X/Y words from the text of
 non-move lines, as the text fitter did.
 
-## Spec changes (`docs/post-processor-spec.md`)
+## Spec changes ([`spec.md`](spec.md))
 
 - IR: an "As built (phases 1 and 2)" paragraph (Setup, the markers, no `next`, `write_feed`, boxed `Arc`, `u32` numbers, Meta).
 - "Arcs are fitted on the IR": done, by the engine; the text fitter is a wrapper.

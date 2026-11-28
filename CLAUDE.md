@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 PutiaCNC fork: 2.5D CAM in Rust. Core crate (`src/`, lib `putiacnc_core`, CLI `putia-gcode`) and the egui desktop
-app (`gui/`, binary `putiacnc`). Current work: the post-processor plugin system in `docs/post-processor-spec.md`.
+app (`gui/`, binary `putiacnc`). Current work, its spec and its status: `docs/devlog/README.md`.
 Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
 
 ## Build and test
