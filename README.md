@@ -107,7 +107,12 @@ The interface is in English and Italian (File → Preferences → Language; it f
 
 ## Command line
 
-    cargo run --release --bin putia-gcode -- project.json [--imperial] [-o out.nc]
+    cargo run --release --bin putia-gcode -- project.json [--machine <folder>] [--imperial] [-o out.nc]
+    cargo run --release --bin putia-gcode -- --check-post <folder | post.toml | builtin:grbl>
+
+The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
+uses the machine in a folder (`machine.json`, and `post.toml` for a post of its own) instead; `-o` without an extension takes the
+post's. `--check-post` lints a post and prints the test program it writes ([docs/posts/authoring.md](docs/posts/authoring.md)).
 
 ---
 
@@ -130,7 +135,7 @@ It turns a project into G-code (GRBL, Mach3 or LinuxCNC); its output is pinned b
 | `src/reliefshapes.rs` | Relief from shapes: closed shapes to a height map (flat, rounded, dome, slope profiles; holes by nesting). |
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
-| `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.json [--imperial] [-o out.nc]` |
+| `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]`, `putia-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output. |
 | `tests/data/` | Eight projects with their reference G-code and time estimate. |

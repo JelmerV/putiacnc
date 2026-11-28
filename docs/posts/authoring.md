@@ -6,17 +6,18 @@ the motion group and one small text template per event. The five built-in dialec
 binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
 [`docs/post-processor-spec.md`](../post-processor-spec.md); this page is the reference for writing one.
 
-Phase 2 status: the engine and the built-ins are in place and a job still picks its built-in with its `post` setting.
-Machine folders with their own `post.toml`, property values saved with the machine, Rhai handlers and
-`putia-gcode --check-post` come in later phases. Until then, check a package with
+Phase 4a status: the post belongs to the machine. A machine names a built-in (`"post": "builtin:grbl"`) or has its own
+package in its folder (`"post": "local"`, see "A machine with its own post" below), and its property values are saved with it.
+Rhai handlers come in a later phase. Check a package with
 
 ```bash
-cargo run --example check_post -- path/to/post.toml          # or builtin:grbl, builtin:mach, ...
-cargo run --example check_post -- path/to/post.toml --imperial
+putia-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
+putia-gcode --check-post path/to/machine-folder --imperial
 ```
 
-It prints a load error (file, line, what to do) and exits with 1, or the capabilities and the fixed test program
-(`post::test_program`: two tools, every kind of event, an arc and a stop) as your package writes it.
+(`cargo run --bin putia-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
+exits with 1, or the capabilities and properties (with the machine's values, for a machine folder) on stderr and the fixed test
+program (`post::test_program`: two tools, every kind of event, an arc and a stop) as your package writes it on stdout.
 
 ## The worked example: GRBL
 
@@ -31,6 +32,8 @@ line_ending = "lf"
 ```
 
 `format_version` must be `1`: a manifest for another version is refused with a message, before anything else is read.
+`extension` is the file name's ending when the export or `putia-gcode -o` is given a name without one; `line_ending = "crlf"`
+ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PutiaCNC always did.
 
 ```toml
 [caps]
@@ -59,6 +62,18 @@ The generator reads the capabilities **before** it generates, so they decide whi
 | `comments` | `paren`, `semicolon`, `none` | How comment lines are written (see Templates). |
 | `wcs_count` | `6` | Work offsets the controller has: 1 to 9. The job's choice beyond that is written as G54. |
 | `max_line_len` | none | A longer line stops the export. |
+
+```toml
+[properties]
+line_numbers = { type = "bool", default = false, title = "Line numbers (N10, N20…)" }
+arcs = { type = "bool", default = false, title = "Arcs (G2/G3) for circles and rounded corners" }
+start_code = { type = "text", default = "", title = "Start code: your own lines after the setup, before the first move" }
+end_code = { type = "text", default = "", title = "End code: your own lines just before the program ends" }
+```
+
+The settings of the machine manager's G-code block, as properties (see "Properties" below): PutiaCNC reads these four names
+itself. A post that leaves one out has no such setting (no line numbers, arcs only for trochoidal loops, no start or end code),
+and the machine manager greys the control out.
 
 ```toml
 [format]
@@ -130,7 +145,7 @@ M2
 """
 ```
 
-What it writes for the test program (`cargo run --example check_post -- builtin:grbl`):
+What it writes for the test program (`putia-gcode --check-post builtin:grbl`):
 
 ```
 (PutiaCNC - test program)
@@ -233,10 +248,12 @@ template that writes nothing for one of them stops the export, so a stop can nev
   flag, property, handler or key is an error with the file, the line and the fix, and so is a word or variable used in a
   handler where it has no value (`{tool.number}` in `on_rapid`).
 
-Arcs need no template work: the engine fits runs of short cuts as arcs (on the numbers as your formats write them) and
-renders each through `on_circular`, in any format, whenever `caps.arcs` is not `none` and the machine has arcs switched on
-(trochoidal loops always). Line numbers (`N10`, step 10) and the machine's own start and end code are added by the engine
-after everything else, for every package.
+Arcs need no template work: the engine fits runs of short cuts as arcs (on the numbers as your formats write them, from where
+the program has the tool; the text of other lines, a stop message or a tool name, gives no position) and renders each through
+`on_circular`, in any format, whenever `caps.arcs` is not `none` and the machine has the `arcs` property on (trochoidal loops
+always). Line numbers (`N10`, step 10) and the machine's own start and end code are added by the engine after everything else,
+for a package that has the `line_numbers`, `start_code` and `end_code` properties. With `caps.dwell = "none"` a requested dwell
+(a pen's rest) is left out and the export notes how many.
 
 ## Properties
 
@@ -247,13 +264,64 @@ park_z = { type = "number", default = 30, title = "Park height" }
 ```
 
 Types: `bool`, `int`, `number`, `text`, `enum` (with `options = ["a", "b"]`). A `bool` property switches `?name:` lines;
-any property is written with `{prop.name}`. Phase 4a shows them in the machine manager and saves the values with the
-machine; until then the defaults apply.
+any property is written with `{prop.name}` (a value written that way must be one line).
 
-One property name is **well known**: `stop_spindle_before_tool_change`. When it is on (the machine's value, else the
-package's default) and the post is an `atc` post, the export reads the finished text and refuses it if any `M6` comes while
-the spindle runs (an `M3` with no `M5` since). The check reads the text, not the template, so a package can write the `M5`
-any way it likes; it only has to be there.
+The values are the machine's: `post_props` in its `machine.json` (and in the project's copy of the machine), a property left
+out takes the package's default. The machine manager writes them (phase 4c generates a form for any package; phase 4a's
+window has the switches of the four names below).
+
+```json
+"post": "local",
+"post_props": { "stop_spindle_before_tool_change": true, "line_numbers": true, "start_code": "M8\nG4 P1" }
+```
+
+A value of the wrong type (`"line_numbers": "yes"`, an enum value not among its options) and a name the package does not have
+(a typo such as `stop_spindel_before_tool_change`) stop the export with the machine, the property and what it must be: a
+mistyped name would otherwise leave a setting the person believes is on at its default. A whole number is fine for a `number`.
+
+Five property names are **well known**: PutiaCNC reads them itself, so a package that has one must give it this type.
+
+| Name | Type | What reads it |
+|---|---|---|
+| `line_numbers` | bool | the engine numbers every line (`N10`, step 10), after everything else |
+| `arcs` | bool | the engine fits arcs over the whole program, not only trochoidal loops |
+| `start_code`, `end_code` | text | the engine puts these lines in before the first lift and before the last line (blank lines and the spaces around a line left out; whole-line `( … )` in the comment style) |
+| `stop_spindle_before_tool_change` | bool | the export's tool-changer check (below) |
+
+When `stop_spindle_before_tool_change` is on (the machine's value, else the package's default) and the post is an `atc`
+post, the export reads the finished text and refuses it if any `M6` comes while the spindle runs (an `M3` with no `M5`
+since). The check reads the text, not the template, so a package can write the `M5` any way it likes; it only has to be there.
+
+## A machine with its own post
+
+A machine is a folder under PutiaCNC's config folder (`~/.config/putiacnc/machines/<folder>/` on Linux, set
+`PUTIACNC_CONFIG_DIR` to use another): `machine.json` with the machine's settings, and for a post of its own the package
+beside it.
+
+```
+machines/tx35/
+  machine.json     # "post": "local", "post_props": {...}, the tool rack ("toolTable"), work area, speeds...
+  post.toml        # the package: this page
+```
+
+Edit `post.toml` there. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
+files and their SHA-256 (`post_package`), so the project writes the same G-code on any computer and generating reads no
+file. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
+project's copy); the app takes the folder's when the project is opened and says so (asking first is phase 4c). A package that
+does not load, or a machine with `"post": "local"` and no `post.toml`, stops the export with the machine, the folder, the file,
+the line and the fix: there is never a silent fall back to a built-in.
+
+```bash
+putia-gcode job.project.json --machine ~/.config/putiacnc/machines/tx35 -o job      # job.nc (the post's extension)
+putia-gcode --check-post ~/.config/putiacnc/machines/tx35                            # with the machine's property values
+```
+
+`--machine` uses the folder's machine (its post, properties and tool rack) instead of the project's copy. A user post writes
+millimetres only: an inch program (`--imperial`, a machine set to inches) is refused with a message. To start from a
+built-in, copy its manifest from [`src/post/builtin/`](../../src/post/builtin) into the folder and set `"post": "local"`; the
+same project then writes the same bytes until you change it. File → Machines → Export writes the folder as one
+`.putiamachine` file (a zip of `machine.json` and the post files; a post that does not load is not exported), and "From a
+file…" imports one into a new folder.
 
 ## What the export checks in your text
 
@@ -276,7 +344,7 @@ last motion (`X76.242Y69.401`), padded numbers and line numbers. Two checks stop
 
 ## Sketch: the TX-35 manifest of the spec
 
-The TX-35 package itself comes in phase 4a. Its manifest as the spec shows it (section "Post packages") loads and renders
+The TX-35 package itself comes in phase 4b. Its manifest as the spec shows it (section "Post packages") loads and renders
 today, which the test `the_tx35_manifest_of_the_spec_loads_and_renders` checks against the spec's own text. For the test
 program it writes, among others:
 
@@ -302,8 +370,9 @@ M30
 ```
 
 That is the VCarve output's form: no spaces, padded decimals (`trim = false`), `G1` and `F` written only when they change,
-`M06T#` and `G43H#` with the tool's number, no comments. What phase 4a still has to settle (see the implementation log):
+`M06T#` and `G43H#` with the tool's number, no comments. What phase 4b still has to settle (see the implementation log):
 the generator's own `SpindleOn` event also reaches `on_command` (`M3 S18000` after the template's `S18000M03`), the
 generator's `M5` before a change doubles the template's `?stop_spindle_before_tool_change: M5`, and `{Z:park}` writes the
 current height rather than a park height of the machine. The rack slot numbers came with phase 3: with the machine's tool
-rack set, `M06T{tool.number}` writes the slot.
+rack set, `M06T{tool.number}` writes the slot. Since phase 4a `stop_spindle_before_tool_change` and `preselect_next_tool` take
+the machine's values.
