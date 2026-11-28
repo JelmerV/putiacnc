@@ -11,6 +11,7 @@ pub mod checks;
 pub mod history;
 pub mod selection;
 pub mod number;
+pub mod path_cues;
 pub mod summary;
 pub mod verify;
 pub mod crosscheck;

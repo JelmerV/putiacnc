@@ -158,6 +158,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             crate::widgets::check(ui, &mut app.show_toolpath, tr("Toolpaths"));
             crate::widgets::check(ui, &mut app.show_rapids, tr("Rapid moves"));
             crate::widgets::check(ui, &mut app.show_badges, tr("Operation badges on shapes"));
+            let mut cues=app.prefs.show_cut_cues.unwrap_or(true);if crate::widgets::check(ui,&mut cues,tr("Cut direction and start markers")).changed(){app.prefs.show_cut_cues=Some(cues);}
             ui.separator();
             crate::widgets::check(ui, &mut app.show_machine_area, tr("Machine work area"));
             crate::widgets::check(ui, &mut app.show_clamps, tr("Clamps"));

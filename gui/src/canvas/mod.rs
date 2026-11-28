@@ -995,6 +995,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         }
     }
 
+    if app.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
+
     // previews
     let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);
     let mut hud: Option<String> = None;
