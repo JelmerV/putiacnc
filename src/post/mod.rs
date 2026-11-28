@@ -16,9 +16,11 @@ use std::collections::BTreeMap;
 
 pub mod builtin;
 pub mod check;
+pub mod describe;
 mod engine;
 pub mod machine;
 mod manifest;
+pub mod props;
 mod template;
 pub mod text;
 #[cfg(test)]
