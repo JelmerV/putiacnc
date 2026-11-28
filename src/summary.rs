@@ -27,6 +27,15 @@ fn strip_number(l: &str) -> &str {
     l
 }
 
+/// Where the text of the stock comment ("Stock 200 x 150 x 12 mm; XY0 = ...", or "Plug piece ..." once `pieces` has named a plug's
+/// file) starts in a program line, in either comment style a post writes: `(Stock ...)` or `; Stock ...` (Marlin), numbered or not.
+/// `None` for any other line.
+pub(crate) fn stock_comment_at(line: &str) -> Option<usize> {
+    let body = strip_number(line);
+    let rest = body.strip_prefix('(').or_else(|| body.strip_prefix(';').map(str::trim_start))?;
+    (rest.starts_with("Stock ") || rest.starts_with("Plug piece ")).then(|| line.len() - rest.len())
+}
+
 /// "2 min 8 s", "45 s", "1 h 05 min".
 pub fn duration(min: f64) -> String {
     let s = (min * 60.0).round().max(0.0) as u64;
@@ -50,8 +59,13 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     let mut rows = Vec::new();
 
     // zero: the header comment says it, for the main piece and for a plug piece alike
-    if let Some(h) = l.iter().find(|x| x.starts_with("(Stock ")) {
-        if let Some((_, z)) = h.trim_end_matches(')').split_once("; ") { rows.push(row(tr("Zero"), tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &data.wcs_name())]), false)); }
+    if let Some(h) = l.iter().find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')'))) {
+        if let Some((_, z)) = h.split_once("; ") {
+            // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
+            let wcs = data.wcs_name();
+            let selects = l.iter().any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
+            rows.push(row(tr("Zero"), if selects { tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)]) } else { z.to_string() }, false));
+        }
     }
 
     // the first sideways move with no lift before it: the tool goes wherever it stands

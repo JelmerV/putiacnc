@@ -83,9 +83,11 @@ pub fn generate_parts(data: &ProjectData, units: Units) -> Result<Vec<PartOutput
         out.notes.retain(|n| !(crate::toolpath::is_no_shapes_note(n) && *n != crate::toolpath::no_shapes_note(pj.op_index)));
         // the header says what this file is: the plug's piece, not "the stock"
         let replaces = pj.op_index_piece_same(data);
-        if let Some(l) = out.lines.iter_mut().find(|l| l.contains("(Stock ")) {
-            *l = l.replacen("(Stock ", "(Plug piece ", 1).replacen("of stock", "of the piece", 1);
-            if replaces { if let Some(i) = l.find(';') { l.insert_str(i, " [replaces the main stock, same work zero]"); } }
+        // the comment is "(Stock ...)" or, in a post that writes "; " comments (Marlin), "; Stock ..."
+        if let Some((l, i)) = out.lines.iter_mut().find_map(|l| crate::summary::stock_comment_at(l).map(|i| (l, i))) {
+            let mut text = l[i..].replacen("Stock ", "Plug piece ", 1).replacen("of stock", "of the piece", 1);
+            if replaces { if let Some(k) = text.find("; ") { text.insert_str(k, " [replaces the main stock, same work zero]"); } }
+            l.replace_range(i.., &text);
         }
         crate::summary::add_header(&mut out, &pj.data, units, true);
         parts.push(PartOutput { piece: Some(pj), out });
@@ -160,6 +162,36 @@ mod tests {
         assert_eq!(file_suffix(&parts, 1), "-plug");
         // no note about operations that belong to the other file
         assert!(!main.notes.iter().chain(plug.notes.iter()).any(|n| n.ends_with("has no shapes.")), "{:?} {:?}", main.notes, plug.notes);
+    }
+
+    /// The project on a machine with the built-in Marlin post, which writes "; " comments.
+    fn on_marlin(d: &ProjectData) -> ProjectData {
+        let mut d = d.clone();
+        let m = crate::model::Machine { post: Some(crate::post::builtin_ref("marlin")), ..Default::default() };
+        crate::machines::apply_to_project(&mut d, &m);
+        d
+    }
+
+    #[test]
+    fn a_marlin_plug_file_names_the_piece_not_the_stock() {
+        let d = on_marlin(&inlay_with_piece());
+        let parts = generate_parts(&d, Units::Metric).unwrap();
+        let (main, plug) = (&parts[0].out.lines, &parts[1].out.lines);
+        assert!(main.iter().any(|l| l == "; Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface"), "{main:?}");
+        assert!(plug.iter().any(|l| l == "; Plug piece 200 x 150 x 8 mm; XY0 = lower-left corner of the piece, Z0 = top surface"), "{plug:?}");
+        assert!(!plug.iter().any(|l| l.contains("Stock ")), "{plug:?}");
+        // the summary reads the zero from that line in both files
+        for lines in [main, plug] {
+            let zero = lines.iter().find(|l| l.starts_with("; Zero:")).unwrap_or_else(|| panic!("no zero row: {lines:?}"));
+            // Marlin has no coordinate systems (the zero is set with G92): no "in G54"
+            assert!(zero.contains("lower-left corner") && !zero.contains("G54"), "{zero}");
+        }
+        // a piece in place of the main stock: the note goes before the zero, not before the comment's own ";"
+        let mut d = d;
+        d.ops[1].p.piece.as_mut().unwrap().same = true;
+        let parts = generate_parts(&d, Units::Metric).unwrap();
+        let want = "; Plug piece 200 x 150 x 8 mm [replaces the main stock, same work zero]; XY0 = lower-left corner of the piece, Z0 = top surface";
+        assert!(parts[1].out.lines.iter().any(|l| l == want), "{:?}", parts[1].out.lines);
     }
 
     #[test]
