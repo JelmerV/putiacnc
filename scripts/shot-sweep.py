@@ -55,6 +55,16 @@ STATES = [
     ("dialog-time", "two_ops_toolchange", {"PUTIACNC_SHOW_TIME": "1"}, 5),
     ("dialog-checks", "outside_holes", {"PUTIACNC_SHOW_CHECKS": "1"}, 6),
     ("hidden-panels", "outside_holes", {"PUTIACNC_HIDE": "left,right"}, 4),
+    # phase 4c: the machine manager's Post and Tool rack tabs, Test post, the tool manager's slots, the export window of a tool changer,
+    # the import window, and a G-code line of the TX-35 (no spaces, modal moves) selected with its step in the 3D preview
+    ("dialog-machines-post", "tx35_two_tools", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "post"}, 5),
+    ("dialog-machines-post-grbl", "two_ops_toolchange", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "post"}, 5),
+    ("dialog-machines-rack", "tx35_two_tools", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "rack"}, 5),
+    ("dialog-test-post", "tx35_two_tools", {"PUTIACNC_TEST_POST": "1"}, 5),
+    ("dialog-tools-slots", "tx35_two_tools", {"PUTIACNC_SHOW_TOOLS": "1", "PUTIACNC_TOOL_SEL": "id:tx35-6mm-flat"}, 5),
+    ("dialog-export-tx35", "tx35_two_tools", {"PUTIACNC_SHOW_EXPORT": "1"}, 6),
+    ("dialog-import-machine", "outside_holes", {"PUTIACNC_IMPORT_MACHINE": "@tx35.putiamachine"}, 5),
+    ("3d-gcode-line-tx35", "tx35_two_tools", {"PUTIACNC_VIEW": "3d", "PUTIACNC_TAB_GCODE": "1", "PUTIACNC_GCODE_LINE": "20"}, 8),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]
@@ -143,6 +153,11 @@ def main():
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
         os.makedirs(os.path.join(OUT, d))
+    # the TX-35's machine folder as a .putiamachine (a zip of its files at the top), for the import window
+    import zipfile
+    with zipfile.ZipFile(os.path.join(OUT, "tx35.putiamachine"), "w", zipfile.ZIP_DEFLATED) as z:
+        for f in ("machine.json", "post.toml"):
+            z.write(os.path.join(ROOT, "examples", "machines", "tx35", f), f)
     base = os.path.join(OUT, "baseline")
     os.makedirs(base, exist_ok=True)
     total = len(states) * len(sizes) * len(themes)
@@ -157,6 +172,9 @@ def main():
                 out = os.path.join(OUT, "out", tag + ".png")
                 cmd = ["sh", os.path.join(HERE, "shot.sh"), "-w", size, "-t", theme, "-s", str(wait), "-b", binary, "-o", out]
                 for key, val in env.items():
+                    # "@name": a file this script writes into shot-sweep/ (the TX-35's .putiamachine)
+                    if val.startswith("@"):
+                        val = os.path.join(OUT, val[1:])
                     cmd += ["-e", f"{key}={val}"]
                 cmd.append(os.path.join(DATA, proj if proj.endswith(".json") else proj + ".project.json"))
                 r = subprocess.run(cmd, capture_output=True, text=True)

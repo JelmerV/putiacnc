@@ -146,18 +146,18 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
                 else { top.push(format!("(Before you start: change to {} and touch off Z0 again.)", comment_text(&tool_first))); }
             }
         }
-        let mut lines = std::mem::take(&mut out.lines);
-        if !top.is_empty() { lines.splice(0..0, top.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l))); }
+        // lines added here have no event: `insert_lines` keeps the source map in step
+        let top: Vec<String> = top.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l)).collect();
+        out.insert_lines(0, top);
         if let Some(m) = after {
             // before the lift and the stop at the end, so the program still ends with its own last line
             if gi + 1 < n {
-                let at = lines.iter().rposition(|x| x.trim_end().ends_with("M5")).unwrap_or(lines.len());
+                let at = out.lines.iter().rposition(|x| x.trim_end().ends_with("M5")).unwrap_or(out.lines.len());
                 if let Some(l) = crate::post::text::comment_line(out.comments, &format!("After this file: {}", comment_text(&m))) {
-                    lines.insert(at, l);
+                    out.insert_lines(at, vec![l]);
                 }
             }
         }
-        out.lines = lines;
         crate::summary::add_header(&mut out, &d, units, false);
         prev_tool = if two_tools(&main.ops[last]) { None } else { Some(main.ops[last].p.tool.clone()) };
         files.push(SplitFile { ops: g.clone(), suffix, label, out });

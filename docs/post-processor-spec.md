@@ -374,6 +374,54 @@ The capability `tool_numbers` (`[caps]`) decides step 3: `"required"` (the defau
 
 **Export window** uses the post's extension and line ending, and shows capability warnings (for example "this post has no arcs: circles are written as short lines") before saving.
 
+**As built (phase 4c).** Every decision is in the core with a test; the windows draw and call it.
+
+- **Machine manager**: three tabs, Machine (the old form without the post), **Post** and **Tool rack**. The Post tab picks one of the five
+  built-ins or the machine's own post (`machines::set_post`: the property values the new post shares are kept, the others dropped and
+  named), **Customise…** (`Store::customise`: the built-in's `post.toml` written into the machine's folder, the machine switched to
+  `"post": "local"`; the text is the built-in's, name included, so the G-code is the same until the file is edited; a `post.toml` already
+  there is replaced only after asking, or kept with "Use the one in the folder", `Store::use_own_post`), **Open folder** (`Store::folder_of`
+  in the file manager), **Reload** (`Store::reload`: the folder's post files onto the list machine, and through `apply_to_project` onto the
+  project), the capabilities in one line (`post::describe::caps_summary`, e.g. "ATC, G43 H, XY arcs, no dwell, no comments, mm, CRLF .nc"),
+  and what stops the machine from exporting (`machines::post_issues`: the load error with its file, line and fix, or a value the post refuses;
+  the machine is marked ⚠ in the list).
+- **Properties form** from `[properties]`, in the manifest's order (`Package::properties_in_file_order`): bool → checkbox, int/number → a
+  field (a length such as `park_z` in the app's units, `post::props::is_length`), enum → drop-down, text → a multi-line field (one line when a
+  template writes it in a line); each with its title (translated for the built-ins' and the TX-35's) and its help on the control and the title.
+  A value is read by `post::props::parse_input` and saved only when `Package::check_prop` accepts it, the same check the export makes
+  (`prop_values` uses it); a refused value is shown at its field and never saved. A value equal to the post's default is not stored
+  (`machines::set_prop`): the machine keeps what differs, and follows the post's default when the post changes it. The phase 4a switches for
+  line numbers, arcs and the start/end code are this form now.
+- **Test post** (a window): the post's `post.toml` beside the test program it writes, both read-only with line numbers, and above them the
+  capabilities, the settings with the machine's values, the notes or the error: the report of `post::check::check_machine`, the function
+  `putia-gcode --check-post <folder>` prints (a test asserts they are equal).
+- **Tool rack tab**: a row per slot with the tool (picked from the library, shown by shape, name and size, never by id), the slot (`T`) and an
+  optional `H`; add, remove, sort by slot; `toolnum::rack_problems` shows a slot two rows share, a tool in two rows, slot 0 and a tool the
+  library lacks at the row (the clash rule is `toolnum::same`, which `resolve` uses too). The tool manager shows each tool's slot on the
+  project's machine, with a button to the tab.
+- **The project's copy against the installed post**: when a project opens whose copy differs (`machines::post_difference`: both names and
+  hashes, the folder, the lines of each file that differ, the settings that differ), the app asks "Use the machine's current post / Keep the
+  project's post". While the question is open, and when it is closed without an answer, the installed post is in use (the old rule) and the
+  banner says so; "Keep" holds (`machines::apply_keeping_post`: the rest of the machine, rack and safe Z included, is the installed one's)
+  until another machine is picked or the machine's post is changed on the Post tab. `installed_post_note` (the CLI's note) reads the same
+  facts.
+- **Safe Z**: a machine of the list always has one; a machine loaded without one gets `machines::DEFAULT_SAFE_Z` (5 mm), never the safe Z
+  of the project that is open (`Store::load`, imports; a project's own machine copy takes that project's, `adopt_from_project`).
+- **G-code tab and 3D preview**: `Output.source` (the post's `Rendered.source`) is kept on the output and shifted by
+  `Output::insert_lines` when the summary header and the split comments are added (their lines have no event; a plug piece renames its
+  stock line in place). `gcodelink` links a line to the preview's steps through it: every line of the event of the step in progress is
+  highlighted, a click on any line of an event goes to just before that event's first step, and the 3D preview draws the steps of the
+  highlighted lines in amber. `replay` still reads the text for the preview itself; nothing reads the dialect for the link.
+- **Export window**: the post's name, extension and line ending, and `post::describe::export_info`'s warnings before saving: no arcs; a tool
+  changer: check the rack's slots and measured offsets, with the slots the program writes (`T11/H11, T10/H10`); no spindle control; no
+  comments; and for a tool changer with tools numbered by first use, in a split export, that each file is numbered on its own. The window
+  opens when there is something to choose or to say. The save dialog proposes the post's extension; files are written by
+  `Output::program_text`.
+- **File → Import machine… / Export machine…**: the import window shows what a `.putiamachine` holds (`machines::preview_import`: the
+  machine, its post and whether it loads, its settings, its rack by tool name) and, when a machine of the list has its id, asks to replace it
+  (`Store::import_replacing`: the old folder goes to `machines/.deleted/`) or add it as a new machine; a post that does not load is imported
+  as it is and the machine is marked. Export writes the project's machine.
+
 **CLI**
 
 ```bash

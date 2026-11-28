@@ -13,6 +13,7 @@ pub mod selection;
 pub mod summary;
 pub mod verify;
 pub mod crosscheck;
+pub mod gcodelink;
 pub mod toolnum;
 pub mod cleanup;
 pub mod clip;

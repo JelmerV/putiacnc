@@ -296,12 +296,12 @@ pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: boo
         }
         if !line.is_empty() { flush(&mut line, &mut first); }
     }
-    let head = head.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l));
+    let head: Vec<String> = head.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l)).collect();
+    // the header has no event: the source map shifts by its length (`Output::insert_lines`); numbered lines are numbered again from N10
     let numbered = out.numbered;
-    let mut old: Vec<String> = std::mem::take(&mut out.lines);
-    if numbered { old = old.iter().map(|l| strip_number(l).to_string()).collect(); }
-    let head = head.chain(old).collect();
-    out.lines = if numbered { crate::toolpath::number_lines(head) } else { head };
+    if numbered { for l in out.lines.iter_mut() { *l = strip_number(l).to_string(); } }
+    out.insert_lines(0, head);
+    if numbered { out.lines = crate::toolpath::number_lines(std::mem::take(&mut out.lines)); }
 }
 
 #[cfg(test)]

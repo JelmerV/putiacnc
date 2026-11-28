@@ -61,6 +61,11 @@ pub struct Output {
     /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `pieces` edit these lines
     /// afterwards (a header, file comments), so for their outputs the lines hold more than `program` renders.
     pub lines: Vec<String>,
+    /// The source map, one entry per line of `lines`: the index of the event in `program` that wrote the line (`Rendered.source`), `None`
+    /// for the machine's own start and end code and for the lines added after rendering (the summary header, the comments of `split`).
+    /// Lines are only ever added through [`Output::insert_lines`], which keeps the two in step. The G-code tab and the 3D preview link a
+    /// line to its step through it (`gcodelink`), whatever the post writes.
+    pub source: Vec<Option<usize>>,
     /// What the generator decided, as events (`program.rs`), before it was written as text.
     pub program: Program,
     pub moves: Vec<Move>,
@@ -95,6 +100,17 @@ impl Output {
                 s
             }
         }
+    }
+
+    /// Puts `new` in before line `at` (at most the end), with no event in the source map: the summary header, the comments of a split
+    /// file. The one way lines are added after rendering, so `source` always has one entry per line.
+    pub fn insert_lines(&mut self, at: usize, new: Vec<String>) {
+        let at = at.min(self.lines.len());
+        // an output made by hand (tests) may have no map: it gets one of the right length first
+        if self.source.len() != self.lines.len() { self.source.resize(self.lines.len(), None); }
+        let n = new.len();
+        self.lines.splice(at..at, new);
+        self.source.splice(at..at, std::iter::repeat_n(None, n));
     }
 
     /// `path` with the post's extension when it has none ("job" → "job.nc", "job.tap" stays).
@@ -2393,7 +2409,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.time += after - before;
         e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
     }
-    Ok(Output { lines, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
+    Ok(Output { lines, source, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion

@@ -234,6 +234,8 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
     let groups: [(&str, &str); 2] = if app.disp_in { [("in", tr("Imperial")), ("mm", tr("Metric"))] } else { [("mm", tr("Metric")), ("in", tr("Imperial"))] };
     let dark = app.theme.dark;
     let lib = app.tool_libs.current().clone();
+    // each tool's slot in the tool rack of the project's machine (read only; the Tool rack tab of the machine edits it)
+    let rack = rack_machine(app);
     let mut pick: Option<String> = None;
     let mut toggles: Vec<(String, bool)> = Vec::new();   // groups the user clicked: (key, now open)
     ui.horizontal(|ui| {
@@ -285,7 +287,8 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                       ui.painter().circle(at, 4.5, Color32::from_rgb(c[0], c[1], c[2]), egui::Stroke::new(1.0_f32, col.gamma_multiply(0.8)));
                   }
                   let font = egui::TextStyle::Body.resolve(ui.style());
-                  let dia = format!("Ø{}", toollib::fmt_dia(t.dia, &t.sys, false));
+                  let slot = rack.as_ref().and_then(|m| putiacnc_core::toolnum::slot_of(m, &t.id)).map(|s| format!("T{}  ", s.number)).unwrap_or_default();
+                  let dia = format!("{slot}Ø{}", toollib::fmt_dia(t.dia, &t.sys, false));
                   let gd = ui.painter().layout_no_wrap(dia, font.clone(), col.gamma_multiply(0.7));
                   // the name is cut with an ellipsis where it would run into the diameter (the tooltip has the full name)
                   let room = rect.max.x - gd.size().x - 30.0 - (rect.min.x + 36.0);
@@ -618,6 +621,27 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             });
             }
             ui.add_space(8.0);
+            // the tool's slot in the tool rack of the project's machine: shown here, set on the machine's Tool rack tab
+            if let Some(m) = rack_machine(app) {
+                let mut jump = false;
+                egui::Grid::new("tool_form_slot").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
+                    rlabel(ui, lw, tr("Rack slot"));
+                    ui.horizontal(|ui| {
+                        let text = match putiacnc_core::toolnum::slot_of(&m, &t.id) {
+                            Some(s) => tr_f("T{n}, H{h} on \"{machine}\"", &[("n", &s.number), ("h", &s.length_offset.unwrap_or(s.number)), ("machine", &m.name)]),
+                            None => tr_f("not in the tool rack of \"{machine}\"", &[("machine", &m.name)]),
+                        };
+                        let room = (ui.available_width() - 110.0).max(60.0);
+                        let tip = tr("The slot this tool sits in on the project's machine (T#) and its length offset (H#). Set it on the machine's Tool rack tab.");
+                        let r = ui.add(egui::Label::new(crate::widgets::elide_text(ui, &text, room)).sense(egui::Sense::hover())).tip(tip);
+                        let _ = r;
+                        if ui.button(tr("Tool rack…")).on_hover_text(tr("Open the machine's Tool rack tab")).clicked() { jump = true; }
+                    });
+                    ui.end_row();
+                });
+                if jump { app.mach_sel = m.id.clone(); app.mach_tab = crate::machmgr::MachTab::Rack; app.machines_open = true; }
+                ui.add_space(8.0);
+            }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Notes"));
                 changed |= ui.add(egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
@@ -635,6 +659,12 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
     let used = app.project.data.ops.iter().filter(|o| o.p.tool == app.tool_sel).count();
     ui.weak(if used > 0 { tr_n(used as u64, "Used by {n} operation in this project.", "Used by {n} operations in this project.") } else { " ".to_string() });
     units_row(ui, app);
+}
+
+/// The machine whose tool rack the tool manager shows: the project's machine, as the list has it.
+fn rack_machine(app: &App) -> Option<putiacnc_core::model::Machine> {
+    let id = app.project.data.machine.as_ref().map(|m| m.id.clone())?;
+    app.machines.get(&id).cloned()
 }
 
 /// Label right-aligned in a column of width `w`, so it sits next to its field.

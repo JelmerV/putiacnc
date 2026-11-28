@@ -43,6 +43,8 @@ pub struct Package {
     pub(crate) props: Vec<PropDef>,
     /// By property: a template writes its value within a line (`{prop.key}`), so the value must be one line.
     pub(crate) prop_in_line: Vec<bool>,
+    /// By property: where it is written in the manifest (a byte offset), for the form that lists them in the file's order.
+    pub(crate) prop_at: Vec<usize>,
     /// By `Word::idx`.
     pub(crate) words: [WordDef; 8],
     /// The motion codes G0 G1 G2 G3 that are written every time (the others only when the motion changes).
@@ -249,8 +251,10 @@ impl Package {
 
         // properties
         let mut props = Vec::new();
+        let mut prop_at = Vec::new();
         for (key, p) in &m.properties {
             let at = Some(p.span().start);
+            prop_at.push(p.span().start);
             let p = p.get_ref();
             if !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
                 return Err(fail(at, format!("property `{key}`: a name is lowercase letters, digits and _, starting with a letter")));
@@ -375,7 +379,7 @@ impl Package {
         }
 
         Ok(Package {
-            file: file.to_string(), builtin: false, prop_in_line, name: m.post.name.clone(), extension: extension.to_string(),
+            file: file.to_string(), builtin: false, prop_in_line, prop_at, name: m.post.name.clone(), extension: extension.to_string(),
             line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates,
         })
     }

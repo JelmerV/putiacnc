@@ -70,6 +70,13 @@ cargo run -p putiacnc-core --bin putia-i18n -- check de
 - **Technical words.** Use the words people in your country use at the machine. Where the English word is the one in use (dogbone, T-bone, G-code, offset), keep it.
 - Keep the tone of the English: short, plain sentences, said to one person.
 
+## Texts to review
+
+A translator who is not sure of a translation (a technical word with more than one name at the machine, a sentence whose grammar depends on
+a text filled in) puts the text in `locales/<code>-review.csv`, the table `review` writes, with the doubt in its Note column ("Unsure: …").
+A reviewer reads that table first, writes any change in the Correction column, and puts it back with `apply` (above); a row whose
+translation is confirmed is taken out of the file. `locales/it-review.csv` lists the Italian of phase 4c that wants a second opinion.
+
 ## When the English changes
 
 After any change to the texts in the code, run:

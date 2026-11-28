@@ -149,8 +149,46 @@ fn release(asset: bool) -> Release {
         asset: if asset { Some(("PutiaCNC-0.4.0-x86_64.AppImage".into(), "https://example.invalid/PutiaCNC-0.4.0-x86_64.AppImage".into())) } else { None } }
 }
 
+/// The TX-35 of `examples/machines/tx35` in the app's machine list (read from its folder, kept in memory only: these apps never write
+/// the machine folders the other tests of this process share), selected in the machine manager. Returns its id.
+pub fn with_tx35(a: &mut App) -> String {
+    a.mach_store = putiacnc_core::machines::Store::none();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35");
+    let (m, _) = putiacnc_core::machines::read_folder(&dir, "machines/tx35").unwrap();
+    let id = m.id.clone();
+    if a.machines.get(&id).is_none() { a.machines.list.push(m); }
+    a.mach_sel = id.clone();
+    id
+}
+
+/// The TX-35 comparison project open, its toolpath made, with the TX-35 in the list.
+pub fn tx35_project(a: &mut App) {
+    with_tx35(a);
+    a.open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/tx35_two_tools.project.json"));
+    let _ = crate::fuzz::settle(a);
+}
+
+/// A machine whose own post does not load, selected.
+pub fn with_broken_post(a: &mut App) {
+    with_tx35(a);
+    let mut m = a.machines.get("tx35").unwrap().clone();
+    m.id = "broken".into();
+    m.name = "Broken post".into();
+    m.post_package = Some(putiacnc_core::model::PostPackage::new("machines/broken", [("post.toml".to_string(), "[post]\nformat_version = 1\nname = \"B\"\n[caps]\narcs = \"spiral\"\n".to_string())].into()));
+    a.machines.list.push(m);
+    a.mach_sel = "broken".into();
+}
+
+/// The TX-35's own `.putiamachine`, written to the temp folder.
+pub fn tx35_file() -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("putiacnc-audit-tx35-{}.putiamachine", std::process::id()));
+    std::fs::write(&p, putiacnc_core::machines::export_folder(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35")).unwrap()).unwrap();
+    p
+}
+
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.sel = (0..a.project.data.loops.len()).collect(); }
+    use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.about_open = true),
         ("preferences", |a| a.prefs_open = true),
@@ -169,6 +207,36 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("export", |a| a.export_open = true),
         ("fingers", |a| { all_sel(a); a.fingers.open = true; }),
         ("machines", |a| a.machines_open = true),
+        // phase 4c: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
+        // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
+        ("post tab GRBL", |a| { a.mach_store = putiacnc_core::machines::Store::none(); a.machines_open = true; a.mach_tab = MachTab::Post;
+            let id = a.machines.def.clone(); a.mach_sel = id.clone();
+            let m = a.machines.get_mut(&id).unwrap(); putiacnc_core::machines::set_post(m, "builtin:grbl");
+            putiacnc_core::machines::set_prop(m, putiacnc_core::post::LINE_NUMBERS, putiacnc_core::post::PropValue::Bool(true));
+            putiacnc_core::machines::set_prop(m, putiacnc_core::post::START_CODE, putiacnc_core::post::PropValue::Text("M8\nG4 P1".into())); }),
+        ("post tab TX-35", |a| { with_tx35(a); a.machines_open = true; a.mach_tab = MachTab::Post; }),
+        ("post tab broken post", |a| { with_broken_post(a); a.machines_open = true; a.mach_tab = MachTab::Post; }),
+        ("post tab customise asks", |a| { a.mach_store = putiacnc_core::machines::Store::none(); a.machines_open = true; a.mach_tab = MachTab::Post; a.customise_ask = true; }),
+        ("test post TX-35", |a| { with_tx35(a); a.machines_open = true; a.mach_tab = MachTab::Post; a.test_post_open = true; }),
+        ("test post broken", |a| { with_broken_post(a); a.machines_open = true; a.mach_tab = MachTab::Post; a.test_post_open = true; }),
+        ("tool rack empty", |a| { with_tx35(a); a.machines.get_mut("tx35").unwrap().tool_table.clear(); a.machines_open = true; a.mach_tab = MachTab::Rack; }),
+        ("tool rack TX-35", |a| { tx35_project(a); a.mach_sel = "tx35".into(); a.machines_open = true; a.mach_tab = MachTab::Rack; }),
+        ("tool rack with a slot twice", |a| { tx35_project(a); a.mach_sel = "tx35".into();
+            let t = a.tool_libs.current().tools[0].id.clone();
+            let m = a.machines.get_mut("tx35").unwrap();
+            m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t.clone(), number: 11, length_offset: Some(21) });
+            m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t, number: 0, length_offset: None });
+            a.machines_open = true; a.mach_tab = MachTab::Rack; }),
+        ("installed post question", |a| { with_tx35(a);
+            let mut copy = a.machines.get("tx35").unwrap().clone();
+            let src = copy.post_package.as_ref().unwrap().files["post.toml"].replace("name = \"TX-35 ATC\"", "name = \"TX-35 (an older copy)\"").replace("default = 29.52", "default = 40.0");
+            copy.post_package = Some(putiacnc_core::model::PostPackage::new("machines/tx35", [("post.toml".to_string(), src)].into()));
+            copy.post_props.insert("park_z".into(), putiacnc_core::post::PropValue::Number(31.0));
+            let diff = putiacnc_core::machines::post_difference(&copy, &a.machines).unwrap();
+            a.post_question = Some(crate::postask::Question { diff, copy }); }),
+        ("export tool changer", |a| { tx35_project(a); a.export_open = true; }),
+        ("import machine", |a| { a.mach_store = putiacnc_core::machines::Store::none(); a.read_mach_import(tx35_file()); }),
+        ("import machine replacing", |a| { with_tx35(a); a.read_mach_import(tx35_file()); }),
         ("offset", |a| { all_sel(a); a.offset_open = true; }),
         ("shortcuts", |a| a.shortcuts_open = true),
         ("time", |a| a.time_open = true),

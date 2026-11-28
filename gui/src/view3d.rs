@@ -34,8 +34,11 @@ pub struct State {
     pub goto_mv: Option<usize>,
     /// The G-code text played back as steps (what the machine will do): the preview plays this, not the generator's own list of moves.
     pub rp: std::sync::Arc<putiacnc_core::replay::Replay>,
-    /// A line of the G-code the person clicked: the preview goes to where the machine is when it reaches that line.
+    /// A line of the G-code the person clicked: the preview goes to where the machine is when it reaches that line's event
+    /// (`gcodelink::step_for_line`).
     pub goto_line: Option<usize>,
+    /// The line of the G-code each step comes from (`rp.info`), for the link between the G-code tab and the steps (`gcodelink`).
+    pub step_lines: Vec<usize>,
     /// Where the program stops for the operator (time, message), from operations that are shown.
     pub stops: Vec<(f64, String)>,
     /// The spindle starting or stopping: (step, on).
@@ -73,7 +76,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        State { sim: None, part: 0, built_part: 0, goto_mv: None, rp: Default::default(), goto_line: None, stops: vec![], spindle: vec![], ver: u64::MAX, yaw: -1.15, pitch: 0.62, dist: 300.0, target: [0.0; 3], ortho: false, back: 1000.0, framed: false, anim: None, cum: vec![], hid: vec![], total: 0.0, t: 0.0,
+        State { sim: None, part: 0, built_part: 0, goto_mv: None, rp: Default::default(), goto_line: None, step_lines: vec![], stops: vec![], spindle: vec![], ver: u64::MAX, yaw: -1.15, pitch: 0.62, dist: 300.0, target: [0.0; 3], ortho: false, back: 1000.0, framed: false, anim: None, cum: vec![], hid: vec![], total: 0.0, t: 0.0,
             playing: false, speed_idx: 2, init_frac: None, gen: 0, uploaded: None, catching_up: false, last_upload: None, glres: Default::default(), pending: Default::default() }
     }
 }
@@ -108,13 +111,20 @@ impl Cam {
 }
 
 impl App {
-    /// The line of the G-code the preview is at (the step in progress), for the G-code tab to highlight; `None` while the preview is not
-    /// in step with this program.
-    pub fn current_gcode_line(&self) -> Option<usize> {
+    /// The lines of the G-code the preview is at, for the G-code tab to highlight: every line of the event that wrote the line of the step
+    /// in progress (through the source map, `gcodelink::lines_for_step`, whatever the post writes); `None` while the preview is not in step
+    /// with this program.
+    pub fn current_gcode_lines(&self) -> Option<std::ops::Range<usize>> {
         let st = &self.v3;
         if st.ver != self.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
         let i = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(st.rp.moves.len() - 1);
-        st.rp.line_of_step(i)
+        putiacnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
+    }
+
+    /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
+    pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
+        let o = match part.checked_sub(1) { Some(i) => self.pieces.get(i).map(|pp| &pp.output), None => self.output.as_ref() };
+        o.map_or(&[][..], |o| o.source.as_slice())
     }
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
@@ -149,6 +159,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.gen += 1;
         let mut acc = 0.0;
         st.rp = std::sync::Arc::new(out.map(|o| putiacnc_core::replay::replay(&o.lines, data)).unwrap_or_default());
+        st.step_lines = st.rp.info.iter().map(|i| i.line).collect();
         let cum: Vec<f64> = st.rp.moves.iter().map(|m| { if !hid.get(m.op).copied().unwrap_or(false) { acc += m.dt; } acc }).collect();
         st.cum = cum;
         st.stops = st.rp.info.iter().enumerate().filter_map(|(i, x)| match &x.kind {
@@ -177,10 +188,10 @@ fn sync(app: &mut App, ctx: &egui::Context) {
             if let Some(&c) = step.and_then(|i| st.cum.get(i)) { st.t = c; st.playing = false; }
         }
     }
-    // a line of the G-code was clicked: go to where the machine is just before it runs that line
-    if st.built_part == st.part {
+    // a line of the G-code was clicked: go to where the machine is just before it runs the event of that line (the source map)
+    if st.built_part == st.part && out.is_some() {
         if let Some(line) = st.goto_line.take() {
-            let step = st.rp.step_of_line(line);
+            let step = putiacnc_core::gcodelink::step_for_line(out.map_or(&[][..], |o| o.source.as_slice()), &st.step_lines, line);
             st.t = if step == 0 { 0.0 } else { st.cum.get(step - 1).copied().unwrap_or(st.total) };
             st.playing = false;
         }
@@ -505,6 +516,19 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             run.push(b);
         }
         flush(&mut run, run_key);
+        // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
+        if let Some(r) = app.current_gcode_lines() {
+            let st = &app.v3;
+            let (a, b) = (st.step_lines.partition_point(|&l| l < r.start), st.step_lines.partition_point(|&l| l < r.end));
+            // amber with a dark edge: it stands out from every operation's colour, the wood and the cut
+            let amber = Color32::from_rgb(0xff, 0xb3, 0x00);
+            for m in o.moves.get(a..b).unwrap_or(&[]) {
+                if sim.skip.get(m.op).copied().unwrap_or(false) { continue; }
+                let (Some(p), Some(q)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) else { continue };
+                painter.line_segment([p, q], Stroke::new(6.0_f32, Color32::from_black_alpha(150)));
+                painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
+            }
+        }
         for (i, f) in app.checks.iter().enumerate().filter(|(i, _)| app.check_parts.get(*i).copied().unwrap_or(0) == app.v3.part) {
             if f.mv.is_none() || f.op.is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false)) { continue; }
             if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.check_sel == Some(i), f.kind.title()); }

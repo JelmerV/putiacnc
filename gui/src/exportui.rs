@@ -15,6 +15,18 @@ pub fn post_extension(app: &App) -> String {
     putiacnc_core::post::for_machine(&app.project.data.machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into())
 }
 
+/// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
+/// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
+pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
+    let key = egui::Id::new(("export_post_info", app.out_ver, split, app.project.data.machine.as_ref().map(|m| m.post_props.len())));
+    if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
+    let mut outs: Vec<&putiacnc_core::Output> = app.output.iter().collect();
+    outs.extend(app.pieces.iter().map(|pp| &pp.output));
+    let v = putiacnc_core::post::describe::export_info(&app.project.data, &outs, split);
+    ctx.data_mut(|d| d.insert_temp(key, v.clone()));
+    v
+}
+
 /// The names and times of the files a split would write for `name` (the project name), without generating anything.
 pub fn file_list(app: &App, mode: Split, name: &str) -> Vec<(String, f64)> {
     let ext = post_extension(app);
@@ -67,15 +79,39 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);
-        ui.label(egui::RichText::new(tr("Split into")).strong());
-        ui.add_space(4.0);
-        for (mode, label, sub) in OPTIONS {
-            ui.radio_value(&mut app.export_split, mode, tr(label));
-            ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
-            ui.add_space(3.0);
+        // the post that writes the file, and what to know about it before saving
+        let can_split = app.can_split();
+        let split = can_split && app.export_split != Split::One;
+        match post_info(ui.ctx(), app, split) {
+            Ok(info) => {
+                egui::Grid::new("export_post").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                    ui.label(egui::RichText::new(tr("Post")).strong());
+                    ui.label(&info.post_name);
+                    ui.end_row();
+                    ui.label(egui::RichText::new(tr("File type")).strong());
+                    let ext = if info.extension.is_empty() { tr("no extension").to_string() } else { format!(".{}", info.extension) };
+                    ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &putiacnc_core::post::describe::line_ending_name(info.line_ending))]));
+                    ui.end_row();
+                });
+                if !info.warnings.is_empty() {
+                    ui.add_space(4.0);
+                    for w in &info.warnings { crate::msg::line(ui, crate::app::Level::Warning, w); }
+                }
+            }
+            Err(e) => { crate::msg::line(ui, crate::app::Level::Error, &e); }
         }
-        ui.add_space(10.0);
-        let files = file_list(app, app.export_split, &name);
+        ui.add_space(8.0);
+        if can_split {
+            ui.label(egui::RichText::new(tr("Split into")).strong());
+            ui.add_space(4.0);
+            for (mode, label, sub) in OPTIONS {
+                ui.radio_value(&mut app.export_split, mode, tr(label));
+                ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
+                ui.add_space(3.0);
+            }
+            ui.add_space(10.0);
+        }
+        let files = file_list(app, if can_split { app.export_split } else { Split::One }, &name);
         ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
         ui.add_space(4.0);
         let total: f64 = files.iter().map(|f| f.1).sum();
@@ -91,7 +127,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
             }
         });
-        if app.export_split != Split::One {
+        if split {
             ui.add_space(6.0);
             ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
         }

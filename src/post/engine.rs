@@ -24,7 +24,7 @@
 //! refuses inches for it, `Post::writes_inches`.)
 use super::manifest::{Mode, Package};
 use super::template::{Cond, Filter, Flag, Handler, Line, Part, Var, Word};
-use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropKind, PropValue, Rendered, SpindleCtl};
+use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropValue, Rendered, SpindleCtl};
 use crate::arcs::{self, Item};
 use crate::i18n::{tr, tr_n};
 use crate::model::Units;
@@ -168,24 +168,16 @@ impl Package {
             return Err(fail(format!("{who}: its post property `{k}` is not a property of the post \"{}\" (its properties: {have}): correct the name, or remove it from the machine's settings (post_props in machine.json)", self.name)));
         }
         self.props.iter().enumerate().map(|(i, p)| {
-            // Defaults reach the same templates as overrides, so they need the same validation (including line breaks).
-            let v = ctx.props.get(&p.key).unwrap_or(&p.default);
-            let given = v;
-            let v = match (&p.kind, v) {
-                (PropKind::Bool, PropValue::Bool(_)) | (PropKind::Int, PropValue::Int(_)) | (PropKind::Number, PropValue::Number(_)) | (PropKind::Text, PropValue::Text(_)) => Some(v.clone()),
-                (PropKind::Number, PropValue::Int(i)) => Some(PropValue::Number(*i as f64)),
-                (PropKind::Enum(o), PropValue::Text(t)) if o.contains(t) => Some(v.clone()),
-                _ => None,
-            };
-            let v = v.ok_or_else(|| {
-                let shown = match given { PropValue::Text(t) => format!("\"{t}\""), _ => given.to_string() };
-                fail(format!("{who}: its post property `{}` is {shown} ({}), but the post \"{}\" wants {}", p.key, given.kind_name(), self.name, p.kind.expected()))
-            })?;
-            // a template writes a value in one line: a line break in it would be a second line the source map and the checks do not know
-            if let (PropValue::Text(t), true) = (&v, self.prop_in_line[i]) {
-                if t.contains(['\n', '\r']) { return Err(fail(format!("{who}: its post property `{}` has more than one line, but a template writes it within one line ({{prop.{}}}): give it one line", p.key, p.key))); }
-            }
-            Ok(v)
+            // Defaults reach the same templates as overrides, so they need the same validation (including line breaks): the one check the
+            // machine manager's form makes too (`props::check`)
+            let given = ctx.props.get(&p.key).unwrap_or(&p.default);
+            super::props::check(p, self.prop_in_line[i], given).map_err(|e| match e {
+                super::props::PropProblem::NotOneLine => fail(format!("{who}: its post property `{}` has more than one line, but a template writes it within one line ({{prop.{}}}): give it one line", p.key, p.key)),
+                _ => {
+                    let shown = match given { PropValue::Text(t) => format!("\"{t}\""), _ => given.to_string() };
+                    fail(format!("{who}: its post property `{}` is {shown} ({}), but the post \"{}\" wants {}", p.key, given.kind_name(), self.name, p.kind.expected()))
+                }
+            })
         }).collect()
     }
 }
