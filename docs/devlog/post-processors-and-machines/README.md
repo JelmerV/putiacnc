@@ -1,7 +1,9 @@
-# Devlog: the post-processor plugin system and machines
+# Devlog: pluggable post-processors and machines
 
-What each phase of [`docs/post-processor-spec.md`](../../post-processor-spec.md) did, what it found and what the next phase
-has to know. Up to phase 4c this was one file, `docs/implementation-log.md`; its history is `git log -- docs/implementation-log.md`.
+The sprint that made the post-processor and the machine pluggable: the generator writes an IR, a post package turns it into
+G-code, and each machine, a folder of its own, picks its post (a built-in or its own package) and has its tool rack. What each
+phase of [`docs/post-processor-spec.md`](../../post-processor-spec.md) did, what it found and what the next phase has to know.
+Up to phase 4c this was one file, `docs/implementation-log.md`; its history is `git log -- docs/implementation-log.md`.
 
 | Phase | What it did | Gate |
 |---|---|---|
