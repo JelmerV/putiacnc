@@ -55,11 +55,11 @@ pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, change
                         let shown = if s.is_mixed() { tr("Mixed").to_string() } else { name_of(s.first()) };
                         let tip = mixed_tip(d, &s, name_of);
                         let mut pick = None;
-                        ui.add_enabled_ui(!tools.is_empty(), |ui| {
+                        crate::widgets::why_ui(ui.add_enabled_ui(!tools.is_empty(), |ui| {
                             egui::ComboBox::from_id_source("multiop_tool").width(200.0).selected_text(shown).show_ui(ui, |ui| {
                                 for (id, name) in &tools { if ui.selectable_label(!s.is_mixed() && s.first() == id, name).clicked() { pick = Some(id.clone()); } }
                             }).response.on_hover_text(tip)
-                        }).response.on_disabled_hover_text(multiop::tools_note(d, &ids).map(tr).unwrap_or(""));
+                        }), tools.is_empty().then(|| multiop::tools_note(d, &ids).map(tr).unwrap_or(tr("No cutter in the tool list can do all of these operations"))));
                         if let Some(id) = pick { *changed |= multiop::set(d, &ids, |p| p.tool = id.clone()); }
                     }
                     Field::Depth | Field::PassDepth => {

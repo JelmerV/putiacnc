@@ -87,7 +87,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Simplify tolerance")).tip(tr("The most an outline may move when Simplify drops points"));
             ui.horizontal(|ui| {
-                ui.add_enabled_ui(app.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); });
+                crate::widgets::why_ui(ui.add_enabled_ui(app.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); }), (!app.clean.simplify).then(|| tr("Turn on Simplify to set its tolerance")));
                 ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();

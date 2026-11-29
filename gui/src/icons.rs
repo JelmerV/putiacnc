@@ -274,6 +274,20 @@ pub fn small_icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tip: &str) -> e
     button_impl(ui, icon, 26.0, false, enabled, tip)
 }
 
+/// The tip of a button that may be greyed out: on a greyed-out one, the reason it cannot be used after what it does.
+fn tip_why(tip: &str, why: Option<&str>) -> String {
+    match why { Some(w) if tip.is_empty() => w.to_string(), Some(w) => format!("{tip}\n\n{} {w}", putiacnc_core::i18n::tr("Unavailable:")), None => tip.to_string() }
+}
+/// `icon_button`, greyed out with its reason when `why` gives one.
+pub fn icon_button_why(ui: &mut Ui, icon: Icon, selected: bool, why: Option<&str>, tip: &str) -> egui::Response {
+    let size = if matches!(icon, Icon::Undo | Icon::Redo) { 30.0 } else { 36.0 };
+    button_impl(ui, icon, size, selected, why.is_none(), &tip_why(tip, why))
+}
+/// `small_icon_button`, greyed out with its reason when `why` gives one.
+pub fn small_icon_button_why(ui: &mut Ui, icon: Icon, why: Option<&str>, tip: &str) -> egui::Response {
+    button_impl(ui, icon, 26.0, false, why.is_none(), &tip_why(tip, why))
+}
+
 /// A regular-looking button with an icon in front of its text.
 pub fn icon_text_button(ui: &mut Ui, icon: Icon, text: &str, tip: &str, width: Option<f32>) -> egui::Response {
     let font = egui::TextStyle::Button.resolve(ui.style());

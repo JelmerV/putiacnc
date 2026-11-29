@@ -334,7 +334,7 @@ pub fn clamp_bar(ui: &mut Ui, app: &mut App) {
     let mut show = false;
     // the button at the right, the sign and the text in what is left; everything centred on the row's middle
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui.add_enabled(first.is_some(), egui::Button::new(tr("Show in 3D"))).on_hover_text(tr("Jump the 3D preview to the first move that hits the clamp")).clicked() { show = true; }
+        if ui.add_enabled(first.is_some(), egui::Button::new(tr("Show in 3D"))).on_disabled_hover_text(tr("No move of the toolpath hits this clamp")).on_hover_text(tr("Jump the 3D preview to the first move that hits the clamp")).clicked() { show = true; }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);
             crate::msg::sign(ui, Level::Error);

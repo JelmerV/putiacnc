@@ -252,8 +252,7 @@ fn op_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) 
                 Val::Text => tr_f("{op}: {setting} changed", &[("op", &name), ("setting", &label)]),
                 _ => tr_f("{op}: {setting} {from} → {to}", &[("op", &name), ("setting", &label), ("from", &value_text(before, how, from)), ("to", &value_text(after, how, to))]),
             };
-            let area = if matches!(how, Val::Cutter) { Area::Operations } else { Area::Operations };
-            out.push(Change { op: Some(o.id), setting: Some(entry.map_or("", |s| s.0)), ..Change::new(area, text) });
+            out.push(Change { op: Some(o.id), setting: Some(entry.map_or("", |s| s.0)), ..Change::new(Area::Operations, text) });
         }
     }
     for b in before.ops.iter().filter(|b| !after.ops.iter().any(|o| o.id == b.id)) {

@@ -90,7 +90,7 @@ pub fn rack_tab(ui: &mut Ui, app: &mut App) {
             m.tool_table.push(ToolSlot { tool_id: tool, number: toolnum::free_slot(&m.tool_table), length_offset: None });
             changed = true;
         }
-        if ui.add_enabled(m.tool_table.len() > 1, egui::Button::new(tr("Sort by slot"))).on_hover_text(tr("Put the rows in the order of their slots")).clicked() {
+        if ui.add_enabled(m.tool_table.len() > 1, egui::Button::new(tr("Sort by slot"))).on_disabled_hover_text(tr("There is only one row to sort")).on_hover_text(tr("Put the rows in the order of their slots")).clicked() {
             m.tool_table = toolnum::sorted(&m.tool_table);
             changed = true;
         }

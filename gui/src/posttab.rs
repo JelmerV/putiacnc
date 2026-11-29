@@ -64,7 +64,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
             });
             r.response.tip(tr("The post writes this machine's G-code: one of the built-ins, or a post of its own in the machine's folder (post.toml)."));
             if let Some(p) = pick.filter(|p| Some(p.as_str()) != m.post.as_deref()) { post_action = Some(p); }
-            let cr = ui.add_enabled(!local, egui::Button::new(tr("Customise…")))
+            let cr = ui.add_enabled(!local, egui::Button::new(tr("Customise…"))).on_disabled_hover_text(tr("This machine already uses its own post: edit post.toml in its folder"))
                 .tip(tr("Copy this built-in post into the machine's folder as post.toml, to change it there. The machine then uses its own post; its G-code stays the same until you edit the file."));
             if cr.clicked() { post_action = Some("customise".into()); }
         });

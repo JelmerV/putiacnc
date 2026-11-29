@@ -425,9 +425,9 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
     resp
 }
 
-/// `check` that can be switched off (greyed out and not clickable).
-pub fn check_if(ui: &mut Ui, enabled: bool, on: &mut bool, label: impl Into<egui::WidgetText>) -> Response {
-    ui.add_enabled_ui(enabled, |ui| check(ui, on, label)).inner
+/// `check` that can be switched off (greyed out and not clickable), saying `why` when it is.
+pub fn check_if(ui: &mut Ui, enabled: bool, on: &mut bool, label: impl Into<egui::WidgetText>, why: &str) -> Response {
+    why_ui(ui.add_enabled_ui(enabled, |ui| check(ui, on, label)), (!enabled).then_some(why)).inner
 }
 
 /// A label that has been drawn and is waiting for the field beside it, so that the field's hover help can be shown on the label too.
@@ -768,11 +768,12 @@ mod tab_tests {
         let ctx = egui::Context::default();
         let mut rect = Rect::NOTHING;
         let mut open = false;
-        let mut frame = |events| { let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| { open = sidebar_header(ui, "stock", "Stock"); rect = ui.min_rect(); });
-        }); };
-        frame(vec![]);
-        drop(frame);
+        {
+            let mut frame = |events| { let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| { open = sidebar_header(ui, "stock", "Stock"); rect = ui.min_rect(); });
+            }); };
+            frame(vec![]);
+        }
         assert!(open);
         let p = rect.left_top() + egui::vec2(30.0,15.0);
         for _ in 0..2 {
@@ -955,6 +956,13 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
             }
         });
     });
+}
+
+/// The reason a block of controls made with `add_enabled_ui` is greyed out, shown when the pointer is over it. (egui's own
+/// `on_disabled_hover_text` does nothing on such a block: its response belongs to the enabled parent.) `why` is `None` while it is enabled.
+pub fn why_ui<R>(r: egui::InnerResponse<R>, why: Option<&str>) -> egui::InnerResponse<R> {
+    if let Some(w) = why { if r.response.hovered() { egui::show_tooltip_text(&r.response.ctx, r.response.id.with("why"), w); } }
+    r
 }
 
 /// egui releases text focus at the beginning of Escape's frame. The canvas must still

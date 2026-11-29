@@ -147,7 +147,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(m) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, m); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
+            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to nest first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::Tip::tip(crate::widgets::check(ui, &mut app.preview_on, tr("Preview")), tr("Show the result in the drawing while you change the values"));

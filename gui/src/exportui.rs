@@ -161,7 +161,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!app.gen_stale(),egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add_enabled(!app.gen_stale(),egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(tr("The toolpath is still being worked out")).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });

@@ -51,7 +51,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut 
                 }
                 // right side, in the order eye, lock, delete (laid out from the right)
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, l.id != 0, if l.id != 0 { tr("Delete the layer; its shapes move to the first layer") } else { tr("The first layer cannot be deleted") }).clicked() && l.id != 0 { remove = Some(l.id); }
+                    if crate::icons::small_icon_button_why(ui, Icon::Trash, (l.id == 0).then(|| tr("The first layer cannot be deleted: every drawing has one")), tr("Delete the layer; its shapes move to the first layer")).clicked() && l.id != 0 { remove = Some(l.id); }
                     if small_toggle_button(ui, Icon::Lock, l.locked, if l.locked { tr("Unlock this layer") } else { tr("Lock this layer: its shapes cannot be moved or changed") }).clicked() {
                         if let Some(x) = d.layer_mut(l.id) { x.locked = !l.locked; *changed = true; }
                     }
@@ -59,7 +59,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut 
                         if let Some(x) = d.layer_mut(l.id) { x.hidden = !l.hidden; *changed = true; }
                     }
                     // a framed pill, so it reads as a button; it is greyed when the layer has no shapes
-                    let pill = ui.add_enabled(n > 0, egui::Button::new(n.to_string()).small().min_size(egui::vec2(26.0, 18.0)).rounding(9.0));
+                    let pill = ui.add_enabled(n > 0, egui::Button::new(n.to_string()).small().min_size(egui::vec2(26.0, 18.0)).rounding(9.0)).on_disabled_hover_text(tr("No shapes on this layer"));
                     if pill.on_hover_text(if n == 1 { tr("1 shape on this layer. Click to select it.") } else { tr("Shapes on this layer. Click to select them all.") }).on_disabled_hover_text(tr("No shapes on this layer")).clicked() { *pick = Some(l.id); }
                     // the name is plain text: a click makes this the active layer, a double click renames it
                     let w = ui.available_width().max(40.0);

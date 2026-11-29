@@ -29,7 +29,7 @@ pub(super) fn placement_fields(ui: &mut Ui, key: egui::Id, b: [f64; 4], zero: (f
     // room left over when the labels are short (English): it goes between the two pairs so the second pair sits where it does in Italian
     let extra = (room - 2.0 * (lw + uw + fw_shown) - 5.0 * sp).max(0.0);
     let h = ui.spacing().interact_size.y;
-    ui.add_enabled_ui(!locked, |ui| {
+    crate::widgets::why_ui(ui.add_enabled_ui(!locked, |ui| {
         let unit_cell = |ui: &mut Ui| { ui.allocate_ui_with_layout(egui::vec2(uw, h), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.weak(unit); }); };
         ui.spacing_mut().item_spacing = egui::vec2(sp, 6.0);
         ui.horizontal(|ui| {
@@ -46,10 +46,10 @@ pub(super) fn placement_fields(ui: &mut Ui, key: egui::Id, b: [f64; 4], zero: (f
             if dl_w(ui, fw, &mut hh, 0.1, 100000.0, "") { sized = true; if keep && b[3] - b[1] > 1e-9 { w = hh * (b[2] - b[0]) / (b[3] - b[1]); } }
             unit_cell(ui);
         });
-    });
+    }), locked.then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing")));
     if !aspect_fixed {
         ui.add_space(6.0);
-        if crate::widgets::check_if(ui, !locked, &mut keep, tr("Keep proportions")).changed() { ui.data_mut(|d| d.insert_temp(keep_id, keep)); }
+        if crate::widgets::check_if(ui, !locked, &mut keep, tr("Keep proportions"), tr("The selection is locked: unlock it in the object list, its layer or its imported drawing")).changed() { ui.data_mut(|d| d.insert_temp(keep_id, keep)); }
     }
     if moved || sized { Some([x + zero.0, y + zero.1, w, hh]) } else { None }
 }
@@ -139,7 +139,7 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if small_icon_button(ui, Icon::Trash, true, if g.text.is_some() { tr("Delete this text") } else { tr("Delete this drawing (all its shapes)") }).clicked() { *act = Some((Some(g.id), GroupAct::Delete)); }
                     if small_toggle_button(ui, Icon::Lock, g.locked, if g.locked { tr("Unlock this drawing") } else { tr("Lock this drawing: it cannot be moved, resized, rotated or flipped by accident") }).clicked() { lock_now = !g.locked; }
-                    if g.text.is_none() && small_icon_button(ui, Icon::Fit, !g.locked, tr("Fit to stock: scale it down to the stock if it is bigger, and centre it")).clicked() { fit = true; }
+                    if g.text.is_none() && crate::icons::small_icon_button_why(ui, Icon::Fit, g.locked.then(|| tr("The drawing is locked: unlock it first")), tr("Fit to stock: scale it down to the stock if it is bigger, and centre it")).clicked() { fit = true; }
                 });
             });
             if lock_now != g.locked {
@@ -151,8 +151,8 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
-                    if ui.add_enabled(!lock_now, egui::Button::new(tr("Edit text"))).tip(tr("Change the words, font, size or place (double-click the text does the same)")).clicked() { *act = Some((Some(g.id), GroupAct::EditText)); }
-                    if ui.add_enabled(!lock_now, egui::Button::new(tr("To outlines"))).tip(tr("The letters become ordinary shapes you can edit point by point")).clicked() { *act = Some((Some(g.id), GroupAct::ToOutlines)); }
+                    if ui.add_enabled(!lock_now, egui::Button::new(tr("Edit text"))).on_disabled_hover_text(tr("The text is locked: unlock it first")).tip(tr("Change the words, font, size or place (double-click the text does the same)")).clicked() { *act = Some((Some(g.id), GroupAct::EditText)); }
+                    if ui.add_enabled(!lock_now, egui::Button::new(tr("To outlines"))).on_disabled_hover_text(tr("The text is locked: unlock it first")).tip(tr("The letters become ordinary shapes you can edit point by point")).clicked() { *act = Some((Some(g.id), GroupAct::ToOutlines)); }
                 });
                 return;
             }
@@ -292,7 +292,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
         let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo")];
         let mut button = |ui: &mut Ui, i: usize| {
-            let (icon, kind, enabled) = [(Icon::Profile, "outside", has_sel), (Icon::Pocket, "pocket", has_sel), (Icon::VCarve, "vcarve", has_sel), (Icon::Drill, "drill", has_sel), (Icon::Inlay, "inlay", has_sel), (Icon::Pen, "draw", has_sel), (Icon::Relief, "relief", has_model), (Icon::VCarve, "photo", has_model)][i];
+            let (icon, kind, _) = [(Icon::Profile, "outside", has_sel), (Icon::Pocket, "pocket", has_sel), (Icon::VCarve, "vcarve", has_sel), (Icon::Drill, "drill", has_sel), (Icon::Inlay, "inlay", has_sel), (Icon::Pen, "draw", has_sel), (Icon::Relief, "relief", has_model), (Icon::VCarve, "photo", has_model)][i];
             let tip = match i {
                 4 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
                 5 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
@@ -300,8 +300,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 7 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
-            let r = ui.add_enabled_ui(enabled, |ui| icon_text_button(ui, icon, labels[i], &tip, None)).inner;
-            if !enabled { r.on_disabled_hover_text(if i == 6 { tr("Import a 3D model first (File > Import 3D model)") } else if i == 7 { tr("Import a picture first (File > Import picture)") } else { tr("Select the shapes first") }); } else if r.clicked() { add_kind = Some(kind); }
+            // greyed out with the reason: nothing selected, no model or picture, or no cutter that can do it
+            let why = putiacnc_core::why::add_operation(d, sel, kind).map(tr);
+            let r = crate::widgets::why_ui(ui.add_enabled_ui(why.is_none(), |ui| icon_text_button(ui, icon, labels[i], &tip, None)), why).inner;
+            if r.clicked() { add_kind = Some(kind); }
         };
         let mut fold = |ui: &mut Ui| {
             let (icon, tip) = if all_folded { (Icon::Unfold, tr("Expand all operations")) } else { (Icon::Fold, tr("Collapse all operations")) };
@@ -511,8 +513,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let tip = if off { tr("Hidden in the 3D preview. Click to show it (Alt-click: show only this one)") } else { tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)") };
                         if small_icon_button(ui, if off { Icon::EyeOff } else { Icon::Eye }, true, tip).clicked() { act_eye = Some((id, ui.input(|x| x.modifiers.alt))); }
                         }
-                        if small_icon_button(ui, Icon::Up, i > 0, tr("Move up (runs earlier)")).clicked() { act_move = Some((i, -1)); }
-                        if small_icon_button(ui, Icon::Down, i + 1 < n_ops, tr("Move down (runs later)")).clicked() { act_move = Some((i, 1)); }
+                        if crate::icons::small_icon_button_why(ui, Icon::Up, putiacnc_core::why::move_op(i, n_ops, true).map(tr), tr("Move up (runs earlier)")).clicked() { act_move = Some((i, -1)); }
+                        if crate::icons::small_icon_button_why(ui, Icon::Down, putiacnc_core::why::move_op(i, n_ops, false).map(tr), tr("Move down (runs later)")).clicked() { act_move = Some((i, 1)); }
                         if small_icon_button(ui, Icon::Trash, true, tr("Delete operation")).clicked() { act_remove = Some(i); }
                     });
                 });
@@ -550,7 +552,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         ui.weak(tr_n(mine as u64, "{n} shape", "{n} shapes"));
                         ui.menu_button(tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
-                            if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).clicked() {
+                            if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
                                 *sel = loops.iter().enumerate().filter(|(_,l)| l.uses_operation(id)).map(|(k,_)|k).collect(); ui.close_menu();
                             }
                             ui.separator();
@@ -559,7 +561,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 (tr("Remove selected shapes"), to_remove, shapes::Membership::Remove),
                                 (tr("Replace with selection"), !sel.is_empty(), shapes::Membership::Replace),
                             ] {
-                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() { act_use = Some((id, action)); ui.close_menu(); }
+                                if ui.add_enabled(enabled, egui::Button::new(label)).on_disabled_hover_text(if matches!(action, shapes::Membership::Replace) { tr("Select shapes first") } else if matches!(action, shapes::Membership::Add) { tr("Select shapes that this operation does not cut yet") } else { tr("Select shapes that this operation cuts") }).clicked() { act_use = Some((id, action)); ui.close_menu(); }
                             }
                             ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
                             ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));
@@ -586,10 +588,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     let kind_w = if split { type_w.min(grid_w - l1 - 24.0) } else { lc + 10.0 };
                     changed |= combo_w(ui, kind_w, &format!("kind{id}"), &mut p.kind, if profile { PROFILES } else { &single }, "", if profile { tr("Profile: cut outside, inside or on the line") } else { tr("Operation type") });
                     if split { ui.end_row(); rlabel(ui, l1, tr("Cut")); } else { rlabel(ui, l3, tr("Cut")); }
-                    ui.add_enabled_ui(p.kind != "drill" && p.kind != "relief" && p.kind != "photo" && p.kind != "draw", |ui| {
+                    crate::widgets::why_ui(ui.add_enabled_ui(p.kind != "drill" && p.kind != "relief" && p.kind != "photo" && p.kind != "draw", |ui| {
                         let (c, _) = combo_w2(ui, cw + 2.0, &format!("dir{id}"), &mut p.dir, DIRS, "", tr("Cut direction: climb or conventional"));
                         changed |= c;
-                    });
+                    }), (!(p.kind != "drill" && p.kind != "relief" && p.kind != "photo" && p.kind != "draw")).then(|| tr("This kind of operation has no cut direction")));
                     ui.end_row();
                     ui.end_row();
                 });
@@ -806,7 +808,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         if has_ramp {
                             let rest = ui.available_width() - ramp_w;
                             if rest > 0.0 { ui.add_space(rest); }
-                            changed |= crate::widgets::check_if(ui, p.lead.is_none() || !["outside", "inside"].contains(&p.kind.as_str()), &mut p.ramp, tr("Ramp in"))
+                            changed |= crate::widgets::check_if(ui, p.lead.is_none() || !["outside", "inside"].contains(&p.kind.as_str()), &mut p.ramp, tr("Ramp in"), tr("A lead-in arc already enters the cut gently: turn off Lead-in / out to ramp instead"))
                                 .tip(if p.kind == "pocket" { tr("Eases the tool down along each ring of the pocket instead of plunging straight down") } else { tr("Eases the tool down along the first pass (not needed with a lead-in arc)") }).changed();
                         }
                     });
@@ -1188,7 +1190,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
                         // not with a lead-in arc, which already enters the cut gently
-                        changed |= crate::widgets::check_if(ui, p.lead.is_none() || p.kind == "pocket", &mut p.helix, tr("Helical entry"))
+                        changed |= crate::widgets::check_if(ui, p.lead.is_none() || p.kind == "pocket", &mut p.helix, tr("Helical entry"), tr("A lead-in arc already enters the cut gently: turn off Lead-in / out for a helical entry"))
                             .tip(if p.kind == "pocket" { tr("Enters the first ring of the pocket in a spiral down instead of ramping along it or plunging: a smoother entry for an end mill that does not cut at its centre. It takes priority over Ramp in on that ring; Ramp in still applies to the rings inside it, and where the spiral does not fit") } else { tr("Enters the cut in a spiral down on the waste side, next to the start of the path, instead of ramping along it or plunging. It takes priority over Ramp in (which is used where the spiral does not fit) and leaves a round hole in the waste about two tool diameters wide: lower the Circle size, or untick this and use Ramp in, if that material matters") }).changed();
                         if p.helix {
                             let (mut d, mut a) = (p.helix_d.unwrap_or(100.0), p.helix_a.unwrap_or(3.0));
@@ -1308,7 +1310,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let mat = putiacnc_core::feeds::material(&cut_mat);
                         ui.indent(("cfs_sug", id), |ui| {
                             ui.horizontal(|ui| {
-                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &putiacnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() }));
+                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &putiacnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Stock panel)") } else { tr("Choose a tool first") });
                                 let r = if mat.is_none() { r.on_disabled_hover_text(tr("Choose what you are cutting under Material in the Stock section first")) } else { r.on_hover_text(tr("Fills in spindle speed, feed, plunge and stepover (and the depth per pass) from the material, the tool and how stiff the machine is. A starting point for a test cut: change any value afterwards")) };
                                 if r.clicked() {
                                     let fill = |cf: &mut Option<putiacnc_core::model::CustomFeeds>, t0: &putiacnc_core::model::Tool| -> Option<putiacnc_core::feeds::Suggestion> {

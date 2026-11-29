@@ -146,7 +146,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(has, egui::Button::new(tr("OK"))).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
+            if ui.add_enabled(has, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select a rectangle")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));

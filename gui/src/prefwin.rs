@@ -94,37 +94,37 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if let Some(i) = c { app.disp_in = i == 1; }
                 ui.end_row();
                 ui.label("");
-                ui.add_enabled_ui(app.disp_in, |ui| { crate::widgets::check(ui, &mut app.frac_in, tr("Fractions (3/16)")).tip(tr("Show inch values as fractions of an inch, where they are one")); });
+                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in, |ui| { crate::widgets::check(ui, &mut app.frac_in, tr("Fractions (3/16)")).tip(tr("Show inch values as fractions of an inch, where they are one")); }), (!app.disp_in).then(|| tr("Only for inches: choose inches above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Decimals in millimetres"));
-                ui.add_enabled_ui(!app.disp_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(!app.disp_in, |ui| {
                     let ex = |n: usize| format!("{n} ({:.*})", n, 12.3456789);
                     let names: Vec<String> = (0..=2).map(ex).collect();
                     let w = crate::widgets::combo_fit(ui, &names.iter().map(|s| s.as_str()).collect::<Vec<_>>()).max(90.0);
                     egui::ComboBox::from_id_source("pref_mm_dec").width(w).selected_text(ex(app.mm_dec)).show_ui(ui, |ui| {
                         for n in 0..=2 { ui.selectable_value(&mut app.mm_dec, n, ex(n)); }
                     }).response.tip(tr("How many decimals a millimetre field shows, for a typical length (a field that needs more or fewer keeps the difference). Typed values are never rounded."));
-                });
+                }), app.disp_in.then(|| tr("Only for millimetres: choose millimetres above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Decimals in inches"));
-                ui.add_enabled_ui(app.disp_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in, |ui| {
                     let ex = |n: usize| format!("{n} ({:.*})", n, 12.3456789);
                     let names: Vec<String> = (2..=5).map(ex).collect();
                     let w = crate::widgets::combo_fit(ui, &names.iter().map(|s| s.as_str()).collect::<Vec<_>>()).max(90.0);
                     egui::ComboBox::from_id_source("pref_inch_dec").width(w).selected_text(ex(app.inch_dec)).show_ui(ui, |ui| {
                         for n in 2..=5 { ui.selectable_value(&mut app.inch_dec, n, ex(n)); }
                     }).response.tip(tr("How many decimals an inch field shows, for a typical length (a field that needs more or fewer keeps the difference). Typed values are never rounded."));
-                });
+                }), (!app.disp_in).then(|| tr("Only for inches: choose inches above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Smallest fraction"));
-                ui.add_enabled_ui(app.disp_in && app.frac_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in && app.frac_in, |ui| {
                     let nm = |d: u32| format!("1/{d}");
                     let names = crate::widgets::FRACTION_DENOMS.map(nm);
                     let w = crate::widgets::combo_fit(ui, &names.each_ref().map(|s| s.as_str())).max(70.0);
                     egui::ComboBox::from_id_source("pref_frac_den").width(w).selected_text(nm(app.frac_den)).show_ui(ui, |ui| {
                         for d in crate::widgets::FRACTION_DENOMS { ui.selectable_value(&mut app.frac_den, d, nm(d)); }
                     }).response.tip(tr("The smallest fraction of an inch that shown values are rounded to. Typed values are never rounded."));
-                });
+                }), (!(app.disp_in && app.frac_in)).then(|| tr("Only with inches shown as fractions")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Speeds in"));
                 let sname = app.tool_speed().0;
@@ -169,7 +169,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                         let start = crate::prefs::existing_dir(&dir);
                         app.spawn_dialog(kind, move || { let mut dlg = rfd::FileDialog::new(); if let Some(d) = start { dlg = dlg.set_directory(d); } dlg.pick_folder() });
                     }
-                    if crate::icons::small_icon_button(ui, crate::icons::Icon::Close, dir.is_some(), tr("Forget this folder")).clicked() {
+                    if crate::icons::small_icon_button_why(ui, crate::icons::Icon::Close, dir.is_none().then(|| tr("No folder remembered yet")), tr("Forget this folder")).clicked() {
                         match kind { crate::app::DlgKind::DirProject => app.prefs.dir_project = None, crate::app::DlgKind::DirImport => app.prefs.dir_svg = None, _ => app.prefs.dir_gcode = None }
                     }
                 });

@@ -2,7 +2,7 @@
 //! align shapes to each other, or distribute them with equal gaps.
 use putiacnc_core::i18n::{tr};
 use crate::app::App;
-use crate::icons::{icon_button, Icon};
+use crate::icons::Icon;
 use eframe::egui::{self, Vec2};
 use putiacnc_core::shapes;
 
@@ -70,7 +70,8 @@ pub fn align_selection(app: &mut App, each: bool, k: u8) {
 pub fn button(ui: &mut egui::Ui, app: &mut App) {
     let locked = app.sel_locked();
     let tip = if locked { tr("Align: this drawing is locked") } else { tr("Align the selection to the stock or to each other, or distribute shapes evenly") };
-    let r = icon_button(ui, Icon::AlignMenu, app.align_open, !app.sel.is_empty() && !locked, tip);
+    let why = putiacnc_core::why::editable(&app.project.data, &app.sel).map(tr);
+    let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, app.align_open, why, tip);
     app.align_btn = Some(r.rect);
     if r.clicked() { if app.align_open { app.align_open = false; } else { app.open_tool_window(crate::app::ToolWin::Align); } }
 }
@@ -99,7 +100,8 @@ pub fn popover(ctx: &egui::Context, app: &mut App) {
                     ui.add_space(14.0);
                     for (pos, (k, icon, tip, on)) in items.iter().enumerate() {
                         if pos == 3 || pos == 6 { ui.add_space(6.0); }
-                        if icon_button(ui, *icon, false, *on, tip).clicked() { *pick = Some((each, *k)); }
+                        let why = (!*on).then(|| if *k >= 6 && each { tr("Select three or more objects to distribute") } else { tr("Select two or more objects to align to each other") });
+                        if crate::icons::icon_button_why(ui, *icon, false, why, tip).clicked() { *pick = Some((each, *k)); }
                     }
                 });
             };

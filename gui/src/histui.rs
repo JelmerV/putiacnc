@@ -80,11 +80,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             None => { ui.weak(match app.hist.next_label(&app.project.data, Scope::All, true) { Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]), None => tr("Nothing left to undo").to_string() }); }
         }
     }));
-    let _ = &mut hover;
-    match hover {
-        Some((_, _, now, back)) => { crate::hoverlink::loops(ctx, now); crate::hoverlink::ghosts(ctx, back); }
-        None => {}
-    }
+    if let Some((_, _, now, back)) = hover { crate::hoverlink::loops(ctx, now); crate::hoverlink::ghosts(ctx, back); }
     if close { app.history_open = false; }
     match go {
         Some(Go::Undo(n)) => { for _ in 0..n { app.do_undo(); } }

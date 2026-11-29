@@ -266,7 +266,7 @@ fn paste_panel(ui: &mut Ui, app: &mut App) {
     });
     let dump = text.clone();
     ui.horizontal(|ui| {
-        if ui.add_enabled(!dump.trim().is_empty(), egui::Button::new(tr("Make machine"))).clicked() {
+        if ui.add_enabled(!dump.trim().is_empty(), egui::Button::new(tr("Make machine"))).on_disabled_hover_text(tr("Paste the output of $$ from the machine first")).clicked() {
             match putiacnc_core::grblsettings::machine_from_dump(&dump) {
                 Ok(m) => {
                     app.mach_sel = app.machines.push_unique(m);
@@ -471,9 +471,9 @@ fn form(ui: &mut Ui, app: &mut App) {
         let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
         let jtip = tr("How closely the path may cut a corner off (Grbl's $11, 0.01 mm by default): the larger it is, the faster corners are taken. Used with the acceleration.");
         let mut jd = m.junction.unwrap_or(putiacnc_core::motion::DEFAULT_JUNCTION);
-        c.add_enabled_ui(m.accel.is_some(), |c| {
+        crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
             if crate::widgets::num(c, [60.0, 22.0], &mut jd, 0.001, 10.0, 0.005, 3, "").tip(jtip).changed() { m.junction = Some(jd); changed = true; }
-        });
+        }), (!m.accel.is_some()).then(|| tr("Set the acceleration first: the corner deviation is used with it")));
         c.add_space(8.0 - c.spacing().item_spacing.x);
         c.add(egui::Label::new(tr("Corner deviation (mm)")).wrap(false)).tip(jtip);
         ui.end_row();
@@ -481,17 +481,17 @@ fn form(ui: &mut Ui, app: &mut App) {
         let ztip = tr("Grbl's $121 (Y) and $122 (Z) where they differ from the first value: Z is often much slower than X and Y, and it decides how fast the machine plunges and ramps. 0 = the same as the first.");
         rlabel(ui, lw, tr("Acceleration Y (mm/s²)"));
         let mut ay = m.accel_y.unwrap_or(0.0);
-        ui.add_enabled_ui(m.accel.is_some(), |ui| {
+        crate::widgets::why_ui(ui.add_enabled_ui(m.accel.is_some(), |ui| {
             if crate::widgets::num(ui, [fw, 22.0], &mut ay, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_y = if ay > 0.0 { Some(ay) } else { None }; changed = true; }
-        });
+        }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first")));
         spacer(ui);
         ui.allocate_exact_size(egui::vec2(lw, 22.0), Sense::hover());
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
         let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
         let mut az = m.accel_z.unwrap_or(0.0);
-        c.add_enabled_ui(m.accel.is_some(), |c| {
+        crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
             if crate::widgets::num(c, [60.0, 22.0], &mut az, 0.0, 100_000.0, 10.0, 0, "").tip(ztip).changed() { m.accel_z = if az > 0.0 { Some(az) } else { None }; changed = true; }
-        });
+        }), (!m.accel.is_some()).then(|| tr("Set the acceleration of X first")));
         c.add_space(8.0 - c.spacing().item_spacing.x);
         c.add(egui::Label::new(tr("Acceleration Z (mm/s²)")).wrap(false)).tip(ztip);
         ui.end_row();

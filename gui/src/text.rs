@@ -602,7 +602,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             crate::toolmgr::rlabel(ui, lw, tr("Height"));
             ui.horizontal(|ui| {
                 let fitted = t.fit_on && t.flow == Flow::Straight;
-                ui.add_enabled_ui(!fitted, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.size, 0.5, 500.0, 0.1, 2, ""); });
+                crate::widgets::why_ui(ui.add_enabled_ui(!fitted, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.size, 0.5, 500.0, 0.1, 2, ""); }), fitted.then(|| tr("The size follows the width while Fit to width is on")));
                 ui.weak(format!("{}{}", crate::widgets::len_unit(ui), if fitted { tr(", from the width") } else { tr(", capital letters") }));
             });
             ui.end_row();
@@ -623,7 +623,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         else if t.kerning { tr_f("kerning on · letters {l} · words {w}", &[("l", &crate::panels::fmt_num(t.letter_pct)), ("w", &crate::panels::fmt_num(t.word_pct))]) }
         else { tr_f("kerning off · letters {l} · words {w}", &[("l", &crate::panels::fmt_num(t.letter_pct)), ("w", &crate::panels::fmt_num(t.word_pct))]) };
         section(ui, &mut t.sections, "spacing", tr("Spacing"), &sum_spacing, |ui| {
-            ui.add_enabled_ui(!line_font, |ui| crate::widgets::check(ui, &mut t.kerning, tr("Kerning"))).inner.tip(tr("Move pairs of letters like AV, To or Ty together or apart the way the font says (not every font has the information)"));
+            crate::widgets::why_ui(ui.add_enabled_ui(!line_font, |ui| crate::widgets::check(ui, &mut t.kerning, tr("Kerning"))), line_font.then(|| tr("This single-line font has no kerning information"))).inner.tip(tr("Move pairs of letters like AV, To or Ty together or apart the way the font says (not every font has the information)"));
             ui.add_space(4.0);
             grid("text_spacing").show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Letters"));
@@ -658,7 +658,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     crate::toolmgr::rlabel(ui, lw, tr("Width"));
                     ui.horizontal(|ui| {
                         crate::widgets::check(ui, &mut t.fit_on, tr("Fit to"));
-                        ui.add_enabled_ui(t.fit_on, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.fit_w, 1.0, 5000.0, 1.0, 1, ""); });
+                        crate::widgets::why_ui(ui.add_enabled_ui(t.fit_on, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.fit_w, 1.0, 5000.0, 1.0, 1, ""); }), (!t.fit_on).then(|| tr("Turn on Fit to width first")));
                         ui.weak(crate::widgets::len_unit(ui));
                     }).response.tip(tr("Sets the height so the longest line is exactly this wide"));
                     ui.end_row();
@@ -666,7 +666,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if t.flow == Flow::Shape {
                     crate::toolmgr::rlabel(ui, lw, tr("Shape"));
                     ui.horizontal(|ui| {
-                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below. It is taken as it is now: if the shape changes, press again"));
+                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_disabled_hover_text(tr("Select a closed shape in the drawing first")).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below. It is taken as it is now: if the shape changes, press again"));
                         if b.clicked() { if let Some(p) = &pick_shape { t.path = p.clone(); } }
                         ui.weak(if t.path.len() >= 3 { tr("set") } else { tr("none yet") });
                     });
@@ -745,7 +745,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(egui::Color32::from_rgb(0xe0, 0x8a, 0x2a), e); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).clicked() { do_place = true; }
+            if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).on_disabled_hover_text(tr("Type some text first")).clicked() { do_place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });

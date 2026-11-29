@@ -153,7 +153,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         else { ui.weak(crate::widgets::localize(ui, &tr_f("{w} × {h} mm.", &[("w", &format!("{:.1}", t.p.width_mm)), ("h", &format!("{:.1}", t.p.width_mm * t.aspect))]))); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).clicked() { place = true; }
+            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).on_disabled_hover_text(tr("The picture could not be read: see the message above")).clicked() { place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });

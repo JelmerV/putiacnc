@@ -95,7 +95,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some((_, m)) = app.tool_note.as_ref().filter(|(k, _)| *k == "surface") { crate::msg::line(ui, crate::app::Level::Warning, m); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(app.surface.spec.is_some(), egui::Button::new(tr("OK"))).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
+            if ui.add_enabled(app.surface.spec.is_some(), egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("The surfacing settings do not fit the stock: see the message above")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
         });
         });

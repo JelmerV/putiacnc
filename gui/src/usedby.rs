@@ -20,7 +20,7 @@ pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<usize>)->Outcome {
             });
         }
         ui.menu_button(tr("+ Add operation"),|ui|{
-            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).clicked(){action=Some((*id,Membership::Add));ui.close_menu();}}
+            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){action=Some((*id,Membership::Add));ui.close_menu();}}
             if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
         });
     });

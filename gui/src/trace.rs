@@ -208,7 +208,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(count > 0 && !app.trace.working(), egui::Button::new(tr("Import"))).clicked() { place = true; }
+            if ui.add_enabled(count > 0 && !app.trace.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if app.trace.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });

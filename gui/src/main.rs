@@ -63,6 +63,8 @@ mod hoverlink;
 mod histui;
 mod multiopui;
 mod startpt;
+#[cfg(test)]
+mod disabled_lint;
 mod objlist;
 mod cutcues;
 #[cfg(test)]
