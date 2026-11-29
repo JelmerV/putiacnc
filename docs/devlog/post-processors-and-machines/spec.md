@@ -455,7 +455,9 @@ The refactor touches the code that decides where a spinning cutter goes, so ever
 
 Phase 4 is the milestone that matters: the TX-35 runs a multi-tool job. Phases 0–2 are refactors that change no output, so the golden files prove them safe before any new behaviour lands.
 
-Status on 28 Nov 2026. Each phase's log is in this folder (linked from the phase number).
+Status on 29 Nov 2026: phases 0–4c done and shipped in **v0.8.0**, after the pre-release cleanup at the end of
+[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup); phases 5 and 6 are open (`TODO.md`). Each phase's log is in
+this folder (linked from the phase number).
 
 | Phase | What | Gate | Status | PR |
 | --- | --- | --- | --- | --- |
@@ -466,8 +468,9 @@ Status on 28 Nov 2026. Each phase's log is in this folder (linked from the phase
 | [4a](phase-4a-machine-posts.md) | Machine-bound posts, properties, machine folders, `.putiamachine`, the CLI | no built-in output changed | done | [#7](https://github.com/JelmerV/putiacnc/pull/7) |
 | [4b](phase-4b-tx35.md) | The TX-35 package; safe tool changes and their checks | no built-in golden changed | done | [#9](https://github.com/JelmerV/putiacnc/pull/9) |
 | [4c](phase-4c-machine-manager.md) | The machine manager's Post and Tool rack tabs, Test post, machine import, the G-code link | no G-code changed | done | [#10](https://github.com/JelmerV/putiacnc/pull/10) |
-| 5 | Rhai handlers for the logic templates cannot express (**Rhai handlers** under "Post packages"; the sandbox tests, Verification item 5) | | open | |
-| 6 | To be filled in: the original roadmap was an embedded diagram that did not survive the export to this file | | open | |
+| — | Pre-release cleanup: legacy readers and migration removed, dead code, fork identity, docs, version 0.8.0 | no G-code changed | done (v0.8.0) | this release's PR |
+| 5 | Rhai handlers for the logic templates cannot express (**Rhai handlers** under "Post packages"; the sandbox tests, Verification item 5) | | open, after v0.8.0 | |
+| 6 | To be filled in: the original roadmap was an embedded diagram that did not survive the export to this file | | open, after v0.8.0 | |
 
 Side pull requests during the sprint: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin writes a requested dwell as `G4 P<milliseconds>` (a reviewed output
 change, logged at the end of phase 2), [#6](https://github.com/JelmerV/putiacnc/pull/6) CI (clippy on Rust 1.100, the Pages workflow parked, actions updated), [#8](https://github.com/JelmerV/putiacnc/pull/8)
@@ -480,7 +483,7 @@ Each phase merges only when its gate passes; dates are left open until phase 0 s
 | Risk | Impact | Mitigation |
 | --- | --- | --- |
 | Refactor changes output by accident | Wrong cuts on users' machines | Golden files before any change; every golden diff needs a reviewed reason |
-| Arc fitting on IR differs from text fitting | Subtle arc changes | Keep the text fitter until the IR fitter matches all goldens |
+| Arc fitting on IR differs from text fitting | Subtle arc changes | Keep the text fitter until the IR fitter matches all goldens (done: the text fitter is a test helper now, `arcs::text`) |
 | A machine's post is wrong (bad T tool number, missing G43 length offset) | Crash into stock or wrong tool | ATC checks in `verify`; motion cross-check; air-cut advice in the export notes |
 | Fork drifts from upstream | Upstream bug fixes and features missed | Watch upstream releases; cherry-pick fixes in geometry and CAM by hand |
 | Rhai handlers become the default for everything | Posts get hard to read and review | Built-in posts use templates wherever they can; scripts only where logic is needed |

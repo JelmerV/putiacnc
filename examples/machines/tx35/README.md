@@ -3,6 +3,10 @@
 The TX-35 with its automatic tool changer, as a PutiaCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
 and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PutiaCNC post package).
 
+**Two figures in `machine.json` are placeholders, not the TX-35's**: the work area (600 × 600 × 100 mm) and the rapid rate
+(5000 mm/min). Set your machine's in File → Machines… before you rely on the "larger than the work area" warning or the time
+estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
+
 To install it in the app: make a `.putiamachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
 computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
 before anything is imported. Or put the folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux,
@@ -94,9 +98,19 @@ The two entries shipped here are the tools of `tests/data/tx35_two_tools.project
 speeds). A tool can also carry its own number (`"number": 5` on the tool), used when the rack does not list it.
 
 The safe Z (`"safe": 14.28`, the height the tool travels at between cuts) is the one VCarve's TX-35 jobs used; in PutiaCNC the
-machine decides it for every project. The work area (600 × 600 × 100 mm) and the rapid rate (5000 mm/min) in `machine.json` are
-placeholders, not the TX-35's figures: set your machine's (they only decide the "larger than the work area" note and the time
-estimate).
+machine decides it for every project.
+
+## Placeholders
+
+| Setting | In `machine.json` | Status |
+|---|---|---|
+| Work area | 600 × 600 × 100 mm | placeholder: set the TX-35's travel (it decides the "larger than the work area" warning) |
+| Rapid rate | 5000 mm/min | placeholder: set the TX-35's (it decides the time estimate, with the time correction `tsc` 1.2) |
+| Safe Z | 14.28 mm | VCarve's TX-35 jobs |
+| Park height (`park_z`) | 29.52 mm (the post's default) | VCarve's home Z; check that it clears the clamps and the changer |
+| Tool rack | T11 6 mm, T10 3 mm | the comparison project's tools: replace them with your own (above) |
+
+The time estimate also leaves out the changer's own moves: each `M06` takes as long as the macro does, which PutiaCNC does not know.
 
 ## What was tested
 
@@ -110,11 +124,23 @@ estimate).
   per tool, the spindle on for every cut.
 - `tests/golden/tx35/`: the comparison project's file with the spindle stop on and off.
 
-Not tested on the machine yet. Before cutting with it:
+## Before the first cut
 
-1. An air cut with the job's Z zero set 20 mm above the stock and the length offsets active: after every `M06` watch that X and Y move at
-   the changer's height and Z comes down on its own, and that no Z move happens before the first `G43`.
-2. A two-tool job on scrap, measuring the depth of the second tool's cut.
+**Not tried on the TX-35 itself yet.** Everything above is checked against VCarve's files and by the export's checks, not on the
+machine. Before cutting with it, in this order:
+
+1. **Controller assumptions** (see [Controller](#controller)): `G28`, `G53 G0 Z0`, `M06T#` and `G43H#` behave on your controller as the
+   VCarve post expects. In particular, the export trusts the changer's `M06` macro to lift the tool clear before it moves to the rack;
+   nothing in the program checks that.
+2. **Placeholders** (above): set the work area and the rapid rate; check the park height clears your clamps.
+3. **Tool rack and length offsets**: the rack's slots match the tools really in the changer, and each `H` register holds that tool's
+   measured length.
+4. **Air cut**: the job's Z zero set 20 mm above the stock, length offsets active. After every `M06` watch that X and Y move first at the
+   changer's height and Z then comes down on its own, that no Z move happens before the first `G43`, and that the spindle stops before
+   each change (with `stop_spindle_before_tool_change` on).
+5. **Two tools on scrap**: a two-tool job, measuring the depth of the second tool's cut against the first's.
+
+When the maintainer reports the outcome of these checks it goes in `TODO.md` and here.
 
 ## Known limits
 

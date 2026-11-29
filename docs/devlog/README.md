@@ -7,7 +7,7 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | Sprint | Work | Dates | Status | Shipped in | Spec |
 |---|---|---|---|---|---|
 | [`i18n/`](i18n/README.md) | The interface in other languages: `tr()`, `locales/`, Italian first | 2026-11-11 (dce1bf8) – 2026-11-13 (102055a) | steps 0–6 and 8 done; step 7 (review of the Italian) in progress | v0.7.0 | [`i18n/plan.md`](i18n/plan.md) |
-| [`post-processors-and-machines/`](post-processors-and-machines/README.md) | Pluggable post-processors and machines: golden files, the IR, the post engine, tool numbers, machine folders and `.putiamachine`, the TX-35 package, the machine manager | 2026-11-27 (9149491) – 2026-11-28 (40433ea) | phases 0–4c done; 5 and 6 open | v0.8.0 (planned) | [`post-processors-and-machines/spec.md`](post-processors-and-machines/spec.md) |
+| [`post-processors-and-machines/`](post-processors-and-machines/README.md) | Pluggable post-processors and machines: golden files, the IR, the post engine, tool numbers, machine folders and `.putiamachine`, the TX-35 package, the machine manager | 2026-11-27 (9149491) – 2026-11-28 (40433ea) | done (phases 0–4c and the pre-release cleanup); 5 and 6 open, after v0.8.0 | v0.8.0 | [`post-processors-and-machines/spec.md`](post-processors-and-machines/spec.md) |
 
 The next sprint, on the architecture's pluggability and plugin systems, gets its own folder here (for example
 `plugin-architecture/`) and a row in this table.
