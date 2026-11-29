@@ -21,6 +21,7 @@ const LEFT: &[Section] = &[
         (n_("Esc or right-click"), n_("Cancel, deselect, back to Select (right-click on a shape: its menu)")),
     ]),
     (n_("Project"), &[
+        (n_("Ctrl+K"), n_("Command palette")),
         (n_("Ctrl+N"), n_("New project")),
         (n_("Ctrl+O"), n_("Open project")),
         (n_("Ctrl+S"), n_("Save")),

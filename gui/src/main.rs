@@ -254,7 +254,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
 
         self.poll_dialog(ctx);
-        if self.pending.is_none() && !self.recovery.prompt() { canvas::handle_keys(ctx, self); }
+        if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open{canvas::handle_keys(ctx, self);} }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
@@ -345,6 +345,7 @@ impl App {
         model3d::dialog(ctx, self);
         picrelief::dialog(ctx, self);
         recovery::dialog(ctx,self);
+        commands::window(ctx,self);
         if let Some(error)=self.recovery.error.take(){self.say(app::Level::Warning,error);}
         self.recovery.tick(&self.project,&self.path,self.modified,self.prefs.autosave_enabled.unwrap_or(true),self.prefs.autosave_seconds.unwrap_or(30),ctx.input(|i|i.pointer.any_down()));
         csd::tab_skip(ctx);
@@ -517,3 +518,5 @@ mod layout_tests {
 mod opdrag;
 
 mod presetui;
+
+mod commands;

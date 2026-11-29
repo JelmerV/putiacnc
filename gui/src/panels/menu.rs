@@ -173,6 +173,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             crate::widgets::check(ui, &mut app.show_right, tr("Operations / G-code panel"));
         });
         let help = ui.menu_button(tr("Help"), |ui| {
+            if ui.add(egui::Button::new(tr("Command palette")).shortcut_text("Ctrl+K")).clicked(){app.commands.open=true;ui.close_menu();}
             ui.style_mut().wrap = Some(false);
             ui.set_min_width(200.0);
             if ui.button(tr("Quick tour")).on_hover_text(tr("A two-minute look at where things are")).clicked() { app.tour.start(); ui.close_menu(); }

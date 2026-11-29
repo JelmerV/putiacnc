@@ -13,3 +13,5 @@
 6. Right-click an outline operation header → Save as preset, name it, then select geometry and apply it from Operation presets. Check links to older operations survive, cutter settings are preserved, and undo removes the added operation. Reopen the app to check presets persist; delete a preset using ×.
 
 7. Open an existing project: the status begins Saved. Edit it: Unsaved changes. Hover to see recovery pending/writing/copy age; disable recovery and confirm the tooltip says Recovery off. Save and check Saved returns. A failed write must never claim a successful recovery copy.
+
+8. Ctrl+K opens Command palette; type “flip”, “add pocket”, “change stock” or “zoom”. Use arrows and Enter, then undo an edit. Empty selections disable shape actions. Escape closes without changing the active drawing tool, and typing must not trigger canvas shortcuts.

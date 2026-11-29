@@ -31,6 +31,9 @@ pub(super) fn finish_poly(app: &mut App, close: bool) {
     if let Some(l) = shapes::new_poly(&pts, close, op) { app.add_loop(l); }
 }
 
+/// The command palette and toolbar share tool-switch cleanup.
+pub fn choose_tool(app:&mut App,mode:Mode){app.drag=Drag::None;set_mode(app,mode);}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
     if std::mem::take(&mut app.esc_request) {
