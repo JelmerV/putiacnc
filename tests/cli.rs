@@ -1,4 +1,4 @@
-//! `putia-gcode` as a person runs it (phase 4a): `--machine <folder>`, `-o` with and without an extension, the post's line ending,
+//! `putia-gcode` as a person runs it: `--machine <folder>`, `-o` with and without an extension, the post's line ending,
 //! `--check-post`, and the errors: on stderr, exit code 1, and no file written.
 use putiacnc_core::machines::{machine_json, MACHINE_JSON};
 use putiacnc_core::model::Machine;
@@ -245,4 +245,31 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     assert_eq!(fs::read(t.join("job.nc")).unwrap(), fs::read(t.join("job-after-switch.nc")).unwrap(), "the project's local post is still used");
     let _ = fs::remove_dir_all(&t);
     let _ = putiacnc_core::post::builtin(Dialect::Grbl).name();
+}
+
+#[test]
+fn an_old_project_says_so_and_writes_nothing_until_a_machine_is_given() {
+    let cfg = temp("old-project");
+    let old = root().join("tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json").display().to_string();
+    let out = cfg.join("out.nc");
+    let o = run(&[&old, "-o", out.to_str().unwrap()], &cfg);
+    let e = stderr(&o);
+    assert_eq!(o.status.code(), Some(1), "{e}");
+    assert!(e.contains("note: This project was made with an older version of PutiaCNC: choose its machine again"), "{e}");
+    assert!(e.contains("error: ") && e.contains("its post \"mach\" is not a post of this PutiaCNC"), "{e}");
+    assert!(!out.exists(), "nothing written");
+    // the upstream app's GRBL project ("post": ""): the same, never GRBL by default
+    let grbl = root().join("tests/fixtures/old-project/slow_inlay-v0.7.0.project.json").display().to_string();
+    let o = run(&[&grbl], &cfg);
+    assert!(o.status.code() == Some(1) && o.stdout.is_empty() && stderr(&o).contains("its post \"\" is not a post"), "{}", stderr(&o));
+    // with a machine folder it exports: the same bytes as the current project on that machine
+    let dir = cfg.join("mach");
+    machine_folder(&dir, &project("rack_two_tools"), "builtin:mach", &[]);
+    let o = run(&[&old, "--machine", dir.to_str().unwrap(), "-o", out.to_str().unwrap()], &cfg);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("older version"));
+    let cur = cfg.join("cur.nc");
+    assert_eq!(run(&[&project("rack_two_tools"), "--machine", dir.to_str().unwrap(), "-o", cur.to_str().unwrap()], &cfg).status.code(), Some(0));
+    assert_eq!(fs::read(&out).unwrap(), fs::read(&cur).unwrap());
+    let _ = fs::remove_dir_all(&cfg);
 }

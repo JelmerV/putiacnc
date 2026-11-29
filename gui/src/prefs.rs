@@ -58,7 +58,7 @@ pub struct Settings {
     pub show_cut_cues: Option<bool>,
     pub show_clamps: Option<bool>,
     pub text_sections: Option<Vec<String>>,
-    /// Lengths shown in inches (older versions kept this per window: `tool_len_in`, `mach_len_in`).
+    /// Lengths shown in inches.
     pub display_in: Option<bool>,
     pub fractions_in: Option<bool>,
     /// Decimals of a typical length field in inches (2 to 5) and the smallest fraction of an inch (16, 32, 64 or 128).
@@ -66,13 +66,10 @@ pub struct Settings {
     /// Decimals shown by a typical length field in millimetres (0 to 2; 2 when not set).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub mm_decimals: Option<usize>,
     pub fraction_denom: Option<u32>,
-    pub tool_len_in: Option<bool>,
-    /// Speed unit of the tool library window when the lengths are shown in mm (older versions: the only one).
+    /// Speed unit of the tool library window when the lengths are shown in mm.
     pub tool_speed_idx: Option<usize>,
     /// The same when the lengths are shown in inches.
     pub tool_speed_idx_in: Option<usize>,
-    pub mach_len_in: Option<bool>,
-    pub mach_speed_idx: Option<usize>,
     /// How the export window splits the program: "one", "tool" or "operation".
     pub export_split: Option<String>,
     pub dir_project: Option<String>,

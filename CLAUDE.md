@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-PutiaCNC fork: 2.5D CAM in Rust. Core crate (`src/`, lib `putiacnc_core`, CLI `putia-gcode`) and the egui desktop
-app (`gui/`, binary `putiacnc`). Current work, its spec and its status: `docs/devlog/README.md`.
-Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
+PutiaCNC fork (JelmerV/putiacnc, app id `io.github.jelmerv.putiacnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
+`putiacnc_core`, CLI `putia-gcode`) and the egui desktop app (`gui/`, binary `putiacnc`). The sprints, their specs and their
+status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
 
 ## Build and test
 
@@ -40,7 +40,11 @@ CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass befor
 - `verify`/`replay` stay independent of `toolpath` and of the posts: they read the final text. Do not share code
   between them (see `ARCHITECTURE.md`).
 - Fixtures in `tests/data/tx35/` (VCarve post and its output, CRLF) are reference inputs: never edit them.
-- Phases from the spec land in order, each only when its gate passes; phases 0–2 must not change any output.
+- **No legacy readers.** Settings from before v0.8.0 are not converted: an old project opens but its machine is chosen again,
+  an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
+  `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`, "After the sprint"). Do not add a reader that turns an
+  old value into a current one; refuse it with a message that names it.
+- Phases of a sprint land in order, each only when the gate its spec gives passes.
 - Each sprint has its own folder in `docs/devlog/`, and each phase of it writes its log there as a new file (the post-processor
   and machine work: `docs/devlog/post-processors-and-machines/`; conventions in `docs/devlog/README.md`).
 

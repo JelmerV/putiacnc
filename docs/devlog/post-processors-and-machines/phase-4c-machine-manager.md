@@ -193,3 +193,42 @@ the same bytes, CR LF after every line, with `M06T11`, `G43H11` and the park `G0
 - **Customise copies the built-in's TOML**; a built-in that becomes Rhai needs Customise to copy every file of the package.
 - **The import window and `preview_import`** load the post to say whether it loads: loading a Rhai script must be safe on an untrusted file
   (no file or network access, a time limit) before it is shown in that window.
+
+## After the sprint: pre-release cleanup
+
+29 Nov 2026, before v0.8.0. The maintainer's decision: **settings and machine lists from before v0.8.0 are not carried over**. Old
+project files still open (their drawing, tools and operations), but their machine is not converted; the person chooses it again.
+Nothing old may be read silently as GRBL. So the readers that turned old values into new ones went, and what is left refuses them by
+name.
+
+What was removed, and why:
+
+- **The machine list's move into folders** (`Store::migrate_legacy`, `LEGACY_FILE`, the `machines.json.bak` files) and **`migrate()`**
+  (the dialect name to `builtin:<name>`; `numbered`, `arcs`, `startCode`, `endCode` to properties). A config folder that still holds a
+  `machines.json` starts with the default machine and one note naming the file; the file is never changed.
+- **`migrate_project`** and `Job.legacy_post` / `legacy_numbered`, the `Machine.legacy_*` fields. An old project loads (serde ignores
+  the old keys); its machine copy is kept as it was. `machines::old_machine_note` gives "This project was made with an older version of
+  PutiaCNC: choose its machine again", the app shows it as a banner and neither adopts the old machine nor puts another on the project,
+  `putia-gcode` prints it as a `note:`. An old project without a machine copy whose job names a dialect or line numbers gets a machine
+  copy with no post, for the same reason.
+- **`Dialect::from_post` and `builtin_ref`**, which read any old dialect name (and anything unknown as GRBL). `Machine.post` is
+  `"builtin:<name>"` or `"local"`; anything else, none included, is `PostChoice::Invalid`: an export error naming the value
+  (`post::machine::invalid_post`), a machine folder left out of the list with a note, an import refused.
+- **The old JSON machine file** (`Machines::from_json`/`to_json`, `export_machine`, `import`, the `.json` branch of File → Import
+  machine…): `.putiamachine` is the format. **`DIALECTS` and `dialect_name`**: the Post tab and the setup assistant list `Dialect::ALL`
+  (`Dialect::name` is the package's name), and the assistant writes `"builtin:<name>"`; the machine catalogue says `"builtin:grbl"`.
+- Three preference keys only versions before the fork wrote (`tool_len_in`, `mach_len_in`, `mach_speed_idx`).
+- `tests/fixtures/old-format/` and the tests that proved the migration; in their place `tests/fixtures/old-project/` (two project files
+  from history, v0.7.6 and v0.7.0) and tests that an old project opens with the note and cannot export until a machine is chosen (core,
+  app, CLI), that an old `machines.json` is ignored, and that an old post value is refused with its name.
+- Kept: the project-wide air-cut switch still moves onto each operation when a project loads. Dropping it would turn what was meant as
+  an air cut into a real cut.
+
+Also in the cleanup, none of it changing G-code: the text arc fitter became a test helper (`arcs::text`) and `tests/arc_fitter.rs`, which
+proved phase 2, went (the goldens cover the event fitter); a few unused functions; the comments that narrated the phases were rewritten
+to describe the code; the fork's identity (this repository for links and the update check, the app id `io.github.jelmerv.putiacnc`,
+the About window's fork line); the docs brought up to date; version 0.8.0 and `CHANGELOG.md`.
+
+The project inputs that used old keys or values were rewritten to the current form (the machine catalogue, 11 files in `tests/data/`
+and one screenshot project), and `putia-gcode` on all 28 project inputs writes the same bytes before and after. Every file under
+`tests/golden/` and every `tests/data/*.snapshot.*` is byte-identical.

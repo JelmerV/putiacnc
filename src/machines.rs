@@ -1,11 +1,15 @@
 //! Machine library: named machines (rapid rate, time correction, work area, the post that writes their G-code and its property
 //! values). A project stores a copy of the machine it was made for.
 //!
-//! Since phase 4a each machine is a folder, `<config dir>/machines/<folder>/`, holding `machine.json` (a [`Machine`]) and, when the
-//! machine has its own post, the post package (`post.toml`, later `post.rhai`). `machines/index.json` keeps the order of the list and
-//! the default machine (`Machines.def`). [`Store`] reads and writes the folders; [`Store::load`] moves an old `machines.json` into
-//! folders the first time (the old file is kept, renamed). A `.putiamachine` file is one folder as a zip ([`export_folder`],
-//! [`Store::import`]). Settings saved before phase 4a are read and turned into the new form by [`migrate`] and [`migrate_project`].
+//! Each machine is a folder, `<config dir>/machines/<folder>/`, holding `machine.json` (a [`Machine`]) and, when the machine has its
+//! own post, the post package (`post.toml`, later `post.rhai`). `machines/index.json` keeps the order of the list and the default
+//! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.putiamachine` file is one folder as a zip ([`export_folder`],
+//! [`Store::import`]).
+//!
+//! Nothing from before v0.8.0 is converted: the machine list of those versions (`<config dir>/machines.json`) is not read (one note
+//! says so, and the file is left as it is), and a project whose machine copy has no post reference opens with a note and cannot export
+//! until its machine is chosen again ([`old_machine_note`]). See `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`,
+//! "After the sprint".
 use crate::i18n::{tr, tr_f};
 use crate::model::{Machine, PostPackage, ProjectData};
 use crate::post::machine::{MANIFEST, PostChoice};
@@ -24,41 +28,14 @@ pub struct Machines {
 }
 fn one() -> u32 { 1 }
 
-/// Settings saved before phase 4a in the new form, in place (nothing happens to a machine already in it):
-/// - the dialect (`post`: "", "grblhal", "fluidnc", "mach", "marlin", anything else read as GRBL as it always was) becomes the built-in
-///   post (`"builtin:mach"`); no dialect at all takes the old project's own (`job`), else GRBL;
-/// - line numbers, arcs and the start and end code become the built-in post's properties `line_numbers`, `arcs`, `start_code` and
-///   `end_code` (only values that differ from the post's default are stored, and a value the machine already has stays).
-///
-/// `job` is an old project's own dialect and line numbers (`Job.legacy_post`, `Job.legacy_numbered`), for its machine copy: the
-/// project's line numbers are the ones its G-code was written with (the generator read the job's, not the machine's).
-pub fn migrate(m: &mut Machine, job: Option<(&str, bool)>) {
-    let post = match m.post.take() {
-        Some(p) if p == "local" || p.starts_with("builtin:") => p,
-        Some(p) => crate::post::builtin_ref(&p),
-        None => crate::post::builtin_ref(job.map_or("", |j| j.0)),
-    };
-    m.post = Some(post);
-    let numbered = match job { Some((_, n)) => n, None => m.legacy_numbered.unwrap_or(false) };
-    m.legacy_numbered = None;
-    let arcs = m.legacy_arcs.take().unwrap_or(false);
-    let text = |t: Option<String>| t.filter(|t| !t.trim().is_empty());
-    let (start, end) = (text(m.legacy_start_code.take()), text(m.legacy_end_code.take()));
-    let mut set = |key: &str, v: Option<PropValue>| { if let Some(v) = v { m.post_props.entry(key.to_string()).or_insert(v); } };
-    set(crate::post::LINE_NUMBERS, numbered.then_some(PropValue::Bool(true)));
-    set(crate::post::ARCS, arcs.then_some(PropValue::Bool(true)));
-    set(crate::post::START_CODE, start.map(PropValue::Text));
-    set(crate::post::END_CODE, end.map(PropValue::Text));
-}
-
-/// An old project in the new form (`load_project` calls it): its machine copy gets the post (the copy's own dialect, else the
-/// project's `job.post`, else GRBL) and the properties (`migrate`), and the job keeps neither. A project with no machine copy gets one
-/// only when its job set a dialect or line numbers, so it keeps writing the same G-code.
-pub fn migrate_project(d: &mut ProjectData) {
-    let post = std::mem::take(&mut d.job.legacy_post);
-    let numbered = std::mem::take(&mut d.job.legacy_numbered);
-    if d.machine.is_none() && (!post.is_empty() || numbered) { d.machine = Some(Machine { post: None, ..Machine::default() }); }
-    if let Some(m) = d.machine.as_mut() { migrate(m, Some((&post, numbered))); }
+/// What to tell the person about a project whose machine copy is from a version before 0.8.0 (its post is not `"builtin:<name>"` or
+/// `"local"`: none at all, or an old dialect name such as "" or "mach"): its machine is not converted, so it must be chosen again, and
+/// until then the project cannot export (`post::for_machine` refuses the value, naming it). `None` for a project in the current form,
+/// and for one without a machine copy (it uses the default machine).
+pub fn old_machine_note(d: &ProjectData) -> Option<String> {
+    let m = d.machine.as_ref()?;
+    crate::post::machine::invalid_post(m)?;
+    Some(tr("This project was made with an older version of PutiaCNC: choose its machine again (File → Machines). It cannot be exported until then.").into())
 }
 
 /// The value of a true/false property of the machine's post: the machine's (`post_props`), else the post's default; `None` when the
@@ -68,14 +45,6 @@ pub fn bool_prop(m: &Machine, key: &str) -> Option<bool> {
     let p = crate::post::for_machine(m).ok()?;
     let def = p.properties().iter().find(|d| d.key == key)?;
     match m.post_props.get(key).unwrap_or(&def.default) { PropValue::Bool(b) => Some(*b), _ => None }
-}
-
-/// The value of a text property of the machine's post (the machine's, else the default); `None` when the post has no such property.
-pub fn text_prop(m: &Machine, key: &str) -> Option<String> {
-    use crate::post::Post;
-    let p = crate::post::for_machine(m).ok()?;
-    let def = p.properties().iter().find(|d| d.key == key)?;
-    match m.post_props.get(key).unwrap_or(&def.default) { PropValue::Text(t) => Some(t.clone()), _ => None }
 }
 
 /// Sets a property value of the machine's post. A value equal to the post's default is not stored (the machine keeps only what
@@ -112,10 +81,9 @@ pub fn installed_post_note(copy: &Machine, installed: &Machines) -> Option<Strin
                  if d.installed_folder.is_empty() { String::new() } else { format!(", {}", d.installed_folder) }))
 }
 
-/// Positive numbers only, sensible defaults otherwise (same rules as the browser app), and settings saved before phase 4a in the new
-/// form (`migrate`).
+/// Positive numbers only, sensible defaults otherwise (same rules as the browser app). The post value is left as it is: one that is
+/// not a reference is refused where the machine is read or exported (`post::machine::invalid_post`).
 pub fn normalize(m: &mut Machine) {
-    migrate(m, None);
     // positive, and not so large that a time or size calculation overflows
     let n = |x: f64, d: f64| if x.is_finite() && x > 0.0 && x <= 1e6 { x } else { d };
     if m.id.is_empty() { m.id = new_id("m"); }
@@ -141,13 +109,6 @@ impl Default for Machines {
 }
 
 impl Machines {
-    pub fn from_json(s: &str) -> Result<Machines, String> {
-        let mut m: Machines = serde_json::from_str(s).map_err(|e| tr_f("Not a valid machine list: {e}", &[("e", &e)]))?;
-        m.repair();
-        Ok(m)
-    }
-    pub fn to_json(&self) -> String { serde_json::to_string_pretty(self).unwrap_or_default() }
-
     /// `base` made different from the name of every other machine ("Mill", "Mill (2)", ...); `except` is the id of the machine being named.
     pub fn unique_name(&self, base: &str, except: Option<&str>) -> String {
         let base = if base.trim().is_empty() { "Machine" } else { base.trim() };
@@ -206,35 +167,11 @@ impl Machines {
         Ok(self.def.clone())
     }
 
-    /// One machine as a shareable file.
-    pub fn export_machine(&self, id: &str) -> String {
-        let m = self.resolve(id);
-        serde_json::to_string_pretty(&serde_json::json!({ "app": "putia-cnc-machine", "v": 1, "machines": [m] })).unwrap_or_default()
-    }
-
-    /// Add the machines of a `putia-cnc-machine` file (with new ids). Returns the id of the last one and how many were added.
-    pub fn import(&mut self, json: &str) -> Result<(String, usize), String> {
-        #[derive(serde::Deserialize)]
-        struct File { app: String, machines: Vec<Machine> }
-        let bad = || tr("This is not a PutiaCNC machine file.").to_string();
-        let f: File = serde_json::from_str(json).map_err(|_| bad())?;
-        if f.app != "putia-cnc-machine" || f.machines.is_empty() { return Err(bad()); }
-        let mut last = String::new();
-        let mut n = 0;
-        for mut m in f.machines.into_iter().take(20) {
-            m.id = new_id("m");
-            normalize(&mut m);
-            if m.safe.is_none() { m.safe = Some(DEFAULT_SAFE_Z); }
-            last = self.push_unique(m);
-            n += 1;
-        }
-        Ok((last, n))
-    }
-
     /// Add a machine that came with a project if the list doesn't know it yet. Returns true when added. A machine without a safe Z gets
-    /// [`DEFAULT_SAFE_Z`] (see [`Machines::adopt_from_project`] for the project's own).
+    /// [`DEFAULT_SAFE_Z`] (see [`Machines::adopt_from_project`] for the project's own). A machine whose post is not a reference (from a
+    /// version before 0.8.0) is never added.
     pub fn adopt(&mut self, m: &Machine) -> bool {
-        if m.id.is_empty() || self.get(&m.id).is_some() { return false; }
+        if m.id.is_empty() || self.get(&m.id).is_some() || crate::post::machine::invalid_post(m).is_some() { return false; }
         let mut m = m.clone();
         normalize(&mut m);
         if m.safe.is_none() { m.safe = Some(DEFAULT_SAFE_Z); }
@@ -253,7 +190,7 @@ impl Machines {
 }
 
 // ================================================================================================================================
-// Machine folders (phase 4a)
+// Machine folders
 // ================================================================================================================================
 
 /// The folder of the machine folders, under the config dir.
@@ -262,8 +199,8 @@ pub const MACHINES_DIR: &str = "machines";
 pub const INDEX: &str = "index.json";
 /// A machine's settings, in its folder.
 pub const MACHINE_JSON: &str = "machine.json";
-/// The machine list before phase 4a, in the config dir; moved into folders and kept as `machines.json.bak`.
-pub const LEGACY_FILE: &str = "machines.json";
+/// The machine list of versions before 0.8.0, in the config dir. It is not read: [`Store::load`] says so once and leaves it alone.
+pub const OLD_LIST: &str = "machines.json";
 /// The files of a post package a machine folder may hold.
 pub const POST_FILES: [&str; 2] = [MANIFEST, "post.rhai"];
 /// The extension of a machine exported as one file.
@@ -302,7 +239,7 @@ pub struct Store {
 pub struct Loaded {
     pub machines: Machines,
     pub store: Store,
-    /// What the person should know: the old list moved into folders, a folder that could not be read (it is left alone), a machine
+    /// What the person should know: an old machine list that is not read, a folder that could not be read (it is left alone), a machine
     /// whose own post is missing.
     pub notes: Vec<String>,
 }
@@ -352,6 +289,7 @@ pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), St
     let mut notes = vec![];
     let json = read_opt(&dir.join(MACHINE_JSON))?.ok_or_else(|| format!("{label}: no {MACHINE_JSON} (a machine folder holds {MACHINE_JSON}, and {MANIFEST} for a post of its own)"))?;
     let mut m: Machine = serde_json::from_str(&json).map_err(|e| format!("{label}/{MACHINE_JSON}: not a machine ({e})"))?;
+    if let Some(e) = crate::post::machine::invalid_post(&m) { return Err(format!("{label}/{MACHINE_JSON}: {e}")); }
     if m.id.trim().is_empty() { m.id = format!("m-{}", folder_name(&dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())); }
     normalize(&mut m);
     let files = read_post_files(dir)?;
@@ -372,17 +310,18 @@ impl Store {
     /// The folder of a machine, once it has one.
     pub fn folder_of(&self, id: &str) -> Option<PathBuf> { Some(self.root.as_ref()?.join(self.folders.get(id)?)) }
 
-    /// Reads the machine folders under `config` (`<config>/machines/`). The first time, when there are no folders yet and an old
-    /// `<config>/machines.json` exists, its machines are moved into folders (`migrate`) and the old file is kept, renamed
-    /// `machines.json.bak` (never deleted); a second load changes nothing. A folder that cannot be read is left alone and noted. No
-    /// machine at all gives the default list (written by the first `save`).
+    /// Reads the machine folders under `config` (`<config>/machines/`). A folder that cannot be read (also one whose machine names no
+    /// post reference) is left alone and noted. No machine at all gives the default list (written by the first `save`). The machine list
+    /// of a version before 0.8.0 (`<config>/machines.json`) is not read: while there are no machine folders yet, one note names it, and
+    /// the file is never changed.
     pub fn load(config: &Path) -> Loaded {
         let root = config.join(MACHINES_DIR);
         let mut store = Store { root: Some(root.clone()), folders: BTreeMap::new() };
         let mut notes: Vec<String> = vec![];
-        let legacy = config.join(LEGACY_FILE);
-        if !root.join(INDEX).exists() && !has_machine_folders(&root) && legacy.exists() {
-            return store.migrate_legacy(&legacy);
+        if !root.join(INDEX).exists() && !has_machine_folders(&root) && config.join(OLD_LIST).is_file() {
+            notes.push(tr_f("The machine list of an older version of PutiaCNC ({file}) is not read: this version keeps each machine in a folder of its own. \
+                             The list starts with the default machine; set your machines up again in File → Machines. The file is left as it is.",
+                            &[("file", &config.join(OLD_LIST).display())]));
         }
         let index: Index = std::fs::read_to_string(root.join(INDEX)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let mut dirs: Vec<String> = std::fs::read_dir(&root).map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned())
@@ -415,33 +354,6 @@ impl Store {
         // `repair` keeps the ids it was given (they are unique by now); if it made a new list, no folder belongs to it yet
         if machines.list.iter().map(|m| m.id.clone()).collect::<Vec<_>>() != ids { store.folders.clear(); }
         Loaded { machines, store, notes }
-    }
-
-    fn migrate_legacy(mut self, legacy: &Path) -> Loaded {
-        let mut notes = vec![];
-        let text = match std::fs::read_to_string(legacy) { Ok(t) => t, Err(e) => return Loaded { machines: Machines::default(), store: self, notes: vec![format!("{}: {e}", legacy.display())] } };
-        let mut machines = match Machines::from_json(&text) {
-            Ok(m) => m,
-            Err(e) => {
-                notes.push(tr_f("The old machine list {file} could not be read ({e}); it is left as it is, and the list starts with the default machine.", &[("file", &LEGACY_FILE), ("e", &e)]));
-                return Loaded { machines: Machines::default(), store: self, notes };
-            }
-        };
-        fill_list_defaults(&mut machines);
-        if let Err(e) = self.save(&mut machines) {
-            notes.push(tr_f("The machine list could not be moved into folders ({e}); {file} is kept as it is.", &[("e", &e), ("file", &LEGACY_FILE)]));
-            return Loaded { machines, store: self, notes };
-        }
-        // keep the old file, under a name no other backup has
-        let mut bak = legacy.with_file_name(format!("{LEGACY_FILE}.bak"));
-        let mut n = 2;
-        while bak.exists() { bak = legacy.with_file_name(format!("{LEGACY_FILE}.bak{n}")); n += 1; }
-        match std::fs::rename(legacy, &bak) {
-            Ok(()) => notes.push(tr_f("The machine list ({old}) now has one folder per machine in {dir}; the old file is kept as {bak}.",
-                &[("old", &LEGACY_FILE), ("dir", &format!("{MACHINES_DIR}/")), ("bak", &bak.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())])),
-            Err(e) => notes.push(format!("{}: {e}", legacy.display())),
-        }
-        Loaded { machines, store: self, notes }
     }
 
     /// Writes the list: each machine's `machine.json` (only when it changed), its post files when its folder has none yet (a copy of
@@ -510,6 +422,7 @@ impl Store {
         let mut notes = unzipped.notes;
         let json = unzipped.files.get(MACHINE_JSON).ok_or_else(|| tr_f("This is not a machine file: it has no {file}.", &[("file", &MACHINE_JSON)]))?;
         let mut m: Machine = serde_json::from_str(json).map_err(|e| tr_f("{file} is not a machine ({e}).", &[("file", &MACHINE_JSON), ("e", &e)]))?;
+        if let Some(e) = crate::post::machine::invalid_post(&m) { return Err(e); }
         if m.id.trim().is_empty() || ms.get(&m.id).is_some() {
             if let Some(o) = ms.get(&m.id) { notes.push(tr_f("Machine \"{name}\" has the same id: the imported machine gets a new one.", &[("name", &o.name)])); }
             m.id = new_id("m");
@@ -646,7 +559,7 @@ fn unzip_folder(bytes: &[u8]) -> Result<Unzipped, String> {
 }
 
 // ================================================================================================================================
-// What the machine manager decides (phase 4c): the post of a machine, its own copy, the project's copy, an import
+// What the machine manager decides: the post of a machine, its own copy, the project's copy, an import
 // ================================================================================================================================
 
 /// The safe Z of a machine that has none (mm). A machine in the list always has one (in the app the machine decides the projects' safe
@@ -834,7 +747,7 @@ pub fn post_difference(copy: &Machine, installed: &Machines) -> Option<PostDiffe
     let keys: std::collections::BTreeSet<&String> = copy.post_props.keys().chain(other.post_props.keys()).filter(|k| copy.post_props.get(*k) != other.post_props.get(*k)).collect();
     if !keys.is_empty() { summary.push(tr_f("Settings that differ: {keys}.", &[("keys", &keys.into_iter().cloned().collect::<Vec<_>>().join(", "))])); }
     Some(PostDifference {
-        machine: copy.name.clone(), project_post, project_hash: short(&mine.hash), installed_ref: other.post.clone().unwrap_or_else(|| "builtin:grbl".into()), installed_post,
+        machine: copy.name.clone(), project_post, project_hash: short(&mine.hash), installed_ref: other.post.clone().unwrap_or_default(), installed_post,
         installed_hash: theirs.map(|p| short(&p.hash)).unwrap_or_default(), installed_folder: theirs.map(|p| p.folder.clone()).unwrap_or_default(), summary,
     })
 }
@@ -878,13 +791,14 @@ pub fn preview_import(bytes: &[u8], ms: &Machines) -> Result<ImportPreview, Stri
     let u = unzip_folder(bytes)?;
     let json = u.files.get(MACHINE_JSON).ok_or_else(|| tr_f("This is not a machine file: it has no {file}.", &[("file", &MACHINE_JSON)]))?;
     let mut m: Machine = serde_json::from_str(json).map_err(|e| tr_f("{file} is not a machine ({e}).", &[("file", &MACHINE_JSON), ("e", &e)]))?;
+    if let Some(e) = crate::post::machine::invalid_post(&m) { return Err(e); }
     let id = m.id.clone();
     normalize(&mut m);
     let files: BTreeMap<String, String> = u.files.iter().filter(|(k, _)| POST_FILES.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
     m.post_package = if files.is_empty() { None } else { Some(PostPackage::new("", files)) };
     let (post_name, post_error) = match crate::post::for_machine(&m) { Ok(p) => { use crate::post::Post; (Some(p.name().to_string()), None) } Err(e) => (None, Some(e)) };
     Ok(ImportPreview {
-        name: m.name.clone(), id: id.clone(), post_ref: m.post.clone().unwrap_or_else(|| "builtin:grbl".into()), post_name, post_error,
+        name: m.name.clone(), id: id.clone(), post_ref: m.post.clone().unwrap_or_default(), post_name, post_error,
         props: m.post_props.iter().map(|(k, v)| (k.clone(), v.to_string())).collect(), rack: m.tool_table.clone(),
         files: u.files.keys().cloned().collect(), same_id: if id.trim().is_empty() { None } else { ms.get(&id).map(|o| o.name.clone()) }, notes: u.notes,
     })
@@ -925,15 +839,16 @@ mod tests_4c {
         let cfg = temp("safe");
         let dir = cfg.join("machines/old");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(MACHINE_JSON), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80}"#).unwrap();
+        std::fs::write(dir.join(MACHINE_JSON), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#).unwrap();
         let l = Store::load(&cfg);
         assert_eq!(l.machines.get("old").unwrap().safe, Some(DEFAULT_SAFE_Z));
-        // an old list moved into folders, an import: the same
+        // a list filled in, an import: the same
         let mut ms = Machines::default();
         ms.list[0].safe = None;
         fill_list_defaults(&mut ms);
         assert_eq!(ms.list[0].safe, Some(DEFAULT_SAFE_Z));
-        let (id, _) = ms.import(r#"{"app":"putia-cnc-machine","machines":[{"name":"X","rapid":1,"tsc":1,"x":1,"y":1,"z":1}]}"#).unwrap();
+        let zip = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), r#"{"name":"X","rapid":1,"tsc":1,"x":1,"y":1,"z":1,"post":"builtin:grbl"}"#.to_string())])).unwrap();
+        let id = Store::none().import(&mut ms, &zip, "x").unwrap().id;
         assert_eq!(ms.get(&id).unwrap().safe, Some(DEFAULT_SAFE_Z));
         // a project's own machine without one keeps that project's safe Z (the project it came with)
         let mut d = crate::shapes::blank_project().data;
@@ -1102,9 +1017,10 @@ mod tests {
         let c = ms.add(Some(&b), true);
         let (d, e) = (ms.add(None, false), ms.add(None, false));
         assert_ne!(ms.get(&d).unwrap().name, ms.get(&e).unwrap().name);
-        let file = ms.export_machine(&c);
-        ms.import(&file).unwrap();
-        ms.import(&file).unwrap();
+        let file = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), machine_json(ms.get(&c).unwrap()))])).unwrap();
+        let mut store = Store::none();
+        store.import(&mut ms, &file, "c").unwrap();
+        store.import(&mut ms, &file, "c").unwrap();
         let names: Vec<_> = ms.list.iter().map(|m| m.name.clone()).collect();
         let mut sorted = names.clone();
         sorted.sort();
@@ -1122,105 +1038,88 @@ mod tests {
     }
 
     #[test]
-    fn old_machine_lists_load_and_new_settings_survive() {
-        // a list saved before the dialect, line numbers and safe Z moved onto the machine: GRBL, no properties
-        let old = r#"{"v":1,"def":"a","list":[{"id":"a","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80}]}"#;
-        let m = Machines::from_json(old).unwrap();
-        assert_eq!((m.list[0].post.as_deref(), m.list[0].post_props.is_empty(), m.list[0].safe), (Some("builtin:grbl"), true, None));
-        // the JSON of a machine without them does not grow new keys
-        let j = m.to_json();
-        assert!(!j.contains("safe") && !j.contains("post_props") && !j.contains("numbered"), "{j}");
-        // a list saved before phase 4a: the dialect becomes the built-in, the settings its properties
-        let old = r#"{"v":1,"def":"a","list":[{"id":"a","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"mach","numbered":true,"arcs":true,
-                     "startCode":"M8\n","endCode":"  ","safe":7.5}]}"#;
-        let back = Machines::from_json(old).unwrap();
-        let b = &back.list[0];
-        assert_eq!((b.post.as_deref(), b.safe), (Some("builtin:mach"), Some(7.5)));
-        assert_eq!(b.post_props, BTreeMap::from([("line_numbers".to_string(), PropValue::Bool(true)), ("arcs".into(), PropValue::Bool(true)), ("start_code".into(), PropValue::Text("M8\n".into()))]));
-        assert_eq!((b.legacy_numbered, b.legacy_arcs, b.legacy_start_code.clone(), b.legacy_end_code.clone()), (None, None, None, None));
-        // written in the new form, and read again to the same machine
-        let j = back.to_json();
-        assert!(j.contains("\"post\": \"builtin:mach\"") && j.contains("\"line_numbers\": true") && !j.contains("\"numbered\"") && !j.contains("startCode"), "{j}");
-        assert_eq!(Machines::from_json(&j).unwrap().list, back.list);
-        // an old dialect nobody knows is GRBL, as it always was; nonsense is repaired
-        let mut bad = Machines::default();
-        bad.list[0].post = Some("weird".into()); bad.list[0].safe = Some(-3.0);
-        bad.repair();
-        assert_eq!((bad.list[0].post.as_deref(), bad.list[0].safe), (Some("builtin:grbl"), Some(5.0)));
-        // a post reference is kept as it is, also one this build does not have (the export then says so)
-        let mut fut = Machines::default();
-        fut.list[0].post = Some("builtin:fanuc".into());
-        fut.repair();
-        assert_eq!(fut.list[0].post.as_deref(), Some("builtin:fanuc"));
+    fn a_machine_keeps_its_post_value_and_writes_no_empty_keys() {
+        // a machine without a safe Z, properties or a rack: its JSON does not grow those keys
+        let m = Machine { id: "a".into(), name: "Old".into(), safe: None, ..Machine::default() };
+        let j = machine_json(&m);
+        assert!(!j.contains("safe") && !j.contains("post_props") && !j.contains("toolTable") && j.contains("\"post\": \"builtin:grbl\""), "{j}");
+        // repair fixes numbers, never the post value: one that is not a reference stays, and is refused where it is read or exported
+        for v in ["builtin:fanuc", "mach", ""] {
+            let mut ms = Machines::default();
+            ms.list[0].post = Some(v.into()); ms.list[0].safe = Some(-3.0);
+            ms.repair();
+            assert_eq!((ms.list[0].post.as_deref(), ms.list[0].safe), (Some(v), Some(5.0)));
+        }
     }
 
     #[test]
-    fn migrating_is_done_once_and_keeps_what_the_machine_already_has() {
-        let mut m = Machine { post: Some("".into()), legacy_numbered: Some(true), legacy_start_code: Some("G4 P1".into()), ..Machine::default() };
-        m.post_props.insert("line_numbers".into(), PropValue::Bool(false));
-        migrate(&mut m, None);
-        assert_eq!(m.post.as_deref(), Some("builtin:grbl"));
-        assert_eq!(m.post_props.get("line_numbers"), Some(&PropValue::Bool(false)), "a value the machine has stays");
-        assert_eq!(m.post_props.get("start_code"), Some(&PropValue::Text("G4 P1".into())));
-        let once = m.clone();
-        migrate(&mut m, None);
-        assert_eq!(m, once);
-        // no dialect on the machine: the old project's own, else GRBL; the project's line numbers win (its G-code was written with them)
-        let mut p = Machine { post: None, legacy_numbered: Some(true), ..Machine::default() };
-        migrate(&mut p, Some(("marlin", false)));
-        assert_eq!((p.post.as_deref(), p.post_props.get("line_numbers")), (Some("builtin:marlin"), None));
-        let mut q = Machine { post: Some("mach".into()), ..Machine::default() };
-        migrate(&mut q, Some(("marlin", true)));
-        assert_eq!((q.post.as_deref(), q.post_props.get("line_numbers")), (Some("builtin:mach"), Some(&PropValue::Bool(true))));
+    fn an_old_project_opens_with_the_note_and_cannot_export_until_its_machine_is_chosen() {
+        // a project of v0.7.6 (tests/fixtures/old-project/README.md): its job holds the dialect, and so does its machine copy
+        let old = include_str!("../tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json");
+        assert!(old.contains("\"job\":{\"safe\":5,\"air\":false,\"post\":\"mach\"}"), "the fixture has the old keys");
+        let mut f = crate::load_project(old).unwrap();
+        // the drawing, the tools and the operations load as they are
+        assert!(!f.data.loops.is_empty() && f.data.tools.len() >= 2 && f.data.ops.len() >= 2);
+        // the machine copy is kept as it was, not converted, and named in the note
+        assert_eq!(f.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some("mach"));
+        assert!(old_machine_note(&f.data).unwrap().contains("choose its machine again"));
+        // no G-code: the error names the value, never a silent GRBL
+        let e = crate::generate(&f.data, crate::Units::Metric).unwrap_err();
+        assert!(e.contains("its post \"mach\" is not a post of this PutiaCNC") && e.contains("choose the machine again"), "{e}");
+        // saved, the job's old key is gone, the machine copy is still the old one
+        let s = crate::save_project(&f).unwrap();
+        assert!(s.contains("\"job\":{\"safe\":5.0,\"air\":false}") && s.contains("\"post\":\"mach\""), "{s}");
+        // a machine chosen: the note is gone and it exports with that machine's post
+        apply_to_project(&mut f.data, &Machine { post: Some("builtin:mach".into()), ..Machine::default() });
+        assert_eq!(old_machine_note(&f.data), None);
+        let o = crate::generate(&f.data, crate::Units::Metric).unwrap();
+        assert!(o.lines[0].contains("Mach3 / LinuxCNC"), "{}", o.lines[0]);
+        // the list never takes an old machine copy in
+        let mut ms = Machines::default();
+        let old_copy = crate::load_project(old).unwrap().data;
+        assert!(!ms.adopt_from_project(&old_copy) && ms.list.len() == 1);
+        // the upstream app's GRBL project (v0.7.0, "post": ""): the same, not GRBL by default
+        let grbl = crate::load_project(include_str!("../tests/fixtures/old-project/slow_inlay-v0.7.0.project.json")).unwrap().data;
+        assert!(old_machine_note(&grbl).is_some());
+        assert!(crate::generate(&grbl, crate::Units::Metric).unwrap_err().contains("its post \"\" is not a post of this PutiaCNC"));
     }
 
     #[test]
-    fn an_old_project_gets_a_machine_copy_only_when_its_job_needs_one() {
+    fn an_old_project_without_a_machine_copy_but_with_a_job_dialect_is_old_too() {
         let load = |job: &str, machine: &str| {
             let j = format!(r#"{{"app":"putia-cnc","data":{{"stock":{{"w":100,"h":50,"t":10}},"job":{job}{machine}}}}}"#);
             crate::load_project(&j).unwrap().data
         };
+        // nothing old: no machine copy, the default machine
         let d = load(r#"{"safe":5,"air":false}"#, "");
-        assert!(d.machine.is_none());
-        let d = load(r#"{"safe":5,"air":false,"post":"mach","numbered":true}"#, "");
-        let m = d.machine.as_ref().unwrap();
-        assert_eq!((m.post.as_deref(), m.post_props.get("line_numbers"), m.id.as_str()), (Some("builtin:mach"), Some(&PropValue::Bool(true)), ""));
-        assert_eq!((d.job.legacy_post.as_str(), d.job.legacy_numbered), ("", false));
-        // the machine copy's own dialect wins over the job's
+        assert!(d.machine.is_none() && old_machine_note(&d).is_none());
+        // the job's dialect or line numbers of a version before 0.8.0, with no machine copy: a machine copy without a post, so the note
+        for job in [r#"{"safe":5,"air":false,"post":"mach"}"#, r#"{"safe":5,"air":false,"numbered":true}"#, r#"{"safe":5,"post":""}"#] {
+            let d = load(job, "");
+            assert_eq!(d.machine.as_ref().map(|m| m.post.clone()), Some(None), "{job}");
+            assert!(old_machine_note(&d).is_some(), "{job}");
+            assert!(crate::generate(&d, crate::Units::Metric).unwrap_err().contains("it names no post"), "{job}");
+        }
+        // an old machine copy, with or without the job's keys: kept as it is
         let d = load(r#"{"safe":5,"air":false,"post":"mach"}"#, r#","machine":{"id":"m","name":"M","rapid":1000,"tsc":1,"x":1,"y":1,"z":1,"post":"marlin","arcs":true}"#);
         let m = d.machine.as_ref().unwrap();
-        assert_eq!((m.post.as_deref(), m.post_props.get("arcs")), (Some("builtin:marlin"), Some(&PropValue::Bool(true))));
-        // saved: neither the job's nor the old machine keys
-        let s = crate::save_project(&crate::ProjectFile { app: "putia-cnc".into(), v: 1, name: String::new(), data: d }).unwrap();
-        assert!(!s.contains("\"numbered\"") && s.contains("\"post\":\"builtin:marlin\",\"post_props\":{\"arcs\":true}}"), "{s}");
+        assert_eq!((m.post.as_deref(), m.post_props.is_empty()), (Some("marlin"), true));
+        assert!(old_machine_note(&d).is_some());
+        // a machine copy in the current form: no note
+        let d = load(r#"{"safe":5}"#, r#","machine":{"id":"m","name":"M","rapid":1000,"tsc":1,"x":1,"y":1,"z":1,"post":"builtin:marlin"}"#);
+        assert!(old_machine_note(&d).is_none());
     }
 
     #[test]
     fn properties_are_read_set_and_kept_minimal() {
         let mut m = Machine::default();
-        assert_eq!((bool_prop(&m, "line_numbers"), bool_prop(&m, "nope"), text_prop(&m, "start_code")), (Some(false), None, Some(String::new())));
+        assert_eq!((bool_prop(&m, "line_numbers"), bool_prop(&m, "nope")), (Some(false), None));
         set_prop(&mut m, "line_numbers", PropValue::Bool(true));
         assert_eq!(bool_prop(&m, "line_numbers"), Some(true));
         set_prop(&mut m, "line_numbers", PropValue::Bool(false));
         assert!(m.post_props.is_empty(), "the default is not stored");
         set_prop(&mut m, "start_code", PropValue::Text("M8".into()));
-        assert_eq!(text_prop(&m, "start_code").as_deref(), Some("M8"));
-    }
-
-    #[test]
-    fn machine_files_round_trip() {
-        let mut a = Machines::default();
-        a.list[0].name = "Shop router".into(); a.list[0].rpm_max = Some(18000.0); a.list[0].inches = Some(true);
-        let id = a.list[0].id.clone();
-        let file = a.export_machine(&id);
-        let mut b = Machines::default();
-        let (new_id, n) = b.import(&file).unwrap();
-        assert_eq!(n, 1);
-        assert_eq!(b.list.len(), 2);
-        let m = b.get(&new_id).unwrap();
-        assert!(m.id != id && m.name == "Shop router" && m.rpm_max == Some(18000.0) && m.inches == Some(true));
-        assert!(b.import("{\"app\":\"putia-cnc-tools\",\"tools\":[]}").is_err());
-        assert!(b.import("nonsense").is_err());
+        assert_eq!(m.post_props.get("start_code"), Some(&PropValue::Text("M8".into())));
     }
 
     #[test]
@@ -1246,16 +1145,15 @@ mod tests {
     }
 
     #[test]
-    fn repair_and_round_trip() {
+    fn repair_fixes_numbers_names_and_the_default() {
         let mut m = Machines::default();
         m.list[0].x = -5.0;
         m.list[0].name = "   ".into();
         m.def = "nope".into();
-        let json = m.to_json();
-        let back = Machines::from_json(&json).unwrap();
-        assert_eq!(back.list[0].x, 300.0);
-        assert_eq!(back.list[0].name, "Machine");
-        assert_eq!(back.def, back.list[0].id);
+        m.repair();
+        assert_eq!(m.list[0].x, 300.0);
+        assert_eq!(m.list[0].name, "Machine");
+        assert_eq!(m.def, m.list[0].id);
     }
 
     #[test]
@@ -1291,54 +1189,47 @@ mod tests {
         walk(d, d, &mut out);
         out
     }
-    fn fixture() -> String { std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/old-format/machines.json")).unwrap() }
     const GRBL: &str = include_str!("post/builtin/grbl/post.toml");
 
     #[test]
-    fn an_old_machine_list_moves_into_folders_once_and_its_file_is_kept() {
-        let cfg = temp("migrate");
-        std::fs::write(cfg.join(LEGACY_FILE), fixture()).unwrap();
-        let l = Store::load(&cfg);
-        assert!(l.notes.iter().any(|n| n.contains("machines.json.bak")), "{:?}", l.notes);
-        assert!(!cfg.join(LEGACY_FILE).exists());
-        assert_eq!(std::fs::read_to_string(cfg.join("machines.json.bak")).unwrap(), fixture(), "the old file, kept byte for byte");
+    fn an_old_machine_list_is_ignored_with_one_note_and_left_untouched() {
+        let cfg = temp("old-list");
+        let old = r#"{"v":1,"def":"m1","list":[{"id":"m1","name":"Router","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"mach","numbered":true}]}"#;
+        std::fs::write(cfg.join(OLD_LIST), old).unwrap();
+        let mut l = Store::load(&cfg);
+        // the default machine, not the old list's
+        assert_eq!(l.machines.list.len(), 1);
+        assert_eq!((l.machines.list[0].name.as_str(), l.machines.list[0].post.as_deref()), ("My CNC machine", Some("builtin:grbl")));
+        assert!(l.machines.get("m1").is_none());
+        assert_eq!(l.notes.len(), 1, "{:?}", l.notes);
+        assert!(l.notes[0].contains(&cfg.join(OLD_LIST).display().to_string()) && l.notes[0].contains("is not read"), "{:?}", l.notes);
+        // saved: the folders are written, the old file is not touched, and the note is not said again
+        l.store.save(&mut l.machines).unwrap();
+        assert_eq!(std::fs::read_to_string(cfg.join(OLD_LIST)).unwrap(), old);
         let files = snapshot(&cfg);
-        assert_eq!(files.keys().cloned().collect::<Vec<_>>(), ["machines.json.bak", "machines/index.json", "machines/m1/machine.json", "machines/m2/machine.json"]);
-        // the dialect and the settings, as post and properties
-        let (m1, m2) = (&l.machines.list[0], &l.machines.list[1]);
-        assert_eq!((m1.id.as_str(), m1.post.as_deref(), m2.post.as_deref()), ("m1", Some("builtin:mach"), Some("builtin:grbl")));
-        assert_eq!(m1.post_props, BTreeMap::from([("start_code".to_string(), PropValue::Text("M8".into()))]));
-        assert_eq!((m1.holder, m1.accel, m2.rigid.as_str(), l.machines.def.as_str()), (Some(30.0), Some(500.0), "heavy", "m1"));
-        let j = String::from_utf8(files["machines/m1/machine.json"].clone()).unwrap();
-        assert!(j.contains("\"post\": \"builtin:mach\"") && j.contains("\"start_code\": \"M8\"") && !j.contains("startCode") && !j.contains("numbered") && j.ends_with("}\n"), "{j}");
-        assert_eq!(std::fs::read_to_string(cfg.join("machines/index.json")).unwrap(), "{\n  \"v\": 2,\n  \"def\": \"m1\",\n  \"order\": [\n    \"m1\",\n    \"m2\"\n  ]\n}\n");
-        // a second load (and a save) changes nothing, and makes no second backup even when an old file turns up again
-        let mut l2 = Store::load(&cfg);
+        assert!(files.keys().all(|k| k == OLD_LIST || k.starts_with("machines/")) && !files.keys().any(|k| k.contains(".bak")), "{:?}", files.keys());
+        let l2 = Store::load(&cfg);
         assert!(l2.notes.is_empty(), "{:?}", l2.notes);
         assert_eq!(l2.machines.list, l.machines.list);
-        l2.store.save(&mut l2.machines).unwrap();
-        assert_eq!(snapshot(&cfg), files);
-        std::fs::write(cfg.join(LEGACY_FILE), "{}").unwrap();
-        let l3 = Store::load(&cfg);
-        assert_eq!(l3.machines.list, l.machines.list);
-        assert!(cfg.join(LEGACY_FILE).exists() && !cfg.join("machines.json.bak2").exists());
         let _ = std::fs::remove_dir_all(&cfg);
     }
 
     #[test]
-    fn a_broken_old_list_is_left_alone_and_a_backup_never_overwritten() {
-        let cfg = temp("broken");
-        std::fs::write(cfg.join(LEGACY_FILE), "not json").unwrap();
+    fn a_machine_folder_with_an_old_post_value_is_left_out_naming_it() {
+        let cfg = temp("old-folder");
+        let dir = cfg.join("machines/old");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MACHINE_JSON), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1,"x":400,"y":300,"z":80,"post":"grblhal"}"#).unwrap();
         let l = Store::load(&cfg);
-        assert!(l.notes.iter().any(|n| n.contains("could not be read")), "{:?}", l.notes);
-        assert_eq!(std::fs::read_to_string(cfg.join(LEGACY_FILE)).unwrap(), "not json");
-        assert_eq!(l.machines.list.len(), 1);
-        // an older backup stays; this one gets the next name
-        std::fs::write(cfg.join(LEGACY_FILE), fixture()).unwrap();
-        std::fs::write(cfg.join("machines.json.bak"), "older").unwrap();
-        Store::load(&cfg);
-        assert_eq!(std::fs::read_to_string(cfg.join("machines.json.bak")).unwrap(), "older");
-        assert_eq!(std::fs::read_to_string(cfg.join("machines.json.bak2")).unwrap(), fixture());
+        assert!(l.machines.get("old").is_none());
+        assert!(l.notes.iter().any(|n| n.contains("machines/old/machine.json") && n.contains("its post \"grblhal\" is not a post")), "{:?}", l.notes);
+        // putia-gcode --machine and an import say the same
+        assert!(read_folder(&dir, "old").unwrap_err().contains("\"grblhal\""));
+        let zip = zip_files(&BTreeMap::from([(MACHINE_JSON.to_string(), std::fs::read_to_string(dir.join(MACHINE_JSON)).unwrap())])).unwrap();
+        let mut ms = Machines::default();
+        assert!(Store::none().import(&mut ms, &zip, "old").unwrap_err().contains("\"grblhal\""));
+        assert!(preview_import(&zip, &ms).unwrap_err().contains("\"grblhal\""));
+        assert_eq!(ms.list.len(), 1);
         let _ = std::fs::remove_dir_all(&cfg);
     }
 

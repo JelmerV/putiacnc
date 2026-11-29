@@ -1,9 +1,11 @@
 name: Release builds
 
 # Started by hand from the Actions tab (Run workflow, on main). It builds the AppImage, the dmg and the Windows zip and puts them on a DRAFT
-# release named after the version in gui/Cargo.toml, on the commit that was built. Nothing is public until the draft is published on the
-# releases page, which creates the tag on that commit. A failed build leaves only a draft to delete. Untick "Make a draft release" to
-# build without a release (the files are then kept as workflow artifacts).
+# release named after the version in gui/Cargo.toml, on the commit that was built, with that version's section of CHANGELOG.md as its
+# notes. Nothing is public until the draft is published on the releases page, which creates the tag on that commit. A failed build leaves
+# only a draft to delete. Untick "Make a draft release" to build without a release (the files are then kept as workflow artifacts).
+# The files: putiacnc-<version>-x86_64.AppImage (+ .zsync), PutiaCNC-<version>-macos.dmg, PutiaCNC-<version>-windows-x86_64.zip; the
+# AppImage's desktop file, metainfo and icon, and the dmg's bundle id, are the app id io.github.jelmerv.putiacnc (packaging/).
 on:
   workflow_dispatch:
     inputs:
@@ -37,8 +39,11 @@ jobs:
               echo "$found" | cut -f1 | while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
             else echo "::error::$TAG is already published."; exit 1; fi
           fi
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" \
-            --notes "Draft made by the Release builds workflow from commit $GITHUB_SHA. Replace this text with the changelog, check the files, then publish."
+          # the notes are the version's section of CHANGELOG.md (from its "## <version>" heading to the next "## ")
+          awk -v v="## $VER" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "::error::CHANGELOG.md has no section \"## $VER\". Write it before releasing."; exit 1; fi
+          printf '\n---\nBuilt by the Release builds workflow from commit %s.\n' "$GITHUB_SHA" >> notes.md
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
   linux-appimage:
     needs: draft
     if: ${{ !cancelled() && needs.draft.result != 'failure' }}
@@ -50,12 +55,19 @@ jobs:
       - name: Build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y zsync appstream libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+          sudo apt-get install -y zsync appstream desktop-file-utils libxkbcommon-dev libxkbcommon-x11-0 libxcb-xkb1 libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           # GitHub's runners have no FUSE, so appimagetool unpacks itself and runs from there
           printf '#!/bin/sh\nexec "%s/appimagetool" --appimage-extract-and-run "$@"\n' "$PWD" > appimagetool-run
           chmod +x appimagetool-run
+      - name: Check the metainfo and the desktop file
+        run: |
+          # the version in the metainfo's newest release entry must be this build's (the app stores read it)
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+          grep -q "<release version=\"$VER\"" packaging/io.github.jelmerv.putiacnc.metainfo.xml || { echo "::error::no <release version=\"$VER\"> in the metainfo"; exit 1; }
+          appstreamcli validate --no-net packaging/io.github.jelmerv.putiacnc.metainfo.xml
+          desktop-file-validate packaging/io.github.jelmerv.putiacnc.desktop
       - name: Build the AppImage
         run: APPIMAGETOOL="$PWD/appimagetool-run" sh ./packaging/build-appimage.sh
       - name: Check that the AppImage starts

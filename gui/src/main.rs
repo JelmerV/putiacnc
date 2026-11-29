@@ -96,12 +96,16 @@ fn window_icon() -> Option<egui::IconData> {
     Some(egui::IconData { rgba: buf, width: info.width, height: info.height })
 }
 
+/// The application id: the desktop file, the AppStream metainfo and the icons go by it (`packaging/`).
+pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
+
 fn main() -> eframe::Result<()> {
     let arg = std::env::args().nth(1);
     let saved = prefs::load().window;
     let saved_restore = saved.clone();
     let mut viewport = egui::ViewportBuilder::default().with_inner_size(start_size(&saved)).with_min_inner_size([MIN_W, MIN_H]).with_title("PutiaCNC")
-        .with_app_id("putiacnc").with_decorations(false).with_transparent(true);
+        // the app id is the desktop file's name (packaging/), so Wayland desktops find its icon; it differs from upstream PutiaCNC's
+        .with_app_id(APP_ID).with_decorations(false).with_transparent(true);
     if std::env::var_os("PUTIACNC_WIN").is_none() {
         if let Some(w) = &saved {
             if w.maximized { viewport = viewport.with_maximized(true); }

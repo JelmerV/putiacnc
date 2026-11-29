@@ -116,12 +116,13 @@ fn vcarve_with_flat_tool_is_an_error() {
 }
 
 // ================================================================================================================
-// The golden matrix (phase 0 of docs/devlog/post-processors-and-machines/spec.md): the full output of every example project and every
+// The golden matrix (tests/golden/README.md): the full output of every example project and every
 // built-in sample, in every built-in dialect, both unit systems, arcs off and on, as one file and split per tool.
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
-    use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief, DIALECTS};
+    use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief};
+    use putiacnc_core::post::Dialect;
     use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
     use putiacnc_core::post::PropValue;
     use putiacnc_core::sample::{fill_kind, Kind};
@@ -143,9 +144,9 @@ mod matrix {
     /// The settings of the machine and job that the matrix keeps fixed and the option cases (below) change.
     #[derive(Clone, Copy)]
     struct Opts {
-        /// Line numbers (the post property `line_numbers`; before phase 4a `Machine.numbered`, which the app copied to `job.numbered`).
+        /// Line numbers (the post property `line_numbers`).
         numbered: bool,
-        /// The machine's own start and end lines (the post properties `start_code` / `end_code`; before phase 4a the machine's).
+        /// The machine's own start and end lines (the post properties `start_code` / `end_code`).
         start: Option<&'static str>,
         end: Option<&'static str>,
         /// The work coordinate system (`job.wcs`); `None` keeps the project's.
@@ -158,13 +159,12 @@ mod matrix {
     const PLAIN: Opts = Opts { numbered: false, start: None, end: None, wcs: None, spin_up: 2.0 };
 
     /// The machine every case runs on, so nothing depends on the local setup: the app's default machine with fixed
-    /// values. Dialect (`post`: the old dialect name, "" = GRBL, written as its built-in post), units and arcs are the case's; `o` is
-    /// `PLAIN` except for the option cases. Line numbers, arcs and the start and end code are the built-in post's properties (phase 4a;
-    /// before, the machine's own settings of those names): the same cases, the same files.
-    fn machine(post: &str, units: Units, arcs: bool, o: &Opts) -> Machine {
+    /// values. The built-in post, units and arcs are the case's; `o` is `PLAIN` except for the option cases. Line numbers, arcs and the
+    /// start and end code are set as the built-in post's properties.
+    fn machine(post: Dialect, units: Units, arcs: bool, o: &Opts) -> Machine {
         let mut m = Machine {
             id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
-            post: Some(putiacnc_core::post::builtin_ref(post)), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(o.spin_up),
+            post: Some(post.post_ref()), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(o.spin_up),
             ..Machine::default()
         };
         let p = &mut m.post_props;
@@ -177,7 +177,7 @@ mod matrix {
 
     /// Puts the case's machine on a project the way the app does when a machine is chosen (`machines::apply_to_project`): the
     /// project's machine copy decides the post, its properties and the safe Z.
-    fn on_machine(d: &ProjectData, post: &str, units: Units, arcs: bool, o: &Opts) -> ProjectData {
+    fn on_machine(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> ProjectData {
         let mut d = d.clone();
         let mut m = machine(post, units, arcs, o);
         // the project's tool rack stays: it belongs to the machine the project was made on (only the rack cases have one)
@@ -204,18 +204,17 @@ mod matrix {
     fn sample(k: Kind, units: Units) -> ProjectData {
         let mut f = shapes::blank_project();
         for (i, t) in f.data.tools.iter_mut().enumerate() { t.id = format!("t{:02}", i + 1); }
-        f.data = on_machine(&f.data, "", units, false, &PLAIN);
+        f.data = on_machine(&f.data, Dialect::Grbl, units, false, &PLAIN);
         fill_kind(&mut f.data, units == Units::Imperial, k).unwrap_or_else(|e| panic!("{}: {e}", sample_slug(k)));
         f.data
     }
 
-    fn dialect_slug(post: &str) -> &str { if post.is_empty() { "grbl" } else { post } }
     fn units_slug(u: Units) -> &'static str { if u == Units::Imperial { "imperial" } else { "metric" } }
 
     /// What one case writes: (file name, contents) for the G-code and its notes.
-    fn case_files(d: &ProjectData, post: &str, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
+    fn case_files(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
         let d = on_machine(d, post, units, arcs, o);
-        let base = format!("{}-{}-{}", dialect_slug(post), units_slug(units), if arcs { "arcs" } else { "noarcs" });
+        let base = format!("{}-{}-{}", post.key(), units_slug(units), if arcs { "arcs" } else { "noarcs" });
         let notes = |n: &[String]| n.iter().map(|x| format!("{x}\n")).collect::<String>();
         let mut out = vec![];
         // one file: what `putia-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
@@ -244,15 +243,15 @@ mod matrix {
 
     /// The files of one project in every dialect, for the given units and arcs settings, on the machine with options `o`.
     fn files_for(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool]) -> Vec<(String, String)> {
-        files_in(make, o, units, arcs, &DIALECTS.map(|d| d.0))
+        files_in(make, o, units, arcs, &Dialect::ALL)
     }
 
     /// `files_for` in the given dialects only.
-    fn files_in(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool], posts: &[&str]) -> Vec<(String, String)> {
+    fn files_in(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool], posts: &[Dialect]) -> Vec<(String, String)> {
         let mut all = vec![];
         for &units in units {
             let d = make(units);
-            for post in posts {
+            for &post in posts {
                 for &arcs in arcs { all.extend(case_files(&d, post, units, arcs, o)); }
             }
         }
@@ -360,14 +359,14 @@ mod matrix {
     //
     // The matrix forces the fixed machine's line numbers, start/end code, spin-up and work offset onto every project, and
     // none of its projects pauses, draws with a pen, uses a Corners tool, cuts trochoidal loops, carves a photo or has a
-    // plug on a separate piece. These cases close that gap before the emitter is refactored (phase 1 of the spec). Every
+    // plug on a separate piece. These cases close that gap. Every
     // dialect; metric only unless the units change text the matrix does not show (see tests/golden/README.md).
 
     /// One option case: a small project, the machine options it runs with, and the units and arcs settings it is written in.
-    struct Case { slug: &'static str, make: fn(Units) -> ProjectData, opts: Opts, units: &'static [Units], arcs: &'static [bool], posts: &'static [&'static str] }
+    struct Case { slug: &'static str, make: fn(Units) -> ProjectData, opts: Opts, units: &'static [Units], arcs: &'static [bool], posts: &'static [Dialect] }
 
-    const ALL: &[&str] = &["", "grblhal", "fluidnc", "mach", "marlin"];
-    const MACH: &[&str] = &["mach"];
+    const ALL: &[Dialect] = &Dialect::ALL;
+    const MACH: &[Dialect] = &[Dialect::Mach];
 
     const METRIC: &[Units] = &[Units::Metric];
     const NOARCS: &[bool] = &[false];
@@ -388,11 +387,11 @@ mod matrix {
             Case { slug: "trochoidal", make: trochoidal, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "photo-vcarve", make: photo, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "plug-piece", make: plug_piece, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
-            // phase 3: tool numbers from the machine's tool rack (T5, T7) on the built-in Mach3 / LinuxCNC, the only built-in that writes them
+            // tool numbers from the machine's tool rack (T5, T7) on the built-in Mach3 / LinuxCNC, the only built-in that writes them
             Case { slug: "rack", make: |_| load("rack_two_tools"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
             // one tool numbered on the tool (the second one used, T1), the other by first use: it skips 1 and is T2
             Case { slug: "rack-first-use", make: rack_first_use, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
-            // phase 4a: a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
+            // a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
             // (no XY move between): the arc fitter takes the position from the program, not from the words of the stop line
             Case { slug: "arc-start-after-stop", make: |_| arc_start_after_stop(), opts: PLAIN, units: METRIC, arcs: &[true], posts: ALL },
         ]
@@ -419,9 +418,6 @@ mod matrix {
     #[test] fn golden_rack_first_use() { check_case("rack-first-use"); }
     #[test] fn golden_arc_start_after_stop() { check_case("arc-start-after-stop"); }
 
-    /// The dialect list of the option cases is the matrix's.
-    #[test] fn all_is_every_dialect() { assert_eq!(ALL, DIALECTS.map(|d| d.0)); }
-
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
         let src = include_str!("golden.rs");
@@ -432,7 +428,7 @@ mod matrix {
         load_project(&fs::read_to_string(super::data(&format!("{name}.project.json"))).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}")).data
     }
 
-    // ---------- phase 4b: the TX-35 package ----------
+    // ---------- the TX-35 package ----------
 
     /// `tests/data/tx35_two_tools.project.json` on the machine of `examples/machines/tx35` (its own post), with the post's
     /// `stop_spindle_before_tool_change` on (its default) and off: the file exactly as `putia-gcode --machine examples/machines/tx35 -o`

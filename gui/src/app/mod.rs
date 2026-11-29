@@ -412,6 +412,9 @@ impl App {
         a.project.data.tools.clear();
         a.sync_tools();
         a.sync_machine();
+        // what the machine list's load found (an old machine list not read, a folder left out) is also a banner, not only a line in the
+        // machine manager
+        if !a.mach_msg.is_empty() { let m = a.mach_msg.clone(); a.say(Level::Warning, m); }
         a.modified = false;
         if let Ok(h) = std::env::var("PUTIACNC_HIDE") { a.show_left = !h.contains("left"); a.show_right = !h.contains("right"); a.show_machine_area = !h.contains("machine"); if h.contains("toolpaths") { a.show_toolpath = false; } }
         if std::env::var_os("PUTIACNC_SHOW_CONFIRM").is_some() { a.modified = true; a.pending = Some(Action::Quit); }

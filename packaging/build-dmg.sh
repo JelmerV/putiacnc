@@ -30,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>PutiaCNC</string>
   <key>CFBundleDisplayName</key><string>PutiaCNC</string>
-  <key>CFBundleIdentifier</key><string>io.github.tonyrh.putiacnc</string>
+  <key>CFBundleIdentifier</key><string>io.github.jelmerv.putiacnc</string>
   <key>CFBundleExecutable</key><string>putiacnc</string>
   <key>CFBundleIconFile</key><string>putiacnc</string>
   <key>CFBundleVersion</key><string>$VER</string>
@@ -39,10 +39,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>PutiaCNC project</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
-    <key>LSItemContentTypes</key><array><string>io.github.tonyrh.putiacnc.project</string></array>
+    <key>LSItemContentTypes</key><array><string>io.github.jelmerv.putiacnc.project</string></array>
   </dict></array>
   <key>UTExportedTypeDeclarations</key><array><dict>
-    <key>UTTypeIdentifier</key><string>io.github.tonyrh.putiacnc.project</string>
+    <key>UTTypeIdentifier</key><string>io.github.jelmerv.putiacnc.project</string>
     <key>UTTypeDescription</key><string>PutiaCNC project</string>
     <key>UTTypeConformsTo</key><array><string>public.json</string></array>
     <key>UTTypeTagSpecification</key><dict>

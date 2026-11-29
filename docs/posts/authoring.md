@@ -6,13 +6,16 @@ the motion group and one small text template per event. The five built-in dialec
 binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
 [`docs/devlog/post-processors-and-machines/spec.md`](../devlog/post-processors-and-machines/spec.md); this page is the reference for writing one.
 
-Phase 4c status: the post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
+The post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
 the machine's own post, **Customise…** copies a built-in into the machine's folder as `post.toml` to edit there (then **Reload**), the
 settings of `[properties]` are a form (checkboxes, number fields, drop-downs, text boxes, with each property's `title`), and **Test post**
 shows what `--check-post` prints for the machine, beside the file. A machine names a built-in (`"post": "builtin:grbl"`) or has its own
 package in its folder (`"post": "local"`, see "A machine with its own post" below), and its property values are saved with it.
+Nothing else is a post: a machine with no `post`, or with a dialect name as versions before 0.8.0 wrote it (`""`, `"mach"`,
+`"grblhal"`), is refused where it is read, imported or exported, with a message that names the value; choose its post again.
 The first machine with its own post ships with PutiaCNC: the TX-35 tool changer, [`examples/machines/tx35/`](../../examples/machines/tx35)
-(see "The TX-35 package" at the end). Rhai handlers come in a later phase. Check a package with
+(see "The TX-35 package" at the end). Rhai handlers, for logic a template cannot express, are not there yet (`TODO.md`). Check a
+package with
 
 ```bash
 putia-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
@@ -281,8 +284,8 @@ any property is written with `{prop.name}`. Inline values must contain no CR or 
 options chosen as defaults. Put multiline startup commands in `start_code` without interpolating it inside a template line.
 
 The values are the machine's: `post_props` in its `machine.json` (and in the project's copy of the machine), a property left
-out takes the package's default. The machine manager writes them (phase 4c generates a form for any package; phase 4a's
-window has the switches of the four names below).
+out takes the package's default. The machine manager's Post tab is a form made from the package's `[properties]`; a value equal to
+the package's default is not stored, so a machine follows the default when the package changes it.
 
 ```json
 "post": "local",
@@ -293,7 +296,9 @@ A value of the wrong type (`"line_numbers": "yes"`, an enum value not among its 
 (a typo such as `stop_spindel_before_tool_change`) stop the export with the machine, the property and what it must be: a
 mistyped name would otherwise leave a setting the person believes is on at its default. A whole number is fine for a `number`.
 
-Six property names are **well known**: PutiaCNC reads them itself, so a package that has one must give it this type.
+Six property names are **well known**: PutiaCNC reads them itself, so a package that has one must give it this type. The five
+built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`, all off or empty by default); the TX-35 package has
+`arcs` (on by default), `stop_spindle_before_tool_change` and `park_z` besides its own `preselect_next_tool`.
 
 | Name | Type | What reads it |
 |---|---|---|
@@ -330,7 +335,8 @@ machines/tx35/
 Edit `post.toml` there. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
 files and their SHA-256 (`post_package`), so the project writes the same G-code on any computer and generating reads no
 file. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
-project's copy); the app takes the folder's when the project is opened and says so (asking first is phase 4c). A package that
+project's copy); the app asks which one to use when the project is opened ("Use the machine's current post" or "Keep the project's
+post"; until you answer, the installed one is in use). A package that
 does not load, or a machine with `"post": "local"` and no `post.toml`, stops the export with the machine, the folder, the file,
 the line and the fix: there is never a silent fall back to a built-in.
 

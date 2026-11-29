@@ -1,4 +1,4 @@
-//! Tests of the post engine: the built-in packages (the phase 1 renderer's tests, unchanged expectations), the template rules
+//! Tests of the post engine: the built-in packages (their whole text for each kind of event), the template rules
 //! (each handler, word mode, number format, the motion group, `?` lines, filters, comment styles), every load error, the render
 //! errors, the lint of the built-ins and the TX-35 manifest of the spec.
 use super::*;
@@ -61,7 +61,7 @@ fn program(d: Dialect, units: Units) -> Program {
     Program { meta: Meta { units, wcs: caps.wcs_name(2), start_at, ..Meta::default() }, events: ev }
 }
 
-// ---------- the built-ins: the phase 1 renderer's expectations ----------
+// ---------- the built-ins: the text of each event ----------
 
 #[test]
 fn grbl_metric() {
@@ -234,7 +234,7 @@ fn circle_program() -> (Program, usize) {
     (Program { meta: Meta { start_at: 1, ..Meta::default() }, events: ev }, first)
 }
 
-/// The program as text with no arcs at all (what the text fitter read before the IR).
+/// The program as text with no arcs at all (what `arcs::text::fit_arcs` reads).
 fn base(d: Dialect, p: &Program) -> Rendered { let mut q = p.clone(); q.meta.troch.clear(); render(d, &q) }
 
 #[test]
@@ -242,7 +242,7 @@ fn a_fitted_arc_comes_from_the_first_event_of_its_run() {
     let (p, first) = circle_program();
     let r = render_arcs(Dialect::Grbl, &p);
     let plain = base(Dialect::Grbl, &p).lines;
-    assert_eq!(r.lines, crate::arcs::fit_arcs(&plain, 3, 1.0).0, "the same text as fitting the lines");
+    assert_eq!(r.lines, crate::arcs::text::fit_arcs(&plain, 3, 1.0).0, "the same text as fitting the lines");
     assert!(r.arcs >= 2 && r.troch_arcs == 0, "{} arcs", r.arcs);
     let arcs: Vec<usize> = (0..r.lines.len()).filter(|&i| r.lines[i].starts_with("G2 ") || r.lines[i].starts_with("G3 ")).collect();
     assert_eq!(arcs.len(), r.arcs);
@@ -258,7 +258,7 @@ fn a_fitted_arc_comes_from_the_first_event_of_its_run() {
     // in inches too
     let mut pi = p.clone();
     pi.meta.units = Units::Imperial;
-    assert_eq!(render_arcs(Dialect::Grbl, &pi).lines, crate::arcs::fit_arcs(&base(Dialect::Grbl, &pi).lines, 4, 25.4).0);
+    assert_eq!(render_arcs(Dialect::Grbl, &pi).lines, crate::arcs::text::fit_arcs(&base(Dialect::Grbl, &pi).lines, 4, 25.4).0);
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn only_the_trochoidal_ranges_are_fitted_without_arcs() {
     assert!(r.troch_arcs >= 2 && r.arcs == 0);
     // (the GRBL setup is one line, so event i is line i up to the end)
     let base_lines = plain.lines.clone();
-    let (fitted, _) = crate::arcs::fit_arcs(&base_lines[first - 2..first + 48], 3, 1.0);
+    let (fitted, _) = crate::arcs::text::fit_arcs(&base_lines[first - 2..first + 48], 3, 1.0);
     assert_eq!(&r.lines[first - 2..first - 2 + fitted.len()], &fitted[..]);
     assert_eq!(&r.lines[..first - 2], &base_lines[..first - 2]);
     assert_eq!(&r.lines[first - 2 + fitted.len()..], &base_lines[first + 48..]);
@@ -280,8 +280,8 @@ fn only_the_trochoidal_ranges_are_fitted_without_arcs() {
     // a range that holds no arc changes nothing
     p.meta.troch = vec![(0, 3)];
     assert_eq!(render(Dialect::Grbl, &p), plain);
-    // a range that starts right at the loops knows where the tool is from the moves before it (phase 4a; the text fitter waited for X
-    // and Y): the same text as the range that starts before them (`a_range_starts_from_where_the_program_has_the_tool`)
+    // a range that starts right at the loops knows where the tool is from the moves before it: the same text as the range that starts
+    // before them (`a_range_starts_from_where_the_program_has_the_tool`)
     p.meta.troch = vec![(first, first + 48)];
     assert_eq!(render(Dialect::Grbl, &p).lines, r.lines);
 }
@@ -413,7 +413,7 @@ M30
 "#)
 }
 
-// ---------- phase 4b: the modal resets of the engine ----------
+// ---------- the modal resets of the engine ----------
 
 fn tool_ev(n: u16) -> Event { Event::ToolChange { tool: Box::new(ToolRef { id: format!("t{n}"), name: format!("T{n}"), number: n, length_offset: None, from: crate::program::NumberFrom::Tool, dia: 3.0, shape: "flat".into() }) } }
 
@@ -433,7 +433,7 @@ fn a_tool_change_writes_x_and_y_again_but_never_adds_z() {
 
 #[test]
 fn a_section_start_keeps_the_modal_words() {
-    // nothing moves at a section start: an axis that did not change is not written again (it was before phase 4b)
+    // nothing moves at a section start: an axis that did not change is not written again
     let p = tx_style();
     let ev = vec![Event::Setup, tool_ev(1), Event::SpindleOn { rpm: 10000.0 }, rapid(Some(1.0), Some(2.0), None), rapid(None, None, Some(5.0)),
                   Event::OperationStart { index: 1, name: "pocket".into() }, rapid(Some(4.0), None, None), Event::OperationEnd { index: 1 }];
@@ -485,8 +485,8 @@ G0Z5.000
 G0X0.000Y0.000
 M30";
     // comments none: no comment lines (and no section lines, which are comments here); dwell none: P has no value, so G4 is left out;
-    // after each tool change and stop the modal words are written again, each axis on a move along it (phase 4b: the first rapid after
-    // a change writes X and Y only; before, it wrote Z5.000 with them); with length offsets the test program has no lift before the
+    // after each tool change and stop the modal words are written again, each axis on a move along it (the first rapid after a change
+    // writes X and Y only); with length offsets the test program has no lift before the
     // first tool, and comes down on Z alone after each change (as the generator); the park's words are the park (G0Z5.000 after M0)
     assert_eq!(render_with(&p, &test_program(p.caps())).lines.join("\n"), want);
 }
@@ -500,7 +500,7 @@ fn as_given_modal_and_always_words() {
     // as given: exactly the axes the move gives, even when the text is the same (X1 again)
     assert_eq!(lines("as_given"), vec!["G0 X1 Y2 Z3", "G0 X1", "G0 Y5", "G0 X4"]);
     // modal: what changed as text; a move that changes no text writes no line; after a stop the axes again, each on a move along it
-    // (Y with the move across; Z waits for a move up or down: until phase 4b it came with it, "G0 X4 Y5 Z3")
+    // (Y with the move across; Z waits for a move up or down)
     assert_eq!(lines("modal"), vec!["G0 X1 Y2 Z3", "G0 Y5", "G0 X4 Y5"]);
     // always: the full position every time
     assert_eq!(lines("always"), vec!["G0 X1 Y2 Z3", "G0 X1 Y2 Z3", "G0 X1 Y5 Z3", "G0 X4 Y5 Z3"]);
@@ -770,11 +770,10 @@ fn every_builtin_loads_and_renders_the_test_program() {
         // loading checked every template against the known words, variables, flags and properties
         let again = Package::load("again", d.source()).unwrap();
         assert_eq!((again.name(), again.caps()), (p.name(), p.caps()));
-        let value = crate::model::DIALECTS.iter().find(|(v, _)| Dialect::from_post(v) == d).unwrap();
-        assert_eq!(p.name(), value.1, "the post's name is the dialect's name");
+        assert_eq!(p.name(), d.name());
         assert_eq!(p.file(), format!("builtin:{}/post.toml", d.key()));
         assert!(p.is_builtin() && !again.is_builtin());
-        // the settings that were the machine's before phase 4a, as properties with their titles and defaults
+        // the well-known properties, with their titles and defaults
         assert_eq!(p.properties().iter().map(|q| (q.key.as_str(), q.kind.clone(), q.default.clone())).collect::<Vec<_>>(), vec![
             (ARCS, PropKind::Bool, PropValue::Bool(false)), (END_CODE, PropKind::Text, PropValue::Text(String::new())),
             (LINE_NUMBERS, PropKind::Bool, PropValue::Bool(false)), (START_CODE, PropKind::Text, PropValue::Text(String::new()))], "{d:?}");
@@ -795,7 +794,7 @@ fn every_builtin_loads_and_renders_the_test_program() {
 fn the_builtins_capabilities() {
     let caps = |d| builtin(d).caps().clone();
     for d in [Dialect::Grbl, Dialect::GrblHal, Dialect::FluidNc] { assert_eq!(caps(d), Caps::default(), "{d:?}"); }
-    // Mach3 / LinuxCNC changes tools itself but numbers them by first use (phase 3: `tool_numbers = "first_use"` in its manifest)
+    // Mach3 / LinuxCNC changes tools itself but numbers them by first use (`tool_numbers = "first_use"` in its manifest)
     assert_eq!(caps(Dialect::Mach), Caps { tool_change: ToolChangeMode::Atc, tool_numbers: ToolNumbers::FirstUse, wcs_count: 9, ..Caps::default() });
     assert_eq!(caps(Dialect::Marlin), Caps { spindle: SpindleCtl::Manual, dwell: DwellUnit::Milliseconds, comments: CommentStyle::Semicolon, wcs_count: 1, ..Caps::default() });
     // the work offset of a project is its machine's post's
@@ -814,15 +813,11 @@ fn the_builtins_capabilities() {
 }
 
 #[test]
-fn dialects_are_read_like_old_files_wrote_them() {
-    assert_eq!(Dialect::from_post(""), Dialect::Grbl);
-    assert_eq!(Dialect::from_post("something-else"), Dialect::Grbl);
-    for (post, name) in crate::model::DIALECTS {
-        let d = Dialect::from_post(post);
-        assert_eq!(d.key(), if post.is_empty() { "grbl" } else { post });
-        assert_eq!((Dialect::from_post(&d.post_ref()), Dialect::from_key(d.key()), crate::model::dialect_name(&d.post_ref())), (d, Some(d), name));
-        assert_eq!(builtin_ref(post), d.post_ref());
-    }
+fn a_builtin_is_named_by_its_reference_only() {
+    let names: Vec<(&str, &str)> = Dialect::ALL.iter().map(|d| (d.key(), d.name())).collect();
+    assert_eq!(names, [("grbl", "GRBL"), ("grblhal", "grblHAL"), ("fluidnc", "FluidNC"), ("mach", "Mach3 / LinuxCNC"), ("marlin", "Marlin (no spindle control)")]);
+    for d in Dialect::ALL { assert_eq!((Dialect::from_ref(&d.post_ref()), Dialect::from_key(d.key())), (Some(d), Some(d))); }
+    for v in ["", "mach", "grbl", "builtin:", "builtin:fanuc", "local"] { assert_eq!(Dialect::from_ref(v), None, "{v}"); }
 }
 
 // ---------- the TX-35 manifest of the spec ----------
@@ -865,15 +860,16 @@ fn the_tx35_manifest_of_the_spec_is_the_shipped_one() {
     assert!(t.iter().all(|l| !l.contains('(') && !l.starts_with("G4 ")), "{t:#?}");
 }
 
-/// The text of whole programs from `toolpath::generate`, dialect by dialect (in toolpath.rs before the IR, in the canonical renderer in phase 1).
+/// The text of whole programs from `toolpath::generate`, dialect by dialect.
 #[cfg(test)]
 mod generated {
     use crate::model::*;
+    use crate::post::Dialect;
     use crate::post::PropValue;
     use crate::toolpath::generate;
 
     /// The project on a machine with this built-in post.
-    fn on(d: &mut ProjectData, post: &str) { d.machine.get_or_insert_with(Machine::default).post = Some(crate::post::builtin_ref(post)); }
+    fn on(d: &mut ProjectData, post: Dialect) { d.machine.get_or_insert_with(Machine::default).post = Some(post.post_ref()); }
     fn set(d: &mut ProjectData, key: &str, v: PropValue) { let m = d.machine.get_or_insert_with(Machine::default); crate::machines::set_prop(m, key, v); }
 
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
@@ -953,7 +949,7 @@ mod generated {
         let grbl = generate(&d, Units::Metric).unwrap();
         assert!(grbl.gcode().contains("M0 ; Change tool") && grbl.lines.last().unwrap() == "M2" && !grbl.gcode().contains("M6"));
 
-        on(&mut d, "mach");
+        on(&mut d, Dialect::Mach);
         let o = generate(&d, Units::Metric).unwrap();
         let g = o.gcode();
         assert!(o.lines[0].contains("Mach3"));
@@ -983,7 +979,7 @@ mod generated {
         d.ops.push(Operation { name: String::new(), id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
         let grbl = generate(&d, Units::Metric).unwrap();
-        on(&mut d, "marlin");
+        on(&mut d, Dialect::Marlin);
         let o = generate(&d, Units::Metric).unwrap();
         assert!(o.lines[0].contains("Marlin"), "{}", o.lines[0]);
         for bad in ["M3", "M5", "M2", "M30", "M6", "G54", "G17", "G94", "G4 "] { assert!(!o.lines.iter().any(|l| l.contains(bad)), "{bad} in {:?}", o.lines.iter().filter(|l| l.contains(bad)).collect::<Vec<_>>()); }
@@ -1028,7 +1024,7 @@ fn the_read_back_description_comes_from_the_package() {
     // the built-ins: what verify read before it had a description
     let rb = builtin(Dialect::Grbl).read_back(Units::Metric);
     assert_eq!(rb, ReadBack::default());
-    // (Mach3 / LinuxCNC is a tool-changer post: its M6 leaves the tool clear, phase 4b)
+    // (Mach3 / LinuxCNC is a tool-changer post: its M6 leaves the tool clear)
     assert_eq!(builtin(Dialect::Mach).read_back(Units::Imperial), ReadBack { decimals: [Some(4); 3], ij_decimals: Some(4), m6_clears: true, ..ReadBack::default() });
     assert_eq!(builtin(Dialect::Marlin).read_back(Units::Metric), ReadBack { comments: Comments::Semicolon, dwell: Dwell::Milliseconds, ..ReadBack::default() });
     // a TX-35-style package: modal G1, no comments, no dwell, 3 padded decimals in mm (and in inches: not a length format)
@@ -1038,7 +1034,7 @@ fn the_read_back_description_comes_from_the_package() {
     assert_eq!(tx.read_back(Units::Imperial), want);
 }
 
-// ---------- phase 4a: property values from the machine ----------
+// ---------- property values from the machine ----------
 
 #[test]
 fn the_machines_property_values_reach_the_templates() {
@@ -1131,10 +1127,10 @@ fn a_dwell_the_controller_cannot_do_is_left_out_with_a_note() {
     assert_eq!(r.notes, vec!["This post cannot dwell (caps.dwell = \"none\"): 1 requested pause (G4) was left out.".to_string()]);
 }
 
-// ---------- phase 4a: the fitter's position comes from the program ----------
+// ---------- the fitter's position comes from the program ----------
 
 /// After a stop whose message has X and Y words, a circle of cuts that starts where the tool already is (no XY move in between): the
-/// fitter starts from the program's position, not from "X10 Y2" in the stop's text (which the text fitter read). The golden case
+/// fitter starts from the program's position, not from "X10 Y2" in the stop's text. The golden case
 /// `arc-start-after-stop` shows the same through the generator.
 #[test]
 fn the_fitter_takes_no_position_from_the_text_of_a_stop_or_a_tool_line() {
@@ -1148,12 +1144,7 @@ fn the_fitter_takes_no_position_from_the_text_of_a_stop_or_a_tool_line() {
         // the same arcs as without the stop: the run starts at (40, 20)
         let arcs = |r: &Rendered| r.lines.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).cloned().collect::<Vec<_>>();
         assert_eq!(arcs(&r), arcs(&render_props(builtin(d), &base, &on)), "{d:?}");
-        assert!(r.lines.iter().any(|l| l.contains("X10 Y2")), "{d:?}: the message is in the text");
-        // the text fitter, reading "X10 Y2" as the position, starts elsewhere
-        let mut plain = p.clone();
-        plain.meta.troch.clear();
-        let text = crate::arcs::fit_arcs(&render(d, &plain).lines, 3, 1.0).0;
-        assert_ne!(arcs(&r), text.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).cloned().collect::<Vec<_>>(), "{d:?}");
+        assert!(r.lines.iter().any(|l| l.contains("X10 Y2")), "{d:?}: the message is in the text, and not read as the position");
     }
     // a Mach3 tool line with X and Y words in the tool's name: no position either
     let mut t = base.clone();
@@ -1164,7 +1155,7 @@ fn the_fitter_takes_no_position_from_the_text_of_a_stop_or_a_tool_line() {
 }
 
 /// A trochoidal range that starts with its cuts: the fitter knows where the tool is from the moves before the range, so the first
-/// cut can start an arc (before phase 4a the position was unknown until the range itself gave X and Y).
+/// cut can start an arc.
 #[test]
 fn a_range_starts_from_where_the_program_has_the_tool() {
     let (mut p, first) = circle_program();

@@ -3,9 +3,15 @@ use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::App;
 use eframe::egui;
 
-const REPO_URL: &str = "https://github.com/tonyrh/putiacnc";
-const PAGE_URL: &str = "https://tonyrh.github.io/putiacnc/";
+/// This fork's repository (there is no project page yet: the repository stands in for it).
+const REPO_URL: &str = "https://github.com/JelmerV/putiacnc";
+/// The upstream project this is a fork of, credited in the window.
+const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/putiacnc-256.png");
+
+/// What this build is: a fork, with the upstream's credit and the licence. Not translated: it names the project and the licence as the
+/// README and the metainfo do.
+pub const FORK_LINE: &str = "A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc), with machine-bound post processors and tool changer support. GPL-3.0-or-later.";
 
 fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> { png_texture(ctx, "about-icon", ICON_PNG) }
 
@@ -133,11 +139,16 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.weak(tr("A CNC toolpath studio for GRBL and Mach3 / LinuxCNC machines."));
             });
         }).response;
-        // the whole top block is a link to the project page (the web page; the source code has its own link below)
-        let link = ui.interact(head.rect, egui::Id::new("about_head"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(PAGE_URL);
-        if link.clicked() { let _ = open::that_detached(PAGE_URL); }
+        // the whole top block is a link to the repository (there is no project page yet)
+        let link = ui.interact(head.rect, egui::Id::new("about_head"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(REPO_URL);
+        if link.clicked() { let _ = open::that_detached(REPO_URL); }
         ui.add_space(10.0);
         ui.add(egui::Label::new(tr("Draw or import shapes, add operations, preview the cut in 3D and write the G-code. Free software under the GNU General Public License, version 3 or later: you may use, study, share and change it.")).wrap(true));
+        ui.add_space(6.0);
+        // the fork and its upstream: the words are the maintainer's, the upstream address opens its repository
+        let fork = ui.add(egui::Label::new(egui::RichText::new(FORK_LINE).weak()).wrap(true).sense(egui::Sense::click()))
+            .on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(UPSTREAM_URL);
+        if fork.clicked() { let _ = open::that_detached(UPSTREAM_URL); }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let mark = github_mark(ctx, ui.visuals().dark_mode);
@@ -161,6 +172,13 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_links_this_repository_and_credits_upstream() {
+        assert_eq!(REPO_URL, format!("https://github.com/{}", crate::update::REPO));
+        assert!(FORK_LINE.starts_with("A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc)") && FORK_LINE.ends_with("GPL-3.0-or-later."));
+        assert!(UPSTREAM_URL.ends_with("github.com/tonyrh/putiacnc") && !REPO_URL.contains("tonyrh"));
+    }
 
     #[test]
     fn version_info_names_the_system_and_leaves_out_who_and_where() {

@@ -75,7 +75,7 @@ cargo run -p putiacnc-core --bin putia-i18n -- check de
 A translator who is not sure of a translation (a technical word with more than one name at the machine, a sentence whose grammar depends on
 a text filled in) puts the text in `locales/<code>-review.csv`, the table `review` writes, with the doubt in its Note column ("Unsure: …").
 A reviewer reads that table first, writes any change in the Correction column, and puts it back with `apply` (above); a row whose
-translation is confirmed is taken out of the file. `locales/it-review.csv` lists the Italian of phase 4c that wants a second opinion.
+translation is confirmed is taken out of the file. `locales/it-review.csv` lists the Italian of the machine manager and the post texts (new in 0.8.0) that wants a second opinion.
 
 ## When the English changes
 

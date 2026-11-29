@@ -1,6 +1,6 @@
 //! Machine manager: the list of machines (name, rapid rate, time correction, work area) and the
 //! dialog to edit them, like the browser app's "Machines" dialog.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use putiacnc_core::i18n::{tr, tr_f};
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use crate::app::App;
@@ -11,8 +11,8 @@ use putiacnc_core::machines::{self as machs, Loaded, Store};
 use putiacnc_core::post::{PropValue, LINE_NUMBERS};
 use putiacnc_core::toollib::SPEED_UNITS;
 
-/// The machine list from its folders (`<config dir>/machines/`); the first time, an old `machines.json` moves into folders (kept as
-/// `machines.json.bak`). Without a config dir: the default list, kept in memory only.
+/// The machine list from its folders (`<config dir>/machines/`; the list of a version before 0.8.0 is not read, and a note says so).
+/// Without a config dir: the default list, kept in memory only.
 pub fn load_machines() -> Loaded {
     match config_dir() {
         Some(c) => Store::load(&c),
@@ -45,8 +45,15 @@ impl App {
     }
 
     /// Make the project's machine match the list: a machine the project brings along is added,
-    /// otherwise the project uses the default machine.
+    /// otherwise the project uses the default machine. A project from a version before 0.8.0 keeps its old machine copy, which cannot
+    /// export, and the banner asks for its machine to be chosen again (`machines::old_machine_note`): its machine is never guessed.
     pub fn sync_machine(&mut self) {
+        if let Some(note) = machs::old_machine_note(&self.project.data) {
+            self.kept_post = None;
+            self.say(crate::app::Level::Warning, note);
+            self.gen_pending = true;
+            return;
+        }
         let before = self.project.data.machine.clone();
         self.machines.adopt_from_project(&self.project.data);
         let id = self.project.data.machine.as_ref().map(|m| m.id.clone()).filter(|id| self.machines.get(id).is_some())
@@ -127,9 +134,9 @@ impl App {
         if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
     }
 
-    /// File → Import machine…: a `.putiamachine` (or an older machine file), shown in the import window before anything is imported.
+    /// File → Import machine…: a `.putiamachine`, shown in the import window before anything is imported.
     pub fn import_machine_dialog(&mut self) {
-        self.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION, "json"]).pick_file());
+        self.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).pick_file());
     }
 
     /// File → Export machine…: the project's machine as one `.putiamachine` file, its own post included.
@@ -157,20 +164,8 @@ impl App {
         if !self.machines_open { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.mach_msg.clone()); }
     }
 
-    /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine); the machines of an older
-    /// machine file (`.json`) are added at once.
-    pub fn finish_mach_import(&mut self, p: std::path::PathBuf) {
-        let zipped = p.extension().is_some_and(|e| e.eq_ignore_ascii_case(machs::EXTENSION));
-        if zipped { self.read_mach_import(p); return; }
-        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.machines.import(&s)) {
-            Ok((id, n)) => {
-                self.mach_sel = id;
-                self.mach_msg = tr_n(n as u64, "Imported {n} machine.", "Imported {n} machines.");
-                self.machines_dirty = true;
-            }
-            Err(e) => self.mach_msg = e,
-        }
-    }
+    /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine).
+    pub fn finish_mach_import(&mut self, p: std::path::PathBuf) { self.read_mach_import(p); }
 
     /// Call after editing a machine in the manager: the project's copy follows the list machine (`machines::apply_to_project`), but keeps
     /// its own post while "Keep the project's post" holds.
@@ -345,7 +340,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                     }
                 }).response.on_hover_text(tr("A ready-made machine with the maker's published figures"));
                 if ui.button(tr("From a file…")).on_hover_text(tr("A machine exported from PutiaCNC")).clicked() {
-                    app.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION, "json"]).pick_file());
+                    app.import_machine_dialog();
                     ui.close_menu();
                 }
                 if ui.button(tr("From a Grbl $$ dump…")).on_hover_text(tr("Paste the settings a Grbl controller prints for $$: travel, top speeds, accelerations, spindle range")).clicked() {
@@ -635,7 +630,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("putiacnc-safez-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("machines/old")).unwrap();
-        std::fs::write(tmp.join("machines/old/machine.json"), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80}"#).unwrap();
+        std::fs::write(tmp.join("machines/old/machine.json"), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#).unwrap();
         let mut a = App::new(None);
         a.project.data.job.safe = 9.0;
         let l = Store::load(&tmp);
@@ -729,7 +724,7 @@ mod tests {
         assert!(a.machines.get(&id).is_some(), "the project's machine is in the list");
         // the dialect picker writes the post reference, the line-number switch a property: both reach the project's copy and the G-code
         let m = a.machines.get_mut(&id).unwrap();
-        m.post = Some(putiacnc_core::post::builtin_ref("mach"));
+        m.post = Some(putiacnc_core::post::Dialect::Mach.post_ref());
         machs::set_prop(m, LINE_NUMBERS, PropValue::Bool(true));
         m.tool_table = vec![putiacnc_core::model::ToolSlot { tool_id: a.project.data.ops[0].p.tool.clone(), number: 9, length_offset: None }];
         a.machine_edited();
@@ -752,5 +747,29 @@ mod tests {
         a.machines.get_mut(&id).unwrap().post = Some("builtin:grbl".into());
         a.machine_edited();
         assert!(a.project.data.machine.as_ref().unwrap().post_package.is_none());
+    }
+
+    /// A project of a version before 0.8.0: the banner asks for its machine, nothing exports until one is chosen, and its old machine copy
+    /// never joins the list.
+    #[test]
+    fn an_old_project_asks_for_its_machine_and_exports_once_one_is_chosen() {
+        let mut a = App::new(None);
+        let n = a.machines.list.len();
+        a.open(&format!("{}/../tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json", env!("CARGO_MANIFEST_DIR")));
+        assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
+        assert!(a.error.as_deref().is_some_and(|e| e.contains("choose its machine again")), "{:?}", a.error);
+        assert_eq!(a.machines.list.len(), n, "the old machine copy is not added to the list");
+        assert_eq!(a.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some("mach"), "not converted");
+        assert!(!a.project.data.ops.is_empty() && !a.project.data.loops.is_empty(), "the drawing and the operations are there");
+        a.start_generation();
+        a.finish_generation();
+        assert!(a.output.is_none() && a.gen_error.as_deref().is_some_and(|e| e.contains("\"mach\"")), "{:?}", a.gen_error);
+        // the machine chosen in File → Machines: it exports with that machine's post
+        let id = a.machines.def.clone();
+        a.set_machine(&id);
+        assert_eq!(machs::old_machine_note(&a.project.data), None);
+        a.start_generation();
+        a.finish_generation();
+        assert!(a.output.as_ref().is_some_and(|o| o.gcode().contains("(PutiaCNC - GRBL)")), "{:?}", a.gen_error);
     }
 }

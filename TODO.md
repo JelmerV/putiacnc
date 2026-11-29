@@ -13,6 +13,21 @@ PutiaCNC creates G-code; it does not run the machine. Everything that talks to t
 - [ ] Try the recent changes on real projects: operation eye, clamp fold and hide, warning signs in 3D, tool dialogs closing on Esc / right-click.
 - [ ] Air cut on the real GRBL 1.1 machine (nothing has been cut yet).
 
+## Post processors and machines (after v0.8.0)
+
+The sprint is done and shipped in v0.8.0 (`docs/devlog/post-processors-and-machines/`); what it carries forward:
+- [ ] **TX-35 checks on the machine** (`examples/machines/tx35/README.md`, "Before the first cut"): the controller's assumptions, the
+  work area and rapid rate set (placeholders today), the rack and the `H` registers, an air cut 20 mm above the stock with the offsets
+  active, then two tools on scrap. Outcome: not reported yet (the maintainer fills this in).
+- [ ] Phase 5: Rhai handlers for the logic templates cannot express, sandboxed (spec, "Rhai handlers" and Verification item 5). Start
+  from "Traps for phase 5 (Rhai)" at the end of phase 4c's log.
+- [ ] Phase 6: its scope is not written anywhere yet (the spec's roadmap row says so).
+- [ ] The time estimate leaves out the tool changer's own moves (each `M06` takes as long as the macro does).
+- [ ] `ReadBack.m6_clears` trusts the changer's macro to lift the tool before it moves; nothing checks that.
+- [ ] A comment-free post (the TX-35) plays as one operation in the 3D preview: `replay` reads the operations from comments.
+- [ ] "Keep the project's post" lasts for the session only; the difference summary counts lines but does not show them.
+- [ ] Two tools of one name in a library look alike in the rack's picker.
+
 ## Small
 - [ ] Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
 - [ ] A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.
@@ -83,8 +98,10 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
 - [x] Maintainer tags and publishes (0.3.2 is out).
 
 ## Project page
-- [x] Project page is up at `https://tonyrh.github.io/putiacnc/` (GitHub Pages from `main` / `/docs`), verified in Google Search Console with the meta tag in `docs/site/index.html`, sitemap submitted, repo Website field set. Waiting for Google to index it.
-- [ ] The page moved to `docs/site/`. A branch deploy only publishes `/` or `/docs`, so before this reaches the repository that serves the page: Settings → Pages → Source: "GitHub Actions", and put back the push trigger in `.github/workflows/pages.yml`.
+- [ ] This fork has no project page yet (parked): the README, the About window, the metainfo and the issue form link the repository.
+  `docs/site/` is the upstream page with this repository's links, marked parked. To publish it: Settings → Pages → Source: "GitHub
+  Actions", put back the push trigger in `.github/workflows/pages.yml`, then point the README, `gui/src/about.rs` and the metainfo's
+  homepage at the page.
 
 ## Later
 - [ ] macOS notarization.

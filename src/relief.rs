@@ -202,11 +202,6 @@ impl Relief {
         Ok(Relief { name: name.into(), nx, ny, res, zmax, hm: b64_encode(&bytes), x: 0.0, y: 0.0, scale: 1.0, edge: false })
     }
 
-    /// Like `from_stl`, with the resolution chosen so the height map has about `max_cells` cells (never finer than 0.25 mm).
-    pub fn from_stl_auto(bytes: &[u8], name: &str, max_cells: usize) -> Result<Relief, String> {
-        Mesh::parse(bytes)?.relief(name, max_cells, Orient::default())
-    }
-
     /// A picture (PNG, JPEG or BMP) read as a height map, light = high: the shading of a portrait becomes the depth of the carving. The grid is as
     /// fine as the picture allows but never finer than 0.2 mm or more than `max_cells` on a side. See [`PicParams`].
     pub fn from_picture(bytes: &[u8], name: &str, p: &PicParams, max_cells: usize) -> Result<Relief, String> {

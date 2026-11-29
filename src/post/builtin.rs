@@ -4,23 +4,21 @@
 use super::Package;
 use std::sync::OnceLock;
 
-/// The built-in posts (`Machine.post` = `"builtin:<key>"`; before phase 4a the dialect names of `model::DIALECTS`). grblHAL and
-/// FluidNC write what GRBL gets.
+/// The built-in posts (`Machine.post` = `"builtin:<key>"`). grblHAL and FluidNC write what GRBL gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect { Grbl, GrblHal, FluidNc, Mach, Marlin }
 
 impl Dialect {
     pub const ALL: [Dialect; 5] = [Dialect::Grbl, Dialect::GrblHal, Dialect::FluidNc, Dialect::Mach, Dialect::Marlin];
 
-    /// The dialect of an old dialect name ("", "mach", ...) or a post reference ("builtin:mach"); anything unknown is GRBL (as old
-    /// files always read). For a machine's post use `post::for_machine`, which refuses an unknown built-in.
-    pub fn from_post(post: &str) -> Dialect {
-        match post.strip_prefix("builtin:").unwrap_or(post) { "grblhal" => Dialect::GrblHal, "fluidnc" => Dialect::FluidNc, "mach" => Dialect::Mach, "marlin" => Dialect::Marlin, _ => Dialect::Grbl }
-    }
     /// The built-in with this folder name (`key`), exactly.
     pub fn from_key(key: &str) -> Option<Dialect> { Dialect::ALL.into_iter().find(|d| d.key() == key) }
+    /// The built-in a post reference names (`"builtin:mach"`), exactly; `None` for anything else.
+    pub fn from_ref(post: &str) -> Option<Dialect> { post.strip_prefix("builtin:").and_then(Dialect::from_key) }
     /// How a machine names this post: `"builtin:<key>"`.
     pub fn post_ref(self) -> String { format!("builtin:{}", self.key()) }
+    /// The post's name, as its manifest gives it and the G-code's first comment writes it ("GRBL", "Mach3 / LinuxCNC").
+    pub fn name(self) -> &'static str { use super::Post; builtin(self).name() }
     /// The package's folder name under `src/post/builtin/`.
     pub fn key(self) -> &'static str {
         match self { Dialect::Grbl => "grbl", Dialect::GrblHal => "grblhal", Dialect::FluidNc => "fluidnc", Dialect::Mach => "mach", Dialect::Marlin => "marlin" }
@@ -48,6 +46,3 @@ pub fn builtin(d: Dialect) -> &'static Package {
     }).collect());
     &posts[d as usize]
 }
-
-/// The post reference of an old dialect name ("" → "builtin:grbl", "mach" → "builtin:mach"; anything unknown is GRBL).
-pub fn builtin_ref(dialect: &str) -> String { Dialect::from_post(dialect).post_ref() }

@@ -514,7 +514,7 @@ mod tests {
         assert!(trace(&l("G21 G91\nG1 X5 F100\nM2")).hazards.is_empty());
     }
 
-    // ---------- phase 3: the read-back description, facts and the tool-changer checks ----------
+    // ---------- the read-back description, facts and the tool-changer checks ----------
 
     /// What a TX-35 post writes: no spaces, modal G1, padded numbers, no comments.
     fn tx35() -> ReadBack { ReadBack { comments: Comments::None, motion_always: false, dwell: Dwell::None, ..ReadBack::default() } }
@@ -652,7 +652,7 @@ mod tests {
         assert_eq!(atc(pen, exp(true, true, &[(5, 5)])), Ok(()));
     }
 
-    // ---------- phase 4b: the TX-35 checks ----------
+    // ---------- the TX-35 checks ----------
 
     /// Every failure of the ATC checks on a text (they go on after the first).
     fn failures(text: &str, exp: AtcExpect) -> Vec<String> {

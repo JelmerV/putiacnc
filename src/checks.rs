@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn work_outside_the_machine_area_is_found() {
         let mut d = proj("pocket", 3.0);
-        let mut m = d.machine.clone().unwrap_or_else(|| crate::machines::Machines::from_json("{}").map(|l| l.resolve("").clone()).unwrap_or_else(|_| panic!("no machine")));
+        let mut m = d.machine.clone().unwrap_or_else(|| crate::machines::Machines::default().list[0].clone());
         m.x = 40.0; m.y = 100.0;
         d.machine = Some(m);
         assert!(kinds(&d).contains(&Kind::OutOfArea));
@@ -392,7 +392,7 @@ mod tests {
     }
 
     fn with_holder(d: &mut ProjectData, dia: f64, stick: f64) {
-        let mut m = crate::machines::Machines::from_json("{}").map(|l| l.resolve("").clone()).unwrap_or_else(|_| panic!("no machine"));
+        let mut m = crate::machines::Machines::default().list[0].clone();
         m.holder = Some(dia); m.holder_on = true;
         d.machine = Some(m);
         d.tools[0].stick = stick;

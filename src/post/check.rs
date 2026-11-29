@@ -1,5 +1,5 @@
 //! `putia-gcode --check-post`: lints a post package and renders the fixed test program with it (`post::test_program`), for the
-//! machine manager's "Test post" (phase 4c) and for a post library's CI.
+//! machine manager's "Test post" and for a post library's CI.
 use super::machine::{load_package, MachinePost, MANIFEST};
 use super::{builtin, test_program, Dialect, Package, Post, PostCtx};
 use crate::model::{Machine, PostPackage, Units};
@@ -48,7 +48,7 @@ pub fn check_post(target: &str, units: Units) -> Result<CheckReport, String> {
 /// function.
 pub fn check_machine(m: &Machine, label: &str, units: Units) -> Result<CheckReport, String> {
     let post = super::for_machine(m)?;
-    report(&post, m, units, vec![format!("machine \"{}\" ({label}): post {}", m.name, m.post.as_deref().unwrap_or("builtin:grbl"))])
+    report(&post, m, units, vec![format!("machine \"{}\" ({label}): post {}", m.name, m.post.as_deref().unwrap_or_default())])
 }
 
 /// The manifest of a machine's post, as a file label and its text: the built-in's embedded `post.toml`, or the machine's own. `None`
@@ -56,7 +56,7 @@ pub fn check_machine(m: &Machine, label: &str, units: Units) -> Result<CheckRepo
 pub fn post_source(m: &Machine) -> Option<(String, String)> {
     match super::machine::choice(m.post.as_deref()) {
         super::machine::PostChoice::Builtin(d) => Some((format!("{}/{MANIFEST}", d.post_ref()), d.source().to_string())),
-        super::machine::PostChoice::UnknownBuiltin(_) => None,
+        super::machine::PostChoice::UnknownBuiltin(_) | super::machine::PostChoice::Invalid(_) => None,
         super::machine::PostChoice::Local => m.post_package.as_ref().and_then(|p| p.files.get(MANIFEST).map(|t| (super::machine::manifest_label(&p.folder), t.clone()))),
     }
 }

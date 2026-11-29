@@ -1,4 +1,4 @@
-//! Post-processors: a [`Program`] (the generator's events) written as G-code text for one controller (phase 2 of
+//! Post-processors: a [`Program`] (the generator's events) written as G-code text for one controller (the design:
 //! `docs/devlog/post-processors-and-machines/spec.md`).
 //!
 //! Every post implements [`Post`] and declares what its controller can do ([`Caps`]); the generator reads the capabilities before
@@ -26,7 +26,7 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
-pub use builtin::{builtin, builtin_ref, Dialect};
+pub use builtin::{builtin, Dialect};
 pub use machine::{for_machine, package_hash, MachinePost};
 pub use manifest::Package;
 

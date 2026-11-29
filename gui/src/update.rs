@@ -11,7 +11,8 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-const REPO: &str = "tonyrh/putiacnc";
+/// This fork's repository: its releases are the only ones checked (never upstream's).
+pub const REPO: &str = "JelmerV/putiacnc";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// Release notes (GitHub markdown) as plain text: headings without their #, bullets as •, no ** or `, links as their text.
@@ -139,7 +140,7 @@ fn agent(read_secs: u64) -> Result<ureq::Agent, String> {
 }
 
 fn fetch_latest() -> Result<Option<Release>, String> {
-    let url = std::env::var("PUTIACNC_UPDATE_URL").unwrap_or_else(|_| format!("https://api.github.com/repos/{REPO}/releases/latest"));
+    let url = std::env::var("PUTIACNC_UPDATE_URL").unwrap_or_else(|_| latest_url());
     match agent(20)?.get(&url).set("Accept", "application/vnd.github+json").call() {
         Ok(resp) => {
             let body = resp.into_string().map_err(|e| tr_f("Could not read the answer: {e}", &[("e", &e)]))?;
@@ -151,6 +152,9 @@ fn fetch_latest() -> Result<Option<Release>, String> {
         Err(e) => Err(tr_f("Could not reach GitHub: {e}", &[("e", &e)])),
     }
 }
+
+/// Where GitHub answers with this repository's latest release.
+fn latest_url() -> String { format!("https://api.github.com/repos/{REPO}/releases/latest") }
 
 /// Path of the running AppImage, when this is one (the only build that can replace itself).
 fn self_update_target() -> Option<PathBuf> {
@@ -288,6 +292,14 @@ mod tests {
         assert!(!is_newer("v0.1.0", "0.1.0"));
         assert!(!is_newer("0.0.9", "0.1.0"));
         assert!(is_newer("0.1.1", "0.1"));
+    }
+
+    #[test]
+    fn only_this_repositorys_releases_are_checked() {
+        assert_eq!(latest_url(), "https://api.github.com/repos/JelmerV/putiacnc/releases/latest");
+        // a release without a page links this repository's releases
+        let r = parse_release(r#"{"tag_name":"v0.8.0","assets":[]}"#).unwrap();
+        assert_eq!((r.version.as_str(), r.page.as_str(), r.asset), ("0.8.0", "https://github.com/JelmerV/putiacnc/releases", None));
     }
 
     #[test]

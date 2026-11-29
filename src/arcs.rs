@@ -2,8 +2,8 @@
 //!
 //! The fitter works on the program line by line, in the output units, with the numbers as they are written (rounded). Its core,
 //! [`fit_items`], takes each line as an [`Item`]: a `G1` that changes X and/or Y alone (a cut), or anything else with the X and Y it
-//! gives. The post engine builds the items from the program's events (`crate::post`), so any post format gets arcs; [`fit_arcs`]
-//! builds them by reading text lines, as the generator did before the IR. Only runs of cuts are looked at; everything else
+//! gives. The post engine builds the items from the program's events (`crate::post`), so any post format gets arcs. Only runs of cuts are
+//! looked at; everything else
 //! (rapids, plunges, ramps, spindle and comment lines) passes through unchanged. A run becomes an arc only when its points sit on
 //! one circle within a very small tolerance AND each straight piece is already a fine approximation of that circle, so a coarse
 //! polygon (a hexagon, say) is never turned into a circle.
@@ -17,39 +17,6 @@ const MAX_SAGITTA: f64 = 0.12;
 const MAX_RADIUS_GAP: f64 = 0.004;
 const MIN_RADIUS: f64 = 0.05;
 const MAX_RADIUS: f64 = 1000.0;
-
-fn words(line: &str) -> Vec<(char, &str)> {
-    line.split_whitespace().filter_map(|w| { let mut c = w.chars(); c.next().map(|k| (k, c.as_str())) }).collect()
-}
-
-/// The X and Y words of a line, as the fitter reads any line that is not a cut: every whitespace-separated word that starts with X
-/// or Y and parses as a number, whatever the line is (a stop message "M0 ; move X10 away" gives X10), except a line that starts with
-/// `(`. The post engine reads the non-move lines of a program with this too, so that it fits exactly what the text fitter fitted.
-pub fn xy(line: &str) -> (Option<f64>, Option<f64>) {
-    if line.starts_with('(') { return (None, None); }
-    let mut x = None; let mut y = None;
-    for (k, v) in words(line) {
-        match k { 'X' => x = v.parse().ok(), 'Y' => y = v.parse().ok(), _ => {} }
-    }
-    (x, y)
-}
-
-/// A `G1` line that changes only X and/or Y (an F word is allowed): the axes it gives, and its F text.
-fn plain_cut(line: &str) -> Option<(Option<f64>, Option<f64>, Option<&str>)> {
-    let mut it = line.split_whitespace();
-    if it.next()? != "G1" { return None; }
-    let (mut x, mut y, mut f) = (None, None, None);
-    for w in it {
-        let (k, v) = w.split_at(1);
-        match k {
-            "X" => x = Some(v.parse().ok()?),
-            "Y" => y = Some(v.parse().ok()?),
-            "F" => f = Some(v),
-            _ => return None,
-        }
-    }
-    if x.is_some() || y.is_some() { Some((x, y, f)) } else { None }
-}
 
 /// One line of the program as the fitter sees it, with the numbers as written (output units, rounded).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,7 +78,7 @@ fn fit(p: &[[f64; 2]], k: f64, max_sweep: f64) -> Option<([f64; 2], bool)> {
 }
 
 fn fixed(v: f64, dec: usize) -> f64 { let f = 10f64.powi(dec as i32); (v * f).round() / f }
-fn txt(v: f64) -> String { let v = if v == 0.0 { 0.0 } else { v }; format!("{}", v) }
+
 
 /// The largest sweep of one arc for a post's `caps.max_arc_sweep` (degrees): half a circle at most, which is also what the fitter
 /// can check (it finds the circle through the first, middle and last point).
@@ -191,43 +158,77 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
     out
 }
 
-/// Rewrite `lines` with arcs. `dec` is the number of decimals of the output, `k` the length of one output unit in mm (1 for mm, 25.4 for
-/// inches); the limits above are in mm, so in output units they are divided by `k`. Returns the new lines and how many arcs were written.
-pub fn fit_arcs(lines: &[String], dec: usize, k: f64) -> (Vec<String>, usize) {
-    let (out, _, n) = fit_arcs_mapped(lines, dec, k);
-    (out, n)
-}
+/// G-code text read into [`Item`]s and fitted, for the tests: a second way to the arcs of [`fit_items`], from the text instead of the
+/// program's events (the post engine's tests compare the two on programs where they must agree).
+#[cfg(test)]
+pub(crate) mod text {
+    use super::*;
 
-/// `fit_arcs`, also giving for each new line the index of the line of `lines` it comes from: itself for a line that is kept, the
-/// first line of the run it replaces for an arc. The indices only grow. The lines are read into [`Item`]s and fitted by
-/// [`fit_items`]; an arc is written `G2`/`G3` with X, Y, I and J, and the F word of the first line it replaces.
-pub fn fit_arcs_mapped(lines: &[String], dec: usize, k: f64) -> (Vec<String>, Vec<usize>, usize) {
-    let mut items: Vec<Item> = Vec::with_capacity(lines.len());
-    let mut feeds: Vec<Option<&str>> = Vec::with_capacity(lines.len());
-    for l in lines {
-        match plain_cut(l) {
-            Some((x, y, f)) => { items.push(Item::Cut { x, y, f: f.is_some() }); feeds.push(f); }
-            None => { let (x, y) = xy(l); items.push(Item::Other { x, y }); feeds.push(None); }
+    pub fn words(line: &str) -> Vec<(char, &str)> {
+        line.split_whitespace().filter_map(|w| { let mut c = w.chars(); c.next().map(|k| (k, c.as_str())) }).collect()
+    }
+
+    /// The X and Y words of a line that is not a cut: every whitespace-separated word that starts with X or Y and parses as a number,
+    /// whatever the line is (a stop message "M0 ; move X10 away" gives X10), except a line that starts with `(`.
+    pub fn xy(line: &str) -> (Option<f64>, Option<f64>) {
+        if line.starts_with('(') { return (None, None); }
+        let mut x = None; let mut y = None;
+        for (k, v) in words(line) {
+            match k { 'X' => x = v.parse().ok(), 'Y' => y = v.parse().ok(), _ => {} }
         }
+        (x, y)
     }
-    let arcs = fit_items(&items, dec, k, std::f64::consts::PI);
-    let mut out: Vec<String> = Vec::with_capacity(lines.len());
-    let mut from: Vec<usize> = Vec::with_capacity(lines.len());
-    let mut i = 0;
-    for a in &arcs {
-        while i < a.first { out.push(lines[i].clone()); from.push(i); i += 1; }
-        let mut l = format!("{} X{} Y{} I{} J{}", if a.cw { "G2" } else { "G3" }, txt(a.end[0]), txt(a.end[1]), txt(a.ij[0]), txt(a.ij[1]));
-        if let Some(f) = feeds[a.first] { l += &format!(" F{f}"); }
-        out.push(l);
-        from.push(a.first);
-        i = a.last + 1;
+
+    /// A `G1` line that changes only X and/or Y (an F word is allowed): the axes it gives, and its F text.
+    fn plain_cut(line: &str) -> Option<(Option<f64>, Option<f64>, Option<&str>)> {
+        let mut it = line.split_whitespace();
+        if it.next()? != "G1" { return None; }
+        let (mut x, mut y, mut f) = (None, None, None);
+        for w in it {
+            let (k, v) = w.split_at(1);
+            match k {
+                "X" => x = Some(v.parse().ok()?),
+                "Y" => y = Some(v.parse().ok()?),
+                "F" => f = Some(v),
+                _ => return None,
+            }
+        }
+        if x.is_some() || y.is_some() { Some((x, y, f)) } else { None }
     }
-    while i < lines.len() { out.push(lines[i].clone()); from.push(i); i += 1; }
-    (out, from, arcs.len())
+
+    pub fn txt(v: f64) -> String { let v = if v == 0.0 { 0.0 } else { v }; format!("{}", v) }
+
+    /// Rewrite `lines` with arcs. `dec` is the number of decimals of the output, `k` the length of one output unit in mm (1 for mm, 25.4 for
+    /// inches); the limits above are in mm, so in output units they are divided by `k`. Returns the new lines and how many arcs were written.
+    /// The lines are read into [`Item`]s and fitted by [`fit_items`]; an arc is written `G2`/`G3` with X, Y, I and J, and the F word of the
+    /// first line it replaces.
+    pub fn fit_arcs(lines: &[String], dec: usize, k: f64) -> (Vec<String>, usize) {
+        let mut items: Vec<Item> = Vec::with_capacity(lines.len());
+        let mut feeds: Vec<Option<&str>> = Vec::with_capacity(lines.len());
+        for l in lines {
+            match plain_cut(l) {
+                Some((x, y, f)) => { items.push(Item::Cut { x, y, f: f.is_some() }); feeds.push(f); }
+                None => { let (x, y) = xy(l); items.push(Item::Other { x, y }); feeds.push(None); }
+            }
+        }
+        let arcs = fit_items(&items, dec, k, std::f64::consts::PI);
+        let mut out: Vec<String> = Vec::with_capacity(lines.len());
+        let mut i = 0;
+        for a in &arcs {
+            while i < a.first { out.push(lines[i].clone()); i += 1; }
+            let mut l = format!("{} X{} Y{} I{} J{}", if a.cw { "G2" } else { "G3" }, txt(a.end[0]), txt(a.end[1]), txt(a.ij[0]), txt(a.ij[1]));
+            if let Some(f) = feeds[a.first] { l += &format!(" F{f}"); }
+            out.push(l);
+            i = a.last + 1;
+        }
+        while i < lines.len() { out.push(lines[i].clone()); i += 1; }
+        (out, arcs.len())
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::text::*;
     use super::*;
 
     fn circle_lines(cx: f64, cy: f64, r: f64, n: usize) -> Vec<String> {
@@ -263,20 +264,6 @@ mod tests {
             }
         }
         assert!((p[0] - 62.0).abs() < 1e-3 && (p[1] - 40.0).abs() < 1e-3, "ends where it started");
-    }
-
-    #[test]
-    fn each_line_says_where_it_comes_from() {
-        let l = circle_lines(50.0, 40.0, 12.0, 120);
-        let (o, from, n) = fit_arcs_mapped(&l, 3, 1.0);
-        assert_eq!((o.clone(), n), fit_arcs(&l, 3, 1.0));
-        assert_eq!(from.len(), o.len());
-        assert!(from.windows(2).all(|w| w[0] < w[1]), "{from:?}");
-        // kept lines point at themselves; the first arc starts with the first cut of the circle (line 2, after the rapid and the plunge)
-        for (j, line) in o.iter().enumerate() { if !line.starts_with("G2") && !line.starts_with("G3") { assert_eq!(*line, l[from[j]]); } }
-        let first_arc = o.iter().position(|x| x.starts_with("G3 ")).unwrap();
-        assert_eq!(from[first_arc], 2);
-        assert_eq!(*from.last().unwrap(), l.len() - 1);
     }
 
     #[test]

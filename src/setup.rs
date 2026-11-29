@@ -33,7 +33,8 @@ pub struct MachineSetup {
     pub name: String,
     pub x: f64, pub y: f64, pub z: f64,
     pub rapid: f64,
-    /// The G-code dialect (`model::DIALECTS`): "" = GRBL; the machine gets its built-in post (`post::builtin_ref`).
+    /// The machine's post: a built-in, `"builtin:<name>"` (`post::Dialect::post_ref`). Kept as it is: a value that is not a post is
+    /// refused when the machine exports.
     pub post: String,
     pub rpm_max: Option<f64>,
     pub feed_max: Option<f64>,
@@ -49,7 +50,7 @@ pub struct MachineSetup {
 
 impl MachineSetup {
     pub fn from_preset(p: &Preset) -> MachineSetup {
-        MachineSetup { name: "My CNC machine".into(), x: p.x, y: p.y, z: p.z, rapid: p.rapid, post: String::new(), rpm_max: p.rpm_max, feed_max: p.feed_max, plunge_max: p.plunge_max, rigid: p.rigid.into(), inches: false, notes: String::new(), accel: None }
+        MachineSetup { name: "My CNC machine".into(), x: p.x, y: p.y, z: p.z, rapid: p.rapid, post: crate::post::Dialect::Grbl.post_ref(), rpm_max: p.rpm_max, feed_max: p.feed_max, plunge_max: p.plunge_max, rigid: p.rigid.into(), inches: false, notes: String::new(), accel: None }
     }
 
     /// The machine, with a new id and every value in range.
@@ -59,7 +60,7 @@ impl MachineSetup {
         m.name = self.name.clone();
         m.x = self.x; m.y = self.y; m.z = self.z;
         m.rapid = self.rapid;
-        m.post = Some(crate::post::builtin_ref(&self.post));
+        m.post = Some(self.post.clone());
         m.safe = Some(5.0);
         m.rpm_max = self.rpm_max;
         m.feed_max = self.feed_max;
@@ -130,7 +131,8 @@ pub struct CatalogMachine {
     #[serde(default)] pub rapid: Option<f64>,
     /// Top speed of the spindle that comes with the machine.
     #[serde(default)] pub rpm_max: Option<f64>,
-    #[serde(default)] pub post: String,
+    /// The post the machine's controller takes: `"builtin:<name>"`.
+    pub post: String,
     /// Our own estimate of the stiffness (`feeds::RIGIDITY`), not the maker's.
     #[serde(default)] pub rigid: String,
     /// The factory acceleration (`$120`) in mm/s², where a published settings listing gives one (`accel_source` says where).
@@ -190,7 +192,7 @@ mod tests {
         for e in c {
             assert!(names.insert(e.name()), "{} twice", e.name());
             assert!(e.source.starts_with("https://"), "{}", e.name());
-            assert!(e.post.is_empty() || crate::model::DIALECTS.iter().any(|d| d.0 == e.post), "{}", e.name());
+            assert!(crate::post::Dialect::from_ref(&e.post).is_some(), "{}: post {:?}", e.name(), e.post);
             assert!(e.rigid.is_empty() || crate::feeds::RIGIDITY.iter().any(|r| r.0 == e.rigid), "{}", e.name());
             assert!(e.x >= 100.0 && e.y >= 100.0 && e.z >= 20.0 && e.x <= 5000.0, "{} has odd travel", e.name());
             assert!(e.rapid.is_none_or(|r| (500.0..=20000.0).contains(&r)), "{}", e.name());
@@ -226,14 +228,19 @@ mod tests {
     fn what_was_typed_ends_up_on_the_machine_and_nonsense_is_repaired() {
         let mut s = MachineSetup::from_preset(&PRESETS[0]);
         s.name = "  Workshop router ".into();
-        s.post = "fluidnc".into();
+        s.post = "builtin:fluidnc".into();
         s.x = 1250.0; s.rpm_max = Some(18000.0); s.inches = true;
         let m = s.into_machine();
         assert_eq!(m.name, "Workshop router");
         assert_eq!((m.x, m.rpm_max, m.inches, m.post.as_deref()), (1250.0, Some(18000.0), Some(true), Some("builtin:fluidnc")));
-        s.x = -5.0; s.name = String::new(); s.post = "nonsense".into(); s.rpm_max = Some(0.0);
+        s.x = -5.0; s.name = String::new(); s.rpm_max = Some(0.0);
         let m = s.into_machine();
-        assert!(m.x > 0.0 && !m.name.is_empty() && m.post.as_deref() == Some("builtin:grbl") && m.rpm_max.is_none());
+        assert!(m.x > 0.0 && !m.name.is_empty() && m.rpm_max.is_none());
+        // a post value that is not a post is kept as it is, never read as GRBL: the machine cannot export until a post is chosen
+        s.post = "fluidnc".into();
+        let m = s.into_machine();
+        assert_eq!(m.post.as_deref(), Some("fluidnc"));
+        assert!(crate::post::for_machine(&m).unwrap_err().contains("\"fluidnc\""));
     }
 
     #[test]

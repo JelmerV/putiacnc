@@ -166,7 +166,7 @@ mod tests {
     /// The project on a machine with the built-in Marlin post, which writes "; " comments.
     fn on_marlin(d: &ProjectData) -> ProjectData {
         let mut d = d.clone();
-        let m = crate::model::Machine { post: Some(crate::post::builtin_ref("marlin")), ..Default::default() };
+        let m = crate::model::Machine { post: Some(crate::post::Dialect::Marlin.post_ref()), ..Default::default() };
         crate::machines::apply_to_project(&mut d, &m);
         d
     }

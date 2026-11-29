@@ -43,9 +43,8 @@ A G-code file over 1 MB would be stored as `<name>.nc.digest` instead (SHA-256, 
 
 The matrix puts the same fixed machine on every project, and none of the projects above pauses, draws with a pen or
 uses some of the other operations, so parts of the emitter never show in it. A short list of explicit cases in
-`tests/golden.rs` (`cases()`) covers them, each in its own directory and with the same file names. They were
-added before phase 1 of the spec (the emitter refactor), from the unchanged generator; the two `rack` cases came with
-phase 3. Every case runs in all 5 dialects, metric, arcs off, unless the table says otherwise; each also writes the per-tool files when it has more
+`tests/golden.rs` (`cases()`) covers them, each in its own directory and with the same file names. Every case runs in
+all 5 dialects, metric, arcs off, unless the table says otherwise; each also writes the per-tool files when it has more
 than one tool.
 
 | Directory | Project | What it covers |
@@ -62,23 +61,22 @@ than one tool.
 | `trochoidal/` | `tests/data/pocket_island.project.json` with trochoidal clearing, as `tests/trochoidal.rs` sets it | with arcs off, only the loops are fitted as G2/G3 (the per-range fitter) |
 | `photo-vcarve/` | a gradient picture, as `tests/photo_vcarve.rs` makes it | photo V-carve |
 | `plug-piece/` | an inlay with its plug on a separate 8 mm piece, as the tests in `src/pieces.rs` make it | the `-plug` file of `pieces::generate_parts` |
-| `rack/` | `tests/data/rack_two_tools.project.json`: the two-tool job of `two_ops_toolchange` on a Mach3 / LinuxCNC machine whose tool rack (`toolTable`) has the 1/8" end mill in slot 5 and the 6 mm end mill in slot 7. **Mach3 / LinuxCNC only** (the one built-in that writes tool numbers) | phase 3: `T5 M6` / `T7 M6` from the rack, also in each per-tool file |
-| `rack-first-use/` | the same project without its rack, the 6 mm end mill numbered 1 on the tool itself. **Mach3 / LinuxCNC only** | phase 3: the 1/8" end mill, used first, is numbered by first use and skips the taken 1 (`T2 M6`, then `T1 M6`); in its own per-tool file it is `T1` (each file is numbered on its own) |
-| `arc-start-after-stop/` | two profiles round the same 16 mm circle (3 mm cutter, 1 mm deep, one pass, no ramp), a pause after the first with the message "move X10 Y2 away". **Arcs on only** | phase 4a: the second profile starts where the first ended, so no XY move stands between the stop line (`M0 ; move X10 Y2 away`, Mach3 `M0 (…)`) and its cuts; the arc fitter's position comes from the program, not from the X/Y words of the stop's text |
-| `tx35/` | `tests/data/tx35_two_tools.project.json` on the machine folder `examples/machines/tx35` (its own post, not a built-in): `tx35-stop-on` (the post's `stop_spindle_before_tool_change` on, its default) and `tx35-stop-off`. **Not the matrix's form**: the file exactly as `putia-gcode --machine examples/machines/tx35 -o` writes it (`Output::program_text`, CR LF after every line, no summary because the post writes no comments) | phase 4b: the TX-35 package. No work Z before the first `G43`, X/Y then Z alone after every `M06`, one `M5` per change (none with the property off), one spindle start per tool, the lift to the park height before the second tool and at the end (`park_z` 29.52); the two files differ by that one `M5` |
+| `rack/` | `tests/data/rack_two_tools.project.json`: the two-tool job of `two_ops_toolchange` on a Mach3 / LinuxCNC machine whose tool rack (`toolTable`) has the 1/8" end mill in slot 5 and the 6 mm end mill in slot 7. **Mach3 / LinuxCNC only** (the one built-in that writes tool numbers) | `T5 M6` / `T7 M6` from the rack, also in each per-tool file |
+| `rack-first-use/` | the same project without its rack, the 6 mm end mill numbered 1 on the tool itself. **Mach3 / LinuxCNC only** | The 1/8" end mill, used first, is numbered by first use and skips the taken 1 (`T2 M6`, then `T1 M6`); in its own per-tool file it is `T1` (each file is numbered on its own) |
+| `arc-start-after-stop/` | two profiles round the same 16 mm circle (3 mm cutter, 1 mm deep, one pass, no ramp), a pause after the first with the message "move X10 Y2 away". **Arcs on only** | The second profile starts where the first ended, so no XY move stands between the stop line (`M0 ; move X10 Y2 away`, Mach3 `M0 (…)`) and its cuts; the arc fitter's position comes from the program, not from the X/Y words of the stop's text |
+| `tx35/` | `tests/data/tx35_two_tools.project.json` on the machine folder `examples/machines/tx35` (its own post, not a built-in): `tx35-stop-on` (the post's `stop_spindle_before_tool_change` on, its default) and `tx35-stop-off`. **Not the matrix's form**: the file exactly as `putia-gcode --machine examples/machines/tx35 -o` writes it (`Output::program_text`, CR LF after every line, no summary because the post writes no comments) | The TX-35 package. No work Z before the first `G43`, X/Y then Z alone after every `M06`, one `M5` per change (none with the property off), one spindle start per tool, the lift to the park height before the second tool and at the end (`park_z` 29.52); the two files differ by that one `M5` |
 
 The small two-tool job is made in code (`small_job`): a 60 x 40 x 6 mm stock, a 3 mm cutter round a 15 x 10 mm
 rectangle, then a 6 mm cutter inside a 16 mm circle, 1 mm deep in one pass, no ramp. The relief detail pass (the
 third tool of a relief, `tests/data/relief-ledges.project.json`) is not a case: `sample-relief/` already has it, and
 that file alone would add 2 MB.
 
-Two things about Marlin in these files. The pen's dwell is `G4 P` in **milliseconds** (`G4 P130` for 0.13 s), because
+Three things about Marlin in these files. The pen's dwell is `G4 P` in **milliseconds** (`G4 P130` for 0.13 s), because
 Marlin's `G4` reads `P` as milliseconds (`S` as seconds); the other dialects read `P` as seconds and write `G4 P0.13`.
-Until the change after phase 2 (see `docs/devlog/post-processors-and-machines/phase-2-post-engine.md`) Marlin got `G4 P0.13` too, so the machine waited 0.13 ms;
-only the `marlin-*` files of `pen/` changed then, in their `G4` lines. Marlin has no spindle wait (the operator runs the
-spindle), so the pen's dwell is the only `G4` the post writes there; the `G4 P1` in `opt-start-end-code*/` is the
-machine's own start code, written as given. And the behaviour that is still kept as it is: on Marlin the `-plug` file's
-header still says "Stock", because `pieces.rs` looks for `(Stock ` after Marlin has turned the comment into `; Stock`.
+Marlin has no spindle wait (the operator runs the spindle), so the pen's dwell is the only `G4` the post writes there; the
+`G4 P1` in `opt-start-end-code*/` is the machine's own start code, written as given. Its comments are `; ` comments, also in
+the summary and the split files' annotations, and the `-plug` file's header names the piece (`; Plug piece …`) as the other
+dialects' do.
 
 ## Regenerating
 
@@ -94,7 +92,7 @@ or a directory with no project, fails too.
 
 **Every golden change needs a reason in the commit message.** Run `git diff --stat tests/golden`, read the diff, and
 say for each changed group of files why the output changed (e.g. "mach-*: G40 G49 G80 moved after G54, intended").
-A change nobody can explain is a bug. Refactors (phases 0–2 of the spec) must not change any file at all.
+A change nobody can explain is a bug. A refactor must not change any file at all.
 
 ## Platform notes
 
@@ -104,9 +102,7 @@ bit between Linux, macOS and Windows. After rounding to 3 decimals (4 in inches)
 coordinate differs by exactly one unit in the last place on another platform, that is the cause, not a regression.
 `tests/golden/** -text` in `.gitattributes` keeps the LF line endings on Windows checkouts.
 
-## Phase 4a review correction
+## Comments in the summary and the split files
 
-Summary headers and split-file annotations now obey `caps.comments`, including the built-in Marlin post's `semicolon` style.
-The reviewed Marlin changes replace whole-line parenthesized annotations with semicolon comments; commands, coordinates,
-feeds, pauses, line counts and notes are unchanged. Other built-in snapshots remain byte-identical. A local post with
-`comments = "none"` gets no summary or split annotations (`tests/post_exports.rs`).
+The summary header and the split files' annotations follow the post's `caps.comments`: `( … )` for most built-ins, `; ` for
+Marlin, and none at all for a post with `comments = "none"`, such as the TX-35 (`tests/post_exports.rs`).

@@ -452,7 +452,8 @@ impl App {
 
 }
 
-/// New saves use a recognizable project extension. Legacy PutiaCNC/JSON files remain readable and Save preserves their path.
+/// New saves use a recognizable project extension. Projects saved as `.putiacnc` or `.json` (as earlier versions named them) still
+/// open, and Save keeps their path.
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION)) { path.set_extension(PROJECT_EXTENSION); }
     path
@@ -462,7 +463,7 @@ fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
 mod project_extension_tests {
     use super::*;
     #[test]
-    fn new_project_extension_and_legacy_files_round_trip() {
+    fn new_project_extension_and_older_file_names_round_trip() {
         for name in ["design", "design.json", "design.putiacnc", "design.putia"] { assert_eq!(project_save_path(name.into()), std::path::PathBuf::from("design.putia")); }
         assert_eq!(project_save_path("design.PUTIA".into()), std::path::PathBuf::from("design.PUTIA"));
         let text = include_str!("../../../tests/data/outside_holes.project.json");
@@ -475,7 +476,7 @@ mod project_extension_tests {
 mod saved_project_tests {
     use super::*;
     #[test]
-    fn save_as_writes_putia_and_legacy_projects_still_open() {
+    fn save_as_writes_putia_and_older_file_names_still_open() {
         let mut a = App::new(None);
         a.project = load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap();
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
@@ -489,15 +490,15 @@ mod saved_project_tests {
         assert_eq!(reopened.project.data.loops,a.project.data.loops);
         assert_eq!(reopened.project.data.ops,a.project.data.ops);
         for extension in ["putiacnc", "json"] {
-            let legacy = path.with_extension(extension);
-            std::fs::copy(&saved, &legacy).unwrap();
-            reopened.perform(Action::Open(legacy.to_str().unwrap().to_string()));
+            let older = path.with_extension(extension);
+            std::fs::copy(&saved, &older).unwrap();
+            reopened.perform(Action::Open(older.to_str().unwrap().to_string()));
             assert_eq!(reopened.project.data.loops, a.project.data.loops);
             assert_eq!(reopened.project.data.ops, a.project.data.ops);
             reopened.save();
-            assert_eq!(std::path::Path::new(&reopened.path), legacy, "Save preserves the existing file name");
-            load_project(&std::fs::read_to_string(&legacy).unwrap()).unwrap();
-            std::fs::remove_file(legacy).unwrap();
+            assert_eq!(std::path::Path::new(&reopened.path), older, "Save preserves the existing file name");
+            load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
+            std::fs::remove_file(older).unwrap();
         }
         std::fs::remove_file(saved).unwrap();
     }

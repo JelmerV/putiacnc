@@ -1,8 +1,8 @@
-//! The intermediate representation (IR) between the toolpath generator and the G-code text (phase 1 of
+//! The intermediate representation (IR) between the toolpath generator and the G-code text (the design:
 //! `docs/devlog/post-processors-and-machines/spec.md`).
 //!
 //! `toolpath::generate` asks the job's post (`crate::post`) what the controller can do, walks the operations and pushes
-//! [`Event`]s, in program order, into a [`Program`]; the post turns the program into text (phase 2: the post engine with the
+//! [`Event`]s, in program order, into a [`Program`]; the post turns the program into text (`crate::post`: the post engine with the
 //! built-in packages). Every line of the output comes from one event (or from the machine's own start and end code), so the post
 //! also returns which event each line came from.
 //!
@@ -22,7 +22,7 @@ pub struct Program {
 }
 
 /// What the post needs besides the events. Line numbers, arcs over the whole program and the machine's own start and end code are
-/// properties of the post since phase 4a (`post::LINE_NUMBERS`, `ARCS`, `START_CODE`, `END_CODE`, set per machine), not job settings.
+/// properties of the post (`post::LINE_NUMBERS`, `ARCS`, `START_CODE`, `END_CODE`, set per machine), not job settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Meta {
     /// The output units (the events are always in mm).
@@ -69,7 +69,7 @@ pub enum Event {
     /// set the feed.
     Feed { to: Xyz, feed: f64, write_feed: bool },
     /// A circular cutting move (`on_circular`). The generator writes none yet: the post fits arcs over runs of short `Feed` moves
-    /// itself (the same fitting as before the IR). Boxed, so that a move event stays small.
+    /// itself (`arcs::fit_items_from`). Boxed, so that a move event stays small.
     Arc(Box<ArcTo>),
     /// The program stops until the operator resumes it.
     Stop { message: String, optional: bool },

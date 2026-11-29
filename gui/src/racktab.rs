@@ -1,4 +1,4 @@
-//! The machine manager's Tool rack tab (phase 4c): one row per slot of the machine's tool changer, with the tool in it (picked from the
+//! The machine manager's Tool rack tab: one row per slot of the machine's tool changer, with the tool in it (picked from the
 //! tool library, shown by its shape, name and diameter, never by its id), the slot number (`T#`) and an optional length offset register
 //! (`H#`). Rows can be added, removed and sorted by slot; a slot two rows share, a tool in two rows, slot 0 or a tool the library does not
 //! have are shown at the row (`toolnum::rack_problems`, the rule `toolnum::resolve` refuses a program by). The rack is written to the list

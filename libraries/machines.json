@@ -9,7 +9,7 @@
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
    "note": "The maker's page gives the travel but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Carbide 3D",
@@ -20,7 +20,7 @@
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
    "note": "The maker's page gives the travel but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Carbide 3D",
@@ -31,7 +31,7 @@
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
    "note": "The maker's page gives the travel but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "FoxAlien",
@@ -43,7 +43,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.foxalien.com/products/cnc-router-machine-4040-xe",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://hisnhershandcrafted.myshopify.com/blogs/the-blog/foxalien-cnc-default-grbl-settings"
   },
@@ -58,7 +58,7 @@
    "rigid": "light",
    "source": "https://github.com/tonyrh/putiacnc/issues/1#issuecomment-6737524186",
    "note": "From an owner's own $$ listing (GRBL 1.1h): travel $130-$132, top speeds $110-$112 (1500 / 1500 / 600 mm/min), acceleration $120-$122 (300 / 300 / 100 mm/s2), spindle $30 = 10000 rpm (the stock 400 W spindle can reach 11000).",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://github.com/tonyrh/putiacnc/issues/1#issuecomment-6737524186"
   },
@@ -71,7 +71,7 @@
    "rapid": 5000,
    "rigid": "light",
    "source": "https://foxalien.com/products/cnc-router-machine-xe-pro",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "FoxAlien",
@@ -83,7 +83,7 @@
    "rigid": "light",
    "source": "https://foxalien.com/products/cnc-router-masuter-3s-with-8040-extension-bundle-kit",
    "note": "The maker's page does not name the firmware; GRBL is assumed.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "FoxAlien",
@@ -95,7 +95,7 @@
    "rigid": "medium",
    "source": "https://www.foxalien.com/products/2025-new-cnc-router-machine-xe-ultra",
    "note": "The maker's page does not name the firmware; GRBL is assumed. No spindle is supplied.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -106,7 +106,7 @@
    "rapid": 1200,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/sainsmart-genmitsu-cnc-router-pro-diy-kit",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-3018-pro-default-grbl-settings/"
   },
@@ -120,7 +120,7 @@
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/fully-assembled-genmitsu-cnc-router-3018-prover-kit",
    "note": "The usable engraving area is smaller: 260 × 155 × 35 mm. Discontinued.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -131,7 +131,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/open-box-genmitsu-3020-pro-max-cnc-router",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -143,7 +143,7 @@
    "rpm_max": 9000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 20,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-4040-pro-default-grbl-settings/"
   },
@@ -157,7 +157,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/4040-pro-max",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -169,7 +169,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://hisnhershandcrafted.myshopify.com/blogs/the-blog/sainsmart-genmitsu-proverxl-4030-and-6060-default-grbl-settings"
   },
@@ -183,7 +183,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -195,7 +195,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "Genmitsu",
@@ -207,7 +207,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-6050-plus",
-   "post": "",
+   "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-proverxl6050-plus-default-grbl-settings/"
   },
@@ -221,7 +221,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.nymolabs.com/products/nymolabs-6040-cnc-router-machine",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "NymoLabs",
@@ -233,7 +233,7 @@
    "rpm_max": 30000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nbs-6050-pro-cnc-router-machine",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "NymoLabs",
@@ -245,7 +245,7 @@
    "rpm_max": 18000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nbs-6050-ultra-cnc-router-machine",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "NymoLabs",
@@ -257,7 +257,7 @@
    "rpm_max": 18000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nymolabs-nbs-1290-ultra-cnc-router-machine",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -269,7 +269,7 @@
    "rigid": "light",
    "source": "https://easel.com/partners/machines/vevor-3018-60w",
    "note": "Figures from Easel's machine page for this model, not from VEVOR's own page. 60W spindle; speeds are not published. The offline controller is not included in some listings.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -281,7 +281,7 @@
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-3018-pro-engraver-with-grbl-offline-controller-diy-p_010663747241",
    "note": "Stock spindle is a 60W 775 motor. Some listings of the 3018 / 3018-PRO give 40 or 43 mm of Z travel (the enclosure version says 43 mm); 45 mm is the usual figure. Speeds are not published.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -294,7 +294,7 @@
    "rigid": "light",
    "source": "https://www.bestbuy.ca/en-ca/product/vevor-3-axis-cnc-router-machine-500w-spindle-wood-engraving-milling-machine-with-300-x-180-x-80-mm-working-area-offline-controller-limit-switch-e-stop-for-carving-cutting/19777303",
    "note": "From a retailer's copy of VEVOR's specs: X/Y maximum 4000 mm/min (factory preset 2000), Z maximum 1000 mm/min (factory preset 100). Easel's page for the same machine (500W Enhanced) agrees on travel and spindle speed.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -305,7 +305,7 @@
    "rigid": "light",
    "source": "https://vevor.com/category-c_106383/product-p_010573378661",
    "note": "The listing gives the spindle speed as 1200 RPM, probably a typo for 12000: check the spindle label. Speeds are not published.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -318,7 +318,7 @@
    "rigid": "light",
    "source": "https://www.vevor.com/category-c_10000/product-p_010543661980",
    "note": "100W spindle, linear rail on Z. Maker's speeds: X/Y maximum 15000 mm/min (factory preset 2000), Z maximum 2000 mm/min (factory preset 200).",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -331,7 +331,7 @@
    "rigid": "light",
    "source": "https://vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-300w-3-axis-grbl-control-wood-engraving-milling-machine-p_010475658514",
    "note": "The 300W version with a 2.4 in offline controller and 60 mm of Z. Listed speed is 1200 mm/min on all axes. Some listing titles say 1200 RPM, but the spec lines say 12400.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -343,7 +343,7 @@
    "rigid": "light",
    "source": "https://vevor.com/category-c_106383/product-p_010811202923",
    "note": "The 300W version with 75 mm of Z and a 2.4 in offline controller. The listing title says 1200 RPM; the spec table says 12000. Speeds are not published.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -355,7 +355,7 @@
    "rigid": "light",
    "source": "https://easel.com/partners/machines/vevor-4040-500w",
    "note": "Figures from Easel's machine page, not from VEVOR's own page: 500W spindle, dual linear rails, ball screw drive, NEMA 23 closed-loop steppers. Speeds are not published.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -366,7 +366,7 @@
    "rigid": "light",
    "source": "https://vevor.com/wood-engraving-machine-c_11142/4030-cnc-router-machine-grbl-control-name23-motor-p_010355224658",
    "note": "The product text says 15.7 x 11.8 x 4.7 in (about 400 x 300 x 120 mm), but the review page for the same product is titled 400 x 300 x 100 mm; the smaller Z is used here. Spindle and speeds are not published.",
-   "post": ""
+   "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
@@ -377,7 +377,7 @@
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-kit-evolution-4-router-32-x-32-cutting-area-3-4-z-travel-p_010509015339",
    "note": "Converted from the maker's 32 x 32 x 3.4 in. The page says GRBL control; spindle and speeds are not stated.",
-   "post": ""
+   "post": "builtin:grbl"
   }
  ]
 }

@@ -1,5 +1,5 @@
-//! The values of a post's properties (`Machine.post_props`) as the machine manager's form edits them and the export reads them (phase
-//! 4c): one check for both ([`Package::check_prop`], which the engine's `prop_values` uses), the text of a field read as a value
+//! The values of a post's properties (`Machine.post_props`) as the machine manager's form edits them and the export reads them: one
+//! check for both ([`Package::check_prop`], which the engine's `prop_values` uses), the text of a field read as a value
 //! ([`parse_input`]), and the values kept when a machine's post changes ([`carry_over`]).
 //!
 //! A value equal to the post's default is not stored (`machines::set_prop`): the machine keeps only what differs, so a setting switched on

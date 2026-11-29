@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Parked: this page is not published. This fork has no project page yet (GitHub Pages is off, see .github/workflows/pages.yml and
+     TODO.md); until it has one, the README and the app link the repository. The canonical, og: and sitemap addresses below are the
+     ones the page will have once Pages is switched on for JelmerV/putiacnc. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://tonyrh.github.io/putiacnc/</loc></url>
-  <url><loc>https://tonyrh.github.io/putiacnc/gallery.html</loc></url>
+  <url><loc>https://jelmerv.github.io/putiacnc/</loc></url>
+  <url><loc>https://jelmerv.github.io/putiacnc/gallery.html</loc></url>
 </urlset>

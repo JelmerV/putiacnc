@@ -6,6 +6,10 @@ first target was the TX-35 tool changer: rack slots in `M06 T#`, `G43 H#` after 
 Up to phase 4c the phase logs were one file, `docs/implementation-log.md`; its history is `git log -- docs/implementation-log.md`.
 The spec was `docs/post-processor-spec.md` until it moved here; `git log --follow spec.md` has its history.
 
+**Status: done, shipped in v0.8.0.** The last gate, phase 4c's, passed on 28 Nov 2026 (no G-code changed; the app's export and
+`putia-gcode`'s are the same bytes for the TX-35); the pre-release cleanup that followed is logged at the end of
+[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup). Phases 5 and 6 are open and carried in `TODO.md`.
+
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
 | Phase | What it did | PR | Gate | Status |
@@ -16,9 +20,9 @@ The spec was `docs/post-processor-spec.md` until it moved here; `git log --follo
 | [3: tool numbers](phase-3-tool-numbers.md) | `T#` and `H#` from the tool rack, the tool or the order of use; `verify` reads the post's format; the motion cross-check and the ATC checks. | [#5](https://github.com/JelmerV/putiacnc/pull/5) | no existing golden changed | done |
 | [4a: machine-bound posts](phase-4a-machine-posts.md) | The machine picks the post; properties; a folder per machine; `.putiamachine`; `putia-gcode --machine` and `--check-post`. At the end: the review fixes of 28 Nov 2026. | [#7](https://github.com/JelmerV/putiacnc/pull/7) | no built-in output changed | done |
 | [4b: the TX-35](phase-4b-tx35.md) | The TX-35 tool changer as a machine folder, compared with its VCarve output; five safety fixes, each with a blocking check. | [#9](https://github.com/JelmerV/putiacnc/pull/9) | no built-in golden changed | done |
-| [4c: the machine manager](phase-4c-machine-manager.md) | The Post and Tool rack tabs, Test post, the installed-post question, machine import and export, the G-code tab linked to the preview. Screenshots in [`screenshots/phase-4c/`](screenshots/phase-4c/). | [#10](https://github.com/JelmerV/putiacnc/pull/10) | no G-code changed | done |
-| 5: Rhai | Rhai handlers for the logic templates cannot express, sandboxed (spec: "Rhai handlers", Verification item 5). | | | open |
-| 6 | Scope to be filled in (see the spec's roadmap). | | | open |
+| [4c: the machine manager](phase-4c-machine-manager.md) | The Post and Tool rack tabs, Test post, the installed-post question, machine import and export, the G-code tab linked to the preview. Screenshots in [`screenshots/phase-4c/`](screenshots/phase-4c/). At the end: the pre-release cleanup of v0.8.0 (no legacy readers). | [#10](https://github.com/JelmerV/putiacnc/pull/10) | no G-code changed | done |
+| 5: Rhai | Rhai handlers for the logic templates cannot express, sandboxed (spec: "Rhai handlers", Verification item 5). | | | open, after v0.8.0 |
+| 6 | Scope to be filled in (see the spec's roadmap). | | | open, after v0.8.0 |
 
 Side pull requests: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin's dwell in milliseconds (logged at the end of
 phase 2), [#6](https://github.com/JelmerV/putiacnc/pull/6) CI on Rust 1.100 and the Pages workflow parked,
@@ -41,6 +45,7 @@ The decisions that shape the next phases; the full tables are in the spec ("Risk
 | 28 Nov 2026 | 4a review | Preserving legacy settings and machines is no longer a requirement | the owner's scope correction |
 | 28 Nov 2026 | 4b | The generator writes the `M5` before a change and the spindle start after it; the first move after a change is X and Y, then Z; `park_z` sets the park height | every post writes a tool change safely |
 | 28 Nov 2026 | 4c | A property value equal to the post's default is not stored; one check (`post::props::check`) for the form and the export | a changed default reaches every machine; form and export cannot disagree |
+| 29 Nov 2026 | cleanup | Settings and machine lists from before v0.8.0 are not carried over; old projects open, their machine is chosen again; nothing old is read as GRBL | the maintainer's decision for v0.8.0: no legacy readers |
 
 ## Where the code lives
 
@@ -55,7 +60,7 @@ The decisions that shape the next phases; the full tables are in the spec ("Risk
 | `examples/machines/tx35/` | The TX-35 machine folder and its post |
 | `tests/golden.rs`, `tests/golden/` | The golden matrix (phase 0 onwards) |
 | `tests/tx35.rs`, `tests/data/tx35/` | The TX-35 output against its VCarve files (reference fixtures, never edited) |
-| `tests/tool_rack.rs`, `tests/arc_fitter.rs`, `tests/post_exports.rs`, `tests/cli.rs` | Tool numbers, the arc fitter, exports through posts, the CLI |
+| `tests/tool_rack.rs`, `tests/post_exports.rs`, `tests/cli.rs` | Tool numbers, exports through posts, the CLI (`tests/arc_fitter.rs`, which proved phase 2, was removed in the cleanup) |
 
 ## Open problems carried forward
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a source build of PutiaCNC for the current user (Linux): the program, its menu entry
 # and its icons, so launchers, taskbars and window switchers show the icon (on Wayland they find it
-# through the app id "putiacnc", not through the window).
+# through the app id "io.github.jelmerv.putiacnc", not through the window).
 #
 #   packaging/install.sh               build in release mode if needed and install into ~/.local
 #   packaging/install.sh --uninstall   remove what it installed
@@ -15,6 +15,7 @@ BIN="$PREFIX/bin/putiacnc"
 APPS="$PREFIX/share/applications"
 ICONS="$PREFIX/share/icons/hicolor"
 SIZES="16 24 32 48 64 128 256 512"
+ID=io.github.jelmerv.putiacnc
 
 refresh() {
     command -v update-mime-database >/dev/null && update-mime-database "$PREFIX/share/mime" 2>/dev/null || true
@@ -23,8 +24,8 @@ refresh() {
 }
 
 if [ "${1:-}" = "--uninstall" ]; then
-    rm -f "$BIN" "$APPS/putiacnc.desktop" "$PREFIX/share/mime/packages/putiacnc-project.xml"
-    for s in $SIZES; do rm -f "$ICONS/${s}x${s}/apps/putiacnc.png"; done
+    rm -f "$BIN" "$APPS/$ID.desktop" "$PREFIX/share/mime/packages/putiacnc-project.xml"
+    for s in $SIZES; do rm -f "$ICONS/${s}x${s}/apps/$ID.png"; done
     refresh
     echo "PutiaCNC removed from $PREFIX"
     exit 0
@@ -36,9 +37,9 @@ fi
 
 install -Dm755 "$TARGET/release/putiacnc" "$BIN"
 # the menu entry points at the installed program, so it works even when ~/.local/bin is not on PATH
-sed "s|^Exec=.*|Exec=$BIN %f|" packaging/putiacnc.desktop | install -Dm644 /dev/stdin "$APPS/putiacnc.desktop"
+sed "s|^Exec=.*|Exec=$BIN %f|" "packaging/$ID.desktop" | install -Dm644 /dev/stdin "$APPS/$ID.desktop"
 install -Dm644 packaging/putiacnc-project.xml "$PREFIX/share/mime/packages/putiacnc-project.xml"
-for s in $SIZES; do install -Dm644 "assets/icons/putiacnc-$s.png" "$ICONS/${s}x${s}/apps/putiacnc.png"; done
+for s in $SIZES; do install -Dm644 "assets/icons/putiacnc-$s.png" "$ICONS/${s}x${s}/apps/$ID.png"; done
 refresh
 echo "Installed PutiaCNC into $PREFIX (program, menu entry and icons)."
 echo "Restart your launcher or panel if the icon does not show up yet."

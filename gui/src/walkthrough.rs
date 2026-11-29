@@ -1,4 +1,4 @@
-//! Phase 4c's walk-through, as a user would do it, by driving the `App` (the calls the buttons make, with frames of the whole window
+//! The machine manager's walk-through, as a user would do it, by driving the `App` (the calls the buttons make, with frames of the whole window
 //! drawn in between): install the TX-35 by importing its `.putiamachine`, set its tool rack from the tool library, change `park_z`, open
 //! Test post, export `tests/data/tx35_two_tools.project.json`, and check that the file is, byte for byte (CR LF), what `putia-gcode`
 //! writes for the same machine folder.

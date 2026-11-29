@@ -6,7 +6,7 @@ use crate::csd::ShowFollowing;
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32};
-use putiacnc_core::model::DIALECTS;
+use putiacnc_core::post::Dialect;
 use putiacnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
 
 const STEPS: usize = 5;
@@ -106,6 +106,12 @@ impl App {
         crate::prefs::modify(|s| s.setup_done = Some(true));
     }
 }
+
+/// What the controller step offers: each built-in post, as the value the machine stores (`"builtin:<name>"`) and its name.
+pub fn controller_choices() -> Vec<(String, &'static str)> { Dialect::ALL.iter().map(|d| (d.post_ref(), d.name())).collect() }
+
+/// The name of the post the assistant has chosen (the value itself when it is not a built-in).
+fn post_name(post: &str) -> &str { Dialect::from_ref(post).map_or(post, |d| d.name()) }
 
 const NAMES: [&str; STEPS] = [n_("Units"), n_("Machine"), n_("Details"), n_("Tools"), n_("Finish")];
 // the same field sizes and spacing as the machine library
@@ -411,7 +417,7 @@ fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
                 egui::Grid::new("setup_facts").num_columns(2).spacing([14.0, 3.0]).show(ui, |ui| {
                     ui.weak(tr("Work area")); ui.label(area); ui.end_row();
                     ui.weak(tr("Spindle")); ui.label(spindle); ui.end_row();
-                    ui.weak(tr("G-code for")); ui.label(putiacnc_core::model::dialect_name(&m.post)); ui.end_row();
+                    ui.weak(tr("G-code for")); ui.label(post_name(&m.post)); ui.end_row();
                 });
             });
         });
@@ -468,11 +474,12 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
     ui.add_space(4.0);
     ui.weak(tr("A tool that asks for more is held to the limit in the G-code, with a warning."));
     section(ui, tr("Controller"));
-    let gw = crate::widgets::combo_fit(ui, &["GRBL", "grblHAL", "FluidNC", tr("Mach3 / LinuxCNC")]).max(100.0);
+    let choices = controller_choices();
+    let gw = crate::widgets::combo_fit(ui, &choices.iter().map(|c| c.1).collect::<Vec<_>>()).max(100.0);
     egui::Grid::new("setup_ctl").num_columns(2).spacing([SP, 8.0]).show(ui, |ui| {
         key(ui, tr("G-code output for"));
-        egui::ComboBox::from_id_source("setup_post").width(gw).selected_text(putiacnc_core::model::dialect_name(&w.machine.post)).show_ui(ui, |ui| {
-            for (id, name) in DIALECTS { ui.selectable_value(&mut w.machine.post, id.to_string(), name); }
+        egui::ComboBox::from_id_source("setup_post").width(gw).selected_text(post_name(&w.machine.post)).show_ui(ui, |ui| {
+            for (post, name) in choices { ui.selectable_value(&mut w.machine.post, post, name); }
         });
         ui.end_row();
         key(ui, tr("Rigidity"));
@@ -526,7 +533,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
     let m = &w.machine;
     let area = if w.inches { format!("{:.1} \u{d7} {:.1} \u{d7} {:.1} in", m.x / 25.4, m.y / 25.4, m.z / 25.4) } else { format!("{:.0} \u{d7} {:.0} \u{d7} {:.0} mm", m.x, m.y, m.z) };
     let ntools = setup::starter_tools(ToolChoice { inch_sizes: w.inches, ..w.tools }).len();
-    let cards = [(tr("Machine"), m.name.trim().to_string(), area), (tr("Units and G-code"), (if w.inches { tr("Inches") } else { tr("Millimetres") }).to_string(), putiacnc_core::model::dialect_name(&m.post).to_string()), (tr("Tools"), tr_n(ntools as u64, "{n} tool", "{n} tools"), tr("end mills and your picks").to_string())];
+    let cards = [(tr("Machine"), m.name.trim().to_string(), area), (tr("Units and G-code"), (if w.inches { tr("Inches") } else { tr("Millimetres") }).to_string(), post_name(&m.post).to_string()), (tr("Tools"), tr_n(ntools as u64, "{n} tool", "{n} tools"), tr("end mills and your picks").to_string())];
     let tw = (ui.available_width() - 24.0) / 3.0;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
@@ -677,6 +684,32 @@ mod tests {
         assert!(matches("zzzz-no-such-machine").is_empty());
         // words in any order
         assert!(matches(&format!("{} {}", c.model, c.maker)).contains(&0));
+    }
+
+    #[test]
+    fn the_controller_step_offers_the_built_ins_and_the_machine_gets_builtin_name() {
+        let c = controller_choices();
+        assert_eq!(c.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["builtin:grbl", "builtin:grblhal", "builtin:fluidnc", "builtin:mach", "builtin:marlin"]);
+        assert_eq!(c[3].1, "Mach3 / LinuxCNC");
+        // a fresh assistant starts on GRBL; a catalogue machine brings its own
+        assert_eq!(wiz(true, false).machine.post, "builtin:grbl");
+        let mut w = wiz(true, false);
+        w.pick_machine(0);
+        assert!(Dialect::from_ref(&w.machine.post).is_some(), "{}", w.machine.post);
+        // picking an entry of the combo (what `selectable_value` does with the choice) and finishing
+        for (post, name) in c {
+            let mut a = App::new(None);
+            let mut w = wiz(true, false);
+            w.machine.post = post.clone();
+            assert_eq!(post_name(&w.machine.post), name);
+            // going back to a size class keeps the controller
+            w.pick_other();
+            assert_eq!(w.machine.post, post);
+            a.apply_setup(w);
+            assert_eq!(a.machines.resolve(&a.machines.def).post.as_deref(), Some(post.as_str()));
+            assert_eq!(a.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
+            assert_eq!(a.project.data.post_name(), name);
+        }
     }
 
     #[test]

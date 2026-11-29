@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=PutiaCNC
-Comment=CNC toolpath studio for GRBL machines
+Comment=CNC toolpath studio with machine-bound post processors
 Exec=putiacnc %f
-Icon=putiacnc
+Icon=io.github.jelmerv.putiacnc
 Categories=Graphics;Engineering;
 MimeType=application/x-putiacnc-project;
 Terminal=false
-StartupWMClass=putiacnc
+StartupWMClass=io.github.jelmerv.putiacnc

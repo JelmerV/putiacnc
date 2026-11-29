@@ -1,11 +1,9 @@
-//! Phase 3 of docs/devlog/post-processors-and-machines/spec.md: tool numbers from the machine's tool rack, the tool or the order of first use; the new
-//! fields in old files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
+//! Tool numbers from the machine's tool rack, the tool or the order of first use; the rack keys in project files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
 //! posts that must fail.
 use putiacnc_core::machines::Machines;
 use putiacnc_core::model::{ProjectData, ToolSlot, Units};
 use putiacnc_core::post::{builtin, Caps, Dialect, Package, Post, PostCtx, PostError, PropDef, PropValue, Rendered};
 use putiacnc_core::program::{Event, NumberFrom, Program};
-use putiacnc_core::toollib::ToolLibs;
 use putiacnc_core::verify::ReadBack;
 use putiacnc_core::{generate, generate_with, load_project, save_project, Output};
 use std::collections::BTreeMap;
@@ -25,14 +23,14 @@ fn tool_refs(o: &Output) -> Vec<(String, u16, u16, NumberFrom)> {
 fn no_props() -> BTreeMap<String, PropValue> { BTreeMap::new() }
 fn arcs_props(on: bool) -> BTreeMap<String, PropValue> { [("arcs".to_string(), PropValue::Bool(on))].into() }
 
-// ---------- old files ----------
+// ---------- project files ----------
 
 #[test]
-fn old_projects_load_and_save_without_the_new_fields() {
+fn projects_without_a_rack_save_without_the_rack_keys() {
     let mut files: Vec<PathBuf> = fs::read_dir(root().join("tests/data")).unwrap().flatten().map(|e| e.path()).collect();
     files.extend(fs::read_dir(root().join("examples/projects")).unwrap().flatten().map(|e| e.path()));
     let mut n = 0;
-    // (the projects made with a tool rack: rack_two_tools, and the TX-35 comparison project of phase 4b)
+    // (the projects made with a tool rack: rack_two_tools, and the TX-35 comparison project)
     for f in files.iter().filter(|f| f.to_string_lossy().ends_with(".project.json") && !f.to_string_lossy().contains("rack_") && !f.to_string_lossy().contains("tx35_")) {
         let p = load_project(&fs::read_to_string(f).unwrap()).unwrap();
         let saved = save_project(&p).unwrap();
@@ -42,18 +40,6 @@ fn old_projects_load_and_save_without_the_new_fields() {
         n += 1;
     }
     assert!(n >= 12, "{n} projects");
-}
-
-#[test]
-fn an_old_machine_list_loads_and_an_old_tool_library_saves_byte_for_byte() {
-    let dir = root().join("tests/fixtures/old-format");
-    // the machine list as main saved it before phase 4a: its dialect and settings become the built-in post and its properties
-    // (the folders it moves into are tested in src/machines.rs)
-    let m = Machines::from_json(&fs::read_to_string(dir.join("machines.json")).unwrap()).unwrap();
-    assert_eq!(m.list.iter().map(|m| m.post.clone().unwrap()).collect::<Vec<_>>(), ["builtin:mach", "builtin:grbl"]);
-    assert!(m.list.iter().all(|m| m.post_props == BTreeMap::from([("start_code".to_string(), PropValue::Text("M8".into()))])));
-    let t = fs::read_to_string(dir.join("toollibs.json")).unwrap();
-    assert_eq!(ToolLibs::from_json(&t).unwrap().to_json(), t);
 }
 
 #[test]
@@ -69,10 +55,11 @@ fn the_new_fields_are_saved_under_their_names_and_load_back() {
     assert!(s.contains("\"number\":3,\"length_offset\":13"), "{s}");
     assert!(s.contains("\"toolTable\":[{\"tool_id\":\"tmve317ucph7\",\"number\":5},{\"tool_id\":\"tmve317ucjjb\",\"number\":7},{\"tool_id\":\"x\",\"number\":9,\"length_offset\":19}]"), "{s}");
     assert_eq!(load_project(&s).unwrap().data, d);
-    // a machine list keeps the rack too
-    let mut ms = Machines::default();
-    ms.list[0].tool_table = d.machine.unwrap().tool_table;
-    assert_eq!(Machines::from_json(&ms.to_json()).unwrap().list[0].tool_table.len(), 3);
+    // a machine's folder keeps the rack too
+    let mut m = Machines::default().list[0].clone();
+    m.tool_table = d.machine.unwrap().tool_table;
+    let back: putiacnc_core::model::Machine = serde_json::from_str(&putiacnc_core::machines::machine_json(&m)).unwrap();
+    assert_eq!(back.tool_table, m.tool_table);
 }
 
 // ---------- numbers in the built-in posts ----------
@@ -104,26 +91,26 @@ fn the_tools_own_number_comes_after_the_rack_and_first_use_skips_it() {
 
 #[test]
 fn a_post_that_writes_no_numbers_resolves_them_and_writes_the_same_text() {
-    for post in ["", "marlin"] {
+    for post in [Dialect::Grbl, Dialect::Marlin] {
         let mut d = rack();
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
+        d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         let with = generate(&d, Units::Metric).unwrap();
         assert_eq!(tool_refs(&with).iter().map(|t| t.1).collect::<Vec<_>>(), [5, 7]);
         d.machine.as_mut().unwrap().tool_table.clear();
         let without = generate(&d, Units::Metric).unwrap();
         assert_eq!(tool_refs(&without).iter().map(|t| t.1).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(with.lines, without.lines, "{post}: the text does not show tool numbers");
+        assert_eq!(with.lines, without.lines, "{post:?}: the text does not show tool numbers");
     }
 }
 
 #[test]
 fn two_tools_in_one_slot_stop_the_export_with_every_post() {
-    for post in ["", "grblhal", "fluidnc", "mach", "marlin"] {
+    for post in Dialect::ALL {
         let mut d = rack();
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
+        d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         d.machine.as_mut().unwrap().tool_table[1].number = 5;
         let e = generate(&d, Units::Metric).unwrap_err();
-        assert!(e.contains("T5 (1/8\u{2033} flat end mill, 6 mm flat end mill)"), "{post}: {e}");
+        assert!(e.contains("T5 (1/8\u{2033} flat end mill, 6 mm flat end mill)"), "{post:?}: {e}");
     }
 }
 
@@ -268,7 +255,7 @@ fn a_post_that_changes_tools_with_the_spindle_running_fails_while_the_stop_prope
     assert!(generate_with(&rack(), Units::Metric, &p, &off).is_ok());
     let plain = Package::load("t", &atc_src(TOOL, command).replace("stop_spindle_before_tool_change = { type = \"bool\", default = true, title = \"M5 before M06\" }", "")).unwrap();
     assert!(generate_with(&rack(), Units::Metric, &plain, &no_props()).is_ok(), "no property, no check");
-    // a machine value for a property the package does not have is an error (phase 4a), not a check switched on by its name
+    // a machine value for a property the package does not have is an error, not a check switched on by its name
     let on: BTreeMap<String, PropValue> = [("stop_spindle_before_tool_change".to_string(), PropValue::Bool(true))].into();
     let e = generate_with(&rack(), Units::Metric, &plain, &on).unwrap_err();
     assert!(e.contains("its post property `stop_spindle_before_tool_change` is not a property of the post \"Test ATC\""), "{e}");
@@ -276,8 +263,8 @@ fn a_post_that_changes_tools_with_the_spindle_running_fails_while_the_stop_prope
 
 #[test]
 fn a_user_post_is_refused_in_inches() {
-    // user posts are mm only (phase 4a): the package's formats are not lengths, so in inches it would write mm numbers under G20, which
-    // the cross-check refused (phase 3); now the export says why before anything is written
+    // user posts are mm only: the package's formats are not lengths, so in inches it would write mm numbers under G20, which the
+    // cross-check would refuse; the export says why before anything is written
     let e = generate_with(&rack(), Units::Imperial, &atc(TOOL, COMMAND), &no_props()).unwrap_err();
     assert!(e.starts_with("machine \"My CNC machine\": its post \"Test ATC\" writes millimetres only") && e.contains("G-code units to mm"), "{e}");
     // the built-ins keep inches
@@ -344,7 +331,7 @@ fn the_cross_check_reads_every_move_of_a_real_program() {
 #[test]
 fn the_spindle_stop_property_comes_from_the_machine() {
     // the test ATC package as the machine's own post, carried by the project's machine copy: generate() writes with it and reads the
-    // machine's property values (before phase 4a only tests could set them)
+    // machine's property values
     let command = "?spindle_on: {S}M03\n?spindle_off: G4 P0\n?stop: M0\n?optional_stop: M1";
     let mut d = rack();
     let m = d.machine.as_mut().unwrap();

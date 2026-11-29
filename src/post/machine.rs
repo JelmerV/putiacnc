@@ -1,9 +1,10 @@
-//! The one place that picks a machine's post (phase 4a): its built-in (`"post": "builtin:<name>"`), or its own package
+//! The one place that picks a machine's post: its built-in (`"post": "builtin:<name>"`), or its own package
 //! (`"post": "local"`), which the machine copy carries (`Machine.post_package`: the files and their hash). `toolpath::generate` asks
 //! here, so the whole program, the split files, the plug pieces, the GUI's generator and the checks all write with the same post.
 //!
 //! A machine whose own post is missing or does not load cannot export: the error names the machine, the folder and the problem.
-//! There is never a silent fall back to a built-in.
+//! A `post` value that is neither (none at all, or a dialect name as versions before 0.8.0 wrote it: "", "mach") is refused the same
+//! way, naming the value. There is never a silent fall back to a built-in.
 use super::{builtin, Dialect, Package, Post, PostError};
 use crate::model::{Machine, PostPackage};
 use std::collections::{BTreeMap, HashMap};
@@ -39,19 +40,31 @@ pub enum PostChoice<'a> {
     Local,
     /// `"builtin:<name>"` with a name this build has no post for.
     UnknownBuiltin(&'a str),
+    /// Not a post reference: no value (`None`), or anything else, such as the dialect names of versions before 0.8.0 ("", "mach").
+    Invalid(Option<&'a str>),
 }
 
-/// What a machine's `post` names. `None` and the old dialect names ("", "mach", ... and anything else that is not a reference) are the
-/// built-ins they always were, so a machine that missed `machines::migrate` still writes the same G-code.
+/// What a machine's `post` names: `"builtin:<name>"` or `"local"`; anything else is `Invalid` and cannot export.
 pub fn choice(post: Option<&str>) -> PostChoice<'_> {
     match post {
         Some("local") => PostChoice::Local,
         Some(p) => match p.strip_prefix("builtin:") {
             Some(k) => Dialect::from_key(k).map_or(PostChoice::UnknownBuiltin(k), PostChoice::Builtin),
-            None => PostChoice::Builtin(Dialect::from_post(p)),
+            None => PostChoice::Invalid(Some(p)),
         },
-        None => PostChoice::Builtin(Dialect::Grbl),
+        None => PostChoice::Invalid(None),
     }
+}
+
+/// Why a machine's `post` value is not a post reference, naming the value; `None` when it is one (`"builtin:<name>"`, also a name
+/// this build does not have, or `"local"`). The words of a machine folder that does not load, an import that is refused and an
+/// export that fails.
+pub fn invalid_post(m: &Machine) -> Option<String> {
+    let PostChoice::Invalid(v) = choice(m.post.as_deref()) else { return None };
+    let what = match v { Some(v) => format!("its post \"{v}\" is not a post of this PutiaCNC"), None => "it names no post".to_string() };
+    Some(format!("{}: {what} (a machine's post is \"builtin:<name>\", one of {}, or \"local\" for its own post.toml). It was made with a version \
+                  of PutiaCNC older than 0.8.0: choose the machine again in File → Machines, or give a machine folder with putia-gcode --machine.",
+                 machine_label(m), Dialect::ALL.map(|d| d.post_ref()).join(", ")))
 }
 
 /// How a message names a machine: `machine "Shop router"`.
@@ -97,6 +110,7 @@ pub fn load_package(pkg: &PostPackage) -> Result<Arc<Package>, PostError> {
 pub fn for_machine(m: &Machine) -> Result<MachinePost, String> {
     match choice(m.post.as_deref()) {
         PostChoice::Builtin(d) => Ok(MachinePost::Builtin(builtin(d))),
+        PostChoice::Invalid(_) => Err(invalid_post(m).unwrap_or_default()),
         PostChoice::UnknownBuiltin(k) => Err(format!("{}: its post \"builtin:{k}\" is not a built-in post of this PutiaCNC (the built-ins are {}); choose one in File → Machines.",
             machine_label(m), Dialect::ALL.map(|d| d.post_ref()).join(", "))),
         PostChoice::Local => {
@@ -127,17 +141,30 @@ mod tests {
 
     #[test]
     fn a_machine_names_its_post() {
-        assert_eq!(choice(None), PostChoice::Builtin(Dialect::Grbl));
         assert_eq!(choice(Some("builtin:mach")), PostChoice::Builtin(Dialect::Mach));
         assert_eq!(choice(Some("builtin:grbl")), PostChoice::Builtin(Dialect::Grbl));
         assert_eq!(choice(Some("local")), PostChoice::Local);
         assert_eq!(choice(Some("builtin:fanuc")), PostChoice::UnknownBuiltin("fanuc"));
-        // the old dialect names, as files before phase 4a wrote them, and anything else old: what they always were
-        assert_eq!(choice(Some("")), PostChoice::Builtin(Dialect::Grbl));
-        assert_eq!(choice(Some("marlin")), PostChoice::Builtin(Dialect::Marlin));
-        assert_eq!(choice(Some("weird")), PostChoice::Builtin(Dialect::Grbl));
-        for d in Dialect::ALL { assert_eq!(choice(Some(&d.post_ref())), PostChoice::Builtin(d)); assert_eq!(super::super::builtin_ref(&d.post_ref()), d.post_ref()); }
-        assert_eq!(super::super::builtin_ref(""), "builtin:grbl");
+        for d in Dialect::ALL { assert_eq!(choice(Some(&d.post_ref())), PostChoice::Builtin(d)); assert_eq!(Dialect::from_ref(&d.post_ref()), Some(d)); }
+        // nothing else is a post: no value, the dialect names of versions before 0.8.0, a bare name
+        for v in ["", "mach", "grblhal", "marlin", "grbl", "weird", "Builtin:grbl"] { assert_eq!(choice(Some(v)), PostChoice::Invalid(Some(v)), "{v}"); }
+        assert_eq!(choice(None), PostChoice::Invalid(None));
+        assert_eq!(Dialect::from_ref("mach"), None);
+    }
+
+    #[test]
+    fn an_old_post_value_is_refused_with_its_name_never_read_as_grbl() {
+        for v in ["", "mach", "grblhal"] {
+            let m = Machine { name: "Shop".into(), post: Some(v.into()), ..Machine::default() };
+            let e = for_machine(&m).unwrap_err();
+            assert!(e.starts_with(&format!("machine \"Shop\": its post \"{v}\" is not a post of this PutiaCNC")) && e.contains("older than 0.8.0") && e.contains("builtin:grbl"), "{e}");
+            assert_eq!(invalid_post(&m).as_deref(), Some(e.as_str()));
+        }
+        let e = for_machine(&Machine { name: "Shop".into(), post: None, ..Machine::default() }).unwrap_err();
+        assert!(e.starts_with("machine \"Shop\": it names no post"), "{e}");
+        // a reference is not "invalid", also one this build does not have (that one fails as an unknown built-in)
+        assert_eq!(invalid_post(&Machine { post: Some("builtin:fanuc".into()), ..Machine::default() }), None);
+        assert_eq!(invalid_post(&Machine::default()), None);
     }
 
     #[test]

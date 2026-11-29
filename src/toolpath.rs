@@ -992,8 +992,8 @@ fn ring_from(pts: &[[f64; 2]], seg: usize, q: [f64; 2]) -> Vec<[f64; 2]> {
 fn flat_run(e: &mut Em, c: &OpCtx, pts: &[[f64; 2]], closed: bool, z: f64, loops: bool) {
     if let (true, Some((rl, adv))) = (loops, c.troch) {
         let t = trochoid(pts, rl, adv);
-        // the loops are circles, which the post's arc fitting writes as G2/G3; the 8 events before them tell it where the tool is (8
-        // lines before the IR: the operation markers write no line, so they are not counted)
+        // the loops are circles, which the post's arc fitting writes as G2/G3; the 8 events before them tell it where the tool is (the
+        // operation markers write no line, so they are not counted)
         let floor = e.troch.last().map_or(0, |r| r.1);
         let (mut from, mut n) = (e.ev.len(), 0);
         while from > floor && n < 8 { from -= 1; if !e.ev[from].is_marker() { n += 1; } }

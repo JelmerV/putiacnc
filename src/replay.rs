@@ -46,8 +46,6 @@ impl Replay {
     pub fn step_of_line(&self, line: usize) -> usize {
         self.info.partition_point(|i| i.line < line)
     }
-    /// The line the step at `i` comes from.
-    pub fn line_of_step(&self, i: usize) -> Option<usize> { self.info.get(i).map(|x| x.line) }
 }
 
 fn number_prefix(l: &str) -> &str {

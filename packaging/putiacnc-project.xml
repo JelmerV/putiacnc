@@ -5,6 +5,6 @@
     <sub-class-of type="application/json"/>
     <glob pattern="*.putia"/>
     <glob pattern="*.putiacnc"/>
-    <icon name="putiacnc"/>
+    <icon name="io.github.jelmerv.putiacnc"/>
   </mime-type>
 </mime-info>

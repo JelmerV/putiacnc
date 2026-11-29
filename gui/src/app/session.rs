@@ -122,7 +122,6 @@ impl App {
         if let Some(v) = p.show_badges { self.show_badges = v; }
         if let Some(v) = p.show_clamps { self.show_clamps = v; }
         if let Some(v) = &p.text_sections { self.text.sections = v.iter().cloned().collect(); }
-        if let Some(v) = p.tool_len_in.or(p.mach_len_in) { self.disp_in = v; }
         if let Some(v) = p.display_in { self.disp_in = v; }
         if let Some(v) = p.fractions_in { self.frac_in = v; }
         if let Some(v) = p.inch_decimals { self.inch_dec = v.clamp(2, 5); }
@@ -133,8 +132,7 @@ impl App {
         if let Ok(u) = std::env::var("PUTIACNC_FRACTIONS") { self.frac_in = u == "1"; }
         // test hook: the display units ("in" or "mm")
         if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
-        // older versions kept one unit for both views: an inch unit there is the one for the inch view
-        if let Some(v) = p.tool_speed_idx { if v < 3 { self.tool_speed_mm = v; } else { self.tool_speed_in = v; } }
+        if let Some(v) = p.tool_speed_idx.filter(|v| *v < 3) { self.tool_speed_mm = v; }
         if let Some(v) = p.tool_speed_idx_in { self.tool_speed_in = v; }
         // test hook: the unit n (and the lengths view it belongs to)
         if let Some(i) = std::env::var("PUTIACNC_SPEED_UNIT").ok().and_then(|v| v.parse::<usize>().ok()) {

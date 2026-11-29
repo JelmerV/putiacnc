@@ -1,4 +1,4 @@
-//! The G-code tab and the 3D preview point at the same place (phase 4c): a line of the text and a step of the preview are linked through
+//! The G-code tab and the 3D preview point at the same place: a line of the text and a step of the preview are linked through
 //! the source map (`Output.source`), the index of the program's event that wrote each line. So the link is the same for every post,
 //! whatever its text looks like (words with or without spaces, modal motion, comments or none, a tool change written as one line or as
 //! `M06T11` and `G43H11`), and nothing here or in the window reads the dialect.
