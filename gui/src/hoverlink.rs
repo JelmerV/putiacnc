@@ -10,3 +10,6 @@ pub fn active(ctx:&egui::Context,id:i64)->bool{get(ctx,"hover_operation").contai
  use super::*;
  #[test]fn emphasis_handles_shared_shapes_and_expires(){let ctx=egui::Context::default();shape(&ctx,vec![1,2]);assert!(active(&ctx,1)&&active(&ctx,2));assert!(!active(&ctx,3));operation(&ctx,Some(3));assert!(active(&ctx,3));for _ in 0..3{let _=ctx.run(Default::default(),|_|{});}assert!(!active(&ctx,1)&&!active(&ctx,3));}
 }
+/// Shapes (by index) the pointer is over in the object list: drawn emphasised on the canvas for this frame and the next.
+pub fn loops(ctx:&egui::Context,shapes:Vec<usize>){let frame=ctx.frame_nr();ctx.data_mut(|d|d.insert_temp(egui::Id::new("hover_loops"),(frame,shapes)));}
+pub fn hovered_loops(ctx:&egui::Context)->Vec<usize>{ctx.data(|d|d.get_temp::<(u64,Vec<usize>)>(egui::Id::new("hover_loops"))).filter(|(frame,_)|ctx.frame_nr().saturating_sub(*frame)<=1).map_or_else(Vec::new,|(_,s)|s)}

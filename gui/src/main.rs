@@ -60,6 +60,7 @@ mod display_dpi;
 mod recovery;
 mod usedby;
 mod hoverlink;
+mod objlist;
 mod cutcues;
 #[cfg(test)]
 mod fuzz;

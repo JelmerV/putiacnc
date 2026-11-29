@@ -162,6 +162,20 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 if crate::icons::small_toggle_button(ui, Icon::Lock, app.selection_aspect_lock, if app.selection_aspect_lock { tr("Unlock aspect ratio: change width and height independently") } else { tr("Lock aspect ratio: changing width or height keeps the selection's proportions") }).clicked() { app.selection_aspect_lock = !app.selection_aspect_lock; }
                 ui.weak(crate::widgets::len_unit(ui));
             });
+            // one object selected: its name, typed here or in the object list
+            let unit = putiacnc_core::selection::unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
+            if unit.len() == sel.len() && putiacnc_core::selection::unit_count(d, &sel) == 1 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.weak(tr("Name"));
+                    let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
+                    let fallback = row.as_ref().map_or_else(String::new, |r| if r.named { String::new() } else { r.label.clone() });
+                    let mut name = unit.first().and_then(|&i| d.loops.get(i)).map(|l| l.name.clone()).unwrap_or_default();
+                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback).desired_width(180.0))
+                        .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
+                    if r.changed() { changed |= putiacnc_core::objects::set_name(d, &unit, &name); }
+                });
+            }
             let usage=crate::usedby::row(ui,d,&sel);changed|=usage.changed;navigate=usage.navigate;
         });
     });

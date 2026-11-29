@@ -69,4 +69,6 @@ pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_strin
 
 pub mod alignment;
 
+pub mod objects;
+
 pub mod op_presets;

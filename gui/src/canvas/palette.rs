@@ -250,6 +250,10 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
             if row(ui, tr("Delete"), "Del") { app.delete_selection(); close = true; }
+            if putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 && row(ui, tr("Rename…"), "F2") {
+                if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+                close = true;
+            }
             if putiacnc_core::selection::can_group(&app.project.data, &app.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
             if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();

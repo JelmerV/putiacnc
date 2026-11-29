@@ -67,6 +67,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if undo { app.do_undo(); }
     if redo || redo2 { app.do_redo(); }
     if ctx.input(|i| i.key_pressed(Key::F1)) { app.shortcuts_open = !app.shortcuts_open; }
+    // F2 renames the selected object in the object list
+    if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 {
+        if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+    }
     if all { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
     if dup { app.duplicate_selection(); }
     if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
@@ -742,6 +746,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     painter.line_segment([z - Vec2::new(0.0, 8.0), z + Vec2::new(0.0, 8.0)], Stroke::new(2.0_f32, Color32::GREEN));
 
     let act_idx = d.ops.iter().position(|o| o.id == d.act);
+    // the rows of the object list the pointer is over
+    let listed = crate::hoverlink::hovered_loops(&ctx);
     for (i, l) in d.loops.iter().enumerate() {
         if d.shape_hidden(l) { continue; }
         let preferred=app.solo_op.unwrap_or(d.act);
@@ -752,7 +758,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         // a shape that a tool's preview replaces, or the text being edited while its preview shows, is drawn faded and thin: the preview stands out
         let faded = app.dimmed_by_preview(i);
         let solo_fade=if app.solo_op.is_some_and(|id|!l.uses_operation(id)) {0.12} else {1.0};
-        let hot=l.ops.iter().any(|&id|hover_ops.contains(&id));
+        let hot=l.ops.iter().any(|&id|hover_ops.contains(&id)) || listed.contains(&i);
         let col = if hot {th.accent} else if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
         if shapes::is_point(l) {
             if let Some(b) = shapes::bbox(l) {
@@ -767,6 +773,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
         if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
         painter.add(egui::Shape::line(pts, Stroke::new(if hot {3.0_f32} else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 }, if editing_nodes == Some(i) { th.accent } else { col })));
+    }
+    // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
+    for &i in &listed {
+        let Some(l) = d.loops.get(i).filter(|l| d.shape_hidden(l)) else { continue };
+        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+        if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent), 5.0, 4.0)); }
     }
     // the number of the operation on the shapes that belong to one, so the link does not rest on colour alone. Shapes of one operation
     // that lie close together (the letters of a text, a hole in its outline) share a single badge; huge drawings get none

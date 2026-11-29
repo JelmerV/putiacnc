@@ -50,6 +50,7 @@ const RIGHT: &[Section] = &[
         (n_("Arrows"), n_("Nudge by the snap step (Shift: ×10)")),
         ("F", n_("Fit the stock in view")),
         ("F1", n_("This window")),
+        ("F2", n_("Rename the selected object")),
     ]),
     (n_("Drawing and selecting"), &[
         (n_("Click"), n_("Select a shape")),

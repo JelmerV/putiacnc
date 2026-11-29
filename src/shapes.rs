@@ -13,6 +13,7 @@ fn loop_from(pts: &[[f64; 2]], closed: bool, op: i64) -> LoopData {
     LoopData {
         c: closed as u8, ops: if op==0 {vec![]} else {vec![op]}, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,
         pts: pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect(),
+        ..Default::default()
     }
 }
 
@@ -522,7 +523,7 @@ pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
     let region = crate::clip::simplify_even_odd(&[l.path()]);
     let out = crate::clip::offset(&region, delta_mm * S, S * 0.01);
     crate::clip::thin(&out, S * 0.02).into_iter().map(|p| {
-        LoopData { c: 1, ops: l.ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: l.lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect() }
+        LoopData { c: 1, ops: l.ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: l.lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(), ..Default::default() }
     }).collect()
 }
 
@@ -553,7 +554,7 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             boolean(BoolKind::Difference, &regions[0], &cutters)
         }
     };
-    out.into_iter().filter(|p| p.len() > 2).map(|p| LoopData { c: 1, ops: list[0].ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: list[0].lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect() }).collect()
+    out.into_iter().filter(|p| p.len() > 2).map(|p| LoopData { c: 1, ops: list[0].ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: list[0].lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(), ..Default::default() }).collect()
 }
 
 /// Anchors a point on shape `li` as a tab (position relative to the shape's bounding box).
