@@ -131,7 +131,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !app.sel.is_empty() || !app.op_sel.is_empty() { app.sel.clear(); app.op_sel.clear(); }
         else { app.mode = Mode::Select; }
     }
-    if del && app.poly.is_empty() { app.delete_selection(); }
+    if del && app.poly.is_empty() { app.request_delete(); }
     let step = if app.snap_on { app.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }

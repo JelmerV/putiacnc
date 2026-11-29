@@ -84,7 +84,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if item(ui, tr("Select all"), "Ctrl+A", true) { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
             let pick = putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr).unwrap_or("");
             if item_why(ui, tr("Duplicate"), "Ctrl+D", !app.sel.is_empty(), pick) { app.duplicate_selection(); }
-            if item_why(ui, tr("Delete"), "Del", !app.sel.is_empty(), pick) { app.delete_selection(); }
+            if item_why(ui, tr("Delete"), "Del", !app.sel.is_empty(), pick) { app.request_delete(); }
             ui.separator();
             let d = &app.project.data;
             let (group_why, ungroup_why) = (putiacnc_core::why::group(d, &app.sel).map(tr).unwrap_or(""), putiacnc_core::why::ungroup(d, &app.sel).map(tr).unwrap_or(""));

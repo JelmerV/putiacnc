@@ -64,6 +64,7 @@ mod histui;
 mod multiopui;
 mod startpt;
 mod wsui;
+mod delask;
 #[cfg(test)]
 mod disabled_lint;
 mod objlist;
@@ -262,7 +263,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
 
         self.poll_dialog(ctx);
-        if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open{canvas::handle_keys(ctx, self);} }
+        if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open && self.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
@@ -336,6 +337,7 @@ impl App {
         checkui::export_gate(ctx, self);
         timeui::window(ctx, self);
         histui::window(ctx, self);
+        delask::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);
         array::dialog(ctx, self);

@@ -79,4 +79,6 @@ pub mod why;
 
 pub mod workspace;
 
+pub mod deps;
+
 pub mod op_presets;
