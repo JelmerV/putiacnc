@@ -170,7 +170,7 @@ mod tests {
     fn the_form_lists_the_settings_in_the_order_of_the_file() {
         let keys = |p: &Package| p.properties_in_file_order().iter().map(|d| d.key.clone()).collect::<Vec<_>>();
         assert_eq!(keys(builtin(Dialect::Grbl)), ["line_numbers", "arcs", "start_code", "end_code"]);
-        assert_eq!(keys(&tx35()), ["stop_spindle_before_tool_change", "preselect_next_tool", "arcs", "park_z"]);
+        assert_eq!(keys(&tx35()), ["stop_spindle_before_tool_change", "preselect_next_tool", "arcs", "park_z", "start_feed"]);
         assert_eq!(builtin(Dialect::Grbl).properties()[0].key, "arcs", "properties() stays by name");
     }
 

@@ -238,10 +238,11 @@ fn arcs_are_incremental(what: &str, lines: &[String]) -> usize {
 }
 
 /// What the TX-35 package may write differently from VCarve (spec, goal 1; `tests/data/tx35/README.md`). Anything else is a failure.
-const ALLOWED: [&str; 3] = [
+const ALLOWED: [&str; 4] = [
     "M5 before each M06 (stop_spindle_before_tool_change, default on): the spindle is stopped by the program, not by the tool-change macro",
     "the first tool without G54 X0 Y0, and its M06, G43 and spindle start before the first move in the order of every later tool change",
     "an M5 before the park at the end (VCarve leaves the stop to M30)",
+    "a feed (start_feed, default F5000) on the first line, so the controller has one before the first move",
 ];
 
 /// Two blocks, side by side, for a failure.
@@ -259,7 +260,12 @@ fn compare(ours_text: &str, reference: &str, stop: bool) {
     let (theirs, _) = normalise(&theirs_raw);
     let (o, t) = (parts(&ours), parts(&theirs));
     let both = || format!("allowed differences: {ALLOWED:#?}\n--- PutiaCNC (normalised) | {reference} (normalised)\n");
-    // the header, word for word
+    // the header, word for word, but allowed 4: the start feed on the first line
+    let mut oh = o.header.clone();
+    let first = words(&oh[0]);
+    assert!(first.iter().any(|x| x.0 == 'F'), "{}the first line has no start feed: {}", both(), oh[0]);
+    oh[0] = join(&first.into_iter().filter(|x| x.0 != 'F').collect::<Vec<_>>());
+    let o = Parts { header: oh, ..o };
     assert_eq!(o.header, t.header, "{}header:\n{}", both(), side_by_side(&o.header, &t.header));
     // the tool changes: the same tools at the same speeds, in the same order
     assert_eq!(o.changes.len(), t.changes.len(), "{}tool changes: {:?} | {:?}", both(), o.changes, t.changes);
@@ -535,6 +541,6 @@ fn check_post_lints_the_tx35_package() {
     assert!(r.status.success(), "{err}");
     assert!(err.contains("TX-35 ATC: arcs Xy") && err.contains("property park_z = 29.52") && err.contains("stop_spindle_before_tool_change = true, the machine's: true"), "{err}");
     let t: Vec<&str> = out.lines().collect();
-    assert_eq!(&t[..10], ["G0 G28 G91", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21", "M06T1", "G43H1", "S18000M03", "G0X10.000Y-2.500", "G0Z5.000"]);
+    assert_eq!(&t[..10], ["G0 G28 G91 F5000", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21", "M06T1", "G43H1", "S18000M03", "G0X10.000Y-2.500", "G0Z5.000"]);
     assert_eq!(t.last(), Some(&"M30"));
 }

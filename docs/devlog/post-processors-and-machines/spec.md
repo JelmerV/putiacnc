@@ -204,7 +204,7 @@ machines/tx35/
 ```toml
 # The TX-35 automatic tool changer, as its VCarve post writes it (tests/data/tx35/TX-35_ATC.pp; README.md beside this file).
 # Differences from VCarve on purpose: M5 before every M06 (stop_spindle_before_tool_change, default on), the first tool loaded
-# before the first move, and an M5 before the park at the end.
+# before the first move, an M5 before the park at the end, and a feed on the first line (start_feed).
 
 [post]
 format_version = 1
@@ -227,6 +227,7 @@ stop_spindle_before_tool_change = { type = "bool", default = true, title = "Stop
 preselect_next_tool = { type = "bool", default = false, title = "Pre-select next tool after M06" }
 arcs = { type = "bool", default = true, title = "Arcs (G2/G3) for circles and rounded corners" }
 park_z = { type = "number", default = 29.52, title = "Park height at the end (mm, work Z)" }
+start_feed = { type = "number", default = 5000, title = "Feed set on the first line (mm/min): the controller has a feed before the first move" }
 
 [format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
 xyz  = { decimals = 3, trim = false }
@@ -247,7 +248,7 @@ motion = { codes = ["G0", "G1", "G2", "G3"], always = ["G0", "G2", "G3"] }
 
 [templates]
 on_open = """
-G0 G28 G91
+G0 G28 G91 F{prop.start_feed}
 {wcs}
 G17 G80 G49 G0 G40 G90
 G53 G0 Z0
@@ -275,7 +276,7 @@ M30
 """
 ```
 
-Differences from VCarve on purpose: `M5` before every `M06` (the spindle stop is the program's own `SpindleOff`, written by `on_command ?spindle_off`, only with `stop_spindle_before_tool_change` on and the spindle running; none before the first tool); the first tool is loaded by `on_section_tool` before the first move, so there is no `G54 X0 Y0` between `M06`, `G43` and the spindle start; and an `M5` before the park at the end. All three are safe; Z stays up throughout: the header lifts in machine coordinates (`G53 G0 Z0`), the program writes no work Z before the first `G43`, and after every `M06` the tool goes across at the changer's height, then down on Z alone. The spindle start is `on_command ?spindle_on` (`{S}M03`), not part of `on_section_tool`, so it is written once per tool. `park_z` is the height of the park at the end and of the lift before every tool change (VCarve's home Z: 29.52 above a 14.28 safe Z in its jobs).
+Differences from VCarve on purpose: `M5` before every `M06` (the spindle stop is the program's own `SpindleOff`, written by `on_command ?spindle_off`, only with `stop_spindle_before_tool_change` on and the spindle running; none before the first tool); the first tool is loaded by `on_section_tool` before the first move, so there is no `G54 X0 Y0` between `M06`, `G43` and the spindle start; an `M5` before the park at the end; and a feed on the first line (`start_feed`, `F5000`), so the controller has one before the first move. All four are safe; Z stays up throughout: the header lifts in machine coordinates (`G53 G0 Z0`), the program writes no work Z before the first `G43`, and after every `M06` the tool goes across at the changer's height, then down on Z alone. The spindle start is `on_command ?spindle_on` (`{S}M03`), not part of `on_section_tool`, so it is written once per tool. `park_z` is the height of the park at the end and of the lift before every tool change (VCarve's home Z: 29.52 above a 14.28 safe Z in its jobs).
 
 **Template rules.** (Reference with examples: `docs/posts/authoring.md`.)
 

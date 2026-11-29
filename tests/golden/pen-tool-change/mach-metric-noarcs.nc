@@ -1,13 +1,13 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X20.344)
+(Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20.344)
 (                        Y3.54.)
 (Tools:                  3 mm flat end mill, Fine pen 0.5 mm, 6 mm flat end mill. 2 tool)
 (                        changes -M6-.)
 (Pauses:                 The program stops 1 time with the spindle off: 'Operation 1 done:)
 (                        resume when ready'. Resume it when you are ready; the spindle starts)
 (                        again by itself.)
-(Cutting:                Down to Z -1 mm. 139 mm of cutting, about 18 s in all.)
+(Cutting:                Down to Z -1 mm. 139 mm of cutting, about 14 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PutiaCNC - Mach3 / LinuxCNC)
 (Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -16,15 +16,15 @@ G40 G49 G80
 G54
 G0 Z5
 T1 M6 (Tool 1: 3 mm flat end mill)
-M3 S12000
+M3 S18000
 G4 P2
 (Operation 1: outside, tool 3 mm)
 G0 X20.344 Y3.54
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F500
 (Pass 1)
 G1 Z-1
-G1 F800
+G1 F1600
 G1 X20.669 Y3.657
 G1 X20.959 Y3.846
 G1 X21.197 Y4.096
@@ -75,15 +75,15 @@ G0 Z2
 G0 Z5
 M5
 T3 M6 (Tool 3: 6 mm flat end mill)
-M3 S10000
+M3 S18000
 G4 P2
 (Operation 3: inside, tool 6 mm)
 G0 X44.618 Y20.015
 G0 Z0.5
-G1 Z0 F300
+G1 Z0 F800
 (Pass 1)
 G1 Z-1
-G1 F1000
+G1 F3000
 G1 X44.122 Y20.078
 G1 X43.645 Y20.187
 G1 X43.153 Y20.354

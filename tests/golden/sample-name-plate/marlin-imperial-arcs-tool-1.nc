@@ -6,9 +6,9 @@
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  1/8in flat end mill. No tool change.
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
-; 12000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
+; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -0.5 in. 170.8 in of cutting, about 6 min 41 s in all.
+; Cutting:                Down to Z -0.5 in. 170.8 in of cutting, about 3 min 2 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; File 1 of 2: 1/8in flat end mill operations 1, 2
 ; PutiaCNC - Marlin (no spindle control)
@@ -18,13 +18,13 @@ G20 G90
 ; Spindle: by hand. The program stops to ask you to start and stop it
 G0 Z0.1969
 ; Tool: 1/8in flat end mill
-M0 Start the spindle at 12000 rpm, then resume
+M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: outside, tool 0.125 in
 G0 X5.3667 Y1.6876
 G0 Z0.0197
-G1 Z0 F9.84
+G1 Z0 F23.62
 ; Pass 1
-G1 F31.5
+G1 F70.87
 G1 X5.4018 Y1.6898 Z-0.0002
 G1 X5.4461 Y1.6964 Z-0.0006
 G1 X5.4894 Y1.7074 Z-0.0009
@@ -455,38 +455,38 @@ G1 X2.3498 Y1.6896 Z-0.3952
 G1 X2.3833 Y1.6876 Z-0.3954
 G1 X5.3667 Z-0.4167
 ; Pass 6
-G1 Z-0.5 F9.84
-G3 X5.8125 Y2.1437 I-0.0103 J0.456 F31.5
+G1 Z-0.5 F23.62
+G3 X5.8125 Y2.1437 I-0.0103 J0.456 F70.87
 G1 Y2.7413
-G1 Z-0.4213 F9.84
-G1 Y3.0632 F31.5
-G1 Z-0.5 F9.84
-G1 Y3.6063 F31.5
+G1 Z-0.4213 F23.62
+G1 Y3.0632 F70.87
+G1 Z-0.5 F23.62
+G1 Y3.6063 F70.87
 G3 X5.3667 Y4.0624 I-0.4563 J-0.0001
 G1 X4.0087 Y4.0622
-G1 Z-0.4213 F9.84
-G1 X3.6868 Y4.0621 F31.5
-G1 Z-0.5 F9.84
-G1 X2.3706 Y4.0619 F31.5
+G1 Z-0.4213 F23.62
+G1 X3.6868 Y4.0621 F70.87
+G1 Z-0.5 F23.62
+G1 X2.3706 Y4.0619 F70.87
 G3 X1.9381 Y3.6294 I0.023 J-0.4555
 G1 X1.9378 Y3.0087
-G1 Z-0.4213 F9.84
-G1 X1.9377 Y2.6869 F31.5
-G1 Z-0.5 F9.84
-G1 X1.9375 Y2.143 F31.5
+G1 Z-0.4213 F23.62
+G1 X1.9377 Y2.6869 F70.87
+G1 Z-0.5 F23.62
+G1 X1.9375 Y2.143 F70.87
 G3 X2.3833 Y1.6876 I0.4561 J0.0006
 G1 X3.7413
-G1 Z-0.4213 F9.84
-G1 X4.0631 F31.5
-G1 Z-0.5 F9.84
-G1 X5.3667 F31.5
+G1 Z-0.4213 F23.62
+G1 X4.0631 F70.87
+G1 Z-0.5 F23.62
+G1 X5.3667 F70.87
 G0 Z0.1969
 ; Operation 2: pocket, tool 0.125 in
 G0 X5.35 Y2.15
 G0 Z0.0197
-G1 Z0 F9.84
+G1 Z0 F23.62
 ; Pass 1
-G1 F31.5
+G1 F70.87
 G1 X2.4 Z-0.0264
 G1 Y3.6 Z-0.0394
 G1 X5.35 Z-0.0658

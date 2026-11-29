@@ -6,11 +6,11 @@ N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  3 mm flat end mill, 6 mm flat end mill. No tool change.
 N80 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-N90 ; 12000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
-N100 ; then touch off Z 0 and resume', 'Start the spindle at 10000 rpm, then
+N90 ; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
+N100 ; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
 N110 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 N120 ; ready; the spindle starts again by itself.
-N130 ; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 11 s in all.
+N130 ; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 6 s in all.
 N140 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 N150 ; PutiaCNC - Marlin (no spindle control)
 N160 ; Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -19,14 +19,14 @@ N180 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 
 N190 ; Spindle: by hand. The program stops to ask you to start and stop it
 N200 G0 Z5
 N210 ; Tool: 3 mm flat end mill
-N220 M0 Start the spindle at 12000 rpm, then resume
+N220 M0 Start the spindle at 18000 rpm, then resume
 N230 ; Operation 1: outside, tool 3 mm
 N240 G0 X20.344 Y3.54
 N250 G0 Z0.5
-N260 G1 Z0 F250
+N260 G1 Z0 F500
 N270 ; Pass 1
 N280 G1 Z-1
-N290 G1 F800
+N290 G1 F1600
 N300 G1 X20.669 Y3.657
 N310 G1 X20.959 Y3.846
 N320 G1 X21.197 Y4.096
@@ -62,14 +62,14 @@ N610 G1 X20.344 Y3.54
 N620 G0 Z5
 N630 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 N640 ; Tool: 6 mm flat end mill
-N650 M0 Start the spindle at 10000 rpm, then resume
+N650 M0 Start the spindle at 18000 rpm, then resume
 N660 ; Operation 2: inside, tool 6 mm
 N670 G0 X44.618 Y20.015
 N680 G0 Z0.5
-N690 G1 Z0 F300
+N690 G1 Z0 F800
 N700 ; Pass 1
 N710 G1 Z-1
-N720 G1 F1000
+N720 G1 F3000
 N730 G1 X44.122 Y20.078
 N740 G1 X43.645 Y20.187
 N750 G1 X43.153 Y20.354

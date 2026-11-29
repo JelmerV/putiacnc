@@ -22,7 +22,8 @@ pub fn rack_tab(ui: &mut Ui, app: &mut App) {
     let Some(mut m) = app.machines.get(&app.mach_sel).cloned() else { return };
     let tools = app.tool_libs.current().tools.clone();
     // the tools the project's operations use: the picker offers them first
-    let used: Vec<String> = app.project.data.ops.iter().map(|o| o.p.tool.clone()).collect();
+    let mut used: Vec<String> = Vec::new();
+    for o in &app.project.data.ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
     let mut changed = false;
     ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
     ui.add_space(6.0);
@@ -60,7 +61,7 @@ pub fn rack_tab(ui: &mut Ui, app: &mut App) {
                 if let Some(t) = tools.iter().find(|t| t.id == s.tool_id) {
                     crate::icons::paint_cutter(ui.painter(), ic, &t.shape, t.angle, if t.shape == "pen" { t.dia } else { t.tip / (t.dia / 2.0).max(1e-6) }, (t.arc / (t.dia / 2.0).max(1e-6), t.concave), ui.visuals().text_color());
                 }
-                let (r, got) = crate::toolpick::picker(ui, ("rack_tool", i), tw, tool_text(&tools, &s.tool_id), Some(s.tool_id.as_str()), &used, &tools, |_| true);
+                let (r, got) = crate::toolpick::picker(ui, ("rack_tool", i), tw, tool_text(&tools, &s.tool_id), Some(s.tool_id.as_str()), &[], &used, &tools, |_| true);
                 let _ = r.tip(tr("The tool in this slot, from the tool library"));
                 match got {
                     Some(crate::toolpick::Picked::Tool(id)) => pick = Some((i, id)),

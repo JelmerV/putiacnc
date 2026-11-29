@@ -104,6 +104,9 @@ pub fn scan(root: &Path, dirs: &[&str]) -> Vec<Found> {
         // the module that tests the scanner itself writes example calls
         if f.ends_with("i18n_tools.rs") || f.ends_with("i18n.rs") { continue; }
         let Ok(src) = std::fs::read_to_string(&f) else { continue };
+        // a checkout with Windows line endings: a text that runs over lines (or goes on after a backslash) means what it means with
+        // plain newlines, as the compiler reads it
+        let src = src.replace("\r\n", "\n");
         let rel = f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
         for x in scan_source(&src, &rel) { if seen.insert(x.key.clone()) { out.push(x); } }
     }

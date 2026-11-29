@@ -6,9 +6,9 @@ N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  6 mm flat end mill. No tool change.
 N80 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
-N90 ; 10000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
+N90 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 N100 ; when you are ready; the spindle starts again by itself.
-N110 ; Cutting:                Down to Z -1 mm. 33 mm of cutting, about 5 s in all.
+N110 ; Cutting:                Down to Z -1 mm. 33 mm of cutting, about 3 s in all.
 N120 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 N130 ; File 2 of 2: 6 mm flat end mill operation 2
 N140 ; Before you start: change to 6 mm flat end mill and touch off Z0 again.
@@ -22,14 +22,14 @@ N210 M8
 N220 G4 P1
 N230 G0 Z5
 N240 ; Tool: 6 mm flat end mill
-N250 M0 Start the spindle at 10000 rpm, then resume
+N250 M0 Start the spindle at 18000 rpm, then resume
 N260 ; Operation 2: inside, tool 6 mm
 N270 G0 X44.618 Y20.015
 N280 G0 Z0.5
-N290 G1 Z0 F300
+N290 G1 Z0 F800
 N300 ; Pass 1
 N310 G1 Z-1
-N320 G1 F1000
+N320 G1 F3000
 N330 G1 X44.122 Y20.078
 N340 G1 X43.645 Y20.187
 N350 G1 X43.153 Y20.354

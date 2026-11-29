@@ -491,6 +491,10 @@ pub struct OpParams {
     #[serde(default, skip_serializing_if = "is_false")] pub troch: bool,
     #[serde(default, rename = "trochSo", skip_serializing_if = "Option::is_none")] pub troch_so: Option<f64>,
     #[serde(default, rename = "wLeave", skip_serializing_if = "Option::is_none")] pub w_leave: Option<f64>,
+    /// How deep each step of the finishing pass goes (mm): `None` = by itself (the whole depth at once when the tool's cut length is known
+    /// and reaches it, else at the depths of the passes before it); `Some(0)` = the whole depth at once; `Some(v)` = steps of at most `v`.
+    /// It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did.
+    #[serde(default, rename = "fPass", skip_serializing_if = "Option::is_none")] pub f_pass: Option<f64>,
     /// 3D relief finishing: the direction of the lines, "x" (default), "y", or "xy" (along X, then along Y over the same surface).
     #[serde(default, rename = "fDir", skip_serializing_if = "Option::is_none")] pub f_dir: Option<String>,
     /// 3D relief detail tool: stepover in % of the tool diameter; `None` = the detail tool's own.
@@ -605,6 +609,8 @@ pub struct FingerSpec {
     pub depth: f64,
     /// Cutter diameter of the dogbone reliefs, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub dog: Option<f64>,
+    /// How far (mm) the dogbones stop short of the corners, for a press fit (`joints::reliefs_with_undercut`); none = full reliefs.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub undercut: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]

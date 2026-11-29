@@ -34,6 +34,8 @@ pub struct Settings {
     pub hide_hints: bool,
     /// The explanatory sentences in the operation cards are hidden (Preferences, Appearance).
     pub hide_card_notes: bool,
+    /// The operation cards show their advanced options (helical entry, clearing, lead-in, air cut, pause, own feeds ...).
+    pub op_advanced: bool,
     /// The language of the interface: "auto" (the system's), or a code such as "en" or "it".
     pub language: Option<String>,
     /// The colour theme: "system" (the desktop's), "light" or "dark".
@@ -75,6 +77,8 @@ pub struct Settings {
     pub dir_project: Option<String>,
     pub dir_svg: Option<String>,
     pub dir_gcode: Option<String>,
+    /// The folder machine files (`.putiamachine`) were last exported to or imported from.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub dir_machine: Option<String>,
     /// The last settings of the bitmap trace dialog (the width is not kept: it depends on the picture and the stock).
     pub trace: Option<putiacnc_core::bitmap::Opts>,
     /// Which way is up when importing a 3D model, per file type.

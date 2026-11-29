@@ -44,6 +44,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.surface.spec = tool.map(|t| surface::defaults(&t, false));
     }
     let tools = app.project.data.tools.clone();
+    // the tools in the machine's tool rack (with their slot): offered first in the cutter picker
+    let rack: Vec<(String, u16)> = app.project.data.machine.as_ref().map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)).collect()).unwrap_or_default();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Surface").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Surface", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -68,7 +70,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     crate::toolmgr::rlabel(ui, lw, tr("Cutter"));
                     let cur = tools.iter().find(|t| t.id == s.tool).map(|t| t.name.replace('″', "\"")).unwrap_or_else(|| "none".into());
                     let cur = crate::widgets::combo_elide(ui, &cur, 230.0);
-                    let (_, pk) = crate::toolpick::picker(ui, "surface_tool", 230.0, cur, Some(s.tool.as_str()), &[], &tools, |t| t.shape == "flat");
+                    let (_, pk) = crate::toolpick::picker(ui, "surface_tool", 230.0, cur, Some(s.tool.as_str()), &rack, &[], &tools, |t| t.shape == "flat");
                     match pk {
                         Some(crate::toolpick::Picked::Tool(id)) => { if let Some(t) = tools.iter().find(|t| t.id == id) { let keep = (s.depth, s.first, s.air); *s = surface::defaults(t, spoil); s.depth = keep.0; s.pass = s.pass.min(s.depth); s.first = keep.1; s.air = keep.2; } }
                         Some(crate::toolpick::Picked::Manage) => app.tools_open = true,

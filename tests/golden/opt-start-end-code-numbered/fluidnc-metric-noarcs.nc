@@ -1,12 +1,12 @@
 N10 (Summary, written by PutiaCNC)
 N20 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-N30 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X20.344)
+N30 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20.344)
 N40 (                        Y3.54.)
 N50 (Tools:                  3 mm flat end mill, 6 mm flat end mill. The program pauses 1 time for)
 N60 (                        you to change the tool -to 6 mm-.)
 N70 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 N80 (                        does not know how long each tool is.)
-N90 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 15 s in all.)
+N90 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 10 s in all.)
 N100 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 N110 (PutiaCNC - FluidNC)
 N120 (Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -16,15 +16,15 @@ N150 M8
 N160 G4 P1
 N170 G0 Z5
 N180 (Tool: 3 mm flat end mill)
-N190 M3 S12000
+N190 M3 S18000
 N200 G4 P2
 N210 (Operation 1: outside, tool 3 mm)
 N220 G0 X20.344 Y3.54
 N230 G0 Z0.5
-N240 G1 Z0 F250
+N240 G1 Z0 F500
 N250 (Pass 1)
 N260 G1 Z-1
-N270 G1 F800
+N270 G1 F1600
 N280 G1 X20.669 Y3.657
 N290 G1 X20.959 Y3.846
 N300 G1 X21.197 Y4.096
@@ -61,15 +61,15 @@ N600 G0 Z5
 N610 M5
 N620 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 N630 (Tool: 6 mm flat end mill)
-N640 M3 S10000
+N640 M3 S18000
 N650 G4 P2
 N660 (Operation 2: inside, tool 6 mm)
 N670 G0 X44.618 Y20.015
 N680 G0 Z0.5
-N690 G1 Z0 F300
+N690 G1 Z0 F800
 N700 (Pass 1)
 N710 G1 Z-1
-N720 G1 F1000
+N720 G1 F3000
 N730 G1 X44.122 Y20.078
 N740 G1 X43.645 Y20.187
 N750 G1 X43.153 Y20.354

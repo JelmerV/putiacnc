@@ -599,16 +599,33 @@ fn group_by_component(comp: &[usize]) -> Vec<Vec<usize>> {
 /// starts at the region nearest to where the tool is), and profiles go nearest first, but never before something inside them (holes and
 /// parts inside another part are cut before the part around them).
 /// A pocket cuts each depth pass over all its rings; the other kinds cut all depths of one job, then the next.
-/// The finishing pass of walls the depth passes left stock on: one pass at full depth when the tool's flutes are long enough for it,
-/// otherwise at every depth again (each only takes the thin stock off).
-#[allow(clippy::too_many_arguments)]
-fn finish_pass(e: &mut Em, c: &OpCtx, fin: &mut [Job], region: &[Path], zs: &[f64], tool: &Tool, depth: f64, k: usize) {
-    if fin.is_empty() { return; }
-    let one = tool.flute > 0.0 && depth <= tool.flute + 1e-9;
-    let fz: Vec<f64> = if one { zs.last().map(|z| vec![*z]).unwrap_or_default() } else { zs.to_vec() };
-    e.op_comment(format!("Operation {}: finishing pass to size{}", k + 1, if one { ", full depth" } else { "" }));
+/// The depths the finishing pass of the walls goes to, from the depths of the passes before it (`zs`, below the top, the last one the
+/// bottom), the tool's cut length (`flute`, 0 = unknown) and what the operation asks (`want`, `OpParams::f_pass`). The second value is
+/// true when a step was made shallower than asked because the flutes do not reach that deep.
+/// - `None`: the whole depth at once when the cut length is known and reaches it, else the depths of the passes before.
+/// - `Some(0)`: the whole depth at once; `Some(v)`: even steps of at most `v`. Never deeper than the cut length, when it is known.
+pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bool) {
+    let Some(&bottom) = zs.last() else { return (vec![], false) };
+    let depth = -bottom;
+    let step = match want {
+        None => return (if flute > 0.0 && depth <= flute + 1e-9 { vec![bottom] } else { zs.to_vec() }, false),
+        Some(v) if v > 1e-6 => v,
+        Some(_) => depth,
+    };
+    let limited = flute > 0.0 && step > flute + 1e-9 && depth > flute + 1e-9;
+    let step = if flute > 0.0 { step.min(flute) } else { step };
+    if depth <= step + 1e-9 { return (vec![bottom], limited); }
+    let n = (depth / step - 1e-9).ceil().max(1.0) as usize;
+    ((1..=n).map(|i| if i == n { bottom } else { bottom * i as f64 / n as f64 }).collect(), limited)
+}
+
+/// The finishing pass of walls the depth passes left stock on, at the depths `fz` (`finish_depths`): each step only takes the thin stock
+/// off, so it can go deeper than the passes before it. `own`: the operation chose its steps (the comment counts them).
+fn finish_pass(e: &mut Em, c: &OpCtx, fin: &mut [Job], region: &[Path], fz: &[f64], own: bool, k: usize) {
+    if fin.is_empty() || fz.is_empty() { return; }
+    e.op_comment(format!("Operation {}: finishing pass to size{}", k + 1, if fz.len() == 1 { ", full depth".to_string() } else if own { format!(", {} steps", fz.len()) } else { String::new() }));
     let guard: Vec<Path> = fin.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
-    run_jobs(e, c, fin, region, &fz, &guard);
+    run_jobs(e, c, fin, region, fz, &guard);
 }
 
 /// The order in which one piece of a pocket's rings are cut: each ring right after the one next to it on the outside (its parent, the ring it
@@ -2029,6 +2046,8 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         // a pass depth of a thousandth of the depth would write millions of passes (and run the computer out of memory)
         if nz > 5000 { return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(depth))), ("un2", &un), ("nz", &nz)])); }
         let zs: Vec<f64> = (0..nz).map(|i| -(depth / nz as f64) * (i as f64 + 1.0)).collect();
+        // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
+        let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.p.f_pass);
         let tab_h = o.p.tab_h.unwrap_or(2.0);
         let tabs_req = o.p.tabs && (kind == "outside" || kind == "inside" || kind == "online"); // open paths on a line are cut without tabs
         let tabs_on = tabs_req && tab_h > 0.0 && tab_h < depth - 1e-6;
@@ -2295,6 +2314,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
                     fin = if kind == "pocket" { off(&region, -rm * S).into_iter().map(|p| Job { p, closed: true, pocket: false, gen: 0, iv: None, troch: false, skin: false, entry: false }).collect() } else { std::mem::take(&mut jobs) };
                     jobs = rough;
                     notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
+                    if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
                 }
             }
         }
@@ -2387,14 +2407,14 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             }
         } else if kind == "pocket" {
             run_jobs(&mut e, &ctx, &mut jobs, &region, &zs, &[]);
-            finish_pass(&mut e, &ctx, &mut fin, &region, &zs, tool, depth, k);
+            finish_pass(&mut e, &ctx, &mut fin, &region, &fz, o.p.f_pass.is_some(), k);
             if let Some(id) = o.p.rest.as_deref() {
                 rest_pass(&mut e, &mut ts, &mut notes, data, o, k, &ctx, &region, tool, id);
             }
         } else {
             let guard: Vec<Path> = jobs.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
             run_jobs(&mut e, &ctx, &mut jobs, &region, &zs, &guard);
-            finish_pass(&mut e, &ctx, &mut fin, &region, &zs, tool, depth, k);
+            finish_pass(&mut e, &ctx, &mut fin, &region, &fz, o.p.f_pass.is_some(), k);
         }
         if e.helix_skipped > 0 {
             notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &e.helix_skipped)]));
@@ -2520,6 +2540,51 @@ mod to_fixed_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_finishing_pass_goes_full_depth_or_in_its_own_steps() {
+        let zs = [-3.0, -6.0, -9.0];
+        // by itself: the passes' depths, or the whole depth when the cut length is known and reaches it
+        assert_eq!(finish_depths(&zs, 0.0, None), (zs.to_vec(), false));
+        assert_eq!(finish_depths(&zs, 12.0, None), (vec![-9.0], false));
+        assert_eq!(finish_depths(&zs, 8.0, None), (zs.to_vec(), false));
+        // the whole depth at once
+        assert_eq!(finish_depths(&zs, 0.0, Some(0.0)), (vec![-9.0], false));
+        // even steps of at most 5 mm: two of 4.5
+        assert_eq!(finish_depths(&zs, 0.0, Some(5.0)), (vec![-4.5, -9.0], false));
+        // never deeper than the flutes reach: full depth asked with a 4 mm cut length is three steps of 3, and says so
+        assert_eq!(finish_depths(&zs, 4.0, Some(0.0)), (vec![-3.0, -6.0, -9.0], true));
+        assert_eq!(finish_depths(&[], 4.0, Some(0.0)), (vec![], false));
+    }
+
+    #[test]
+    fn a_profile_finishing_pass_follows_its_depth_setting() {
+        let mut d = crate::shapes::blank_project().data;
+        d.loops.clear();
+        d.loops.push(crate::shapes::new_rect([20.0, 20.0], [60.0, 50.0], 0.0, 1));
+        d.ops.clear();
+        let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let mut p = crate::shapes::default_op_params(&tool);
+        p.kind = "outside".into(); p.depth = 9.0; p.pass_depth = Some(3.0); p.w_leave = Some(0.2); p.tabs = false;
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
+        d.stock.t = 12.0;
+        // the comment of the finishing pass, the deepest Z it reaches, and how long the program takes
+        let finish = |d: &ProjectData| -> (String, f64, f64) {
+            let out = generate(d, Units::Metric).unwrap();
+            let at = out.lines.iter().position(|l| l.contains("finishing pass to size")).expect("a finishing pass");
+            let deepest = out.lines[at..].iter().flat_map(|l| l.split_whitespace()).filter_map(|w| w.strip_prefix('Z')).filter_map(|v| v.parse::<f64>().ok()).fold(0.0_f64, f64::min);
+            let t = out.timing(d.ops.len());
+            (out.lines[at].clone(), deepest, t.ops.iter().map(|o| o.total()).sum())
+        };
+        let (c, z, t_auto) = finish(&d);
+        assert!(c.ends_with("to size)") && z == -9.0, "by itself, cut length unknown: the depths of the passes, as before ({c}, {z})");
+        d.ops[0].p.f_pass = Some(0.0);
+        let (c, z, t_full) = finish(&d);
+        assert!(c.contains("full depth") && z == -9.0, "{c}, {z}");
+        d.ops[0].p.f_pass = Some(5.0);
+        let (c, z, t_steps) = finish(&d);
+        assert!(c.contains("2 steps") && z == -9.0, "{c}, {z}");
+        assert!(t_full < t_steps && t_steps < t_auto, "fewer finishing steps save time: {t_full} {t_steps} {t_auto}");
+    }
     #[test]
     fn the_floor_the_end_mill_cannot_reach_is_its_square_corners_and_narrow_parts() {
         let sq = |w: f64, h: f64| -> Path { vec![[0, 0], [(w * S) as i64, 0], [(w * S) as i64, (h * S) as i64], [0, (h * S) as i64]].into_iter().map(|p| [p[0], p[1]]).collect() };

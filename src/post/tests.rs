@@ -844,10 +844,10 @@ fn the_tx35_manifest_of_the_spec_is_the_shipped_one() {
     assert_eq!((c.arcs, c.tool_change, c.tool_numbers, c.length_offset, c.spindle, c.dwell, c.comments),
                (ArcSupport::Xy, ToolChangeMode::Atc, ToolNumbers::Required, true, SpindleCtl::Controlled, DwellUnit::None, CommentStyle::None));
     assert_eq!(p.properties().iter().map(|p| (p.key.as_str(), p.default.clone())).collect::<Vec<_>>(),
-               vec![("arcs", PropValue::Bool(true)), ("park_z", PropValue::Number(29.52)), ("preselect_next_tool", PropValue::Bool(false)), ("stop_spindle_before_tool_change", PropValue::Bool(true))]);
+               vec![("arcs", PropValue::Bool(true)), ("park_z", PropValue::Number(29.52)), ("preselect_next_tool", PropValue::Bool(false)), ("start_feed", PropValue::Number(5000.0)), ("stop_spindle_before_tool_change", PropValue::Bool(true))]);
     let t = render_with(&p, &test_program(c)).lines;
     // the VCarve header, then the first tool with no lift before it (no work Z before G43) and no M5 (the spindle has not run)
-    assert_eq!(&t[..9], &["G0 G28 G91", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21", "M06T1", "G43H1", "S18000M03", "G0X10.000Y-2.500"]);
+    assert_eq!(&t[..9], &["G0 G28 G91 F5000", "G54", "G17 G80 G49 G0 G40 G90", "G53 G0 Z0", "G21", "M06T1", "G43H1", "S18000M03", "G0X10.000Y-2.500"]);
     assert_eq!(t[9], "G0Z5.000", "Z alone after X and Y");
     // the tool change: one M5 (the program's SpindleOff), one spindle start, X and Y, then Z alone
     let i = t.iter().position(|l| l == "M06T2").unwrap();

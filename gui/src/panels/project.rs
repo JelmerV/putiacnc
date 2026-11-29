@@ -400,6 +400,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         // the tools the operations use, in order of first use: the tool pickers offer them first
         let mut job_tools: Vec<String> = Vec::new();
         for o in &d.ops { for t in std::iter::once(&o.p.tool).chain(o.p.tool2.iter()).chain(o.p.rest.iter()) { if !t.is_empty() && !job_tools.contains(t) { job_tools.push(t.clone()); } } }
+        // the tools in the machine's tool rack (with their slot): the tool pickers offer them first, they are loaded already
+        let rack_tools: Vec<(String, u16)> = d.machine.as_ref().map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)).collect()).unwrap_or_default();
         let machine_now = d.machine.clone();
         let cut_mat = d.stock.cut.clone();
         let mut act_remove: Option<usize> = None;
@@ -446,7 +448,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
                 let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
                 if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
-                let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.")));
+                let resp = resp.on_hover_text(format!("{}\n{details}",tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.")));
                 resp.context_menu(|ui|{if let Some(p)=crate::presetui::save_menu(ui,o,d){saved_preset=Some((id,p));}});
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);
@@ -499,6 +501,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     // Ctrl or Shift: this operation joins (or leaves) the ones edited together, and its shapes join the selection
                     let adds = |m: &egui::Modifiers| m.ctrl || m.command || m.shift;
                     let add = ui.input(|x| adds(&x.modifiers) || x.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if adds(modifiers))));
+                    // a plain click also opens or closes the card (Ctrl/Shift only picks it for editing together)
+                    if !add { if folded { collapsed.remove(&id); } else { collapsed.insert(id); } }
                     *op_sel = crate::multiopui::click(op_sel, id, add);
                     let mine = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(k, _)| k);
                     if add { *sel = d.loops.iter().enumerate().filter(|(_, l)| op_sel.iter().any(|o| l.uses_operation(*o))).map(|(k, _)| k).collect(); } else { *sel = mine.collect(); }
@@ -614,7 +618,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         rlabel(ui, l1, tr("Tool"));
                         let cur = tools.iter().find(|t| t.id == p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                         let cur = elide(ui, &cur, tool_w - 30.0);
-                        let (r, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &job_tools, &tools, |t| matches!(t.shape.as_str(), "vbit" | "engrave" | "taper"));
+                        let (r, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| matches!(t.shape.as_str(), "vbit" | "engrave" | "taper"));
                         r.tip(tr("A V-bit or an engraving bit: the narrower its angle, the finer the lines"));
                         match pk { Some(crate::toolpick::Picked::Tool(t)) => { p.tool = t; changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                     });
@@ -622,7 +626,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Depth"));
-                        if dl_w(ui, 48.0, &mut p.depth, 0.05, 50.0, "") { changed = true; }
+                        if dl_w(ui, 58.0, &mut p.depth, 0.05, 50.0, "") { changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         ui.weak(tr("for black"));
                     });
@@ -654,7 +658,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Depth"));
-                        if dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, &mut p.depth, 0.01, 1000.0, "") { p.d_man = true; changed = true; }
+                        if dl_w(ui, 58.0, &mut p.depth, 0.01, 1000.0, "") { p.d_man = true; changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         if p.d_man {
                             if reset_button(ui, tr("Follow the model's height again")) { p.d_man = false; changed = true; }
@@ -778,7 +782,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     let cur = p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                                     let w = (ui.available_width() - 100.0).max(100.0);
                                     let cur = elide(ui, &cur, w - 30.0);
-                                    let (r2, pk2) = crate::toolpick::picker(ui, ("optooldetail", id), w, cur, p.rest.as_deref(), &job_tools, tools_ref, |t| t.shape == "ball" && t.dia < md - 1e-9);
+                                    let (r2, pk2) = crate::toolpick::picker(ui, ("optooldetail", id), w, cur, p.rest.as_deref(), &rack_tools, &job_tools, tools_ref, |t| t.shape == "ball" && t.dia < md - 1e-9);
                                     match pk2 { Some(crate::toolpick::Picked::Tool(t)) => { p.rest = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                                     r2.tip(tr("A smaller ball nose that finishes only the places the finishing tool could not reach: narrow grooves, fine points and inside corners (rest machining)"));
                                     if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Finish everything with the tool above")).clicked() { p.rest = None; changed = true; }
@@ -812,7 +816,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         rlabel(ui, l1, if p.kind == "relief" { tr("Finish") } else { tr("Tool") });
                         let cur = tools.iter().find(|t| t.id == p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                         let cur = elide(ui, &cur, tool_w - 30.0);
-                        let (_, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &job_tools, &tools, |t| (t.shape == "pen") == (p.kind == "draw"));
+                        let (_, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| (t.shape == "pen") == (p.kind == "draw"));
                         match pk { Some(crate::toolpick::Picked::Tool(t)) => { p.tool = t; changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                         if has_ramp {
                             let rest = ui.available_width() - ramp_w;
@@ -831,7 +835,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             rlabel(ui, l1, tr("Corners"));
                             let cur = p.rest.as_ref().and_then(|id| tools.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("leave as they are").into());
                             let cur = elide(ui, &cur, tool_w - 30.0);
-                            let (r2, pk2) = crate::toolpick::picker(ui, ("optoolrest", id), tool_w, cur, p.rest.as_deref(), &job_tools, &tools, |t| t.shape == "flat" && t.dia < md - 1e-9);
+                            let (r2, pk2) = crate::toolpick::picker(ui, ("optoolrest", id), tool_w, cur, p.rest.as_deref(), &rack_tools, &job_tools, &tools, |t| t.shape == "flat" && t.dia < md - 1e-9);
                             match pk2 { Some(crate::toolpick::Picked::Tool(t)) => { p.rest = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                             r2.tip(tr("A smaller flat end mill that clears the corners and narrow parts the tool above cannot reach, after it has cut the pocket (rest machining)"));
                             if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Leave the corners as the main tool cuts them")).clicked() { p.rest = None; changed = true; }
@@ -851,6 +855,28 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 ui.weak(crate::widgets::len_unit(ui));
                             }
                         });
+                        // how deep each step of the finishing pass goes: it only takes the thin layer left on the walls, so it can go deeper
+                        if p.w_leave.is_some() {
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = sp;
+                                rlabel(ui, l1, "");
+                                let names = [tr("Automatic depth"), tr("Full depth at once"), tr("In steps of")];
+                                let cur = match p.f_pass { None => 0, Some(v) if v <= 1e-6 => 1, Some(_) => 2 };
+                                let mut pick = cur;
+                                egui::ComboBox::from_id_source(("fpass", id)).width(crate::widgets::combo_fit(ui, &names)).selected_text(names[cur]).show_ui(ui, |ui| {
+                                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut pick, i, *n); }
+                                }).response.on_hover_text(tr("How deep each step of the finishing pass goes. It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did and save time. Automatic: the whole depth at once when the tool's cut length is set and reaches it, otherwise at the depths of the passes before it. Never deeper than the tool's cut length when that is set"));
+                                if pick != cur {
+                                    p.f_pass = match pick { 0 => None, 1 => Some(0.0), _ => Some(p.pass_depth.or_else(|| tools.iter().find(|t| t.id == p.tool).map(|t| t.pd)).unwrap_or(1.0) * 2.0) };
+                                    changed = true;
+                                }
+                                if let Some(v) = p.f_pass.as_mut().filter(|v| **v > 1e-6) {
+                                    if dl_w(ui, 58.0, v, 0.1, 1000.0, "") { changed = true; }
+                                    ui.weak(crate::widgets::len_unit(ui));
+                                }
+                            });
+                        }
                     }
                     if p.kind == "draw" {
                         // a pen: down at the paper (or a little into it, for a spring-loaded holder), up a few millimetres between strokes
@@ -942,7 +968,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             rlabel(ui, l1, match p.kind.as_str() { "relief" => tr("Rough"), "vcarve" => tr("Clear with"), _ => tr("Flat") });
                             let cur = p.tool2.as_ref().and_then(|id| tools.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                             let cur = elide(ui, &cur, tool_w - 30.0);
-                            let (r2, pk2) = crate::toolpick::picker(ui, ("optool2", id), tool_w, cur, p.tool2.as_deref(), &job_tools, &tools, |t| t.shape == "flat");
+                            let (r2, pk2) = crate::toolpick::picker(ui, ("optool2", id), tool_w, cur, p.tool2.as_deref(), &rack_tools, &job_tools, &tools, |t| t.shape == "flat");
                             match pk2 { Some(crate::toolpick::Picked::Tool(t)) => {
                                 // a V-carve given a clearing tool gets its flat floor at half the depth right away, so choosing the tool does something
                                 if p.kind == "vcarve" && p.flat.is_none() { p.flat = Some(p.depth / 2.0); }
@@ -1051,7 +1077,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let (w_mm, w_pass, w_cnt, w_rst) = (tw_of(ui, crate::widgets::len_unit(ui)), tw_of(ui, tr("Pass")), tw_of(ui, tr("00 passes")), 28.0);
                         // short fields; whatever width is left is shared out as gaps between the three groups
                         // as wide as the fields can usefully be (in inches: a value like 12.3456 at full size)
-                        let fw0: f32 = if crate::widgets::inches(ui) { 64.0 } else { 42.0 };
+                        // (in mm room for a value like 17.55 at full size: a narrower field shrinks the text of a decimal until it is hard to read)
+                        let fw0: f32 = if crate::widgets::inches(ui) { 64.0 } else { 58.0 };
                         // in a language with longer words the fields give way a little, rather than the row pushing the card wider than the panel
                         let mut rest = l1 + w_pass + 2.0 * w_mm + w_cnt + w_rst + 7.0 * sp;
                         let mut sp = sp;
@@ -1195,7 +1222,23 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                       });
                     }
                 }
-                if ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
+                // the options most jobs never touch sit behind one toggle (one for every card); an option that is on always shows
+                let adv = {
+                    let n_on = [p.helix, p.adaptive || p.troch, p.cslow.is_some(), p.lead.is_some(), p.air, p.pause.is_some(), p.custom.is_some() || p.custom2.is_some()].iter().filter(|b| **b).count();
+                    let mut adv = crate::widgets::op_advanced(ui.ctx());
+                    let r = ui.horizontal(|ui| {
+                        ui.add_space(6.0);
+                        let text = if n_on > 0 && !adv { tr_n(n_on as u64, "Advanced options ({n} on)", "Advanced options ({n} on)") } else { tr("Advanced options").to_string() };
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw(ui, &text) + 20.0, 20.0), egui::Sense::click());
+                        let col = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
+                        paint_icon(ui.painter(), if adv { Icon::ChevD } else { Icon::ChevR }, egui::pos2(rect.min.x + 7.0, rect.center().y), col, 0.5);
+                        ui.painter().text(egui::pos2(rect.min.x + 18.0, rect.center().y), egui::Align2::LEFT_CENTER, &text, egui::TextStyle::Body.resolve(ui.style()), col);
+                        resp
+                    }).inner.tip(tr("Show or hide the options most jobs do not need: helical entry, clearing strategy, slowing in corners, lead-in, air cut, a pause afterwards and this operation's own feeds and speeds. An option that is on is always shown. The choice is the same for every operation"));
+                    if r.clicked() { adv = !adv; crate::widgets::set_op_advanced(ui.ctx(), adv); }
+                    adv
+                };
+                if (adv || p.helix) && ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
                         // not with a lead-in arc, which already enters the cut gently
@@ -1226,7 +1269,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if p.kind == "pocket" {
+                if (adv || p.adaptive || p.troch) && p.kind == "pocket" {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
                         ui.label(tr("Clearing"));
@@ -1254,7 +1297,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
+                if (adv || p.cslow.is_some()) && ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
                     ui.horizontal(|ui| {
                         let mut on = p.cslow.is_some();
                         ui.add_space(6.0);
@@ -1270,7 +1313,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if ["outside", "inside"].contains(&p.kind.as_str()) {
+                if (adv || p.lead.is_some()) && ["outside", "inside"].contains(&p.kind.as_str()) {
                     ui.horizontal(|ui| {
                         let mut on = p.lead.is_some();
                         ui.add_space(6.0);
@@ -1287,8 +1330,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                changed |= ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut p.air, if p.kind == "draw" { tr("Air run (pen 10 mm above the paper)") } else { tr("Air cut (run without cutting)") }).tip(tr("Runs this operation 10 mm above the stock (more for an operation deeper than 8 mm, so it never touches the stock) to check the movements")).changed() }).inner;
-                {
+                if adv || p.air { changed |= ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut p.air, if p.kind == "draw" { tr("Air run (pen 10 mm above the paper)") } else { tr("Air cut (run without cutting)") }).tip(tr("Runs this operation 10 mm above the stock (more for an operation deeper than 8 mm, so it never touches the stock) to check the movements")).changed() }).inner; }
+                if adv || p.pause.is_some() {
                     let mut on = p.pause.is_some();
                     if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Pause afterwards")).tip(tr("When this operation is done the tool lifts, the spindle stops and the program waits until you resume it: flip the stock, move a clamp, clear the chips.")).changed() }).inner {
                         p.pause = if on { Some(String::new()) } else { None };
@@ -1302,7 +1345,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     }
                 }
                 // this operation's own spindle speed, feeds and stepover: one block for the tool, and for an inlay (or a V-carve with a flat floor) one for each of its two tools
-                if p.kind != "relief" && p.kind != "draw" {
+                if (adv || p.custom.is_some() || p.custom2.is_some()) && p.kind != "relief" && p.kind != "draw" {
                     let two = matches!(p.kind.as_str(), "inlay" | "plug") || p.flat_mill().is_some();
                     let mut on = p.custom.is_some() || p.custom2.is_some();
                     if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed, feeds and stepover than the tool's for this operation only. Values you leave alone keep following the tool.")).changed() }).inner {

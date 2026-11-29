@@ -6,11 +6,11 @@ N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  3 mm flat end mill, 6 mm flat end mill. No tool change.
 N80 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-N90 ; 12000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
-N100 ; then touch off Z 0 and resume', 'Start the spindle at 10000 rpm, then
+N90 ; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
+N100 ; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
 N110 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 N120 ; ready; the spindle starts again by itself.
-N130 ; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 11 s in all.
+N130 ; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 6 s in all.
 N140 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 N150 ; PutiaCNC - Marlin (no spindle control)
 N160 ; Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -22,14 +22,14 @@ N210 M8
 N220 G4 P1
 N230 G0 Z5
 N240 ; Tool: 3 mm flat end mill
-N250 M0 Start the spindle at 12000 rpm, then resume
+N250 M0 Start the spindle at 18000 rpm, then resume
 N260 ; Operation 1: outside, tool 3 mm
 N270 G0 X20.344 Y3.54
 N280 G0 Z0.5
-N290 G1 Z0 F250
+N290 G1 Z0 F500
 N300 ; Pass 1
 N310 G1 Z-1
-N320 G1 F800
+N320 G1 F1600
 N330 G1 X20.669 Y3.657
 N340 G1 X20.959 Y3.846
 N350 G1 X21.197 Y4.096
@@ -65,14 +65,14 @@ N640 G1 X20.344 Y3.54
 N650 G0 Z5
 N660 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 N670 ; Tool: 6 mm flat end mill
-N680 M0 Start the spindle at 10000 rpm, then resume
+N680 M0 Start the spindle at 18000 rpm, then resume
 N690 ; Operation 2: inside, tool 6 mm
 N700 G0 X44.618 Y20.015
 N710 G0 Z0.5
-N720 G1 Z0 F300
+N720 G1 Z0 F800
 N730 ; Pass 1
 N740 G1 Z-1
-N750 G1 F1000
+N750 G1 F3000
 N760 G1 X44.122 Y20.078
 N770 G1 X43.645 Y20.187
 N780 G1 X43.153 Y20.354

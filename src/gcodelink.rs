@@ -139,7 +139,7 @@ mod tests {
         }
         // the header written by VCarve's on_open is one event: G0 G28 G91 ... G21
         let open = event_lines(&out.source, 0);
-        assert_eq!((out.lines[open.start].as_str(), out.lines[open.end - 1].as_str()), ("G0 G28 G91", "G21"));
+        assert_eq!((out.lines[open.start].as_str(), out.lines[open.end - 1].as_str()), ("G0 G28 G91 F5000", "G21"));
     }
 
     #[test]

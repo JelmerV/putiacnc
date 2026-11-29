@@ -72,12 +72,31 @@ pub struct State {
     pub last_upload: Option<std::time::Instant>,
     pub glres: std::sync::Arc<std::sync::Mutex<GlRes>>,
     pub pending: std::sync::Arc<std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>>,
+    /// The simulation being made on a worker thread (`prepare`): ahead of the view being opened, or while it waits for it.
+    pub prep: Option<Prep>,
+    /// The view is waiting for `prep`: it shows that it is getting ready.
+    pub loading: bool,
+    /// Since when (seconds) the simulation has been catching up with the play position: a card says so only when it takes a while, not
+    /// on every step along the timeline.
+    pub catch_since: Option<f64>,
+    /// The program version the 2D view has had on screen, and since when (seconds): the work ahead starts once it has settled.
+    pub seen: (u64, f64),
 }
+
+/// What a simulation is made for: the program version, the part and the operations left out.
+type PrepKey = (u64, usize, Vec<bool>);
+
+/// A simulation made on a worker thread: the stock cut by the whole program, and the program read back as steps.
+pub struct Prep { key: PrepKey, rx: std::sync::mpsc::Receiver<(Sim, putiacnc_core::replay::Replay)> }
+
+/// Whether the simulation is made on a worker thread. The tests build it in the frame, so that a few frames give a finished view.
+const BACKGROUND: bool = !cfg!(test);
 
 impl Default for State {
     fn default() -> Self {
         State { sim: None, part: 0, built_part: 0, goto_mv: None, rp: Default::default(), goto_line: None, step_lines: vec![], stops: vec![], spindle: vec![], ver: u64::MAX, yaw: -1.15, pitch: 0.62, dist: 300.0, target: [0.0; 3], ortho: false, back: 1000.0, framed: false, anim: None, cum: vec![], hid: vec![], total: 0.0, t: 0.0,
-            playing: false, speed_idx: 2, init_frac: None, gen: 0, uploaded: None, catching_up: false, last_upload: None, glres: Default::default(), pending: Default::default() }
+            playing: false, speed_idx: 2, init_frac: None, gen: 0, uploaded: None, catching_up: false, last_upload: None, glres: Default::default(), pending: Default::default(),
+            prep: None, loading: false, catch_since: None, seen: (u64::MAX, 0.0) }
     }
 }
 
@@ -138,27 +157,94 @@ fn fmt_time(min: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// The operations the 3D view leaves out: the hidden ones, or all but the one shown alone.
+fn hidden(app: &App) -> Vec<bool> {
+    app.project.data.ops.iter().map(|o| match app.solo_op {Some(id)=>id!=o.id,None=>app.project.data.hidden_ops.contains(&o.id)}).collect()
+}
+
+/// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
+fn cells(stk: &putiacnc_core::model::Stock) -> usize { (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize }
+
+/// Makes the simulation for `key` on a worker thread: the stock, the program read back as steps, and the stock cut by all of it (the
+/// view opens at the end of the program). Stopped work is simply dropped: a newer program makes a newer `Prep`.
+fn spawn_prep(data: &putiacnc_core::ProjectData, out: &putiacnc_core::toolpath::Output, key: PrepKey) -> Prep {
+    let (data, lines, hid) = (data.clone(), out.lines.clone(), key.2.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("3d-preview".into()).spawn(move || {
+        let mut sim = Sim::new(&data, cells(&data.stock));
+        sim.skip = hid;
+        let rp = putiacnc_core::replay::replay(&lines, &data);
+        sim.advance_for(&rp.moves, rp.moves.len(), None);
+        let _ = tx.send((sim, rp));
+    });
+    Prep { key, rx }
+}
+
+/// Gets the 3D view ready while the drawing is on screen, so that opening it is quick: once the program has stayed the same for a
+/// moment, its simulation is made on a worker thread (`sync` takes it when the view opens). Called every frame the 3D view is not shown.
+pub fn prepare(app: &mut App, ctx: &egui::Context) {
+    if !BACKGROUND || app.gen_stale() || app.v3.part != 0 { return; }
+    let Some(out) = app.output.as_ref() else { return };
+    let now = ctx.input(|i| i.time);
+    if app.v3.seen.0 != app.out_ver { app.v3.seen = (app.out_ver, now); }
+    // a program that is still being edited would be simulated for nothing
+    if now - app.v3.seen.1 < 0.6 { ctx.request_repaint_after(std::time::Duration::from_millis(650)); return; }
+    let key: PrepKey = (app.out_ver, 0, hidden(app));
+    let st = &app.v3;
+    let built = st.sim.is_some() && st.ver == key.0 && st.built_part == 0 && st.hid == key.2;
+    if built || st.prep.as_ref().is_some_and(|p| p.key == key) { return; }
+    app.v3.prep = Some(spawn_prep(&app.project.data, out, key));
+}
+
+/// Draws a small "getting ready" card in the middle of the 3D view.
+fn loading_card(ctx: &egui::Context, rect: Rect, text: &str) {
+    egui::Area::new(egui::Id::new("v3_loading")).order(egui::Order::Middle).pivot(egui::Align2::CENTER_CENTER).fixed_pos(rect.center()).interactable(false).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).show(ui, |ui| {
+            ui.horizontal(|ui| { ui.add(egui::Spinner::new().size(18.0)); ui.label(text); });
+        });
+    });
+    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+}
+
 /// Keep the simulation in step with the toolpath and the playback position.
 fn sync(app: &mut App, ctx: &egui::Context) {
     if app.v3.part > app.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
+    let hid = hidden(app);
     let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.project.data, app.output.as_ref()) };
     let st = &mut app.v3;
-    let hid: Vec<bool> = app.project.data.ops.iter().map(|o| match app.solo_op {Some(id)=>id!=o.id,None=>app.project.data.hidden_ops.contains(&o.id)}).collect();
+    st.loading = false;
     let only_hid = st.sim.is_some() && st.ver == app.out_ver && st.built_part == st.part && st.hid != hid;
     if st.sim.is_none() || st.ver != app.out_ver || st.built_part != st.part || only_hid {
+        // made on a worker thread: take it when it is done, start it when it is not on its way; until then the view shows what it had
+        let mut made: Option<(Sim, putiacnc_core::replay::Replay)> = None;
+        if BACKGROUND {
+            if let Some(o) = out {
+                let key: PrepKey = (app.out_ver, st.part, hid.clone());
+                if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(data, o, key)); }
+                match st.prep.as_ref().map(|p| p.rx.try_recv()) {
+                    Some(Ok(m)) => { made = Some(m); st.prep = None; }
+                    Some(Err(std::sync::mpsc::TryRecvError::Empty)) => { st.loading = true; ctx.request_repaint_after(std::time::Duration::from_millis(30)); return; }
+                    // the worker failed: make it here instead
+                    _ => { st.prep = None; }
+                }
+            }
+        }
         let other_part = st.built_part != st.part;
         let was_end = st.t >= st.total - 1e-9 || other_part;
         let frac = if st.total > 0.0 { st.t / st.total } else { 0.0 };
-        let stk = &data.stock;
-        // the height texture is at most 4096 texels wide
-        let cap = (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize;
-        let mut sim = Sim::new(data, cap);
-        sim.skip = hid.clone();
+        let (sim, rp) = match made {
+            Some(m) => m,
+            None => {
+                let mut sim = Sim::new(data, cells(&data.stock));
+                sim.skip = hid.clone();
+                (sim, out.map(|o| putiacnc_core::replay::replay(&o.lines, data)).unwrap_or_default())
+            }
+        };
         st.sim = Some(sim);
         st.hid = hid.clone();
         st.gen += 1;
         let mut acc = 0.0;
-        st.rp = std::sync::Arc::new(out.map(|o| putiacnc_core::replay::replay(&o.lines, data)).unwrap_or_default());
+        st.rp = std::sync::Arc::new(rp);
         st.step_lines = st.rp.info.iter().map(|i| i.line).collect();
         let cum: Vec<f64> = st.rp.moves.iter().map(|m| { if !hid.get(m.op).copied().unwrap_or(false) { acc += m.dt; } acc }).collect();
         st.cum = cum;
@@ -386,6 +472,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // the view cube, top right
     crate::viewcube::show(&ctx, app, rect);
+    // the simulation is still being made, or still cutting its way to the play position
+    if app.v3.loading { loading_card(&ctx, rect, tr("Preparing the 3D preview…")); }
+    else if app.v3.catching_up {
+        let now = ctx.input(|i| i.time);
+        let since = *app.v3.catch_since.get_or_insert(now);
+        if now - since > 0.5 { loading_card(&ctx, rect, tr("Cutting the stock…")); }
+    } else { app.v3.catch_since = None; }
 
     let cam = Cam::new(&app.v3, rect);
     let Some(sim) = app.v3.sim.as_ref() else { return };
@@ -871,9 +964,16 @@ fn build(gl: &glow::Context, sv: eframe::egui_glow::ShaderVersion) -> Result<(gl
     }
 }
 
-fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
-    let gl: &glow::Context = painter.gl();
-    let mut r = res.lock().unwrap();
+/// Compiles the 3D view's shaders while the drawing is on screen (a one-pixel paint that draws nothing), so that the first opening of the
+/// view does not wait for the graphics driver.
+pub fn warm_gl(ui: &Ui, app: &App) {
+    if app.v3.glres.lock().is_ok_and(|r| r.tried) { return; }
+    let rect = Rect::from_min_size(ui.max_rect().min, Vec2::splat(1.0));
+    let glres = app.v3.glres.clone();
+    ui.painter().add(egui::PaintCallback { rect, callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |_info, p| { let mut r = glres.lock().unwrap(); compile(&mut r, p.gl()); })) });
+}
+
+fn compile(r: &mut GlRes, gl: &glow::Context) {
     if !r.tried {
         r.tried = true;
         let sv = eframe::egui_glow::ShaderVersion::get(gl);
@@ -884,6 +984,12 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usi
             }
         } else { eprintln!("3D preview needs OpenGL 3.1 or newer"); }
     }
+}
+
+fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
+    let gl: &glow::Context = painter.gl();
+    let mut r = res.lock().unwrap();
+    compile(&mut r, gl);
     if !r.ok { return; }
     unsafe {
         gl.active_texture(glow::TEXTURE1);
@@ -1004,5 +1110,38 @@ mod solo_tests {
         assert_eq!(app.output.as_ref().unwrap().lines,program);
         app.solo_op=None;for _ in 0..4 {frame(&mut app);}
         assert_eq!(app.v3.hid,vec![true,false]);
+    }
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+    /// Moving the play position back along the timeline keeps the simulation (no rebuild) and starts from a kept copy of the surface,
+    /// not from the uncut stock.
+    #[test]
+    fn scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock() {
+        let mut app = App::new(None);
+        app.project = putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.regenerate();
+        app.view_tab = ViewTab::Preview;
+        let ctx = egui::Context::default();
+        let mut t = 0.0;
+        let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };
+        for _ in 0..40 { frame(&mut app); if app.v3.sim.is_some() && !app.v3.catching_up && app.v3.ver == app.out_ver { break; } }
+        let n = app.v3.rp.moves.len();
+        assert!(n > 20 && app.v3.sim.as_ref().unwrap().done == n, "built to the end");
+        let gen = app.v3.gen;
+        for frac in [0.6, 0.3, 0.55, 0.35] {
+            let before = app.v3.sim.as_ref().unwrap().replayed;
+            app.v3.t = app.v3.total * frac;
+            for _ in 0..5 { frame(&mut app); }
+            let idx = app.v3.cum.partition_point(|&c| c <= app.v3.t + 1e-12);
+            let sim = app.v3.sim.as_ref().unwrap();
+            assert_eq!(app.v3.gen, gen, "the simulation is not made again");
+            assert_eq!(sim.done, idx, "at {frac}");
+            // from the uncut stock it would cut all `idx` moves again; from the nearest kept copy only the few after it
+            let work = (sim.replayed - before) as usize;
+            assert!(work <= n / 4 && work < idx, "at {frac}: {work} moves cut again to reach step {idx} of {n}");
+        }
     }
 }

@@ -1,9 +1,9 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X140.264)
+(Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X140.264)
 (                        Y43.416.)
 (Tools:                  1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z -12 mm. 4704 mm of cutting, about 7 min 16 s in all.)
+(Cutting:                Down to Z -12 mm. 4704 mm of cutting, about 3 min 19 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 1 of 2: 1/8in flat end mill operations 1, 2)
 (PutiaCNC - GRBL)
@@ -11,14 +11,14 @@
 G21 G90 G17 G94 G54
 G0 Z5
 (Tool: 1/8in flat end mill)
-M3 S12000
+M3 S18000
 G4 P2
 (Operation 1: outside, tool 3.175 mm)
 G0 X140.264 Y43.416
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F600
 (Pass 1)
-G1 F800
+G1 F1800
 G1 X141.155 Y43.47 Z-0.006
 G1 X142.281 Y43.639 Z-0.013
 G1 X143.382 Y43.917 Z-0.02
@@ -444,38 +444,38 @@ G1 X58.884 Y43.466 Z-9.48
 G1 X59.736 Y43.416 Z-9.485
 G1 X140.264 Z-10
 (Pass 6)
-G1 Z-12 F250
-G3 X151.588 Y55 I-0.261 J11.583 F800
+G1 Z-12 F600
+G3 X151.588 Y55 I-0.261 J11.583 F1800
 G1 Y72.079
-G1 Z-10 F250
-G1 Y80.254 F800
-G1 Z-12 F250
-G1 Y95 F800
+G1 Z-10 F600
+G1 Y80.254 F1800
+G1 Z-12 F600
+G1 Y95 F1800
 G3 X140.264 Y106.584 I-11.587 J0
 G1 X102.92 Y106.579
-G1 Z-10 F250
-G1 X94.745 Y106.578 F800
-G1 Z-12 F250
-G1 X59.412 Y106.573 F800
+G1 Z-10 F600
+G1 X94.745 Y106.578 F1800
+G1 Z-12 F600
+G1 X59.412 Y106.573 F1800
 G3 X48.427 Y95.588 I0.591 J-11.576
 G1 X48.421 Y77.921
-G1 Z-10 F250
-G1 X48.418 Y69.746 F800
-G1 Z-12 F250
-G1 X48.413 Y54.981 F800
+G1 Z-10 F600
+G1 X48.418 Y69.746 F1800
+G1 Z-12 F600
+G1 X48.413 Y54.981 F1800
 G3 X59.736 Y43.416 I11.584 J0.016
 G1 X97.078
-G1 Z-10 F250
-G1 X105.253 F800
-G1 Z-12 F250
-G1 X140.264 F800
+G1 Z-10 F600
+G1 X105.253 F1800
+G1 Z-12 F600
+G1 X140.264 F1800
 G0 Z5
 (Operation 2: pocket, tool 3.175 mm)
 G0 X139.413 Y55.588
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F600
 (Pass 1)
-G1 F800
+G1 F1800
 G1 X60.588 Z-0.67
 G1 Y94.413 Z-1
 G1 X139.413 Z-1.67

@@ -1,12 +1,12 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X20.344)
+(Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20.344)
 (                        Y3.54.)
 (Tools:                  3 mm flat end mill, 6 mm flat end mill. The program pauses 1 time for)
 (                        you to change the tool -to 6 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -1 mm. 94 mm of cutting, about 15 s in all.)
+(Cutting:                Down to Z -1 mm. 94 mm of cutting, about 10 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PutiaCNC - grblHAL)
 (Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -16,15 +16,15 @@ M8
 G4 P1
 G0 Z5
 (Tool: 3 mm flat end mill)
-M3 S12000
+M3 S18000
 G4 P2
 (Operation 1: outside, tool 3 mm)
 G0 X20.344 Y3.54
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F500
 (Pass 1)
 G1 Z-1
-G1 F800
+G1 F1600
 G1 X20.669 Y3.657
 G1 X20.959 Y3.846
 G1 X21.197 Y4.096
@@ -61,15 +61,15 @@ G0 Z5
 M5
 M0 ; Change tool to 6 mm, then touch off Z0 and resume
 (Tool: 6 mm flat end mill)
-M3 S10000
+M3 S18000
 G4 P2
 (Operation 2: inside, tool 6 mm)
 G0 X44.618 Y20.015
 G0 Z0.5
-G1 Z0 F300
+G1 Z0 F800
 (Pass 1)
 G1 Z-1
-G1 F1000
+G1 F3000
 G1 X44.122 Y20.078
 G1 X43.645 Y20.187
 G1 X43.153 Y20.354

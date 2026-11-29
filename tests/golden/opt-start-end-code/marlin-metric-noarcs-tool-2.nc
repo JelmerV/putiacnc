@@ -6,9 +6,9 @@
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  6 mm flat end mill. No tool change.
 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
-; 10000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
+; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 ; when you are ready; the spindle starts again by itself.
-; Cutting:                Down to Z -1 mm. 33 mm of cutting, about 5 s in all.
+; Cutting:                Down to Z -1 mm. 33 mm of cutting, about 3 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; File 2 of 2: 6 mm flat end mill operation 2
 ; Before you start: change to 6 mm flat end mill and touch off Z0 again.
@@ -22,14 +22,14 @@ M8
 G4 P1
 G0 Z5
 ; Tool: 6 mm flat end mill
-M0 Start the spindle at 10000 rpm, then resume
+M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: inside, tool 6 mm
 G0 X44.618 Y20.015
 G0 Z0.5
-G1 Z0 F300
+G1 Z0 F800
 ; Pass 1
 G1 Z-1
-G1 F1000
+G1 F3000
 G1 X44.122 Y20.078
 G1 X43.645 Y20.187
 G1 X43.153 Y20.354

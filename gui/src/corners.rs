@@ -5,9 +5,9 @@ use crate::app::App;
 use eframe::egui;
 use putiacnc_core::shapes::{self, CornerKind};
 
-pub struct CornerTool { pub open: bool, pub chamfer: bool, pub size: f64, pub dog: bool, pub dia: f64, pub outside: bool, pub auto: bool, pub tbone: bool }
+pub struct CornerTool { pub open: bool, pub chamfer: bool, pub size: f64, pub dog: bool, pub dia: f64, pub outside: bool, pub auto: bool, pub tbone: bool, pub undercut: f64 }
 
-impl Default for CornerTool { fn default() -> Self { CornerTool { open: false, chamfer: false, size: 2.0, dog: false, dia: 3.175, outside: false, auto: true, tbone: false } } }
+impl Default for CornerTool { fn default() -> Self { CornerTool { open: false, chamfer: false, size: 2.0, dog: false, dia: 3.175, outside: false, auto: true, tbone: false, undercut: 0.0 } } }
 
 impl App {
     /// True when something in the selection has a corner to round (circles and ellipses do not).
@@ -79,6 +79,20 @@ pub fn cutter_row(ui: &mut egui::Ui, lw: f32, dia: &mut f64, auto: &mut bool, op
     ui.end_row();
 }
 
+/// The "Undercut" row of a dialog that makes dogbones: how far the reliefs stop short of the corners. 0 is a full relief (the square
+/// corner of the mating part fits with room); a few tenths leave a sliver it presses into: a press fit, and smaller notches.
+pub fn undercut_row(ui: &mut egui::Ui, lw: f32, undercut: &mut f64, dia: f64) {
+    let most = putiacnc_core::joints::max_undercut(dia);
+    crate::toolmgr::rlabel(ui, lw, tr("Undercut"));
+    ui.horizontal(|ui| {
+        crate::widgets::len(ui, [70.0, 24.0], undercut, 0.0, most.max(0.01), 0.05, 2, "")
+            .tip(tr("How far the relief stops short of the corner. 0: a full relief, the square corner fits with room. A few tenths of a mm leave a little material in the corner for the part to press into: a tight press fit and much smaller gaps beside the joint"));
+        ui.weak(crate::widgets::len_unit(ui));
+        if *undercut <= 1e-9 { ui.weak(tr("full relief")); } else { ui.weak(tr("press fit")); }
+    });
+    ui.end_row();
+}
+
 impl App {
     fn tool_dia(&self, id: &str) -> Option<f64> {
         self.project.data.tools.iter().find(|t| t.id == id && t.shape != "pen" && t.dia > 0.0).map(|t| t.dia)
@@ -104,13 +118,17 @@ impl App {
 
     /// Adds a dogbone relief to each inside corner of the selected closed shapes, for a cutter of diameter `dia`.
     /// `outside` is for shapes that will be cut around (parts with a notch), otherwise for pockets and cut-outs.
-    pub fn dogbone_selection(&mut self, dia: f64, outside: bool, tbone: bool) -> Option<String> {
+    #[cfg(test)]
+    pub fn dogbone_selection(&mut self, dia: f64, outside: bool, tbone: bool) -> Option<String> { self.dogbone_selection_with(dia, outside, tbone, 0.0) }
+
+    /// [`Self::dogbone_selection`] with the reliefs stopping `undercut` mm short of the corners, for a press fit.
+    pub fn dogbone_selection_with(&mut self, dia: f64, outside: bool, tbone: bool, undercut: f64) -> Option<String> {
         let idx: Vec<usize> = self.sel.iter().copied().filter(|&i| self.project.data.loops.get(i).is_some_and(|l| l.closed())).collect();
         if idx.is_empty() { return Some(tr("Select one or more closed shapes.").into()); }
         let op = self.project.data.loops[idx[0]].first_operation();
         let cut = if outside { putiacnc_core::joints::Cut::Outside } else { putiacnc_core::joints::Cut::Inside };
         let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.project.data.loops[i]).collect();
-        let Some((result, n)) = putiacnc_core::joints::reliefs(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }) else {
+        let Some((result, n)) = putiacnc_core::joints::reliefs_with_undercut(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }, undercut) else {
             return Some(tr("There are no sharp inside corners that need a relief for this cutter.").into());
         };
         self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Dog-bone corners"));
@@ -150,11 +168,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     {
         let kind = if app.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
         let size = app.corners.size;
-        let (dog, outside, tbone) = (app.corners.dog, app.corners.outside, app.corners.tbone);
+        let (dog, outside, tbone, under) = (app.corners.dog, app.corners.outside, app.corners.tbone, app.corners.undercut);
         let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
         let pk = if node { crate::editpoints::points_key(app) } else { 0 };
-        app.preview("corners", &[app.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk],
-            move |a| if node { a.corner_points(kind, size) } else if dog { a.dogbone_selection(dia, outside, tbone) } else { a.corner_selection(kind, size) });
+        app.preview("corners", &[app.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk, crate::preview::bits(under)],
+            move |a| if node { a.corner_points(kind, size) } else if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
     }
     let pnote = app.ghost.note_of("corners").filter(|_| !app.sel.is_empty()).map(String::from);
     let n = app.sel.len();
@@ -182,7 +200,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.label(if node { if k == 0 { tr("Select points first: click one, Shift-click or drag a box for several.").to_string() } else { tr_n(k as u64, "{n} point selected.", "{n} points selected.") } }
                  else if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
-        let lw = [tr("Corner"), tr("Distance"), tr("Radius"), tr("Cutter"), tr("Relief")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+        let lw = [tr("Corner"), tr("Distance"), tr("Radius"), tr("Cutter"), tr("Relief"), tr("Undercut")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         egui::Grid::new("corner_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Corner"));
             ui.horizontal(|ui| {
@@ -212,6 +230,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     if let Some(i) = c { app.corners.tbone = i == 1; }
                 });
                 ui.end_row();
+                let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
+                undercut_row(ui, lw, &mut app.corners.undercut, dia);
             } else {
                 crate::toolmgr::rlabel(ui, lw, if app.corners.chamfer { tr("Distance") } else { tr("Radius") });
                 ui.horizontal(|ui| {
@@ -236,13 +256,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         let kind = if app.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
         let size = app.corners.size;
-        let (dog, outside, tbone) = (app.corners.dog, app.corners.outside, app.corners.tbone);
+        let (dog, outside, tbone, under) = (app.corners.dog, app.corners.outside, app.corners.tbone, app.corners.undercut);
         let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
         app.ghost.clear();
         if node {
             if app.run_tool("corners", move |a| a.corner_points(kind, size)) { app.node_sel.clear(); }
         } else {
-            app.run_tool("corners", |a| if dog { a.dogbone_selection(dia, outside, tbone) } else { a.corner_selection(kind, size) });
+            app.run_tool("corners", |a| if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
         }
     }
     if close { app.corners.open = false; }
@@ -291,6 +311,17 @@ mod tests {
         assert_eq!(a.project.data.loops[0].rc, Some(0.0));
         let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);
         assert!(a.dogbone_selection(3.0, false, false).unwrap().contains("no sharp"));
+    }
+
+    #[test]
+    fn an_undercut_makes_smaller_dogbones_for_a_press_fit() {
+        let bb = |a: &App| shapes::bbox(&a.project.data.loops[0]).unwrap();
+        let mut full = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
+        full.dogbone_selection(3.0, false, false);
+        let mut tight = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
+        assert!(tight.dogbone_selection_with(3.0, false, false, 0.2).unwrap().starts_with("4 dogbones"));
+        // the reliefs reach less far past the walls
+        assert!(bb(&tight)[0] > bb(&full)[0] + 0.1 && bb(&tight)[0] < 0.0, "{:?} vs {:?}", bb(&tight), bb(&full));
     }
 
     #[test]
