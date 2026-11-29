@@ -6,11 +6,11 @@
 ; it with G92 X0 Y0 Z0 first.
 ; Tools:                  3 mm flat end mill, 6 mm flat end mill. No tool change.
 ; Pauses:                 The program stops 4 times with the spindle off: 'Start the spindle at
-; 12000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
-; then touch off Z 0 and resume', 'Start the spindle at 10000 rpm, then
+; 18000 rpm, then resume', 'Stop the spindle and change tool to 6 mm,
+; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 11 s in all.
+; Cutting:                Down to Z -1 mm. 94 mm of cutting, about 6 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PutiaCNC - Marlin (no spindle control)
 ; Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -19,14 +19,14 @@ G21 G90
 ; Spindle: by hand. The program stops to ask you to start and stop it
 G0 Z5
 ; Tool: 3 mm flat end mill
-M0 Start the spindle at 12000 rpm, then resume
+M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: outside, tool 3 mm
 G0 X20.344 Y3.54
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F500
 ; Pass 1
 G1 Z-1
-G1 F800
+G1 F1600
 G1 X20.669 Y3.657
 G1 X20.959 Y3.846
 G1 X21.197 Y4.096
@@ -62,14 +62,14 @@ G1 X20.344 Y3.54
 G0 Z5
 M0 Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume
 ; Tool: 6 mm flat end mill
-M0 Start the spindle at 10000 rpm, then resume
+M0 Start the spindle at 18000 rpm, then resume
 ; Operation 2: inside, tool 6 mm
 G0 X44.618 Y20.015
 G0 Z0.5
-G1 Z0 F300
+G1 Z0 F800
 ; Pass 1
 G1 Z-1
-G1 F1000
+G1 F3000
 G1 X44.122 Y20.078
 G1 X43.645 Y20.187
 G1 X43.153 Y20.354

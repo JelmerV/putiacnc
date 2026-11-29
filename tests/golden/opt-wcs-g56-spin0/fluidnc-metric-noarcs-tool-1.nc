@@ -1,8 +1,8 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G56)
-(Start:                  Starts the spindle at 12000 rpm, then moves to X20.344 Y3.54.)
+(Start:                  Starts the spindle at 18000 rpm, then moves to X20.344 Y3.54.)
 (Tools:                  3 mm flat end mill. No tool change.)
-(Cutting:                Down to Z -1 mm. 61 mm of cutting, about 7 s in all.)
+(Cutting:                Down to Z -1 mm. 61 mm of cutting, about 4 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 1 of 2: 3 mm flat end mill operation 1)
 (PutiaCNC - FluidNC)
@@ -10,14 +10,14 @@
 G21 G90 G17 G94 G56
 G0 Z5
 (Tool: 3 mm flat end mill)
-M3 S12000
+M3 S18000
 (Operation 1: outside, tool 3 mm)
 G0 X20.344 Y3.54
 G0 Z0.5
-G1 Z0 F250
+G1 Z0 F500
 (Pass 1)
 G1 Z-1
-G1 F800
+G1 F1600
 G1 X20.669 Y3.657
 G1 X20.959 Y3.846
 G1 X21.197 Y4.096

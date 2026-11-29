@@ -26,11 +26,37 @@ pub fn matches(t: &Tool, words: &[String]) -> bool {
     words.iter().all(|w| hay.contains(w.as_str()))
 }
 
+/// The two lists at the top of the picker: the tools of `list` in the rack (in slot order, with their slot), and the other tools the job
+/// uses (in the order of `used`). Each tool is listed once.
+fn top_lists<'a, 'b>(rack: &[(String, u16)], used: &[String], list: &'b [&'a Tool]) -> (Vec<(&'b &'a Tool, u16)>, Vec<&'b &'a Tool>) {
+    let mut slots: Vec<&(String, u16)> = rack.iter().collect();
+    slots.sort_by_key(|(_, n)| *n);
+    let mut in_rack: Vec<(&'b &'a Tool, u16)> = Vec::new();
+    for (id, n) in slots {
+        if in_rack.iter().any(|(t, _)| &t.id == id) { continue; }
+        if let Some(t) = list.iter().find(|t| &t.id == id) { in_rack.push((t, *n)); }
+    }
+    let job = job_list(used, list).into_iter().filter(|t| !in_rack.iter().any(|(r, _)| r.id == t.id)).collect();
+    (in_rack, job)
+}
+
+/// The tools of `list` that the job uses, in the order of `used`, each once: several operations (or the rows of a rack) often share a tool.
+fn job_list<'a, 'b>(used: &[String], list: &'b [&'a Tool]) -> Vec<&'b &'a Tool> {
+    let mut seen: Vec<&str> = Vec::new();
+    used.iter().filter_map(|id| {
+        if seen.contains(&id.as_str()) { return None; }
+        seen.push(id.as_str());
+        list.iter().find(|t| &t.id == id)
+    }).collect()
+}
+
 fn words(q: &str) -> Vec<String> { q.to_lowercase().replace(['\u{2033}', '″'], "\"").split_whitespace().map(String::from).collect() }
 
-/// The selector. `current` is the id of the tool in use; `used` are the tools the job's operations already use (offered first while
-/// nothing is typed); `only` limits which tools are offered (for example flat end mills).
-pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, current: Option<&str>, used: &[String], tools: &[Tool], only: impl Fn(&Tool) -> bool) -> (egui::Response, Option<Picked>) {
+/// The selector. `current` is the id of the tool in use; `rack` the tools in the machine's tool rack with their slot (`T#`): they are
+/// loaded already, so they come first; `used` are the tools the job's operations already use (offered next while nothing is typed);
+/// the rest of the library follows, folded. `only` limits which tools are offered (for example flat end mills).
+#[allow(clippy::too_many_arguments)]
+pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, current: Option<&str>, rack: &[(String, u16)], used: &[String], tools: &[Tool], only: impl Fn(&Tool) -> bool) -> (egui::Response, Option<Picked>) {
     let cid = egui::Id::new(id);
     let (qid, oid) = (cid.with("q"), cid.with("opened"));
     let mut picked: Option<Picked> = None;
@@ -50,9 +76,19 @@ pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, 
         egui::ScrollArea::vertical().max_height(340.0).auto_shrink([false, true]).show_following(ui, |ui| {
             if list.is_empty() { ui.weak(tr("No tool matches.")); }
             let mut job_shown = false;
-            // the tools this job already uses come first: most jobs need only two or three
+            // the tools in the machine's rack come first (they are loaded already), then the others this job uses: most jobs need only
+            // two or three; while searching every match is in the groups below
             if w.is_empty() {
-                let job: Vec<&&Tool> = used.iter().filter_map(|id| list.iter().find(|t| &t.id == id)).collect();
+                let (in_rack, job) = top_lists(rack, used, &list);
+                if !in_rack.is_empty() {
+                    job_shown = true;
+                    ui.label(egui::RichText::new(tr("In the tool rack")).strong()).on_hover_text(tr("The tools in the machine's tool changer: they are loaded already"));
+                    for (t, slot) in in_rack {
+                        let sel = current == Some(t.id.as_str());
+                        if ui.selectable_label(sel, format!("T{slot}  {}", tool_line(t))).clicked() { picked = Some(Picked::Tool(t.id.clone())); }
+                    }
+                    ui.add_space(4.0);
+                }
                 if !job.is_empty() {
                     job_shown = true;
                     ui.label(egui::RichText::new(tr("In this job")).strong());
@@ -61,8 +97,8 @@ pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, 
                         if ui.selectable_label(sel, tool_line(t)).clicked() { picked = Some(Picked::Tool(t.id.clone())); }
                     }
                     ui.add_space(4.0);
-                    ui.separator();
                 }
+                if job_shown { ui.separator(); ui.weak(tr("Library")); }
             }
             // the groups fold; what the user opens or closes stays that way. They open by themselves while searching, and around the
             // tool in use (unless it is already listed under "In this job")
@@ -115,6 +151,28 @@ mod tests {
         let mut t = putiacnc_core::toollib::seed_tools().into_iter().next().unwrap();
         t.name = name.into(); t.shape = shape.into(); t.dia = dia; t.sys = sys.into(); t.notes = String::new();
         t
+    }
+
+    #[test]
+    fn a_tool_shared_by_operations_is_listed_once_under_in_this_job() {
+        let mut a = tool("8 mm flat end mill", "flat", 8.0, "mm"); a.id = "a".into();
+        let mut b = tool("90 V-bit", "vbit", 6.0, "mm"); b.id = "b".into();
+        let list = vec![&a, &b];
+        let used = vec!["a".to_string(), "b".to_string(), "a".to_string()];
+        let ids: Vec<&str> = job_list(&used, &list).iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    fn rack_tools_come_first_in_slot_order_and_are_not_listed_again() {
+        let mk = |id: &str, name: &str| { let mut t = tool(name, "flat", 6.0, "mm"); t.id = id.into(); t };
+        let (a, b, c) = (mk("a", "6 mm"), mk("b", "3 mm"), mk("c", "8 mm"));
+        let list = vec![&a, &b, &c];
+        let rack = vec![("b".to_string(), 11), ("a".to_string(), 10), ("gone".to_string(), 12)];
+        let used = vec!["c".to_string(), "b".to_string()];
+        let (r, j) = top_lists(&rack, &used, &list);
+        assert_eq!(r.iter().map(|(t, n)| (t.id.as_str(), *n)).collect::<Vec<_>>(), [("a", 10), ("b", 11)], "slot order; a slot of a tool not offered is left out");
+        assert_eq!(j.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["c"], "a rack tool is not repeated under In this job");
     }
 
     #[test]

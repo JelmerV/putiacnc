@@ -92,41 +92,42 @@ fn tool(name: &str, sys: &str, shape: &str, angle: f64, dia: f64, flutes: u32, r
     Tool { id: new_id("t"), name: name.into(), sys: sys.into(), shape: shape.into(), angle, flutes, dia, rpm, feed, plunge, so, pd, notes: notes.into(), tip: 0.0, arc: 0.0, concave: false, flute: 0.0, shank: 0.0, stick: 0.0, color: None, number: None, length_offset: None }
 }
 
-/// The tools most hobby routers use (fresh ids on every call). The speeds are cautious starting points for
-/// wood, MDF and plastics on a light machine: adjust them to your machine, spindle and material.
+/// The tools most routers use (fresh ids on every call). The speeds are starting points for wood, MDF and plastics on a rigid
+/// machine with an 18000 rpm spindle (an OpenCNC TX-35 class router); a light hobby machine wants about half the feed. Adjust them to
+/// your machine, spindle and material.
 /// The first five are the original starter tools and keep their order.
 pub fn seed_tools() -> Vec<Tool> {
     let up = "2-flute upcut: general purpose for wood, MDF and plastics.";
     // CMT 7/8/965 decorative beading bits: a quarter-round corner, with a flat bottom where the arc is tighter than the bit
     let bead = |name: &str, sys: &str, dia: f64, arc: f64, rpm: f64, feed: f64, notes: &str| {
-        let mut b = tool(name, sys, "arc", 60.0, dia, 2, rpm, feed, 300.0, 40.0, 3.0, notes);
+        let mut b = tool(name, sys, "arc", 60.0, dia, 2, rpm, feed, 600.0, 40.0, 3.0, notes);
         b.arc = arc;
         b
     };
     vec![
-        tool("1/8″ flat end mill", "in", "flat", 60.0, 3.175, 2, 12000.0, 800.0, 250.0, 40.0, 1.0, up),
-        tool("6 mm flat end mill", "mm", "flat", 60.0, 6.0, 2, 10000.0, 1000.0, 300.0, 40.0, 2.0, up),
-        tool("1/4″ flat end mill", "in", "flat", 60.0, 6.35, 2, 10000.0, 1000.0, 300.0, 40.0, 2.0, up),
-        tool("60° V-bit (1/4″)", "in", "vbit", 60.0, 6.35, 2, 12000.0, 800.0, 250.0, 40.0, 2.0, "V-carving and engraving; also chamfers."),
-        tool("90° V-bit (6 mm)", "mm", "vbit", 90.0, 6.0, 2, 12000.0, 800.0, 250.0, 40.0, 2.0, "V-carving, chamfers and lettering."),
-        tool("1 mm flat end mill", "mm", "flat", 60.0, 1.0, 2, 12000.0, 300.0, 100.0, 40.0, 0.5, "Fine detail and small text. Fragile: shallow passes, slow plunge."),
-        tool("2 mm flat end mill", "mm", "flat", 60.0, 2.0, 2, 12000.0, 500.0, 150.0, 40.0, 0.8, "Small details and tight corners."),
-        tool("3 mm flat end mill", "mm", "flat", 60.0, 3.0, 2, 12000.0, 800.0, 250.0, 40.0, 1.0, "Metric twin of the 1/8″: profiles and pockets."),
-        tool("4 mm flat end mill", "mm", "flat", 60.0, 4.0, 2, 12000.0, 900.0, 250.0, 40.0, 1.5, up),
-        tool("8 mm flat end mill", "mm", "flat", 60.0, 8.0, 2, 10000.0, 1200.0, 350.0, 40.0, 3.0, "Large pockets and fast roughing; needs a rigid machine."),
-        tool("1/8″ downcut end mill", "in", "flat", 60.0, 3.175, 2, 12000.0, 800.0, 250.0, 40.0, 1.0, "Downcut: a clean top edge on plywood and laminates; it packs chips into the cut."),
-        tool("1/4″ downcut end mill", "in", "flat", 60.0, 6.35, 2, 10000.0, 1000.0, 300.0, 40.0, 2.0, "Downcut: a clean top edge on plywood and laminates; it packs chips into the cut."),
-        tool("1/4″ compression bit", "in", "flat", 60.0, 6.35, 2, 12000.0, 1200.0, 300.0, 40.0, 3.0, "Upcut at the bottom, downcut at the top: clean faces on both sides of plywood. Cut deeper than its downcut section."),
-        tool("1/8″ ball nose", "in", "ball", 60.0, 3.175, 2, 12000.0, 700.0, 200.0, 15.0, 1.0, "Relief carving and rounded edges; a small stepover leaves a smoother surface."),
-        tool("1/4″ ball nose", "in", "ball", 60.0, 6.35, 2, 10000.0, 900.0, 250.0, 15.0, 2.0, "Relief carving and smooth, rounded pockets."),
-        tool("1.5 mm ball nose", "mm", "ball", 60.0, 1.5, 2, 12000.0, 400.0, 150.0, 15.0, 0.5, "Fine detail in a relief: finishes the corners a bigger ball cannot reach. Fragile: slow plunge."),
-        tool("3 mm ball nose", "mm", "ball", 60.0, 3.0, 2, 12000.0, 700.0, 200.0, 15.0, 1.0, "Metric twin of the 1/8″: relief carving and rounded edges; a small stepover leaves a smoother surface."),
-        tool("6 mm ball nose", "mm", "ball", 60.0, 6.0, 2, 10000.0, 900.0, 250.0, 15.0, 2.0, "Relief carving and smooth, rounded pockets."),
-        tool("90° V-bit (1/4″)", "in", "vbit", 90.0, 6.35, 2, 12000.0, 800.0, 250.0, 40.0, 2.0, "V-carving, chamfers and lettering."),
-        tool("30° engraving bit (1/8″)", "in", "engrave", 30.0, 3.175, 2, 12000.0, 500.0, 150.0, 40.0, 0.5, "Fine lettering and detailed engraving; shallow cuts."),
-        tool("1″ surfacing bit", "in", "flat", 60.0, 25.4, 2, 12000.0, 1500.0, 300.0, 80.0, 0.5, "Flattening the spoilboard or a slab: light passes with a wide stepover."),
-        bead("Ø10 beading bit, R5 (CMT 965.402.11)", "mm", 10.0, 5.0, 12000.0, 1200.0, "CMT decorative beading bit, round-over with a 5 mm radius. Dimensions from CMT; speeds are conservative starting values, not CMT's."),
-        bead("3/4″ beading bit, R6.4 (CMT 865.001.11)", "in", 19.05, 6.4, 10000.0, 1500.0, "CMT decorative beading bit, 6.4 mm quarter-round with a flat bottom. Dimensions from CMT; speeds are conservative starting values, not CMT's."),
+        tool("1/8″ flat end mill", "in", "flat", 60.0, 3.175, 2, 18000.0, 1800.0, 600.0, 40.0, 1.5, up),
+        tool("6 mm flat end mill", "mm", "flat", 60.0, 6.0, 2, 18000.0, 3000.0, 800.0, 40.0, 3.0, up),
+        tool("1/4″ flat end mill", "in", "flat", 60.0, 6.35, 2, 18000.0, 3000.0, 800.0, 40.0, 3.0, up),
+        tool("60° V-bit (1/4″)", "in", "vbit", 60.0, 6.35, 2, 18000.0, 1800.0, 600.0, 40.0, 2.0, "V-carving and engraving; also chamfers."),
+        tool("90° V-bit (6 mm)", "mm", "vbit", 90.0, 6.0, 2, 18000.0, 1800.0, 600.0, 40.0, 2.0, "V-carving, chamfers and lettering."),
+        tool("1 mm flat end mill", "mm", "flat", 60.0, 1.0, 2, 18000.0, 500.0, 150.0, 40.0, 0.5, "Fine detail and small text. Fragile: shallow passes, slow plunge."),
+        tool("2 mm flat end mill", "mm", "flat", 60.0, 2.0, 2, 18000.0, 1000.0, 300.0, 40.0, 1.0, "Small details and tight corners."),
+        tool("3 mm flat end mill", "mm", "flat", 60.0, 3.0, 2, 18000.0, 1600.0, 500.0, 40.0, 1.5, "Metric twin of the 1/8″: profiles and pockets."),
+        tool("4 mm flat end mill", "mm", "flat", 60.0, 4.0, 2, 18000.0, 2200.0, 600.0, 40.0, 2.0, up),
+        tool("8 mm flat end mill", "mm", "flat", 60.0, 8.0, 2, 18000.0, 3500.0, 900.0, 40.0, 4.0, "Large pockets and fast roughing."),
+        tool("1/8″ downcut end mill", "in", "flat", 60.0, 3.175, 2, 18000.0, 1800.0, 600.0, 40.0, 1.5, "Downcut: a clean top edge on plywood and laminates; it packs chips into the cut."),
+        tool("1/4″ downcut end mill", "in", "flat", 60.0, 6.35, 2, 18000.0, 3000.0, 800.0, 40.0, 3.0, "Downcut: a clean top edge on plywood and laminates; it packs chips into the cut."),
+        tool("1/4″ compression bit", "in", "flat", 60.0, 6.35, 2, 18000.0, 3200.0, 800.0, 40.0, 4.0, "Upcut at the bottom, downcut at the top: clean faces on both sides of plywood. Cut deeper than its downcut section."),
+        tool("1/8″ ball nose", "in", "ball", 60.0, 3.175, 2, 18000.0, 1400.0, 400.0, 15.0, 1.0, "Relief carving and rounded edges; a small stepover leaves a smoother surface."),
+        tool("1/4″ ball nose", "in", "ball", 60.0, 6.35, 2, 18000.0, 2400.0, 600.0, 15.0, 2.0, "Relief carving and smooth, rounded pockets."),
+        tool("1.5 mm ball nose", "mm", "ball", 60.0, 1.5, 2, 18000.0, 600.0, 200.0, 15.0, 0.5, "Fine detail in a relief: finishes the corners a bigger ball cannot reach. Fragile: slow plunge."),
+        tool("3 mm ball nose", "mm", "ball", 60.0, 3.0, 2, 18000.0, 1300.0, 400.0, 15.0, 1.0, "Metric twin of the 1/8″: relief carving and rounded edges; a small stepover leaves a smoother surface."),
+        tool("6 mm ball nose", "mm", "ball", 60.0, 6.0, 2, 18000.0, 2400.0, 600.0, 15.0, 2.0, "Relief carving and smooth, rounded pockets."),
+        tool("90° V-bit (1/4″)", "in", "vbit", 90.0, 6.35, 2, 18000.0, 1800.0, 600.0, 40.0, 2.0, "V-carving, chamfers and lettering."),
+        tool("30° engraving bit (1/8″)", "in", "engrave", 30.0, 3.175, 2, 18000.0, 800.0, 250.0, 40.0, 0.5, "Fine lettering and detailed engraving; shallow cuts."),
+        tool("1″ surfacing bit", "in", "flat", 60.0, 25.4, 2, 16000.0, 4000.0, 600.0, 80.0, 0.5, "Flattening the spoilboard or a slab: light passes with a wide stepover."),
+        bead("Ø10 beading bit, R5 (CMT 965.402.11)", "mm", 10.0, 5.0, 16000.0, 3000.0, "CMT decorative beading bit, round-over with a 5 mm radius. Dimensions from CMT; speeds are conservative starting values, not CMT's."),
+        bead("3/4″ beading bit, R6.4 (CMT 865.001.11)", "in", 19.05, 6.4, 14000.0, 3000.0, "CMT decorative beading bit, 6.4 mm quarter-round with a flat bottom. Dimensions from CMT; speeds are conservative starting values, not CMT's."),
     ]
 }
 
@@ -361,7 +362,7 @@ mod tests {
     use crate::model::OpParams;
 
     fn op(id: i64, tool: &str) -> Operation {
-        Operation { name: String::new(), id, p: OpParams { kind: "outside".into(), dir: "climb".into(), depth: 1.0, ramp: true, tool: tool.into(), tabs: false, air: false, surf: false, rest: None, tab_n: None, tab_w: None, tab_h: None, tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None } }
+        Operation { name: String::new(), id, p: OpParams { kind: "outside".into(), dir: "climb".into(), depth: 1.0, ramp: true, tool: tool.into(), tabs: false, air: false, surf: false, rest: None, tab_n: None, tab_w: None, tab_h: None, tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None } }
     }
 
     #[test]
@@ -470,18 +471,18 @@ mod tests {
 
     #[test]
     fn chip_load_estimates() {
-        let mut t = seed_tools().remove(0); // 1/8" flat, 12000 rpm, 800 mm/min, 2 flutes
-        assert!((chip_load(&t).unwrap() - 800.0 / 24000.0).abs() < 1e-12);
+        let mut t = seed_tools().remove(0); // 1/8" flat, 18000 rpm, 1800 mm/min, 2 flutes
+        assert!((chip_load(&t).unwrap() - 1800.0 / 36000.0).abs() < 1e-12);
         assert_eq!(load_level(&t), Some(Load::Good));
         t.feed = 100.0;
         assert_eq!(load_level(&t), Some(Load::Light));
-        t.feed = 3000.0;
+        t.feed = 4000.0;
         assert_eq!(load_level(&t), Some(Load::Heavy));
         t.rpm = 0.0;
         assert!(chip_load(&t).is_none() && load_level(&t).is_none());
-        // 3.175 mm wide, 40 % stepover, 1 mm deep, 800 mm/min
+        // 3.175 mm wide, 40 % stepover, 1.5 mm deep, 1800 mm/min
         let t = seed_tools().remove(0);
-        assert!((removal_rate(&t) - 800.0 * 3.175 * 0.4 * 1.0).abs() < 1e-9);
+        assert!((removal_rate(&t) - 1800.0 * 3.175 * 0.4 * 1.5).abs() < 1e-9);
         // every tool of the default library is in a sensible range
         for t in seed_tools() { assert_eq!(load_level(&t), Some(Load::Good), "{}", t.name); }
     }

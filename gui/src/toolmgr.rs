@@ -494,7 +494,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 if t.shape == "arc" {
                     rlabel(ui, lw, tr("Arc radius"));
                     let mut r = t.arc / k;
-                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, if t.concave { t.dia / 2.0 / k } else { 0.1 / k }, 100.0 / k, 0.1 / k, 3, "").changed(); ui.weak(uname); c }).inner { t.arc = (r * k).max(if t.concave { t.dia / 2.0 } else { 0.1 }); changed = true; }
+                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, if t.concave { t.dia / 2.0 / k } else { 0.1 / k }, 100.0 / k, 0.1 / k, 3, "").tip(tr("The radius of the bit's rounded edge")).changed(); ui.weak(uname); c }).inner { t.arc = (r * k).max(if t.concave { t.dia / 2.0 } else { 0.1 }); changed = true; }
                     side!(false);
                     rlabel(ui, lw, tr("Edge"));
                     let (c, _) = crate::zoomcard::seg2(ui, [tr("Convex"), tr("Concave")], ["", ""], t.concave as usize);
@@ -503,11 +503,11 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 }
                 if has_angle(&t.shape) {
                     rlabel(ui, lw, tr("Angle"));
-                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num_kind(ui, [52.0, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "", crate::widgets::NumberKind::Angle).changed(); ui.weak("°"); c }).inner;
+                    changed |= ui.horizontal(|ui| { let c = crate::widgets::num_kind(ui, [52.0, 22.0], &mut t.angle, 10.0, 150.0, 0.5, 3, "", crate::widgets::NumberKind::Angle).tip(tr("The included angle of the tip: 90° cuts a groove as wide as twice its depth")).changed(); ui.weak("°"); c }).inner;
                     side!(false);
                     rlabel(ui, lw, tr("Tip radius"));
                     let mut r = t.tip / k;
-                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, 0.0, 50.0 / k, 0.05 / k, 3, "").changed(); ui.weak(uname); c }).inner { t.tip = (r * k).max(0.0); changed = true; }
+                    if ui.horizontal(|ui| { let c = crate::widgets::num(ui, [60.0, 22.0], &mut r, 0.0, 50.0 / k, 0.05 / k, 3, "").tip(tr("The radius of the rounded tip; 0 for a sharp point")).changed(); ui.weak(uname); c }).inner { t.tip = (r * k).max(0.0); changed = true; }
                     side!(false);
                 }
                 if pen {
@@ -523,7 +523,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 } else {
                     rlabel(ui, lw, tr("Flutes"));
                     let mut fl = t.flutes as f64;
-                    if crate::widgets::num(ui, [60.0, 22.0], &mut fl, 1.0, 12.0, 0.1, 0, "").changed() { t.flutes = fl.round() as u32; changed = true; }
+                    if crate::widgets::num(ui, [60.0, 22.0], &mut fl, 1.0, 12.0, 0.1, 0, "").tip(tr("The number of cutting edges: with the feed and spindle speed it gives the chip load")).changed() { t.flutes = fl.round() as u32; changed = true; }
                     side!(false);
                 }
                 let holder_on = app.project.data.machine.as_ref().is_some_and(|m| m.holder_on);
@@ -541,30 +541,30 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 }}; }
                 cell!(if pen { tr("Line width") } else { tr("Diameter") }, uname, ui, {
                     let mut d = t.dia / k;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").changed() { t.dia = d * k; t.sys = if app.disp_in { "in" } else { "mm" }.into(); changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").tip(if pen { tr("How wide the pen's line is") } else { tr("The cutting diameter of the bit") }).changed() { t.dia = d * k; t.sys = if app.disp_in { "in" } else { "mm" }.into(); changed = true; }
                 });
-                if !pen { cell!(tr("Spindle"), "rpm", ui, { changed |= crate::widgets::num_kind(ui, [fu, 22.0], &mut t.rpm, 0.0, 100000.0, 50.0, 0, "", crate::widgets::NumberKind::Rpm).changed(); }); }
+                if !pen { cell!(tr("Spindle"), "rpm", ui, { changed |= crate::widgets::num_kind(ui, [fu, 22.0], &mut t.rpm, 0.0, 100000.0, 50.0, 0, "", crate::widgets::NumberKind::Rpm).tip(tr("How fast the spindle turns while this tool cuts")).changed(); }); }
                 cell!(if pen { tr("Draw speed") } else { tr("Feed") }, sname, ui, {
                     let mut f = t.feed / fspd;
-                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).changed() { t.feed = f * fspd; changed = true; }
+                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).tip(if pen { tr("How fast the pen moves over the paper") } else { tr("How fast the tool moves sideways through the material") }).changed() { t.feed = f * fspd; changed = true; }
                 });
                 cell!(if pen { tr("Pen down") } else { tr("Plunge") }, sname, ui, {
                     let mut f = t.plunge / fspd;
-                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).changed() { t.plunge = f * fspd; changed = true; }
+                    if crate::widgets::num_kind(ui, [fu, 22.0], &mut f, 0.001, 100000.0, 1.0 / fspd.max(1.0), 3, "", crate::widgets::NumberKind::Feed(fspd)).tip(if pen { tr("How fast the pen lowers onto the paper") } else { tr("How fast the tool goes down into the material") }).changed() { t.plunge = f * fspd; changed = true; }
                 });
-                if !pen { cell!(tr("Stepover"), "%", ui, { changed |= crate::widgets::num(ui, [fu, 22.0], &mut t.so, 1.0, 100.0, 0.5, 1, "").changed(); }); }
+                if !pen { cell!(tr("Stepover"), "%", ui, { changed |= crate::widgets::num(ui, [fu, 22.0], &mut t.so, 1.0, 100.0, 0.5, 1, "").tip(tr("How far apart the passes of a pocket are, as a share of the diameter")).changed(); }); }
                 if !pen { cell!(tr("Max pass"), uname, ui, {
                     let mut d = t.pd / k;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").changed() { t.pd = d * k; changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").tip(tr("The deepest cut this tool takes in one pass; an operation can ask for less")).changed() { t.pd = d * k; changed = true; }
                 }); }
                 if !pen {
                 cell!(tr("Cut length"), uname, ui, {
                     let mut d = t.flute / k;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.0, 1000.0 / k, 0.5 / k, 3, "").changed() { t.flute = (d * k).max(0.0); changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.0, 1000.0 / k, 0.5 / k, 3, "").tip(tr("How deep the flutes reach: a deeper cut is flagged. 0 = unknown")).changed() { t.flute = (d * k).max(0.0); changed = true; }
                 });
                 cell!(tr("Shank dia."), uname, ui, {
                     let mut d = t.shank / k;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.0, 1000.0 / k, 0.05 / k, 3, "").changed() { t.shank = (d * k).max(0.0); changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.0, 1000.0 / k, 0.05 / k, 3, "").tip(tr("The diameter of the shank above the flutes, checked against narrow cuts. 0 = unknown")).changed() { t.shank = (d * k).max(0.0); changed = true; }
                 });
                 }
                 if holder_on && !pen {

@@ -1,6 +1,6 @@
 # The TX-35 automatic tool changer, as its VCarve post writes it (tests/data/tx35/TX-35_ATC.pp; README.md beside this file).
 # Differences from VCarve on purpose: M5 before every M06 (stop_spindle_before_tool_change, default on), the first tool loaded
-# before the first move, and an M5 before the park at the end.
+# before the first move, an M5 before the park at the end, and a feed on the first line (start_feed).
 
 [post]
 format_version = 1
@@ -23,6 +23,7 @@ stop_spindle_before_tool_change = { type = "bool", default = true, title = "Stop
 preselect_next_tool = { type = "bool", default = false, title = "Pre-select next tool after M06" }
 arcs = { type = "bool", default = true, title = "Arcs (G2/G3) for circles and rounded corners" }
 park_z = { type = "number", default = 29.52, title = "Park height at the end (mm, work Z)" }
+start_feed = { type = "number", default = 5000, title = "Feed set on the first line (mm/min): the controller has a feed before the first move" }
 
 [format]                  # trim = false keeps the zeros VCarve writes: X74.232, Z14.280, F2500.0
 xyz  = { decimals = 3, trim = false }
@@ -43,7 +44,7 @@ motion = { codes = ["G0", "G1", "G2", "G3"], always = ["G0", "G2", "G3"] }
 
 [templates]
 on_open = """
-G0 G28 G91
+G0 G28 G91 F{prop.start_feed}
 {wcs}
 G17 G80 G49 G0 G40 G90
 G53 G0 Z0

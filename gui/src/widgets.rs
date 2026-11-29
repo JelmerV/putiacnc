@@ -24,6 +24,10 @@ pub fn fmt_speed(ui: &Ui, mm_min: f64) -> String {
 pub fn set_fractions(ctx: &egui::Context, on: bool) { ctx.data_mut(|d| d.insert_temp(egui::Id::new("display_fractions"), on)); }
 /// Whether the cards (operations, Clamps) show their explanatory sentences (Preferences, Appearance; set once a frame).
 pub fn set_card_notes(ctx: &egui::Context, on: bool) { ctx.data_mut(|d| d.insert_temp(egui::Id::new("card_notes"), on)); }
+/// Whether the operation cards show their advanced options (set once a frame from the app; the toggle in a card changes it, and the app
+/// reads it back after the frame, see `main.rs`).
+pub fn set_op_advanced(ctx: &egui::Context, on: bool) { ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_advanced"), on)); }
+pub fn op_advanced(ctx: &egui::Context) -> bool { ctx.data(|d| d.get_temp::<bool>(egui::Id::new("op_advanced"))).unwrap_or(false) }
 pub fn card_notes(ui: &Ui) -> bool { ui.data(|d| d.get_temp::<bool>(egui::Id::new("card_notes"))).unwrap_or(true) }
 pub fn fractions(ui: &Ui) -> bool { ui.data(|d| d.get_temp::<bool>(egui::Id::new("display_fractions"))).unwrap_or(false) }
 
@@ -214,7 +218,8 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
         if k>25.0{putiacnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()}else{putiacnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in").to_string()}
     }else{ui.data(|d|d.get_temp::<String>(egui::Id::new("number_kind_hint"))).unwrap_or_else(||suffix.trim().to_string())};
     let help=format!("{}\n{}",unit_hint,putiacnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
-    resp=resp.on_hover_text(&help);
+    // the general help on typing (units, calculations, keys) shows while the field is typed in; hovering the field shows only the help of
+    // the setting itself (given with `.tip()`), so that every field does not show the same text
     let arrow_w = 16.0;
     let arrows = egui::Rect::from_min_max(egui::pos2(rect.right() - arrow_w, rect.top()), rect.max);
     let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(arrows.left(), rect.bottom()));

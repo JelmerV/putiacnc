@@ -29,7 +29,17 @@ pub struct Sim {
     pub skip: Vec<bool>,
     /// Operations that draw with a pen: they take nothing off the stock.
     draws: Vec<bool>,
+    /// Copies of the surface after whole moves (`done`, heights), in order of `done`: going back in the replay starts from the nearest
+    /// one before the place asked for instead of from the uncut stock, so moving back and forth along the timeline stays quick.
+    checkpoints: Vec<(usize, Vec<f32>)>,
+    /// How many moves have been cut in all, going back and forth included: the work the replay has done (for tests and timing).
+    pub replayed: u64,
+    /// A copy is kept every this many moves (set from the length of the program on the first advance; 0 = not yet).
+    every: usize,
 }
+
+/// The memory all the copies of the surface (`Sim::checkpoints`) may take together, bytes.
+const CHECKPOINT_BYTES: usize = 96 << 20;
 
 impl Sim {
     /// `max_cells` bounds the grid size (each side gets about sqrt of it at most).
@@ -58,10 +68,32 @@ impl Sim {
                 None => (0.0, vec![0.0]),
             }
         }).collect();
-        Sim { nx, ny, cell, w: st.w, h: st.h, t: st.t, z: vec![0.0; nx * ny], done: 0, tools, tip: [0.0, 0.0, 10.0], rev: 0, part: 0.0, skip: vec![], draws: data.ops.iter().map(|o| o.p.kind == "draw").collect() }
+        Sim { nx, ny, cell, w: st.w, h: st.h, t: st.t, z: vec![0.0; nx * ny], done: 0, tools, tip: [0.0, 0.0, 10.0], rev: 0, part: 0.0, skip: vec![], draws: data.ops.iter().map(|o| o.p.kind == "draw").collect(), checkpoints: vec![], replayed: 0, every: 0 }
     }
 
+    /// Back to the uncut stock. The copies kept along the way stay: they belong to the same program.
     pub fn reset(&mut self) { self.z.iter_mut().for_each(|v| *v = 0.0); self.done = 0; self.part = 0.0; self.rev += 1; }
+
+    /// How many copies of the surface are kept (`checkpoints`).
+    pub fn checkpoint_count(&self) -> usize { self.checkpoints.len() }
+
+    /// Goes back to the surface after `upto` moves, or the nearest kept copy before it (then `done` is that copy's): never further back
+    /// than needed, and never to the uncut stock when a copy will do.
+    fn rewind(&mut self, upto: usize) {
+        let k = self.checkpoints.partition_point(|c| c.0 <= upto);
+        match k.checked_sub(1).map(|i| &self.checkpoints[i]) {
+            Some((done, z)) => { self.z.copy_from_slice(z); self.done = *done; self.part = 0.0; self.rev += 1; self.tip = [0.0, 0.0, 10.0]; }
+            None => self.reset(),
+        }
+    }
+
+    /// Keeps a copy of the surface after `done` moves when it is time for one and there is none yet.
+    fn keep_checkpoint(&mut self) {
+        if self.every == 0 || self.done == 0 || !self.done.is_multiple_of(self.every) { return; }
+        let k = self.checkpoints.partition_point(|c| c.0 < self.done);
+        if self.checkpoints.get(k).is_some_and(|c| c.0 == self.done) { return; }
+        self.checkpoints.insert(k, (self.done, self.z.clone()));
+    }
 
     fn stamp(&mut self, op: usize, x: f64, y: f64, z: f64) {
         let Some((r, tab)) = self.tools.get(op) else { return };
@@ -94,22 +126,30 @@ impl Sim {
         }
     }
 
-    /// Apply moves up to (not including) index `upto`; moving backwards restarts from the top.
+    /// Apply moves up to (not including) index `upto`; moving backwards starts again from the nearest kept copy of the surface before it.
     pub fn advance(&mut self, moves: &[Move], upto: usize) { self.advance_for(moves, upto, None); }
 
     /// Like `advance`, but gives up after `budget` so a window can keep answering; returns true once `upto` is reached.
     pub fn advance_for(&mut self, moves: &[Move], upto: usize, budget: Option<std::time::Duration>) -> bool {
         let upto = upto.min(moves.len());
-        if upto < self.done { self.reset(); }
+        if self.every == 0 && !moves.is_empty() {
+            // as many copies as the memory allows (at most 48, at least 4), spread evenly over the program
+            let n = (CHECKPOINT_BYTES / (self.z.len() * 4).max(1)).clamp(4, 48);
+            self.every = moves.len().div_ceil(n).max(1);
+        }
+        // a move half cut (`advance_into`) is cut whole below; going back starts from a copy of the surface
+        if upto < self.done || (upto == self.done && self.part > 0.0) { self.rewind(upto); }
         let start = std::time::Instant::now();
         while self.done < upto {
             if let Some(b) = budget { if start.elapsed() >= b { return false; } }
             let m = &moves[self.done];
             self.stamp_move(m, 0.0, 1.0);
+            self.replayed += 1;
             self.tip = m.to;
             self.done += 1;
             self.part = 0.0;
             self.rev += 1;
+            self.keep_checkpoint();
         }
         if upto == 0 { self.tip = [0.0, 0.0, 10.0]; }
         true
@@ -198,11 +238,15 @@ impl Sim {
 
     /// Cuts the move at `done` up to fraction `f` of its length, so the material goes away under the
     /// cutter instead of a whole move at a time. Call after `advance` has reached `done`.
-    /// Going back within the move restarts the replay (the caller's next `advance` rebuilds the surface).
+    /// Going back within the move goes back to the start of the move (from the nearest kept copy of the surface) and cuts it again.
     pub fn advance_into(&mut self, moves: &[Move], f: f64) {
-        let Some(m) = moves.get(self.done) else { return };
         let f = f.clamp(0.0, 1.0);
-        if f < self.part - 1e-9 { self.reset(); return; }
+        if f < self.part - 1e-9 {
+            let at = self.done;
+            self.rewind(at);
+            self.advance_for(moves, at, None);
+        }
+        let Some(m) = moves.get(self.done) else { return };
         if f > self.part + 1e-9 {
             self.stamp_move(m, self.part, f);
             self.part = f;
@@ -297,6 +341,40 @@ mod tests {
     }
 
     #[test]
+    fn going_back_starts_from_a_kept_copy_and_gives_the_same_surface() {
+        let d = proj();
+        let out = generate(&d, Units::Metric).unwrap();
+        let n = out.moves.len();
+        assert!(n > 20, "{n} moves");
+        let mut s = Sim::new(&d, 40_000);
+        s.advance(&out.moves, n);
+        assert!(s.checkpoint_count() >= 4, "{} copies", s.checkpoint_count());
+        // the surface half way, made straight from the top
+        let mut fresh = Sim::new(&d, 40_000);
+        fresh.advance(&out.moves, n / 2);
+        // going back from the end does not start from the uncut stock: it starts at the nearest copy and replays only what is left
+        s.rewind(n / 2);
+        assert!(s.done > 0 && s.done <= n / 2, "rewound to {}", s.done);
+        s.advance(&out.moves, n / 2);
+        assert_eq!(s.done, n / 2);
+        assert_eq!(s.z, fresh.z, "the same surface as a replay from the top");
+        // back and forth again, and within a move: still the same as replaying from the top
+        s.advance(&out.moves, n);
+        s.advance(&out.moves, n / 3);
+        let mut third = Sim::new(&d, 40_000);
+        third.advance(&out.moves, n / 3);
+        assert_eq!(s.z, third.z);
+        let cut = (0..n).find(|&i| out.moves[i].cut && i > n / 3).unwrap();
+        s.advance(&out.moves, cut);
+        s.advance_into(&out.moves, 0.8);
+        s.advance_into(&out.moves, 0.3);
+        let mut part = Sim::new(&d, 40_000);
+        part.advance(&out.moves, cut);
+        part.advance_into(&out.moves, 0.3);
+        assert_eq!((s.done, &s.z), (part.done, &part.z), "going back inside a move cuts it again to the new place");
+    }
+
+    #[test]
     fn the_level_sweep_equals_stamping_the_cutter_all_along_the_stretch() {
         // a 90 degree V-bit: a shallow cut only reaches a few mm from the stretch (the sweep is cut down to that), a deep one the whole cone
         let mut d = shapes::blank_project().data;
@@ -351,9 +429,12 @@ mod tests {
         let mut t = Sim::new(&d, 100_000);
         t.advance(&out.moves, k + 1);
         assert_eq!(cut(&t), c2);
-        // going back within the move restarts the replay
+        // going back within the move stays at this move (no replay from the top) and leaves it cut as far as asked
         s.advance_into(&out.moves, 0.2);
-        assert_eq!(s.done, 0);
+        let mut u = Sim::new(&d, 100_000);
+        u.advance(&out.moves, k);
+        u.advance_into(&out.moves, 0.2);
+        assert_eq!((s.done, cut(&s)), (k, cut(&u)));
     }
 
     #[test]

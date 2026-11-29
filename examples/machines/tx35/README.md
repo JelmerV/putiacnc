@@ -29,7 +29,7 @@ controller's own `M06` macro with the tool number in the same line (`M06T11`), l
 ## What it writes
 
 ```
-G0 G28 G91                 header, as VCarve writes it: home, G54, safe modes, Z fully up in machine coordinates, mm
+G0 G28 G91 F5000           header, as VCarve writes it (plus a start feed): home, G54, safe modes, Z fully up in machine coordinates, mm
 G54
 G17 G80 G49 G0 G40 G90
 G53 G0 Z0
@@ -63,6 +63,7 @@ Differences from the VCarve files, all on purpose ([spec](../../../docs/devlog/p
 - The first tool is loaded before the first move, in the same order as every later tool change (`M06`, `G43`, spindle), and without
   VCarve's `G54 X0 Y0` between them.
 - An `M5` before the park at the end (VCarve leaves the stop to `M30`).
+- A feed on the first line (`F5000`, property `start_feed`), so the controller has a feed before the first move.
 
 ## Settings (the Post tab; `post_props` in `machine.json`)
 
@@ -72,6 +73,7 @@ Differences from the VCarve files, all on purpose ([spec](../../../docs/devlog/p
 | `preselect_next_tool` | `false` | `T#` of the next tool right after `M06`, for a changer that fetches it while the job runs. |
 | `arcs` | `true` | Circles and rounded corners as `G2`/`G3`. Off: short straight moves (trochoidal loops are always arcs). |
 | `park_z` | `29.52` | The park height (mm, work Z): the last move goes up to it before going to X0 Y0, and so does the lift before every tool change (VCarve's home Z). Never lower than the job's safe height; the export notes it when it raises it. |
+| `start_feed` | `5000` | The feed (mm/min) written on the first line, `G0 G28 G91 F5000`: the controller has a feed set before the first move. |
 
 ## The tool rack: putting your own tools in
 

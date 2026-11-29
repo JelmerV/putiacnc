@@ -1,9 +1,9 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Start:                  Starts the spindle at 10000 rpm and waits 2 s, then moves to X44.618)
+(Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X44.618)
 (                        Y20.015.)
 (Tools:                  6 mm flat end mill. No tool change.)
-(Cutting:                Down to Z -1 mm. 33 mm of cutting, about 7 s in all.)
+(Cutting:                Down to Z -1 mm. 33 mm of cutting, about 5 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 3 of 3: 6 mm flat end mill operation 3)
 (Before you start: change to 6 mm flat end mill and touch off Z0 again.)
@@ -14,15 +14,15 @@ G40 G49 G80
 G54
 G0 Z5
 T1 M6 (Tool 1: 6 mm flat end mill)
-M3 S10000
+M3 S18000
 G4 P2
 (Operation 3: inside, tool 6 mm)
 G0 X44.618 Y20.015
 G0 Z0.5
-G1 Z0 F300
+G1 Z0 F800
 (Pass 1)
 G1 Z-1
-G1 F1000
+G1 F3000
 G1 X44.122 Y20.078
 G1 X43.645 Y20.187
 G1 X43.153 Y20.354

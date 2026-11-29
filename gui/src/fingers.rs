@@ -15,10 +15,12 @@ pub struct FingerTool {
     pub dogbone: bool,
     pub dia: f64,
     pub auto: bool,
+    /// How far the dogbones stop short of the slot corners (mm), for a press fit; 0 = full reliefs.
+    pub undercut: f64,
 }
 
 impl Default for FingerTool {
-    fn default() -> Self { FingerTool { open: false, edges: [Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], width: 10.0, clearance: 0.05, dogbone: false, dia: 3.175, auto: true } }
+    fn default() -> Self { FingerTool { open: false, edges: [Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], width: 10.0, clearance: 0.05, dogbone: false, dia: 3.175, auto: true, undercut: 0.0 } }
 }
 
 const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
@@ -30,7 +32,13 @@ impl App {
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
+    #[cfg(test)]
     pub fn finger_selection(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>) -> Option<String> {
+        self.finger_selection_with(edges, width, clearance, dogbone, 0.0)
+    }
+
+    /// [`Self::finger_selection`] with the dogbones stopping `undercut` mm short of the slot corners, for a press fit.
+    pub fn finger_selection_with(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>, undercut: f64) -> Option<String> {
         let depth = self.project.data.stock.t;
         let idx: Vec<usize> = self.sel.iter().copied().filter(|&i| self.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed())).collect();
         if idx.is_empty() { return Some(tr("Select a rectangle first.").into()); }
@@ -42,7 +50,7 @@ impl App {
             let l = &self.project.data.loops[i];
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
-            let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone };
+            let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone, undercut: (dogbone.is_some() && undercut > 0.0).then_some(undercut) };
             let Some((mut ls, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
                 return Some(tr_f("The fingers do not fit: the rectangle must be more than twice the material thickness ({depth} mm) in both directions.", &[("depth", &depth)]));
             };
@@ -101,9 +109,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.fingers.open { app.ghost.clear_if("fingers"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tool_note = None; } return; }
     let ft = &app.fingers;
     let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
-    let (edges, width, clearance, dog) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia));
-    let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0))]).collect();
-    app.preview("fingers", &key, move |a| a.finger_selection(edges, width, clearance, dog));
+    let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
+    let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0)), crate::preview::bits(under)]).collect();
+    app.preview("fingers", &key, move |a| a.finger_selection_with(edges, width, clearance, dog, under));
     let pnote = app.ghost.note_of("fingers").filter(|_| !app.sel.is_empty()).map(String::from);
     let has = app.selection_has_rect();
     let thick = app.project.data.stock.t;
@@ -121,7 +129,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::csd::scroll(ui, 90.0, |ui| {
         ui.label(if app.sel.is_empty() { tr("Select a rectangle first.").to_string() } else if has { tr_f("Depth {t}: the thickness of the stock.", &[("t", &crate::widgets::fmt_len(ui, thick))]) } else { tr("The selection has no rectangle.").to_string() });
         ui.add_space(6.0);
-        let lw = [tr("Bottom"), tr("Finger width"), tr("Clearance"), tr("Cutter")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
+        let lw = [tr("Bottom"), tr("Finger width"), tr("Clearance"), tr("Cutter"), tr("Undercut")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         egui::Grid::new("finger_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             for (k, name) in NAMES.iter().enumerate() {
                 crate::toolmgr::rlabel(ui, lw, tr(name));
@@ -139,6 +147,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 let (od, tools) = (app.sel_cutter_dia(), app.cutter_choices());
                 let c = &mut app.fingers;
                 crate::corners::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
+                let dia = crate::corners::cutter_dia(c.auto, od, c.dia);
+                crate::corners::undercut_row(ui, lw, &mut c.undercut, dia);
             }
         });
         crate::widgets::check(ui, &mut app.fingers.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each slot corner so a round cutter leaves room for the square tab"));
@@ -157,9 +167,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         let ft = &app.fingers;
         let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
-        let (edges, width, clearance, dog) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia));
+        let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
         app.ghost.clear();
-        if app.run_tool("fingers", |a| a.finger_selection(edges, width, clearance, dog)) { app.fingers.open = false; }
+        if app.run_tool("fingers", |a| a.finger_selection_with(edges, width, clearance, dog, under)) { app.fingers.open = false; }
     }
     if close { app.fingers.open = false; }
 }

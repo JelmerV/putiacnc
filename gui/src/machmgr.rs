@@ -11,6 +11,11 @@ use putiacnc_core::machines::{self as machs, Loaded, Store};
 use putiacnc_core::post::{PropValue, LINE_NUMBERS};
 use putiacnc_core::toollib::SPEED_UNITS;
 
+/// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when there is one.
+fn dirs_documents() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| std::path::PathBuf::from(h).join("Documents")).filter(|d| d.is_dir())
+}
+
 /// The machine list from its folders (`<config dir>/machines/`; the list of a version before 0.8.0 is not read, and a note says so).
 /// Without a config dir: the default list, kept in memory only.
 pub fn load_machines() -> Loaded {
@@ -134,17 +139,42 @@ impl App {
         if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
     }
 
+    /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else
+    /// the documents folder. Never left to the system: on Windows a dialog without a folder opens in Quick access / Recent, which can take
+    /// seconds to list (network drives, cloud folders).
+    pub fn machine_dir(&self) -> Option<std::path::PathBuf> {
+        crate::prefs::existing_dir(&self.prefs.dir_machine)
+            .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project))
+            .or_else(|| (!self.path.is_empty()).then(|| std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf())).flatten().filter(|d| d.is_dir()))
+            .or_else(dirs_documents)
+    }
+
+    /// The save dialog of a machine export, for the selected machine.
+    fn spawn_mach_export(&mut self) {
+        let fname = format!("{}.{}", self.machines.resolve(&self.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>(), machs::EXTENSION);
+        let dir = self.machine_dir();
+        self.spawn_dialog(crate::app::DlgKind::MachExport, move || {
+            let mut d = rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).set_file_name(fname);
+            if let Some(dir) = dir { d = d.set_directory(dir); }
+            d.save_file()
+        });
+    }
+
     /// File → Import machine…: a `.putiamachine`, shown in the import window before anything is imported.
     pub fn import_machine_dialog(&mut self) {
-        self.spawn_dialog(crate::app::DlgKind::MachImport, || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).pick_file());
+        let dir = self.machine_dir();
+        self.spawn_dialog(crate::app::DlgKind::MachImport, move || {
+            let mut d = rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]);
+            if let Some(dir) = dir { d = d.set_directory(dir); }
+            d.pick_file()
+        });
     }
 
     /// File → Export machine…: the project's machine as one `.putiamachine` file, its own post included.
     pub fn export_machine_dialog(&mut self) {
         if let Some(id) = self.project.data.machine.as_ref().map(|m| m.id.clone()).filter(|id| self.machines.get(id).is_some()) { self.mach_sel = id; }
         if self.machines.get(&self.mach_sel).is_none() { self.mach_sel = self.machines.def.clone(); }
-        let fname = format!("{}.{}", self.machines.resolve(&self.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>(), machs::EXTENSION);
-        self.spawn_dialog(crate::app::DlgKind::MachExport, move || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).set_file_name(fname).save_file());
+        self.spawn_mach_export();
     }
 
     /// Writes the selected machine's folder as one `.putiamachine` file (its post included).
@@ -350,8 +380,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
             });
             ui.add_space(12.0);
             if ui.button(tr("Export")).on_hover_text(tr("Save this machine to a file, with its own post when it has one")).clicked() {
-                let fname = format!("{}.{}", app.machines.resolve(&app.mach_sel).name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>(), machs::EXTENSION);
-                app.spawn_dialog(crate::app::DlgKind::MachExport, move || rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]).set_file_name(fname).save_file());
+                app.spawn_mach_export();
             }
             if ui.button(tr("Delete")).on_hover_text(tr("Delete this machine")).clicked() {
                 if app.machines.list.len() < 2 { app.mach_msg = tr("Keep at least one machine.").into(); } else { app.confirm_mach_del = true; }

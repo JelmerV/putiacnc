@@ -12,8 +12,9 @@ use putiacnc_core::post::{self, props, Dialect, Post, PropKind, PropValue};
 
 /// The titles of the built-in posts' and the TX-35's settings, so that they are translated (a post's own titles are shown as written).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const TITLES: [&str; 7] = [n_("Line numbers (N10, N20…)"), n_("Arcs (G2/G3) for circles and rounded corners"), n_("Start code: your own lines after the setup, before the first move"),
-    n_("End code: your own lines just before the program ends"), n_("Stop spindle (M5) before M06"), n_("Pre-select next tool after M06"), n_("Park height at the end (mm, work Z)")];
+pub const TITLES: [&str; 8] = [n_("Line numbers (N10, N20…)"), n_("Arcs (G2/G3) for circles and rounded corners"), n_("Start code: your own lines after the setup, before the first move"),
+    n_("End code: your own lines just before the program ends"), n_("Stop spindle (M5) before M06"), n_("Pre-select next tool after M06"), n_("Park height at the end (mm, work Z)"),
+    n_("Feed set on the first line (mm/min): the controller has a feed before the first move")];
 
 /// The hover help of a setting: PutiaCNC's words for the settings it reads itself, the title and the default for a post's own.
 pub fn help(key: &str, title: &str, default: &PropValue) -> String {

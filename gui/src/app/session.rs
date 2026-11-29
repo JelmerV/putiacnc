@@ -128,6 +128,7 @@ impl App {
         if let Some(v) = p.mm_decimals { self.mm_dec = v.min(2); }
         self.show_hints = !p.hide_hints;
         self.show_card_notes = !p.hide_card_notes;
+        self.show_op_advanced = p.op_advanced;
         if let Some(v) = p.fraction_denom { if crate::widgets::FRACTION_DENOMS.contains(&v) { self.frac_den = v; } }
         if let Ok(u) = std::env::var("PUTIACNC_FRACTIONS") { self.frac_in = u == "1"; }
         // test hook: the display units ("in" or "mm")
@@ -174,6 +175,7 @@ impl App {
         s.mm_decimals = Some(self.mm_dec);
         s.hide_hints = !self.show_hints;
         s.hide_card_notes = !self.show_card_notes;
+        s.op_advanced = self.show_op_advanced;
         s.fraction_denom = Some(self.frac_den);
         s.tool_speed_idx = Some(self.tool_speed_mm);
         s.tool_speed_idx_in = Some(self.tool_speed_in);
@@ -217,6 +219,7 @@ impl App {
             DlgKind::Open | DlgKind::SaveAs => self.prefs.dir_project = d,
             DlgKind::Import | DlgKind::Model | DlgKind::Bitmap => self.prefs.dir_svg = d,
             DlgKind::ExportGcode => self.prefs.dir_gcode = d,
+            DlgKind::MachExport | DlgKind::MachImport => self.prefs.dir_machine = d,
             _ => {}
         }
     }

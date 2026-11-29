@@ -232,6 +232,7 @@ impl App {
         widgets::set_inches(ctx, self.disp_in);
         widgets::set_fractions(ctx, self.frac_in);
         widgets::set_card_notes(ctx, self.show_card_notes);
+        widgets::set_op_advanced(ctx, self.show_op_advanced);
         widgets::set_inch_precision(self.inch_dec, self.frac_den);
         widgets::set_sidebar_collapsed(ctx, self.prefs.sidebar_collapsed.clone());
         widgets::set_mm_decimals(self.mm_dec);
@@ -319,8 +320,11 @@ impl App {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(self.theme.view()))
-            .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self) });
+            .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self); if !split { view3d::warm_gl(ui, self); } });
+        // the drawing alone on screen: the 3D view is made ready in the background, so that opening it is quick
+        if !self.view_tab.has3d() { view3d::prepare(self, ctx); }
         csd::edges(ctx);
+        self.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);
         toolmgr::tool_manager(ctx, self);
         machmgr::machine_manager(ctx, self);

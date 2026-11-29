@@ -1,9 +1,9 @@
 N10 (Summary, written by PutiaCNC)
 N20 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-N30 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X20.344)
+N30 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20.344)
 N40 (                        Y3.54.)
 N50 (Tools:                  3 mm flat end mill. No tool change.)
-N60 (Cutting:                Down to Z -1 mm. 61 mm of cutting, about 9 s in all.)
+N60 (Cutting:                Down to Z -1 mm. 61 mm of cutting, about 6 s in all.)
 N70 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 N80 (File 1 of 2: 3 mm flat end mill operation 1)
 N90 (PutiaCNC - Mach3 / LinuxCNC)
@@ -16,15 +16,15 @@ N150 M8
 N160 G4 P1
 N170 G0 Z5
 N180 T1 M6 (Tool 1: 3 mm flat end mill)
-N190 M3 S12000
+N190 M3 S18000
 N200 G4 P2
 N210 (Operation 1: outside, tool 3 mm)
 N220 G0 X20.344 Y3.54
 N230 G0 Z0.5
-N240 G1 Z0 F250
+N240 G1 Z0 F500
 N250 (Pass 1)
 N260 G1 Z-1
-N270 G1 F800
+N270 G1 F1600
 N280 G1 X20.669 Y3.657
 N290 G1 X20.959 Y3.846
 N300 G1 X21.197 Y4.096

@@ -348,6 +348,8 @@ pub struct App {
     pub show_hints: bool,
     /// Preferences: the explanatory sentences in the operation cards are shown.
     pub show_card_notes: bool,
+    /// The operation cards show their advanced options (Preferences file `op_advanced`; the toggle in any card switches it for all).
+    pub show_op_advanced: bool,
     pub frac_den: u32,
     /// The display units the grid size was last set for (see `sync_grid_units`).
     pub grid_units_in: Option<bool>,
@@ -403,7 +405,7 @@ impl App {
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
             theme: crate::theme::detect(), theme_checked: std::time::Instant::now(), theme_mode: "system".into(), prefs_open: false,
             tool_libs: crate::toolmgr::load_tool_libs(), tools_open: false, tool_query: String::new(), tool_sel: String::new(), tool_msg: String::new(),
-            disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
+            disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
             machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
             export_open: std::env::var_os("PUTIACNC_SHOW_EXPORT").is_some(), export_split: std::env::var("PUTIACNC_EXPORT_SPLIT").map(|v| putiacnc_core::split::Split::from_id(&v)).unwrap_or_default(), split_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
             mach_tab: crate::machmgr::MachTab::from_env(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,

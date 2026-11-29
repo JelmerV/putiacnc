@@ -6,9 +6,9 @@ N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  3 mm flat end mill. No tool change.
 N80 ; Pauses:                 The program stops 2 times with the spindle off: 'Start the spindle at
-N90 ; 12000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
+N90 ; 18000 rpm, then resume', 'Stop the spindle, then resume'. Resume it
 N100 ; when you are ready; the spindle starts again by itself.
-N110 ; Cutting:                Down to Z -1 mm. 61 mm of cutting, about 7 s in all.
+N110 ; Cutting:                Down to Z -1 mm. 61 mm of cutting, about 4 s in all.
 N120 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 N130 ; File 1 of 2: 3 mm flat end mill operation 1
 N140 ; PutiaCNC - Marlin (no spindle control)
@@ -18,14 +18,14 @@ N170 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 
 N180 ; Spindle: by hand. The program stops to ask you to start and stop it
 N190 G0 Z5
 N200 ; Tool: 3 mm flat end mill
-N210 M0 Start the spindle at 12000 rpm, then resume
+N210 M0 Start the spindle at 18000 rpm, then resume
 N220 ; Operation 1: outside, tool 3 mm
 N230 G0 X20.344 Y3.54
 N240 G0 Z0.5
-N250 G1 Z0 F250
+N250 G1 Z0 F500
 N260 ; Pass 1
 N270 G1 Z-1
-N280 G1 F800
+N280 G1 F1600
 N290 G3 X21.5 Y5 I-0.344 J1.46
 N300 G1 Y15
 N310 G3 X20 Y16.5 I-1.5 J0

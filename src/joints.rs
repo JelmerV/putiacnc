@@ -64,8 +64,20 @@ pub enum Relief {
 
 /// Like [`dogbones`], with a choice of relief.
 pub fn reliefs(loops: &[&LoopData], tool_dia: f64, cut: Cut, op: i64, style: Relief) -> Option<(Vec<LoopData>, usize)> {
+    reliefs_with_undercut(loops, tool_dia, cut, op, style, 0.0)
+}
+
+/// The most a relief may stop short of its corner (mm): more and the cutter hardly enters the relief.
+pub fn max_undercut(tool_dia: f64) -> f64 { (0.8 * tool_dia / 2.0 * (std::f64::consts::SQRT_2 - 1.0)).max(0.0) }
+
+/// Like [`reliefs`], with the relief stopping `undercut` mm short of the corner: the cutter does not quite reach the corner, and
+/// leaves a sliver there that the square corner of the mating part presses into. A press fit, and a smaller notch beside the joint than a
+/// full relief leaves. 0 is the full relief; the value is kept between 0 and [`max_undercut`] (for a right angle; sharper corners
+/// allow more, opener ones less, see below).
+pub fn reliefs_with_undercut(loops: &[&LoopData], tool_dia: f64, cut: Cut, op: i64, style: Relief, undercut: f64) -> Option<(Vec<LoopData>, usize)> {
     if !(tool_dia > 1e-3) { return None; }
     let r = tool_dia / 2.0;
+    let undercut = if undercut.is_finite() { undercut.max(0.0) } else { 0.0 };
     let region = clip::simplify_even_odd(&closed_paths(loops));
     if region.is_empty() { return None; }
     // which side of its path the region lies on: the largest path is an outer one
@@ -95,13 +107,17 @@ pub fn reliefs(loops: &[&LoopData], tool_dia: f64, cut: Cut, op: i64, style: Rel
             let u = [bis[0] / bl, bis[1] / bl];
             // the cutter's centre runs along the bisector as far as r/sin(angle/2) from the corner; going on to a distance r reaches it
             let far = r / (psi.to_radians() / 2.0).sin();
+            // an undercut leaves the cutter that much short of the corner; it never goes past where the plain toolpath already stops
+            // (with a small bit left over, so the relief is still a notch the toolpath enters)
+            let short = undercut.min((far - r) * 0.8);
             // a hair wider than the cutter (0.03 mm): at exactly the cutter's width an offset by the cutter radius collapses to nothing and the toolpath never enters the relief
-            let c0 = [p[0] + u[0] * r, p[1] + u[1] * r];
+            let c0 = [p[0] + u[0] * (r + short), p[1] + u[1] * (r + short)];
             if style == Relief::TBone && (70.0..=110.0).contains(&psi) {
                 // the cutter backs out along the shorter wall, so the relief goes into the longer one: its centre ends a radius from the corner
                 let e = if da >= db { ub } else { ua };
                 let cf = [p[0] + u[0] * far, p[1] + u[1] * far];
-                caps.push(capsule(cf, [cf[0] - e[0] * r, cf[1] - e[1] * r], r + 0.03));
+                let reach = (r - undercut).max(r * 0.2);
+                caps.push(capsule(cf, [cf[0] - e[0] * reach, cf[1] - e[1] * reach], r + 0.03));
             } else {
                 caps.push(capsule(c0, [p[0] + u[0] * far, p[1] + u[1] * far], r + 0.03));
             }
@@ -209,7 +225,7 @@ pub fn make_fingers(bx: [f64; 4], spec: &FingerSpec, op: i64) -> Option<(Vec<Loo
     let edges = spec.edges.map(Edge::from_code);
     let pts = finger_outline(bx, edges, Fingers { width: spec.width, depth: spec.depth, clearance: spec.clearance })?;
     let poly = crate::shapes::new_poly(&pts, true, op)?;
-    let (mut ls, n) = match spec.dog.and_then(|d| dogbones(&[&poly], d, Cut::Outside, op)) {
+    let (mut ls, n) = match spec.dog.and_then(|d| reliefs_with_undercut(&[&poly], d, Cut::Outside, op, Relief::Dogbone, spec.undercut.unwrap_or(0.0))) {
         Some(r) => r,
         None => (vec![poly], 0),
     };
@@ -518,6 +534,44 @@ mod tests {
         let c = [10.0 + 1.5 * 0.5_f64.sqrt(), 10.0 + 1.5 * 0.5_f64.sqrt()];
         // some vertex of the result lies a radius from that centre and beyond the walls
         assert!(pts.iter().any(|p| ((p[0] - c[0]).hypot(p[1] - c[1]) - 1.5).abs() < 0.05 && p[0] < 10.0), "overcut into the wall");
+    }
+
+    #[test]
+    fn an_undercut_stops_the_relief_short_of_the_corner_for_a_press_fit() {
+        let sq = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0);
+        let r = 1.5;
+        let full = reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 0.0).unwrap();
+        let under = reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 0.2).unwrap();
+        assert_eq!(full.0, dogbones(&[&sq], 3.0, Cut::Inside, 0).unwrap().0, "no undercut is the plain dogbone");
+        assert_eq!(under.1, 4);
+        // smaller notches: less is cut beyond the square, but still something
+        let (af, au) = (area_mm2(&full.0), area_mm2(&under.0));
+        assert!(au > 400.0 + 0.1 && au < af, "{au} vs {af}");
+        // the relief circle's centre is r + 0.2 from the corner on the diagonal, so it goes out (r + 0.03) - (r + 0.2)/sqrt 2 past the wall
+        let b = bbox(&under.0[0]).unwrap();
+        let expect = 10.0 + (r + 0.2) / 2.0_f64.sqrt() - (r + 0.03);
+        assert!((b[0] - expect).abs() < 0.02, "{} vs {expect}", b[0]);
+        // a huge undercut is held back: there is always a notch left for the cutter to enter
+        let most = reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 50.0).unwrap();
+        assert!(area_mm2(&most.0) > 400.0 + 0.01 && area_mm2(&most.0) < au);
+        assert!((max_undercut(3.0) - 0.8 * 1.5 * (2.0_f64.sqrt() - 1.0)).abs() < 1e-12);
+        // T-bones take it too: a shorter slot into the long wall
+        let r_ = new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0);
+        let (tf, _) = reliefs(&[&r_], 3.0, Cut::Inside, 0, Relief::TBone).unwrap();
+        let (tu, _) = reliefs_with_undercut(&[&r_], 3.0, Cut::Inside, 0, Relief::TBone, 0.3).unwrap();
+        assert!(area_mm2(&tu) < area_mm2(&tf) && area_mm2(&tu) > 800.0);
+    }
+
+    #[test]
+    fn fingers_with_an_undercut_keep_it_when_refitted() {
+        let spec = FingerSpec { id: 1, edges: [2, 0, 0, 0], width: 10.0, clearance: 0.0, depth: 3.0, dog: Some(3.175), undercut: Some(0.2) };
+        let (full, n) = make_fingers([0.0, 0.0, 100.0, 50.0], &FingerSpec { undercut: None, ..spec.clone() }, 0).unwrap();
+        let (under, m) = make_fingers([0.0, 0.0, 100.0, 50.0], &spec, 0).unwrap();
+        assert_eq!(n, m);
+        assert!(area_mm2(&under) > area_mm2(&full), "less is cut out of the plate");
+        assert!(under.iter().all(|l| l.fj.as_ref().and_then(|f| f.undercut) == Some(0.2)));
+        let refs: Vec<&LoopData> = under.iter().collect();
+        match refit(&refs, 4.0) { Refit::Done(ls) => assert!(ls.iter().all(|l| l.fj.as_ref().and_then(|f| f.undercut) == Some(0.2))), r => panic!("{r:?}") }
     }
 
     #[test]

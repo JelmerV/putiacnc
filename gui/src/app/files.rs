@@ -82,6 +82,11 @@ impl App {
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
                 p = project_save_path(p);
+                // a project that has no name of its own yet takes the file's: the name stays the user's to change later, a name given
+                // before is kept
+                if project_unnamed(&self.project.name) {
+                    if let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty()) { self.project.name = stem; }
+                }
                 self.path = p.display().to_string();
                 self.write_project();
                 if !self.modified { if let Some(a) = self.after_save.take() { self.perform(a); } }
@@ -452,6 +457,12 @@ impl App {
 
 }
 
+/// Whether a project still has the name a new one starts with (none, or "Untitled" in English or the language shown).
+fn project_unnamed(name: &str) -> bool {
+    let n = name.trim();
+    n.is_empty() || n.eq_ignore_ascii_case("Untitled") || n == tr("Untitled")
+}
+
 /// New saves use a recognizable project extension. Projects saved as `.putiacnc` or `.json` (as earlier versions named them) still
 /// open, and Save keeps their path.
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
@@ -484,6 +495,7 @@ mod saved_project_tests {
         a.finish_dialog(DlgKind::SaveAs, path.clone());
         let saved = path.with_extension("putia");
         assert_eq!(std::path::Path::new(&a.path), saved);
+        assert_eq!(a.project.name, load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap().name, "a project that has a name keeps it");
         assert!(!a.modified);
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
@@ -501,5 +513,31 @@ mod saved_project_tests {
             std::fs::remove_file(older).unwrap();
         }
         std::fs::remove_file(saved).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod project_name_tests {
+    use super::*;
+    #[test]
+    fn first_save_names_an_untitled_project_after_its_file() {
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir();
+        for start in ["", "Untitled"] {
+            let mut a = App::new(None);
+            a.project.name = start.into();
+            let path = dir.join(format!("Garden sign {unique}"));
+            a.finish_dialog(DlgKind::SaveAs, path.clone());
+            assert_eq!(a.project.name, format!("Garden sign {unique}"));
+            let saved = path.with_extension("putia");
+            assert_eq!(load_project(&std::fs::read_to_string(&saved).unwrap()).unwrap().name, a.project.name, "the file carries the name");
+            // renamed afterwards: Save As to another file keeps the name the user gave
+            a.project.name = "Sign for Anna".into();
+            let other = dir.join(format!("copy {unique}"));
+            a.finish_dialog(DlgKind::SaveAs, other.clone());
+            assert_eq!(a.project.name, "Sign for Anna");
+            std::fs::remove_file(saved).unwrap();
+            std::fs::remove_file(other.with_extension("putia")).unwrap();
+        }
     }
 }

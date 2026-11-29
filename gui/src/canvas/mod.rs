@@ -231,6 +231,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     let hover_ids=if app.mode==Mode::Select && matches!(app.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).map(|i|app.project.data.loops[i].ops.clone()).unwrap_or_default()} else {vec![]};
     crate::hoverlink::shape(&ctx,hover_ids);
     let hover_ops=crate::hoverlink::ids(&ctx);
+    let hover_op=crate::hoverlink::hovered_operation(&ctx);
     let mut clamp_hot: Option<usize> = None;
     let prim = PointerButton::Primary;
     // object snap: ten pixels of reach, never to the shapes that are being moved or edited
@@ -768,8 +769,12 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         // a shape that a tool's preview replaces, or the text being edited while its preview shows, is drawn faded and thin: the preview stands out
         let faded = app.dimmed_by_preview(i);
         let solo_fade=if app.solo_op.is_some_and(|id|!l.uses_operation(id)) {0.12} else {1.0};
-        let hot=l.ops.iter().any(|&id|hover_ops.contains(&id)) || listed.contains(&i);
-        let col = if hot {th.accent} else if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
+        // a shape of a hovered operation is drawn in that operation's colour (the one its card and toolpath have); a row of the object list
+        // the pointer is over, in the accent colour
+        let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
+            .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
+        let hot = hot_op.is_some() || listed.contains(&i);
+        let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot {th.accent} else if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
         if shapes::is_point(l) {
             if let Some(b) = shapes::bbox(l) {
                 let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);

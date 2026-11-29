@@ -1,9 +1,9 @@
 (Summary, written by PutiaCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
-(Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X5.3667)
+(Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X5.3667)
 (                        Y1.6876.)
 (Tools:                  1/8in flat end mill. No tool change.)
-(Cutting:                Down to Z -0.5 in. 170.8 in of cutting, about 6 min 43 s in all.)
+(Cutting:                Down to Z -0.5 in. 170.8 in of cutting, about 3 min 4 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (File 1 of 2: 1/8in flat end mill operations 1, 2)
 (PutiaCNC - FluidNC)
@@ -11,14 +11,14 @@
 G20 G90 G17 G94 G54
 G0 Z0.1969
 (Tool: 1/8in flat end mill)
-M3 S12000
+M3 S18000
 G4 P2
 (Operation 1: outside, tool 0.125 in)
 G0 X5.3667 Y1.6876
 G0 Z0.0197
-G1 Z0 F9.84
+G1 Z0 F23.62
 (Pass 1)
-G1 F31.5
+G1 F70.87
 G1 X5.4018 Y1.6898 Z-0.0002
 G1 X5.4461 Y1.6964 Z-0.0006
 G1 X5.4894 Y1.7074 Z-0.0009
@@ -449,8 +449,8 @@ G1 X2.3498 Y1.6896 Z-0.3952
 G1 X2.3833 Y1.6876 Z-0.3954
 G1 X5.3667 Z-0.4167
 (Pass 6)
-G1 Z-0.5 F9.84
-G1 X5.4018 Y1.6898 F31.5
+G1 Z-0.5 F23.62
+G1 X5.4018 Y1.6898 F70.87
 G1 X5.4461 Y1.6964
 G1 X5.4894 Y1.7074
 G1 X5.5317 Y1.7226
@@ -468,10 +468,10 @@ G1 X5.8057 Y2.0649
 G1 X5.8104 Y2.0998
 G1 X5.8125 Y2.1437
 G1 Y2.7413
-G1 Z-0.4213 F9.84
-G1 Y3.0632 F31.5
-G1 Z-0.5 F9.84
-G1 Y3.6063 F31.5
+G1 Z-0.4213 F23.62
+G1 Y3.0632 F70.87
+G1 Z-0.5 F23.62
+G1 Y3.6063 F70.87
 G1 X5.8119 Y3.6294
 G1 X5.8092 Y3.6614
 G1 X5.8016 Y3.7056
@@ -493,10 +493,10 @@ G1 X5.4351 Y4.0557
 G1 X5.4002 Y4.0604
 G1 X5.3667 Y4.0624
 G1 X4.0087 Y4.0622
-G1 Z-0.4213 F9.84
-G1 X3.6868 Y4.0621 F31.5
-G1 Z-0.5 F9.84
-G1 X2.3706 Y4.0619 F31.5
+G1 Z-0.4213 F23.62
+G1 X3.6868 Y4.0621 F70.87
+G1 Z-0.5 F23.62
+G1 X2.3706 Y4.0619 F70.87
 G1 X2.3386 Y4.0592
 G1 X2.3149 Y4.0557
 G1 X2.2712 Y4.0457
@@ -520,10 +520,10 @@ G1 X1.9443 Y3.6851
 G1 X1.9408 Y3.6614
 G1 X1.9381 Y3.6294
 G1 X1.9378 Y3.0087
-G1 Z-0.4213 F9.84
-G1 X1.9377 Y2.6869 F31.5
-G1 Z-0.5 F9.84
-G1 X1.9375 Y2.143 F31.5
+G1 Z-0.4213 F23.62
+G1 X1.9377 Y2.6869 F70.87
+G1 Z-0.5 F23.62
+G1 X1.9375 Y2.143 F70.87
 G1 X1.9387 Y2.1109
 G1 X1.941 Y2.0871
 G1 X1.9461 Y2.0554
@@ -547,17 +547,17 @@ G1 X2.3149 Y1.6943
 G1 X2.3498 Y1.6896
 G1 X2.3833 Y1.6876
 G1 X3.7413
-G1 Z-0.4213 F9.84
-G1 X4.0631 F31.5
-G1 Z-0.5 F9.84
-G1 X5.3667 F31.5
+G1 Z-0.4213 F23.62
+G1 X4.0631 F70.87
+G1 Z-0.5 F23.62
+G1 X5.3667 F70.87
 G0 Z0.1969
 (Operation 2: pocket, tool 0.125 in)
 G0 X5.35 Y2.15
 G0 Z0.0197
-G1 Z0 F9.84
+G1 Z0 F23.62
 (Pass 1)
-G1 F31.5
+G1 F70.87
 G1 X2.4 Z-0.0264
 G1 Y3.6 Z-0.0394
 G1 X5.35 Z-0.0658

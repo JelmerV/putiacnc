@@ -507,3 +507,33 @@ fn a_long_name_is_cut_to_fit_its_row() {
         });
     });
 }
+
+/// The options most jobs do not need are behind the Advanced toggle of the operation card: hidden at first, shown for every card with it,
+/// and an option that is on is shown even while they are hidden.
+#[test]
+fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
+    let mut a = project();
+    a.sel = (0..a.project.data.loops.len()).collect();
+    let sel = a.sel.clone();
+    let _ = shapes::add_operation(&mut a.project.data, &sel, "pocket");
+    open_last_op(&mut a);
+    let mut rig = Rig::new();
+    let has = |t: &[String], s: &str| t.iter().any(|x| x == s);
+    rig.settle(&mut a);
+    let t = rig.frame(&mut a, 0.1);
+    assert!(has(&t, "Advanced options"), "the toggle is there");
+    for s in ["Air cut (run without cutting)", "Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(!has(&t, s), "{s} is hidden at first"); }
+    assert!(has(&t, "Holding tabs") || has(&t, "Finishing pass"), "the everyday options stay");
+    // an option that is on shows while the others stay hidden, and the toggle counts it
+    a.project.data.ops.last_mut().unwrap().p.air = true;
+    rig.settle(&mut a);
+    let t = rig.frame(&mut a, 0.1);
+    assert!(has(&t, "Air cut (run without cutting)") && !has(&t, "Pause afterwards"));
+    assert!(has(&t, "Advanced options (1 on)"), "{:?}", t.iter().filter(|x| x.starts_with("Advanced")).collect::<Vec<_>>());
+    // the toggle shows them all, and the app keeps the choice
+    a.show_op_advanced = true;
+    rig.settle(&mut a);
+    let t = rig.frame(&mut a, 0.1);
+    for s in ["Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(has(&t, s), "{s} shows with the toggle"); }
+    assert!(a.show_op_advanced);
+}
