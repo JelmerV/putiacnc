@@ -61,6 +61,7 @@ impl App {
         self.path.clear();
         self.reset_after_load();
         self.modified = false;
+        self.saved_data = None;
     }
 
     /// "Sample projects": a new project made to fit the machine and tools in use (a name plate, or a finger-joint box).
@@ -93,7 +94,7 @@ impl App {
         self.gen_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
         self.gen_rx = None; self.gen_started = None;
-        self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None;
+        self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.saved_data = None; self.compare_open = false;
         self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_rx = None; self.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();

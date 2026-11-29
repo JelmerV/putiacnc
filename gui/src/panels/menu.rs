@@ -56,6 +56,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.separator();
             if item(ui, tr("Save"), "Ctrl+S", true) { app.save(); }
             if item(ui, tr("Save as…"), "Ctrl+Shift+S", true) { app.save_as_dialog(); }
+            if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.compare_open = true; }
             ui.separator();
             let no_path = putiacnc_core::why::toolpath(app.output.is_some(), false, app.gen_error.as_deref()).map(tr).unwrap_or("");
             if item_why(ui, tr("Export G-code…"), "Ctrl+E", app.output.is_some(), no_path) { app.export_gcode_dialog(); }

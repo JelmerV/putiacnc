@@ -65,6 +65,7 @@ mod multiopui;
 mod startpt;
 mod wsui;
 mod delask;
+mod compareui;
 #[cfg(test)]
 mod disabled_lint;
 mod objlist;
@@ -338,6 +339,7 @@ impl App {
         timeui::window(ctx, self);
         histui::window(ctx, self);
         delask::window(ctx, self);
+        compareui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);
         array::dialog(ctx, self);

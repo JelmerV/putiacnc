@@ -82,7 +82,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
         let status=app.recovery.status(app.modified,&app.path,app.prefs.autosave_enabled.unwrap_or(true));
         let short=if app.modified{tr("Unsaved changes")}else if app.path.is_empty(){tr("New project")}else{tr("Saved")};
-        ui.weak(short).on_hover_text(status);
+        crate::compareui::status_label(ui, app, short, &status);
         ui.separator();
         crate::checkui::chip(ui, app);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker

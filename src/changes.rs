@@ -420,6 +420,28 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     all[0].text.clone()
 }
 
+/// The changes counted in one line, for the top of the comparison: "2 shapes moved, 1 shape added, 3 operation settings, operations
+/// reordered, 1 cutter". Empty when there is no change.
+pub fn summary(all: &[Change]) -> String {
+    let count = |f: &dyn Fn(&Change) -> bool| all.iter().filter(|c| f(c)).count();
+    let shape = |e: &dyn Fn(&ShapeEdit) -> bool| count(&|c| c.edit.as_ref().is_some_and(e));
+    let mut parts = Vec::new();
+    let mut add = |n: usize, one: &'static str, many: &'static str| if n > 0 { parts.push(tr_n(n as u64, one, many)); };
+    add(shape(&|e| matches!(e, ShapeEdit::Moved(_))), n_("{n} shape moved"), n_("{n} shapes moved"));
+    add(shape(&|e| matches!(e, ShapeEdit::Resized(..) | ShapeEdit::Reshaped)), n_("{n} shape reshaped"), n_("{n} shapes reshaped"));
+    add(shape(&|e| *e == ShapeEdit::Added), n_("{n} shape added"), n_("{n} shapes added"));
+    add(shape(&|e| *e == ShapeEdit::Removed), n_("{n} shape removed"), n_("{n} shapes removed"));
+    add(shape(&|e| !matches!(e, ShapeEdit::Moved(_) | ShapeEdit::Resized(..) | ShapeEdit::Reshaped | ShapeEdit::Added | ShapeEdit::Removed)), n_("{n} other shape change"), n_("{n} other shape changes"));
+    add(count(&|c| c.area == Area::Operations && c.setting == Some("depth")), n_("{n} depth changed"), n_("{n} depths changed"));
+    add(count(&|c| c.area == Area::Operations && matches!(c.setting, Some("tool" | "tool2" | "rest"))), n_("{n} cutter changed"), n_("{n} cutters changed"));
+    add(count(&|c| c.area == Area::Operations && c.setting == Some("")), n_("{n} operation added or removed"), n_("{n} operations added or removed"));
+    add(count(&|c| c.area == Area::Operations && c.setting.is_some_and(|s| !matches!(s, "" | "depth" | "tool" | "tool2" | "rest"))), n_("{n} other operation setting"), n_("{n} other operation settings"));
+    add(count(&|c| c.area == Area::Operations && c.setting.is_none()), n_("operations reordered"), n_("operations reordered"));
+    add(count(&|c| c.area == Area::Cutters), n_("{n} cutter edited"), n_("{n} cutters edited"));
+    add(count(&|c| matches!(c.area, Area::Stock | Area::Other)), n_("{n} stock or job change"), n_("{n} stock or job changes"));
+    parts.join(", ")
+}
+
 /// The shapes of `after` that a step back to `before` would change (moved, reshaped, renamed, attached...), plus the shapes of `before`
 /// that it would bring back. Used to emphasise them on the canvas while the pointer is over a history step.
 pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<usize>, Vec<usize>) {
@@ -528,6 +550,21 @@ mod tests {
         r.ops.swap(0, 1);
         assert_eq!(label(&d, &r), "Reorder operations");
         assert!(diff(&d, &r)[0].text.starts_with("Operations reordered: "));
+    }
+
+    #[test]
+    fn the_summary_counts_what_changed() {
+        let mut d = project();
+        with_pocket(&mut d, &[1]);
+        let mut e = d.clone();
+        shapes::translate(&mut e.loops[0], 5.0, 0.0);
+        shapes::translate(&mut e.loops[2], 5.0, 0.0);
+        e.ops[0].p.depth += 1.0;
+        let other = e.tools.iter().find(|t| t.id != e.ops[0].p.tool).map(|t| t.id.clone());
+        if let Some(t) = other { e.ops[0].p.tool = t; }
+        let s = summary(&diff(&d, &e));
+        assert!(s.starts_with("2 shapes moved, 1 depth changed"), "{s}");
+        assert_eq!(summary(&[]), "");
     }
 
     #[test]
