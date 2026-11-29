@@ -51,16 +51,33 @@ pub mod trim;
 pub use model::{ProjectFile, ProjectData, Units};
 pub use toolpath::{generate, generate_with, Output};
 
-/// Load a project file exported by the browser app (or by this crate).
+/// Load a project file. Keys this version does not know are ignored. A project from a version before 0.8.0 keeps its machine copy as
+/// it was (not converted): its post is not a reference, so it cannot export until its machine is chosen again
+/// (`machines::old_machine_note` says so). One that has no machine copy but whose job names a dialect or line numbers (those versions
+/// kept them there) gets a machine copy with no post, for the same reason: it is never read as GRBL.
 pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     let f: ProjectFile = serde_json::from_str(json).map_err(|e| i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]))?;
     if f.app != "putia-cnc" { return Err(i18n::tr("This is not a PutiaCNC project file.").into()); }
     let mut f = f;
-    // older projects had one project-wide air-cut switch; it now lives on each operation
+    // the project-wide air-cut switch of older projects goes onto each operation: dropping it would cut what was meant as an air cut
     if f.data.job.air { for o in f.data.ops.iter_mut() { o.p.air = true; } f.data.job.air = false; }
-    // before phase 4a the job had the dialect and line numbers; the machine copy has the post and its properties now
-    machines::migrate_project(&mut f.data);
+    if f.data.machine.is_none() && job_names_a_dialect(json) {
+        f.data.machine = Some(model::Machine { post: None, ..model::Machine::default() });
+    }
     Ok(f)
+}
+
+/// Whether the project's job has `post` or `numbered`, the dialect and the line numbers of versions before 0.8.0 (read with
+/// `IgnoredAny`, so nothing else of the project is kept).
+fn job_names_a_dialect(json: &str) -> bool {
+    use serde::de::IgnoredAny;
+    #[derive(serde::Deserialize)]
+    struct File { data: Data }
+    #[derive(serde::Deserialize)]
+    struct Data { #[serde(default)] job: Option<Job> }
+    #[derive(serde::Deserialize)]
+    struct Job { post: Option<IgnoredAny>, numbered: Option<IgnoredAny> }
+    serde_json::from_str::<File>(json).ok().and_then(|f| f.data.job).is_some_and(|j| j.post.is_some() || j.numbered.is_some())
 }
 
 pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_string(p).map_err(|e|e.to_string()) }

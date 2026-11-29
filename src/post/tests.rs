@@ -770,8 +770,7 @@ fn every_builtin_loads_and_renders_the_test_program() {
         // loading checked every template against the known words, variables, flags and properties
         let again = Package::load("again", d.source()).unwrap();
         assert_eq!((again.name(), again.caps()), (p.name(), p.caps()));
-        let value = crate::model::DIALECTS.iter().find(|(v, _)| Dialect::from_post(v) == d).unwrap();
-        assert_eq!(p.name(), value.1, "the post's name is the dialect's name");
+        assert_eq!(p.name(), d.name());
         assert_eq!(p.file(), format!("builtin:{}/post.toml", d.key()));
         assert!(p.is_builtin() && !again.is_builtin());
         // the settings that were the machine's before phase 4a, as properties with their titles and defaults
@@ -814,15 +813,11 @@ fn the_builtins_capabilities() {
 }
 
 #[test]
-fn dialects_are_read_like_old_files_wrote_them() {
-    assert_eq!(Dialect::from_post(""), Dialect::Grbl);
-    assert_eq!(Dialect::from_post("something-else"), Dialect::Grbl);
-    for (post, name) in crate::model::DIALECTS {
-        let d = Dialect::from_post(post);
-        assert_eq!(d.key(), if post.is_empty() { "grbl" } else { post });
-        assert_eq!((Dialect::from_post(&d.post_ref()), Dialect::from_key(d.key()), crate::model::dialect_name(&d.post_ref())), (d, Some(d), name));
-        assert_eq!(builtin_ref(post), d.post_ref());
-    }
+fn a_builtin_is_named_by_its_reference_only() {
+    let names: Vec<(&str, &str)> = Dialect::ALL.iter().map(|d| (d.key(), d.name())).collect();
+    assert_eq!(names, [("grbl", "GRBL"), ("grblhal", "grblHAL"), ("fluidnc", "FluidNC"), ("mach", "Mach3 / LinuxCNC"), ("marlin", "Marlin (no spindle control)")]);
+    for d in Dialect::ALL { assert_eq!((Dialect::from_ref(&d.post_ref()), Dialect::from_key(d.key())), (Some(d), Some(d))); }
+    for v in ["", "mach", "grbl", "builtin:", "builtin:fanuc", "local"] { assert_eq!(Dialect::from_ref(v), None, "{v}"); }
 }
 
 // ---------- the TX-35 manifest of the spec ----------
@@ -869,11 +864,12 @@ fn the_tx35_manifest_of_the_spec_is_the_shipped_one() {
 #[cfg(test)]
 mod generated {
     use crate::model::*;
+    use crate::post::Dialect;
     use crate::post::PropValue;
     use crate::toolpath::generate;
 
     /// The project on a machine with this built-in post.
-    fn on(d: &mut ProjectData, post: &str) { d.machine.get_or_insert_with(Machine::default).post = Some(crate::post::builtin_ref(post)); }
+    fn on(d: &mut ProjectData, post: Dialect) { d.machine.get_or_insert_with(Machine::default).post = Some(post.post_ref()); }
     fn set(d: &mut ProjectData, key: &str, v: PropValue) { let m = d.machine.get_or_insert_with(Machine::default); crate::machines::set_prop(m, key, v); }
 
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
@@ -953,7 +949,7 @@ mod generated {
         let grbl = generate(&d, Units::Metric).unwrap();
         assert!(grbl.gcode().contains("M0 ; Change tool") && grbl.lines.last().unwrap() == "M2" && !grbl.gcode().contains("M6"));
 
-        on(&mut d, "mach");
+        on(&mut d, Dialect::Mach);
         let o = generate(&d, Units::Metric).unwrap();
         let g = o.gcode();
         assert!(o.lines[0].contains("Mach3"));
@@ -983,7 +979,7 @@ mod generated {
         d.ops.push(Operation { id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
         let grbl = generate(&d, Units::Metric).unwrap();
-        on(&mut d, "marlin");
+        on(&mut d, Dialect::Marlin);
         let o = generate(&d, Units::Metric).unwrap();
         assert!(o.lines[0].contains("Marlin"), "{}", o.lines[0]);
         for bad in ["M3", "M5", "M2", "M30", "M6", "G54", "G17", "G94", "G4 "] { assert!(!o.lines.iter().any(|l| l.contains(bad)), "{bad} in {:?}", o.lines.iter().filter(|l| l.contains(bad)).collect::<Vec<_>>()); }

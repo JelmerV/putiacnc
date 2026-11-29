@@ -23,10 +23,10 @@ use std::path::PathBuf;
 fn root() -> PathBuf { PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
 
 /// The golden matrix's fixed machine, in a dialect.
-fn on_machine(d: &ProjectData, post: &str, units: Units) -> ProjectData {
+fn on_machine(d: &ProjectData, post: putiacnc_core::post::Dialect, units: Units) -> ProjectData {
     let mut d = d.clone();
     let m = Machine { id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
-        post: Some(putiacnc_core::post::builtin_ref(post)), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(2.0), ..Machine::default() };
+        post: Some(post.post_ref()), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(2.0), ..Machine::default() };
     d.job.safe = 5.0;
     d.machine = Some(m);
     d
@@ -44,7 +44,7 @@ fn projects() -> Vec<(String, Make)> {
         v.push((format!("sample {k:?}"), Box::new(move |u| {
             let mut f = shapes::blank_project();
             for (i, t) in f.data.tools.iter_mut().enumerate() { t.id = format!("t{:02}", i + 1); }
-            f.data = on_machine(&f.data, "", u);
+            f.data = on_machine(&f.data, putiacnc_core::post::Dialect::Grbl, u);
             fill_kind(&mut f.data, u == Units::Imperial, k).unwrap();
             f.data
         })));
@@ -82,7 +82,7 @@ fn the_ir_fitter_writes_what_the_text_fitter_wrote() {
                 if post.caps().comments == CommentStyle::Semicolon { lines.iter().map(|l| text::machine_line(CommentStyle::Semicolon, l).unwrap()).collect() } else { lines }
             };
             for units in [Units::Metric, Units::Imperial] {
-                let data = on_machine(&make(units), d.key().replace("grbl", "").as_str(), units);
+                let data = on_machine(&make(units), d, units);
                 let p = generate(&data, units).unwrap_or_else(|e| panic!("{name}: {e}")).program;
                 let (dec, k) = (if units == Units::Imperial { 4 } else { 3 }, units.factor());
                 let mut plain = p.clone();

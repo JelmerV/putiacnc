@@ -89,7 +89,7 @@ fn random_project(seed: u64) -> ProjectFile {
     let (w, h, t) = (d.stock.w, d.stock.h, d.stock.t);
 
     let mut m = Machine::default();
-    m.post = Some(putiacnc_core::post::builtin_ref(if r.chance(0.3) { "mach" } else { "" }));
+    m.post = Some((if r.chance(0.3) { putiacnc_core::post::Dialect::Mach } else { putiacnc_core::post::Dialect::Grbl }).post_ref());
     if r.chance(0.2) { m.post_props.insert("line_numbers".into(), putiacnc_core::post::PropValue::Bool(true)); }
     if r.chance(0.3) { m.post_props.insert("arcs".into(), putiacnc_core::post::PropValue::Bool(true)); }
     m.safe = Some(d.job.safe);

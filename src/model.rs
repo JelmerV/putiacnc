@@ -204,12 +204,6 @@ pub struct Stock {
 pub struct Job {
     #[serde(default)] pub safe: f64,
     #[serde(default)] pub air: bool,
-    /// Projects saved before phase 4a: line numbers were a job setting (`"numbered"`). Read, never written: `machines::migrate_project`
-    /// moves it into the machine copy's post properties when the project loads.
-    #[serde(default, rename = "numbered", skip_serializing)] pub legacy_numbered: bool,
-    /// Projects saved before phase 4a: the G-code dialect (`"post"`: "" = GRBL, "mach", ...). Read, never written: the machine copy
-    /// decides the post now (`machines::migrate_project`).
-    #[serde(default, rename = "post", skip_serializing)] pub legacy_post: String,
     /// The work coordinate system the program runs in: 0 = G54 (the default) to 5 = G59, then G59.1 to G59.3 (Mach3 / LinuxCNC only).
     #[serde(default, skip_serializing_if = "is_zero_u8")] pub wcs: u8,
 }
@@ -250,15 +244,6 @@ impl ProjectData {
     }
 }
 
-/// The built-in posts a machine can be set to, by their old dialect names (the machine catalogue and the setup assistant still use
-/// these): "" = GRBL, "grblhal", "fluidnc" (both write what GRBL gets), "mach", "marlin" (motion only: the operator runs the spindle by
-/// hand). A machine stores the post as `post::builtin_ref` of one of them ("builtin:grbl", ...).
-pub const DIALECTS: [(&str, &str); 5] = [("", "GRBL"), ("grblhal", "grblHAL"), ("fluidnc", "FluidNC"), ("mach", "Mach3 / LinuxCNC"), ("marlin", "Marlin (no spindle control)")];
-
-/// The dialect's name (the GUI lists these; each is its built-in post's name, which the G-code's first comment writes). Takes an old
-/// dialect name or a post reference ("builtin:mach").
-pub fn dialect_name(post: &str) -> &'static str { let k = crate::post::Dialect::from_post(post); DIALECTS[k as usize].1 }
-
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Machine {
     #[serde(default)] pub id: String,
@@ -268,19 +253,17 @@ pub struct Machine {
     pub x: f64, pub y: f64, pub z: f64,
     #[serde(default)] pub notes: String,
     /// The post that writes this machine's G-code: `"builtin:<name>"` (grbl, grblhal, fluidnc, mach, marlin) or `"local"`, the machine's
-    /// own package (`post.toml` in its folder, carried in `post_package`). Files saved before phase 4a hold the old dialect name ("",
-    /// "mach", ...): `machines::migrate` turns it into the built-in. `None` = GRBL.
+    /// own package (`post.toml` in its folder, carried in `post_package`). Nothing else is a post: no value, or a dialect name as versions
+    /// before 0.8.0 wrote it ("", "mach"), is an error when the machine exports (`post::machine::choice`), and a project whose machine copy
+    /// has one asks for its machine to be chosen again (`machines::old_machine_note`).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<String>,
     /// The values of the post's properties (its manifest's `[properties]`); a property left out takes the post's default. The built-ins
-    /// have `line_numbers`, `arcs`, `start_code` and `end_code` (the machine settings of that name before phase 4a).
+    /// have `line_numbers`, `arcs`, `start_code` and `end_code`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub post_props: BTreeMap<String, crate::post::PropValue>,
     /// The machine's own post package (with `post = "local"`): its files and their hash. A project's machine copy carries it, so the
     /// project writes the same G-code on any computer and generating reads no file; `machine.json` never holds it (the files are beside
     /// it in the machine's folder).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub post_package: Option<PostPackage>,
-    /// Before phase 4a: number the G-code lines (`"numbered"`). Read, never written: `machines::migrate` makes it the post property
-    /// `line_numbers`.
-    #[serde(default, rename = "numbered", skip_serializing)] pub legacy_numbered: Option<bool>,
     /// Safe Z: the height above the stock where the tool travels, in mm.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub safe: Option<f64>,
     /// Spindle speed limits in rpm: a tool outside them is held to the limit in the G-code (`None` = no limit).
@@ -293,12 +276,6 @@ pub struct Machine {
     #[serde(default, rename = "spinUp", skip_serializing_if = "Option::is_none")] pub spin_up: Option<f64>,
     /// Write the G-code in inches (G20) when a project uses this machine (`None` = leave the current choice).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub inches: Option<bool>,
-    /// Before phase 4a: write circular runs of cutting moves as G2/G3 arcs (`"arcs"`). Read, never written: the post property `arcs`.
-    #[serde(default, rename = "arcs", skip_serializing)] pub legacy_arcs: Option<bool>,
-    /// Before phase 4a: the machine's own start and end lines (`"startCode"`, `"endCode"`). Read, never written: the post properties
-    /// `start_code` and `end_code`.
-    #[serde(default, rename = "startCode", skip_serializing)] pub legacy_start_code: Option<String>,
-    #[serde(default, rename = "endCode", skip_serializing)] pub legacy_end_code: Option<String>,
     /// Diameter in mm of the tool holder (the collet nut or the spindle nose, whatever hangs lowest). `None` = not known (the holder is not checked).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub holder: Option<f64>,
     /// Check and draw the tool holder (switched off by default; the diameter above is kept while it is off).
@@ -380,7 +357,7 @@ impl Machine {
 impl Default for Machine {
     fn default() -> Self {
         Machine { id: String::new(), name: "My CNC machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0, notes: String::new(),
-                  post: Some("builtin:grbl".into()), post_props: BTreeMap::new(), post_package: None, legacy_numbered: None, safe: Some(5.0), rpm_min: None, rpm_max: None, feed_max: None, plunge_max: None, inches: Some(false), legacy_arcs: None, spin_up: Some(2.0), legacy_start_code: None, legacy_end_code: None, holder: None, holder_on: false, rigid: String::new(), accel: None, accel_y: None, accel_z: None, rate: None, rate_y: None, rate_z: None, junction: None, tool_table: vec![] }
+                  post: Some("builtin:grbl".into()), post_props: BTreeMap::new(), post_package: None, safe: Some(5.0), rpm_min: None, rpm_max: None, feed_max: None, plunge_max: None, inches: Some(false), spin_up: Some(2.0), holder: None, holder_on: false, rigid: String::new(), accel: None, accel_y: None, accel_z: None, rate: None, rate_y: None, rate_z: None, junction: None, tool_table: vec![] }
     }
 }
 

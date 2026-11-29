@@ -44,7 +44,7 @@ fn inlay() -> ProjectData {
 /// Every setting that changes how the text looks or what it holds.
 fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     let mut v = vec![("plain".to_string(), base.clone())];
-    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach")); v.push(("mach".into(), d));
+    let mut d = base.clone(); d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::Dialect::Mach.post_ref()); v.push(("mach".into(), d));
     let mut d = base.clone(); putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(true)); v.push(("numbered".into(), d));
     let mut d = base.clone(); d.job.air = true; v.push(("air".into(), d));
     let mut d = base.clone(); for o in d.ops.iter_mut() { o.p.ramp = true; } v.push(("ramp".into(), d));

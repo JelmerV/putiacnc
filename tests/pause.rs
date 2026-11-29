@@ -57,7 +57,7 @@ fn the_summary_mentions_the_pause_and_every_variant_stays_clean() {
     f.data.ops[0].p.pause = Some("Move the clamp".into());
     for (mach, arcs, numbered) in [(false, false, false), (true, false, false), (false, true, true)] {
         let mut d = f.data.clone();
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(if mach { "mach" } else { "" }));
+        d.machine.get_or_insert_with(Default::default).post = Some((if mach { putiacnc_core::post::Dialect::Mach } else { putiacnc_core::post::Dialect::Grbl }).post_ref());
         putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "line_numbers", putiacnc_core::post::PropValue::Bool(numbered));
         putiacnc_core::machines::set_prop(d.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(arcs));
         for units in [Units::Metric, Units::Imperial] {
@@ -93,7 +93,7 @@ fn the_summary_reads_numbered_programs_too() {
 #[test]
 fn mach3_gets_a_bracketed_message_because_it_has_no_semicolon_comments() {
     let mut f = project();
-    f.data.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref("mach"));
+    f.data.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::Dialect::Mach.post_ref());
     f.data.ops[0].p.pause = Some("Flip the stock".into());
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines.iter().any(|x| x == "M0 (Flip the stock)"));

@@ -26,7 +26,7 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
-pub use builtin::{builtin, builtin_ref, Dialect};
+pub use builtin::{builtin, Dialect};
 pub use machine::{for_machine, package_hash, MachinePost};
 pub use manifest::Package;
 

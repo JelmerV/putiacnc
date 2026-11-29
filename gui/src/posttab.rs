@@ -1,4 +1,4 @@
-//! The machine manager's Post tab (phase 4c): the post that writes the machine's G-code (one of the five built-ins, or the machine's own
+//! The machine manager's Post tab: the post that writes the machine's G-code (one of the five built-ins, or the machine's own
 //! package in its folder), Customise, Open folder, Reload, Test post, the capabilities in one line, what stops the machine from exporting,
 //! and the post's settings as a form made from its `[properties]`. The decisions are the core's: `machines::set_post` (the values the new
 //! post keeps), `Store::customise` / `use_own_post` / `reload`, `machines::post_issues`, `post::describe::caps_summary`, `post::props`
@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
 use putiacnc_core::machines::{self as machs, Customised};
-use putiacnc_core::post::{self, props, Post, PropKind, PropValue};
+use putiacnc_core::post::{self, props, Dialect, Post, PropKind, PropValue};
 
 /// The titles of the built-in posts' and the TX-35's settings, so that they are translated (a post's own titles are shown as written).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -42,21 +42,27 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.horizontal(|ui| {
             let own_name = m.post_package.as_ref().map(|p| post::machine::load_package(p).map(|k| k.name().to_string()).unwrap_or_else(|_| tr("its own post (does not load)").to_string()));
             let own_label = own_name.as_ref().map(|n| tr_f("{name} (this machine's own post)", &[("name", n)]));
-            let cur: String = if local { own_label.clone().unwrap_or_else(|| tr("its own post (no post.toml)").to_string()) } else { putiacnc_core::model::dialect_name(m.post.as_deref().unwrap_or("")).to_string() };
-            let mut labels: Vec<&str> = putiacnc_core::model::DIALECTS.iter().map(|(_, n)| *n).collect();
+            let cur: String = match post::machine::choice(m.post.as_deref()) {
+                post::machine::PostChoice::Local => own_label.clone().unwrap_or_else(|| tr("its own post (no post.toml)").to_string()),
+                post::machine::PostChoice::Builtin(d) => d.name().to_string(),
+                // not a post this version has: the value as it is, until one is picked (the issues below say why it cannot export)
+                _ => tr_f("{post} (choose a post)", &[("post", &format!("\"{}\"", m.post.as_deref().unwrap_or_default()))]),
+            };
+            let mut labels: Vec<&str> = Dialect::ALL.iter().map(|d| d.name()).collect();
             if let Some(o) = &own_label { labels.push(o.as_str()); }
             let gw = crate::widgets::combo_fit(ui, &labels).clamp(180.0, 280.0);
             let mut pick: Option<String> = None;
             let r = egui::ComboBox::from_id_source("post_pick_combo").width(gw).selected_text(crate::widgets::combo_elide(ui, &cur, gw)).show_ui(ui, |ui| {
                 ui.style_mut().wrap = Some(false);
-                for (key, name) in putiacnc_core::model::DIALECTS {
-                    let tip = match key {
-                        "mach" => tr("Tool changes as T1 M6 (the controller asks you to swap the tool), a safe-start line, G54 and M30 at the end"),
-                        "marlin" => tr("Motion only: no M3 or M5 and no G54. The program stops (M0 with a message) for you to start and stop the spindle by hand, has no M2 or M30 at the end, and the zero is wherever you set it with G92"),
-                        "grblhal" | "fluidnc" => tr("Written like GRBL for now; the name is kept with the machine and shown in the G-code's first line"),
-                        _ => tr("Tool changes as M0 with a message, G54 in the header and M2 at the end"),
+                for d in Dialect::ALL {
+                    let name = d.name();
+                    let tip = match d {
+                        Dialect::Mach => tr("Tool changes as T1 M6 (the controller asks you to swap the tool), a safe-start line, G54 and M30 at the end"),
+                        Dialect::Marlin => tr("Motion only: no M3 or M5 and no G54. The program stops (M0 with a message) for you to start and stop the spindle by hand, has no M2 or M30 at the end, and the zero is wherever you set it with G92"),
+                        Dialect::GrblHal | Dialect::FluidNc => tr("Written like GRBL for now; the name is kept with the machine and shown in the G-code's first line"),
+                        Dialect::Grbl => tr("Tool changes as M0 with a message, G54 in the header and M2 at the end"),
                     };
-                    if ui.selectable_label(!local && cur == name, name).on_hover_text(tip).clicked() { pick = Some(post::builtin_ref(key)); }
+                    if ui.selectable_label(!local && cur == name, name).on_hover_text(tip).clicked() { pick = Some(d.post_ref()); }
                 }
                 if let Some(own) = &own_label {
                     if ui.selectable_label(local, own.as_str()).on_hover_text(tr("The post package in this machine's folder (post.toml): edit it there")).clicked() { pick = Some("local".into()); }
@@ -119,7 +125,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.add(egui::Label::new(egui::RichText::new(tr("This machine cannot export until this is fixed.")).color(col).strong()).wrap(true));
         // settings the post does not have or refuses: one click takes them out
         let mut fixed = m.clone();
-        if !machs::set_post(&mut fixed, m.post.as_deref().unwrap_or("builtin:grbl")).is_empty() && ui.button(tr("Remove these settings")).clicked() { m = fixed; changed = true; }
+        if m.post.is_some() && !machs::set_post(&mut fixed, m.post.as_deref().unwrap_or_default()).is_empty() && ui.button(tr("Remove these settings")).clicked() { m = fixed; changed = true; }
     }
 
     ui.add_space(8.0);
@@ -158,7 +164,7 @@ fn act(app: &mut App, id: &str, a: &str) {
             Err(e) => { app.mach_msg = e; return; }
         },
         "customise" | "customise!" => {
-            let name = app.machines.get(id).map(|m| putiacnc_core::model::dialect_name(m.post.as_deref().unwrap_or("")).to_string()).unwrap_or_default();
+            let name = app.machines.get(id).and_then(|m| post::for_machine(m).ok()).map(|p| p.name().to_string()).unwrap_or_default();
             match app.mach_store.customise(&mut app.machines, id, a == "customise!") {
                 Ok(Customised::Done { dropped }) => { app.customise_ask = false; app.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + &removed(&dropped); }
                 Ok(Customised::Exists) => { app.customise_ask = true; return; }

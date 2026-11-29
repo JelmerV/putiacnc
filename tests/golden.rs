@@ -121,7 +121,8 @@ fn vcarve_with_flat_tool_is_an_error() {
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
-    use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief, DIALECTS};
+    use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief};
+    use putiacnc_core::post::Dialect;
     use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
     use putiacnc_core::post::PropValue;
     use putiacnc_core::sample::{fill_kind, Kind};
@@ -161,10 +162,10 @@ mod matrix {
     /// values. Dialect (`post`: the old dialect name, "" = GRBL, written as its built-in post), units and arcs are the case's; `o` is
     /// `PLAIN` except for the option cases. Line numbers, arcs and the start and end code are the built-in post's properties (phase 4a;
     /// before, the machine's own settings of those names): the same cases, the same files.
-    fn machine(post: &str, units: Units, arcs: bool, o: &Opts) -> Machine {
+    fn machine(post: Dialect, units: Units, arcs: bool, o: &Opts) -> Machine {
         let mut m = Machine {
             id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
-            post: Some(putiacnc_core::post::builtin_ref(post)), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(o.spin_up),
+            post: Some(post.post_ref()), safe: Some(5.0), inches: Some(units == Units::Imperial), spin_up: Some(o.spin_up),
             ..Machine::default()
         };
         let p = &mut m.post_props;
@@ -177,7 +178,7 @@ mod matrix {
 
     /// Puts the case's machine on a project the way the app does when a machine is chosen (`machines::apply_to_project`): the
     /// project's machine copy decides the post, its properties and the safe Z.
-    fn on_machine(d: &ProjectData, post: &str, units: Units, arcs: bool, o: &Opts) -> ProjectData {
+    fn on_machine(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> ProjectData {
         let mut d = d.clone();
         let mut m = machine(post, units, arcs, o);
         // the project's tool rack stays: it belongs to the machine the project was made on (only the rack cases have one)
@@ -204,18 +205,17 @@ mod matrix {
     fn sample(k: Kind, units: Units) -> ProjectData {
         let mut f = shapes::blank_project();
         for (i, t) in f.data.tools.iter_mut().enumerate() { t.id = format!("t{:02}", i + 1); }
-        f.data = on_machine(&f.data, "", units, false, &PLAIN);
+        f.data = on_machine(&f.data, Dialect::Grbl, units, false, &PLAIN);
         fill_kind(&mut f.data, units == Units::Imperial, k).unwrap_or_else(|e| panic!("{}: {e}", sample_slug(k)));
         f.data
     }
 
-    fn dialect_slug(post: &str) -> &str { if post.is_empty() { "grbl" } else { post } }
     fn units_slug(u: Units) -> &'static str { if u == Units::Imperial { "imperial" } else { "metric" } }
 
     /// What one case writes: (file name, contents) for the G-code and its notes.
-    fn case_files(d: &ProjectData, post: &str, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
+    fn case_files(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
         let d = on_machine(d, post, units, arcs, o);
-        let base = format!("{}-{}-{}", dialect_slug(post), units_slug(units), if arcs { "arcs" } else { "noarcs" });
+        let base = format!("{}-{}-{}", post.key(), units_slug(units), if arcs { "arcs" } else { "noarcs" });
         let notes = |n: &[String]| n.iter().map(|x| format!("{x}\n")).collect::<String>();
         let mut out = vec![];
         // one file: what `putia-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
@@ -244,15 +244,15 @@ mod matrix {
 
     /// The files of one project in every dialect, for the given units and arcs settings, on the machine with options `o`.
     fn files_for(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool]) -> Vec<(String, String)> {
-        files_in(make, o, units, arcs, &DIALECTS.map(|d| d.0))
+        files_in(make, o, units, arcs, &Dialect::ALL)
     }
 
     /// `files_for` in the given dialects only.
-    fn files_in(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool], posts: &[&str]) -> Vec<(String, String)> {
+    fn files_in(make: &dyn Fn(Units) -> ProjectData, o: &Opts, units: &[Units], arcs: &[bool], posts: &[Dialect]) -> Vec<(String, String)> {
         let mut all = vec![];
         for &units in units {
             let d = make(units);
-            for post in posts {
+            for &post in posts {
                 for &arcs in arcs { all.extend(case_files(&d, post, units, arcs, o)); }
             }
         }
@@ -364,10 +364,10 @@ mod matrix {
     // dialect; metric only unless the units change text the matrix does not show (see tests/golden/README.md).
 
     /// One option case: a small project, the machine options it runs with, and the units and arcs settings it is written in.
-    struct Case { slug: &'static str, make: fn(Units) -> ProjectData, opts: Opts, units: &'static [Units], arcs: &'static [bool], posts: &'static [&'static str] }
+    struct Case { slug: &'static str, make: fn(Units) -> ProjectData, opts: Opts, units: &'static [Units], arcs: &'static [bool], posts: &'static [Dialect] }
 
-    const ALL: &[&str] = &["", "grblhal", "fluidnc", "mach", "marlin"];
-    const MACH: &[&str] = &["mach"];
+    const ALL: &[Dialect] = &Dialect::ALL;
+    const MACH: &[Dialect] = &[Dialect::Mach];
 
     const METRIC: &[Units] = &[Units::Metric];
     const NOARCS: &[bool] = &[false];
@@ -418,9 +418,6 @@ mod matrix {
     #[test] fn golden_rack() { check_case("rack"); }
     #[test] fn golden_rack_first_use() { check_case("rack-first-use"); }
     #[test] fn golden_arc_start_after_stop() { check_case("arc-start-after-stop"); }
-
-    /// The dialect list of the option cases is the matrix's.
-    #[test] fn all_is_every_dialect() { assert_eq!(ALL, DIALECTS.map(|d| d.0)); }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {

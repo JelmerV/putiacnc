@@ -1,11 +1,9 @@
-//! Phase 3 of docs/devlog/post-processors-and-machines/spec.md: tool numbers from the machine's tool rack, the tool or the order of first use; the new
-//! fields in old files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
+//! Tool numbers from the machine's tool rack, the tool or the order of first use; the rack keys in project files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
 //! posts that must fail.
 use putiacnc_core::machines::Machines;
 use putiacnc_core::model::{ProjectData, ToolSlot, Units};
 use putiacnc_core::post::{builtin, Caps, Dialect, Package, Post, PostCtx, PostError, PropDef, PropValue, Rendered};
 use putiacnc_core::program::{Event, NumberFrom, Program};
-use putiacnc_core::toollib::ToolLibs;
 use putiacnc_core::verify::ReadBack;
 use putiacnc_core::{generate, generate_with, load_project, save_project, Output};
 use std::collections::BTreeMap;
@@ -25,10 +23,10 @@ fn tool_refs(o: &Output) -> Vec<(String, u16, u16, NumberFrom)> {
 fn no_props() -> BTreeMap<String, PropValue> { BTreeMap::new() }
 fn arcs_props(on: bool) -> BTreeMap<String, PropValue> { [("arcs".to_string(), PropValue::Bool(on))].into() }
 
-// ---------- old files ----------
+// ---------- project files ----------
 
 #[test]
-fn old_projects_load_and_save_without_the_new_fields() {
+fn projects_without_a_rack_save_without_the_rack_keys() {
     let mut files: Vec<PathBuf> = fs::read_dir(root().join("tests/data")).unwrap().flatten().map(|e| e.path()).collect();
     files.extend(fs::read_dir(root().join("examples/projects")).unwrap().flatten().map(|e| e.path()));
     let mut n = 0;
@@ -45,18 +43,6 @@ fn old_projects_load_and_save_without_the_new_fields() {
 }
 
 #[test]
-fn an_old_machine_list_loads_and_an_old_tool_library_saves_byte_for_byte() {
-    let dir = root().join("tests/fixtures/old-format");
-    // the machine list as main saved it before phase 4a: its dialect and settings become the built-in post and its properties
-    // (the folders it moves into are tested in src/machines.rs)
-    let m = Machines::from_json(&fs::read_to_string(dir.join("machines.json")).unwrap()).unwrap();
-    assert_eq!(m.list.iter().map(|m| m.post.clone().unwrap()).collect::<Vec<_>>(), ["builtin:mach", "builtin:grbl"]);
-    assert!(m.list.iter().all(|m| m.post_props == BTreeMap::from([("start_code".to_string(), PropValue::Text("M8".into()))])));
-    let t = fs::read_to_string(dir.join("toollibs.json")).unwrap();
-    assert_eq!(ToolLibs::from_json(&t).unwrap().to_json(), t);
-}
-
-#[test]
 fn the_new_fields_are_saved_under_their_names_and_load_back() {
     let mut d = rack();
     let six = id(&d, SIX);
@@ -69,10 +55,11 @@ fn the_new_fields_are_saved_under_their_names_and_load_back() {
     assert!(s.contains("\"number\":3,\"length_offset\":13"), "{s}");
     assert!(s.contains("\"toolTable\":[{\"tool_id\":\"tmve317ucph7\",\"number\":5},{\"tool_id\":\"tmve317ucjjb\",\"number\":7},{\"tool_id\":\"x\",\"number\":9,\"length_offset\":19}]"), "{s}");
     assert_eq!(load_project(&s).unwrap().data, d);
-    // a machine list keeps the rack too
-    let mut ms = Machines::default();
-    ms.list[0].tool_table = d.machine.unwrap().tool_table;
-    assert_eq!(Machines::from_json(&ms.to_json()).unwrap().list[0].tool_table.len(), 3);
+    // a machine's folder keeps the rack too
+    let mut m = Machines::default().list[0].clone();
+    m.tool_table = d.machine.unwrap().tool_table;
+    let back: putiacnc_core::model::Machine = serde_json::from_str(&putiacnc_core::machines::machine_json(&m)).unwrap();
+    assert_eq!(back.tool_table, m.tool_table);
 }
 
 // ---------- numbers in the built-in posts ----------
@@ -104,26 +91,26 @@ fn the_tools_own_number_comes_after_the_rack_and_first_use_skips_it() {
 
 #[test]
 fn a_post_that_writes_no_numbers_resolves_them_and_writes_the_same_text() {
-    for post in ["", "marlin"] {
+    for post in [Dialect::Grbl, Dialect::Marlin] {
         let mut d = rack();
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
+        d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         let with = generate(&d, Units::Metric).unwrap();
         assert_eq!(tool_refs(&with).iter().map(|t| t.1).collect::<Vec<_>>(), [5, 7]);
         d.machine.as_mut().unwrap().tool_table.clear();
         let without = generate(&d, Units::Metric).unwrap();
         assert_eq!(tool_refs(&without).iter().map(|t| t.1).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(with.lines, without.lines, "{post}: the text does not show tool numbers");
+        assert_eq!(with.lines, without.lines, "{post:?}: the text does not show tool numbers");
     }
 }
 
 #[test]
 fn two_tools_in_one_slot_stop_the_export_with_every_post() {
-    for post in ["", "grblhal", "fluidnc", "mach", "marlin"] {
+    for post in Dialect::ALL {
         let mut d = rack();
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
+        d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         d.machine.as_mut().unwrap().tool_table[1].number = 5;
         let e = generate(&d, Units::Metric).unwrap_err();
-        assert!(e.contains("T5 (1/8\u{2033} flat end mill, 6 mm flat end mill)"), "{post}: {e}");
+        assert!(e.contains("T5 (1/8\u{2033} flat end mill, 6 mm flat end mill)"), "{post:?}: {e}");
     }
 }
 

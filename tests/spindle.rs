@@ -87,8 +87,8 @@ fn grblhal_and_fluidnc_write_what_grbl_writes_under_their_own_name() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/two_ops_toolchange.project.json");
     let mut d = load_project(&std::fs::read_to_string(path).unwrap()).unwrap().data;
     let grbl = generate(&d, Units::Metric).unwrap().lines;
-    for (post, name) in [("grblhal", "grblHAL"), ("fluidnc", "FluidNC")] {
-        d.machine.get_or_insert_with(Default::default).post = Some(putiacnc_core::post::builtin_ref(post));
+    for (post, name) in [(putiacnc_core::post::Dialect::GrblHal, "grblHAL"), (putiacnc_core::post::Dialect::FluidNc, "FluidNC")] {
+        d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         let l = generate(&d, Units::Metric).unwrap().lines;
         assert_eq!(l.len(), grbl.len());
         let diff: Vec<_> = l.iter().zip(&grbl).filter(|(a, b)| a != b).collect();

@@ -67,8 +67,10 @@ fn main() {
             for n in notes { eprintln!("note: {n}"); }
             machines::apply_to_project(&mut proj.data, &m);
         }
-        // the project's copy of a machine's own post is used; say so when the installed machine has another one
+        // the project's copy of a machine's own post is used; say so when the installed machine has another one. A project of a
+        // version before 0.8.0 has a machine copy that cannot export: the note says so, and the export below fails naming its post value
         None => {
+            if let Some(n) = machines::old_machine_note(&proj.data) { eprintln!("note: {n}"); }
             if let (Some(copy), Some(installed)) = (&proj.data.machine, machines::config_dir().and_then(|c| machines::installed(&c))) {
                 if let Some(n) = machines::installed_post_note(copy, &installed) { eprintln!("note: {n}"); }
             }
