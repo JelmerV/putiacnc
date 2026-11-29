@@ -34,6 +34,8 @@ pub struct Tol {
     pub ij: f64,
     /// A point of a fitted run against the arc: the fitter's tolerance plus the rounding of the point, the start and the centre.
     pub fit: f64,
+    /// X, Y, Z: one unit of the last decimal written, in mm (`None`: the axis is not rounded to a set number of decimals).
+    pub unit: [Option<f64>; 3],
 }
 
 impl Tol {
@@ -45,7 +47,8 @@ impl Tol {
         // the fitter puts the rounded points within ON_CIRCLE of a circle through the rounded start; the text's centre is that circle's
         // centre rounded (ij on each axis), so its radius differs by as much again; the program's point differs from its rounded form
         let fit = crate::arcs::ON_CIRCLE + std::f64::consts::SQRT_2 * (axis[0].max(axis[1]) + 2.0 * ij) + 1e-9;
-        Tol { axis, ij, fit }
+        let unit = rb.decimals.map(|d| d.map(|d| 10f64.powi(-(d as i32)) * k));
+        Tol { axis, ij, fit, unit }
     }
 }
 
@@ -122,9 +125,16 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// The program's move to `want` goes nowhere at the output's resolution.
+    /// The program's move to `want` goes nowhere at the output's resolution: on every axis it is within half a unit of where the tool
+    /// is, or both ends print as the same number. Two points almost a whole unit apart can round to the same text (0.002 mm apart in
+    /// inches, 0.00254 mm to the unit), and then the post writes nothing for the move. Only asked once the text move does not match the
+    /// program's move, so a move the text does write is still matched one for one.
     fn idle(&self, want: &[Option<f64>; 3]) -> bool {
-        (0..3).all(|a| match (self.pos[a], want[a]) { (Some(p), Some(w)) => (p - w).abs() <= self.tol.axis[a], (None, Some(_)) => false, _ => true })
+        (0..3).all(|a| match (self.pos[a], want[a]) {
+            (Some(p), Some(w)) => (p - w).abs() <= self.tol.axis[a] || self.tol.unit[a].is_some_and(|u| (p / u).round() == (w / u).round()),
+            (None, Some(_)) => false,
+            _ => true,
+        })
     }
 
     fn fail(&mut self, m: &TextMove, why: String) {
@@ -293,6 +303,27 @@ mod tests {
         assert!(e.contains("line 11 (G0 X5)") && e.contains("after the program's last move"), "{e}");
         let e = check(&prog(), &TEXT.replace("G0 X0 Y0\n", "")).unwrap_err();
         assert!(e.contains("ends before the program's move to X0.0000 Y0.0000 Z5.0000"), "{e}");
+    }
+
+    #[test]
+    fn a_cut_that_prints_where_the_tool_already_is_needs_no_line() {
+        // in inches (4 decimals, 0.00254 mm to the unit) the cut from X69.074 Y44.681 to X69.072 Y44.682 prints X2.7194 Y1.7591 at
+        // both ends, so the post writes no line for it; it is 0.002 mm long, more than half a unit, and still no move in the text
+        let ev = vec![Event::Setup, rapid(None, None, Some(5.0)), rapid(Some(69.074), Some(44.681), None), cut(None, None, Some(-3.0)),
+                      cut(Some(69.072), Some(44.682), None), cut(Some(69.162), Some(44.642), None), rapid(None, None, Some(5.0)), Event::ProgramEnd { park: None }];
+        let rb = ReadBack { decimals: [Some(4); 3], ..ReadBack::default() };
+        let text = "G20 G90
+G0 Z0.1969
+G0 X2.7194 Y1.7591
+G1 Z-0.1181 F100
+G1 X2.7229 Y1.7576
+G0 Z0.1969
+M30";
+        assert_eq!(check_with(&ev, text, &rb, 25.4, &[]), Ok(5));
+        // a cut that does print as a move is still needed: leaving out the last one is caught
+        let e = check_with(&ev, &text.replace("G1 X2.7229 Y1.7576
+", ""), &rb, 25.4, &[]).unwrap_err();
+        assert!(e.contains("G0 Z0.1969"), "{e}");
     }
 
     #[test]
