@@ -80,6 +80,10 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
+        let status=app.recovery.status(app.modified,&app.path,app.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.modified{tr("Unsaved changes")}else if app.path.is_empty(){tr("New project")}else{tr("Saved")};
+        ui.weak(short).on_hover_text(status);
+        ui.separator();
         crate::checkui::chip(ui, app);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
         let slow = app.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
