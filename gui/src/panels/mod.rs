@@ -17,6 +17,11 @@ pub use self::dialogs::*;
 pub use self::project::*;
 use self::stock::*;
 
+/// User names are project metadata; operation types still determine machining behavior.
+pub fn operation_name(op:&putiacnc_core::model::Operation)->String {
+    if op.name.trim().is_empty(){label_of(KINDS,&op.p.kind)}else{op.name.trim().to_string()}
+}
+
 /// The default font has no ″ glyph; show a plain quote instead.
 pub(super) fn clean(s: &str) -> String { s.replace('″', "\"") }
 

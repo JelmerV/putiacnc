@@ -29,7 +29,7 @@ fn base(t: &Tool, kind: &str, depth: f64) -> ProjectData {
     d.stock.w = 200.0; d.stock.h = 150.0; d.stock.t = 12.0;
     d.tools = vec![t.clone()];
     d.ops.clear();
-    d.ops.push(Operation { id: 1, p: shapes::default_op_params(&t.id) });
+    d.ops.push(Operation { name: String::new(), id: 1, p: shapes::default_op_params(&t.id) });
     d.ops[0].p.kind = kind.into(); d.ops[0].p.depth = depth;
     d.oid = 1; d.act = 1; d.machine = None;
     f.data
@@ -69,7 +69,7 @@ fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
                     if kind == "outside" {
                         let gap = t.dia + 3.0;
                         let mut d2 = base(&t, kind, depth);
-                        d2.ops.push(Operation { id: 2, p: d2.ops[0].p.clone() }); d2.oid = 2;
+                        d2.ops.push(Operation { name: String::new(), id: 2, p: d2.ops[0].p.clone() }); d2.oid = 2;
                         d2.loops.push(lp_clone(on, 1, 0.0));
                         d2.loops.push(lp_clone(on, 2, 60.0 + gap));
                         if generate(&d2, Units::Metric).is_err() { skipped += 1; continue; }
@@ -95,7 +95,7 @@ fn parts_packed_closer_than_the_tool_are_reported() {
         // a flat, ball or bull cutter reaches its full width at these depths; cones reach it only as deep as their height
         for depth in [3.0, 5.0] {
             let mut d = base(&t, "outside", depth);
-            d.ops.push(Operation { id: 2, p: d.ops[0].p.clone() }); d.oid = 2;
+            d.ops.push(Operation { name: String::new(), id: 2, p: d.ops[0].p.clone() }); d.oid = 2;
             d.loops.push(shapes::new_rect([50.0, 40.0], [100.0, 80.0], 0.0, 1));
             // second part 1 mm away, much closer than any of the tools is wide
             d.loops.push(shapes::new_rect([101.0, 40.0], [150.0, 80.0], 0.0, 2));

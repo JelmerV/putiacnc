@@ -57,7 +57,7 @@ fn tools_in_order(data: &ProjectData) -> Vec<(&Tool, Vec<usize>)> {
         }
     };
     for (i, o) in data.ops.iter().enumerate() {
-        if !data.loops.iter().any(|l| l.op == o.id) && !matches!(o.p.kind.as_str(), "relief" | "photo") { continue; }
+        if !data.loops.iter().any(|l| l.uses_operation(o.id)) && !matches!(o.p.kind.as_str(), "relief" | "photo") { continue; }
         if o.p.kind == "relief" {
             if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
             if !o.p.f_off { add(&o.p.tool, i + 1); }
@@ -94,7 +94,7 @@ fn diagram(data: &ProjectData) -> String {
     for l in &data.loops {
         let pts = shapes::points(l);
         if pts.len() < 2 { continue; }
-        let color = data.ops.iter().position(|o| o.id == l.op).map_or("#888", |i| COLORS[i % COLORS.len()]);
+        let color = data.ops.iter().position(|o| l.uses_operation(o.id)).map_or("#888", |i| COLORS[i % COLORS.len()]);
         let path: Vec<String> = pts.iter().map(|p| format!("{},{}", trim(p[0], 2), trim(h - p[1], 2))).collect();
         let tag = if l.closed() { "polygon" } else { "polyline" };
         s += &format!("<{tag} points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", path.join(" "));
@@ -201,7 +201,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     // the operations
     h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th><th class=\"n\">{}</th></tr>", esc(tr("Operations")), esc(tr("Operation")), esc(tr("Shapes")), esc(tr("Tool")), esc(tr("Depth")), esc(tr("Pass")), esc(tr("Notes")), esc(tr("Time")));
     for (i, o) in data.ops.iter().enumerate() {
-        let shapes_n = data.loops.iter().filter(|l| l.op == o.id).count();
+        let shapes_n = data.loops.iter().filter(|l| l.uses_operation(o.id)).count();
         let tool = data.tools.iter().find(|t| t.id == o.p.tool).map_or("-".to_string(), |t| t.name.clone());
         let pass = o.p.pass_depth.or_else(|| data.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.pd)).map_or("-".to_string(), |v| len(v, units));
         let mut flags: Vec<String> = Vec::new();

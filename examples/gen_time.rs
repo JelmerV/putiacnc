@@ -25,7 +25,7 @@ fn main() {
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
         p.kind = "pocket".into(); p.depth = 6.0;
-        d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.loops.clear();
         for i in 0..n { let (col, row) = (i % 18, i / 18); d.loops.push(shapes::new_circle([14.0 + col as f64 * 16.0, 14.0 + row as f64 * 16.0], 7.0, 1)); }
     } else {

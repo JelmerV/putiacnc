@@ -40,7 +40,7 @@ pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
         ends.push((i, true, *v.last().unwrap()));
     }
     ends.iter().enumerate().map(|(k, &(i, last, p))| {
-        let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| m != k && !(i == j && last == jl) && dist(p, q) <= tol);
+        let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| m != k && loops[i].ops==loops[j].ops && !(i == j && last == jl) && dist(p, q) <= tol);
         (i, last, p, join)
     }).collect()
 }
@@ -163,11 +163,11 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
 
     // the same shape drawn twice: the later copy goes
     if o.duplicates {
-        let mut seen: std::collections::HashSet<Vec<i64>> = std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<(Vec<i64>,Vec<i64>)> = std::collections::HashSet::new();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
             if l.pt.is_some() || l.pts.is_empty() { continue; }
-            let k = key(l);
+            let k = (key(l),l.ops.clone());
             if !seen.insert(k) && in_scope(i) { out[i] = None; report.duplicates += 1; }
         }
     }
@@ -193,7 +193,7 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
                 for b in 0..m {
                     if b == a { continue; }
                     let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) { continue; }
+                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
                     let (d0, d1) = (dist(tail, pb[0]), dist(tail, *pb.last().unwrap()));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
                     if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }
@@ -227,7 +227,7 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
                 for b in 0..m {
                     if b == a { continue; }
                     let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) { continue; }
+                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
                     let (d0, d1) = (dist(tail, pb[0]), dist(tail, *pb.last().unwrap()));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
                     if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }

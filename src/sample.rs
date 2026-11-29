@@ -60,7 +60,7 @@ Before cutting for real
         let mut p = shapes::default_op_params(&tool.id);
         p.kind = kind.into(); p.depth = depth; p.tabs = tabs;
         if kind != "online" { p.pass_depth = Some(d.stock.t / 6.0); } // a short first run
-        d.ops.push(Operation { id, p });
+        d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };
     op(d, 1, "outside", d.stock.t, &flat, true);
@@ -198,7 +198,7 @@ pub fn fill_relief(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     p.f_so = Some(20.0); p.d_so = Some(35.0); // a sample favours speed over a perfect surface
     p.tool2 = Some(flat.id.clone());
     p.rest = detail.as_ref().map(|t| t.id.clone());
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     let steps = match &detail {
         Some(t) => tr_f("3. Detail: the {detail} finishes only the places the {ball} could not reach (the dimple in the middle and the corners where the petals meet the floor).\n", &[("detail", &t.name), ("ball", &ball.name)]),
@@ -305,7 +305,7 @@ pub fn fill_box(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     d.ops.clear(); d.loops.clear(); d.groups.clear();
     let mut p = shapes::default_op_params(&flat.id);
     p.kind = "outside".into(); p.depth = t; p.tabs = true;
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     for (pn, o) in panels.iter().zip(&pos) {
         let at = |q: &[f64; 2]| [q[0] + o[0] + margin, q[1] + o[1] + margin];
@@ -368,7 +368,7 @@ mod tests {
             // the lettering is one text group that the Text tool can edit again
             let g = d.groups.iter().find(|g| g.text.is_some()).expect("a text group");
             let letters: Vec<&crate::model::LoopData> = d.loops.iter().filter(|l| l.grp == Some(g.id)).collect();
-            assert!(letters.len() >= 8 && letters.iter().all(|l| l.op == 3));
+            assert!(letters.len() >= 8 && letters.iter().all(|l| l.first_operation() == 3));
             let src = line_text_loops("futural", &g.text.as_ref().unwrap().content, TextStyle::plain(g.text.as_ref().unwrap().size, g.text.as_ref().unwrap().spacing, Align::Center), [0.0, 0.0], 3).unwrap();
             let fit = crate::text::fit_affine(&src, &letters);
             assert!(fit.is_some_and(|(_, e)| e < 1e-6), "the letters no longer match the text settings");
@@ -439,7 +439,7 @@ mod tests {
             fill_box(&mut d, inch).unwrap_or_else(|e| panic!("{x}x{y}: {e}"));
             let b = shapes::bbox_many(d.loops.iter()).unwrap();
             assert!(b[0] >= 0.0 && b[1] >= 0.0 && b[2] <= d.stock.w && b[3] <= d.stock.h, "{x}x{y}: the plates leave the stock {b:?} on {}x{}", d.stock.w, d.stock.h);
-            assert!(d.loops.len() >= 5 && d.loops.iter().all(|l| l.op == 1) && d.ops.len() == 1 && d.ops[0].p.tabs && d.ops[0].p.depth == d.stock.t);
+            assert!(d.loops.len() >= 5 && d.loops.iter().all(|l| l.first_operation() == 1) && d.ops.len() == 1 && d.ops[0].p.tabs && d.ops[0].p.depth == d.stock.t);
             assert!(d.stock.t <= z * 0.4 + 1e-9);
             assert!(d.notes.contains("Box with finger joints"));
             let o = generate(&d, if inch { Units::Imperial } else { Units::Metric }).unwrap_or_else(|e| panic!("{x}x{y}: {e}"));

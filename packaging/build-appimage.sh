@@ -16,6 +16,8 @@ ID=io.github.tonyrh.putiacnc
 cp packaging/putiacnc.desktop "$A/$ID.desktop"
 cp packaging/putiacnc.desktop "$A/usr/share/applications/$ID.desktop"
 mkdir -p "$A/usr/share/metainfo" && cp "packaging/$ID.metainfo.xml" "$A/usr/share/metainfo/$ID.appdata.xml"
+mkdir -p "$A/usr/share/mime/packages"
+cp packaging/putiacnc-project.xml "$A/usr/share/mime/packages/"
 cp assets/icons/putiacnc-256.png "$A/putiacnc.png"
 cp assets/icons/putiacnc-256.png "$A/usr/share/icons/hicolor/256x256/apps/putiacnc.png"
 # The windowing libraries the program loads at run time (winit opens them with dlopen, so ldd does not list them).

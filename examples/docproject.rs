@@ -33,7 +33,7 @@ fn main() {
         let mut p = shapes::default_op_params(&tool);
         p.kind = kind.into(); p.depth = depth;
         if inch { p.pass_depth = Some(0.0625 * k); }
-        d.ops.push(Operation { id, p });
+        d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };
     let (thick, recess, corner, inset) = if inch { (0.75 * k, 0.125 * k, 0.625 * k, 0.5 * k) } else { (18.0, 3.0, 16.0, 16.0) };

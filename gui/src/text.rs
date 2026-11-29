@@ -301,11 +301,11 @@ pub fn place(app: &mut App) {
     if let Some(gid) = app.text.edit {
         let d = &mut app.project.data;
         let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
-        let first_op = old.first().map(|&i| d.loops[i].op).unwrap_or(0);
+        let first_ops = old.first().map(|&i| d.loops[i].ops.clone()).unwrap_or_default();
         let same = old.len() == loops.len();
         for (k, l) in loops.iter_mut().enumerate() {
             l.grp = Some(gid);
-            l.op = if same { d.loops[old[k]].op } else { first_op };
+            l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
         }
         if same {
             // the same number of letters: they take each other's place, so tabs and order stay as they are
@@ -323,7 +323,7 @@ pub fn place(app: &mut App) {
         let op = 0;
         let gid = app.project.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
         app.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name, locked: false, text: Some(spec) });
-        for l in &mut loops { l.op = op; l.grp = Some(gid); }
+        for l in &mut loops { l.set_operation(op); l.grp = Some(gid); }
         app.stamp_layer(&mut loops);
         let start = app.project.data.loops.len();
         app.project.data.loops.extend(loops);
@@ -689,7 +689,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     }
                     crate::toolmgr::rlabel(ui, lw, tr("Position"));
                     ui.horizontal(|ui| {
-                        crate::widgets::num(ui, [60.0, 24.0], &mut t.arc_deg, -360.0, 720.0, 1.0, 1, "");
+                        crate::widgets::num_kind(ui, [60.0, 24.0], &mut t.arc_deg, -360.0, 720.0, 1.0, 1, "", crate::widgets::NumberKind::Angle);
                         ui.weak(tr("° (90 top, 270 bottom)"));
                     }).response.tip(tr("Where the text sits round the circle: 0 is the right, 90 the top, 180 the left, 270 the bottom"));
                     ui.end_row();
@@ -722,7 +722,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 });
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Angle"));
-                ui.horizontal(|ui| { crate::widgets::num(ui, [60.0, 24.0], &mut t.angle, -360.0, 360.0, 1.0, 1, ""); ui.weak(tr("degrees, counter-clockwise")); });
+                ui.horizontal(|ui| { crate::widgets::num_kind(ui, [60.0, 24.0], &mut t.angle, -360.0, 360.0, 1.0, 1, "", crate::widgets::NumberKind::Angle); ui.weak(tr("degrees, counter-clockwise")); });
                 ui.end_row();
             });
         });
@@ -1214,9 +1214,9 @@ mod tests {
         let mut p = putiacnc_core::shapes::default_op_params(&v);
         p.kind = "vcarve".into(); p.depth = 3.0; p.flat = Some(1.0); p.tool2 = Some(flat);
         d.ops.clear();
-        d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
-        for l in d.loops.iter_mut() { l.op = 1; }
+        for l in d.loops.iter_mut() { l.set_operation(1); }
         let f = putiacnc_core::ProjectFile { app: "putia-cnc".into(), v: 2, name: "V-carve flat floor".into(), data: d.clone() };
         std::fs::write("/mnt/user-data/outputs/vcarve-flat-floor.project.json", serde_json::to_string(&f).unwrap()).unwrap();
     }

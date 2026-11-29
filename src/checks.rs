@@ -42,7 +42,7 @@ impl Guard {
 
 fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
     let Some(o) = data.ops.get(op) else { return vec![] };
-    let closed: Vec<Path> = data.loops.iter().filter(|l| l.op == o.id && l.closed() && l.pts.len() / 2 > 2 && !crate::shapes::is_point(l)).map(|l| l.path()).collect();
+    let closed: Vec<Path> = data.loops.iter().filter(|l| l.uses_operation(o.id) && l.closed() && l.pts.len() / 2 > 2 && !crate::shapes::is_point(l)).map(|l| l.path()).collect();
     clip::simplify_even_odd(&closed)
 }
 
@@ -212,7 +212,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
         let r = match g.shape { ShapeKind::Ball | ShapeKind::Arc => g.r_at(data.ops[op].p.depth), _ => g.r };
         if r <= 0.0 { continue; }
         let id = data.ops[op].id;
-        let loops: Vec<Path> = data.loops.iter().filter(|l| l.op == id && l.closed() && l.pts.len() / 2 > 2 && !crate::shapes::is_point(l)).map(|l| l.path()).collect();
+        let loops: Vec<Path> = data.loops.iter().filter(|l| l.uses_operation(id) && l.closed() && l.pts.len() / 2 > 2 && !crate::shapes::is_point(l)).map(|l| l.path()).collect();
         let small = loops.iter().enumerate().filter(|(i, p)| {
             let others: Vec<Path> = loops.iter().enumerate().filter(|(j, _)| j != i).map(|(_, q)| q.clone()).collect();
             let nested = inside_eo(&others, p[0][0] as f64 / S, p[0][1] as f64 / S);
@@ -325,7 +325,7 @@ mod tests {
         let mut f = shapes::blank_project();
         let d = &mut f.data;
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
-        d.ops.push(crate::model::Operation { id: 1, p: shapes::default_op_params(&d.tools[0].id) });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
         d.ops[0].p.kind = kind.into();
         d.ops[0].p.depth = depth;
         d.oid = 1; d.act = 1;
@@ -498,7 +498,7 @@ mod tests {
         let mut d = proj("outside", 3.0);
         d.machine = None;
         // a second part 1 mm from the first, cut by its own operation with the same 3 mm tool
-        d.ops.push(crate::model::Operation { id: 2, p: d.ops[0].p.clone() });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 2, p: d.ops[0].p.clone() });
         d.oid = 2;
         d.loops.push(shapes::new_rect([46.0, 10.0], [56.0, 30.0], 0.0, 2));
         assert!(kinds(&d).contains(&Kind::Overcut));
@@ -536,7 +536,7 @@ mod tests {
             let mut d = proj("outside", 3.0);
             d.machine = None;
             with_tool(&mut d, shape, dia);
-            d.ops.push(crate::model::Operation { id: 2, p: d.ops[0].p.clone() });
+            d.ops.push(crate::model::Operation { name: String::new(), id: 2, p: d.ops[0].p.clone() });
             d.oid = 2;
             d.loops.push(shapes::new_rect([46.0, 10.0], [56.0, 30.0], 0.0, 2));
             assert!(kinds(&d).contains(&Kind::Overcut), "{shape} close");

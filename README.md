@@ -71,7 +71,9 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 PutiaCNC needs Rust 1.89 or newer and a C++ compiler (the Clipper library is C++, built by the `cc` crate). Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p putiacnc-gui
-    cargo run --release -p putiacnc-gui -- path/to/project.json
+    cargo run --release -p putiacnc-gui -- path/to/project.putia
+
+Projects save as `.putia` files. Existing `.putiacnc` and `.json` projects still open in the GUI and command-line tool.
 
 The program is called `putiacnc`. Your tool and machine libraries are stored per user (set `PUTIACNC_CONFIG_DIR` to use another folder).
 
@@ -107,7 +109,7 @@ The interface is in English and Italian (File → Preferences → Language; it f
 
 ## Command line
 
-    cargo run --release --bin putia-gcode -- project.json [--machine <folder>] [--imperial] [-o out.nc]
+    cargo run --release --bin putia-gcode -- project.putia [--machine <folder>] [--imperial] [-o out.nc]
     cargo run --release --bin putia-gcode -- --check-post <folder | post.toml | builtin:grbl>
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
@@ -135,7 +137,7 @@ It turns a project into G-code (GRBL, Mach3 or LinuxCNC); its output is pinned b
 | `src/reliefshapes.rs` | Relief from shapes: closed shapes to a height map (flat, rounded, dome, slope profiles; holes by nesting). |
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
-| `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]`, `putia-gcode --check-post <post>` |
+| `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.putia [--machine <folder>] [--imperial] [-o out.nc]`, `putia-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output. |
 | `tests/data/` | Eight projects with their reference G-code and time estimate. |

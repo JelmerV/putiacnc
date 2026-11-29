@@ -23,8 +23,9 @@ impl crate::app::App {
 /// The layer section. `pick` is set to a layer whose shapes the user asked to select.
 pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut Option<i64>) {
     ui.separator();
+    let mut open = true;
     ui.horizontal(|ui| {
-        ui.heading(tr("Layers"));
+        open = crate::widgets::sidebar_header(ui, "layers", tr("Layers"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if small_icon_button(ui, Icon::Add, true, tr("Add a layer; new shapes go on the layer highlighted")).clicked() {
                 let n = d.layers.len().max(1) + 1;
@@ -34,6 +35,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut 
             }
         });
     });
+    if !open { return; }
     let all = d.all_layers();
     let mut remove: Option<i64> = None;
     for l in &all {

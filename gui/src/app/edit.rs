@@ -39,10 +39,10 @@ impl App {
     /// A 3D relief works on the model, not on shapes, so it is never counted.
     pub(super) fn note_empty_ops(&mut self) {
         let d = &self.project.data;
-        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.op == o.id)).map(|o| o.id).collect();
+        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
         let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
-            let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::label_of(crate::panels::KINDS, &d.ops[k].p.kind))).unwrap_or_default();
+            let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::operation_name(&d.ops[k]))).unwrap_or_default();
             self.note = Some(if fresh.len() == 1 {
                 tr_f("Operation {op} has no shapes now but keeps its settings: select shapes and press \"Use selected shapes\" in it", &[("op", &name(fresh[0]))])
             } else {
@@ -218,7 +218,6 @@ impl App {
     pub fn duplicate_selection(&mut self) {
         if self.sel.is_empty() { return; }
         self.hist.record(&self.project.data);
-        let off = self.snap_mm.max(5.0);
         let mut new = Vec::new();
         let mut gc = shapes::GroupCopies::new(&self.project.data.loops);
         let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
@@ -227,7 +226,6 @@ impl App {
             gc.apply(&mut l); // a copy of a group is a group of its own
             // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
             l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(&mut self.project.data, g)));
-            shapes::translate(&mut l, off, -off);
             new.push(l);
         }
         let start = self.project.data.loops.len();
@@ -430,5 +428,22 @@ mod grid_unit_tests {
         a.disp_in = true;
         a.sync_grid_units();
         assert_eq!(a.snap_mm, 5.0);
+    }
+}
+
+#[cfg(test)]
+mod duplicate_tests {
+    use super::*;
+    #[test]
+    fn duplicate_stays_in_place_and_selects_only_the_copy() {
+        let mut a = App::new(None);
+        a.project.data.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)];
+        a.sel = [0].into_iter().collect();
+        a.duplicate_selection();
+        assert_eq!(a.project.data.loops[0].pts, a.project.data.loops[1].pts);
+        assert_eq!(a.sel, [1].into_iter().collect());
+        a.nudge(5.0,0.0);
+        assert_eq!(shapes::bbox(&a.project.data.loops[0]).unwrap()[0], 10.0);
+        assert_eq!(shapes::bbox(&a.project.data.loops[1]).unwrap()[0], 15.0);
     }
 }

@@ -11,7 +11,7 @@ fn main() {
         let mut p = shapes::default_op_params("v90");
         p.kind = "vcarve".into(); p.depth = depth; p.flat = flat;
         if flat.is_some() { p.tool2 = d.tools.iter().find(|t| t.shape == "flat" && t.dia < 3.5).map(|t| t.id.clone()); }
-        d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
         let mut t = text::text_loops(&font, 0, word, text::TextStyle::plain(size, 1.0, text::Align::Left), [20.0, 100.0], 1).unwrap();
         d.loops.append(&mut t);

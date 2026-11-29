@@ -8,7 +8,7 @@ pub(super) const TAB_REACH_PX: f64 = 16.0;
 
 /// Closest point on the closed shapes of operation `op_id`: (shape index, point, distance, direction).
 pub(super) fn nearest_outline(app: &App, op_id: i64, w: [f64; 2]) -> Option<(usize, [f64; 2], f64, [f64; 2])> {
-    app.project.data.loops.iter().enumerate().filter(|(_, l)| l.op == op_id && l.closed())
+    app.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(op_id) && l.closed())
         .filter_map(|(i, l)| shapes::nearest_on_loop(l, w).map(|(q, d, t)| (i, q, d, t)))
         .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap())
 }

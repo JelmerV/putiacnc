@@ -73,7 +73,9 @@ fn custom_rows(ui: &mut Ui, id: impl std::hash::Hash, cf: &mut putiacnc_core::mo
                 if ov { ui.visuals_mut().override_text_color = Some(accent); }
                 let hi = if unit == "%" { 100.0 } else { 100000.0 / k };
                 let size = [62.0, ui.spacing().interact_size.y];
-                let edited = if k == 1.0 { dv_w(ui, 62.0, &mut v, 1.0, hi, "") } else { crate::widgets::num(ui, size, &mut v, 0.001, hi, 1.0 / k.max(1.0), 3, "").changed() };
+                let edited = if unit=="%" {dv_w(ui,62.0,&mut v,1.0,hi,"")} else {
+                    crate::widgets::num_kind(ui,size,&mut v,0.001,hi,1.0,3,"",if unit=="rpm" {crate::widgets::NumberKind::Rpm} else {crate::widgets::NumberKind::Feed(k)}).changed()
+                };
                 if edited { let stored = v * k; *own = if (stored - base).abs() < 1e-6 * base.abs().max(1.0) { None } else { Some(stored) }; changed = true; }
             });
             ui.weak(unit);
@@ -122,7 +124,7 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
     // a 3D model counts as imported (with only a model and no drawings, "all groups are text" would be true of nothing and say Text)
     let has_text = d.groups.iter().any(|g| g.text.is_some());
     let has_import = d.relief.is_some() || d.backdrop.is_some() || d.groups.iter().any(|g| g.text.is_none());
-    ui.heading(match (has_text, has_import) { (true, false) => tr("Text"), (true, true) => tr("Imported and text"), _ => tr("Imported") });
+    if !crate::widgets::sidebar_header(ui, "imports", match (has_text, has_import) { (true, false) => tr("Text"), (true, true) => tr("Imported and text"), _ => tr("Imported") }) { return; }
     let (sw, sh) = (d.stock.w, d.stock.h);
     let zero = (match d.stock.zr.as_str() { "lr" | "ur" => sw, "c" => sw / 2.0, _ => 0.0 }, match d.stock.zr.as_str() { "ul" | "ur" => sh, "c" => sh / 2.0, _ => 0.0 });
     let groups = d.groups.clone();
@@ -249,6 +251,9 @@ pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 /// One body for both panels: `ops` picks the Operations section (right panel) or the
 /// Name / Stock / Selection / Tools sections (left panel), so editing and undo logic is shared.
 pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
+    if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
+    let op_times:Vec<f64>=crate::timeui::total_timing(app).map_or_else(||vec![0.0;app.project.data.ops.len()],|t|t.ops.iter().map(|o|o.total()).collect());
+    let timings_ready=app.output.is_some() && !app.gen_stale();
     let dark = app.theme.dark;
     let before = app.project.data.clone();
     let mut changed = false;
@@ -331,10 +336,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { project, sel, collapsed, tab_edit, show_clamps, .. } = app;
+        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, .. } = app;
         if !ops {
         ui.horizontal(|ui| {
-            ui.heading(tr("Project"));
+            if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
             let w = (ui.available_width() - 11.0).max(80.0);
             name_changed = ui.add(egui::TextEdit::singleline(&mut project.name).font(egui::TextStyle::Heading).desired_width(w)).changed();
         });
@@ -342,8 +347,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         if !ops {
         // ---- machine -----------------------------------------------------------------
         ui.separator();
+        if crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
         ui.horizontal(|ui| {
-            ui.heading(tr("Machine"));
             let mw = (ui.available_width() - 10.0).max(80.0);
             egui::ComboBox::from_id_source("project_machine").width(mw).selected_text(elide(ui, &mach_name, mw - 30.0)).show_ui(ui, |ui| {
                 for (id, name) in &mach_names {
@@ -354,6 +359,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             });
         });
         ui.weak(&mach_area);
+        }
         }
         let d = &mut project.data;
 
@@ -374,15 +380,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         if let Some(kind) = add_kind {
             let moved = shapes::add_operation(d, sel, kind);
             changed = true;
-            // shapes that were in another operation moved to this one, and the status bar says so
-            if let Some(from) = moved.filter(|f| !f.is_empty()) {
-                let name = |oid: i64| d.ops.iter().position(|o| o.id == oid).map(|k| format!("{}. {}", k + 1, label_of(KINDS, &d.ops[k].p.kind)));
-                let first = from[0];
-                let same = from.iter().all(|&o| o == first);
-                let from_txt = if same { name(first).unwrap_or_else(|| tr("another operation").into()) } else { tr("other operations").into() };
-                let msg = tr_f("{count} moved from {from}", &[("count", &tr_n(from.len() as u64, "{n} shape", "{n} shapes")), ("from", &from_txt)]);
-                let now = ui.input(|i| i.time);
-                ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now)));
+            // Existing references survive: this operation reuses the selected geometry.
+            if moved.is_some_and(|from|!from.is_empty()) {
+                let now=ui.input(|i|i.time);
+                ui.ctx().data_mut(|x|x.insert_temp(egui::Id::new("status_note"),(tr("Geometry reused: existing operations keep their links").to_string(),now)));
             }
         }
         let tools = d.tools.clone();
@@ -393,25 +394,31 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let cut_mat = d.stock.cut.clone();
         let mut act_remove: Option<usize> = None;
         let mut act_move: Option<(usize, i32)> = None;
-        let mut act_use: Option<i64> = None;
+        let mut act_use: Option<(i64, shapes::Membership)> = None;
         // the eye: Some((id, only)) toggles that operation in the 3D preview; with Alt it is shown alone
         let mut act_eye: Option<(i64, bool)> = None;
         let hidden_now = d.hidden_ops.clone();
         // operations that own a selected shape get an outline; the list scrolls to the first one when the selection changes
-        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel.iter().any(|&k| d.loops.get(k).is_some_and(|l| l.op == o.id))).map(|o| o.id).collect();
+        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel.iter().any(|&k| d.loops.get(k).is_some_and(|l| l.uses_operation(o.id)))).map(|o| o.id).collect();
         let hi_key = egui::Id::new("op_highlight_prev");
         let hi_prev: Vec<i64> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
-        let mut hi_scroll = hi_ids != hi_prev && !hi_ids.is_empty();
+        let scroll_key = egui::Id::new("op_scroll_target");
+        let scroll_target: Option<i64> = ui.data_mut(|x| x.remove_temp(scroll_key));
+        let mut hi_scroll = scroll_target.is_none() && hi_ids != hi_prev && !hi_ids.is_empty();
         ui.data_mut(|x| x.insert_temp(hi_key, hi_ids.clone()));
         for i in 0..d.ops.len() {
             let o = &d.ops[i];
-            let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.op == o.id));
+            let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
             let tool = d.tools.iter().find(|t| t.id == o.p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("no tool").into());
-            let text = format!("{}. {}", i + 1, label_of(KINDS, &o.p.kind));
+            let text = format!("{}. {}", i + 1, operation_name(o));
             // shapes on a hidden layer are still cut: the subtitle says how many of them are hidden
-            let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.op == o.id && d.shape_hidden(l)));
+            let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
             let hid = if nh == 0 { String::new() } else if nh == n { tr(", hidden").to_string() } else { tr_f(", {n} hidden", &[("n", &nh)]) };
             let sub = if matches!(o.p.kind.as_str(), "relief" | "photo") { tool.clone() } else { tr_f("{tool} · {shapes}{hidden}", &[("tool", &tool), ("shapes", &tr_n(n as u64, "{n} shape", "{n} shapes")), ("hidden", &hid)]) };
+            let timing=if timings_ready {op_times.get(i).copied().map(crate::app::fmt_time)} else {None}.unwrap_or_else(||"…".into());
+            let details=format!("{text}\n{sub} · {} · {timing}",crate::widgets::fmt_len(ui,o.p.depth));
+            let diameter=d.tools.iter().find(|t|t.id==o.p.tool).map(|t|format!("Ø{}",putiacnc_core::toollib::fmt_dia(t.dia,&t.sys,true))).unwrap_or_else(||tr("no tool").into());
+            let sub=format!("{diameter} · {} · {timing}",crate::widgets::fmt_len(ui,o.p.depth));
             let id = o.id;
             let o_kind = o.p.kind.clone();
             let n_ops = d.ops.len();
@@ -423,7 +430,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let kind_icon = match o_kind.as_str() { "pocket" => Icon::Pocket, "vcarve" => Icon::VCarve, "drill" => Icon::Drill, "inlay" | "plug" => Icon::Inlay, "draw" => Icon::Pen, _ => Icon::Profile };
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
                 let selected = hi_ids.contains(&id);
-                let resp = resp.tip(tr("Select this operation's shapes in the drawing"));
+                let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing")));
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);
                 let fill = if selected { base } else if resp.hovered() { base.gamma_multiply(0.82) } else { base.gamma_multiply(0.66) };
@@ -431,6 +438,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let rnd = if folded { egui::Rounding::same(6.0) } else { egui::Rounding { nw: 6.0, ne: 6.0, sw: 0.0, se: 0.0 } };
                 ui.painter().rect_filled(rect, rnd, fill);
                 card_hdr = (rect, selected, base);
+                if scroll_target == Some(id) { ui.scroll_to_rect(rect.expand(4.0), Some(egui::Align::Min)); }
                 // the operations that own the shapes selected in the drawing are brighter and outlined
                 if selected {
                     if folded { ui.painter().rect_stroke(rect.expand(1.5), 7.0, egui::Stroke::new(2.5_f32, ui.visuals().text_color())); }
@@ -448,7 +456,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 if chev.hovered() { ui.painter().rect_filled(chev_rect.shrink2(egui::vec2(3.0, 8.0)), 5.0, ink.gamma_multiply(0.18)); }
                 paint_icon(ui.painter(), if folded { Icon::ChevR } else { Icon::ChevD }, egui::pos2(rect.min.x + 15.0, rect.center().y), ink, 0.62);
                 paint_icon(ui.painter(), kind_icon, egui::pos2(rect.min.x + 42.0, rect.center().y), ink, 0.6);
-                let btn_w = if in3d { 4.0 * 26.0 + 3.0 * 2.0 } else { 3.0 * 26.0 + 2.0 * 2.0 };
+                let btn_w = if in3d { 5.0 * 26.0 + 4.0 * 2.0 } else { 4.0 * 26.0 + 3.0 * 2.0 };
                 // what room the two lines have between the icon and the buttons; a longer one ends in an ellipsis
                 let room = (rect.width() - 60.0 - btn_w - 12.0).max(20.0);
                 let fit = |s: String, font: &egui::FontId, c: Color32| {
@@ -469,13 +477,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 clip.galley(egui::pos2(rect.min.x + 60.0, top), g1, col);
                 clip.galley(egui::pos2(rect.min.x + 60.0, top + h1), g2, sub_col);
                 if chev.clicked() { if folded { collapsed.remove(&id); } else { collapsed.insert(id); } }
-                else if resp.clicked() { *sel = d.loops.iter().enumerate().filter(|(_, l)| l.op == id).map(|(k, _)| k).collect(); }
+                else if resp.clicked() { *sel = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(k, _)| k).collect(); }
                 // up / down / delete sit inside the row, on its right
                 let brect = egui::Rect::from_min_size(egui::pos2(rect.max.x - btn_w - 6.0, rect.center().y - 13.0), egui::vec2(btn_w, 26.0));
                 ui.allocate_ui_at_rect(brect, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.horizontal(|ui| {
                         let off = hidden_now.contains(&id);
+                        if small_toggle_button(ui,Icon::Solo,*solo_op==Some(id),tr("Solo this operation in 2D and 3D; click again to show all")).clicked() { *solo_op=if *solo_op==Some(id) {None} else {Some(id)}; }
                         if in3d {
                         let tip = if off { tr("Hidden in the 3D preview. Click to show it (Alt-click: show only this one)") } else { tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)") };
                         if small_icon_button(ui, if off { Icon::EyeOff } else { Icon::Eye }, true, tip).clicked() { act_eye = Some((id, ui.input(|x| x.modifiers.alt))); }
@@ -504,19 +513,36 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let body_card = egui::Frame::none().inner_margin(egui::Margin::same(7.5)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = sy;
                 ui.set_width(lw - 15.0);
+                ui.horizontal(|ui| {
+                    ui.label(tr("Name"));
+                    changed |= ui.add(egui::TextEdit::singleline(&mut o.name).hint_text(tr("Operation name")).desired_width(ui.available_width()-4.0)).changed();
+                });
                 let p = &mut o.p;
-                // an operation without shapes keeps its settings; the selected shapes can be put into it (a relief works on the model)
                 if !matches!(p.kind.as_str(), "relief" | "photo") {
-                    let mine = loops.iter().filter(|l| l.op == id).count();
-                    let to_move = sel.iter().filter(|&&k| loops.get(k).is_some_and(|l| l.op != id)).count();
-                    if mine == 0 {
-                        ui.horizontal(|ui| {
-                            ui.weak(tr("No shapes yet"));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(to_move > 0, egui::Button::new(tr("Use selected shapes"))).tip(tr("Put the shapes selected in the drawing into this operation")).clicked() { act_use = Some(id); }
-                            });
+                    let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
+                    let shared = loops.iter().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
+                    let to_add = sel.iter().any(|&k| loops.get(k).is_some_and(|l| !l.uses_operation(id)));
+                    let to_remove = sel.iter().any(|&k| loops.get(k).is_some_and(|l| l.uses_operation(id)));
+                    if shared>0 {ui.weak(tr_n(shared as u64,"{n} shared shape: edits update every linked operation","{n} shared shapes: edits update every linked operation"));}
+                    ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
+                        ui.weak(tr_n(mine as u64, "{n} shape", "{n} shapes"));
+                        ui.menu_button(tr("Edit shapes…"), |ui| {
+                            ui.set_width(270.0);
+                            if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).clicked() {
+                                *sel = loops.iter().enumerate().filter(|(_,l)| l.uses_operation(id)).map(|(k,_)|k).collect(); ui.close_menu();
+                            }
+                            ui.separator();
+                            for (label, enabled, action) in [
+                                (tr("Add selected shapes"), to_add, shapes::Membership::Add),
+                                (tr("Remove selected shapes"), to_remove, shapes::Membership::Remove),
+                                (tr("Replace with selection"), !sel.is_empty(), shapes::Membership::Replace),
+                            ] {
+                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() { act_use = Some((id, action)); ui.close_menu(); }
+                            }
+                            ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
+                            ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));
                         });
-                    }
+                    }); });
                 }
                 let sp = ui.spacing().item_spacing.x;
                 let bf = egui::TextStyle::Body.resolve(ui.style());
@@ -851,7 +877,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw3, tr("Angle"));
-                                changed |= dv_r(ui, 48.0, &mut h.angle, -180.0, 180.0, "").tip(tr("Direction of the lines: 0 runs along X, 90 along Y")).changed();
+                                changed |= crate::widgets::num_kind(ui,[48.0,ui.spacing().interact_size.y],&mut h.angle,-180.0,180.0,1.0,2,"",crate::widgets::NumberKind::Angle).tip(tr("Direction of the lines: 0 runs along X, 90 along Y")).changed();
                                 ui.weak(tr("degrees"));
                             });
                             ui.add_space(4.0);
@@ -1162,7 +1188,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             if dv_w(ui, cw, &mut d, 20.0, 400.0, "") { p.helix_d = Some(d); changed = true; }
                             ui.weak("%");
                             let aw = column(ui, 1, tr("Angle"), 36.0);
-                            if dv_w(ui, aw, &mut a, 0.5, 45.0, "") { p.helix_a = Some(a); changed = true; }
+                            if crate::widgets::num_kind(ui,[aw,ui.spacing().interact_size.y],&mut a,0.5,45.0,1.0,2,"",crate::widgets::NumberKind::Angle).changed() { p.helix_a = Some(a); changed = true; }
                             ui.weak("°");
                         }
                     });
@@ -1348,7 +1374,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         }
         if let Some((i, dir)) = act_move {
             let j = i as i32 + dir;
-            if j >= 0 && (j as usize) < d.ops.len() { d.ops.swap(i, j as usize); changed = true; }
+            if j >= 0 && (j as usize) < d.ops.len() { let id = d.ops[i].id; d.ops.swap(i, j as usize); ui.data_mut(|x| x.insert_temp(egui::Id::new("op_scroll_target"), id)); ui.ctx().request_repaint(); changed = true; }
         }
         if let Some((id, only)) = act_eye {
             if only {
@@ -1358,15 +1384,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             } else if let Some(k) = d.hidden_ops.iter().position(|&x| x == id) { d.hidden_ops.remove(k); } else { d.hidden_ops.push(id); }
             changed = true;
         }
-        if let Some(id) = act_use {
-            if shapes::assign_to_op(&mut d.loops, sel, id) > 0 { d.act = id; changed = true; }
-        }
+        if let Some((id, action)) = act_use { changed |= shapes::edit_operation_shapes(d, sel, id, action); }
         if let Some(i) = act_remove {
             let id = d.ops[i].id;
-            d.hidden_ops.retain(|&x| x != id);
-            for l in d.loops.iter_mut() { if l.op == id { l.op = 0; } }
-            d.ops.remove(i);
-            if d.act == id { d.act = d.ops.get(i.saturating_sub(1)).map(|o| o.id).unwrap_or(0); }
+            if *solo_op==Some(id) {*solo_op=None;}
+            shapes::remove_operation(d,id);
             changed = true;
         }
         if d.ops.is_empty() && crate::widgets::card_notes(ui) { ui.weak(tr("Select the shapes, then add an operation for them.")); }

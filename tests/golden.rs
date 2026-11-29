@@ -476,7 +476,7 @@ mod matrix {
         let op = |id: i64, tool: String, kind: &str| {
             let mut p = shapes::default_op_params(&tool);
             p.kind = kind.into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
-            Operation { id, p }
+            Operation { name: String::new(), id, p }
         };
         let (t3, t6) = (tool(&d, "3 mm flat end mill"), tool(&d, "6 mm flat end mill"));
         d.ops.push(op(1, t3, "outside"));
@@ -510,7 +510,7 @@ mod matrix {
         let mut p = shapes::default_op_params(&by(&d, "6 mm flat end mill"));
         p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(by(&d, "2 mm flat end mill"));
         d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
-        d.ops.push(Operation { id: 1, p }); d.oid = 1; d.act = 1;
+        d.ops.push(Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
         d
     }
@@ -570,7 +570,7 @@ mod matrix {
         let op = |id: i64| {
             let mut p = shapes::default_op_params(&t3);
             p.kind = "outside".into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
-            Operation { id, p }
+            Operation { name: String::new(), id, p }
         };
         d.ops.push(op(1));
         d.ops[0].p.pause = Some("move X10 Y2 away".into());

@@ -216,7 +216,7 @@ mod tests {
         assert_eq!(o.p.kind, "outside");
         assert!((o.p.depth - 3.2).abs() < 1e-9);
         assert_eq!(d.loops.len(), 6);
-        assert!(d.loops.iter().all(|l| l.op == o.id));
+        assert!(d.loops.iter().all(|l| l.uses_operation(o.id)));
         // and it makes G-code
         assert!(putiacnc_core::generate(d, putiacnc_core::Units::Metric).unwrap().lines.iter().any(|l| l.starts_with("G1")));
         a.do_undo();
