@@ -1,23 +1,27 @@
 # Devlog
 
-What was built, why, and what the next person has to know. One folder per sprint, one file per phase of it, written when the
-phase lands. It is history, not a guide. An entry describes the code as it was at its commit; for how things work now, read
-`ARCHITECTURE.md`, the specs and the guides in [`docs/`](../README.md).
+What was built, why, and what the next person has to know. One folder per sprint: its spec, one file per phase written when
+the phase lands, and the prompts the phase sessions ran with. It is history, not a guide. An entry describes the code as it
+was at its commit; for how things work now, read `ARCHITECTURE.md` and the guides in [`docs/`](../README.md).
 
-| Sprint | Work | Spec |
-|---|---|---|
-| [`post-processors-and-machines/`](post-processors-and-machines/README.md) | Pluggable post-processors and machines: golden files, the IR, the post engine, tool numbers, machine folders and `.putiamachine`, the TX-35 package, the machine manager (phases 0–4c) | [`post-processor-spec.md`](../post-processor-spec.md) |
+| Sprint | Work | Dates | Status | Shipped in | Spec |
+|---|---|---|---|---|---|
+| [`i18n/`](i18n/README.md) | The interface in other languages: `tr()`, `locales/`, Italian first | 2026-11-11 (dce1bf8) – 2026-11-13 (102055a) | steps 0–6 and 8 done; step 7 (review of the Italian) in progress | v0.7.0 | [`i18n/plan.md`](i18n/plan.md) |
+| [`post-processors-and-machines/`](post-processors-and-machines/README.md) | Pluggable post-processors and machines: golden files, the IR, the post engine, tool numbers, machine folders and `.putiamachine`, the TX-35 package, the machine manager | 2026-11-27 (9149491) – 2026-11-28 (40433ea) | phases 0–4c done; 5 and 6 open | v0.8.0 (planned) | [`post-processors-and-machines/spec.md`](post-processors-and-machines/spec.md) |
 
 The next sprint, on the architecture's pluggability and plugin systems, gets its own folder here (for example
-`plugin-architecture/`) with its own README, and a row in this table.
+`plugin-architecture/`) and a row in this table.
 
 ## Writing an entry
 
-- A new sprint: a new folder named after its work, with a README that links its spec and lists its phases.
+- Starting a new sprint: copy [`TEMPLATE/`](TEMPLATE/README.md) to `docs/devlog/<topic>/` (short topic name, no date), write
+  `spec.md` first, one phase file per phase, the session prompts in `prompts/`, update this table when a phase lands.
 - One file per phase, named `phase-<n>-<short-name>.md` so the folder lists in order. A fix to a phase after it merged goes
   at the end of that phase's file as its own `##` section (with the date or "After phase n" in the title), not in a new file.
 - The phase is the `#` title, then the line of links (index, previous, next), then one paragraph: what changed and the gate.
-- The sections the entries share: what moved where, decisions, the gate and what was run, timing, tests added, open
-  problems, traps for the next phase. Leave out the ones that have nothing to say.
+- The sections the entries share: what moved where, decisions and deviations from the spec, the gate and what was run,
+  timing, tests added, open problems, traps for the next phase. Leave out the ones that have nothing to say.
 - Pictures of a phase go in `screenshots/<phase>/` inside the sprint's folder.
-- Add the new file to the sprint's README and give the previous file a `next:` link.
+- Add the new file to the sprint's README (with its pull request and status) and give the previous file a `next:` link.
+- Relative links between these files are checked by `tests/docs_links.rs`: a moved file whose links are not updated fails
+  `cargo test`.
