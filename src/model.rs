@@ -100,8 +100,10 @@ impl ProjectData {
     }
     pub fn layer_hidden(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.hidden) }
     pub fn layer_locked(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.locked) }
-    pub fn shape_hidden(&self, l: &LoopData) -> bool { !self.layers.is_empty() && self.layer_hidden(self.layer_of(l)) }
-    pub fn shape_locked(&self, l: &LoopData) -> bool { !self.layers.is_empty() && self.layer_locked(self.layer_of(l)) }
+    /// Hidden by its own eye in the object list or by its layer's.
+    pub fn shape_hidden(&self, l: &LoopData) -> bool { l.hide || (!self.layers.is_empty() && self.layer_hidden(self.layer_of(l))) }
+    /// Locked by its own lock in the object list or by its layer's.
+    pub fn shape_locked(&self, l: &LoopData) -> bool { l.lock || (!self.layers.is_empty() && self.layer_locked(self.layer_of(l))) }
     /// The layer to change, put in the list first if it is the first layer and not there yet.
     pub fn layer_mut(&mut self, id: i64) -> Option<&mut Layer> {
         if id == 0 && !self.layers.iter().any(|l| l.id == 0) { let first = self.all_layers().remove(0); self.layers.insert(0, first); }
@@ -534,6 +536,9 @@ pub struct OpParams {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub repeat: Option<u32>,
     /// Draw (pen): seconds the pen rests on the paper after going down, before the stroke starts (ink flow, dots, a spring holder settling); `None` = none.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub dwell: Option<f64>,
+    /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
+    /// operation's own, and `op_presets::status` says whether they still match the preset.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).
@@ -625,7 +630,7 @@ pub struct FingerSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub dog: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
     /// 1 = closed.
     #[serde(default)] pub c: u8,
@@ -646,6 +651,15 @@ pub struct LoopData {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub lay: Option<i64>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub fj: Option<FingerSpec>,
+    /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
+    #[serde(default, skip_serializing_if = "String::is_empty")] pub name: String,
+    /// Hidden from the drawing by the object list (like a hidden layer: operations still cut it).
+    #[serde(default, skip_serializing_if = "is_false")] pub hide: bool,
+    /// Locked by the object list: it cannot be moved or changed.
+    #[serde(default, skip_serializing_if = "is_false")] pub lock: bool,
+    /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
+    /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub start: Option<f64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
     pub pts: Vec<i64>,
 }

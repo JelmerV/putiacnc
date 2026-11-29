@@ -13,6 +13,7 @@ fn loop_from(pts: &[[f64; 2]], closed: bool, op: i64) -> LoopData {
     LoopData {
         c: closed as u8, ops: if op==0 {vec![]} else {vec![op]}, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,
         pts: pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect(),
+        ..Default::default()
     }
 }
 
@@ -338,6 +339,47 @@ pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
     d
 }
 
+/// The points of a closed shape's outline as a ring (the first point repeated at the end), mm.
+fn ring_mm(l: &LoopData) -> Vec<[f64; 2]> {
+    let mut v: Vec<[f64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0] as f64 / S, c[1] as f64 / S]).collect();
+    if let Some(&f) = v.first() { v.push(f); }
+    v
+}
+
+/// The point a fraction `f` (0 to 1) of the way round a closed shape's outline from its first point; `None` for an open shape or a point.
+pub fn point_at_fraction(l: &LoopData, f: f64) -> Option<[f64; 2]> {
+    if !l.closed() || l.pt.is_some() || l.pts.len() < 6 || !f.is_finite() { return None; }
+    let ring = ring_mm(l);
+    let total: f64 = ring.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    if total <= 0.0 { return None; }
+    let mut left = f.rem_euclid(1.0) * total;
+    for w in ring.windows(2) {
+        let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        if left <= len && len > 0.0 { let t = left / len; return Some([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]); }
+        left -= len;
+    }
+    ring.last().copied()
+}
+
+/// How far round a closed shape's outline (0 to 1, from its first point) the point of the outline nearest to `p` is, and that point.
+pub fn fraction_at(l: &LoopData, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
+    if !l.closed() || l.pt.is_some() || l.pts.len() < 6 { return None; }
+    let ring = ring_mm(l);
+    let total: f64 = ring.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    if total <= 0.0 { return None; }
+    let (mut best, mut along, mut walked) = ((f64::INFINITY, 0.0, ring[0]), 0.0, 0.0);
+    for w in ring.windows(2) {
+        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = [w[0][0] + dx * t, w[0][1] + dy * t];
+        let d = (p[0] - q[0]).hypot(p[1] - q[1]);
+        if d < best.0 { best = (d, walked + t * len2.sqrt(), q); along = best.1; }
+        walked += len2.sqrt();
+    }
+    Some(((along / total).rem_euclid(1.0), best.2))
+}
+
 pub fn point_in_loop(l: &LoopData, p: [f64; 2]) -> bool {
     if !l.closed() { return false; }
     let v: Vec<[f64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0] as f64 / S, c[1] as f64 / S]).collect();
@@ -522,7 +564,7 @@ pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
     let region = crate::clip::simplify_even_odd(&[l.path()]);
     let out = crate::clip::offset(&region, delta_mm * S, S * 0.01);
     crate::clip::thin(&out, S * 0.02).into_iter().map(|p| {
-        LoopData { c: 1, ops: l.ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: l.lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect() }
+        LoopData { c: 1, ops: l.ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: l.lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(), ..Default::default() }
     }).collect()
 }
 
@@ -553,7 +595,7 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             boolean(BoolKind::Difference, &regions[0], &cutters)
         }
     };
-    out.into_iter().filter(|p| p.len() > 2).map(|p| LoopData { c: 1, ops: list[0].ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: list[0].lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect() }).collect()
+    out.into_iter().filter(|p| p.len() > 2).map(|p| LoopData { c: 1, ops: list[0].ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: list[0].lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(), ..Default::default() }).collect()
 }
 
 /// Anchors a point on shape `li` as a tab (position relative to the shape's bounding box).
@@ -680,7 +722,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
 pub fn default_op_params(tool: &str) -> OpParams {
     OpParams {
         kind: "outside".into(), dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
-        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None,
+        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None,
     }
 }
 
@@ -723,6 +765,8 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize
     let base = d.ops.last().map(|o| o.p.clone());
     let mut p = base.unwrap_or_else(|| default_op_params(d.tools.first().map(|t| t.id.as_str()).unwrap_or("")));
     p.pause = None;
+    // a new operation is not the preset the last one came from
+    p.preset = None;
     let base_was_draw = p.kind == "draw";
     p.kind = match kind {
         "relief" => "relief".into(),
@@ -1581,4 +1625,41 @@ pub fn retain_operation_geometry(d:&mut ProjectData,keep:&[i64],keep_unassigned:
     for &i in removed.iter().rev(){d.loops.remove(i);}
     tabs_after_delete(&mut d.ops,&removed);
     for op in &mut d.ops {if let Some(tabs)=&mut op.p.tab_pts {tabs.retain(|t|d.loops.get(t.l).is_some_and(|l|l.uses_operation(op.id)));}}
+}
+
+/// Move an operation into an insertion slot in the original list. References use stable IDs.
+pub fn reorder_operation(d:&mut ProjectData,id:i64,slot:usize)->bool {
+    let Some(from)=d.ops.iter().position(|o|o.id==id)else{return false};
+    let slot=slot.min(d.ops.len());let to=slot.saturating_sub(usize::from(slot>from));
+    if from==to{return false;}
+    let op=d.ops.remove(from);d.ops.insert(to,op);true
+}
+#[cfg(test)] mod reorder_tests {use super::*;
+ #[test] fn insertion_slots_keep_membership_and_undo_snapshot(){
+  let mut d=crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
+  let original=d.clone();let id=d.ops[0].id;
+  assert!(!reorder_operation(&mut d,id,1));assert!(reorder_operation(&mut d,id,2));assert_eq!(d.ops[1].id,id);assert_eq!(d.loops,original.loops);
+  assert!(reorder_operation(&mut d,id,0));assert_eq!(d,original);assert!(!reorder_operation(&mut d,-999,0));
+ }
+}
+
+#[cfg(test)] mod start_tests {
+    use super::*;
+    #[test] fn a_start_point_is_a_fraction_of_the_way_round_and_survives_moving() {
+        let mut l = new_rect([0.0, 0.0], [40.0, 10.0], 0.0, 0);
+        let first = points(&l)[0];
+        assert_eq!(point_at_fraction(&l, 0.0).map(|p| [p[0].round(), p[1].round()]), Some([first[0].round(), first[1].round()]));
+        // half-way round a 40 x 10 rectangle is the opposite corner from the first point
+        let half = point_at_fraction(&l, 0.5).unwrap();
+        assert!(((half[0] - first[0]).abs() - 40.0).abs() < 1e-6 && ((half[1] - first[1]).abs() - 10.0).abs() < 1e-6, "{half:?} {first:?}");
+        let (f, q) = fraction_at(&l, [20.0, -3.0]).unwrap();
+        assert!((q[1] - 0.0).abs() < 1e-9 && (q[0] - 20.0).abs() < 1e-9, "the nearest point of the bottom edge: {q:?}");
+        let back = point_at_fraction(&l, f).unwrap();
+        assert!((back[0] - 20.0).abs() < 1e-6 && back[1].abs() < 1e-6);
+        translate(&mut l, 100.0, 50.0);
+        let moved = point_at_fraction(&l, f).unwrap();
+        assert!((moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6, "it moved with the shape: {moved:?}");
+        assert!(point_at_fraction(&new_point([0.0, 0.0], 0), 0.3).is_none());
+        assert!(point_at_fraction(&new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap(), 0.3).is_none());
+    }
 }

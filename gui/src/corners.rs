@@ -35,7 +35,7 @@ impl App {
             }
         }
         if changes.is_empty() { return Some(tr("There are no sharp corners in the selection.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = changes.iter().filter_map(|(i, _)| d.loops[*i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
@@ -113,7 +113,7 @@ impl App {
         let Some((result, n)) = putiacnc_core::joints::reliefs(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }) else {
             return Some(tr("There are no sharp inside corners that need a relief for this cutter.").into());
         };
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Dog-bone corners"));
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = idx.iter().filter_map(|&i| d.loops[i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();
@@ -225,7 +225,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(has, egui::Button::new(tr("Apply"))).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
+            if ui.add_enabled(has, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select an outline with sharp corners (a circle or an ellipse has none)")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));

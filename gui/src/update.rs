@@ -262,9 +262,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.spacing_mut().item_spacing.x = 8.0;
             let busy = matches!(up.status, Status::Checking | Status::Downloading(_));
             if dlg_button(ui, Icon::Close, tr("Close"), None, None, false).clicked() { close = true; }
-            ui.add_enabled_ui(!busy, |ui| {
+            crate::widgets::why_ui(ui.add_enabled_ui(!busy, |ui| {
                 if dlg_button(ui, Icon::Redo, tr("Check again"), None, None, false).clicked() { do_check = true; }
-            });
+            }), busy.then(|| tr("Busy: wait for the check or download to finish")));
         });
         ui.add_space(4.0);
         });

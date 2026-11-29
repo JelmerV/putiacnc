@@ -18,6 +18,7 @@ pub struct Win {
 #[serde(default)]
 pub struct Settings {
     pub update_check: bool,
+    pub operation_presets: Vec<putiacnc_core::op_presets::Preset>,
     pub number_step: Option<f64>,
     pub selection_anchor: Option<usize>,
     pub angle_step: Option<f64>,
@@ -53,6 +54,8 @@ pub struct Settings {
     pub show_rulers: Option<bool>,
     pub show_axes: Option<bool>,
     pub show_badges: Option<bool>,
+    pub alignment_guides: Option<bool>,
+    pub show_cut_cues: Option<bool>,
     pub show_clamps: Option<bool>,
     pub text_sections: Option<Vec<String>>,
     /// Lengths shown in inches (older versions kept this per window: `tool_len_in`, `mach_len_in`).

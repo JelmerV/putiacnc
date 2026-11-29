@@ -58,6 +58,18 @@ mod widgets;
 mod zoomcard;
 mod display_dpi;
 mod recovery;
+mod usedby;
+mod hoverlink;
+mod histui;
+mod multiopui;
+mod startpt;
+mod wsui;
+mod delask;
+mod compareui;
+#[cfg(test)]
+mod disabled_lint;
+mod objlist;
+mod cutcues;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
@@ -235,6 +247,7 @@ impl App {
         }
 
         // window close button: ask first when there are unsaved changes
+        if ctx.input(|i| i.viewport().close_requested()) { self.remember_workspace(true); }
         if ctx.input(|i| i.viewport().close_requested()) && self.modified && !self.quit_ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(app::Action::Quit);
@@ -251,7 +264,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
 
         self.poll_dialog(ctx);
-        if self.pending.is_none() && !self.recovery.prompt() { canvas::handle_keys(ctx, self); }
+        if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open && self.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
@@ -324,6 +337,9 @@ impl App {
         checkui::window(ctx, self);
         checkui::export_gate(ctx, self);
         timeui::window(ctx, self);
+        histui::window(ctx, self);
+        delask::window(ctx, self);
+        compareui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);
         array::dialog(ctx, self);
@@ -342,6 +358,7 @@ impl App {
         model3d::dialog(ctx, self);
         picrelief::dialog(ctx, self);
         recovery::dialog(ctx,self);
+        commands::window(ctx,self);
         if let Some(error)=self.recovery.error.take(){self.say(app::Level::Warning,error);}
         self.recovery.tick(&self.project,&self.path,self.modified,self.prefs.autosave_enabled.unwrap_or(true),self.prefs.autosave_seconds.unwrap_or(30),ctx.input(|i|i.pointer.any_down()));
         csd::tab_skip(ctx);
@@ -510,3 +527,9 @@ mod layout_tests {
         }
     }
 }
+
+mod opdrag;
+
+mod presetui;
+
+mod commands;

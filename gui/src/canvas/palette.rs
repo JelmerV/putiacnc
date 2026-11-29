@@ -98,16 +98,18 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         if icon_button(ui, icon, app.mode == m, true, tip).clicked() { set_mode(app, m); }
     }
     if g == 2 {
-        if icon_button(ui, Icon::Combine, app.combine_open, app.sel.len() >= 2, tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
+        if crate::icons::icon_button_why(ui, Icon::Combine, app.combine_open, putiacnc_core::why::combine(&app.project.data, &app.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
         crate::align::button(ui, app);
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if icon_button(ui, Icon::Fillet, app.corners.open, fillet, tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if icon_button(ui, Icon::Offset, app.offset_open, !app.sel.is_empty(), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
-        if icon_button(ui, Icon::Array, app.array.open, !app.sel.is_empty(), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.corners.open, putiacnc_core::why::corners(&app.project.data, &app.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Offset, app.offset_open, putiacnc_core::why::offset(&app.project.data, &app.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
+        if crate::icons::icon_button_why(ui, Icon::Array, app.array.open, putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
-        if icon_button(ui, Icon::Undo, false, app.hist.can_undo(crate::app::Scope::Drawing), tr("Undo drawing change (Edit menu: undo anything)")).clicked() { app.do_undo_drawing(); }
-        if icon_button(ui, Icon::Redo, false, app.hist.can_redo(crate::app::Scope::Drawing), tr("Redo drawing change (Edit menu: redo anything)")).clicked() { app.do_redo_drawing(); }
+        let undo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
+        let redo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
+        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.hist.can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.hist.can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 
@@ -249,7 +251,11 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
-            if row(ui, tr("Delete"), "Del") { app.delete_selection(); close = true; }
+            if row(ui, tr("Delete"), "Del") { app.request_delete(); close = true; }
+            if putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 && row(ui, tr("Rename…"), "F2") {
+                if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+                close = true;
+            }
             if putiacnc_core::selection::can_group(&app.project.data, &app.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
             if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();

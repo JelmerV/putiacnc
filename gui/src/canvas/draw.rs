@@ -48,6 +48,43 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
     app.snap_hit.set(best.map(|b| b.2));
     match best {
         Some((c, _, _)) => [anchor[0] + delta[0] + c[0], anchor[1] + delta[1] + c[1]],
-        None => app.grid_snap([anchor[0] + delta[0], anchor[1] + delta[1]]),
+        None => {
+            let mut target=app.grid_snap([anchor[0]+delta[0],anchor[1]+delta[1]]);
+            if app.osnap_on && app.prefs.alignment_guides.unwrap_or(true) {
+                if let Some(mut b)=shapes::bbox_many(app.sel.iter().filter_map(|i|app.project.data.loops.get(*i))) {
+                    let offset=[target[0]-anchor[0]-applied[0],target[1]-anchor[1]-applied[1]];
+                    for axis in 0..2 { b[axis]+=offset[axis];b[axis+2]+=offset[axis]; }
+                    let c=putiacnc_core::alignment::correction(b,&alignment_boxes(app),app.snap_tol_mm);
+                    target[0]+=c[0];target[1]+=c[1];
+                }
+            }
+            target
+        },
     }
+}
+
+pub(super) fn alignment_boxes(app:&App)->Vec<[f64;4]>{
+    app.project.data.loops.iter().enumerate().filter(|(i,l)|!app.sel.contains(i)&&!app.project.data.shape_hidden(l)).filter_map(|(_,l)|shapes::bbox(l)).collect()
+}
+pub(super) fn paint_alignment(ui:&Ui,app:&App,painter:&egui::Painter,view:&View){
+    if !matches!(app.drag,Drag::Move{..}) || !app.prefs.alignment_guides.unwrap_or(true){return;}
+    let Some(b)=shapes::bbox_many(app.sel.iter().filter_map(|i|app.project.data.loops.get(*i)))else{return};
+    let col=app.theme.shape_selected();
+    for g in putiacnc_core::alignment::guides(b,&alignment_boxes(app),0.01){
+        let a=view.w2s(g.from);let b=view.w2s(g.to);
+        egui::Shape::dashed_line(&[a,b],Stroke::new(1.0_f32,col),5.0,4.0).into_iter().for_each(|s|{painter.add(s);});
+        if g.gap {let distance=(g.to[0]-g.from[0]).hypot(g.to[1]-g.from[1]);let text=crate::widgets::fmt_len(ui,distance);let galley=painter.layout_no_wrap(text,egui::FontId::proportional(11.0),col);let at=a.lerp(b,0.5)-galley.size()/2.0;painter.rect_filled(Rect::from_min_size(at-Vec2::splat(2.0),galley.size()+Vec2::splat(4.0)),2.0,app.theme.view());painter.galley(at,galley,col);}
+    }
+}
+
+#[cfg(test)]mod guide_tests{
+ use super::*;
+ #[test]fn movement_displays_gaps_only_during_the_drag(){
+  let ctx=egui::Context::default();let mut app=App::new(None);app.project.data.loops=vec![shapes::new_rect([0.0,0.0],[10.0,10.0],0.0,0),shapes::new_rect([30.0,0.0],[40.0,10.0],0.0,0)];app.sel.insert(0);
+  let view=View{scale:2.0,offset:Vec2::new(10.0,100.0),origin:Pos2::ZERO};
+  for moving in [true,false]{app.drag=if moving{Drag::Move{start:[0.0;2],anchor:[0.0;2],applied:[0.0;2]}}else{Drag::None};
+   let out=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|paint_alignment(ui,&app,ui.painter(),&view));});
+   let gap=out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="20 mm"));assert_eq!(gap,moving);
+  }
+ }
 }

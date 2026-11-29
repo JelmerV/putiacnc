@@ -80,12 +80,16 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
+        let status=app.recovery.status(app.modified,&app.path,app.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.modified{tr("Unsaved changes")}else if app.path.is_empty(){tr("New project")}else{tr("Saved")};
+        crate::compareui::status_label(ui, app, short, &status);
+        ui.separator();
         crate::checkui::chip(ui, app);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
         let slow = app.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
         if slow {
             ui.add(egui::Spinner::new().size(12.0));
-            ui.label(tr("generating…"));
+            ui.label(tr("generating…")).on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
             ui.separator();
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -94,6 +98,8 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
                 // the plug pieces are cut too: they count towards the totals
                 let (mut tm, mut ct, mut cl, mut ln) = (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
                 for pp in &app.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
+                // figures of a toolpath being replaced are drawn faint
+                if slow { ui.visuals_mut().override_text_color = Some(ui.visuals().weak_text_color()); }
                 // the time opens its breakdown by operation
                 let r = ui.add(egui::Label::new(tr_f("Estimated time {t}", &[("t", &fmt_time(tm))])).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Click to see where the time goes, operation by operation"));
                 if r.clicked() { toggle_time = true; }
@@ -109,6 +115,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             None if app.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
             None => { ui.label(crate::widgets::localize(ui, &app.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
         }
+        ui.visuals_mut().override_text_color = None;
         ui.separator();
         {
             use putiacnc_core::model::ProjectData;

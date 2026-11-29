@@ -47,8 +47,15 @@ changes the project inside a drawing function, it probably belongs in core.
 | `checks` | Reads the generated toolpath and reports what would go wrong: clamp collisions, depth beyond the stock, and so on. |
 | `replay`, `verify`, `summary` | The G-code text read back: as steps for the 3D preview, as an independent safety check, and as a plain summary of what the program will do. Neither shares code with `toolpath`, so they catch its mistakes. |
 | `setup`, `sample`, `surface`, `setupsheet` | First-run setup (machine and starter tools); the sample projects (name plate, finger-joint box) made to fit the user's machine; the Surface tool (a pocket over the whole stock with a wide cutter); the printable setup sheet (HTML). |
-| `history` | Undo and redo as project snapshots, each tagged Drawing / Project / Both, so the toolbar and the Edit menu can step differently. |
+| `history` | Undo and redo as project snapshots, each tagged Drawing / Project / Both, so the toolbar and the Edit menu can step differently, and named ("Resize rectangle"): by the command, or by `changes::label` when the step is classified. |
 | `selection` | Selection units, group and ungroup. |
+| `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock), its search, naming, hiding and locking. |
+| `changes` | What changed between two states of a project, in words (shapes matched by alignment; operations and cutters by id): the history's step names and preview, and the comparison with the saved file (`diff`, `label`, `summary`, `affected`). |
+| `multiop` | Editing several operations at once: which settings they share, their common value or Mixed, setting one value on all. |
+| `why` | Why an action is unavailable, as the greyed-out control says it; the window greys a control out exactly when this gives a reason. |
+| `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
+| `deps` | What deleting shapes takes from each operation, and detaching them from one operation instead. |
+| `stale` | Which operations of the toolpath on screen an edit has made out of date. |
 | `machines`, `toollib` | Machine definitions and the tool library. |
 
 ## GUI crate (`gui/src/`)
@@ -75,6 +82,9 @@ changes the project inside a drawing function, it probably belongs in core.
 | `exportui.rs`, `timeui.rs`, `units.rs`, `tips.rs` | The export window (split into files); the time breakdown; messages from the core rewritten in the user's units; hover help. |
 | `audit.rs`, `fuzz.rs`, `perf.rs`, `walkthrough.rs` | Tests only: the walk-through of phase 4c driven through the `App` (install, rack, settings, Test post, export = `putia-gcode`); every dialog drawn and checked in every size and unit; random sequences of user actions; frame time of the 3D preview with big toolpaths. |
 | `checkui.rs`, `osnap.rs`, `dynin.rs` | The warnings chip, list and 3D markers; object snap; typed values while drawing. |
+| `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The Objects section of the left panel; the History window; the card for several selected operations; the start marker of a profile's shape. |
+| `delask.rs`, `compareui.rs`, `wsui.rs` | The question before deleting shapes operations use; the comparison with the saved version; restoring each project's workspace. |
+| `disabled_lint.rs` | Tests only: reads the window code and fails on a control that can be greyed out without saying why. |
 | `icons.rs`, `theme.rs`, `widgets.rs`, `csd.rs`, `about.rs`, `update.rs`, `prefs.rs`, `shortcuts.rs` | Drawn icons, colours, shared widgets, the window header, About, update check, preferences, the shortcut list. |
 
 ## How a change reaches the machine

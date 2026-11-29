@@ -1,0 +1,43 @@
+//! Selection-side links to every operation that uses the geometry.
+use eframe::egui;
+use putiacnc_core::{model::ProjectData,shapes::{self,Membership},i18n::{tr,tr_f}};
+use std::collections::BTreeSet;
+#[derive(Default)]
+pub struct Outcome {pub changed:bool,pub navigate:Option<i64>}
+pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<usize>)->Outcome {
+    let total=sel.iter().filter(|&&i|i<d.loops.len()).count();
+    let entries:Vec<_>=d.ops.iter().map(|op|{let count=sel.iter().filter(|&&i|d.loops.get(i).is_some_and(|l|l.uses_operation(op.id))).count();(op.id,crate::panels::operation_name(op),count)}).collect();
+    let mut out=Outcome::default();let mut action=None;
+    ui.horizontal_wrapped(|ui|{
+        ui.weak(tr("Used by"));
+        if entries.iter().all(|(_,_,n)|*n==0){ui.weak(tr("No operation"));}
+        for (id,name,count) in &entries {
+            if *count==0 {continue;}
+            ui.push_id(("used_by",id),|ui|{
+                let label=if *count==total{name.clone()}else{tr_f("{name} (some)",&[("name",name)])};
+                if ui.small_button(label).on_hover_text(tr("Open this operation")).clicked(){out.navigate=Some(*id);}
+                if ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){action=Some((*id,Membership::Remove));}
+            });
+        }
+        ui.menu_button(tr("+ Add operation"),|ui|{
+            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){action=Some((*id,Membership::Add));ui.close_menu();}}
+            if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
+        });
+    });
+    if let Some((id,how))=action {out.changed=shapes::edit_operation_shapes(d,sel,id,how);}
+    out
+}
+#[cfg(test)]mod tests {
+    use super::*;
+    #[test]fn chips_attach_detach_and_navigate_without_copying_geometry(){
+        let mut p=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();p.data.loops.truncate(1);
+        let sel=[0].into_iter().collect();let ctx=egui::Context::default();let mut text=Vec::new();let mut result=Outcome::default();let mut time=0.0;
+        let mut frame=|events:Vec<egui::Event>,d:&mut ProjectData|{
+            time+=0.1;text.clear();let out=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.0,400.0))),time:Some(time),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|result=row(ui,d,&sel));});
+            for s in out.shapes{if let egui::Shape::Text(t)=s.shape{text.push((t.galley.text().to_string(),t.pos+t.galley.size()/2.0));}}text.clone()
+        };
+        let mut click=|label:&str,d:&mut ProjectData|{let mut labels=frame(vec![],d);for _ in 0..3{labels=frame(vec![],d);}let pos=labels.iter().find(|(s,_)|s==label).expect(label).1;frame(vec![egui::Event::PointerMoved(pos)],d);for pressed in [true,false]{frame(vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE}],d);}};
+        click("+ Add operation",&mut p.data);click("Profile outside",&mut p.data);assert_eq!(p.data.loops[0].ops,vec![1,2]);assert_eq!(p.data.loops.len(),1);
+        click("×",&mut p.data);assert_eq!(p.data.loops[0].ops,vec![2]);
+    }
+}

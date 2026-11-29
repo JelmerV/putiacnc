@@ -51,7 +51,7 @@ pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(real > 0.0, egui::Button::new(tr("Apply"))).clicked() { apply = true; }
+            if ui.add_enabled(real > 0.0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Type the real distance between the two points first")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
     }));

@@ -114,6 +114,7 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) {
         loops.push(LoopData {
             c: closed as u8, ops: vec![], rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,
             pts: pts.iter().flat_map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64]).collect(),
+            ..Default::default()
         });
     };
     let mut last = [0.0, 0.0];

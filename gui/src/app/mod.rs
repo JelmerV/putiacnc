@@ -55,6 +55,8 @@ pub enum Drag {
     Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(usize, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
     /// Dragging the centre of rotation.
     Pivot,
+    /// Sliding the start marker of shape `idx` along its outline.
+    Start { idx: usize },
     /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
     Clamp { idx: usize, start: [f64; 2], orig: [f64; 2] },
     /// Moving the imported 3D model: where the pointer and the model's lower-left corner were at the start.
@@ -120,6 +122,8 @@ pub struct App {
     pub sel: BTreeSet<usize>,
     /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
     pub collapsed: BTreeSet<i64>,
+    /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
+    pub op_sel: BTreeSet<i64>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
     pub tab_edit: Option<i64>,
     pub tab_drag: Option<usize>,
@@ -169,6 +173,23 @@ pub struct App {
     pub prefs_saved: crate::prefs::Settings,
     /// The saved window state still being applied at start (see `sync_prefs`).
     pub win_restore: Option<session::WinRestore>,
+    pub commands: crate::commands::State,
+    /// The window arrangement of each project (`putiacnc_core::workspace`), what was last written for the open one and since when it differs.
+    pub workspaces: putiacnc_core::workspace::Store,
+    pub ws_written: Option<putiacnc_core::workspace::Workspace>,
+    pub ws_dirty: Option<std::time::Instant>,
+    /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
+    /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
+    pub gen_from: Option<ProjectData>,
+    pub out_from: Option<ProjectData>,
+    /// The project as it was when it was last opened or saved, to compare the design with (`compareui.rs`); `None` for one never saved.
+    pub saved_data: Option<ProjectData>,
+    /// The comparison with the saved version is open.
+    pub compare_open: bool,
+    /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
+    pub delete_ask: Option<BTreeSet<usize>>,
+    /// The History window (Edit → History…).
+    pub history_open: bool,
     pub shortcuts_open: bool,
     pub about_open: bool,
     pub setup: crate::setup::Wizard,
@@ -375,7 +396,7 @@ impl App {
         let loaded = crate::machmgr::load_machines();
         let mut a = App {
             path: String::new(), project: shapes::blank_project(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, gen_error: None, note: None, esc_request: false,
-            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
+            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: std::env::var("PUTIACNC_OP_SEL").map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: std::env::var_os("PUTIACNC_SHOW_HISTORY").is_some(), shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
             gen_pending: true, gen_rx: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_rx: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
@@ -439,12 +460,29 @@ impl App {
             d.ops.push(putiacnc_core::model::Operation { name: String::new(), id, p });
             d.act = id;
         }
+        // PUTIACNC_SHOW_HISTORY=demo (or PUTIACNC_DEMO_EDITS without the window): three named steps for screenshots of the History window
+        // and the comparison with the saved file: name the first shape, move it, and detach it from its first operation
+        if (std::env::var("PUTIACNC_SHOW_HISTORY").is_ok_and(|v| v == "demo") || std::env::var_os("PUTIACNC_DEMO_EDITS").is_some()) && !a.project.data.loops.is_empty() {
+            a.hist.record(&a.project.data);
+            putiacnc_core::objects::set_name(&mut a.project.data, &[0], "Outer edge");
+            a.hist.record(&a.project.data);
+            shapes::translate(&mut a.project.data.loops[0], 12.0, 0.0);
+            if let Some(&op) = a.project.data.loops[0].ops.first() {
+                a.hist.record(&a.project.data);
+                shapes::edit_operation_shapes(&mut a.project.data, &[0].into_iter().collect(), op, shapes::Membership::Remove);
+            }
+            a.touch();
+        }
+        // PUTIACNC_SHOW_COMPARE: the comparison with the saved file open (after the project above is loaded, which closes it)
+        if std::env::var_os("PUTIACNC_SHOW_COMPARE").is_some() { a.compare_open = true; }
         if std::env::var_os("PUTIACNC_SELECT_ALL").is_some() { a.sel = (0..a.project.data.loops.len()).collect(); }
         // PUTIACNC_CTX_MENU=x,y: the selection's right-click menu open at that point of the window (for screenshots; with PUTIACNC_SELECT_ALL)
         if let Some((x, y)) = std::env::var("PUTIACNC_CTX_MENU").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)) }) {
             a.ctx_menu = Some(eframe::egui::pos2(x, y));
         }
         if let Ok(v) = std::env::var("PUTIACNC_SELECT") { a.sel = v.split(',').filter_map(|s| s.parse().ok()).collect(); }
+        // PUTIACNC_DELETE_ASK: Delete pressed on the selection (with PUTIACNC_SELECT), for a picture of the question it asks
+        if std::env::var_os("PUTIACNC_DELETE_ASK").is_some() { a.request_delete(); }
         if std::env::var_os("PUTIACNC_ROTATE").is_some() { a.rotate_mode = true; a.rot_sel = a.sel.clone(); }
         // PUTIACNC_SELECT_ONE: only the first shape selected; PUTIACNC_ALIGN: the Align panel open (for screenshots)
         if std::env::var_os("PUTIACNC_SELECT_ONE").is_some() && !a.project.data.loops.is_empty() { a.sel = [0].into(); }
@@ -818,6 +856,26 @@ mod gen_tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         panic!("the toolpath never settled");
+    }
+
+    #[test]
+    fn while_a_new_toolpath_is_on_its_way_only_the_edited_operations_are_out_of_date() {
+        let mut a = app_with_job();
+        // a second operation on a second shape
+        let tool = a.project.data.tools[0].id.clone();
+        let mut p = shapes::default_op_params(&tool);
+        p.kind = "pocket".into();
+        a.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p });
+        a.project.data.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
+        a.touch();
+        settle(&mut a);
+        assert!(a.stale_ops().is_none(), "the toolpath on screen is current");
+        a.project.data.ops[1].p.depth += 1.0;
+        a.touch();
+        assert_eq!(a.stale_ops(), Some([1].into()), "only the pocket is updating");
+        settle(&mut a);
+        assert!(a.stale_ops().is_none());
+        assert_eq!(a.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.project.data.ops[1].p.depth), "made from the project as it is");
     }
 
     #[test]

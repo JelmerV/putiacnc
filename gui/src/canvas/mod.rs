@@ -31,12 +31,15 @@ pub(super) fn finish_poly(app: &mut App, close: bool) {
     if let Some(l) = shapes::new_poly(&pts, close, op) { app.add_loop(l); }
 }
 
+/// The command palette and toolbar share tool-switch cleanup.
+pub fn choose_tool(app:&mut App,mode:Mode){app.drag=Drag::None;set_mode(app,mode);}
+
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
     if std::mem::take(&mut app.esc_request) {
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Escape, physical_key: Some(Key::Escape), pressed: true, repeat: false, modifiers: Modifiers::NONE }));
     }
-    if ctx.wants_keyboard_input() { return; }
+    if ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
     let (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup) = ctx.input_mut(|i| {
         let save_as = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
         let save = i.consume_key(Modifiers::COMMAND, Key::S);
@@ -64,6 +67,11 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if undo { app.do_undo(); }
     if redo || redo2 { app.do_redo(); }
     if ctx.input(|i| i.key_pressed(Key::F1)) { app.shortcuts_open = !app.shortcuts_open; }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.history_open = !app.history_open; }
+    // F2 renames the selected object in the object list
+    if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 {
+        if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+    }
     if all { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
     if dup { app.duplicate_selection(); }
     if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
@@ -120,10 +128,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !app.measure.is_empty() { app.measure.clear(); }
         else if !matches!(app.drag, Drag::None) { app.drag = Drag::None; }
         else if app.rotate_mode { app.rotate_mode = false; app.rot_pivot = None; } // leaves rotate handles, keeps the selection
-        else if !app.sel.is_empty() { app.sel.clear(); }
+        else if !app.sel.is_empty() || !app.op_sel.is_empty() { app.sel.clear(); app.op_sel.clear(); }
         else { app.mode = Mode::Select; }
     }
-    if del && app.poly.is_empty() { app.delete_selection(); }
+    if del && app.poly.is_empty() { app.request_delete(); }
     let step = if app.snap_on { app.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }
@@ -220,6 +228,9 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     let (shift,alt)=(modifiers.shift,modifiers.alt);
     let cycle_pick=alt || modifiers.ctrl;
     let tol = 6.0 / app.scale as f64;
+    let hover_ids=if app.mode==Mode::Select && matches!(app.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).map(|i|app.project.data.loops[i].ops.clone()).unwrap_or_default()} else {vec![]};
+    crate::hoverlink::shape(&ctx,hover_ids);
+    let hover_ops=crate::hoverlink::ids(&ctx);
     let mut clamp_hot: Option<usize> = None;
     let prim = PointerButton::Primary;
     // object snap: ten pixels of reach, never to the shapes that are being moved or edited
@@ -316,6 +327,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                     }
                 }
             }
+            // the start marker of a profile's shape is grabbed before anything under it
+            if resp.drag_started_by(prim) {
+                if let Some(i) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.drag = Drag::Start { idx: i }; }
+            }
+            if resp.dragged_by(prim) {
+                if let (Drag::Start { idx }, Some(cur)) = (&app.drag, pointer_w) { let i = *idx; crate::startpt::drag_to(app, i, cur); }
+            }
             if resp.dragged_by(prim) {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.drag, pointer_w) {
                     let alt = ctx.input(|i| i.modifiers.alt);
@@ -409,7 +427,9 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                 }
                 app.drag = Drag::None;
             }
-            if resp.double_clicked_by(prim) && !cycle_pick {
+            // a double click on the start marker puts the start back to automatic (and does not open the point editor)
+            let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|i| crate::startpt::reset(app, i)).is_some();
+            if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
                     // placed text opens in the Text window; everything else in the node editor
                     let text = app.project.data.loops[h].grp.filter(|g| app.project.data.groups.iter().any(|x| x.id == *g && x.text.is_some()));
@@ -736,6 +756,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     painter.line_segment([z - Vec2::new(0.0, 8.0), z + Vec2::new(0.0, 8.0)], Stroke::new(2.0_f32, Color32::GREEN));
 
     let act_idx = d.ops.iter().position(|o| o.id == d.act);
+    // the rows of the object list the pointer is over
+    let listed = crate::hoverlink::hovered_loops(&ctx);
     for (i, l) in d.loops.iter().enumerate() {
         if d.shape_hidden(l) { continue; }
         let preferred=app.solo_op.unwrap_or(d.act);
@@ -746,7 +768,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         // a shape that a tool's preview replaces, or the text being edited while its preview shows, is drawn faded and thin: the preview stands out
         let faded = app.dimmed_by_preview(i);
         let solo_fade=if app.solo_op.is_some_and(|id|!l.uses_operation(id)) {0.12} else {1.0};
-        let col = if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
+        let hot=l.ops.iter().any(|&id|hover_ops.contains(&id)) || listed.contains(&i);
+        let col = if hot {th.accent} else if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
         if shapes::is_point(l) {
             if let Some(b) = shapes::bbox(l) {
                 let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
@@ -759,7 +782,21 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         }
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
         if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
-        painter.add(egui::Shape::line(pts, Stroke::new(if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 }, if editing_nodes == Some(i) { th.accent } else { col })));
+        painter.add(egui::Shape::line(pts, Stroke::new(if hot {3.0_f32} else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 }, if editing_nodes == Some(i) { th.accent } else { col })));
+    }
+    // the History window's preview: where the shapes an undo touches would go back to, dashed
+    for l in crate::hoverlink::hovered_ghosts(&ctx) {
+        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+        if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)), 6.0, 4.0)); }
+        else if let Some(p) = pts.first() { painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8))); }
+    }
+    // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
+    for &i in &listed {
+        let Some(l) = d.loops.get(i).filter(|l| d.shape_hidden(l)) else { continue };
+        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+        if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent), 5.0, 4.0)); }
     }
     // the number of the operation on the shapes that belong to one, so the link does not rest on colour alone. Shapes of one operation
     // that lie close together (the letters of a text, a hole in its outline) share a single badge; huge drawings get none
@@ -948,11 +985,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 
     if app.show_toolpath {
-        // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; only when the wait
-        // gets long does it fade, to say it is out of date
-        let fade = if app.gen_started.is_some_and(|t| t.elapsed().as_secs_f32() > 0.4) { 0.35 } else { 1.0 };
+        // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; the operations the
+        // changes since have made out of date are drawn grey and thin, so they are never taken for the result (the others are still exact)
+        let stale = app.stale_ops().unwrap_or_default();
         let opacity = app.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
-        let fade = fade * opacity;
+        let fade = opacity;
+        // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
+        let made_ops = app.out_from.as_ref().map_or(&app.project.data.ops, |d| &d.ops);
         if let Some(o) = &app.output {
             // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
             let pens: Vec<Option<(f64, Option<Color32>)>> = app.project.data.ops.iter().map(|op| {
@@ -962,8 +1001,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             for m in &o.moves {
                 if !m.cut && !app.show_rapids { continue; }
                 if m.from[0] == m.to[0] && m.from[1] == m.to[1] { continue; }
-                let op_fade=if app.solo_op.is_some_and(|id|app.project.data.ops.get(m.op).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
-                let fade=fade*op_fade;
+                if stale.contains(&m.op) {
+                    painter.line_segment([to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]])], Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6))));
+                    continue;
+                }
+                let op_fade=if app.solo_op.is_some_and(|id|made_ops.get(m.op).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
+                let hot=made_ops.get(m.op).is_some_and(|o|hover_ops.contains(&o.id));
+                let fade=if hot {1.0} else {fade*op_fade};
                 let (a, b) = (to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]]));
                 if let (true, Some((dia, ink))) = (m.cut, pens.get(m.op).copied().flatten()) {
                     // opaque, so the joints of a long line do not show as darker beads; rounded ends make the corners meet
@@ -974,7 +1018,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                     continue;
                 }
                 let col = if m.cut { op_color(m.op, dark).gamma_multiply(0.85 * fade) } else { th.rapid().gamma_multiply(fade) };
-                painter.line_segment([a, b], Stroke::new(1.0_f32, col));
+                painter.line_segment([a, b], Stroke::new(if hot {2.4_f32} else {1.0_f32}, col));
             }
         }
         // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
@@ -989,6 +1033,11 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             }
         }
     }
+
+    if app.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
+    if app.show_toolpath { updating_badge(&painter, app, rect, th.accent); }
+    // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
+    crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
     // previews
     let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);
@@ -1098,6 +1147,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             }
         }
     }
+    paint_alignment(ui,app,&painter,&view);
     // the snap marker: what the pointer (or the dragged shape) is locked onto
     let marker = match &app.drag {
         Drag::Move { .. } => app.snap_hit.get(),
@@ -1168,6 +1218,29 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 }
 
+/// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
+/// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
+fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color32) {
+    let key = egui::Id::new("stale_since");
+    let ctx = painter.ctx();
+    let stale = app.stale_ops().filter(|s| !s.is_empty());
+    let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
+    let now = ctx.input(|i| i.time);
+    let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    if now - since < 0.25 { return; }
+    let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
+    let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
+        else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
+    let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];
+    let g = painter.layout_no_wrap(format!("{dots}  {text}"), egui::FontId::proportional(12.0), accent);
+    // bottom right, above the pointer readout: clear of the palette, the zoom card and the selection bar
+    let at = egui::pos2(rect.right() - g.size().x - 18.0, rect.bottom() - g.size().y - 64.0);
+    let r = Rect::from_min_size(at, g.size()).expand2(Vec2::new(8.0, 5.0));
+    painter.rect(r, 6.0, ctx.style().visuals.window_fill, Stroke::new(1.0_f32, accent.gamma_multiply(0.6)));
+    painter.galley(at, g, accent);
+}
+
 #[cfg(test)]
 mod interaction_tests {
     use super::*;
@@ -1236,3 +1309,4 @@ mod interaction_tests {
         assert_ne!(r.app.project.data.loops[0].pts,r.app.project.data.loops[1].pts);
     }
 }
+

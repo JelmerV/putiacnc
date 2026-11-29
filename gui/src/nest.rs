@@ -83,7 +83,7 @@ impl App {
             r.placed.iter().map(|p| (p.item, if p.turned { 90.0 } else { 0.0 }, p.x, p.y)).collect()
         };
         if moves.is_empty() { return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Nest shapes"));
         for &(item, angle, x, y) in &moves {
             let unit: std::collections::BTreeSet<usize> = units[item].iter().copied().collect();
             let b = boxes[item];
@@ -147,7 +147,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(m) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, m); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
+            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to nest first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::Tip::tip(crate::widgets::check(ui, &mut app.preview_on, tr("Preview")), tr("Show the result in the drawing while you change the values"));

@@ -74,6 +74,15 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   of the TX-35 project and the import window (new and replacing); `tips.rs` checks the Post tab of GRBL and the TX-35, the Tool rack tab
   and the tool manager's slot row. Those tests keep the machines they add in memory (`Store::none()`), so they never write the machine
   folders the other tests of the process share.
+- **Names, history, intent and feedback** (devlog `intuitive-workflow/phase-2`): the core decides and is tested in `src/objects.rs`,
+  `src/changes.rs` (step names, the diff behind the History preview and the comparison, shape alignment), `src/history.rs` (labels to redo and
+  back), `src/multiop.rs`, `src/why.rs`, `src/workspace.rs`, `src/op_presets.rs` (match, reapply, update), `src/deps.rs`, `src/stale.rs`, and
+  `tests/start_points.rs` (a profile enters beside its start point in both directions, the same cutting length, the independent reader finds
+  nothing wrong). In the app: `gui/src/objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs`, `wsui.rs`, `delask.rs`, `compareui.rs`, and
+  `disabled_lint.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
+  `widgets::why_ui` (egui never shows a disabled tip on a block), and any menu item or icon button that can be greyed out without a reason.
+  Screenshot switches: `PUTIACNC_SHOW_HISTORY` (`=demo`), `PUTIACNC_HISTORY_HOVER=n`, `PUTIACNC_DEMO_EDITS`, `PUTIACNC_OP_SEL=1,2`,
+  `PUTIACNC_DELETE_ASK`, `PUTIACNC_STALE_DEMO=k`, `PUTIACNC_SHOW_COMPARE`.
 - **GUI tests** (`gui/src`) build an `App` without a window and drive it: undo scopes, groups, operations keeping
   their settings, the background generator.
 

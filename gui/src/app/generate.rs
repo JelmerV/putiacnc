@@ -5,13 +5,25 @@ impl App {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
     pub fn gen_stale(&self) -> bool { self.gen_pending || self.gen_rx.is_some() }
 
+    /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
+    /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
+    pub fn stale_ops(&self) -> Option<std::collections::BTreeSet<usize>> {
+        if !self.gen_stale() || self.output.is_none() { return None; }
+        let from = self.out_from.as_ref()?;
+        Some(putiacnc_core::stale::stale_ops(from, &self.project.data))
+    }
+
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// Does nothing while one is already running: the change is picked up as soon as it finishes.
     pub fn start_generation(&mut self) {
         if self.gen_rx.is_some() { return; }
+        // PUTIACNC_STALE_DEMO=k (screenshots): once the first toolpath is in, operation k is changed and the next toolpath never starts,
+        // so the picture shows the updating state
+        if std::env::var_os("PUTIACNC_STALE_DEMO").is_some() && self.output.is_some() { return; }
         self.gen_pending = false;
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let data = self.project.data.clone();
+        self.gen_from = Some(data.clone());
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let t = std::time::Instant::now();
@@ -64,12 +76,16 @@ impl App {
         self.pieces.clear();
         match r {
             Ok(parts) => {
+                self.out_from = self.gen_from.take();
+                if let Some(k) = std::env::var("PUTIACNC_STALE_DEMO").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    if let Some(o) = self.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; }
+                }
                 let mut parts = parts.into_iter();
                 self.output = parts.next().map(|p| p.out);
                 self.pieces = parts.filter_map(|p| p.piece.map(|job| PiecePart { job, output: p.out })).collect();
                 self.gen_error = None;
             }
-            Err(e) => { self.output = None; self.gen_error = Some(e); }
+            Err(e) => { self.output = None; self.out_from = None; self.gen_error = Some(e); }
         }
         self.gen_ms = ms;
         // the warnings are worked out beside the UI: they replay the whole program

@@ -41,7 +41,7 @@ impl App {
             }
         }
         if made.is_empty() { return Some(tr("Nothing to add.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Add box"));
         let start = self.project.data.loops.len();
         self.stamp_layer(&mut made);
         self.project.data.loops.extend(made);

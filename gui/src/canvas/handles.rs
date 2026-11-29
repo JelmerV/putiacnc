@@ -133,6 +133,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut changed = false;
     let mut geom = false;
+    let mut navigate=None;
     let _ = n;
     // shapes of a locked drawing cannot be moved, resized or aligned
     let locked = sel.iter().any(|&i| d.shape_locked(&d.loops[i]) || d.loops[i].grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)));
@@ -145,7 +146,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 let field = |ui: &mut Ui, label: &str, v: &mut f64, lo: f64, hi: f64| -> bool {
                     ui.label(label);
                     ui.add_space(4.0); // as far from its field as the labels in the Stock panel
-                    ui.add_enabled_ui(!locked, |ui| crate::widgets::len(ui, [66.0, 24.0], v, lo, hi, 0.25, 2, "").changed()).inner
+                    crate::widgets::why_ui(ui.add_enabled_ui(!locked, |ui| crate::widgets::len(ui, [66.0, 24.0], v, lo, hi, 0.25, 2, "").changed()), locked.then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing"))).inner
                 };
                 geom |= field(ui, "X", &mut x, -100000.0, 100000.0);
                 ui.add_space(10.0);
@@ -161,9 +162,25 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 if crate::icons::small_toggle_button(ui, Icon::Lock, app.selection_aspect_lock, if app.selection_aspect_lock { tr("Unlock aspect ratio: change width and height independently") } else { tr("Lock aspect ratio: changing width or height keeps the selection's proportions") }).clicked() { app.selection_aspect_lock = !app.selection_aspect_lock; }
                 ui.weak(crate::widgets::len_unit(ui));
             });
+            // one object selected: its name, typed here or in the object list
+            let unit = putiacnc_core::selection::unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
+            if unit.len() == sel.len() && putiacnc_core::selection::unit_count(d, &sel) == 1 {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.weak(tr("Name"));
+                    let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
+                    let fallback = row.as_ref().map_or_else(String::new, |r| if r.named { String::new() } else { r.label.clone() });
+                    let mut name = unit.first().and_then(|&i| d.loops.get(i)).map(|l| l.name.clone()).unwrap_or_default();
+                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback).desired_width(180.0))
+                        .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
+                    if r.changed() { changed |= putiacnc_core::objects::set_name(d, &unit, &name); }
+                });
+            }
+            let usage=crate::usedby::row(ui,d,&sel);changed|=usage.changed;navigate=usage.navigate;
         });
     });
     app.bars_bottom = app.bars_bottom.max(_bar.response.rect.bottom());
+    if let Some(id)=navigate {app.show_right=true;app.tab=crate::app::RightTab::Ops;app.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
     if locked { geom = false; }
     if geom {
         let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
@@ -279,4 +296,20 @@ mod aspect_field_tests {
             assert!(((b[2]-b[0]) / (b[3]-b[1]) - 2.0).abs() < 0.001, "{b:?}");
         }
     }
+}
+
+#[cfg(test)]mod numeric_cancel_tests{
+ use super::*;
+ #[test]fn selection_bar_escape_keeps_selection_and_restores_geometry(){
+  let ctx=egui::Context::default();let mut app=App::new(None);app.project.data.loops=vec![shapes::new_rect([20.0,20.0],[80.0,60.0],0.0,0)];app.sel.insert(0);
+  let mut point=None;let mut time=0.0;
+  let mut frame=|events|{time+=0.1;let out=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0))),time:Some(time),events,..Default::default()},|ctx|{crate::canvas::handle_keys(ctx,&mut app);selection_bar(ctx,&mut app,Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0)));});
+   for s in out.shapes{if let egui::Shape::Text(t)=s.shape{if t.galley.text()=="X"{point=Some(t.pos+Vec2::new(40.0,8.0));}}}point};
+  for _ in 0..4{frame(vec![]);}let p=frame(vec![]).unwrap();
+  for pressed in [true,false]{frame(vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:PointerButton::Primary,pressed,modifiers:Modifiers::NONE}]);}
+  for _ in 0..3{frame(vec![]);}
+  frame(vec![egui::Event::Text("(80-2*6)/3".into())]);
+  for key in [egui::Key::ArrowUp,egui::Key::Escape]{frame(vec![egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}]);}
+  assert_eq!(app.sel.len(),1);assert_eq!(shapes::bbox(&app.project.data.loops[0]).unwrap(),[20.0,20.0,80.0,60.0]);
+ }
 }

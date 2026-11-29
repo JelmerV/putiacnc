@@ -9,7 +9,7 @@ impl App {
     pub fn open(&mut self, path: &str) {
         self.error = None;
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| load_project(&s)) {
-            Ok(p) => { self.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); }
+            Ok(p) => { self.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); self.restore_workspace(path); self.saved_data = Some(self.project.data.clone()); }
             Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.prefs.recent.retain(|r| r != path); }
         }
     }
@@ -26,6 +26,8 @@ impl App {
 
     pub fn perform(&mut self, a: Action) {
         self.pending = None;
+        // the project being left keeps its window arrangement for next time
+        self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
             Action::Open(p) => { self.path = p.clone(); self.open(&p); }
@@ -209,7 +211,7 @@ impl App {
         bd.x = ((st.w - w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
         let at = (bd.x, bd.y, bd.w);
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Place backdrop picture"));
         self.project.data.backdrop = Some(bd);
         self.touch();
         Some(at)
@@ -227,7 +229,7 @@ impl App {
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
     pub fn place_relief(&mut self, rel: putiacnc_core::model::Relief) {
         let mut rel = rel;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Import 3D model"));
         let (mw, mh) = rel.size();
         let mut note = vec![tr_f("Imported {name}: {w} × {h} × {z} mm.", &[("name", &rel.name), ("w", &format!("{:.1}", mw)), ("h", &format!("{:.1}", mh)), ("z", &format!("{:.1}", rel.zmax))])];
         let st = &self.project.data.stock;
@@ -284,7 +286,7 @@ impl App {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
             sentences.push((super::NoteUntil::Fits(gid), note.last().cloned().unwrap_or_default()));
         }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]));
         let op = 0;
         let start = self.project.data.loops.len();
         self.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name: gname, locked: false, text: None });
@@ -378,13 +380,9 @@ impl App {
         if self.output.is_none() { self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into()); return; }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
         if self.checks_ver == self.out_ver && !self.checks.is_empty() && self.checks_key() != self.export_ack { self.export_warn_open = true; return; }
-        // the export window: to choose how to split the program, or to say what the post cannot do before the file is saved
-        let warns = self.output.as_ref().is_some_and(|o| {
-            let mut outs = vec![o];
-            outs.extend(self.pieces.iter().map(|pp| &pp.output));
-            putiacnc_core::post::describe::export_info(&self.project.data, &outs, false).map(|i| !i.warnings.is_empty()).unwrap_or(true)
-        });
-        if self.can_split() || warns { self.export_open = true; } else { self.export_split = putiacnc_core::split::Split::One; self.choose_export_file(); }
+        self.export_open = true;
+        if !self.can_split(){self.export_split=putiacnc_core::split::Split::One;}
+
     }
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
@@ -439,7 +437,7 @@ impl App {
         });
     }
 
-    pub(super) fn write_project(&mut self) {
+    pub(crate) fn write_project(&mut self) {
         self.finish_generation();
         let mut p = self.project.clone();
         // like the browser app, a project file only carries the tools its operations use
@@ -447,7 +445,7 @@ impl App {
         p.data.tools.retain(|t| used.contains(&t.id));
         if let Some(o) = &self.output { p.data.gcode = o.gcode(); }
         match save_project(&p).and_then(|s| std::fs::write(&self.path, s).map_err(|e| e.to_string())) {
-            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); }
+            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.saved_data = Some(self.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }

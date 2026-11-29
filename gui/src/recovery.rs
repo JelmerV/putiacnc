@@ -12,12 +12,13 @@ struct Snapshot { format:String, saved:u64, original:String, project:ProjectFile
 pub struct Candidate { pub file:PathBuf, pub name:String, pub original:String, pub saved:u64 }
 struct Job { rx:mpsc::Receiver<Result<u64,String>> }
 pub struct State {
+    saved_at:Option<SystemTime>, failed:bool,
     dir:Option<PathBuf>, own:PathBuf, _owner:Option<File>, generation:Arc<Mutex<u64>>,
     job:Option<Job>, scan:Option<mpsc::Receiver<Vec<Candidate>>>, hash:Option<u64>, next:Instant, armed:bool,
     adopted:Option<(PathBuf,File)>, pub candidates:Vec<Candidate>, pub open:bool, pub error:Option<String>,
 }
 impl Default for State {
-    fn default()->Self { Self {dir:None,own:PathBuf::new(),_owner:None,generation:Arc::new(Mutex::new(0)),job:None,scan:None,hash:None,next:Instant::now()+Duration::from_secs(30),armed:false,adopted:None,candidates:Vec::new(),open:false,error:None} }
+    fn default()->Self { Self {saved_at:None,failed:false,dir:None,own:PathBuf::new(),_owner:None,generation:Arc::new(Mutex::new(0)),job:None,scan:None,hash:None,next:Instant::now()+Duration::from_secs(30),armed:false,adopted:None,candidates:Vec::new(),open:false,error:None} }
 }
 fn now()->u64 {SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
 fn lock_path(path:&Path)->PathBuf {path.with_extension("lock")}
@@ -78,9 +79,9 @@ impl State {
         }
         if let Some(job)=&self.job {
             match job.rx.try_recv() {
-                Ok(Ok(hash))=>{self.hash=Some(hash);self.job=None;}
-                Ok(Err(e))=>{self.error=Some(tr_f("Recovery copy could not be saved: {error}",&[("error",&e)]));self.job=None;}
-                Err(mpsc::TryRecvError::Disconnected)=>{self.error=Some(tr("The recovery writer stopped unexpectedly.").into());self.job=None;}
+                Ok(Ok(hash))=>{self.hash=Some(hash);self.saved_at=fs::metadata(&self.own).and_then(|m|m.modified()).ok();self.failed=false;self.job=None;}
+                Ok(Err(e))=>{self.failed=true;self.error=Some(tr_f("Recovery copy could not be saved: {error}",&[("error",&e)]));self.job=None;}
+                Err(mpsc::TryRecvError::Disconnected)=>{self.failed=true;self.error=Some(tr("The recovery writer stopped unexpectedly.").into());self.job=None;}
                 _=>{}
             }
         }
@@ -89,7 +90,7 @@ impl State {
         if self.dir.is_none(){return;}
         let mut generation=self.generation.lock().unwrap_or_else(|e|e.into_inner());
         *generation+=1; // invalidates any in-flight snapshot before it can commit
-        self.job=None;self.hash=None;self.armed=false;
+        self.saved_at=None;self.failed=false;self.job=None;self.hash=None;self.armed=false;
         let _=fs::remove_file(&self.own);
         if let Some((file,guard))=self.adopted.take() {let _=fs::remove_file(&file);drop(guard);let _=fs::remove_file(lock_path(&file));}
         self.next=Instant::now()+Duration::from_secs(30);
@@ -138,6 +139,13 @@ impl State {
         self.candidates.retain(|c|c.file!=path);self.open=false;
         self.next=Instant::now();
         Ok(snapshot.project)
+    }
+    pub fn status(&self,modified:bool,path:&str,enabled:bool)->String {
+        if !modified{return tr(if path.is_empty(){"New project"}else{"Saved"}).into();}
+        let detail=if !enabled {tr("Recovery off").to_string()}else if self.failed {tr("Recovery failed").into()}else if self.dir.is_none(){tr("Recovery unavailable").into()}else if self.job.is_some(){tr("Saving recovery copy…").into()}else if let Some(saved)=self.saved_at{
+            tr_f("Recovery copy {seconds}s ago",&[("seconds",&saved.elapsed().unwrap_or_default().as_secs())])
+        }else{tr("Recovery pending").into()};
+        format!("{} · {detail}",tr("Unsaved changes"))
     }
     pub fn prompt(&self)->bool {self.open && !self.candidates.is_empty()}
 }
@@ -191,6 +199,12 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         let restored=b.restore(&snapshot).unwrap();assert_eq!(restored.name,project.name);assert!(restored.data.gcode.is_empty());
         assert_eq!(fs::read_to_string(&original).unwrap(),"saved original");
         b.clear();assert!(!snapshot.exists());drop(b);fs::remove_dir_all(directory).unwrap();
+    }
+    #[test] fn status_reports_only_successfully_written_recovery(){
+        let directory=temp();let mut s=State::start(Some(directory.clone()));
+        assert_eq!(s.status(false,"example.putia",true),"Saved");assert!(s.status(true,"",true).contains("pending"));
+        s.queue(&putiacnc_core::shapes::blank_project(),"");finish(&mut s);assert!(s.status(true,"",true).contains("Recovery copy"));
+        assert!(s.status(true,"",false).contains("off"));s.clear();assert!(s.saved_at.is_none());drop(s);fs::remove_dir_all(directory).unwrap();
     }
     #[test] fn restoring_is_guarded_and_keeps_the_copy_until_a_deliberate_save() {
         let directory=temp();let mut source=State::start(Some(directory.clone()));

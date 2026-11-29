@@ -919,6 +919,51 @@ fn start_mid_edge(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
     v
 }
 
+/// The start points placed on the closed shapes of operation `op` (mm).
+fn start_points(data: &ProjectData, op: i64) -> Vec<[f64; 2]> {
+    data.loops.iter().filter(|l| l.uses_operation(op)).filter_map(|l| l.start.and_then(|f| crate::shapes::point_at_fraction(l, f))).collect()
+}
+
+/// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start, in the
+/// direction it is cut (`rev`: the path is cut backwards, so the start goes last). A ring keeps the start nearest to it.
+fn apply_starts(jobs: &mut [Job], starts: &[[f64; 2]], reach: f64, rev: bool) {
+    if starts.is_empty() { return; }
+    let mut best: Vec<Option<([f64; 2], f64)>> = vec![None; jobs.len()];
+    for &s in starts {
+        let mut pick: Option<(usize, f64)> = None;
+        for (j, job) in jobs.iter().enumerate() {
+            if !job.closed || job.pocket || job.p.len() < 3 { continue; }
+            let (_, _, d) = nearest_on_ring(&path_f(&job.p, false, true), s);
+            if d <= reach && pick.is_none_or(|(_, b)| d < b) { pick = Some((j, d)); }
+        }
+        if let Some((j, d)) = pick { if best[j].is_none_or(|(_, b)| d < b) { best[j] = Some((s, d)); } }
+    }
+    for (job, b) in jobs.iter_mut().zip(best) {
+        let Some((s, _)) = b else { continue };
+        let (q, seg, _) = nearest_on_ring(&path_f(&job.p, false, true), s);
+        job.p = path_from(&job.p, seg, q, rev);
+    }
+}
+
+/// A closed path (no repeated last point) made to begin at `q`, a point on its edge `seg` (from point `seg` to the next): `q` is put in as
+/// a point unless it is one already. With `rev` the path is cut backwards from its last point, so `q` goes last instead.
+fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
+    let n = p.len();
+    let qi = [(q[0] * S).round() as i64, (q[1] * S).round() as i64];
+    let near = |a: clip::Pt| (a[0] - qi[0]).abs() <= 1 && (a[1] - qi[1]).abs() <= 1;
+    let (a, b) = (seg % n, (seg + 1) % n);
+    let mut v: Path = Vec::with_capacity(n + 1);
+    if near(p[a]) || near(p[b]) {
+        let from = if near(p[a]) { a } else { b };
+        for k in 0..n { v.push(p[(from + k) % n]); }
+    } else {
+        v.push(qi);
+        for k in 1..=n { v.push(p[(a + k) % n]); }
+    }
+    if rev { v.rotate_left(1); }
+    v
+}
+
 /// The point of a closed path (last point = first) nearest to `p`, with the number of the edge it lies on.
 fn nearest_on_ring(pts: &[[f64; 2]], p: [f64; 2]) -> ([f64; 2], usize, f64) {
     let mut best = (pts[0], 0, f64::INFINITY);
@@ -2254,6 +2299,13 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             }
         }
         ctx.rev = (kind == "inside" || kind == "pocket" || kind == "vcarve") != (o.p.dir == "conv");
+        // start points the user placed on the shapes: each profile ring begins at the one nearest to it
+        if matches!(kind, "outside" | "inside" | "online") {
+            let starts = start_points(data, o.id);
+            let reach = rr * 1.5 + o.p.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
+            apply_starts(&mut jobs, &starts, reach, ctx.rev);
+            apply_starts(&mut fin, &starts, reach, ctx.rev);
+        }
         if if kind == "drill" { holes.is_empty() } else if kind == "vcarve" { vr.is_empty() } else { !by_pass && jobs.is_empty() } {
             // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
             if kind == "pocket" && !by_pass {

@@ -11,6 +11,7 @@ pub mod checks;
 pub mod history;
 pub mod selection;
 pub mod number;
+pub mod path_cues;
 pub mod summary;
 pub mod verify;
 pub mod crosscheck;
@@ -65,3 +66,21 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
 }
 
 pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_string(p).map_err(|e|e.to_string()) }
+
+pub mod alignment;
+
+pub mod objects;
+
+pub mod changes;
+
+pub mod multiop;
+
+pub mod why;
+
+pub mod workspace;
+
+pub mod deps;
+
+pub mod stale;
+
+pub mod op_presets;

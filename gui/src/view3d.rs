@@ -309,13 +309,13 @@ fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
 /// view toggles sit to its right, in the bottom bar (`panels::tool_bar`).
 pub fn play_bar(ui: &mut Ui, app: &mut App) {
     let have = app.v3.total > 0.0;
-    ui.add_enabled_ui(have, |ui| {
+    crate::widgets::why_ui(ui.add_enabled_ui(have, |ui| {
         if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { app.v3.t = 0.0; app.v3.playing = true; }
         let playing = app.v3.playing;
         if glyph_button(ui, if playing { 1 } else { 0 }, if playing { tr("Pause") } else { tr("Play") }).clicked() {
             if playing { app.v3.playing = false; } else { if app.v3.t >= app.v3.total - 1e-9 { app.v3.t = 0.0; } app.v3.playing = true; }
         }
-    });
+    }), (!have).then(|| tr("No toolpath to play yet")));
     let label = format!("{} / {}", fmt_time(app.v3.t), fmt_time(app.v3.total));
     // room for the longest time this job can show (its total), at most 3 digits of minutes: no spare space either side
     let digits = ((app.v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
@@ -325,18 +325,18 @@ pub fn play_bar(ui: &mut Ui, app: &mut App) {
     ui.spacing_mut().slider_width = (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
     let total = app.v3.total.max(1e-6);
     let mut t = app.v3.t;
-    let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false));
+    let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false)).on_disabled_hover_text(tr("No toolpath to play yet"));
     if r.changed() { app.v3.t = t; app.v3.playing = false; }
     ui.allocate_ui_with_layout(Vec2::new(lw, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(label); });
 }
 
 /// The playback speed box, `width` wide (the width of the Guides button in the 2D bar, so the toggles next to it stay put).
 pub fn speed_box(ui: &mut Ui, app: &mut App, width: f32) {
-    ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
+    crate::widgets::why_ui(ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
         egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[app.v3.speed_idx].1).show_ui(ui, |ui| {
             for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut app.v3.speed_idx, i, *n); }
         }).response.on_hover_text(tr("Playback speed relative to the machine's real time"));
-    });
+    }), (!(app.v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
 }
 
 pub fn preview(ui: &mut Ui, app: &mut App) {
@@ -457,13 +457,15 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let o = &*rp_arc;
         let done = sim.done;
+        let hover_ops=crate::hoverlink::ids(ui.ctx());
         let mut run: Vec<Pos2> = Vec::new();
         let mut run_key: Option<(usize, bool)> = None;
         let flush = |run: &mut Vec<Pos2>, key: Option<(usize, bool)>| {
             if run.len() >= 2 {
                 if let Some((op, executed)) = key {
                     let c = crate::theme::op_color(op, dark);
-                    let (c, wd) = if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
+                    let hot=app.v3_data().ops.get(op).is_some_and(|o|hover_ops.contains(&o.id));
+                    let (c, wd) = if hot {(c,2.8_f32)} else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
                     painter.add(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
                 }
             }
