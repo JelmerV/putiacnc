@@ -339,7 +339,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, .. } = app;
+        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, op_sel, .. } = app;
         if !ops {
         ui.horizontal(|ui| {
             if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
@@ -410,6 +410,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let mut hi_scroll = scroll_target.is_none() && hi_ids != hi_prev && !hi_ids.is_empty();
         ui.data_mut(|x| x.insert_temp(hi_key, hi_ids.clone()));
         let mut drag_rows=Vec::new();
+        // several operations selected: their shared settings, edited together
+        crate::multiopui::card(ui, d, op_sel, &mut changed);
+        let multi = op_sel.len() >= 2;
         for i in 0..d.ops.len() {
             let o = &d.ops[i];
             let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
@@ -435,7 +438,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
                 let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
                 if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
-                let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing")));
+                let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.")));
                 resp.context_menu(|ui|{saved_preset=crate::presetui::save_menu(ui,o,d);});
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);
@@ -484,7 +487,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 clip.galley(egui::pos2(rect.min.x + 60.0, top), g1, col);
                 clip.galley(egui::pos2(rect.min.x + 60.0, top + h1), g2, sub_col);
                 if chev.clicked() { if folded { collapsed.remove(&id); } else { collapsed.insert(id); } }
-                else if resp.clicked() { *sel = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(k, _)| k).collect(); }
+                else if resp.clicked() {
+                    // Ctrl or Shift: this operation joins (or leaves) the ones edited together, and its shapes join the selection
+                    let adds = |m: &egui::Modifiers| m.ctrl || m.command || m.shift;
+                    let add = ui.input(|x| adds(&x.modifiers) || x.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if adds(modifiers))));
+                    *op_sel = crate::multiopui::click(op_sel, id, add);
+                    let mine = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(k, _)| k);
+                    if add { *sel = d.loops.iter().enumerate().filter(|(_, l)| op_sel.iter().any(|o| l.uses_operation(*o))).map(|(k, _)| k).collect(); } else { *sel = mine.collect(); }
+                }
+                // one of the operations edited together: a check mark at the left of its title
+                if multi && op_sel.contains(&id) {
+                    ui.painter().rect_stroke(rect.shrink(1.0), 6.0, egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color));
+                    ui.painter().text(egui::pos2(rect.max.x - btn_w - 14.0, rect.min.y + 9.0), egui::Align2::CENTER_CENTER, "✔", egui::FontId::proportional(12.0), ink);
+                }
                 // up / down / delete sit inside the row, on its right
                 let brect = egui::Rect::from_min_size(egui::pos2(rect.max.x - btn_w - 6.0, rect.center().y - 13.0), egui::vec2(btn_w, 26.0));
                 ui.allocate_ui_at_rect(brect, |ui| {

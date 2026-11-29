@@ -73,4 +73,6 @@ pub mod objects;
 
 pub mod changes;
 
+pub mod multiop;
+
 pub mod op_presets;

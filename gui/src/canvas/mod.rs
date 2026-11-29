@@ -128,7 +128,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !app.measure.is_empty() { app.measure.clear(); }
         else if !matches!(app.drag, Drag::None) { app.drag = Drag::None; }
         else if app.rotate_mode { app.rotate_mode = false; app.rot_pivot = None; } // leaves rotate handles, keeps the selection
-        else if !app.sel.is_empty() { app.sel.clear(); }
+        else if !app.sel.is_empty() || !app.op_sel.is_empty() { app.sel.clear(); app.op_sel.clear(); }
         else { app.mode = Mode::Select; }
     }
     if del && app.poly.is_empty() { app.delete_selection(); }

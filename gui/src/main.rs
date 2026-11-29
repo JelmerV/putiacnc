@@ -61,6 +61,7 @@ mod recovery;
 mod usedby;
 mod hoverlink;
 mod histui;
+mod multiopui;
 mod objlist;
 mod cutcues;
 #[cfg(test)]
