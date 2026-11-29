@@ -15,3 +15,5 @@
 7. Open an existing project: the status begins Saved. Edit it: Unsaved changes. Hover to see recovery pending/writing/copy age; disable recovery and confirm the tooltip says Recovery off. Save and check Saved returns. A failed write must never claim a successful recovery copy.
 
 8. Ctrl+K opens Command palette; type “flip”, “add pocket”, “change stock” or “zoom”. Use arrows and Enter, then undo an edit. Empty selections disable shape actions. Escape closes without changing the active drawing tool, and typing must not trigger canvas shortcuts.
+
+9. Export a one-operation and a multi-operation job. Review stock, XY/Z zero, WCS, ordered operations, cutters, depths, estimated times and unresolved warnings before choosing a file. Review warnings opens the existing findings list. Split filenames and plug files retain their existing behavior.

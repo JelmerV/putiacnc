@@ -378,13 +378,9 @@ impl App {
         if self.output.is_none() { self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into()); return; }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
         if self.checks_ver == self.out_ver && !self.checks.is_empty() && self.checks_key() != self.export_ack { self.export_warn_open = true; return; }
-        // the export window: to choose how to split the program, or to say what the post cannot do before the file is saved
-        let warns = self.output.as_ref().is_some_and(|o| {
-            let mut outs = vec![o];
-            outs.extend(self.pieces.iter().map(|pp| &pp.output));
-            putiacnc_core::post::describe::export_info(&self.project.data, &outs, false).map(|i| !i.warnings.is_empty()).unwrap_or(true)
-        });
-        if self.can_split() || warns { self.export_open = true; } else { self.export_split = putiacnc_core::split::Split::One; self.choose_export_file(); }
+        self.export_open = true;
+        if !self.can_split(){self.export_split=putiacnc_core::split::Split::One;}
+
     }
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
