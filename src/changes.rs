@@ -198,7 +198,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("adaptive", n_("adaptive clearing"), Val::Flag), ("troch", n_("trochoidal clearing"), Val::Flag), ("wLeave", n_("stock to leave"), Val::Len), ("fit", n_("fit allowance"), Val::Len),
     ("flat", n_("flat depth"), Val::Len), ("pause", n_("pause afterwards"), Val::Text), ("custom", n_("custom feeds and speeds"), Val::Text), ("custom2", n_("second cutter's feeds and speeds"), Val::Text),
     ("lift", n_("pen lift"), Val::Len), ("hatch", n_("hatching"), Val::Text), ("repeat", n_("repeats"), Val::Num), ("dwell", n_("dwell"), Val::Num), ("piece", n_("plug piece"), Val::Text),
-    ("start", n_("start point"), Val::Text),
+    ("start", n_("start point"), Val::Text), ("preset", n_("preset"), Val::Text),
 ];
 
 /// The name of an operation setting by its key in the file, translated ("depth").

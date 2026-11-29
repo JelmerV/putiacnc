@@ -536,6 +536,9 @@ pub struct OpParams {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub repeat: Option<u32>,
     /// Draw (pen): seconds the pen rests on the paper after going down, before the stroke starts (ink flow, dots, a spring holder settling); `None` = none.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub dwell: Option<f64>,
+    /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
+    /// operation's own, and `op_presets::status` says whether they still match the preset.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

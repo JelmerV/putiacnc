@@ -24,3 +24,46 @@ pub fn save_menu(ui:&mut egui::Ui,op:&putiacnc_core::model::Operation,d:&putiacn
   });
  }), (!putiacnc_core::op_presets::supported(&op.p.kind)).then(|| tr("Presets are available for outline operations.")));saved
 }
+
+/// What the preset line of an operation card asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Act { Reapply, Update, Unlink }
+
+/// The line under an operation's name that says whether it still matches the preset it was made from, with the ways to bring the two
+/// together again: put the preset back on the operation, or the operation's settings into the preset.
+pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> Option<Act> {
+    use putiacnc_core::op_presets::Status;
+    use putiacnc_core::i18n::tr_f;
+    let mut act = None;
+    let ok = crate::msg::colour(crate::app::Level::Info, ui.visuals().dark_mode);
+    let warn = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
+    match s {
+        Status::None => {}
+        Status::Matches(name) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ok, tr_f("✔ Matches preset {name}", &[("name", name)])).on_hover_text(tr("Its settings and cutters are the preset's."));
+                if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
+            });
+        }
+        Status::Differs(name, keys) => {
+            let what: Vec<String> = keys.iter().map(|k| putiacnc_core::changes::setting_label(k)).collect();
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(warn, tr_f("Changed from preset {name}: {what}", &[("name", name), ("what", &what.join(", "))]))
+                    .on_hover_text(tr("This operation's settings no longer match the preset it was made from."));
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button(tr("Reapply preset")).on_hover_text(tr_f("Put the settings and cutters of {name} back on this operation (its shapes, tabs and pause stay)", &[("name", name)])).clicked() { act = Some(Act::Reapply); }
+                if ui.small_button(tr("Update preset")).on_hover_text(tr_f("Save this operation's settings into {name}, for the operations made from it later", &[("name", name)])).clicked() { act = Some(Act::Update); }
+                if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
+            });
+        }
+        Status::Missing(name) => {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(warn, tr_f("Preset {name} no longer exists", &[("name", name)]));
+                if ui.small_button(tr("Save it again")).on_hover_text(tr("Make the preset again from this operation's settings")).clicked() { act = Some(Act::Update); }
+                if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
+            });
+        }
+    }
+    act
+}

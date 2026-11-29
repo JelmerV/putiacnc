@@ -258,6 +258,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let dark = app.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
+    // the operation whose preset is to take its settings ("Update preset"), done once the panel lets go of the project
+    let mut preset_update: Option<putiacnc_core::model::Operation> = None;
     let before = app.project.data.clone();
     let mut changed = false;
     let mut name_changed = false;
@@ -341,7 +343,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, op_sel, .. } = app;
+        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, op_sel, prefs, .. } = app;
+        let presets = prefs.operation_presets.clone();
         if !ops {
         ui.horizontal(|ui| {
             if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
@@ -412,6 +415,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let mut hi_scroll = scroll_target.is_none() && hi_ids != hi_prev && !hi_ids.is_empty();
         ui.data_mut(|x| x.insert_temp(hi_key, hi_ids.clone()));
         let mut drag_rows=Vec::new();
+        let mut preset_act: Option<(i64, crate::presetui::Act)> = None;
         // several operations selected: their shared settings, edited together
         crate::multiopui::card(ui, d, op_sel, &mut changed);
         let multi = op_sel.len() >= 2;
@@ -441,7 +445,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
                 if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
                 let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together.")));
-                resp.context_menu(|ui|{saved_preset=crate::presetui::save_menu(ui,o,d);});
+                resp.context_menu(|ui|{if let Some(p)=crate::presetui::save_menu(ui,o,d){saved_preset=Some((id,p));}});
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);
                 let fill = if selected { base } else if resp.hovered() { base.gamma_multiply(0.82) } else { base.gamma_multiply(0.66) };
@@ -531,6 +535,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let model_h = d.relief.as_ref().map(|r| r.zmax * r.scale);
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
             let main_stock = d.stock.clone();
+            let pstatus = putiacnc_core::op_presets::status(&d.ops[i], &presets, d);
             let o = &mut d.ops[i];
             // one card with the header: the same colour all round, flat where the two meet
             let card_col = if card_hdr.1 { card_hdr.2 } else { card_hdr.2.gamma_multiply(0.66) };
@@ -541,6 +546,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.label(tr("Name"));
                     changed |= ui.add(egui::TextEdit::singleline(&mut o.name).hint_text(tr("Operation name")).desired_width(ui.available_width()-4.0)).changed();
                 });
+                // made from a preset: whether it still matches, and the ways back
+                if let Some(a) = crate::presetui::status_line(ui, &pstatus) { preset_act = Some((id, a)); }
                 let p = &mut o.p;
                 if !matches!(p.kind.as_str(), "relief" | "photo") {
                     let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
@@ -1413,6 +1420,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             changed = true;
         }
         if let Some((id, action)) = act_use { changed |= shapes::edit_operation_shapes(d, sel, id, action); }
+        if let Some((id, a)) = preset_act {
+            let name = d.ops.iter().find(|o| o.id == id).and_then(|o| o.p.preset.clone());
+            match a {
+                crate::presetui::Act::Reapply => { if let Some(pr) = presets.iter().find(|p| Some(&p.name) == name.as_ref()) { changed |= pr.reapply(d, id); } }
+                crate::presetui::Act::Unlink => { if let Some(o) = d.ops.iter_mut().find(|o| o.id == id) { o.p.preset = None; changed = true; } }
+                crate::presetui::Act::Update => { preset_update = d.ops.iter().find(|o| o.id == id).cloned(); }
+            }
+        }
         if let Some(i) = act_remove {
             let id = d.ops[i].id;
             if *solo_op==Some(id) {*solo_op=None;}
@@ -1429,7 +1444,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         imports_section(ui, d, sel, &mut group_act, &mut changed);
         }
     });
-    if let Some(p)=saved_preset{app.prefs.operation_presets.push(p);}
+    // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
+    if let Some((id,p))=saved_preset{
+        let name=p.name.clone();
+        match app.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.prefs.operation_presets.push(p)}
+        if let Some(o)=app.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
+    }
+    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.prefs.operation_presets,&op,&app.project.data);}
     if let Some((pocket, plug, pc)) = piece_act {
         app.hist.record(&app.project.data);
         putiacnc_core::shapes::put_plug_on_piece(&mut app.project.data, pocket, plug, pc);
