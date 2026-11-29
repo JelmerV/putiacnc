@@ -5,3 +5,5 @@
 2. Hover operation headers and outline edges. Related geometry, paths and operation cards are emphasised, including every link of a shared outline. Move away and check emphasis disappears without changing selection, Solo, or the project.
 
 3. Select an operation’s outline. Direction arrows and a labelled start point follow the actual generated cut, with its cut side and climb/conventional setting. Toggle them from View. Verify rapid/plunge moves get no arrows and repeated passes do not flood the view.
+
+4. Drag a selected shape past the edges and centres of another. Object snapping aligns either axis; dashed guides and nearest non-overlapping gaps appear only during the move. Toggle View → Alignment guides and spacing, then undo the move.

@@ -66,3 +66,5 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
 }
 
 pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_string(p).map_err(|e|e.to_string()) }
+
+pub mod alignment;

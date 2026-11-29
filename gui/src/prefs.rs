@@ -53,6 +53,7 @@ pub struct Settings {
     pub show_rulers: Option<bool>,
     pub show_axes: Option<bool>,
     pub show_badges: Option<bool>,
+    pub alignment_guides: Option<bool>,
     pub show_cut_cues: Option<bool>,
     pub show_clamps: Option<bool>,
     pub text_sections: Option<Vec<String>>,

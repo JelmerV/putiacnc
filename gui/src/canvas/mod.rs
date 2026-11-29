@@ -1105,6 +1105,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             }
         }
     }
+    paint_alignment(ui,app,&painter,&view);
     // the snap marker: what the pointer (or the dragged shape) is locked onto
     let marker = match &app.drag {
         Drag::Move { .. } => app.snap_hit.get(),
