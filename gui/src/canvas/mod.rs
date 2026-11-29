@@ -39,7 +39,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if std::mem::take(&mut app.esc_request) {
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Escape, physical_key: Some(Key::Escape), pressed: true, repeat: false, modifiers: Modifiers::NONE }));
     }
-    if ctx.wants_keyboard_input() { return; }
+    if ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
     let (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup) = ctx.input_mut(|i| {
         let save_as = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
         let save = i.consume_key(Modifiers::COMMAND, Key::S);

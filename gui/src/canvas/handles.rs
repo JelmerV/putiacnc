@@ -283,3 +283,19 @@ mod aspect_field_tests {
         }
     }
 }
+
+#[cfg(test)]mod numeric_cancel_tests{
+ use super::*;
+ #[test]fn selection_bar_escape_keeps_selection_and_restores_geometry(){
+  let ctx=egui::Context::default();let mut app=App::new(None);app.project.data.loops=vec![shapes::new_rect([20.0,20.0],[80.0,60.0],0.0,0)];app.sel.insert(0);
+  let mut point=None;let mut time=0.0;
+  let mut frame=|events|{time+=0.1;let out=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0))),time:Some(time),events,..Default::default()},|ctx|{crate::canvas::handle_keys(ctx,&mut app);selection_bar(ctx,&mut app,Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0)));});
+   for s in out.shapes{if let egui::Shape::Text(t)=s.shape{if t.galley.text()=="X"{point=Some(t.pos+Vec2::new(40.0,8.0));}}}point};
+  for _ in 0..4{frame(vec![]);}let p=frame(vec![]).unwrap();
+  for pressed in [true,false]{frame(vec![egui::Event::PointerMoved(p),egui::Event::PointerButton{pos:p,button:PointerButton::Primary,pressed,modifiers:Modifiers::NONE}]);}
+  for _ in 0..3{frame(vec![]);}
+  frame(vec![egui::Event::Text("(80-2*6)/3".into())]);
+  for key in [egui::Key::ArrowUp,egui::Key::Escape]{frame(vec![egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}]);}
+  assert_eq!(app.sel.len(),1);assert_eq!(shapes::bbox(&app.project.data.loops[0]).unwrap(),[20.0,20.0,80.0,60.0]);
+ }
+}

@@ -112,7 +112,11 @@ pub fn num_kind(ui: &mut Ui, size:[f32;2], v:&mut f64, lo:f64, hi:f64, speed:f64
     let step=match kind {NumberKind::Angle=>steps[1],NumberKind::Feed(k)=>steps[2]/k.max(1e-9),NumberKind::Rpm=>steps[3]};
     let key=egui::Id::new("number_step_override");
     let previous=ui.data_mut(|d| {let p=d.get_temp::<f64>(key);d.insert_temp(key,step);p});
+    let hint_key=egui::Id::new("number_kind_hint");
+    let hint=match kind{NumberKind::Angle=>putiacnc_core::i18n::tr("Angle in degrees"),NumberKind::Rpm=>putiacnc_core::i18n::tr("Spindle speed in RPM"),NumberKind::Feed(_)=>putiacnc_core::i18n::tr("Feed in the displayed speed unit")};
+    ui.data_mut(|d|d.insert_temp(hint_key,hint.to_string()));
     let response=num(ui,size,v,lo,hi,speed,dec,suffix);
+    ui.data_mut(|d|d.remove::<String>(hint_key));
     ui.data_mut(|d| {if let Some(p)=previous {d.insert_temp(key,p);} else {d.remove::<f64>(key);}});
     response
 }
@@ -206,6 +210,11 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
     let edit_id = id.with("edit");
     let mut editing: Option<String> = ui.data(|d| d.get_temp(edit_id));
+    let unit_hint=if let Some(k)=unit_mm {
+        if k>25.0{putiacnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()}else{putiacnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in").to_string()}
+    }else{ui.data(|d|d.get_temp::<String>(egui::Id::new("number_kind_hint"))).unwrap_or_else(||suffix.trim().to_string())};
+    let help=format!("{}\n{}",unit_hint,putiacnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
+    resp=resp.on_hover_text(&help);
     let arrow_w = 16.0;
     let arrows = egui::Rect::from_min_max(egui::pos2(rect.right() - arrow_w, rect.top()), rect.max);
     let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(arrows.left(), rect.bottom()));
@@ -247,7 +256,7 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
             }).unwrap_or(i.modifiers.shift));
             let next = stepped(base, step, direction * if shift {10.0} else {1.0}, lo, hi);
             if next != *v { *v = next; resp.mark_changed(); }
-            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<bool>(id.with("first")); });
+            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
             ui.memory_mut(|m| m.surrender_focus(id.with("te")));
             editing = None;
             arrow_clicked = true;
@@ -255,15 +264,17 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
     }
 
     let start_edit = |ui: &mut Ui, v: f64| {
-        ui.data_mut(|d| { let t0 = if frac { fmt_inch_edit(v, dec, true) } else if unit_mm == Some(1.0) { fmt_val(v, mm_edit_decimals(dec)) } else { fmt_val(v, dec) }; d.insert_temp(id.with("orig"), t0.clone()); d.insert_temp(edit_id, t0); d.insert_temp(id.with("first"), true); });
+        ui.data_mut(|d| { let t0 = if frac { fmt_inch_edit(v, dec, true) } else if unit_mm == Some(1.0) { fmt_val(v, mm_edit_decimals(dec)) } else { fmt_val(v, dec) }; d.insert_temp(id.with("original_value"),v); d.insert_temp(id.with("orig"), t0.clone()); d.insert_temp(edit_id, t0); d.insert_temp(id.with("first"), true); });
         ui.ctx().request_repaint();
     };
 
     if let Some(mut text) = editing.take() {
+        let frame=ui.ctx().frame_nr();ui.data_mut(|d|d.insert_temp(egui::Id::new("numeric_editor_frame"),frame));
         let first = ui.data(|d| d.get_temp::<bool>(id.with("first"))).unwrap_or(true);
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
         let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).horizontal_align(Align::RIGHT).margin(egui::vec2(6.0, 2.0)).desired_width((text_rect.width() - 12.0).max(10.0)));
+        out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
             if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), te_id) {
@@ -278,6 +289,10 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
         }
         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if out.lost_focus() || esc {
+            if esc {
+                if let Some(original)=ui.data(|d|d.get_temp::<f64>(id.with("original_value"))) {if *v!=original{*v=original;resp.mark_changed();}}
+                ui.memory_mut(|m|m.surrender_focus(te_id));
+            }
             // text left as it was when the field was clicked changes nothing (the value may have more decimals than the text shows)
             let untouched = ui.data(|d| d.get_temp::<String>(id.with("orig"))).is_some_and(|o| o == text);
             if !esc && !untouched {
@@ -286,7 +301,7 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
                     if (nv - *v).abs() > f64::EPSILON { *v = nv; resp.mark_changed(); }
                 }
             }
-            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<bool>(id.with("first")); });
+            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
         } else {
             ui.data_mut(|d| d.insert_temp(edit_id, text));
         }
@@ -782,6 +797,15 @@ mod tab_tests {
         assert_eq!(r.vals[1],2.0,"other fields must stay unchanged");
     }
     #[test]
+    fn escape_restores_the_original_value_after_typing_and_keyboard_steps(){
+        let mut r=Rig::new();r.vals[0]=1.23456789;set_number_step(&r.ctx,0.1);r.settle(Modifiers::NONE);r.click(0);
+        r.frame(vec![Event::Text("20/2".into())],Modifiers::NONE);
+        r.frame(vec![Event::Key{key:Key::ArrowUp,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}],Modifiers::NONE);
+        assert_eq!(r.vals[0],10.1);
+        r.frame(vec![Event::Key{key:Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}],Modifiers::NONE);
+        assert_eq!(r.vals[0],1.23456789);assert_eq!(r.vals[1],2.0);assert!(!r.editing(0));
+    }
+    #[test]
     fn classified_steps_convert_feed_units_and_keep_whole_counts() {
         let ctx=egui::Context::default();let mut vals=[10.0,1000.0,2.0,5.0];let mut rects=Vec::new();
         set_steps(&ctx,[0.1,2.5,60.0,250.0]);
@@ -931,4 +955,10 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
             }
         });
     });
+}
+
+/// egui releases text focus at the beginning of Escape's frame. The canvas must still
+/// leave that key to the numeric editor that was active in the preceding frame.
+pub fn numeric_escape(ctx:&egui::Context)->bool {
+    ctx.input(|i|i.key_pressed(egui::Key::Escape)) && ctx.data(|d|d.get_temp::<u64>(egui::Id::new("numeric_editor_frame"))).is_some_and(|frame|ctx.frame_nr().saturating_sub(frame)<=1)
 }

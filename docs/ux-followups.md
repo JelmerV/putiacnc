@@ -17,3 +17,14 @@
 8. Ctrl+K opens Command palette; type “flip”, “add pocket”, “change stock” or “zoom”. Use arrows and Enter, then undo an edit. Empty selections disable shape actions. Escape closes without changing the active drawing tool, and typing must not trigger canvas shortcuts.
 
 9. Export a one-operation and a multi-operation job. Review stock, XY/Z zero, WCS, ordered operations, cutters, depths, estimated times and unresolved warnings before choosing a file. Review warnings opens the existing findings list. Split filenames and plug files retain their existing behavior.
+
+10. Hover length and other numeric fields for units, accepted calculations/fractions and editing keys. Type a calculation, use Up/Down, then Escape: the exact pre-edit value returns. Enter/Tab still apply; Shift uses ten increments; wheel/drag never edits a value.
+
+## Validation performed
+
+- Full workspace suite passed (12 existing ignored tests); no G-code snapshots were changed.
+- Focused tests passed for membership clicks, hover expiry, generated-motion cues, alignment/gap calculations and guide rendering, reorder slots, preset cutter reuse, recovery status, command search/keyboard execution, export files/review, and numeric editing.
+- The native walkthrough found an Escape/focus interaction in the real selection bar. A regression test now drives that bar together with canvas shortcuts; Escape restores geometry and preserves selection. It was retested in the rebuilt native app.
+- Native checks also covered shared links, hover/cut cues, moves and drag reorder/undo, saving/applying a preset, recovery age and save feedback, command search/run/undo, and the export review. Recovery and presets use a disposable test configuration.
+- CLI generation of the legacy two-operation fixture produced 482 lines, 5594.2 mm cutting, and an estimated 8.5 minutes; the output includes G54, the two expected cutters and the tool-change instructions.
+- Clippy passed with warnings denied. The desktop file chooser remains outside this walkthrough because the test desktop has no file portal; existing-file save and the export review were exercised, and export writing is covered by integration tests.
