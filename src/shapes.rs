@@ -1582,3 +1582,19 @@ pub fn retain_operation_geometry(d:&mut ProjectData,keep:&[i64],keep_unassigned:
     tabs_after_delete(&mut d.ops,&removed);
     for op in &mut d.ops {if let Some(tabs)=&mut op.p.tab_pts {tabs.retain(|t|d.loops.get(t.l).is_some_and(|l|l.uses_operation(op.id)));}}
 }
+
+/// Move an operation into an insertion slot in the original list. References use stable IDs.
+pub fn reorder_operation(d:&mut ProjectData,id:i64,slot:usize)->bool {
+    let Some(from)=d.ops.iter().position(|o|o.id==id)else{return false};
+    let slot=slot.min(d.ops.len());let to=slot.saturating_sub(usize::from(slot>from));
+    if from==to{return false;}
+    let op=d.ops.remove(from);d.ops.insert(to,op);true
+}
+#[cfg(test)] mod reorder_tests {use super::*;
+ #[test] fn insertion_slots_keep_membership_and_undo_snapshot(){
+  let mut d=crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
+  let original=d.clone();let id=d.ops[0].id;
+  assert!(!reorder_operation(&mut d,id,1));assert!(reorder_operation(&mut d,id,2));assert_eq!(d.ops[1].id,id);assert_eq!(d.loops,original.loops);
+  assert!(reorder_operation(&mut d,id,0));assert_eq!(d,original);assert!(!reorder_operation(&mut d,-999,0));
+ }
+}

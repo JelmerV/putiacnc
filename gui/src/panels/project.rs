@@ -407,6 +407,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let scroll_target: Option<i64> = ui.data_mut(|x| x.remove_temp(scroll_key));
         let mut hi_scroll = scroll_target.is_none() && hi_ids != hi_prev && !hi_ids.is_empty();
         ui.data_mut(|x| x.insert_temp(hi_key, hi_ids.clone()));
+        let mut drag_rows=Vec::new();
         for i in 0..d.ops.len() {
             let o = &d.ops[i];
             let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
@@ -457,6 +458,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let chev = ui.interact(chev_rect, ui.id().with(("op_fold", id)), egui::Sense::click()).tip(if folded { tr("Show the settings") } else { tr("Hide the settings") });
                 if chev.hovered() { ui.painter().rect_filled(chev_rect.shrink2(egui::vec2(3.0, 8.0)), 5.0, ink.gamma_multiply(0.18)); }
                 paint_icon(ui.painter(), if folded { Icon::ChevR } else { Icon::ChevD }, egui::pos2(rect.min.x + 15.0, rect.center().y), ink, 0.62);
+                crate::opdrag::handle(ui,egui::Rect::from_min_size(rect.min+egui::vec2(30.0,0.0),egui::vec2(25.0,40.0)),id);
                 paint_icon(ui.painter(), kind_icon, egui::pos2(rect.min.x + 42.0, rect.center().y), ink, 0.6);
                 let btn_w = if in3d { 5.0 * 26.0 + 4.0 * 2.0 } else { 4.0 * 26.0 + 3.0 * 2.0 };
                 // what room the two lines have between the icon and the buttons; a longer one ends in an ellipsis
@@ -1369,10 +1371,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 below.rect_stroke(card.shrink(0.75), egui::Rounding { nw: 0.0, ne: 0.0, sw: 5.25, se: 5.25 }, egui::Stroke::new(1.5_f32, card_col));
                 if card_hdr.1 { ui.painter().rect_stroke(card.shrink(1.0), 5.0, egui::Stroke::new(2.0_f32, ui.visuals().text_color())); }
             }
+            drag_rows.push((id,egui::Rect::from_min_max(card_hdr.0.min,egui::pos2(card_hdr.0.right(),ui.cursor().top()))));
             if let Some(t) = trap { crate::csd::card_end(ui, t); }
             ui.spacing_mut().item_spacing.y = sy;
         }
             ui.add_space(6.0);
+        }
+        if let Some((id,slot))=crate::opdrag::finish(ui,&drag_rows){
+            if shapes::reorder_operation(d,id,slot){changed=true;ui.data_mut(|x|x.insert_temp(egui::Id::new("op_scroll_target"),id));ui.ctx().request_repaint();}
         }
         if let Some((i, dir)) = act_move {
             let j = i as i32 + dir;

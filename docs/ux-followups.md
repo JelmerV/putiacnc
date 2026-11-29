@@ -7,3 +7,5 @@
 3. Select an operation’s outline. Direction arrows and a labelled start point follow the actual generated cut, with its cut side and climb/conventional setting. Toggle them from View. Verify rapid/plunge moves get no arrows and repeated passes do not flood the view.
 
 4. Drag a selected shape past the edges and centres of another. Object snapping aligns either axis; dashed guides and nearest non-overlapping gaps appear only during the move. Toggle View → Alignment guides and spacing, then undo the move.
+
+5. Drag an operation’s type icon to another card or a list edge. Check the insertion marker, edge scrolling, resulting execution order and scroll target. Undo once restores the whole order; Escape or dropping outside cancels. Arrow buttons still work.
