@@ -985,11 +985,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 
     if app.show_toolpath {
-        // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; only when the wait
-        // gets long does it fade, to say it is out of date
-        let fade = if app.gen_started.is_some_and(|t| t.elapsed().as_secs_f32() > 0.4) { 0.35 } else { 1.0 };
+        // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; the operations the
+        // changes since have made out of date are drawn grey and thin, so they are never taken for the result (the others are still exact)
+        let stale = app.stale_ops().unwrap_or_default();
         let opacity = app.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
-        let fade = fade * opacity;
+        let fade = opacity;
+        // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
+        let made_ops = app.out_from.as_ref().map_or(&app.project.data.ops, |d| &d.ops);
         if let Some(o) = &app.output {
             // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
             let pens: Vec<Option<(f64, Option<Color32>)>> = app.project.data.ops.iter().map(|op| {
@@ -999,8 +1001,12 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             for m in &o.moves {
                 if !m.cut && !app.show_rapids { continue; }
                 if m.from[0] == m.to[0] && m.from[1] == m.to[1] { continue; }
-                let op_fade=if app.solo_op.is_some_and(|id|app.project.data.ops.get(m.op).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
-                let hot=app.project.data.ops.get(m.op).is_some_and(|o|hover_ops.contains(&o.id));
+                if stale.contains(&m.op) {
+                    painter.line_segment([to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]])], Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6))));
+                    continue;
+                }
+                let op_fade=if app.solo_op.is_some_and(|id|made_ops.get(m.op).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
+                let hot=made_ops.get(m.op).is_some_and(|o|hover_ops.contains(&o.id));
                 let fade=if hot {1.0} else {fade*op_fade};
                 let (a, b) = (to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]]));
                 if let (true, Some((dia, ink))) = (m.cut, pens.get(m.op).copied().flatten()) {
@@ -1029,6 +1035,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 
     if app.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
+    if app.show_toolpath { updating_badge(&painter, app, rect, th.accent); }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
     crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
@@ -1278,4 +1285,27 @@ mod interaction_tests {
         assert_eq!(shapes::bbox(&r.app.project.data.loops[0]).unwrap(),[150.0,150.0,250.0,250.0]);
         assert_ne!(r.app.project.data.loops[0].pts,r.app.project.data.loops[1].pts);
     }
+}
+
+/// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
+/// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
+fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color32) {
+    let key = egui::Id::new("stale_since");
+    let ctx = painter.ctx();
+    let stale = app.stale_ops().filter(|s| !s.is_empty());
+    let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
+    let now = ctx.input(|i| i.time);
+    let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    if now - since < 0.25 { return; }
+    let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
+    let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
+        else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
+    let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];
+    let g = painter.layout_no_wrap(format!("{dots}  {text}"), egui::FontId::proportional(12.0), accent);
+    // bottom right, above the pointer readout: clear of the palette, the zoom card and the selection bar
+    let at = egui::pos2(rect.right() - g.size().x - 18.0, rect.bottom() - g.size().y - 64.0);
+    let r = Rect::from_min_size(at, g.size()).expand2(Vec2::new(8.0, 5.0));
+    painter.rect(r, 6.0, ctx.style().visuals.window_fill, Stroke::new(1.0_f32, accent.gamma_multiply(0.6)));
+    painter.galley(at, g, accent);
 }
