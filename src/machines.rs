@@ -320,7 +320,7 @@ impl Store {
         let mut notes: Vec<String> = vec![];
         if !root.join(INDEX).exists() && !has_machine_folders(&root) && config.join(OLD_LIST).is_file() {
             notes.push(tr_f("The machine list of an older version of PutiaCNC ({file}) is not read: this version keeps each machine in a folder of its own. \
-                             The list starts with the default machine; set your machines up again in File → Machines. {file} is left as it is.",
+                             The list starts with the default machine; set your machines up again in File → Machines. The file is left as it is.",
                             &[("file", &config.join(OLD_LIST).display())]));
         }
         let index: Index = std::fs::read_to_string(root.join(INDEX)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();

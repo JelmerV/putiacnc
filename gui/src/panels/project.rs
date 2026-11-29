@@ -259,6 +259,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // machine picker data (read before the panel borrows the project)
     let mach_names: Vec<(String, String)> = app.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
     let (mach_cur, mach_name, mach_area) = match &app.project.data.machine {
+        // a project of a version before 0.8.0: no machine is "current" until one is chosen, so any pick in the list applies
+        Some(_) if putiacnc_core::machines::old_machine_note(&app.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),
         Some(m) => (m.id.clone(), m.name.clone(), tr_f("Work area {x} × {y} × {z}", &[("x", &crate::widgets::fmt_len(ui, m.x)), ("y", &crate::widgets::fmt_len(ui, m.y)), ("z", &crate::widgets::fmt_len(ui, m.z))])),
         None => (String::new(), String::new(), String::new()),
     };
