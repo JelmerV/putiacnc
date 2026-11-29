@@ -1,4 +1,4 @@
-//! Tool numbers (`T#`) and length offsets (`H#`) of the tools a program uses (phase 3 of `docs/post-processor-spec.md`).
+//! Tool numbers (`T#`) and length offsets (`H#`) of the tools a program uses (phase 3 of `docs/devlog/post-processors-and-machines/spec.md`).
 //!
 //! The slot belongs to the machine, not the tool: the same cutter can be slot 3 on one machine and slot 7 on another. A tool's number
 //! is resolved at generate time, first match wins:

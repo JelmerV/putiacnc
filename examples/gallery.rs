@@ -1,7 +1,7 @@
-//! Writes the projects of the gallery on the project page (docs/gallery.html), as plain project files that fit a 300 x 200 x 60 mm machine
+//! Writes the projects of the gallery on the project page (docs/site/gallery.html), as plain project files that fit a 300 x 200 x 60 mm machine
 //! with the starter tools: the program's sample projects, and some more that are drawn here with the same functions the program's own
 //! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`.
-//! Usage: cargo run --release --example gallery -- docs/gallery [--all] [--only id]
+//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id]
 use putiacnc_core::joints::{reliefs, Cut, Relief};
 use putiacnc_core::model::{LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool};
 use putiacnc_core::sample::Kind;
@@ -141,7 +141,7 @@ fn pen_holder(d: &mut ProjectData) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let out = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| "docs/gallery".into());
+    let out = args.iter().find(|a| !a.starts_with("--")).cloned().unwrap_or_else(|| "docs/site/gallery".into());
     std::fs::create_dir_all(&out).unwrap();
     if args.iter().any(|a| a == "--all") {
         for (id, kind) in [("name-plate", Kind::NamePlate), ("finger-joint-box", Kind::Box), ("oval-sign", Kind::Oval), ("relief-rosette", Kind::Relief), ("relief-from-shapes", Kind::ShapedRelief)] {

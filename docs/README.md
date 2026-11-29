@@ -1,0 +1,21 @@
+# Docs
+
+| Path | What | For |
+|---|---|---|
+| [`features.md`](features.md) | Every feature and option of the program | users |
+| [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |
+| [`testing.md`](testing.md) | The tests, the golden files, screenshots with `scripts/shot.sh` | contributors |
+| [`translating.md`](translating.md) | Adding or fixing a language | translators |
+| [`devlog/`](devlog/README.md) | One folder per sprint: its spec, what each phase did, found and left for the next one, and the prompts; the index lists the sprints with their dates and status | contributors |
+| [`devlog/post-processors-and-machines/`](devlog/post-processors-and-machines/README.md) | Pluggable post-processors and machines (phases 0–4c done): [`spec.md`](devlog/post-processors-and-machines/spec.md), the phase logs | contributors |
+| [`devlog/i18n/`](devlog/i18n/README.md) | The translated interface (v0.7.0): [`plan.md`](devlog/i18n/plan.md) | contributors |
+| [`devlog/TEMPLATE/`](devlog/TEMPLATE/README.md) | Copied to start a new sprint: the sprint page, the spec's headings, a phase file, `prompts/` | contributors |
+| [`site/`](site/) | The project web page: `index.html`, `gallery.html` and everything they load, published as is by `.github/workflows/pages.yml` | the web |
+| [`images/`](images/) | Pictures used outside the web page: the app-store screenshot, the pictures in `features.md` | store, `features.md` |
+| [`screenshot-projects/`](screenshot-projects/) | The example sign that `.github/workflows/screenshots.yml` photographs for the README and the web page | maintainers |
+
+The README and the app-store listing (`packaging/*.metainfo.xml`) also show pictures from `site/` (the banners, the 2D and
+3D screenshots, the demo video), so replacing one there changes all three places.
+
+Every relative link in the repository's `.md` and `.html` files is checked by `tests/docs_links.rs` (part of
+`cargo test`): moving a file without updating the links to it fails the tests.

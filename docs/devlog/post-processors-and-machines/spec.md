@@ -99,7 +99,7 @@ Design rules:
 - **Arcs are fitted on the IR**, not on text. The post engine fits runs of `Feed` events (`arcs::fit_items_from`) on the numbers the post writes (output units, rounded by its X/Y format), before it renders, and writes each arc through `on_circular`; `caps.arcs = none` fits nothing. Since phase 2 this is the only fitter in use; `arcs::fit_arcs` is a thin wrapper that reads text into the same items, and a test compares the two on every golden program. Since phase 4a the fitter's position comes from the program's moves only (where the tool is at the start of a range included), never from X/Y words in the text of a stop message or a tool name, as the text fitter read them (golden case `arc-start-after-stop`).
 - **Times stay with the generator.** The `Move` list and time estimate are built from the IR, so they do not depend on the post.
 
-**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/implementation-log.md`): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, `start_at` and the trochoidal ranges; line numbers, arcs over the whole program and the machine's start and end code are properties of the post since phase 4a (`line_numbers`, `arcs`, `start_code`, `end_code`). A requested dwell is rounded to 0.01 s by the generator (a value, not a format). Since phase 4b `ProgramEnd.park` has a Z when the post has the well-known property `park_z`, and with `caps.length_offset` there is no first lift (the first move after each `ToolChange` is a `Rapid` with X and Y, then one with Z alone).
+**As built (phases 1 and 2).** `src/program.rs` differs from the sketch above where today's output needed it (details in `docs/devlog/post-processors-and-machines/`, phases 1 and 2): an `Event::Setup` for the setup block (`on_open`); `OperationStart { index, name }` (name = the operation's kind) and `OperationEnd { index }`, while the operation's description stays `Comment` events; `ToolChange { tool }` without `next` (the engine finds the next tool); `SpindleOn { rpm }` without a direction; `Feed { to, feed, write_feed }` without `kind`, where `write_feed` gives the feed the way `to` gives axes (the generator's modal rule); `Arc(Box<ArcTo>)` (boxed, so an event stays 48 bytes; the generator writes none yet); `ToolRef.number` is a `u16` and `length_offset` an `Option<u16>` since phase 3 (resolved from the machine's tool table, the tool or the order of first use; `ToolRef.from` says which); `Xyz` is three numbers and a mask. `Meta` holds the units, the resolved work offset, `start_at` and the trochoidal ranges; line numbers, arcs over the whole program and the machine's start and end code are properties of the post since phase 4a (`line_numbers`, `arcs`, `start_code`, `end_code`). A requested dwell is rounded to 0.01 s by the generator (a value, not a format). Since phase 4b `ProgramEnd.park` has a Z when the post has the well-known property `park_z`, and with `caps.length_offset` there is no first lift (the first move after each `ToolChange` is a `Rapid` with X and Y, then one with Z alone).
 
 ## Post-processor interface
 
@@ -455,7 +455,23 @@ The refactor touches the code that decides where a spinning cutter goes, so ever
 
 Phase 4 is the milestone that matters: the TX-35 runs a multi-tool job. Phases 0–2 are refactors that change no output, so the golden files prove them safe before any new behaviour lands.
 
-&#91;embedded content: Roadmap · 7 phases, each with its gate\]
+Status on 28 Nov 2026. Each phase's log is in this folder (linked from the phase number).
+
+| Phase | What | Gate | Status | PR |
+| --- | --- | --- | --- | --- |
+| [0](phase-0-golden-files.md) | Golden files: the G-code of v0.7.6 frozen, byte for byte | the goldens are deterministic | done | [#1](https://github.com/JelmerV/putiacnc/pull/1) |
+| [1](phase-1-ir.md) | The IR inside the emitter; a canonical renderer writes today's text | no golden changed | done | [#2](https://github.com/JelmerV/putiacnc/pull/2) |
+| [2](phase-2-post-engine.md) | The post engine and post packages; the built-in dialects as packages; arcs fitted on the events | no golden changed | done | [#3](https://github.com/JelmerV/putiacnc/pull/3) |
+| [3](phase-3-tool-numbers.md) | Tool numbers and length offsets from the tool rack; `verify` reads the post's format; the motion cross-check and the ATC checks | no existing golden changed | done | [#5](https://github.com/JelmerV/putiacnc/pull/5) |
+| [4a](phase-4a-machine-posts.md) | Machine-bound posts, properties, machine folders, `.putiamachine`, the CLI | no built-in output changed | done | [#7](https://github.com/JelmerV/putiacnc/pull/7) |
+| [4b](phase-4b-tx35.md) | The TX-35 package; safe tool changes and their checks | no built-in golden changed | done | [#9](https://github.com/JelmerV/putiacnc/pull/9) |
+| [4c](phase-4c-machine-manager.md) | The machine manager's Post and Tool rack tabs, Test post, machine import, the G-code link | no G-code changed | done | [#10](https://github.com/JelmerV/putiacnc/pull/10) |
+| 5 | Rhai handlers for the logic templates cannot express (**Rhai handlers** under "Post packages"; the sandbox tests, Verification item 5) | | open | |
+| 6 | To be filled in: the original roadmap was an embedded diagram that did not survive the export to this file | | open | |
+
+Side pull requests during the sprint: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin writes a requested dwell as `G4 P<milliseconds>` (a reviewed output
+change, logged at the end of phase 2), [#6](https://github.com/JelmerV/putiacnc/pull/6) CI (clippy on Rust 1.100, the Pages workflow parked, actions updated), [#8](https://github.com/JelmerV/putiacnc/pull/8)
+Marlin plug files name the piece and summaries read the zero in both comment styles.
 
 Each phase merges only when its gate passes; dates are left open until phase 0 shows how many example projects and dialect combinations the goldens cover.
 

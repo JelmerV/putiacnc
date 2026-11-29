@@ -4,7 +4,7 @@ A *post* turns the program PutiaCNC generates (a list of events: moves, tool cha
 for one controller. Every post is a **package**: a TOML manifest with the controller's capabilities, number formats, words,
 the motion group and one small text template per event. The five built-in dialects are packages too, embedded in the
 binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
-[`docs/post-processor-spec.md`](../post-processor-spec.md); this page is the reference for writing one.
+[`docs/devlog/post-processors-and-machines/spec.md`](../devlog/post-processors-and-machines/spec.md); this page is the reference for writing one.
 
 Phase 4c status: the post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
 the machine's own post, **Customise…** copies a built-in into the machine's folder as `post.toml` to edit there (then **Reload**), the

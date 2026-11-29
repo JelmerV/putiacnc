@@ -52,7 +52,7 @@ G0X0.000Y0.000
 M30
 ```
 
-Differences from the VCarve files, all on purpose (spec goal 1, checked by `tests/tx35.rs`):
+Differences from the VCarve files, all on purpose ([spec](../../../docs/devlog/post-processors-and-machines/spec.md) goal 1, checked by `tests/tx35.rs`):
 
 - `M5` before every `M06` but the first, so the spindle stop does not rest on the tool-change macro. Setting
   `stop_spindle_before_tool_change` to `false` leaves it out (VCarve's form).

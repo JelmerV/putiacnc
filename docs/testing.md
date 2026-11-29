@@ -20,11 +20,11 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   compared byte for byte with the notes, plus option cases for what that cross product never reaches (line numbers, the
   machine's start/end code, work offsets, pauses, pen drawing, rest machining, trochoidal loops, photo V-carve, plug
   pieces). `UPDATE_GOLDEN=1 cargo test --test golden` rewrites them; see
-  `tests/golden/README.md`. This is the gate for the post-processor refactor (`docs/post-processor-spec.md`, phase 0).
+  `tests/golden/README.md`. This is the gate for the post-processor refactor (`docs/devlog/post-processors-and-machines/spec.md`, phase 0).
 - **Posts** (`src/post/tests.rs`, `src/post/template.rs`, `src/post/text.rs`, `tests/arc_fitter.rs`): the post engine and the
   built-in packages: each handler, word mode, number format, the motion group, `?` lines, filters and comment styles, every
   load error with its line, the render errors, a lint of every built-in (loads, renders `post::test_program` in mm and
-  inches), and the TX-35 manifest as `docs/post-processor-spec.md` shows it. `tests/arc_fitter.rs` compares the engine's
+  inches), and the TX-35 manifest as `docs/devlog/post-processors-and-machines/spec.md` shows it. `tests/arc_fitter.rs` compares the engine's
   arc fitting on the events with the old text fitter on every golden project (since phase 4a the engine takes the fitter's position
   from the program only; the golden case `arc-start-after-stop` shows the difference). To try a package by hand:
   `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.

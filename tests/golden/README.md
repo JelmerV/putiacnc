@@ -1,7 +1,7 @@
 # Golden G-code
 
 These files freeze what PutiaCNC writes today, so a refactor (the post-processor work in
-`docs/post-processor-spec.md`) can prove it changes nothing by accident. `tests/golden.rs` (module `matrix`)
+[`docs/devlog/post-processors-and-machines/spec.md`](../../docs/devlog/post-processors-and-machines/spec.md)) can prove it changes nothing by accident. `tests/golden.rs` (module `matrix`)
 regenerates every file and compares it **byte for byte**.
 
 ## What is here
@@ -74,7 +74,7 @@ that file alone would add 2 MB.
 
 Two things about Marlin in these files. The pen's dwell is `G4 P` in **milliseconds** (`G4 P130` for 0.13 s), because
 Marlin's `G4` reads `P` as milliseconds (`S` as seconds); the other dialects read `P` as seconds and write `G4 P0.13`.
-Until the change after phase 2 (see `docs/implementation-log.md`) Marlin got `G4 P0.13` too, so the machine waited 0.13 ms;
+Until the change after phase 2 (see `docs/devlog/post-processors-and-machines/phase-2-post-engine.md`) Marlin got `G4 P0.13` too, so the machine waited 0.13 ms;
 only the `marlin-*` files of `pen/` changed then, in their `G4` lines. Marlin has no spindle wait (the operator runs the
 spindle), so the pen's dwell is the only `G4` the post writes there; the `G4 P1` in `opt-start-end-code*/` is the
 machine's own start code, written as given. And the behaviour that is still kept as it is: on Marlin the `-plug` file's

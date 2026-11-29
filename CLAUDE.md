@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 PutiaCNC fork: 2.5D CAM in Rust. Core crate (`src/`, lib `putiacnc_core`, CLI `putia-gcode`) and the egui desktop
-app (`gui/`, binary `putiacnc`). Current work: the post-processor plugin system in `docs/post-processor-spec.md`.
+app (`gui/`, binary `putiacnc`). Current work, its spec and its status: `docs/devlog/README.md`.
 Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
 
 ## Build and test
@@ -41,6 +41,8 @@ CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass befor
   between them (see `ARCHITECTURE.md`).
 - Fixtures in `tests/data/tx35/` (VCarve post and its output, CRLF) are reference inputs: never edit them.
 - Phases from the spec land in order, each only when its gate passes; phases 0–2 must not change any output.
+- Each sprint has its own folder in `docs/devlog/`, and each phase of it writes its log there as a new file (the post-processor
+  and machine work: `docs/devlog/post-processors-and-machines/`; conventions in `docs/devlog/README.md`).
 
 ## Testing like the end user
 

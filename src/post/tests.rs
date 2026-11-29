@@ -827,9 +827,9 @@ fn dialects_are_read_like_old_files_wrote_them() {
 
 // ---------- the TX-35 manifest of the spec ----------
 
-/// The TX-35 manifest as `docs/post-processor-spec.md` shows it.
+/// The TX-35 manifest as `docs/devlog/post-processors-and-machines/spec.md` shows it.
 fn tx35_from_spec() -> String {
-    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/post-processor-spec.md")).unwrap();
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/devlog/post-processors-and-machines/spec.md")).unwrap();
     let at = spec.find("**The TX-35 manifest as an example**").expect("the spec has the TX-35 example");
     let block = &spec[at..];
     let start = block.find("```").unwrap();
@@ -843,7 +843,7 @@ fn the_tx35_manifest_of_the_spec_is_the_shipped_one() {
     let src = tx35_from_spec();
     let shipped = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/machines/tx35/post.toml")).unwrap();
     assert_eq!(src, shipped, "the spec's TX-35 manifest and examples/machines/tx35/post.toml differ: keep them the same");
-    let p = Package::load("docs/post-processor-spec.md", &src).unwrap_or_else(|e| panic!("{e}"));
+    let p = Package::load("docs/devlog/post-processors-and-machines/spec.md", &src).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!((p.name(), p.extension(), p.line_ending()), ("TX-35 ATC", "nc", LineEnding::Crlf));
     let c = p.caps();
     assert_eq!((c.arcs, c.tool_change, c.tool_numbers, c.length_offset, c.spindle, c.dwell, c.comments),

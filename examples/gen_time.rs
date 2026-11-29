@@ -1,5 +1,5 @@
 //! How long `generate()` takes, for comparing before and after a change to the emitter or the renderer
-//! (docs/implementation-log.md has the numbers of phase 1).
+//! (docs/devlog/post-processors-and-machines/phase-1-ir.md has the numbers of phase 1).
 //!
 //! `cargo run --release --example gen_time [arcs]`: the sample-shaped-relief golden case (GRBL, metric, the fixed golden machine).
 //! `BUSY=60` instead: the pocket of 60 circles of gui/src/perf.rs (about a million moves). `N=` runs (default 7). Prints the
