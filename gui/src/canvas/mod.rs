@@ -1218,6 +1218,29 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 }
 
+/// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
+/// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
+fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color32) {
+    let key = egui::Id::new("stale_since");
+    let ctx = painter.ctx();
+    let stale = app.stale_ops().filter(|s| !s.is_empty());
+    let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
+    let now = ctx.input(|i| i.time);
+    let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    if now - since < 0.25 { return; }
+    let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
+    let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
+        else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
+    let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];
+    let g = painter.layout_no_wrap(format!("{dots}  {text}"), egui::FontId::proportional(12.0), accent);
+    // bottom right, above the pointer readout: clear of the palette, the zoom card and the selection bar
+    let at = egui::pos2(rect.right() - g.size().x - 18.0, rect.bottom() - g.size().y - 64.0);
+    let r = Rect::from_min_size(at, g.size()).expand2(Vec2::new(8.0, 5.0));
+    painter.rect(r, 6.0, ctx.style().visuals.window_fill, Stroke::new(1.0_f32, accent.gamma_multiply(0.6)));
+    painter.galley(at, g, accent);
+}
+
 #[cfg(test)]
 mod interaction_tests {
     use super::*;
@@ -1287,25 +1310,3 @@ mod interaction_tests {
     }
 }
 
-/// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
-/// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
-fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color32) {
-    let key = egui::Id::new("stale_since");
-    let ctx = painter.ctx();
-    let stale = app.stale_ops().filter(|s| !s.is_empty());
-    let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
-    let now = ctx.input(|i| i.time);
-    let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
-    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-    if now - since < 0.25 { return; }
-    let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
-    let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
-        else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
-    let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];
-    let g = painter.layout_no_wrap(format!("{dots}  {text}"), egui::FontId::proportional(12.0), accent);
-    // bottom right, above the pointer readout: clear of the palette, the zoom card and the selection bar
-    let at = egui::pos2(rect.right() - g.size().x - 18.0, rect.bottom() - g.size().y - 64.0);
-    let r = Rect::from_min_size(at, g.size()).expand2(Vec2::new(8.0, 5.0));
-    painter.rect(r, 6.0, ctx.style().visuals.window_fill, Stroke::new(1.0_f32, accent.gamma_multiply(0.6)));
-    painter.galley(at, g, accent);
-}

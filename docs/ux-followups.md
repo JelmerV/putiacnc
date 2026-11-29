@@ -20,6 +20,19 @@
 
 10. Hover length and other numeric fields for units, accepted calculations/fractions and editing keys. Type a calculation, use Up/Down, then Escape: the exact pre-edit value returns. Enter/Tab still apply; Shift uses ten increments; wheel/drag never edits a value.
 
+## Phase 2 walkthrough
+
+11. Select an outline and type "Outer edge" in the selection bar's Name. In Objects (left panel) search "outer", Ctrl+click another row, hide one with the eye (gone from the canvas, still cut), lock one (cannot move). Double-click or F2 renames.
+12. Move, resize and detach something, then Edit → History… (Ctrl+H). The steps read "Move Outer edge", "Detach from Pocket"; point at one: its changes are listed, the shapes emphasised and their old place dashed. Click a step: back there; the Edit menu says "Undo …"/"Redo …".
+13. Ctrl+click two operation headers. The card at the top shows their shared settings; a differing depth reads Mixed. Click it, type a value: both change, one undo step "Change depth of 2 operations".
+14. Select a profiled outline: an S marker sits where the cut starts. Drag it along the outline; the toolpath follows, the rapid in and the first cut are emphasised. Double-click it for automatic.
+15. Point at greyed-out controls (toolbar, Modify and Edit menus, operation arrows, dialog OK buttons): each says why.
+16. Pan, zoom, split the view, fold a card, turn on Rapids, then reopen the project: it comes back the same.
+17. Apply a preset, change the operation's depth: its card says "Changed from preset …: depth" with Reapply, Update and Unlink.
+18. Delete a shape two operations use: the question names both and offers "Detach from this operation"; Enter deletes everywhere, Esc keeps it.
+19. Change a pocket's depth on a big job: the pocket's old path turns grey with "Updating toolpath: Pocket", the others stay coloured.
+20. Change things, then click "Unsaved changes" in the status bar (or File → Compare with saved…): moved shapes, depths, cutters and the new order are listed; point at a shape to see where it was.
+
 ## Validation performed
 
 - Full workspace suite passed (12 existing ignored tests); no G-code snapshots were changed.

@@ -1,6 +1,6 @@
 # Phase 1 — editing, discovery and review
 
-[index](README.md) · [spec](spec.md)
+[index](README.md) · [spec](spec.md) · next: [phase 2](phase-2-findability.md)
 
 Implemented all ten usability improvements in separate commits. Existing operation membership, generation, undo and export-writing paths remain the underlying actions. The gate is passing workspace and focused regression tests, Clippy with warnings denied, a real CLI generation and a native workflow check.
 
