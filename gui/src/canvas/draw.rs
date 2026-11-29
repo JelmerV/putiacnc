@@ -19,13 +19,9 @@ pub(super) fn ring_from_drag(app: &App, centre: [f64; 2], to: [f64; 2], shift: b
     shapes::bolt_circle(centre, r, angle, app.point_count.round() as usize, app.point_sweep, op)
 }
 
-/// Second corner of a rectangle/ellipse drag; Shift forces a square (circle).
-pub(super) fn draw_end(app: &App, a: [f64; 2], b: [f64; 2], shift: bool) -> [f64; 2] {
-    if (app.mode == Mode::Ellipse || app.mode == Mode::Rect) && shift {
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let m = dx.abs().max(dy.abs());
-        [a[0] + m * if dx < 0.0 { -1.0 } else { 1.0 }, a[1] + m * if dy < 0.0 { -1.0 } else { 1.0 }]
-    } else { b }
+/// Matching corners for both the live preview and the committed shape.
+pub(super) fn draw_corners(app: &App, a: [f64; 2], b: [f64; 2], shift: bool, alt: bool) -> ([f64; 2], [f64; 2]) {
+    shapes::drag_corners(a, b, shift && matches!(app.mode, Mode::Rect | Mode::Ellipse), alt && matches!(app.mode, Mode::Rect | Mode::Ellipse) && !(app.mode == Mode::Ellipse && app.circle_mode))
 }
 
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.

@@ -43,9 +43,10 @@ impl App {
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
             let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone };
-            let Some((ls, n)) = joints::make_fingers(bx, &spec, l.op) else {
+            let Some((mut ls, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
                 return Some(tr_f("The fingers do not fit: the rectangle must be more than twice the material thickness ({depth} mm) in both directions.", &[("depth", &depth)]));
             };
+            for shape in &mut ls {shape.ops=l.ops.clone();}
             dogs += n;
             made.push((i, ls));
         }
@@ -83,7 +84,7 @@ impl App {
             match joints::refit(&group, t) {
                 joints::Refit::Done(ls) if ls.len() == idx.len() => {
                     let d = &mut self.project.data;
-                    for (&i, l) in idx.iter().zip(ls) { let op = d.loops[i].op; d.loops[i] = putiacnc_core::model::LoopData { op, ..l }; }
+                    for (&i, l) in idx.iter().zip(ls) { let ops = d.loops[i].ops.clone(); d.loops[i] = putiacnc_core::model::LoopData { ops, ..l }; }
                     changed = true;
                 }
                 joints::Refit::Done(_) => { for &i in &idx { self.project.data.loops[i].fj = None; } }
@@ -178,7 +179,7 @@ mod tests {
         let msg = a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.05, None).unwrap();
         assert!(msg.contains("Fingers cut"), "{msg}");
         assert!(a.project.data.loops[0].pts.len() > n0);
-        assert_eq!(a.project.data.loops[0].op, 1);
+        assert_eq!(a.project.data.loops[0].first_operation(), 1);
         a.do_undo();
         assert_eq!(a.project.data.loops[0].pts.len(), n0);
         // slots with dogbones add reliefs

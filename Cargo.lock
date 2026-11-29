@@ -2407,6 +2407,7 @@ dependencies = [
  "eframe",
  "fontdb",
  "native-tls",
+ "objc",
  "open",
  "png 0.17.16",
  "putiacnc-core",
@@ -2415,6 +2416,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "wayland-client",
  "winresource",
  "x11rb",
 ]

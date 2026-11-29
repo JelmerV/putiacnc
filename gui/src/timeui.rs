@@ -56,7 +56,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     ui.end_row();
                 };
                 for (i, o) in t.ops.iter().enumerate() {
-                    let kind = app.project.data.ops.get(i).map_or(String::new(), |op| crate::panels::label_of(crate::panels::KINDS, &op.p.kind));
+                    let kind = app.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
                     let tip = tr_f("cutting {cut} · moving between cuts {travel}", &[("cut", &fmt_time(o.cut)), ("travel", &fmt_time(o.travel))]);
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }

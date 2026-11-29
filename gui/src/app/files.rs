@@ -2,6 +2,9 @@
 use putiacnc_core::i18n::{tr, tr_f};
 use super::*;
 
+const PROJECT_EXTENSION: &str = "putia";
+const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
+
 impl App {
     pub fn open(&mut self, path: &str) {
         self.error = None;
@@ -27,7 +30,15 @@ impl App {
             Action::New => self.new_project(),
             Action::Open(p) => { self.path = p.clone(); self.open(&p); }
             Action::Sample(k) => self.load_sample(k),
-            Action::Quit => { self.quit_ok = true; self.want_quit = true; }
+            Action::Recover(path) => match self.recovery.restore(&path) {
+                Ok(project)=>{
+                    let recovery=std::mem::take(&mut self.recovery);
+                    self.project=project;self.path.clear();self.reset_after_load();self.mode=Mode::Select;self.modified=true;
+                    self.recovery=recovery;
+                }
+                Err(error)=>self.say(Level::Error,error),
+            },
+            Action::Quit => { self.recovery.clear(); self.quit_ok = true; self.want_quit = true; }
         }
     }
 
@@ -68,7 +79,7 @@ impl App {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
-                if p.extension().is_none() { p.set_extension("json"); }
+                p = project_save_path(p);
                 self.path = p.display().to_string();
                 self.write_project();
                 if !self.modified { if let Some(a) = self.after_save.take() { self.perform(a); } }
@@ -118,7 +129,7 @@ impl App {
     pub fn open_dialog(&mut self) {
         let dir = crate::prefs::existing_dir(&self.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &["json"]).add_filter(tr("All files"), &["*"]);
+            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), PROJECT_EXTENSIONS).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
             dlg.pick_file()
         });
@@ -128,7 +139,7 @@ impl App {
         let name = if self.project.name.trim().is_empty() { "project".to_string() } else { self.project.name.trim().to_string() };
         let dir = if self.path.is_empty() { crate::prefs::existing_dir(&self.prefs.dir_project) } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) };
         self.spawn_dialog(DlgKind::SaveAs, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &["json"]).set_file_name(format!("{name}.json"));
+            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION]).set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
             dlg.save_file()
         });
@@ -292,7 +303,7 @@ impl App {
         }).collect();
         for mut l in imp.loops {
             shapes::translate(&mut l, ox, oy);
-            l.op = op;
+            l.set_operation(op);
             l.grp = Some(gid);
             l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) { Some(0) => None, Some(id) => Some(id), None => self.new_shape_layer() };
             self.project.data.loops.push(l);
@@ -436,9 +447,60 @@ impl App {
         p.data.tools.retain(|t| used.contains(&t.id));
         if let Some(o) = &self.output { p.data.gcode = o.gcode(); }
         match save_project(&p).and_then(|s| std::fs::write(&self.path, s).map_err(|e| e.to_string())) {
-            Ok(()) => { self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); }
+            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }
 
+}
+
+/// New saves use a recognizable project extension. Legacy PutiaCNC/JSON files remain readable and Save preserves their path.
+fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION)) { path.set_extension(PROJECT_EXTENSION); }
+    path
+}
+
+#[cfg(test)]
+mod project_extension_tests {
+    use super::*;
+    #[test]
+    fn new_project_extension_and_legacy_files_round_trip() {
+        for name in ["design", "design.json", "design.putiacnc", "design.putia"] { assert_eq!(project_save_path(name.into()), std::path::PathBuf::from("design.putia")); }
+        assert_eq!(project_save_path("design.PUTIA".into()), std::path::PathBuf::from("design.PUTIA"));
+        let text = include_str!("../../../tests/data/outside_holes.project.json");
+        let p = load_project(text).unwrap();
+        assert_eq!(load_project(&save_project(&p).unwrap()).unwrap().data.loops, p.data.loops);
+    }
+}
+
+#[cfg(test)]
+mod saved_project_tests {
+    use super::*;
+    #[test]
+    fn save_as_writes_putia_and_legacy_projects_still_open() {
+        let mut a = App::new(None);
+        a.project = load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("putia-save-{unique}"));
+        a.finish_dialog(DlgKind::SaveAs, path.clone());
+        let saved = path.with_extension("putia");
+        assert_eq!(std::path::Path::new(&a.path), saved);
+        assert!(!a.modified);
+        let mut reopened = App::new(None);
+        reopened.open(saved.to_str().unwrap());
+        assert_eq!(reopened.project.data.loops,a.project.data.loops);
+        assert_eq!(reopened.project.data.ops,a.project.data.ops);
+        for extension in ["putiacnc", "json"] {
+            let legacy = path.with_extension(extension);
+            std::fs::copy(&saved, &legacy).unwrap();
+            reopened.perform(Action::Open(legacy.to_str().unwrap().to_string()));
+            assert_eq!(reopened.project.data.loops, a.project.data.loops);
+            assert_eq!(reopened.project.data.ops, a.project.data.ops);
+            reopened.save();
+            assert_eq!(std::path::Path::new(&reopened.path), legacy, "Save preserves the existing file name");
+            load_project(&std::fs::read_to_string(&legacy).unwrap()).unwrap();
+            std::fs::remove_file(legacy).unwrap();
+        }
+        std::fs::remove_file(saved).unwrap();
+    }
 }

@@ -136,3 +136,57 @@ mod tests {
         assert_ne!(first, d.loops[2].ug);
     }
 }
+
+/// The 3×3 reference point (top row first); 6 is the lower-left corner used by older versions.
+pub fn anchor_position(b: [f64; 4], anchor: usize) -> [f64; 2] {
+    let a = anchor.min(8);
+    let (fx, fy) = ((a % 3) as f64 / 2.0, 1.0 - (a / 3) as f64 / 2.0);
+    [b[0] + (b[2]-b[0])*fx, b[1] + (b[3]-b[1])*fy]
+}
+
+/// Reposition/resize a selection around its chosen reference point.
+pub fn bbox_from_anchor(point: [f64; 2], size: [f64; 2], anchor: usize) -> [f64; 4] {
+    let origin = anchor_position([0.0,0.0,size[0],size[1]], anchor);
+    [point[0]-origin[0], point[1]-origin[1], point[0]-origin[0]+size[0], point[1]-origin[1]+size[1]]
+}
+
+/// Selectable units under a point, front to back. Text/user groups occur once and hidden layers are skipped.
+pub fn pick_stack(d: &ProjectData, point: [f64; 2], tolerance: f64) -> Vec<usize> {
+    let mut seen = BTreeSet::new();
+    let mut hits = Vec::new();
+    for (i,l) in d.loops.iter().enumerate().rev() {
+        if d.shape_hidden(l) || seen.contains(&i) { continue; }
+        if crate::shapes::dist_to_loop(l,point) <= tolerance || crate::shapes::point_in_loop(l,point) {
+            seen.extend(unit_of(d,&[i]));
+            hits.push(i);
+        }
+    }
+    hits
+}
+
+#[cfg(test)]
+mod precision_tests {
+    use super::*;
+    #[test]
+    fn all_nine_anchors_stay_fixed_when_resizing() {
+        let original = [10.0,20.0,50.0,40.0];
+        for anchor in 0..9 {
+            let point = anchor_position(original,anchor);
+            let resized = bbox_from_anchor(point,[80.0,60.0],anchor);
+            assert_eq!(anchor_position(resized,anchor),point);
+            assert_eq!([resized[2]-resized[0],resized[3]-resized[1]],[80.0,60.0]);
+        }
+        assert_eq!(anchor_position(original,6),[10.0,20.0]);
+        assert_eq!(bbox_from_anchor([30.0,30.0],[80.0,60.0],4),[-10.0,0.0,70.0,60.0]);
+    }
+    #[test]
+    fn overlapping_stack_skips_hidden_shapes_and_groups() {
+        let mut d = crate::shapes::blank_project().data;
+        d.loops = (0..4).map(|_| crate::shapes::new_circle([20.0,20.0],10.0,0)).collect();
+        d.loops[0].ug=Some(1); d.loops[1].ug=Some(1);
+        assert_eq!(pick_stack(&d,[20.0,20.0],1.0),vec![3,2,1]);
+        let layer=d.add_layer("hidden"); d.layer_mut(layer).unwrap().hidden=true; d.loops[3].lay=Some(layer);
+        assert_eq!(pick_stack(&d,[20.0,20.0],1.0),vec![2,1]);
+        assert!(pick_stack(&d,[200.0,200.0],1.0).is_empty());
+    }
+}

@@ -69,7 +69,7 @@ fn outlines_are_closed_and_open_paths_stay_open() {
     f.data.ops.truncate(1);
     f.data.ops[0].p.air = false;
     f.data.ops[0].p.pause = None;
-    f.data.loops.retain(|l| l.op == f.data.ops[0].id);
+    f.data.loops.retain(|l| l.first_operation() == f.data.ops[0].id);
     let out = generate(&f.data, Units::Metric).unwrap();
     // split the drawn moves into strokes at each pen-down
     let mut strokes: Vec<Vec<(f64, f64)>> = vec![];
@@ -91,7 +91,7 @@ fn shapes_are_drawn_nearest_first() {
     let mut f = pen_project();
     f.data.ops.truncate(1);
     f.data.ops[0].p.pause = None;
-    f.data.loops.retain(|l| l.op == f.data.ops[0].id);
+    f.data.loops.retain(|l| l.first_operation() == f.data.ops[0].id);
     f.data.loops.clear();
     let id = f.data.ops[0].id;
     // three squares in a row, given out of order: the pen starts by the origin and walks along them

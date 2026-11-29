@@ -26,7 +26,7 @@ fn pyramid() -> ProjectData {
     let flat = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
     let mut p = shapes::default_op_params(&ball);
     p.kind = "relief".into(); p.depth = 6.0; p.d_man = true; p.pass_depth = Some(1.5); p.tool2 = Some(flat);
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     f.data
 }

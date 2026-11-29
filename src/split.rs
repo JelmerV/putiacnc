@@ -51,7 +51,7 @@ pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
     let (main, _) = pieces::split(data);
     let active: Vec<usize> = (0..main.ops.len()).filter(|&k| {
         let o = &main.ops[k];
-        !pieces::is_piece_op(o) && (if matches!(o.p.kind.as_str(), "relief" | "photo") { main.relief.is_some() } else { main.loops.iter().any(|l| l.op == o.id) })
+        !pieces::is_piece_op(o) && (if matches!(o.p.kind.as_str(), "relief" | "photo") { main.relief.is_some() } else { main.loops.iter().any(|l| l.uses_operation(o.id)) })
     }).collect();
     match mode {
         Split::One => if active.is_empty() { vec![] } else { vec![active] },
@@ -122,9 +122,7 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
         let keep: BTreeSet<i64> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
-        let removed: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| !keep.contains(&l.op)).map(|(i, _)| i).collect();
-        d.loops.retain(|l| keep.contains(&l.op));
-        crate::shapes::tabs_after_delete(&mut d.ops, &removed);
+        crate::shapes::retain_operation_geometry(&mut d,&keep.iter().copied().collect::<Vec<_>>(),false);
         for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = "online".into(); o.p.pause = None; }
         // a pause after the last operation is the end of the file
         let last = *g.last().expect("a group has an operation");
@@ -194,7 +192,7 @@ mod tests {
     #[test]
     fn operations_without_shapes_are_not_files() {
         let mut d = project();
-        d.loops.retain(|l| l.op != d.ops[1].id);
+        d.loops.retain(|l| l.first_operation() != d.ops[1].id);
         assert_eq!(groups(&d, Split::PerOperation), vec![vec![0], vec![2]]);
         d.loops.clear();
         assert!(groups(&d, Split::PerOperation).is_empty());

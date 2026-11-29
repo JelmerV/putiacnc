@@ -60,7 +60,7 @@ impl App {
                     if depth == 0 { part.outline.push(poly); }
                     else if depth % 2 == 1 {
                         // only a hole cut right through is room for another part: an inside profile as deep as the stock is thick
-                        let through = self.nest.holes && d.ops.iter().any(|o| o.id == l.op && o.p.kind == "inside" && o.p.depth >= d.stock.t - 1e-6);
+                        let through = self.nest.holes && d.ops.iter().any(|o| l.uses_operation(o.id) && o.p.kind == "inside" && o.p.depth >= d.stock.t - 1e-6);
                         if through { part.holes.push(poly); }
                     } else if self.nest.holes { part.islands.push(poly); }
                 }
@@ -275,7 +275,7 @@ mod tests {
         let op = a.project.data.ops.last_mut().expect("an operation");
         op.p.kind = "inside".into(); op.p.depth = 6.0;
         let id = op.id;
-        a.project.data.loops[1].op = id;
+        a.project.data.loops[1].set_operation(id);
         a.sel = (0..3).collect();
         a.nest.gap = 4.0; a.nest.margin = 0.0; a.nest.turn = false;
         assert!(a.nest_selection().is_none(), "all fit: the square goes into the hole");

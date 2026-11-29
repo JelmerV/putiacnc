@@ -119,7 +119,7 @@ fn random_project(seed: u64) -> ProjectFile {
         }
         if kind == "inlay" {
             let sel: BTreeSet<usize> = (first..d.loops.len()).collect();
-            for i in &sel { d.loops[*i].op = 0; }
+            for i in &sel { d.loops[*i].set_operation(0); }
             shapes::add_operation(d, &sel, "inlay");
             let last = d.ops.len();
             for o in &mut d.ops[last - 2..] { o.p.depth = r.f(0.5, t.min(8.0)); }
@@ -142,7 +142,7 @@ fn random_project(seed: u64) -> ProjectFile {
             p.custom = Some(CustomFeeds { rpm: if r.chance(0.5) { Some(r.f(4000.0, 20000.0).round()) } else { None }, feed: if r.chance(0.5) { Some(r.f(100.0, 1500.0).round()) } else { None }, plunge: if r.chance(0.3) { Some(r.f(50.0, 300.0).round()) } else { None }, so: if r.chance(0.3) { Some(r.f(10.0, 60.0).round()) } else { None } });
         }
         d.oid = id;
-        d.ops.push(Operation { id, p });
+        d.ops.push(Operation { name: String::new(), id, p });
         d.act = id;
     }
     f

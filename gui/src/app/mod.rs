@@ -34,7 +34,7 @@ impl View {
 
 /// Things that can discard the current project and therefore need an unsaved-changes check.
 #[derive(Clone, Debug)]
-pub enum Action { New, Open(String), Sample(putiacnc_core::sample::Kind), Quit }
+pub enum Action { New, Open(String), Sample(putiacnc_core::sample::Kind), Recover(std::path::PathBuf), Quit }
 
 /// A drag while editing points.
 pub enum NodeDrag {
@@ -176,6 +176,11 @@ pub struct App {
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
     /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
+    pub selection_aspect_lock: bool,
+    pub selection_anchor: usize,
+    pub pick_cycle: Option<([f64; 2], Vec<usize>, usize)>,
+    pub solo_op: Option<i64>,
+    pub recovery: crate::recovery::State,
     pub zoom_act: Option<crate::zoomcard::Act>,
     /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
     pub empty_ops: Vec<i64>,
@@ -370,7 +375,7 @@ impl App {
         let loaded = crate::machmgr::load_machines();
         let mut a = App {
             path: String::new(), project: shapes::blank_project(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, gen_error: None, note: None, esc_request: false,
-            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
+            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
             gen_pending: true, gen_rx: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_rx: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
@@ -431,7 +436,7 @@ impl App {
             p.depth = d.relief.as_ref().map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
             p.pass_depth = Some(2.0);
             d.oid += 1; let id = d.oid;
-            d.ops.push(putiacnc_core::model::Operation { id, p });
+            d.ops.push(putiacnc_core::model::Operation { name: String::new(), id, p });
             d.act = id;
         }
         if std::env::var_os("PUTIACNC_SELECT_ALL").is_some() { a.sel = (0..a.project.data.loops.len()).collect(); }
@@ -571,9 +576,9 @@ mod offset_tests {
         a.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
         a.project.data.ops.clear();
         a.project.data.oid = 1;
-        a.project.data.ops.push(putiacnc_core::model::Operation { id: 1, p: shapes::default_op_params("") });
+        a.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") });
         let id = 1;
-        a.project.data.loops.iter_mut().for_each(|l| l.op = id);
+        a.project.data.loops.iter_mut().for_each(|l| l.set_operation(id));
         a.sel = [0].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.project.data.ops.len(), 1, "one shape is left: the operation stays");
@@ -730,7 +735,7 @@ mod history_tests {
         a.do_undo_drawing();
         assert_eq!(a.project.data.stock.w, w0 + 20.0, "the toolbar leaves the stock alone");
         assert_eq!(a.project.data.ops.len(), 1, "and the operation");
-        assert_eq!(a.project.data.loops[0].op, 0, "the drawing half is back: the shape is out of the operation");
+        assert_eq!(a.project.data.loops[0].first_operation(), 0, "the drawing half is back: the shape is out of the operation");
         // everything from the menu: the stock, then the operation, and nothing comes back from a stale snapshot
         a.do_undo(); a.do_undo();
         assert_eq!((a.project.data.stock.w, a.project.data.ops.len()), (w0, 0));
@@ -745,7 +750,7 @@ mod history_tests {
         d.hidden_ops = vec![7];
         d.act = 7;
         shapes::repair_refs(&mut d);
-        assert_eq!((d.loops[0].op, d.hidden_ops.len(), d.act), (0, 0, 0));
+        assert_eq!((d.loops[0].first_operation(), d.hidden_ops.len(), d.act), (0, 0, 0));
     }
 
     #[test]
@@ -798,7 +803,7 @@ mod gen_tests {
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
         p.kind = "outside".into(); p.depth = 3.0;
-        d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
         a.touch();
         a
@@ -1009,3 +1014,6 @@ impl App {
         self.split_rect.is_some_and(|r| ctx.pointer_hover_pos().is_some_and(|p| r.contains(p)))
     }
 }
+
+#[cfg(test)]
+mod shared_geometry_tests;

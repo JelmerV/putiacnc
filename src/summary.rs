@@ -98,7 +98,7 @@ pub fn duration(min: f64) -> String {
 /// Whether the operation writes anything: it has shapes, or it is a relief. An operation with no shapes is skipped by the generator (as it is
 /// in a file of a split program, where the other operations keep their place in the list but have no shapes), so the summary leaves it out.
 fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
-    if matches!(o.p.kind.as_str(), "relief" | "photo") { data.relief.is_some() } else { data.loops.iter().any(|l| l.op == o.id) }
+    if matches!(o.p.kind.as_str(), "relief" | "photo") { data.relief.is_some() } else { data.loops.iter().any(|l| l.uses_operation(o.id)) }
 }
 
 /// The tools of a program for a tool changer that writes length offsets, as its text loads them: for every `M6` followed by a `G43`,
@@ -264,7 +264,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
 
     // shapes on a hidden layer are cut all the same: say so, so a layer hidden to tidy the drawing is not forgotten
     if !piece && data.layers.iter().any(|l| l.hidden) {
-        let ops: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| o.p.kind != "relief" && data.loops.iter().any(|l| l.op == o.id && data.shape_hidden(l))).map(|(i, _)| (i + 1).to_string()).collect();
+        let ops: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| o.p.kind != "relief" && data.loops.iter().any(|l| l.uses_operation(o.id) && data.shape_hidden(l))).map(|(i, _)| (i + 1).to_string()).collect();
         if !ops.is_empty() { rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
     }
 
@@ -355,7 +355,7 @@ mod tests {
         let mut o2 = f.data.ops[0].clone();
         o2.id = 99; o2.p.tool = other;
         f.data.ops.push(o2);
-        f.data.loops.last_mut().unwrap().op = 99;
+        f.data.loops.last_mut().unwrap().set_operation(99);
         let out = generate(&f.data, Units::Metric).unwrap();
         let t = describe(&f.data, &out, Units::Metric, false).into_iter().find(|x| x.label == "Tools").unwrap().text;
         assert!(t.contains("pauses 1 time") && t.contains("change the tool"), "{t}");
