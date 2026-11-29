@@ -18,6 +18,7 @@ pub struct Win {
 #[serde(default)]
 pub struct Settings {
     pub update_check: bool,
+    pub operation_presets: Vec<putiacnc_core::op_presets::Preset>,
     pub number_step: Option<f64>,
     pub selection_anchor: Option<usize>,
     pub angle_step: Option<f64>,

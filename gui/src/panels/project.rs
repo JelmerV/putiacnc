@@ -256,6 +256,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let op_times:Vec<f64>=crate::timeui::total_timing(app).map_or_else(||vec![0.0;app.project.data.ops.len()],|t|t.ops.iter().map(|o|o.total()).collect());
     let timings_ready=app.output.is_some() && !app.gen_stale();
     let dark = app.theme.dark;
+    if ops {crate::presetui::panel(ui,app);}
+    let mut saved_preset=None;
     let before = app.project.data.clone();
     let mut changed = false;
     let mut name_changed = false;
@@ -434,6 +436,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
                 if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
                 let resp = resp.on_hover_text(format!("{}\n{details}",tr("Select this operation's shapes in the drawing")));
+                resp.context_menu(|ui|{saved_preset=crate::presetui::save_menu(ui,o,d);});
                 let folded = collapsed.contains(&id);
                 let base = crate::theme::op_color(i, dark);
                 let fill = if selected { base } else if resp.hovered() { base.gamma_multiply(0.82) } else { base.gamma_multiply(0.66) };
@@ -1408,6 +1411,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         imports_section(ui, d, sel, &mut group_act, &mut changed);
         }
     });
+    if let Some(p)=saved_preset{app.prefs.operation_presets.push(p);}
     if let Some((pocket, plug, pc)) = piece_act {
         app.hist.record(&app.project.data);
         putiacnc_core::shapes::put_plug_on_piece(&mut app.project.data, pocket, plug, pc);
