@@ -60,6 +60,7 @@ mod display_dpi;
 mod recovery;
 mod usedby;
 mod hoverlink;
+mod histui;
 mod objlist;
 mod cutcues;
 #[cfg(test)]
@@ -328,6 +329,7 @@ impl App {
         checkui::window(ctx, self);
         checkui::export_gate(ctx, self);
         timeui::window(ctx, self);
+        histui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);
         array::dialog(ctx, self);

@@ -27,7 +27,7 @@ impl App {
         }
         match surface::add_surfacing(&mut d, spec) {
             Ok(_) => {
-                self.hist.record(&self.project.data);
+                self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Surface the stock"));
                 self.project.data = d;
                 self.touch();
                 Some(if spec.first { tr("Surfacing added: it runs first.").into() } else { tr("Surfacing added: it runs last.").into() })

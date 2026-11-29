@@ -209,7 +209,7 @@ impl App {
         bd.x = ((st.w - w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
         let at = (bd.x, bd.y, bd.w);
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Place backdrop picture"));
         self.project.data.backdrop = Some(bd);
         self.touch();
         Some(at)
@@ -227,7 +227,7 @@ impl App {
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
     pub fn place_relief(&mut self, rel: putiacnc_core::model::Relief) {
         let mut rel = rel;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Import 3D model"));
         let (mw, mh) = rel.size();
         let mut note = vec![tr_f("Imported {name}: {w} × {h} × {z} mm.", &[("name", &rel.name), ("w", &format!("{:.1}", mw)), ("h", &format!("{:.1}", mh)), ("z", &format!("{:.1}", rel.zmax))])];
         let st = &self.project.data.stock;
@@ -284,7 +284,7 @@ impl App {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
             sentences.push((super::NoteUntil::Fits(gid), note.last().cloned().unwrap_or_default()));
         }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]));
         let op = 0;
         let start = self.project.data.loops.len();
         self.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name: gname, locked: false, text: None });

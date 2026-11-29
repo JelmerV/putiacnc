@@ -83,7 +83,7 @@ impl App {
             r.placed.iter().map(|p| (p.item, if p.turned { 90.0 } else { 0.0 }, p.x, p.y)).collect()
         };
         if moves.is_empty() { return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Nest shapes"));
         for &(item, angle, x, y) in &moves {
             let unit: std::collections::BTreeSet<usize> = units[item].iter().copied().collect();
             let b = boxes[item];

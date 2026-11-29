@@ -31,7 +31,7 @@ pub fn align_selection(app: &mut App, each: bool, k: u8) {
     let Some(b) = shapes::bbox_many(units.iter().flatten().map(|&i| &app.project.data.loops[i])) else { return };
     if each && units.len() < 2 { return; }
     if each && k >= 6 && units.len() < 3 { return; }
-    app.hist.record(&app.project.data);
+    app.hist.record_named(&app.project.data, putiacnc_core::i18n::tr("Align"));
     let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     let d = &mut app.project.data;
     let mv = |d: &mut putiacnc_core::model::ProjectData, u: &[usize], dx: f64, dy: f64| for &i in u { shapes::translate(&mut d.loops[i], dx, dy); };

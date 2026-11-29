@@ -67,6 +67,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if undo { app.do_undo(); }
     if redo || redo2 { app.do_redo(); }
     if ctx.input(|i| i.key_pressed(Key::F1)) { app.shortcuts_open = !app.shortcuts_open; }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.history_open = !app.history_open; }
     // F2 renames the selected object in the object list
     if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 {
         if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
@@ -773,6 +774,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
         if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
         painter.add(egui::Shape::line(pts, Stroke::new(if hot {3.0_f32} else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 }, if editing_nodes == Some(i) { th.accent } else { col })));
+    }
+    // the History window's preview: where the shapes an undo touches would go back to, dashed
+    for l in crate::hoverlink::hovered_ghosts(&ctx) {
+        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+        if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)), 6.0, 4.0)); }
+        else if let Some(p) = pts.first() { painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8))); }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
     for &i in &listed {

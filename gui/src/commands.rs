@@ -3,14 +3,14 @@ use crate::app::{Action,App,Mode,RightTab};
 use eframe::egui::{self,Key};
 use putiacnc_core::{i18n::{n_,tr},shapes};
 #[derive(Default)]pub struct State{pub open:bool,query:String,index:usize,focus:bool}
-#[derive(Clone,Copy,Debug,PartialEq)]enum Command{MirrorX,MirrorY,Pocket,Profile,Stock,Duplicate,Fit,Save,Open,New,Export,Undo,Select,Rect,Ellipse,Measure,Toolpaths}
+#[derive(Clone,Copy,Debug,PartialEq)]enum Command{MirrorX,MirrorY,Pocket,Profile,Stock,Duplicate,Fit,Save,Open,New,Export,Undo,Select,Rect,Ellipse,Measure,Toolpaths,History}
 const COMMANDS:&[(Command,&str,&str)]=&[
 (Command::MirrorX,n_("Mirror horizontally"),"flip horizontal x"),(Command::MirrorY,n_("Mirror vertically"),"flip vertical y"),
 (Command::Pocket,n_("Add pocket operation"),"machine cut geometry"),(Command::Profile,n_("Add profile operation"),"outline outside cut"),
 (Command::Stock,n_("Change stock"),"material size zero thickness project"),(Command::Duplicate,n_("Duplicate selection"),"copy clone"),
 (Command::Fit,n_("Fit to stock"),"zoom view bed"),(Command::Save,n_("Save project"),"file write"),(Command::Open,n_("Open project"),"file load"),(Command::New,n_("New project"),"file blank"),
 (Command::Export,n_("Export G-code"),"nc save machine"),(Command::Undo,n_("Undo"),"edit back"),(Command::Select,n_("Select and move"),"tool selection"),
-(Command::Rect,n_("Draw rectangle"),"square shape"),(Command::Ellipse,n_("Draw ellipse"),"circle shape"),(Command::Measure,n_("Measure"),"distance angle"),(Command::Toolpaths,n_("Toggle toolpaths"),"show hide view")];
+(Command::Rect,n_("Draw rectangle"),"square shape"),(Command::Ellipse,n_("Draw ellipse"),"circle shape"),(Command::Measure,n_("Measure"),"distance angle"),(Command::Toolpaths,n_("Toggle toolpaths"),"show hide view"),(Command::History,n_("Show history"),"undo redo steps changes")];
 fn matches(query:&str,label:&'static str,aliases:&str)->bool{let hay=format!("{} {label} {aliases}",tr(label)).to_lowercase();query.to_lowercase().split_whitespace().all(|word|hay.contains(word))}
 fn enabled(app:&App,c:Command)->bool{match c{Command::MirrorX|Command::MirrorY|Command::Duplicate=>!app.sel.is_empty()&&!app.sel_locked(),Command::Pocket|Command::Profile=>!app.sel.is_empty(),_=>true}}
 pub fn keyboard(ctx:&egui::Context,app:&mut App){
@@ -20,7 +20,7 @@ fn execute(ctx:&egui::Context,app:&mut App,c:Command){match c{
  Command::MirrorX=>app.mirror_selection(true),Command::MirrorY=>app.mirror_selection(false),Command::Duplicate=>app.duplicate_selection(),Command::Undo=>app.do_undo(),
  Command::Pocket|Command::Profile=>{let kind=if c==Command::Pocket{"pocket"}else{"outside"};if let Some(why)=shapes::tool_missing(&app.project.data,kind){app.note=Some(why.to_string());return;}app.hist.record(&app.project.data);shapes::add_operation(&mut app.project.data,&app.sel,kind);app.touch();app.show_right=true;app.tab=RightTab::Ops;},
  Command::Stock=>{app.show_left=true;let mut folded=crate::widgets::sidebar_collapsed(ctx);folded.retain(|s|s!="stock");crate::widgets::set_sidebar_collapsed(ctx,folded);},Command::Fit=>{app.fit_pending=true;app.fit3d_pending=true;},
- Command::Save=>app.save(),Command::Open=>app.open_dialog(),Command::New=>app.request(Action::New),Command::Export=>app.export_gcode_dialog(),Command::Toolpaths=>app.show_toolpath= !app.show_toolpath,
+ Command::Save=>app.save(),Command::Open=>app.open_dialog(),Command::New=>app.request(Action::New),Command::Export=>app.export_gcode_dialog(),Command::Toolpaths=>app.show_toolpath= !app.show_toolpath,Command::History=>app.history_open=true,
  Command::Select|Command::Rect|Command::Ellipse|Command::Measure=>{crate::canvas::choose_tool(app,match c{Command::Rect=>Mode::Rect,Command::Ellipse=>Mode::Ellipse,Command::Measure=>Mode::Measure,_=>Mode::Select});}
 }}
 pub fn window(ctx:&egui::Context,app:&mut App){

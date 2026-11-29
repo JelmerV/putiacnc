@@ -37,7 +37,7 @@ impl App {
         let changed = simplified > 0 || !removed.is_empty() || res.len() != self.project.data.loops.len() || rep.closed > 0 || rep.joined > 0
             || res.iter().zip(&self.project.data.loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
         if !changed { return tr("Nothing to clean up.").into(); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Clean up drawing"));
         // the selection follows its shapes through the renumbering
         let sel: std::collections::BTreeSet<usize> = self.sel.iter().filter(|i| !removed.contains(i)).map(|&i| i - removed.iter().filter(|&&r| r < i).count()).collect();
         shapes::tabs_after_delete(&mut self.project.data.ops, &removed);

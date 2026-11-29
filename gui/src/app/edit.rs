@@ -217,7 +217,7 @@ impl App {
 
     pub fn duplicate_selection(&mut self) {
         if self.sel.is_empty() { return; }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Duplicate"));
         let mut new = Vec::new();
         let mut gc = shapes::GroupCopies::new(&self.project.data.loops);
         let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
@@ -240,7 +240,7 @@ impl App {
     /// results are added; otherwise a result replaces its original. Returns a note when something was skipped.
     pub fn offset_selection(&mut self, dist: f64, keep: bool) -> Option<String> {
         if self.sel.is_empty() || dist.abs() < 1e-9 { return None; }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Offset"));
         let (mut skipped, mut vanished) = (0, 0);
         let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
         let mut replaced: Vec<usize> = vec![];
@@ -277,7 +277,7 @@ impl App {
         if idx.len() < 2 { return Some(tr("Select at least two closed shapes.").into()); }
         let result = { let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.project.data.loops[i]).collect(); shapes::combine(&refs, op, swap) };
         if result.is_empty() { return Some(tr("Nothing is left: the shapes do not overlap that way.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Combine shapes"));
         if !keep {
             for &i in idx.iter().rev() { self.project.data.loops.remove(i); }
             shapes::tabs_after_delete(&mut self.project.data.ops, &idx);
@@ -302,7 +302,7 @@ impl App {
     pub fn mirror_selection(&mut self, left_right: bool) {
         if self.sel.is_empty() || self.sel_locked() { return; }
         self.rotate_mode = false;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, if left_right { putiacnc_core::i18n::tr("Mirror left to right") } else { putiacnc_core::i18n::tr("Mirror top to bottom") });
         let sel = self.sel.clone();
         let d = &mut self.project.data;
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
@@ -316,7 +316,7 @@ impl App {
         let Some(b) = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i))) else { return };
         self.rotate_mode = false;
         self.rot_pivot = None;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]));
         let sel = self.sel.clone();
         let d = &mut self.project.data;
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);

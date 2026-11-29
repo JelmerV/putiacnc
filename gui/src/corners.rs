@@ -35,7 +35,7 @@ impl App {
             }
         }
         if changes.is_empty() { return Some(tr("There are no sharp corners in the selection.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = changes.iter().filter_map(|(i, _)| d.loops[*i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
@@ -113,7 +113,7 @@ impl App {
         let Some((result, n)) = putiacnc_core::joints::reliefs(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }) else {
             return Some(tr("There are no sharp inside corners that need a relief for this cutter.").into());
         };
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Dog-bone corners"));
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = idx.iter().filter_map(|&i| d.loops[i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();

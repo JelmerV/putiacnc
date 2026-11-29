@@ -71,4 +71,6 @@ pub mod alignment;
 
 pub mod objects;
 
+pub mod changes;
+
 pub mod op_presets;

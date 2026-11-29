@@ -19,6 +19,9 @@ pub struct Entry {
     pub snap: ProjectData,
     /// Worked out once the edit is finished; `None` while it may still be going on.
     pub kind: Option<Kind>,
+    /// What the step did, as the history shows it ("Resize rectangle"): given by the command that made it, or worked out from the
+    /// change itself when the step is classified (`changes::label`). It goes with the step to the redo list and back.
+    pub label: Option<String>,
 }
 
 fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool {
@@ -41,8 +44,18 @@ impl History {
     pub fn record(&mut self, d: &ProjectData) { self.push(d.clone()); }
     /// Record a snapshot taken before an edit.
     pub fn push(&mut self, before: ProjectData) {
-        self.undo.push(Entry { snap: before, kind: None });
+        self.undo.push(Entry { snap: before, kind: None, label: None });
         if self.undo.len() > 60 { self.undo.remove(0); }
+    }
+    /// Record a snapshot taken before an edit, with the name the command gives it.
+    pub fn push_named(&mut self, before: ProjectData, label: impl Into<String>) {
+        self.push(before);
+        if let Some(e) = self.undo.last_mut() { e.label = Some(label.into()); }
+    }
+    pub fn record_named(&mut self, d: &ProjectData, label: impl Into<String>) { self.push_named(d.clone(), label); }
+    /// Names the last step, if it has no name yet (a command that recorded its snapshot through a helper names it afterwards).
+    pub fn name_last(&mut self, label: impl Into<String>) {
+        if let Some(e) = self.undo.last_mut().filter(|e| e.label.is_none()) { e.label = Some(label.into()); }
     }
     /// Record once per continuous edit gesture.
     pub fn record_once(&mut self, d: &ProjectData) {
@@ -60,12 +73,14 @@ impl History {
             let after = if i + 1 < n { &self.undo[i + 1].snap } else { cur };
             let before = &self.undo[i].snap;
             let (d, p) = (before.loops != after.loops || before.groups != after.groups, !rest_eq(before, after));
+            let label = (self.undo[i].label.is_none() && (d || p)).then(|| crate::changes::label(before, after));
             match (d, p) {
                 (false, false) => drop.push(i),
                 (true, false) => self.undo[i].kind = Some(Kind::Drawing),
                 (false, true) => self.undo[i].kind = Some(Kind::Project),
                 (true, true) => self.undo[i].kind = Some(Kind::Both),
             }
+            if label.is_some() { self.undo[i].label = label; }
             if let Some(k) = self.undo[i].kind {
                 self.redo.retain(|r| match k { Kind::Both => false, Kind::Drawing => r.kind == Some(Kind::Project), Kind::Project => r.kind == Some(Kind::Drawing) });
             }
@@ -84,14 +99,29 @@ impl History {
         // the toolbar leaves the stock, operations and the rest alone: of a step that changed both, it takes back the drawing half, and
         // the other half stays in the list for the Edit menu (taking the whole step would put a stale project back at the next undo)
         if s == Scope::Drawing && kind == Kind::Both {
-            list.insert(i, Entry { snap: e.snap.clone(), kind: Some(Kind::Project) });
+            list.insert(i, Entry { snap: e.snap.clone(), kind: Some(Kind::Project), label: e.label.clone() });
             kind = Kind::Drawing;
         }
         let before = cur.clone();
         restore(cur, e.snap, kind);
         let other = if undo { &mut self.redo } else { &mut self.undo };
-        other.push(Entry { snap: before, kind: Some(kind) });
+        other.push(Entry { snap: before, kind: Some(kind), label: e.label });
         true
+    }
+
+    /// The name of undo step `i` (an index into `undo`), worked out now if the step is still open. `cur` is the project as it is.
+    pub fn undo_label(&self, i: usize, cur: &ProjectData) -> String {
+        let Some(e) = self.undo.get(i) else { return String::new() };
+        if let Some(l) = &e.label { return l.clone(); }
+        let after = self.undo.get(i + 1).map_or(cur, |n| &n.snap);
+        crate::changes::label(&e.snap, after)
+    }
+    /// The name of redo step `i` (an index into `redo`).
+    pub fn redo_label(&self, i: usize) -> String { self.redo.get(i).and_then(|e| e.label.clone()).unwrap_or_default() }
+
+    /// The name of the step the next undo (or redo) of this scope would take back, if there is one.
+    pub fn next_label(&self, cur: &ProjectData, s: Scope, undo: bool) -> Option<String> {
+        if undo { Self::find(&self.undo, s).map(|i| self.undo_label(i, cur)) } else { Self::find(&self.redo, s).map(|i| self.redo_label(i)) }
     }
 
     pub fn find(list: &[Entry], s: Scope) -> Option<usize> { list.iter().rposition(|e| e.kind.is_none_or(|k| k.matches(s))) }
@@ -158,6 +188,24 @@ mod tests {
         h.record(&d);
         assert!(!h.step(&mut d, Scope::All, true));
         assert!(!h.can_undo(Scope::All));
+    }
+
+    #[test]
+    fn steps_carry_their_names_to_redo_and_back() {
+        let mut d = project_with_a_circle();
+        let mut h = History::default();
+        h.record(&d);
+        shapes::translate(&mut d.loops[0], 5.0, 0.0);
+        assert_eq!(h.next_label(&d, Scope::All, true).as_deref(), Some("Move circle"), "named while the step is still open");
+        h.record_named(&d, "Mirror horizontally");
+        shapes::translate(&mut d.loops[0], 0.0, 1.0);
+        assert_eq!(h.undo_label(1, &d), "Mirror horizontally", "a command's own name wins");
+        assert!(h.step(&mut d, Scope::All, true));
+        assert_eq!(h.redo_label(0), "Mirror horizontally");
+        assert_eq!(h.next_label(&d, Scope::All, true).as_deref(), Some("Move circle"));
+        assert!(h.step(&mut d, Scope::All, false));
+        assert_eq!(h.undo_label(1, &d), "Mirror horizontally");
+        assert_eq!(h.undo[0].label.as_deref(), Some("Move circle"), "classified with its name");
     }
 
     #[test]

@@ -297,7 +297,7 @@ pub fn place(app: &mut App) {
     };
     let first = t.content.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(24).collect::<String>();
     let name = format!("Text: {first}");
-    app.hist.record(&app.project.data);
+    app.hist.record_named(&app.project.data, putiacnc_core::i18n::tr("Place text"));
     if let Some(gid) = app.text.edit {
         let d = &mut app.project.data;
         let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
@@ -364,7 +364,7 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Convert text to outlines"));
         for l in self.project.data.loops.iter_mut().filter(|l| l.grp == Some(gid)) { l.grp = None; }
         self.project.data.groups.retain(|g| g.id != gid);
         self.touch();

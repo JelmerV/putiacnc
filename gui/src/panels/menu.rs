@@ -77,8 +77,12 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.style_mut().wrap = Some(false);
             ui.set_min_width(200.0);
             use crate::app::Scope;
-            if item(ui, tr("Undo"), "Ctrl+Z", app.hist.can_undo(Scope::All)) { app.do_undo(); }
-            if item(ui, tr("Redo"), "Ctrl+Shift+Z", app.hist.can_redo(Scope::All)) { app.do_redo(); }
+            // the step's name is on the item: "Undo Resize rectangle"
+            let undo = app.hist.next_label(&app.project.data, Scope::All, true).map_or_else(|| tr("Undo").to_string(), |l| putiacnc_core::i18n::tr_f("Undo {step}", &[("step", &l)]));
+            let redo = app.hist.next_label(&app.project.data, Scope::All, false).map_or_else(|| tr("Redo").to_string(), |l| putiacnc_core::i18n::tr_f("Redo {step}", &[("step", &l)]));
+            if item(ui, &undo, "Ctrl+Z", app.hist.can_undo(Scope::All)) { app.do_undo(); }
+            if item(ui, &redo, "Ctrl+Shift+Z", app.hist.can_redo(Scope::All)) { app.do_redo(); }
+            if item(ui, tr("History…"), "Ctrl+H", true) { app.history_open = !app.history_open; }
             ui.separator();
             if item(ui, tr("Select all"), "Ctrl+A", true) { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
             if item(ui, tr("Duplicate"), "Ctrl+D", !app.sel.is_empty()) { app.duplicate_selection(); }

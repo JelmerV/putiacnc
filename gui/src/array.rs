@@ -100,7 +100,7 @@ impl App {
         if steps.len() * src.len() > MAX_COPIES { return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &(steps.len() * src.len())), ("max", &MAX_COPIES)])); }
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Array and copy"));
         let first_new = self.project.data.loops.len();
         let mut gc = putiacnc_core::shapes::GroupCopies::new(&self.project.data.loops);
         for st in &steps {

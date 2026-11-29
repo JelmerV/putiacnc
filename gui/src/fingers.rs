@@ -51,7 +51,7 @@ impl App {
             made.push((i, ls));
         }
         if made.is_empty() { return None; }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Finger joints"));
         let d = &mut self.project.data;
         let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
         let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();

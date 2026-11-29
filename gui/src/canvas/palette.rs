@@ -106,8 +106,10 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         if icon_button(ui, Icon::Array, app.array.open, !app.sel.is_empty(), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
-        if icon_button(ui, Icon::Undo, false, app.hist.can_undo(crate::app::Scope::Drawing), tr("Undo drawing change (Edit menu: undo anything)")).clicked() { app.do_undo_drawing(); }
-        if icon_button(ui, Icon::Redo, false, app.hist.can_redo(crate::app::Scope::Drawing), tr("Redo drawing change (Edit menu: redo anything)")).clicked() { app.do_redo_drawing(); }
+        let undo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
+        let redo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
+        if icon_button(ui, Icon::Undo, false, app.hist.can_undo(crate::app::Scope::Drawing), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if icon_button(ui, Icon::Redo, false, app.hist.can_redo(crate::app::Scope::Drawing), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 

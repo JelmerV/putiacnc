@@ -42,6 +42,7 @@ const RIGHT: &[Section] = &[
     (n_("Editing"), &[
         (n_("Ctrl+Z"), n_("Undo (any change)")),
         (n_("Ctrl+Shift+Z"), n_("Redo (also Ctrl+Y)")),
+        (n_("Ctrl+H"), n_("History: every step by name")),
         (n_("Ctrl+A"), n_("Select all")),
         (n_("Ctrl+D"), n_("Duplicate")),
         (n_("Ctrl+G"), n_("Group the selection")),
