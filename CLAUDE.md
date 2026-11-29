@@ -6,7 +6,7 @@ status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` be
 
 ## Build and test
 
-Needs Rust 1.89+ (`rust-version` in `Cargo.toml`) and a C++ compiler (`clipper-sys` builds Clipper from C++).
+Needs Rust 1.89+ (`rust-version` in `Cargo.toml`). The core is pure Rust: no C or C++ compiler is needed.
 On Linux the GUI also needs the window libraries CI installs:
 `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`.
 To *run* the GUI (screenshots under Xvfb) it also needs `libxkbcommon-x11-0`; without it the app panics at start
@@ -44,6 +44,8 @@ CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass befor
   an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
   `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`, "After the sprint"). Do not add a reader that turns an
   old value into a current one; refuse it with a message that names it.
+- **No parity with the old browser app, no backwards compatibility.** Matching the browser (JavaScript) app is not a goal anywhere in
+  the code, and compatibility with older versions may be dropped. Comments saying "like the browser app" describe history, not a requirement.
 - Phases of a sprint land in order, each only when the gate its spec gives passes.
 - Each sprint has its own folder in `docs/devlog/`, and each phase of it writes its log there as a new file (the post-processor
   and machine work: `docs/devlog/post-processors-and-machines/`; conventions in `docs/devlog/README.md`).

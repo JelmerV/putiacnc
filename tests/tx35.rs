@@ -470,7 +470,7 @@ fn an_air_cut_first_operation_goes_straight_to_its_start_after_the_first_tool() 
     d.ops[0].p.air = true;
     let t = text_lines(&output(&d));
     let m = m6_at(&t)[0];
-    assert_eq!(&t[m..m + 5], ["M06T11", "G43H11", "S14000M03", "G0X77.000Y23.000", "G0Z24.280"], "{:?}", &t[..16]);
+    assert_eq!(&t[m..m + 5], ["M06T11", "G43H11", "S14000M03", "G0X23.000Y23.000", "G0Z24.280"], "{:?}", &t[..16]);
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
     let rows = putiacnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
     let get = |l: &str| rows.iter().find(|r| r.label == l).map(|r| r.text.clone()).unwrap_or_else(|| panic!("no {l} in {rows:#?}"));
     assert_eq!(get("Zero"), "XY0 = lower-left corner of stock, Z0 = top surface, in G54");
-    assert_eq!(get("Start"), "Starts the spindle at 14000 rpm, then moves to X77.000 Y23.000.");
+    assert_eq!(get("Start"), "Starts the spindle at 14000 rpm, then moves to X23.000 Y23.000.");
     assert_eq!(get("Tools"), "T11 6 mm flat end mill at 14000 rpm, then T10 3 mm flat end mill at 18000 rpm. 1 tool change (M6).");
     assert!(get("Tool rack").contains("T11/H11, T10/H10"));
     assert_eq!(get("Cutting"), "Down to Z -3 mm. 2133 mm of cutting, about 1 min 0 s in all.");

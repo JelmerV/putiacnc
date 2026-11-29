@@ -178,8 +178,8 @@ fn the_clipping_library_is_never_given_points_it_would_throw_on() {
 
 #[test]
 fn a_drawing_of_many_overlapping_copies_does_not_make_the_offset_take_minutes() {
-    // found by the random action sequences: 20 shapes with overlapping inlays made one Clipper offset take 83 s (19,000 points,
-    // 462 polygons); with its input cleaned it takes about a second
+    // found by the random action sequences: 20 shapes with overlapping inlays made one offset take 83 s with the C++ Clipper library
+    // used then (19,000 points, 462 polygons)
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/slow_inlay.json");
     let d = load_project(&std::fs::read_to_string(p).unwrap()).unwrap().data;
     let t = std::time::Instant::now();
