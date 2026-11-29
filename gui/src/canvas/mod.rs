@@ -327,6 +327,13 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                     }
                 }
             }
+            // the start marker of a profile's shape is grabbed before anything under it
+            if resp.drag_started_by(prim) {
+                if let Some(i) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.drag = Drag::Start { idx: i }; }
+            }
+            if resp.dragged_by(prim) {
+                if let (Drag::Start { idx }, Some(cur)) = (&app.drag, pointer_w) { let i = *idx; crate::startpt::drag_to(app, i, cur); }
+            }
             if resp.dragged_by(prim) {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.drag, pointer_w) {
                     let alt = ctx.input(|i| i.modifiers.alt);
@@ -420,7 +427,9 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                 }
                 app.drag = Drag::None;
             }
-            if resp.double_clicked_by(prim) && !cycle_pick {
+            // a double click on the start marker puts the start back to automatic (and does not open the point editor)
+            let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|i| crate::startpt::reset(app, i)).is_some();
+            if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
                     // placed text opens in the Text window; everything else in the node editor
                     let text = app.project.data.loops[h].grp.filter(|g| app.project.data.groups.iter().any(|x| x.id == *g && x.text.is_some()));
@@ -1020,6 +1029,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     }
 
     if app.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
+    // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
+    crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
     // previews
     let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);

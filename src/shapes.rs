@@ -339,6 +339,47 @@ pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
     d
 }
 
+/// The points of a closed shape's outline as a ring (the first point repeated at the end), mm.
+fn ring_mm(l: &LoopData) -> Vec<[f64; 2]> {
+    let mut v: Vec<[f64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0] as f64 / S, c[1] as f64 / S]).collect();
+    if let Some(&f) = v.first() { v.push(f); }
+    v
+}
+
+/// The point a fraction `f` (0 to 1) of the way round a closed shape's outline from its first point; `None` for an open shape or a point.
+pub fn point_at_fraction(l: &LoopData, f: f64) -> Option<[f64; 2]> {
+    if !l.closed() || l.pt.is_some() || l.pts.len() < 6 || !f.is_finite() { return None; }
+    let ring = ring_mm(l);
+    let total: f64 = ring.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    if total <= 0.0 { return None; }
+    let mut left = f.rem_euclid(1.0) * total;
+    for w in ring.windows(2) {
+        let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        if left <= len && len > 0.0 { let t = left / len; return Some([w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t]); }
+        left -= len;
+    }
+    ring.last().copied()
+}
+
+/// How far round a closed shape's outline (0 to 1, from its first point) the point of the outline nearest to `p` is, and that point.
+pub fn fraction_at(l: &LoopData, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
+    if !l.closed() || l.pt.is_some() || l.pts.len() < 6 { return None; }
+    let ring = ring_mm(l);
+    let total: f64 = ring.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    if total <= 0.0 { return None; }
+    let (mut best, mut along, mut walked) = ((f64::INFINITY, 0.0, ring[0]), 0.0, 0.0);
+    for w in ring.windows(2) {
+        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = [w[0][0] + dx * t, w[0][1] + dy * t];
+        let d = (p[0] - q[0]).hypot(p[1] - q[1]);
+        if d < best.0 { best = (d, walked + t * len2.sqrt(), q); along = best.1; }
+        walked += len2.sqrt();
+    }
+    Some(((along / total).rem_euclid(1.0), best.2))
+}
+
 pub fn point_in_loop(l: &LoopData, p: [f64; 2]) -> bool {
     if !l.closed() { return false; }
     let v: Vec<[f64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0] as f64 / S, c[1] as f64 / S]).collect();
@@ -1598,4 +1639,25 @@ pub fn reorder_operation(d:&mut ProjectData,id:i64,slot:usize)->bool {
   assert!(!reorder_operation(&mut d,id,1));assert!(reorder_operation(&mut d,id,2));assert_eq!(d.ops[1].id,id);assert_eq!(d.loops,original.loops);
   assert!(reorder_operation(&mut d,id,0));assert_eq!(d,original);assert!(!reorder_operation(&mut d,-999,0));
  }
+}
+
+#[cfg(test)] mod start_tests {
+    use super::*;
+    #[test] fn a_start_point_is_a_fraction_of_the_way_round_and_survives_moving() {
+        let mut l = new_rect([0.0, 0.0], [40.0, 10.0], 0.0, 0);
+        let first = points(&l)[0];
+        assert_eq!(point_at_fraction(&l, 0.0).map(|p| [p[0].round(), p[1].round()]), Some([first[0].round(), first[1].round()]));
+        // half-way round a 40 x 10 rectangle is the opposite corner from the first point
+        let half = point_at_fraction(&l, 0.5).unwrap();
+        assert!(((half[0] - first[0]).abs() - 40.0).abs() < 1e-6 && ((half[1] - first[1]).abs() - 10.0).abs() < 1e-6, "{half:?} {first:?}");
+        let (f, q) = fraction_at(&l, [20.0, -3.0]).unwrap();
+        assert!((q[1] - 0.0).abs() < 1e-9 && (q[0] - 20.0).abs() < 1e-9, "the nearest point of the bottom edge: {q:?}");
+        let back = point_at_fraction(&l, f).unwrap();
+        assert!((back[0] - 20.0).abs() < 1e-6 && back[1].abs() < 1e-6);
+        translate(&mut l, 100.0, 50.0);
+        let moved = point_at_fraction(&l, f).unwrap();
+        assert!((moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6, "it moved with the shape: {moved:?}");
+        assert!(point_at_fraction(&new_point([0.0, 0.0], 0), 0.3).is_none());
+        assert!(point_at_fraction(&new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap(), 0.3).is_none());
+    }
 }

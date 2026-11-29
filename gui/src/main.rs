@@ -62,6 +62,7 @@ mod usedby;
 mod hoverlink;
 mod histui;
 mod multiopui;
+mod startpt;
 mod objlist;
 mod cutcues;
 #[cfg(test)]

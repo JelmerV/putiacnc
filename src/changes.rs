@@ -36,6 +36,8 @@ pub enum ShapeEdit {
     /// Put on another layer (its name).
     Layer(String),
     Grouped(bool),
+    /// Its start point was placed (true) or taken away (false).
+    Start(bool),
 }
 
 /// One change, with what the window needs to point at it.
@@ -161,6 +163,9 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
                     push(ShapeEdit::Renamed(old.clone()), if a.name.trim().is_empty() { tr_f("{old} lost its name", &[("old", &old)]) } else { tr_f("{old} renamed to {new}", &[("old", &old), ("new", &a.name.trim())]) });
                 }
                 if b.hide != a.hide { push(ShapeEdit::Hidden(a.hide), if a.hide { tr_f("{shape} hidden", &[("shape", &name)]) } else { tr_f("{shape} shown", &[("shape", &name)]) }); }
+                if b.start != a.start {
+                    push(ShapeEdit::Start(a.start.is_some()), if a.start.is_some() { tr_f("{shape}: start point moved", &[("shape", &name)]) } else { tr_f("{shape}: start point back to automatic", &[("shape", &name)]) });
+                }
                 if b.lock != a.lock { push(ShapeEdit::Locked(a.lock), if a.lock { tr_f("{shape} locked", &[("shape", &name)]) } else { tr_f("{shape} unlocked", &[("shape", &name)]) }); }
                 for id in a.ops.iter().filter(|id| !b.ops.contains(id)) {
                     let op = objects::operation_name_of(after, *id).unwrap_or_default();
@@ -379,6 +384,9 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         return tr_f("Rename to {name}", &[("name", &new)]);
     }
     let first = |c: &Change| what(after, c.shape.unwrap_or(0));
+    if let Some(c) = shapes.iter().find(|c| matches!(c.edit, Some(ShapeEdit::Start(_)))) {
+        return if c.edit == Some(ShapeEdit::Start(true)) { tr_f("Move start point of {what}", &[("what", &first(c))]) } else { tr_f("Reset start point of {what}", &[("what", &first(c))]) };
+    }
     let hid = is(&|e| *e == ShapeEdit::Hidden(true));
     if !hid.is_empty() { return count_or(&hid, &first, n_("Hide {n} shapes"), n_("Hide {what}")); }
     let shown = is(&|e| *e == ShapeEdit::Hidden(false));
@@ -480,6 +488,10 @@ mod tests {
         let mut e = d.clone();
         for l in &mut e.loops[1..] { shapes::translate(l, 1.0, 0.0); }
         assert_eq!(label(&d, &e), "Move 2 shapes");
+        let mut e = d.clone();
+        e.loops[0].start = Some(0.4);
+        assert_eq!(label(&d, &e), "Move start point of rectangle");
+        assert_eq!(label(&e, &d), "Reset start point of rectangle");
     }
 
     #[test]

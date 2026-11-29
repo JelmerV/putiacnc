@@ -654,6 +654,9 @@ pub struct LoopData {
     #[serde(default, skip_serializing_if = "is_false")] pub hide: bool,
     /// Locked by the object list: it cannot be moved or changed.
     #[serde(default, skip_serializing_if = "is_false")] pub lock: bool,
+    /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
+    /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub start: Option<f64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
     pub pts: Vec<i64>,
 }
