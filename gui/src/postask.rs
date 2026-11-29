@@ -1,4 +1,4 @@
-//! The question when a project opens whose copy of its machine's own post differs from the installed machine's (phase 4c): use the
+//! The question when a project opens whose copy of its machine's own post differs from the installed machine's: use the
 //! machine's current post, or keep the project's. The facts are the core's (`machines::post_difference`: both posts' names and hashes, the
 //! installed folder, what differs); the answer goes to `App::answer_post_question`. While the window is open, and when it is closed without
 //! an answer, the installed post is in use, and the banner says so.

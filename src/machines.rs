@@ -47,14 +47,6 @@ pub fn bool_prop(m: &Machine, key: &str) -> Option<bool> {
     match m.post_props.get(key).unwrap_or(&def.default) { PropValue::Bool(b) => Some(*b), _ => None }
 }
 
-/// The value of a text property of the machine's post (the machine's, else the default); `None` when the post has no such property.
-pub fn text_prop(m: &Machine, key: &str) -> Option<String> {
-    use crate::post::Post;
-    let p = crate::post::for_machine(m).ok()?;
-    let def = p.properties().iter().find(|d| d.key == key)?;
-    match m.post_props.get(key).unwrap_or(&def.default) { PropValue::Text(t) => Some(t.clone()), _ => None }
-}
-
 /// Sets a property value of the machine's post. A value equal to the post's default is not stored (the machine keeps only what
 /// differs), so switching a setting on and off again gives back the same `machine.json`.
 pub fn set_prop(m: &mut Machine, key: &str, v: PropValue) {
@@ -1121,13 +1113,13 @@ mod tests {
     #[test]
     fn properties_are_read_set_and_kept_minimal() {
         let mut m = Machine::default();
-        assert_eq!((bool_prop(&m, "line_numbers"), bool_prop(&m, "nope"), text_prop(&m, "start_code")), (Some(false), None, Some(String::new())));
+        assert_eq!((bool_prop(&m, "line_numbers"), bool_prop(&m, "nope")), (Some(false), None));
         set_prop(&mut m, "line_numbers", PropValue::Bool(true));
         assert_eq!(bool_prop(&m, "line_numbers"), Some(true));
         set_prop(&mut m, "line_numbers", PropValue::Bool(false));
         assert!(m.post_props.is_empty(), "the default is not stored");
         set_prop(&mut m, "start_code", PropValue::Text("M8".into()));
-        assert_eq!(text_prop(&m, "start_code").as_deref(), Some("M8"));
+        assert_eq!(m.post_props.get("start_code"), Some(&PropValue::Text("M8".into())));
     }
 
     #[test]

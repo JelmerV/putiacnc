@@ -282,7 +282,7 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 }
 
 /// The texts of the machines window that are not drawn by the shared label: they show the help of their control. (Line numbers is a
-/// setting of the post since phase 4c: the Post tab's tests check it.)
+/// setting of the post: the Post tab's tests check it.)
 #[test]
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
@@ -322,7 +322,7 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     assert!(r.0 >= 6, "only {} pairs found", r.0);
 }
 
-/// The Post tab (phase 4c): the post's drop-down beside its label, and every setting of the form, a built-in's (line numbers, arcs, the
+/// The Post tab: the post's drop-down beside its label, and every setting of the form, a built-in's (line numbers, arcs, the
 /// start and end code) and the TX-35's (the switches and the park height with its unit): the help on the control and on its title.
 #[test]
 fn the_post_tab_shows_help_on_the_post_and_its_settings() {

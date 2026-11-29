@@ -1,6 +1,6 @@
 //! The post engine: a [`Program`] rendered with a [`Package`].
 //!
-//! Steps, in the order the generator ran them before the IR:
+//! Steps, in this order (the golden files depend on it):
 //! 1. **Arcs.** Runs of short cuts are fitted as arcs (`arcs::fit_items_from`) on the numbers as the post writes them (in the output
 //!    units, rounded by the X/Y format): over the whole program with the `arcs` property on, else over the trochoidal ranges only;
 //!    nothing when `caps.arcs = "none"` (with a note). The fitter's position comes from the program's moves only (from where the tool
@@ -226,9 +226,9 @@ impl<'a> Renderer<'a> {
                     }
                     Event::Feed { to, .. } | Event::Rapid { to } => { items.push(Item::Other { x: rd(&xf, to.x()), y: rd(&yf, to.y()) }); from.push(i); }
                     Event::Arc(c) => { items.push(Item::Other { x: rd(&xf, c.to.x()), y: rd(&yf, c.to.y()) }); from.push(i); }
-                    // any other event: each line it writes breaks a run, as a line did for the text fitter, but gives no position: the
-                    // position comes from the program's moves only, never from X/Y words in a stop message or a tool name (the text
-                    // fitter read those, phase 4a); an event that writes no line is not there for the fitter
+                    // any other event: each line it writes breaks a run, but gives no position: the position comes from the program's
+                    // moves only, never from X/Y words in a stop message or a tool name; an event that writes no line is not there for
+                    // the fitter
                     _ => {
                         let mut s = Renderer { pkg: self.pkg, prog: self.prog, props: self.props, inch, k, st: State::default(), lines: vec![], source: vec![],
                                                planning: true, tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(), dropped_dwells: 0 };

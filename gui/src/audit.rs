@@ -207,7 +207,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("export", |a| a.export_open = true),
         ("fingers", |a| { all_sel(a); a.fingers.open = true; }),
         ("machines", |a| a.machines_open = true),
-        // phase 4c: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
+        // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
         // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
         ("post tab GRBL", |a| { a.mach_store = putiacnc_core::machines::Store::none(); a.machines_open = true; a.mach_tab = MachTab::Post;
             let id = a.machines.def.clone(); a.mach_sel = id.clone();
@@ -393,8 +393,8 @@ fn cards_in_one_language() {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
         for state in 0..5 {
-            let (busy, legacy, piece) = (state == 1, state == 2, state >= 3);
-            if legacy && kind != "vcarve" || piece && kind != "plug" { continue; }
+            let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
+            if flat_only && kind != "vcarve" || piece && kind != "plug" { continue; }
             for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
@@ -413,7 +413,7 @@ fn cards_in_one_language() {
                             o.p.tool2 = flat.clone(); o.p.rest = flat.clone();
                             o.p.custom = Some(putiacnc_core::model::CustomFeeds { rpm: Some(9000.0), feed: Some(700.0), plunge: Some(200.0), so: Some(30.0) });
                             o.p.custom2 = o.p.custom.clone();
-                        } else if legacy { o.p.flat = Some(1.0); } else if kind == "vcarve" || kind == "inlay" || kind == "plug" { o.p.tool2 = flat.clone(); }
+                        } else if flat_only { o.p.flat = Some(1.0); } else if kind == "vcarve" || kind == "inlay" || kind == "plug" { o.p.tool2 = flat.clone(); }
                         if piece {
                             o.p.piece = Some(putiacnc_core::model::PlugPiece { x: 1234.5678, y: -1234.5678, w: 1234.5678, h: 1234.5678, t: 12.3456, mat: "wood".into(), zr: "ll".into(), zm: "top".into(), zh: 0.0, same: state == 4 });
                         }
@@ -432,7 +432,7 @@ fn cards_in_one_language() {
                     for t in texts(&out.shapes) {
                         // text in the right panel only (a label on the drawing can be drawn under it, clipped to the drawing)
                         if t.text.trim().is_empty() || t.rect.min.x < sw - 470.0 || t.clip.max.x < sw - 30.0 || t.rect.min.y < 70.0 || t.rect.min.y > sh - 40.0 { continue; }
-                        let what = if busy { " with every option" } else if legacy { " with a flat depth and no end mill" } else if piece { " cut from a separate piece" } else { "" };
+                        let what = if busy { " with every option" } else if flat_only { " with a flat depth and no end mill" } else if piece { " cut from a separate piece" } else { "" };
                         let card = cards.iter().filter(|c| c.contains(t.rect.left_center())).min_by(|a, b| a.width().total_cmp(&b.width()));
                         if let Some(c) = card { if t.rect.max.x > c.max.x - 1.0 && t.rect.max.x <= t.clip.max.x + 0.75 {
                             problems.push(format!("{kind}{what} ({}, {sw}x{sh}): \"{}\" runs past the card's border ({:.0} > {:.0})", if inches { "in" } else { "mm" }, t.text.chars().take(50).collect::<String>(), t.rect.max.x, c.max.x - 1.0));

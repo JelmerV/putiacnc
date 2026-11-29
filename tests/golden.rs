@@ -116,7 +116,7 @@ fn vcarve_with_flat_tool_is_an_error() {
 }
 
 // ================================================================================================================
-// The golden matrix (phase 0 of docs/devlog/post-processors-and-machines/spec.md): the full output of every example project and every
+// The golden matrix (tests/golden/README.md): the full output of every example project and every
 // built-in sample, in every built-in dialect, both unit systems, arcs off and on, as one file and split per tool.
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
@@ -144,9 +144,9 @@ mod matrix {
     /// The settings of the machine and job that the matrix keeps fixed and the option cases (below) change.
     #[derive(Clone, Copy)]
     struct Opts {
-        /// Line numbers (the post property `line_numbers`; before phase 4a `Machine.numbered`, which the app copied to `job.numbered`).
+        /// Line numbers (the post property `line_numbers`).
         numbered: bool,
-        /// The machine's own start and end lines (the post properties `start_code` / `end_code`; before phase 4a the machine's).
+        /// The machine's own start and end lines (the post properties `start_code` / `end_code`).
         start: Option<&'static str>,
         end: Option<&'static str>,
         /// The work coordinate system (`job.wcs`); `None` keeps the project's.
@@ -159,9 +159,8 @@ mod matrix {
     const PLAIN: Opts = Opts { numbered: false, start: None, end: None, wcs: None, spin_up: 2.0 };
 
     /// The machine every case runs on, so nothing depends on the local setup: the app's default machine with fixed
-    /// values. Dialect (`post`: the old dialect name, "" = GRBL, written as its built-in post), units and arcs are the case's; `o` is
-    /// `PLAIN` except for the option cases. Line numbers, arcs and the start and end code are the built-in post's properties (phase 4a;
-    /// before, the machine's own settings of those names): the same cases, the same files.
+    /// values. The built-in post, units and arcs are the case's; `o` is `PLAIN` except for the option cases. Line numbers, arcs and the
+    /// start and end code are set as the built-in post's properties.
     fn machine(post: Dialect, units: Units, arcs: bool, o: &Opts) -> Machine {
         let mut m = Machine {
             id: "golden".into(), name: "Golden test machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0,
@@ -360,7 +359,7 @@ mod matrix {
     //
     // The matrix forces the fixed machine's line numbers, start/end code, spin-up and work offset onto every project, and
     // none of its projects pauses, draws with a pen, uses a Corners tool, cuts trochoidal loops, carves a photo or has a
-    // plug on a separate piece. These cases close that gap before the emitter is refactored (phase 1 of the spec). Every
+    // plug on a separate piece. These cases close that gap. Every
     // dialect; metric only unless the units change text the matrix does not show (see tests/golden/README.md).
 
     /// One option case: a small project, the machine options it runs with, and the units and arcs settings it is written in.
@@ -388,11 +387,11 @@ mod matrix {
             Case { slug: "trochoidal", make: trochoidal, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "photo-vcarve", make: photo, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "plug-piece", make: plug_piece, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
-            // phase 3: tool numbers from the machine's tool rack (T5, T7) on the built-in Mach3 / LinuxCNC, the only built-in that writes them
+            // tool numbers from the machine's tool rack (T5, T7) on the built-in Mach3 / LinuxCNC, the only built-in that writes them
             Case { slug: "rack", make: |_| load("rack_two_tools"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
             // one tool numbered on the tool (the second one used, T1), the other by first use: it skips 1 and is T2
             Case { slug: "rack-first-use", make: rack_first_use, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: MACH },
-            // phase 4a: a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
+            // a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
             // (no XY move between): the arc fitter takes the position from the program, not from the words of the stop line
             Case { slug: "arc-start-after-stop", make: |_| arc_start_after_stop(), opts: PLAIN, units: METRIC, arcs: &[true], posts: ALL },
         ]
@@ -429,7 +428,7 @@ mod matrix {
         load_project(&fs::read_to_string(super::data(&format!("{name}.project.json"))).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}")).data
     }
 
-    // ---------- phase 4b: the TX-35 package ----------
+    // ---------- the TX-35 package ----------
 
     /// `tests/data/tx35_two_tools.project.json` on the machine of `examples/machines/tx35` (its own post), with the post's
     /// `stop_spindle_before_tool_change` on (its default) and off: the file exactly as `putia-gcode --machine examples/machines/tx35 -o`

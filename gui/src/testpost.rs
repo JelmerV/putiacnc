@@ -1,4 +1,4 @@
-//! The "Test post" window of the machine manager (phase 4c): the fixed test program (`post::test_program`: two tools, every kind of
+//! The "Test post" window of the machine manager: the fixed test program (`post::test_program`: two tools, every kind of
 //! event, an arc, a stop) as the machine's post writes it, beside the post's own file, both read-only with line numbers, and above them
 //! what the check found: the capabilities, the settings with the machine's values, the post's notes and its errors. It is the report of
 //! `post::check::check_machine`, the function `putia-gcode --check-post <folder>` prints, so the two always agree.

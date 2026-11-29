@@ -1,4 +1,4 @@
-//! Post-processors: a [`Program`] (the generator's events) written as G-code text for one controller (phase 2 of
+//! Post-processors: a [`Program`] (the generator's events) written as G-code text for one controller (the design:
 //! `docs/devlog/post-processors-and-machines/spec.md`).
 //!
 //! Every post implements [`Post`] and declares what its controller can do ([`Caps`]); the generator reads the capabilities before

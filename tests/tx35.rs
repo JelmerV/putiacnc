@@ -1,8 +1,8 @@
-//! Phase 4b: the TX-35 tool-changer package (`examples/machines/tx35/`), safe on the real machine and compared with its VCarve output
+//! The TX-35 tool-changer package (`examples/machines/tx35/`), safe on the real machine and compared with its VCarve output
 //! (`tests/data/tx35/`, read-only).
 //!
 //! - the comparison project (`tests/data/tx35_two_tools.project.json`) carries the folder's machine;
-//! - the program as phase 4a wrote it (`tests/fixtures/tx35-phase4a/`) is refused by the new checks;
+//! - an earlier program for it, with the five faults the safety checks were made for (`tests/fixtures/tx35-phase4a/`), is refused;
 //! - the package's program, as the file is written (`Output::program_text`, CRLF), against the VCarve files: structurally, with the
 //!   allowed differences listed in `ALLOWED`;
 //! - goldens of the comparison project with `stop_spindle_before_tool_change` on and off (`tests/golden/tx35/`).
@@ -395,9 +395,9 @@ fn the_program_is_safe_at_every_tool_change() {
 
 #[test]
 fn the_phase_4a_program_is_refused_by_the_new_checks() {
-    // what phase 4a wrote for rack_two_tools with the spec's manifest (tests/fixtures/tx35-phase4a), read as the export reads it
+    // the earlier program for rack_two_tools with the spec's manifest (tests/fixtures/tx35-phase4a), read as the export reads it
     let dir = root().join("tests/fixtures/tx35-phase4a");
-    let lines = crlf_lines("phase 4a", &std::fs::read_to_string(dir.join("rack_two_tools.nc")).unwrap());
+    let lines = crlf_lines("tx35-phase4a", &std::fs::read_to_string(dir.join("rack_two_tools.nc")).unwrap());
     let post = Package::load("post.toml", &std::fs::read_to_string(dir.join("post.toml")).unwrap()).unwrap();
     let mut c = AtcCheck::new(AtcExpect { stop_before_change: Some(true), length_offset: true, tools: vec![(11, 11), (10, 10)] });
     read(&lines, &post.read_back(Units::Metric), &mut |f| c.fact(f));

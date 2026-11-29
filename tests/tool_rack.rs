@@ -30,7 +30,7 @@ fn projects_without_a_rack_save_without_the_rack_keys() {
     let mut files: Vec<PathBuf> = fs::read_dir(root().join("tests/data")).unwrap().flatten().map(|e| e.path()).collect();
     files.extend(fs::read_dir(root().join("examples/projects")).unwrap().flatten().map(|e| e.path()));
     let mut n = 0;
-    // (the projects made with a tool rack: rack_two_tools, and the TX-35 comparison project of phase 4b)
+    // (the projects made with a tool rack: rack_two_tools, and the TX-35 comparison project)
     for f in files.iter().filter(|f| f.to_string_lossy().ends_with(".project.json") && !f.to_string_lossy().contains("rack_") && !f.to_string_lossy().contains("tx35_")) {
         let p = load_project(&fs::read_to_string(f).unwrap()).unwrap();
         let saved = save_project(&p).unwrap();
@@ -255,7 +255,7 @@ fn a_post_that_changes_tools_with_the_spindle_running_fails_while_the_stop_prope
     assert!(generate_with(&rack(), Units::Metric, &p, &off).is_ok());
     let plain = Package::load("t", &atc_src(TOOL, command).replace("stop_spindle_before_tool_change = { type = \"bool\", default = true, title = \"M5 before M06\" }", "")).unwrap();
     assert!(generate_with(&rack(), Units::Metric, &plain, &no_props()).is_ok(), "no property, no check");
-    // a machine value for a property the package does not have is an error (phase 4a), not a check switched on by its name
+    // a machine value for a property the package does not have is an error, not a check switched on by its name
     let on: BTreeMap<String, PropValue> = [("stop_spindle_before_tool_change".to_string(), PropValue::Bool(true))].into();
     let e = generate_with(&rack(), Units::Metric, &plain, &on).unwrap_err();
     assert!(e.contains("its post property `stop_spindle_before_tool_change` is not a property of the post \"Test ATC\""), "{e}");
@@ -263,8 +263,8 @@ fn a_post_that_changes_tools_with_the_spindle_running_fails_while_the_stop_prope
 
 #[test]
 fn a_user_post_is_refused_in_inches() {
-    // user posts are mm only (phase 4a): the package's formats are not lengths, so in inches it would write mm numbers under G20, which
-    // the cross-check refused (phase 3); now the export says why before anything is written
+    // user posts are mm only: the package's formats are not lengths, so in inches it would write mm numbers under G20, which the
+    // cross-check would refuse; the export says why before anything is written
     let e = generate_with(&rack(), Units::Imperial, &atc(TOOL, COMMAND), &no_props()).unwrap_err();
     assert!(e.starts_with("machine \"My CNC machine\": its post \"Test ATC\" writes millimetres only") && e.contains("G-code units to mm"), "{e}");
     // the built-ins keep inches
@@ -331,7 +331,7 @@ fn the_cross_check_reads_every_move_of_a_real_program() {
 #[test]
 fn the_spindle_stop_property_comes_from_the_machine() {
     // the test ATC package as the machine's own post, carried by the project's machine copy: generate() writes with it and reads the
-    // machine's property values (before phase 4a only tests could set them)
+    // machine's property values
     let command = "?spindle_on: {S}M03\n?spindle_off: G4 P0\n?stop: M0\n?optional_stop: M1";
     let mut d = rack();
     let m = d.machine.as_mut().unwrap();

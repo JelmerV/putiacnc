@@ -1,4 +1,4 @@
-//! The motion cross-check (phase 3 of `docs/devlog/post-processors-and-machines/spec.md`): the moves the post wrote, as `verify` reads them back from the
+//! The motion cross-check (`docs/devlog/post-processors-and-machines/spec.md`, "Verification"): the moves the post wrote, as `verify` reads them back from the
 //! final text, must be the program's moves, in order. A post that drops, swaps, mis-scales or bends a move stops the export.
 //!
 //! `verify::read` parses the text (it shares no code with the generator or the post engine) and hands each move line to a
@@ -368,7 +368,7 @@ mod tests {
         let rb = ReadBack { motion_always: false, ..ReadBack::default() };
         let head = "G21\nG0Z5.000\nM3S1000\nG0X10.000Y10.000\nG0Z5.000\nM5\n";
         assert_eq!(check_with(&ev, &format!("{head}G0Z29.520\nG0X0.000Y0.000\nM30"), &rb, 1.0, &[]), Ok(5));
-        // across first, both at once, or the height left out (as phase 4a's TX-35 program ended: tests/fixtures/tx35-phase4a): refused
+        // across first, both at once, or the height left out (as an early TX-35 program ended: tests/fixtures/tx35-phase4a): refused
         for (tail, line) in [("G0X0.000Y0.000\nG0Z29.520", 7), ("G0X0.000Y0.000Z29.520", 7), ("G0X0.000Y0.000", 7)] {
             let e = check_with(&ev, &format!("{head}{tail}\nM30"), &rb, 1.0, &[]).unwrap_err();
             assert!(e.contains(&format!("line {line} ")) && e.contains("the lift to the park height") && e.contains("Z29.5200"), "{tail}: {e}");

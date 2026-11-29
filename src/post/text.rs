@@ -27,8 +27,8 @@ impl Format {
         match self.decimals(inch) { Some(d) => to_fixed(v, d as usize), None => v }
     }
 
-    /// Writes `v` (in mm, or already in the output units when `in_units`). The order is that of the generator before the IR: the mm
-    /// value divided by the units factor, rounded with `to_fixed` (JavaScript's ties), then written.
+    /// Writes `v` (in mm, or already in the output units when `in_units`). In this order (the golden files depend on it): the
+    /// mm value divided by the units factor, rounded with `to_fixed` (JavaScript's ties), then written.
     pub fn write(&self, out: &mut String, v: f64, inch: bool, k: f64, in_units: bool) {
         let v = if self.length && !in_units { v / k } else { v };
         match self.decimals(inch) {

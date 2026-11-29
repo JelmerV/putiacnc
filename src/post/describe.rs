@@ -1,4 +1,4 @@
-//! What a post means for the person, in words (phase 4c): its capabilities in one line for the machine manager ([`caps_summary`]), and
+//! What a post means for the person, in words: its capabilities in one line for the machine manager ([`caps_summary`]), and
 //! what to know before saving a program written with it, for the export window ([`export_info`]).
 use super::{ArcSupport, CommentStyle, DwellUnit, LineEnding, Package, Post, SpindleCtl, ToolChangeMode};
 use crate::i18n::{tr, tr_f};
@@ -65,7 +65,7 @@ pub fn export_info(data: &ProjectData, outs: &[&Output], split: bool) -> Result<
         let what = if c.length_offset { tr("slots and measured length offsets") } else { tr("slots") };
         warnings.push(if s.is_empty() { tr_f("Tool changer: check the tool rack's {what} on the machine before you run it.", &[("what", &what)]) }
                       else { tr_f("Tool changer: check the tool rack's {what} on the machine before you run it: {slots}.", &[("what", &what), ("slots", &s.join(", "))]) });
-        // split files are generated one by one, so a tool numbered by first use can get another number in each file (phase 3)
+        // split files are generated one by one, so a tool numbered by first use can get another number in each file
         let first_use = outs.iter().any(|o| o.program.events.iter().any(|e| matches!(e, Event::ToolChange { tool } if tool.from == NumberFrom::FirstUse)));
         if split && first_use {
             warnings.push(tr("Some tools have no rack slot and are numbered by first use, and each file is numbered on its own: a tool can have another number in each file. Give them slots in the tool rack to keep one number.").into());
