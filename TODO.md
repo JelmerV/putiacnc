@@ -83,8 +83,10 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
 - [x] Maintainer tags and publishes (0.3.2 is out).
 
 ## Project page
-- [x] Project page is up at `https://tonyrh.github.io/putiacnc/` (GitHub Pages from `main` / `/docs`), verified in Google Search Console with the meta tag in `docs/site/index.html`, sitemap submitted, repo Website field set. Waiting for Google to index it.
-- [ ] The page moved to `docs/site/`. A branch deploy only publishes `/` or `/docs`, so before this reaches the repository that serves the page: Settings → Pages → Source: "GitHub Actions", and put back the push trigger in `.github/workflows/pages.yml`.
+- [ ] This fork has no project page yet (parked): the README, the About window, the metainfo and the issue form link the repository.
+  `docs/site/` is the upstream page with this repository's links, marked parked. To publish it: Settings → Pages → Source: "GitHub
+  Actions", put back the push trigger in `.github/workflows/pages.yml`, then point the README, `gui/src/about.rs` and the metainfo's
+  homepage at the page.
 
 ## Later
 - [ ] macOS notarization.

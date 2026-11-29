@@ -30,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>PutiaCNC</string>
   <key>CFBundleDisplayName</key><string>PutiaCNC</string>
-  <key>CFBundleIdentifier</key><string>io.github.tonyrh.putiacnc</string>
+  <key>CFBundleIdentifier</key><string>io.github.jelmerv.putiacnc</string>
   <key>CFBundleExecutable</key><string>putiacnc</string>
   <key>CFBundleIconFile</key><string>putiacnc</string>
   <key>CFBundleVersion</key><string>$VER</string>

@@ -144,9 +144,9 @@ type Setup = fn(&mut App);
 
 /// A release as the update window shows it: notes with long lines and a list, and a download for this platform (or not).
 fn release(asset: bool) -> Release {
-    Release { version: "0.4.0".into(), page: "https://github.com/tonyrh/putiacnc/releases/tag/v0.4.0".into(),
-        notes: "## What's new in 0.4.0\n\n### New\n- **Setup assistant.** The first time you start PutiaCNC, a short assistant sets up your units, your machine and a starter set of tools.\n- **Quick tour.** Help, then Quick tour: eight short steps that outline the tools, the panels, the view tabs and the status bar.\n\n### Fixed\n- A long imported file name no longer widens the left panel.".into(),
-        asset: if asset { Some(("PutiaCNC-0.4.0-x86_64.AppImage".into(), "https://example.invalid/PutiaCNC-0.4.0-x86_64.AppImage".into())) } else { None } }
+    Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/putiacnc/releases/tag/v0.9.0".into(),
+        notes: "## What's new in 0.9.0 (a sample release for the screenshots)\n\n### New\n- **A long first entry.** It runs on past the width of the window, so that the screenshot shows how the notes wrap: two lines or more, with the bullet hanging.\n- **A second entry.** Short.\n\n### Fixed\n- A third entry, under its own heading.".into(),
+        asset: if asset { Some(("putiacnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/putiacnc-0.9.0-x86_64.AppImage".into())) } else { None } }
 }
 
 /// The TX-35 of `examples/machines/tx35` in the app's machine list (read from its folder, kept in memory only: these apps never write
@@ -265,7 +265,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("updates available, no download", |a| { a.updater.open = true; a.updater.status = Status::Available(release(false)); }),
         ("updates downloading", |a| { a.updater.open = true; a.updater.status = Status::Downloading(release(true)); }),
         ("updates installed", |a| { a.updater.open = true; a.updater.status = Status::Installed(release(true)); }),
-        ("updates failed", |a| { a.updater.open = true; a.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/tonyrh/putiacnc/releases/latest): connection timed out".into()); }),
+        ("updates failed", |a| { a.updater.open = true; a.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into()); }),
         ("unsaved changes", |a| { a.modified = true; a.pending = Some(crate::app::Action::Quit); }),
         ("unsaved changes, long name", |a| { a.modified = true; a.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.pending = Some(crate::app::Action::Quit); }),
         ("setup 1", |a| { a.setup.open = true; a.setup.step = 0; }),

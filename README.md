@@ -5,11 +5,34 @@
 
 # PutiaCNC
 
-**Project page: <https://tonyrh.github.io/putiacnc/>**
+A fork of PutiaCNC by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)), with machine-bound post processors and
+tool changer support. GPL-3.0-or-later.
 
-A CNC toolpath studio for GRBL machines (with Mach3 / LinuxCNC and Marlin output too), written in Rust. Draw or import shapes, assign operations
-(profile, pocket, V-carve, drill, inlay, 3D relief), preview the result in 2D and in a simulated 3D view of the machined
-stock, and export G-code. Projects are saved as JSON files (`"app": "putia-cnc"`).
+A CNC toolpath studio written in Rust. Draw or import shapes, assign operations (profile, pocket, V-carve, drill, inlay, 3D relief),
+preview the result in 2D and in a simulated 3D view of the machined stock, and export G-code through the post processor of your
+machine. Projects are saved as JSON files (`"app": "putia-cnc"`). There is no project page yet: this repository is the place for
+downloads, problems and the source.
+
+## What this fork adds
+
+- **A post processor per machine.** Each machine picks the post that writes its G-code: one of the built-ins (GRBL, grblHAL, FluidNC,
+  Mach3 / LinuxCNC, Marlin) or a post package of its own (`post.toml`: capabilities, number formats, words and a template per event;
+  see [docs/posts/authoring.md](docs/posts/authoring.md)). A post's settings (line numbers, arcs, your start and end code, and any the
+  post declares) are set per machine, and **Test post** shows the program the post writes and what it found.
+- **A tool rack.** A machine with a tool changer has a rack: which tool sits in which slot (`T`) and its length offset register
+  (`H`). The program writes them, and the export checks them (a slot used twice, a tool not in the rack, a tool change without its
+  offset) before anything is saved.
+- **The TX-35 tool changer** as a ready machine folder (`examples/machines/tx35/`), compared line by line with the G-code its VCarve
+  post writes, with safe tool changes (`M5` before `M06`, the first move after a change across, then down).
+- **Machines as files.** A machine is a folder (`machine.json`, and `post.toml` for a post of its own); `.putiamachine` exports and
+  imports one, with a preview of what it holds before it is imported.
+- **Stronger export checks.** The G-code is read back independently of the generator and the post: the moves must be the program's
+  (the motion cross-check), and a tool changer's program must change tools safely.
+- **The command line.** `putia-gcode` writes a project with its machine's post, with `--machine <folder>` to use another machine and
+  `--check-post` to lint a post (see [Command line](#command-line)).
+- The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
+
+Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.
 
 ![2D design: a rounded plate with a pocketed name and four drilled holes](docs/site/screenshot-2d.png)
 *2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
@@ -29,7 +52,7 @@ The workspace has two crates:
 
 ## The desktop app
 
-**Download:** the [Releases page](https://github.com/tonyrh/putiacnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
+**Download:** this repository's [Releases page](https://github.com/JelmerV/putiacnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
 
 ### Features
 
@@ -55,14 +78,14 @@ The workspace has two crates:
 
 **Tools and machines**
 - Tool libraries with imperial and metric bits, a chip-load estimate, search, and ready-made libraries (CMT, Amana, Bosch, Freud, Whiteside, Diablo, generic, and pens and markers for plotting) in `libraries/`.
-- Machine profiles: work area, GRBL, Mach3 / LinuxCNC or Marlin dialect, acceleration and top speeds, work coordinate system (G54 to G59), units, line numbers, G2/G3 arcs, safe Z, spindle and feed limits, and your own start and end G-code. Export and import them as files, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
+- Machines (File → Machines): work area, acceleration and top speeds, units, safe Z, spindle and feed limits; the **Post** tab picks the machine's post processor and sets its settings (line numbers, G2/G3 arcs, your own start and end G-code, and the post's own), and the **Tool rack** tab says which tool is in which slot. Export and import a machine as a `.putiamachine` file, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
 
 **Everything else**
 - A setup assistant on first run, a quick tour and five sample projects (Generate → Sample projects: name plate, finger-joint box, 3D relief, relief from shapes, oval sign); a printable setup sheet (File → Setup sheet) with the stock, tools in order, operations and a checklist.
 - Preferences (File → Preferences): theme (light, dark, or following the desktop), language, whether to show the navigation hints and the explanations in the cards, lengths in millimetres or inches (decimals or fractions, with the number of decimals and the smallest fraction as settings), speed units, and the folders for projects, imports and G-code.
-- G-code tab with a time estimate, optional inches and line numbers; project notes; keyboard shortcuts (F1); check for updates (only when you ask); window and panel layout remembered between sessions.
+- G-code tab with a time estimate, optional inches and line numbers; project notes; keyboard shortcuts (F1); check for updates (this repository's releases, only when you ask); window and panel layout remembered between sessions.
 
-Help → About shows the version, licence, links, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
+Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
 
 The full list, with every option, is in [docs/features.md](docs/features.md).
 
@@ -118,8 +141,9 @@ post's. `--check-post` lints a post and prints the test program it writes ([docs
 
 # putiacnc-core
 
-The calculation core of PutiaCNC, in Rust: project model, geometry and GRBL G-code generation.
-It turns a project into G-code (GRBL, Mach3 or LinuxCNC); its output is pinned by snapshot tests and checked by an independent G-code verifier.
+The calculation core of PutiaCNC, in Rust: project model, geometry and G-code generation.
+It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
+golden files and read back by an independent G-code verifier. How the parts fit: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What's in it
 
@@ -135,10 +159,13 @@ It turns a project into G-code (GRBL, Mach3 or LinuxCNC); its output is pinned b
 | `src/reliefshapes.rs` | Relief from shapes: closed shapes to a height map (flat, rounded, dome, slope profiles; holes by nesting). |
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
+| `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
+| `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.putiamachine`; tool numbers and length offsets from the rack. |
+| `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
 | `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]`, `putia-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
-| `tests/golden.rs` | Golden tests: snapshots of the generator's own output. |
-| `tests/data/` | Eight projects with their reference G-code and time estimate. |
+| `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
+| `tests/data/` | The test projects, eight with their reference G-code and time estimate. |
 
 Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers (`src/shapes.rs`), tool and machine libraries (`src/toollib.rs`, `src/machines.rs`) and the height-field simulation behind the 3D preview (`src/sim.rs`).
 
@@ -176,8 +203,9 @@ Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owne
 them; the names are used only to say which bits the ready-made library entries match. The libraries hold part numbers and dimensions
 taken from the makers' published catalogs, booklets and web pages. The feeds, speeds and notes are the author's own conservative
 starting values, not the makers' recommendations. If you are a rights holder and want a library or a bit removed or corrected,
-open an issue on GitHub.
+open an issue in [this repository](https://github.com/JelmerV/putiacnc/issues).
 
 ## License
 
-PutiaCNC is free software, released under the GNU General Public License v3.0 or later. See `LICENSE`.
+PutiaCNC is free software, released under the GNU General Public License v3.0 or later. See `LICENSE`. This fork builds on the work
+of tonyrh and the upstream PutiaCNC ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)).
