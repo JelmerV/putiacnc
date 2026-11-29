@@ -9,7 +9,7 @@ impl App {
     pub fn open(&mut self, path: &str) {
         self.error = None;
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| load_project(&s)) {
-            Ok(p) => { self.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); }
+            Ok(p) => { self.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); self.restore_workspace(path); }
             Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.prefs.recent.retain(|r| r != path); }
         }
     }
@@ -26,6 +26,8 @@ impl App {
 
     pub fn perform(&mut self, a: Action) {
         self.pending = None;
+        // the project being left keeps its window arrangement for next time
+        self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
             Action::Open(p) => { self.path = p.clone(); self.open(&p); }
@@ -443,7 +445,7 @@ impl App {
         p.data.tools.retain(|t| used.contains(&t.id));
         if let Some(o) = &self.output { p.data.gcode = o.gcode(); }
         match save_project(&p).and_then(|s| std::fs::write(&self.path, s).map_err(|e| e.to_string())) {
-            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); }
+            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }

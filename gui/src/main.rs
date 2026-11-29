@@ -63,6 +63,7 @@ mod hoverlink;
 mod histui;
 mod multiopui;
 mod startpt;
+mod wsui;
 #[cfg(test)]
 mod disabled_lint;
 mod objlist;
@@ -244,6 +245,7 @@ impl App {
         }
 
         // window close button: ask first when there are unsaved changes
+        if ctx.input(|i| i.viewport().close_requested()) { self.remember_workspace(true); }
         if ctx.input(|i| i.viewport().close_requested()) && self.modified && !self.quit_ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(app::Action::Quit);

@@ -77,4 +77,6 @@ pub mod multiop;
 
 pub mod why;
 
+pub mod workspace;
+
 pub mod op_presets;

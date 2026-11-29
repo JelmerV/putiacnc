@@ -148,6 +148,7 @@ impl App {
 
     /// Called every frame: writes the settings to disk when something changed (not while a mouse button is down).
     pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
+        if !ctx.input(|i| i.pointer.any_down()) { self.remember_workspace(false); }
         let mut s = self.prefs.clone();
         s.sidebar_collapsed = crate::widgets::sidebar_collapsed(ctx);
         s.update_check = self.updater.auto;
