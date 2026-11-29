@@ -30,9 +30,8 @@ pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
     let ids: Vec<i64> = data.ops.iter().filter(|o| is_piece_op(o)).map(|o| o.id).collect();
     if ids.is_empty() { return (data.clone(), vec![]); }
     let mut main = data.clone();
-    let removed: Vec<usize> = data.loops.iter().enumerate().filter(|(_, l)| ids.contains(&l.op)).map(|(i, _)| i).collect();
-    main.loops.retain(|l| !ids.contains(&l.op));
-    crate::shapes::tabs_after_delete(&mut main.ops, &removed);
+    let keep:Vec<i64>=data.ops.iter().filter(|o|!ids.contains(&o.id)).map(|o|o.id).collect();
+    crate::shapes::retain_operation_geometry(&mut main,&keep,true);
     let mut pieces = Vec::new();
     for (k, o) in data.ops.iter().enumerate() {
         let Some(pc) = (if is_piece_op(o) { o.p.piece.as_ref() } else { None }) else { continue };
@@ -40,7 +39,7 @@ pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
         let pc = &pc.effective(&data.stock);
         let mut d = data.clone();
         d.stock = pc.stock();
-        d.loops = data.loops.iter().filter(|l| l.op == o.id).cloned().map(|mut l| { crate::shapes::translate(&mut l, -pc.x, -pc.y); l }).collect::<Vec<LoopData>>();
+        d.loops = data.loops.iter().filter(|l| l.uses_operation(o.id)).cloned().map(|mut l| { l.set_operation(o.id);crate::shapes::translate(&mut l, -pc.x, -pc.y); l }).collect::<Vec<LoopData>>();
         // a piece that takes the main stock's place sits among the same clamps; one beside it stands where it is drawn, so the
         // clamps are seen from its own corner
         if !same { for c in d.clamps.iter_mut() { c.x -= pc.x; c.y -= pc.y; } }

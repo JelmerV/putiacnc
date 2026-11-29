@@ -297,15 +297,15 @@ pub fn place(app: &mut App) {
     };
     let first = t.content.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(24).collect::<String>();
     let name = format!("Text: {first}");
-    app.hist.record(&app.project.data);
+    app.hist.record_named(&app.project.data, putiacnc_core::i18n::tr("Place text"));
     if let Some(gid) = app.text.edit {
         let d = &mut app.project.data;
         let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
-        let first_op = old.first().map(|&i| d.loops[i].op).unwrap_or(0);
+        let first_ops = old.first().map(|&i| d.loops[i].ops.clone()).unwrap_or_default();
         let same = old.len() == loops.len();
         for (k, l) in loops.iter_mut().enumerate() {
             l.grp = Some(gid);
-            l.op = if same { d.loops[old[k]].op } else { first_op };
+            l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
         }
         if same {
             // the same number of letters: they take each other's place, so tabs and order stay as they are
@@ -323,7 +323,7 @@ pub fn place(app: &mut App) {
         let op = 0;
         let gid = app.project.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
         app.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name, locked: false, text: Some(spec) });
-        for l in &mut loops { l.op = op; l.grp = Some(gid); }
+        for l in &mut loops { l.set_operation(op); l.grp = Some(gid); }
         app.stamp_layer(&mut loops);
         let start = app.project.data.loops.len();
         app.project.data.loops.extend(loops);
@@ -364,7 +364,7 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Convert text to outlines"));
         for l in self.project.data.loops.iter_mut().filter(|l| l.grp == Some(gid)) { l.grp = None; }
         self.project.data.groups.retain(|g| g.id != gid);
         self.touch();
@@ -602,7 +602,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             crate::toolmgr::rlabel(ui, lw, tr("Height"));
             ui.horizontal(|ui| {
                 let fitted = t.fit_on && t.flow == Flow::Straight;
-                ui.add_enabled_ui(!fitted, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.size, 0.5, 500.0, 0.1, 2, ""); });
+                crate::widgets::why_ui(ui.add_enabled_ui(!fitted, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.size, 0.5, 500.0, 0.1, 2, ""); }), fitted.then(|| tr("The size follows the width while Fit to width is on")));
                 ui.weak(format!("{}{}", crate::widgets::len_unit(ui), if fitted { tr(", from the width") } else { tr(", capital letters") }));
             });
             ui.end_row();
@@ -623,7 +623,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         else if t.kerning { tr_f("kerning on · letters {l} · words {w}", &[("l", &crate::panels::fmt_num(t.letter_pct)), ("w", &crate::panels::fmt_num(t.word_pct))]) }
         else { tr_f("kerning off · letters {l} · words {w}", &[("l", &crate::panels::fmt_num(t.letter_pct)), ("w", &crate::panels::fmt_num(t.word_pct))]) };
         section(ui, &mut t.sections, "spacing", tr("Spacing"), &sum_spacing, |ui| {
-            ui.add_enabled_ui(!line_font, |ui| crate::widgets::check(ui, &mut t.kerning, tr("Kerning"))).inner.tip(tr("Move pairs of letters like AV, To or Ty together or apart the way the font says (not every font has the information)"));
+            crate::widgets::why_ui(ui.add_enabled_ui(!line_font, |ui| crate::widgets::check(ui, &mut t.kerning, tr("Kerning"))), line_font.then(|| tr("This single-line font has no kerning information"))).inner.tip(tr("Move pairs of letters like AV, To or Ty together or apart the way the font says (not every font has the information)"));
             ui.add_space(4.0);
             grid("text_spacing").show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Letters"));
@@ -658,7 +658,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     crate::toolmgr::rlabel(ui, lw, tr("Width"));
                     ui.horizontal(|ui| {
                         crate::widgets::check(ui, &mut t.fit_on, tr("Fit to"));
-                        ui.add_enabled_ui(t.fit_on, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.fit_w, 1.0, 5000.0, 1.0, 1, ""); });
+                        crate::widgets::why_ui(ui.add_enabled_ui(t.fit_on, |ui| { crate::widgets::len(ui, [60.0, 24.0], &mut t.fit_w, 1.0, 5000.0, 1.0, 1, ""); }), (!t.fit_on).then(|| tr("Turn on Fit to width first")));
                         ui.weak(crate::widgets::len_unit(ui));
                     }).response.tip(tr("Sets the height so the longest line is exactly this wide"));
                     ui.end_row();
@@ -666,7 +666,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if t.flow == Flow::Shape {
                     crate::toolmgr::rlabel(ui, lw, tr("Shape"));
                     ui.horizontal(|ui| {
-                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below. It is taken as it is now: if the shape changes, press again"));
+                        let b = ui.add_enabled(pick_shape.is_some(), egui::Button::new(tr("Use the selected shape"))).on_disabled_hover_text(tr("Select a closed shape in the drawing first")).on_hover_text(tr("Click a closed shape in the drawing (an oval, a rounded rectangle, any outline), or select it and press this: the text follows its edge, on the side chosen below. It is taken as it is now: if the shape changes, press again"));
                         if b.clicked() { if let Some(p) = &pick_shape { t.path = p.clone(); } }
                         ui.weak(if t.path.len() >= 3 { tr("set") } else { tr("none yet") });
                     });
@@ -689,7 +689,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     }
                     crate::toolmgr::rlabel(ui, lw, tr("Position"));
                     ui.horizontal(|ui| {
-                        crate::widgets::num(ui, [60.0, 24.0], &mut t.arc_deg, -360.0, 720.0, 1.0, 1, "");
+                        crate::widgets::num_kind(ui, [60.0, 24.0], &mut t.arc_deg, -360.0, 720.0, 1.0, 1, "", crate::widgets::NumberKind::Angle);
                         ui.weak(tr("° (90 top, 270 bottom)"));
                     }).response.tip(tr("Where the text sits round the circle: 0 is the right, 90 the top, 180 the left, 270 the bottom"));
                     ui.end_row();
@@ -722,7 +722,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 });
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Angle"));
-                ui.horizontal(|ui| { crate::widgets::num(ui, [60.0, 24.0], &mut t.angle, -360.0, 360.0, 1.0, 1, ""); ui.weak(tr("degrees, counter-clockwise")); });
+                ui.horizontal(|ui| { crate::widgets::num_kind(ui, [60.0, 24.0], &mut t.angle, -360.0, 360.0, 1.0, 1, "", crate::widgets::NumberKind::Angle); ui.weak(tr("degrees, counter-clockwise")); });
                 ui.end_row();
             });
         });
@@ -745,7 +745,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(egui::Color32::from_rgb(0xe0, 0x8a, 0x2a), e); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).clicked() { do_place = true; }
+            if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).on_disabled_hover_text(tr("Type some text first")).clicked() { do_place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });
@@ -1214,9 +1214,9 @@ mod tests {
         let mut p = putiacnc_core::shapes::default_op_params(&v);
         p.kind = "vcarve".into(); p.depth = 3.0; p.flat = Some(1.0); p.tool2 = Some(flat);
         d.ops.clear();
-        d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
-        for l in d.loops.iter_mut() { l.op = 1; }
+        for l in d.loops.iter_mut() { l.set_operation(1); }
         let f = putiacnc_core::ProjectFile { app: "putia-cnc".into(), v: 2, name: "V-carve flat floor".into(), data: d.clone() };
         std::fs::write("/mnt/user-data/outputs/vcarve-flat-floor.project.json", serde_json::to_string(&f).unwrap()).unwrap();
     }

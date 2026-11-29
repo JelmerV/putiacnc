@@ -105,7 +105,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).clicked() { place = true; }
+            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).on_disabled_hover_text(tr("The file could not be read: see the message above")).clicked() { place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });

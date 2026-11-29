@@ -5,7 +5,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 ## 0.8.0
 
-The G-code is now written by a post processor that belongs to the machine, and machines with a tool changer get a tool rack.
+The G-code is now written by a post processor that belongs to the machine, machines with a tool changer get a tool rack, and
+designing is quicker: shared geometry, named objects, presets and a review before export.
 
 ### Upgrading
 
@@ -20,6 +21,26 @@ The G-code is now written by a post processor that belongs to the machine, and m
 - Machine files: a machine is now exported and imported as one `.putiamachine` file. The older `.json` machine files do not import.
 - The app id is `io.github.jelmerv.putiacnc` (desktop file, icons, AppStream), so this fork installs beside an upstream PutiaCNC. The
   update check looks at this repository's releases only.
+
+### Designing and editing
+
+- **Shared geometry**: one outline can be used by several operations (a profile and a pocket on the same shape) without copies;
+  the selection shows the operations that use it, with attach, detach and a jump to each. Deleting a shape first says which
+  operations lose it, with "Detach from this operation" instead.
+- **Names and an object list**: name outlines ("Outer edge", "Lettering"); find, select, hide and lock them in a list.
+- **Operation presets**: save an operation's settings and cutter as a named preset and apply it to other shapes; an operation shows
+  whether it still matches its preset, with reapply and update.
+- **Seeing the cut while designing**: hovering a shape, an operation or a path highlights the others; cutting-direction arrows,
+  start markers and labels from the generated moves; a profile's start point can be dragged along its outline; the operations an
+  edit has made out of date are marked as updating.
+- **Moving and ordering**: alignment guides and clear-gap measurements while moving; operations reordered by dragging; several
+  operations edited at once ("Mixed" where they differ); precision number fields with units and calculations, Escape restores the
+  value.
+- **Finding things and undoing them**: a command palette (Ctrl+K); named undo steps ("Resize rectangle") with a preview of what undo
+  changes; every greyed-out control says why it cannot be used.
+- **Saving and exporting**: projects save as `.putia` (`.putiacnc` and `.json` projects still open); a quiet save state and the age
+  of the recovery copy; a comparison with the last saved version; each project reopens with the workspace it was left in; a review of
+  the stock, zero, operations, tools, time and warnings before exporting.
 
 ### Post processors per machine
 

@@ -21,6 +21,7 @@ const LEFT: &[Section] = &[
         (n_("Esc or right-click"), n_("Cancel, deselect, back to Select (right-click on a shape: its menu)")),
     ]),
     (n_("Project"), &[
+        (n_("Ctrl+K"), n_("Command palette")),
         (n_("Ctrl+N"), n_("New project")),
         (n_("Ctrl+O"), n_("Open project")),
         (n_("Ctrl+S"), n_("Save")),
@@ -41,6 +42,7 @@ const RIGHT: &[Section] = &[
     (n_("Editing"), &[
         (n_("Ctrl+Z"), n_("Undo (any change)")),
         (n_("Ctrl+Shift+Z"), n_("Redo (also Ctrl+Y)")),
+        (n_("Ctrl+H"), n_("History: every step by name")),
         (n_("Ctrl+A"), n_("Select all")),
         (n_("Ctrl+D"), n_("Duplicate")),
         (n_("Ctrl+G"), n_("Group the selection")),
@@ -49,10 +51,12 @@ const RIGHT: &[Section] = &[
         (n_("Arrows"), n_("Nudge by the snap step (Shift: ×10)")),
         ("F", n_("Fit the stock in view")),
         ("F1", n_("This window")),
+        ("F2", n_("Rename the selected object")),
     ]),
     (n_("Drawing and selecting"), &[
         (n_("Click"), n_("Select a shape")),
         (n_("Shift+Click"), n_("Add to or remove from the selection")),
+        (n_("Alt+Click"), n_("Cycle overlapping objects (also Ctrl-click)")),
         (n_("Drag"), n_("Box-select, or move the selection")),
         (n_("Shift+Handle"), n_("Resize keeping proportions")),
         (n_("Alt+Handle"), n_("Resize from the centre")),

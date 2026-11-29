@@ -8,7 +8,8 @@ use putiacnc_core::model::ProjectData;
 pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -> (f32, f32) {
         // ---- stock -------------------------------------------------------------------
         ui.separator();
-        ui.heading(tr("Stock"));
+        let stock_w = ui.available_width();
+        if !crate::widgets::sidebar_header(ui, "stock", tr("Stock")) { return (stock_w, stock_w - 12.0); }
         let sp = ui.spacing().item_spacing.x;
         let font = egui::TextStyle::Body.resolve(ui.style());
         let text_w = |ui: &Ui, s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
@@ -108,10 +109,11 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
 pub(super) fn clamps_card(ui: &mut Ui, d: &mut ProjectData, show_clamps: &mut bool, stock_w: f32, frame_w: f32, changed: &mut bool) {
         // ---- clamps ------------------------------------------------------------------
         ui.add_space(6.0);
+        let mut open = true;
         ui.horizontal(|ui| {
             // the small text sits on the heading's baseline instead of floating at its middle
             let hg = ui.fonts(|f| f.row_height(&egui::TextStyle::Heading.resolve(ui.style())));
-            ui.heading(tr("Clamps"));
+            open = crate::widgets::sidebar_header(ui, "clamps", tr("Clamps"));
             let g = ui.painter().layout_no_wrap(tr("keep-out zones").to_string(), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().weak_text_color());
             let (r, resp) = ui.allocate_exact_size(egui::vec2(g.size().x, hg), egui::Sense::hover());
             ui.painter().galley(egui::pos2(r.min.x, r.max.y - g.size().y), g, ui.visuals().weak_text_color());
@@ -121,6 +123,7 @@ pub(super) fn clamps_card(ui: &mut Ui, d: &mut ProjectData, show_clamps: &mut bo
                 if small_icon_button(ui, if *show_clamps { Icon::Eye } else { Icon::EyeOff }, true, tip).clicked() { *show_clamps = !*show_clamps; }
             });
         });
+        if !open { return; }
         let clamp_inner_w = frame_w - 22.0;
         egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);

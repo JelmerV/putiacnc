@@ -27,7 +27,7 @@ fn op(d: &mut ProjectData, kind: &str, depth: f64, tool_id: &str, pass: f64) -> 
     p.kind = kind.into(); p.depth = depth;
     if pass > 0.0 { p.pass_depth = Some(pass); }
     d.oid += 1;
-    d.ops.push(Operation { id: d.oid, p });
+    d.ops.push(Operation { name: String::new(), id: d.oid, p });
     d.act = d.oid;
     d.oid
 }

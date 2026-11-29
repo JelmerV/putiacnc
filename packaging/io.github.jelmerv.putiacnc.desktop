@@ -5,6 +5,6 @@ Comment=CNC toolpath studio with machine-bound post processors
 Exec=putiacnc %f
 Icon=io.github.jelmerv.putiacnc
 Categories=Graphics;Engineering;
-MimeType=application/json;
+MimeType=application/x-putiacnc-project;
 Terminal=false
 StartupWMClass=io.github.jelmerv.putiacnc

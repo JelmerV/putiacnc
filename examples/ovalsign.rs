@@ -49,7 +49,7 @@ fn main() {
         let mut p = shapes::default_op_params(tool);
         p.kind = kind.into(); p.depth = depth;
         if kind == "outside" { p.tabs = true; p.tab_n = Some(4.0); p.tab_w = Some(6.0); p.tab_h = Some(3.0); p.pass_depth = Some(3.0); }
-        d.ops.push(Operation { id, p });
+        d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };
     op(d, 1, "vcarve", &vbit, 2.4);

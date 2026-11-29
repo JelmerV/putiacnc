@@ -19,7 +19,7 @@ fn busy_project(n: usize) -> App {
     let tool = d.tools[0].id.clone();
     let mut p = shapes::default_op_params(&tool);
     p.kind = "pocket".into(); p.depth = 6.0;
-    d.ops.push(Operation { id: 1, p });
+    d.ops.push(Operation { name: String::new(), id: 1, p });
     d.loops.clear();
     for i in 0..n {
         let (col, row) = (i % 18, i / 18);

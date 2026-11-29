@@ -31,7 +31,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             // the choice of base belongs to Subtract, so it sits right under it (greyed out while another operation is chosen)
             if op == BoolOp::Subtract {
                 ui.indent("combine_sub", |ui| {
-                    crate::widgets::check_if(ui, app.combine_op == BoolOp::Subtract, &mut app.combine_swap, tr("Use the shape drawn last as the base"))
+                    crate::widgets::check_if(ui, app.combine_op == BoolOp::Subtract, &mut app.combine_swap, tr("Use the shape drawn last as the base"), tr("Only for Subtract: the other ways of combining give the same result in any order"))
                         .on_hover_text(tr("By default the shape drawn first is the one that gets cut by the others"));
                 });
             }
@@ -42,7 +42,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(n >= 2, egui::Button::new(tr("OK"))).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
+            if ui.add_enabled(n >= 2, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select two or more closed outlines")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).on_hover_text(tr("Show the result in the drawing while you change the values"));

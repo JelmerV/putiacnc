@@ -68,6 +68,32 @@ pub fn wcs_pick(ui: &mut egui::Ui, app: &mut App) {
     }
 }
 
+/// Review the current project and generated result without changing export acknowledgements.
+fn review(ui:&mut egui::Ui,app:&mut App)->bool{
+    let mut fix=false;
+    egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
+        egui::ScrollArea::vertical().id_source("export_review").max_height(220.0).show(ui,|ui|{
+            let d=&app.project.data;let s=&d.stock;
+            ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
+            let xy=match s.zr.as_str(){"lr"=>tr("Lower right"),"ul"=>tr("Upper left"),"ur"=>tr("Upper right"),"c"=>tr("Centre"),_=>tr("Lower left")};
+            let z=if s.zm=="top"{tr("Stock top").to_string()}else{crate::widgets::fmt_len(ui,s.zh)};
+            ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
+            ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
+            let times=crate::timeui::total_timing(app);
+            for(i,o)in d.ops.iter().enumerate(){
+                let tool=std::iter::once(o.p.tool.as_str()).chain(o.p.second_tool()).chain(o.p.detail_tool()).filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|format!("{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))).collect::<Vec<_>>().join(", ");
+                let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
+                ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,o.p.depth),t));
+            }
+            if !app.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
+            ui.separator();
+            if app.checks_ver!=app.out_ver || app.checks_rx.is_some(){ui.weak(tr("Toolpath checks pending…"));}
+            else if app.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
+            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&app.checks.len())]));for f in &app.checks{ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
+        });
+    });fix
+}
+
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // a split being made: keep the frames coming until the files are written
     if app.split_job.is_some() && app.poll_split() { ctx.request_repaint_after(std::time::Duration::from_millis(50)); }
@@ -79,6 +105,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);
+        if review(ui,app){app.checks_open=true;close=true;}
         // the post that writes the file, and what to know about it before saving
         let can_split = app.can_split();
         let split = can_split && app.export_split != Split::One;
@@ -134,7 +161,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add_enabled(!app.gen_stale(),egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(tr("The toolpath is still being worked out")).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });
@@ -158,8 +185,9 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_one_operation_exports_without_asking() {
+    fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
+        a.checks.clear();a.checks_ver=a.out_ver;a.export_gcode_dialog();assert!(a.export_open);
         let n = a.project.data.ops.len();
         if n == 1 { assert!(!a.can_split()); a.export_open = false; }
         // two operations on the same tool: still two files in the per-operation mode

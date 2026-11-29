@@ -18,6 +18,18 @@ pub struct Win {
 #[serde(default)]
 pub struct Settings {
     pub update_check: bool,
+    pub operation_presets: Vec<putiacnc_core::op_presets::Preset>,
+    pub number_step: Option<f64>,
+    pub selection_anchor: Option<usize>,
+    pub angle_step: Option<f64>,
+    pub feed_step: Option<f64>,
+    pub rpm_step: Option<f64>,
+    pub autosave_enabled: Option<bool>,
+    pub autosave_seconds: Option<u64>,
+    pub display_dpi: Option<f64>,
+    pub split_vertical: bool,
+    pub toolpath_opacity: Option<f32>,
+    pub sidebar_collapsed: Vec<String>,
     /// The navigation hints at the bottom of the 2D and 3D views are hidden (Preferences, Appearance).
     pub hide_hints: bool,
     /// The explanatory sentences in the operation cards are hidden (Preferences, Appearance).
@@ -42,6 +54,8 @@ pub struct Settings {
     pub show_rulers: Option<bool>,
     pub show_axes: Option<bool>,
     pub show_badges: Option<bool>,
+    pub alignment_guides: Option<bool>,
+    pub show_cut_cues: Option<bool>,
     pub show_clamps: Option<bool>,
     pub text_sections: Option<Vec<String>>,
     /// Lengths shown in inches.

@@ -39,7 +39,7 @@ fn broken(a: &App) -> Vec<String> {
     let ids: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
     let mut uniq = ids.clone(); uniq.sort_unstable(); uniq.dedup();
     if uniq.len() != ids.len() { bad.push(format!("operation ids repeat: {ids:?}")); }
-    if let Some(l) = d.loops.iter().position(|l| l.op != 0 && !ids.contains(&l.op)) { bad.push(format!("shape {l} belongs to operation {} which does not exist", d.loops[l].op)); }
+    if let Some(l) = d.loops.iter().position(|l| l.ops.iter().any(|id|!ids.contains(id))) { bad.push(format!("shape {l} belongs to operation {} which does not exist", d.loops[l].first_operation())); }
     if let Some(h) = d.hidden_ops.iter().find(|h| !ids.contains(h)) { bad.push(format!("hidden operation {h} does not exist")); }
     if d.act != 0 && !ids.contains(&d.act) { bad.push(format!("the active operation {} does not exist", d.act)); }
     for o in &d.ops {
@@ -147,7 +147,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                     let d = &mut a.project.data;
                     let id = d.ops[i].id;
                     d.hidden_ops.retain(|&x| x != id);
-                    for l in d.loops.iter_mut() { if l.op == id { l.op = 0; } }
+                    for l in &mut d.loops {l.remove_operation(id);}
                     d.ops.remove(i);
                     if d.act == id { d.act = d.ops.get(i.saturating_sub(1)).map(|o| o.id).unwrap_or(0); }
                     a.touch();

@@ -265,7 +265,7 @@ mod tests {
         let mut f = shapes::blank_project();
         let d = &mut f.data;
         d.stock.w = 40.0; d.stock.h = 30.0; d.stock.t = 10.0;
-        d.ops.push(crate::model::Operation { id: 1, p: shapes::default_op_params(&d.tools[0].id) });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
         d.ops[0].p.kind = "pocket".into();
         d.ops[0].p.depth = 3.0;
         d.oid = 1; d.act = 1;
@@ -306,7 +306,7 @@ mod tests {
         d.tools.push(v);
         let mut p = shapes::default_op_params("v");
         p.kind = "vcarve".into(); p.depth = 5.0;
-        d.ops.push(crate::model::Operation { id: 1, p });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
         for z in [-0.4, -3.0, -9.5, -14.0] {
             let mut a = Sim::new(&d, 60_000);
@@ -368,7 +368,7 @@ mod tests {
             p.kind = kind.into();
             p.depth = 3.0;
             p.tool2 = Some(flat.clone());
-            d.ops.push(crate::model::Operation { id, p });
+            d.ops.push(crate::model::Operation { name: String::new(), id, p });
         }
         d.oid = 2; d.act = 1;
         d.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 1));
@@ -402,7 +402,7 @@ mod tests {
         let mut p = shapes::default_op_params(&id);
         p.kind = "vcarve".into();
         p.depth = 5.0;
-        d.ops.push(crate::model::Operation { id: 1, p });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([5.0, 15.0 - w / 2.0], [35.0, 15.0 + w / 2.0], 0.0, 1));
         let out = generate(&f.data, Units::Metric).unwrap();
@@ -478,7 +478,7 @@ mod skip_tests {
         let mut f = shapes::blank_project();
         let d = &mut f.data;
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
-        d.ops.push(crate::model::Operation { id: 1, p: shapes::default_op_params(&d.tools[0].id) });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
         d.ops[0].p.kind = "pocket".into();
         d.ops[0].p.depth = 3.0;
         d.oid = 1; d.act = 1;

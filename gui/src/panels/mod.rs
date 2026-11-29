@@ -17,10 +17,13 @@ pub use self::dialogs::*;
 pub use self::project::*;
 use self::stock::*;
 
+/// User names are project metadata; operation types still determine machining behavior.
+pub fn operation_name(op:&putiacnc_core::model::Operation)->String { putiacnc_core::objects::operation_name(op) }
+
 /// The default font has no ″ glyph; show a plain quote instead.
 pub(super) fn clean(s: &str) -> String { s.replace('″', "\"") }
 
-pub const KINDS: &[(&str, &str)] = &[("outside", n_("Profile outside")), ("inside", n_("Profile inside")), ("online", n_("On line")), ("pocket", n_("Pocket")), ("vcarve", n_("V-carve")), ("drill", n_("Drill")), ("inlay", n_("Inlay pocket")), ("plug", n_("Inlay plug")), ("relief", n_("3D relief")), ("photo", n_("Photo V-carve")), ("draw", n_("Draw (pen)"))];
+pub const KINDS: &[(&str, &str)] = putiacnc_core::objects::OP_KINDS;
 pub(super) const PROFILES: &[(&str, &str)] = &[("outside", n_("Outside")), ("inside", n_("Inside")), ("online", n_("On"))];
 pub(super) const DIRS: &[(&str, &str)] = &[("climb", n_("Climb")), ("conv", n_("Conventional"))];
 pub(super) const ZEROS: &[(&str, &str)] = &[("ll", n_("Lower-left")), ("lr", n_("Lower-right")), ("ul", n_("Upper-left")), ("ur", n_("Upper-right")), ("c", n_("Center"))];
@@ -331,7 +334,7 @@ pub fn clamp_bar(ui: &mut Ui, app: &mut App) {
     let mut show = false;
     // the button at the right, the sign and the text in what is left; everything centred on the row's middle
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        if ui.add_enabled(first.is_some(), egui::Button::new(tr("Show in 3D"))).on_hover_text(tr("Jump the 3D preview to the first move that hits the clamp")).clicked() { show = true; }
+        if ui.add_enabled(first.is_some(), egui::Button::new(tr("Show in 3D"))).on_disabled_hover_text(tr("No move of the toolpath hits this clamp")).on_hover_text(tr("Jump the 3D preview to the first move that hits the clamp")).clicked() { show = true; }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);
             crate::msg::sign(ui, Level::Error);

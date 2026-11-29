@@ -38,6 +38,7 @@
           <li>Tool rack per machine: slot numbers (T) and length offsets (H) in the program, checked before export</li>
           <li>Machines as .putiamachine files: export, and import with a preview</li>
           <li>The G-code tab and the 3D preview point at the same step</li>
+          <li>Shared geometry, named objects, operation presets, a command palette and a review before export</li>
           <li>Settings and machine lists of earlier versions are not carried over; old projects open, and their machine is chosen again</li>
         </ul>
       </description>

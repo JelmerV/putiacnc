@@ -13,7 +13,7 @@ fn project(flat: Option<f64>, clear: bool) -> putiacnc_core::ProjectData {
     p.depth = 5.0;
     p.flat = flat;
     if clear { p.tool2 = Some(flat_id); }
-    d.ops.push(putiacnc_core::model::Operation { id: 1, p });
+    d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
     d.oid = 2; d.act = 1;
     d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
     d
@@ -98,7 +98,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
     let tools = summary::describe(&d, &out, Units::Metric, false).into_iter().find(|r| r.label == "Tools").unwrap().text;
     assert!(tools.contains("90 deg V-bit") && tools.contains(&flat_name) && tools.contains("pauses 1 time"), "{tools}");
     // and a file per tool does not cut the operation in two
-    d.ops.push(putiacnc_core::model::Operation { id: 2, p: d.ops[0].p.clone() });
+    d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p: d.ops[0].p.clone() });
     d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 2));
     assert_eq!(split::groups(&d, split::Split::PerTool).len(), 2, "each flat-floor V-carve is a file of its own");
     // without "Clear with" nothing changes: one tool

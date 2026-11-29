@@ -3,7 +3,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 #[derive(Clone, Copy)]
-pub enum Icon { Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, Rect, Ellipse, Text, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array }
+pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, Rect, Ellipse, Text, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array }
 
 /// Paint an icon centred on `c`. `s` scales it: 1.0 fits a 36 px button.
 pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: f32) {
@@ -12,6 +12,10 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
     let line = |pts: Vec<Pos2>| { painter.add(egui::Shape::line(pts, st)); };
     let closed = |pts: Vec<Pos2>| { painter.add(egui::Shape::closed_line(pts, st)); };
     match icon {
+        Icon::Solo => {
+            painter.circle_stroke(c,8.0*s,st);
+            painter.circle_filled(c,3.0*s,fg);
+        }
         Icon::Select => closed(vec![p(-6.0, -9.0), p(-6.0, 8.0), p(-2.0, 4.0), p(1.0, 10.0), p(4.0, 8.5), p(1.5, 3.0), p(7.0, 3.0)]),
         Icon::Node => {
             // a polyline with square points, one of them selected
@@ -268,6 +272,20 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, selected: bool, enabled: bool, tip: 
 /// Compact (26 px) icon button for list rows.
 pub fn small_icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tip: &str) -> egui::Response {
     button_impl(ui, icon, 26.0, false, enabled, tip)
+}
+
+/// The tip of a button that may be greyed out: on a greyed-out one, the reason it cannot be used after what it does.
+fn tip_why(tip: &str, why: Option<&str>) -> String {
+    match why { Some(w) if tip.is_empty() => w.to_string(), Some(w) => format!("{tip}\n\n{} {w}", putiacnc_core::i18n::tr("Unavailable:")), None => tip.to_string() }
+}
+/// `icon_button`, greyed out with its reason when `why` gives one.
+pub fn icon_button_why(ui: &mut Ui, icon: Icon, selected: bool, why: Option<&str>, tip: &str) -> egui::Response {
+    let size = if matches!(icon, Icon::Undo | Icon::Redo) { 30.0 } else { 36.0 };
+    button_impl(ui, icon, size, selected, why.is_none(), &tip_why(tip, why))
+}
+/// `small_icon_button`, greyed out with its reason when `why` gives one.
+pub fn small_icon_button_why(ui: &mut Ui, icon: Icon, why: Option<&str>, tip: &str) -> egui::Response {
+    button_impl(ui, icon, 26.0, false, why.is_none(), &tip_why(tip, why))
 }
 
 /// A regular-looking button with an icon in front of its text.

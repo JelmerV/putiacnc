@@ -37,7 +37,7 @@ impl App {
         let changed = simplified > 0 || !removed.is_empty() || res.len() != self.project.data.loops.len() || rep.closed > 0 || rep.joined > 0
             || res.iter().zip(&self.project.data.loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
         if !changed { return tr("Nothing to clean up.").into(); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Clean up drawing"));
         // the selection follows its shapes through the renumbering
         let sel: std::collections::BTreeSet<usize> = self.sel.iter().filter(|i| !removed.contains(i)).map(|&i| i - removed.iter().filter(|&&r| r < i).count()).collect();
         shapes::tabs_after_delete(&mut self.project.data.ops, &removed);
@@ -81,14 +81,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("clean_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Gap tolerance"));
             ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut app.clean.tol).clamp_range(0.001..=5.0).speed(0.005).max_decimals(3));
-                ui.weak("mm");
+                crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.tol, 0.001, 5.0, 0.005, 3, "");
+                ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Simplify tolerance")).tip(tr("The most an outline may move when Simplify drops points"));
             ui.horizontal(|ui| {
-                ui.add_enabled(app.clean.simplify, egui::DragValue::new(&mut app.clean.simp_tol).clamp_range(0.001..=2.0).speed(0.002).max_decimals(3));
-                ui.weak("mm");
+                crate::widgets::why_ui(ui.add_enabled_ui(app.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); }), (!app.clean.simplify).then(|| tr("Turn on Simplify to set its tolerance")));
+                ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
         });

@@ -39,10 +39,10 @@ impl App {
     /// A 3D relief works on the model, not on shapes, so it is never counted.
     pub(super) fn note_empty_ops(&mut self) {
         let d = &self.project.data;
-        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.op == o.id)).map(|o| o.id).collect();
+        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
         let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
-            let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::label_of(crate::panels::KINDS, &d.ops[k].p.kind))).unwrap_or_default();
+            let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::operation_name(&d.ops[k]))).unwrap_or_default();
             self.note = Some(if fresh.len() == 1 {
                 tr_f("Operation {op} has no shapes now but keeps its settings: select shapes and press \"Use selected shapes\" in it", &[("op", &name(fresh[0]))])
             } else {
@@ -217,8 +217,7 @@ impl App {
 
     pub fn duplicate_selection(&mut self) {
         if self.sel.is_empty() { return; }
-        self.hist.record(&self.project.data);
-        let off = self.snap_mm.max(5.0);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Duplicate"));
         let mut new = Vec::new();
         let mut gc = shapes::GroupCopies::new(&self.project.data.loops);
         let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
@@ -227,7 +226,6 @@ impl App {
             gc.apply(&mut l); // a copy of a group is a group of its own
             // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
             l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(&mut self.project.data, g)));
-            shapes::translate(&mut l, off, -off);
             new.push(l);
         }
         let start = self.project.data.loops.len();
@@ -242,7 +240,7 @@ impl App {
     /// results are added; otherwise a result replaces its original. Returns a note when something was skipped.
     pub fn offset_selection(&mut self, dist: f64, keep: bool) -> Option<String> {
         if self.sel.is_empty() || dist.abs() < 1e-9 { return None; }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Offset"));
         let (mut skipped, mut vanished) = (0, 0);
         let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
         let mut replaced: Vec<usize> = vec![];
@@ -279,7 +277,7 @@ impl App {
         if idx.len() < 2 { return Some(tr("Select at least two closed shapes.").into()); }
         let result = { let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.project.data.loops[i]).collect(); shapes::combine(&refs, op, swap) };
         if result.is_empty() { return Some(tr("Nothing is left: the shapes do not overlap that way.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Combine shapes"));
         if !keep {
             for &i in idx.iter().rev() { self.project.data.loops.remove(i); }
             shapes::tabs_after_delete(&mut self.project.data.ops, &idx);
@@ -304,7 +302,7 @@ impl App {
     pub fn mirror_selection(&mut self, left_right: bool) {
         if self.sel.is_empty() || self.sel_locked() { return; }
         self.rotate_mode = false;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, if left_right { putiacnc_core::i18n::tr("Mirror left to right") } else { putiacnc_core::i18n::tr("Mirror top to bottom") });
         let sel = self.sel.clone();
         let d = &mut self.project.data;
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
@@ -318,7 +316,7 @@ impl App {
         let Some(b) = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i))) else { return };
         self.rotate_mode = false;
         self.rot_pivot = None;
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]));
         let sel = self.sel.clone();
         let d = &mut self.project.data;
         let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
@@ -430,5 +428,22 @@ mod grid_unit_tests {
         a.disp_in = true;
         a.sync_grid_units();
         assert_eq!(a.snap_mm, 5.0);
+    }
+}
+
+#[cfg(test)]
+mod duplicate_tests {
+    use super::*;
+    #[test]
+    fn duplicate_stays_in_place_and_selects_only_the_copy() {
+        let mut a = App::new(None);
+        a.project.data.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)];
+        a.sel = [0].into_iter().collect();
+        a.duplicate_selection();
+        assert_eq!(a.project.data.loops[0].pts, a.project.data.loops[1].pts);
+        assert_eq!(a.sel, [1].into_iter().collect());
+        a.nudge(5.0,0.0);
+        assert_eq!(shapes::bbox(&a.project.data.loops[0]).unwrap()[0], 10.0);
+        assert_eq!(shapes::bbox(&a.project.data.loops[1]).unwrap()[0], 15.0);
     }
 }

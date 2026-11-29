@@ -31,7 +31,7 @@ pub fn bar(ui: &mut egui::Ui, app: &mut App) {
     let (mut show, mut list) = (false, false);
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         if ui.button(tr_f("List ({n})", &[("n", &n)])).on_hover_text(tr("All the warnings about the toolpath")).clicked() { list = true; }
-        if ui.add_enabled(go, egui::Button::new(tr("Show in 3D"))).on_hover_text(tr("Jump the 3D preview to the move")).clicked() { show = true; }
+        if ui.add_enabled(go, egui::Button::new(tr("Show in 3D"))).on_disabled_hover_text(tr("This warning is not tied to one move of the toolpath")).on_hover_text(tr("Jump the 3D preview to the move")).clicked() { show = true; }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(2.0);
             crate::msg::sign(ui, crate::app::Level::Warning);

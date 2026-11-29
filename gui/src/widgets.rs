@@ -95,6 +95,36 @@ fn fmt_inch_edit(v: f64, dec: usize, frac: bool) -> String {
 /// mm per shown unit.
 pub fn len_k(ui: &Ui) -> f64 { if inches(ui) { 25.4 } else { 1.0 } }
 
+/// Step in mm for lengths, or in the field's own units for other numbers.
+pub fn set_number_step(ctx: &egui::Context, step: f64) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("number_step"), step));
+}
+/// Steps are stored in mm, degrees, mm/min and rpm, regardless of displayed units.
+#[derive(Clone, Copy, Debug)]
+pub enum NumberKind { Angle, Feed(f64), Rpm }
+pub fn set_steps(ctx: &egui::Context, steps: [f64; 4]) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("number_steps"), steps));
+}
+fn number_steps(ui:&Ui)->[f64;4] { ui.data(|d|d.get_temp(egui::Id::new("number_steps"))).unwrap_or([1.0,1.0,50.0,100.0]) }
+#[track_caller]
+pub fn num_kind(ui: &mut Ui, size:[f32;2], v:&mut f64, lo:f64, hi:f64, speed:f64, dec:usize, suffix:&str, kind:NumberKind)->Response {
+    let steps=number_steps(ui);
+    let step=match kind {NumberKind::Angle=>steps[1],NumberKind::Feed(k)=>steps[2]/k.max(1e-9),NumberKind::Rpm=>steps[3]};
+    let key=egui::Id::new("number_step_override");
+    let previous=ui.data_mut(|d| {let p=d.get_temp::<f64>(key);d.insert_temp(key,step);p});
+    let hint_key=egui::Id::new("number_kind_hint");
+    let hint=match kind{NumberKind::Angle=>putiacnc_core::i18n::tr("Angle in degrees"),NumberKind::Rpm=>putiacnc_core::i18n::tr("Spindle speed in RPM"),NumberKind::Feed(_)=>putiacnc_core::i18n::tr("Feed in the displayed speed unit")};
+    ui.data_mut(|d|d.insert_temp(hint_key,hint.to_string()));
+    let response=num(ui,size,v,lo,hi,speed,dec,suffix);
+    ui.data_mut(|d|d.remove::<String>(hint_key));
+    ui.data_mut(|d| {if let Some(p)=previous {d.insert_temp(key,p);} else {d.remove::<f64>(key);}});
+    response
+}
+fn stepped(v: f64, step: f64, direction: f64, lo: f64, hi: f64) -> f64 {
+    // Remove binary arithmetic noise without snapping an intentionally typed fractional value to a grid.
+    (((v + direction * step) * 1e9).round() / 1e9).clamp(lo, hi)
+}
+
 /// A length field: `v` is in mm, the field shows and takes mm or inches as the Display units say. `lo`, `hi`, `speed` and `dec` are
 /// given for mm; in inches the field gets two more decimals (a thousandth of an inch is 0.0254 mm).
 #[track_caller]
@@ -131,7 +161,7 @@ fn parse_number_unit(text: &str) -> Option<(f64, Option<f64>)> {
         else if let Some(b) = low.strip_suffix('"') { (b, Some(25.4)) }
         else if let Some(b) = low.strip_suffix('m') { (b, Some(1000.0)) }
         else { (low.as_str(), None) };
-    parse_plain(body).map(|x| (x, unit))
+    parse_plain(body).or_else(|| putiacnc_core::number::evaluate(&body.replace(',', "."))).filter(|x| x.is_finite()).map(|x| (x, unit))
 }
 
 fn parse_plain(text: &str) -> Option<f64> {
@@ -157,8 +187,8 @@ pub const INCH_EXTRA_W: f32 = 8.0;
 /// Width of a number field in the dialogs.
 pub const FIELD_W: f32 = 70.0;
 
-/// A numeric field like egui's `DragValue` (drag to change, click to type) but with the text
-/// right-aligned. `speed` is the change per dragged pixel, `dec` the maximum decimals shown.
+/// A right-aligned numeric field: click to type, or use its up/down step arrows.
+/// `speed` is retained for call compatibility; `dec` is the maximum decimals shown.
 #[track_caller]
 pub fn num(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, speed: f64, dec: usize, suffix: &str) -> Response {
     num_with(ui, size, v, lo, hi, speed, dec, suffix, None)
@@ -168,28 +198,83 @@ pub fn num(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, speed: f6
 /// `2.5cm`) is converted to it.
 #[allow(clippy::too_many_arguments)]
 #[track_caller]
-pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, speed: f64, dec: usize, suffix: &str, unit_mm: Option<f64>) -> Response {
+pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _speed: f64, dec: usize, suffix: &str, unit_mm: Option<f64>) -> Response {
     #[cfg(test)]
     numlog::push(ui, std::panic::Location::caller(), size[0], hi, dec, unit_mm, suffix);
     // while the field is being typed in, the box under the text is not a stop for the Tab key (the text is), so Shift+Tab goes to the field
     // before and not to this field's own box
     let typing = ui.data(|d| d.get_temp::<String>(ui.next_auto_id().with("edit"))).is_some();
-    let sense = Sense { click: true, drag: true, focusable: !typing };
+    let sense = Sense { click: true, drag: false, focusable: !typing };
     let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(size[0], size[1]), sense);
     let id = resp.id;
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
     let edit_id = id.with("edit");
     let mut editing: Option<String> = ui.data(|d| d.get_temp(edit_id));
+    let unit_hint=if let Some(k)=unit_mm {
+        if k>25.0{putiacnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()}else{putiacnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in").to_string()}
+    }else{ui.data(|d|d.get_temp::<String>(egui::Id::new("number_kind_hint"))).unwrap_or_else(||suffix.trim().to_string())};
+    let help=format!("{}\n{}",unit_hint,putiacnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
+    resp=resp.on_hover_text(&help);
+    let arrow_w = 16.0;
+    let arrows = egui::Rect::from_min_max(egui::pos2(rect.right() - arrow_w, rect.top()), rect.max);
+    let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(arrows.left(), rect.bottom()));
+    let configured = ui.data(|d| d.get_temp::<f64>(egui::Id::new("number_step_override")))
+        .unwrap_or_else(|| if let Some(k)=unit_mm { number_steps(ui)[0]/k } else { ui.data(|d|d.get_temp::<f64>(egui::Id::new("number_step"))).unwrap_or(1.0) });
+    let step = if unit_mm.is_none() && dec == 0 { configured.round().max(1.0) } else { configured.max(1e-6) };
+    let keyboard_focus=resp.has_focus() || ui.memory(|m|m.has_focus(id.with("te")));
+    let keyboard=if keyboard_focus {ui.input_mut(|i| {
+        let index=i.events.iter().position(|event|matches!(event,egui::Event::Key{key:egui::Key::ArrowUp|egui::Key::ArrowDown,pressed:true,modifiers,..} if !modifiers.command && !modifiers.alt));
+        index.map(|index|match i.events.remove(index) {
+            egui::Event::Key{key,modifiers,..}=> (if modifiers.shift {10.0} else {1.0}) * (if key==egui::Key::ArrowUp {1.0} else {-1.0}),
+            _=>unreachable!(),
+        })
+    })} else {None};
+    if let Some(direction)=keyboard {
+        let base=editing.as_deref().and_then(|t|match unit_mm {Some(k)=>parse_length(t,k),None=>parse_number(t)}).unwrap_or(*v);
+        let next=stepped(base,step,direction,lo,hi);
+        if next!=*v {*v=next;resp.mark_changed();}
+        if editing.is_some() {
+            let text=fmt_val(next,9);
+            editing=Some(text.clone());
+            ui.data_mut(|d| {d.insert_temp(edit_id,text.clone());d.insert_temp(id.with("orig"),text);});
+        }
+    }
+    let mut arrow_clicked = false;
+    for (up, direction) in [(true, 1.0), (false, -1.0)] {
+        let ar = if up { egui::Rect::from_min_max(arrows.min, egui::pos2(arrows.right(), arrows.center().y)) }
+            else { egui::Rect::from_min_max(egui::pos2(arrows.left(), arrows.center().y), arrows.max) };
+        let a = ui.interact(ar, id.with(if up { "up" } else { "down" }), Sense { focusable: false, ..Sense::click() });
+        let vis = ui.style().interact(&a);
+        if a.hovered() { ui.painter().rect_filled(ar, 2.0, vis.bg_fill); }
+        let c = ar.center();
+        let dy = if up { -1.0 } else { 1.0 };
+        ui.painter().add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.0, -dy), c + egui::vec2(3.0, -dy), c + egui::vec2(0.0, 2.0 * dy)], vis.fg_stroke.color, egui::Stroke::NONE));
+        if a.on_hover_text(format!("{} {step}", if up { "+" } else { "−" })).clicked() {
+            let base = editing.as_deref().and_then(|t| match unit_mm { Some(k) => parse_length(t, k), None => parse_number(t) }).unwrap_or(*v);
+            let shift=ui.input(|i|i.events.iter().rev().find_map(|event|match event {
+                egui::Event::PointerButton{button:egui::PointerButton::Primary,pressed:false,modifiers,..}=>Some(modifiers.shift),_=>None,
+            }).unwrap_or(i.modifiers.shift));
+            let next = stepped(base, step, direction * if shift {10.0} else {1.0}, lo, hi);
+            if next != *v { *v = next; resp.mark_changed(); }
+            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
+            ui.memory_mut(|m| m.surrender_focus(id.with("te")));
+            editing = None;
+            arrow_clicked = true;
+        }
+    }
+
     let start_edit = |ui: &mut Ui, v: f64| {
-        ui.data_mut(|d| { let t0 = if frac { fmt_inch_edit(v, dec, true) } else if unit_mm == Some(1.0) { fmt_val(v, mm_edit_decimals(dec)) } else { fmt_val(v, dec) }; d.insert_temp(id.with("orig"), t0.clone()); d.insert_temp(edit_id, t0); d.insert_temp(id.with("first"), true); });
+        ui.data_mut(|d| { let t0 = if frac { fmt_inch_edit(v, dec, true) } else if unit_mm == Some(1.0) { fmt_val(v, mm_edit_decimals(dec)) } else { fmt_val(v, dec) }; d.insert_temp(id.with("original_value"),v); d.insert_temp(id.with("orig"), t0.clone()); d.insert_temp(edit_id, t0); d.insert_temp(id.with("first"), true); });
         ui.ctx().request_repaint();
     };
 
     if let Some(mut text) = editing.take() {
+        let frame=ui.ctx().frame_nr();ui.data_mut(|d|d.insert_temp(egui::Id::new("numeric_editor_frame"),frame));
         let first = ui.data(|d| d.get_temp::<bool>(id.with("first"))).unwrap_or(true);
         let te_id = id.with("te");
-        let mut child = ui.child_ui(rect, egui::Layout::left_to_right(Align::Center));
-        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).horizontal_align(Align::RIGHT).margin(egui::vec2(6.0, 2.0)).desired_width((size[0] - 12.0).max(10.0)));
+        let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
+        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).horizontal_align(Align::RIGHT).margin(egui::vec2(6.0, 2.0)).desired_width((text_rect.width() - 12.0).max(10.0)));
+        out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
             if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), te_id) {
@@ -198,8 +283,16 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, spee
             }
             ui.data_mut(|d| d.insert_temp(id.with("first"), false));
         }
+        if !text.trim().is_empty() && (match unit_mm {Some(k)=>parse_length(&text,k),None=>parse_number(&text)}).is_none() {
+            ui.painter().rect_stroke(text_rect,3.0,egui::Stroke::new(1.0_f32,ui.visuals().error_fg_color));
+            out.clone().on_hover_text(putiacnc_core::i18n::tr("Enter a number or calculation, for example (80-2*6)/3"));
+        }
         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if out.lost_focus() || esc {
+            if esc {
+                if let Some(original)=ui.data(|d|d.get_temp::<f64>(id.with("original_value"))) {if *v!=original{*v=original;resp.mark_changed();}}
+                ui.memory_mut(|m|m.surrender_focus(te_id));
+            }
             // text left as it was when the field was clicked changes nothing (the value may have more decimals than the text shows)
             let untouched = ui.data(|d| d.get_temp::<String>(id.with("orig"))).is_some_and(|o| o == text);
             if !esc && !untouched {
@@ -208,7 +301,7 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, spee
                     if (nv - *v).abs() > f64::EPSILON { *v = nv; resp.mark_changed(); }
                 }
             }
-            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<bool>(id.with("first")); });
+            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
         } else {
             ui.data_mut(|d| d.insert_temp(edit_id, text));
         }
@@ -218,21 +311,16 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, spee
     // the field being edited makes a child ui, which uses up one of the parent's automatic widget ids; making one here too keeps the ids of
     // the fields after this one the same whether or not it is being edited (the order Tab follows, and every field's state, depend on them)
     let _same_ids = ui.child_ui(rect, egui::Layout::left_to_right(Align::Center));
-    if resp.dragged() {
-        let nv = (*v + resp.drag_delta().x as f64 * speed).clamp(lo, hi);
-        if nv != *v { *v = nv; resp.mark_changed(); }
-    }
-    if resp.hovered() || resp.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal); }
-    // a click opens the field for typing, and so does the keyboard arriving here (Tab or Shift+Tab from the field before or after: the one
-    // being edited is closed by the same key, with its value taken)
-    if resp.clicked() || resp.gained_focus() { start_edit(ui, *v); }
+    // Clicking the number edits it; arrows change it by an exact step. Wheel and drag never change values.
+    let number_click = resp.clicked() && resp.interact_pointer_pos().is_some_and(|p| text_rect.contains(p));
+    if !arrow_clicked && (number_click || resp.gained_focus()) { start_edit(ui, *v); }
     let vis = *ui.style().interact(&resp);
-    ui.painter().rect(rect, vis.rounding, vis.weak_bg_fill, vis.bg_stroke);
+    ui.painter().rect(text_rect, vis.rounding, vis.weak_bg_fill, vis.bg_stroke);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let col = ui.visuals().override_text_color.unwrap_or(vis.fg_stroke.color);
-    let room = (rect.width() - 14.0).max(8.0);
+    let room = (text_rect.width() - 10.0).max(8.0);
     let (text, g) = fit_text(ui, &font, col, room, |d| format!("{}{}", if frac && d == dec { fmt_inch(*v, d, true) } else { fmt_val(*v, d) }, suffix), dec, if unit_mm.is_some_and(|k| k > 25.0) { 3.min(dec) } else { 0 });
-    ui.painter().with_clip_rect(rect).galley(egui::pos2(rect.max.x - 8.0 - g.size().x, rect.center().y - g.size().y / 2.0), g, col);
+    ui.painter().with_clip_rect(rect).galley(egui::pos2(text_rect.max.x - 5.0 - g.size().x, rect.center().y - g.size().y / 2.0), g, col);
     let _ = text;
     resp
 }
@@ -337,9 +425,9 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
     resp
 }
 
-/// `check` that can be switched off (greyed out and not clickable).
-pub fn check_if(ui: &mut Ui, enabled: bool, on: &mut bool, label: impl Into<egui::WidgetText>) -> Response {
-    ui.add_enabled_ui(enabled, |ui| check(ui, on, label)).inner
+/// `check` that can be switched off (greyed out and not clickable), saying `why` when it is.
+pub fn check_if(ui: &mut Ui, enabled: bool, on: &mut bool, label: impl Into<egui::WidgetText>, why: &str) -> Response {
+    why_ui(ui.add_enabled_ui(enabled, |ui| check(ui, on, label)), (!enabled).then_some(why)).inner
 }
 
 /// A label that has been drawn and is waiting for the field beside it, so that the field's hover help can be shown on the label too.
@@ -586,6 +674,10 @@ mod unit_tests {
 
     #[test]
     fn typed_units_are_converted() {
+        assert_eq!(parse_number("(80-2*6)/3"),Some(68.0/3.0));
+        assert_eq!(parse_length("(25+6) cm",1.0),Some(310.0));
+        assert_eq!(parse_number("1/0"),None);
+        assert_eq!(parse_number("NaN"),None);
         assert_eq!(parse_length("3 mm", 25.4).map(|x| (x * 1000.0).round()), Some(118.0));
         assert_eq!(parse_length("1/8\"", 1.0), Some(3.175));
         assert_eq!(parse_length("2.5cm", 1.0), Some(25.0));
@@ -649,6 +741,95 @@ mod tab_tests {
             self.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed: false, repeat: false, modifiers: m }], m);
             self.settle(m);
         }
+    }
+
+    #[test]
+    fn arrows_step_exactly_and_drag_does_not_change_numbers() {
+        let mut r = Rig::new();
+        set_number_step(&r.ctx, 0.1);
+        r.settle(Modifiers::NONE);
+        let p = r.rects[0].right_top() + egui::vec2(-8.0, 6.0);
+        for _ in 0..3 {
+            r.frame(vec![Event::PointerMoved(p)], Modifiers::NONE);
+            for pressed in [true, false] { r.frame(vec![Event::PointerButton { pos:p, button:PointerButton::Primary, pressed, modifiers:Modifiers::NONE }], Modifiers::NONE); }
+        }
+        assert_eq!(r.vals[0], 1.3);
+        assert!(!r.editing(0));
+        let p = r.rects[0].center();
+        r.frame(vec![Event::PointerMoved(p), Event::PointerButton { pos:p, button:PointerButton::Primary, pressed:true, modifiers:Modifiers::NONE }], Modifiers::NONE);
+        r.frame(vec![Event::PointerMoved(p + egui::vec2(100.0,0.0))], Modifiers::NONE);
+        assert_eq!(r.vals[0], 1.3);
+        assert_eq!(stepped(0.2, 0.1, -1.0, 0.0, 10.0), 0.1);
+        assert_eq!(stepped(0.0, 1.0, -1.0, 0.0, 10.0), 0.0);
+    }
+
+    #[test]
+    fn sidebar_headers_collapse_and_reopen() {
+        let ctx = egui::Context::default();
+        let mut rect = Rect::NOTHING;
+        let mut open = false;
+        {
+            let mut frame = |events| { let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| { open = sidebar_header(ui, "stock", "Stock"); rect = ui.min_rect(); });
+            }); };
+            frame(vec![]);
+        }
+        assert!(open);
+        let p = rect.left_top() + egui::vec2(30.0,15.0);
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                let _ = ctx.run(egui::RawInput { events: vec![Event::PointerMoved(p), Event::PointerButton { pos:p, button:PointerButton::Primary, pressed, modifiers:Modifiers::NONE }], ..Default::default() }, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| { open = sidebar_header(ui, "stock", "Stock"); });
+                });
+            }
+            assert_eq!(open, sidebar_collapsed(&ctx).is_empty());
+        }
+        assert!(open);
+    }
+
+    #[test]
+    fn arrow_keys_step_the_focused_editor_and_shift_uses_ten_steps() {
+        let mut r=Rig::new();set_number_step(&r.ctx,0.1);r.settle(Modifiers::NONE);r.click(0);
+        let key=|key,mods|Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:mods};
+        r.frame(vec![key(Key::ArrowUp,Modifiers::NONE)],Modifiers::NONE);
+        assert_eq!(r.vals[0],1.1);
+        r.frame(vec![key(Key::ArrowDown,Modifiers::SHIFT)],Modifiers::NONE);
+        assert_eq!(r.vals[0],0.1);
+        assert_eq!(r.vals[1],2.0,"other fields must stay unchanged");
+    }
+    #[test]
+    fn escape_restores_the_original_value_after_typing_and_keyboard_steps(){
+        let mut r=Rig::new();r.vals[0]=1.23456789;set_number_step(&r.ctx,0.1);r.settle(Modifiers::NONE);r.click(0);
+        r.frame(vec![Event::Text("20/2".into())],Modifiers::NONE);
+        r.frame(vec![Event::Key{key:Key::ArrowUp,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}],Modifiers::NONE);
+        assert_eq!(r.vals[0],10.1);
+        r.frame(vec![Event::Key{key:Key::Escape,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}],Modifiers::NONE);
+        assert_eq!(r.vals[0],1.23456789);assert_eq!(r.vals[1],2.0);assert!(!r.editing(0));
+    }
+    #[test]
+    fn classified_steps_convert_feed_units_and_keep_whole_counts() {
+        let ctx=egui::Context::default();let mut vals=[10.0,1000.0,2.0,5.0];let mut rects=Vec::new();
+        set_steps(&ctx,[0.1,2.5,60.0,250.0]);
+        for target in 0..4 {
+            for phase in 0..3 {
+                let point=rects.get(target).map(|r:&Rect|r.right_top()+egui::vec2(-8.0,6.0));
+                let events=if let Some(p)=point {vec![Event::PointerMoved(p),Event::PointerButton{pos:p,button:PointerButton::Primary,pressed:phase!=2,modifiers:Modifiers::NONE}]}else{vec![]};
+                let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(400.0,300.0))),events,..Default::default()},|ctx|{
+                    egui::CentralPanel::default().show(ctx,|ui|{
+                        rects.clear();
+                        for (i,v) in vals.iter_mut().enumerate(){
+                            let r=match i {
+                                0=>num_kind(ui,[90.0,24.0],v,0.0,100000.0,1.0,2,"",NumberKind::Angle),
+                                1=>num_kind(ui,[90.0,24.0],v,0.0,100000.0,1.0,0,"",NumberKind::Rpm),
+                                2=>num_kind(ui,[90.0,24.0],v,0.0,100000.0,1.0,3,"",NumberKind::Feed(60.0)),
+                                _=>num(ui,[90.0,24.0],v,0.0,100000.0,1.0,0,""),
+                            };rects.push(r.rect);
+                        }
+                    });
+                });
+            }
+        }
+        assert_eq!(vals,[12.5,1250.0,3.0,6.0]);
     }
 
     #[test]
@@ -729,4 +910,63 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
         }
     }
     painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, Color32::from_gray(110)));
+}
+
+/// Collapsible sidebar headers, saved with the user's preferences.
+pub fn set_sidebar_collapsed(ctx: &egui::Context, collapsed: Vec<String>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("sidebar_collapsed"), collapsed));
+}
+pub fn sidebar_collapsed(ctx: &egui::Context) -> Vec<String> {
+    ctx.data(|d| d.get_temp(egui::Id::new("sidebar_collapsed"))).unwrap_or_default()
+}
+pub fn sidebar_header(ui: &mut Ui, key: &str, title: &str) -> bool {
+    let mut collapsed = sidebar_collapsed(ui.ctx());
+    let mut open = !collapsed.iter().any(|s| s == key);
+    let r = ui.add(egui::Button::new(egui::RichText::new(format!("{}  {title}", if open { "▾" } else { "▸" })).heading()).frame(false));
+    if r.clicked() {
+        open = !open;
+        collapsed.retain(|s| s != key);
+        if !open { collapsed.push(key.to_owned()); }
+        set_sidebar_collapsed(ui.ctx(), collapsed);
+    }
+    open
+}
+
+/// A compact reference-point button opening nine comfortably sized targets.
+pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
+    let (rect,response)=ui.allocate_exact_size(egui::vec2(30.0,24.0),Sense::click());
+    let paint = |ui: &Ui, rect:egui::Rect, selected:usize| {
+        for i in 0..9 {
+            let p=rect.min+egui::vec2(7.0+(i%3) as f32*8.0,4.0+(i/3) as f32*8.0);
+            ui.painter().circle_filled(p,if i==selected { 3.0 } else { 1.5 },if i==selected { ui.visuals().selection.bg_fill } else { ui.visuals().text_color() });
+        }
+    };
+    paint(ui,rect,*anchor);
+    let response=response.on_hover_text(putiacnc_core::i18n::tr("Reference point for X/Y and resizing"));
+    let popup=response.id.with("anchor_popup");
+    if response.clicked() { ui.memory_mut(|m|m.toggle_popup(popup)); }
+    egui::popup::popup_below_widget(ui,popup,&response,|ui| {
+        use putiacnc_core::i18n::tr;
+        let labels=[tr("Top left"),tr("Top centre"),tr("Top right"),tr("Middle left"),tr("Centre"),tr("Middle right"),tr("Bottom left"),tr("Bottom centre"),tr("Bottom right")];
+        egui::Grid::new("anchor_grid").spacing([3.0,3.0]).show(ui,|ui| {
+            for (i,label) in labels.iter().enumerate() {
+                let r=ui.add_sized([26.0,26.0],egui::Button::new(if i==*anchor { "●" } else { "·" }).selected(i==*anchor)).on_hover_text(*label);
+                if r.clicked() { *anchor=i; ui.close_menu(); }
+                if i%3==2 { ui.end_row(); }
+            }
+        });
+    });
+}
+
+/// The reason a block of controls made with `add_enabled_ui` is greyed out, shown when the pointer is over it. (egui's own
+/// `on_disabled_hover_text` does nothing on such a block: its response belongs to the enabled parent.) `why` is `None` while it is enabled.
+pub fn why_ui<R>(r: egui::InnerResponse<R>, why: Option<&str>) -> egui::InnerResponse<R> {
+    if let Some(w) = why { if r.response.hovered() { egui::show_tooltip_text(&r.response.ctx, r.response.id.with("why"), w); } }
+    r
+}
+
+/// egui releases text focus at the beginning of Escape's frame. The canvas must still
+/// leave that key to the numeric editor that was active in the preceding frame.
+pub fn numeric_escape(ctx:&egui::Context)->bool {
+    ctx.input(|i|i.key_pressed(egui::Key::Escape)) && ctx.data(|d|d.get_temp::<u64>(egui::Id::new("numeric_editor_frame"))).is_some_and(|frame|ctx.frame_nr().saturating_sub(frame)<=1)
 }

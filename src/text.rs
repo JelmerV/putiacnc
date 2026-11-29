@@ -159,7 +159,7 @@ pub fn text_loops(font: &[u8], face_index: u32, text: &str, style: TextStyle, or
         match (face.glyph_index(a), face.glyph_index(b)) { (Some(ga), Some(gb)) => pair_kerning(&face, ga, gb) * scale, _ => 0.0 }
     };
     let mk = |c: &[[i64; 2]]| LoopData {
-        c: 1, op, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None, pts: c.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        c: 1, ops: if op==0 {vec![]} else {vec![op]}, rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None, pts: c.iter().flat_map(|p| [p[0], p[1]]).collect(), ..Default::default()
     };
     let glyph = |ch: char, x: f64, y: f64, contours: &mut Vec<crate::clip::Path>| {
         if let Some(g) = face.glyph_index(ch) {
@@ -405,7 +405,7 @@ mod tests {
         let Some(f) = font() else { return }; // needs a system font; skipped where there is none
         let o = text_loops(&f, 0, "O", ST, [5.0, 20.0], 2).unwrap();
         assert_eq!(o.len(), 2, "an O is an outer contour and a hole");
-        assert!(o.iter().all(|l| l.closed() && l.op == 2));
+        assert!(o.iter().all(|l| l.closed() && l.first_operation() == 2));
         let b = shapes::bbox_many(o.iter()).unwrap();
         // capital letters are about as tall as the requested height (round letters overshoot a little)
         assert!((b[3] - b[1] - 10.0).abs() < 1.0, "{b:?}");

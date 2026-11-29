@@ -100,7 +100,7 @@ impl App {
         if steps.len() * src.len() > MAX_COPIES { return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &(steps.len() * src.len())), ("max", &MAX_COPIES)])); }
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Array and copy"));
         let first_new = self.project.data.loops.len();
         let mut gc = putiacnc_core::shapes::GroupCopies::new(&self.project.data.loops);
         for st in &steps {
@@ -158,7 +158,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let a = &mut app.array;
         let field = |ui: &mut egui::Ui, v: &mut f64, lo: f64, hi: f64, dec: usize, unit: &str| {
             if unit == "mm" { crate::widgets::len(ui, [70.0, 24.0], v, lo, hi, 0.25, dec, ""); ui.weak(crate::widgets::len_unit(ui)); }
-            else { crate::widgets::num(ui, [70.0, 24.0], v, lo, hi, if dec == 0 { 0.1 } else { 0.25 }, dec, ""); ui.weak(unit); }
+            else {
+                if unit=="°" {crate::widgets::num_kind(ui,[70.0,24.0],v,lo,hi,1.0,dec,"",crate::widgets::NumberKind::Angle);}
+                else {crate::widgets::num(ui,[70.0,24.0],v,lo,hi,1.0,dec,"");}
+                ui.weak(unit);
+            }
         };
         // the same label columns in both modes, so the dialog does not change width when you switch
         let l1 = [tr("Columns"), tr("Gap X"), tr("Copies"), tr("Centre X")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
@@ -188,7 +192,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
+            if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to copy first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));

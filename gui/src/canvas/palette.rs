@@ -30,7 +30,7 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     ui.add_space(8.0);
                     ui.label(tr("Sweep"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [56.0, 24.0], &mut app.point_sweep, -360.0, 360.0, 1.0, 0, "");
+                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
                     ui.add_space(2.0);
                     ui.weak("°");
                 }
@@ -91,23 +91,25 @@ pub(super) fn palette_divider(ui: &mut Ui) {
 pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) {
     let tools: &[(Mode, Icon, &str)] = match g {
         0 => &[(Mode::Select, Icon::Select, tr("Select / move (V)")), (Mode::Node, Icon::Node, tr("Edit points (N)"))],
-        1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
+        1 => &[(Mode::Line, Icon::Line, tr("Line / polyline (L)")), (Mode::Rect, Icon::Rect, tr("Rectangle (R, Shift = square, Alt = from centre)")), (Mode::Ellipse, Icon::Ellipse, tr("Ellipse / circle (E, Shift = circle, Alt = from centre)")), (Mode::Polygon, Icon::Polygon, tr("Polygon or star (P)")), (Mode::Point, Icon::Point, tr("Drill point (D): click to place, use with a Drill operation")), (Mode::Text, Icon::Text, tr("Text (T)")), (Mode::Measure, Icon::Measure, tr("Measure (M): click two points to see the distance and angle")), (Mode::Trim, Icon::Trim, tr("Trim and extend (X): click the part of a line to remove, or switch to Extend to run a line out to the next shape"))],
         _ => &[],
     };
     for &(m, icon, tip) in tools {
         if icon_button(ui, icon, app.mode == m, true, tip).clicked() { set_mode(app, m); }
     }
     if g == 2 {
-        if icon_button(ui, Icon::Combine, app.combine_open, app.sel.len() >= 2, tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
+        if crate::icons::icon_button_why(ui, Icon::Combine, app.combine_open, putiacnc_core::why::combine(&app.project.data, &app.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
         crate::align::button(ui, app);
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if icon_button(ui, Icon::Fillet, app.corners.open, fillet, tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if icon_button(ui, Icon::Offset, app.offset_open, !app.sel.is_empty(), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
-        if icon_button(ui, Icon::Array, app.array.open, !app.sel.is_empty(), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.corners.open, putiacnc_core::why::corners(&app.project.data, &app.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Offset, app.offset_open, putiacnc_core::why::offset(&app.project.data, &app.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
+        if crate::icons::icon_button_why(ui, Icon::Array, app.array.open, putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
-        if icon_button(ui, Icon::Undo, false, app.hist.can_undo(crate::app::Scope::Drawing), tr("Undo drawing change (Edit menu: undo anything)")).clicked() { app.do_undo_drawing(); }
-        if icon_button(ui, Icon::Redo, false, app.hist.can_redo(crate::app::Scope::Drawing), tr("Redo drawing change (Edit menu: redo anything)")).clicked() { app.do_redo_drawing(); }
+        let undo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
+        let redo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
+        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.hist.can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.hist.can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 
@@ -158,11 +160,11 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     // hint line
     let hint = if app.node_edit.is_some() { tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes") } else if app.tab_edit.is_some() { tr("Click an outline to add a tab \u{b7} right-click removes one") } else { match app.mode {
         Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
-        Mode::Select => tr("Click or box-select \u{b7} drag to move \u{b7} Right-drag: pan"),
+        Mode::Select => tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan"),
         Mode::Node => tr("Click a shape to edit its points"),
         Mode::Line => tr("Click points \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
-        Mode::Rect => tr("Drag to draw a rectangle \u{b7} Shift for a square"),
-        Mode::Ellipse => if app.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box \u{b7} Shift for a circle") },
+        Mode::Rect => tr("Drag to draw · Shift: square · Alt: from centre"),
+        Mode::Ellipse => if app.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
         Mode::Point => tr("Click to place a drill point \u{b7} Grid and Bolt circle above"),
         Mode::Polygon => tr("Drag from the centre \u{b7} Shift points it up \u{b7} sides above"),
         Mode::Text => tr("Type the text, then click where it starts"),
@@ -249,7 +251,11 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
-            if row(ui, tr("Delete"), "Del") { app.delete_selection(); close = true; }
+            if row(ui, tr("Delete"), "Del") { app.request_delete(); close = true; }
+            if putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 && row(ui, tr("Rename…"), "F2") {
+                if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+                close = true;
+            }
             if putiacnc_core::selection::can_group(&app.project.data, &app.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
             if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();

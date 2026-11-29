@@ -18,17 +18,19 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
     }
 }
 
-/// The `putia-gcode` of this build (built when it is not there yet: `cargo test --workspace` builds it anyway).
+/// Ask Cargo for the CLI artifact rather than deriving its path from the GUI test executable.
+/// Cargo can place test executables under build/<package>/<hash>/out as well as under deps/.
 fn putia_gcode() -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    let dir = exe.parent().and_then(|d| d.parent()).unwrap().to_path_buf();
-    let bin = dir.join(if cfg!(windows) { "putia-gcode.exe" } else { "putia-gcode" });
-    if !bin.exists() {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let st = std::process::Command::new(cargo).args(["build", "-p", "putiacnc-core", "--bin", "putia-gcode"]).current_dir(root()).status().unwrap();
-        assert!(st.success() && bin.exists(), "could not build putia-gcode at {}", bin.display());
-    }
-    bin
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let out = std::process::Command::new(cargo)
+        .args(["build", "-p", "putiacnc-core", "--bin", "putia-gcode", "--message-format=json"])
+        .current_dir(root()).output().unwrap();
+    assert!(out.status.success(), "could not build putia-gcode: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find_map(|artifact| {
+            if artifact["reason"] != "compiler-artifact" || artifact["target"]["name"] != "putia-gcode" { return None; }
+            artifact["executable"].as_str().map(PathBuf::from)
+        }).expect("Cargo did not report the putia-gcode executable")
 }
 
 #[test]

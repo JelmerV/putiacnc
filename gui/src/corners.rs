@@ -35,7 +35,7 @@ impl App {
             }
         }
         if changes.is_empty() { return Some(tr("There are no sharp corners in the selection.").into()); }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = changes.iter().filter_map(|(i, _)| d.loops[*i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
@@ -87,8 +87,8 @@ impl App {
     /// The cutter diameter of the operation the selected shapes are in (the first shape that is in one).
     pub fn sel_cutter_dia(&self) -> Option<f64> {
         let d = &self.project.data;
-        self.sel.iter().filter_map(|&i| d.loops.get(i)).filter(|l| l.op != 0)
-            .find_map(|l| d.ops.iter().find(|o| o.id == l.op).and_then(|o| self.tool_dia(&o.p.tool)))
+        self.sel.iter().filter_map(|&i| d.loops.get(i))
+            .find_map(|l| d.ops.iter().find(|o| l.uses_operation(o.id)).and_then(|o| self.tool_dia(&o.p.tool)))
     }
 
     /// The cutter diameter a new operation would start with: the last operation's tool, else the first cutter.
@@ -107,13 +107,13 @@ impl App {
     pub fn dogbone_selection(&mut self, dia: f64, outside: bool, tbone: bool) -> Option<String> {
         let idx: Vec<usize> = self.sel.iter().copied().filter(|&i| self.project.data.loops.get(i).is_some_and(|l| l.closed())).collect();
         if idx.is_empty() { return Some(tr("Select one or more closed shapes.").into()); }
-        let op = self.project.data.loops[idx[0]].op;
+        let op = self.project.data.loops[idx[0]].first_operation();
         let cut = if outside { putiacnc_core::joints::Cut::Outside } else { putiacnc_core::joints::Cut::Inside };
         let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.project.data.loops[i]).collect();
         let Some((result, n)) = putiacnc_core::joints::reliefs(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }) else {
             return Some(tr("There are no sharp inside corners that need a relief for this cutter.").into());
         };
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Dog-bone corners"));
         let d = &mut self.project.data;
         let mut texts: Vec<i64> = idx.iter().filter_map(|&i| d.loops[i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();
@@ -225,7 +225,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(has, egui::Button::new(tr("Apply"))).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
+            if ui.add_enabled(has, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select an outline with sharp corners (a circle or an ellipse has none)")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
@@ -286,7 +286,7 @@ mod tests {
         assert!(msg.starts_with("4 dogbones"), "{msg}");
         assert_eq!(a.project.data.loops.len(), 1);
         assert!(a.project.data.loops[0].pts.len() / 2 > 8);
-        assert_eq!(a.project.data.loops[0].op, 1);
+        assert_eq!(a.project.data.loops[0].first_operation(), 1);
         a.do_undo();
         assert_eq!(a.project.data.loops[0].rc, Some(0.0));
         let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);

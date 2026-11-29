@@ -5,10 +5,8 @@ use crate::app::ToolWin;
 
 /// The menus; returns where the last one ends, so the window title can keep clear of them.
 pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
-    fn item(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool) -> bool {
-        let r = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut));
-        if r.clicked() { ui.close_menu(); true } else { false }
-    }
+    // a menu row that is always there to use (a row that can be greyed out is an `item_why`, which says why)
+    fn item(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool) -> bool { item_why(ui, label, shortcut, enabled, "") }
     // a menu row that says why it is greyed out
     fn item_why(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool, why: &str) -> bool {
         let r = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut)).on_disabled_hover_text(why);
@@ -17,12 +15,10 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
     // a menu row that opens a submenu, greyed out (with why, if given) when it does not apply. Only the greyed row is wrapped in a ui of its
     // own: egui closes an open submenu when another row of the same menu is hovered, and it cannot see the other rows from inside such a
     // wrapper (the submenu then stayed open)
-    fn sub(ui: &mut Ui, enabled: bool, label: &str, why: Option<&str>, add: impl FnOnce(&mut Ui)) {
+    fn sub(ui: &mut Ui, enabled: bool, label: &str, why: &str, add: impl FnOnce(&mut Ui)) {
         if enabled { ui.menu_button(label, |ui| { ui.style_mut().wrap = Some(false); add(ui); }); return; }
-        ui.add_enabled_ui(false, |ui| {
-            let r = ui.menu_button(label, |_| {}).response;
-            if let Some(w) = why { r.on_disabled_hover_text(w); }
-        });
+        let r = ui.add_enabled(false, egui::Button::new(label)).on_disabled_hover_text(why);
+        let _ = r;
     }
     egui::menu::bar(ui, |ui| {
         // roomier, rounded menu buttons like a GNOME header bar (menu::bar sets tight defaults)
@@ -43,7 +39,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if item(ui, tr("New project"), "Ctrl+N", true) { app.request(Action::New); }
             if item(ui, tr("Open project…"), "Ctrl+O", true) { app.open_dialog(); }
             let recent: Vec<String> = app.prefs.recent.iter().filter(|p| std::path::Path::new(p.as_str()).is_file()).cloned().collect();
-            sub(ui, !recent.is_empty(), tr("Open recent"), None, |ui| {
+            sub(ui, !recent.is_empty(), tr("Open recent"), tr("No project opened yet: the projects you open are listed here"), |ui| {
                 for p in &recent {
                     let path = std::path::Path::new(p);
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
@@ -60,12 +56,15 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.separator();
             if item(ui, tr("Save"), "Ctrl+S", true) { app.save(); }
             if item(ui, tr("Save as…"), "Ctrl+Shift+S", true) { app.save_as_dialog(); }
+            if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.compare_open = true; }
             ui.separator();
-            if item(ui, tr("Export G-code…"), "Ctrl+E", app.output.is_some()) { app.export_gcode_dialog(); }
-            if item(ui, tr("Setup sheet…"), "", app.output.is_some()) { app.setup_sheet_dialog(); }
+            let no_path = putiacnc_core::why::toolpath(app.output.is_some(), false, app.gen_error.as_deref()).map(tr).unwrap_or("");
+            if item_why(ui, tr("Export G-code…"), "Ctrl+E", app.output.is_some(), no_path) { app.export_gcode_dialog(); }
+            if item_why(ui, tr("Setup sheet…"), "", app.output.is_some(), no_path) { app.setup_sheet_dialog(); }
             ui.separator();
             if item(ui, tr("Tool library…"), "", true) { app.tools_open = true; }
             if item(ui, tr("Machines…"), "", true) { app.machines_open = true; }
+            if item_why(ui, tr("Recover autosave…"), "", !app.recovery.candidates.is_empty(), tr("No recovery copy: nothing was left unsaved by an earlier session")) { app.recovery.open = true; }
             if item(ui, tr("Import machine…"), "", true) { app.import_machine_dialog(); }
             if item(ui, tr("Export machine…"), "", true) { app.export_machine_dialog(); }
             if item(ui, tr("Preferences…"), "", true) { app.prefs_open = true; }
@@ -76,16 +75,23 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.style_mut().wrap = Some(false);
             ui.set_min_width(200.0);
             use crate::app::Scope;
-            if item(ui, tr("Undo"), "Ctrl+Z", app.hist.can_undo(Scope::All)) { app.do_undo(); }
-            if item(ui, tr("Redo"), "Ctrl+Shift+Z", app.hist.can_redo(Scope::All)) { app.do_redo(); }
+            // the step's name is on the item: "Undo Resize rectangle"
+            let undo = app.hist.next_label(&app.project.data, Scope::All, true).map_or_else(|| tr("Undo").to_string(), |l| putiacnc_core::i18n::tr_f("Undo {step}", &[("step", &l)]));
+            let redo = app.hist.next_label(&app.project.data, Scope::All, false).map_or_else(|| tr("Redo").to_string(), |l| putiacnc_core::i18n::tr_f("Redo {step}", &[("step", &l)]));
+            if item_why(ui, &undo, "Ctrl+Z", app.hist.can_undo(Scope::All), putiacnc_core::why::undo(false).map(tr).unwrap_or("")) { app.do_undo(); }
+            if item_why(ui, &redo, "Ctrl+Shift+Z", app.hist.can_redo(Scope::All), putiacnc_core::why::redo(false).map(tr).unwrap_or("")) { app.do_redo(); }
+            if item(ui, tr("History…"), "Ctrl+H", true) { app.history_open = !app.history_open; }
             ui.separator();
             if item(ui, tr("Select all"), "Ctrl+A", true) { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
-            if item(ui, tr("Duplicate"), "Ctrl+D", !app.sel.is_empty()) { app.duplicate_selection(); }
-            if item(ui, tr("Delete"), "Del", !app.sel.is_empty()) { app.delete_selection(); }
+            let pick = putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr).unwrap_or("");
+            if item_why(ui, tr("Duplicate"), "Ctrl+D", !app.sel.is_empty(), pick) { app.duplicate_selection(); }
+            if item_why(ui, tr("Delete"), "Del", !app.sel.is_empty(), pick) { app.request_delete(); }
             ui.separator();
-            let can_group = putiacnc_core::selection::can_group(&app.project.data, &app.sel);
-            if item(ui, tr("Group"), "Ctrl+G", can_group) { app.group_selection(); }
-            if item(ui, tr("Ungroup"), "Ctrl+Shift+G", app.sel_in_group()) { app.ungroup_selection(); }
+            let d = &app.project.data;
+            let (group_why, ungroup_why) = (putiacnc_core::why::group(d, &app.sel).map(tr).unwrap_or(""), putiacnc_core::why::ungroup(d, &app.sel).map(tr).unwrap_or(""));
+            let can_group = putiacnc_core::selection::can_group(d, &app.sel);
+            if item_why(ui, tr("Group"), "Ctrl+G", can_group, group_why) { app.group_selection(); }
+            if item_why(ui, tr("Ungroup"), "Ctrl+Shift+G", app.sel_in_group(), ungroup_why) { app.ungroup_selection(); }
         });
         ui.menu_button(tr("Draw"), |ui| {
             ui.style_mut().wrap = Some(false);
@@ -109,7 +115,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             let free = some && !app.sel_locked();
             let pick = tr("Select a shape first");
             // move and copy
-            let why = Some(if some { tr("This drawing is locked") } else { pick });
+            let why = if some { tr("The selection is locked: unlock it in the object list, its layer or its imported drawing") } else { pick };
             sub(ui, free, tr("Mirror"), why, |ui| {
                 if item(ui, tr("Left to right"), "", true) { app.mirror_selection(true); }
                 if item(ui, tr("Top to bottom"), "", true) { app.mirror_selection(false); }
@@ -126,7 +132,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             // reshape
             if item_why(ui, tr("Offset…"), "", some, pick) { app.open_tool_window(ToolWin::Offset); }
             if item_why(ui, tr("Fillet and chamfer…"), "", app.selection_has_corners(), tr("Select a shape with corners (not a circle or an ellipse)")) { app.open_tool_window(ToolWin::Corners); }
-            if item_why(ui, tr("Combine shapes…"), "", app.sel.len() >= 2, tr("Select two or more shapes")) { app.open_tool_window(ToolWin::Combine); }
+            if item_why(ui, tr("Combine shapes…"), "", app.sel.len() >= 2, putiacnc_core::why::combine(&app.project.data, &app.sel).map(tr).unwrap_or("")) { app.open_tool_window(ToolWin::Combine); }
             ui.separator();
             // joinery and tidy-up
             if item_why(ui, tr("Finger joint…"), "", app.selection_has_rect(), tr("Select a rectangle")) { app.open_tool_window(ToolWin::Fingers); }
@@ -157,6 +163,8 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             crate::widgets::check(ui, &mut app.show_toolpath, tr("Toolpaths"));
             crate::widgets::check(ui, &mut app.show_rapids, tr("Rapid moves"));
             crate::widgets::check(ui, &mut app.show_badges, tr("Operation badges on shapes"));
+            let mut guides=app.prefs.alignment_guides.unwrap_or(true);if crate::widgets::check(ui,&mut guides,tr("Alignment guides and spacing")).changed(){app.prefs.alignment_guides=Some(guides);}
+            let mut cues=app.prefs.show_cut_cues.unwrap_or(true);if crate::widgets::check(ui,&mut cues,tr("Cut direction and start markers")).changed(){app.prefs.show_cut_cues=Some(cues);}
             ui.separator();
             crate::widgets::check(ui, &mut app.show_machine_area, tr("Machine work area"));
             crate::widgets::check(ui, &mut app.show_clamps, tr("Clamps"));
@@ -170,6 +178,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             crate::widgets::check(ui, &mut app.show_right, tr("Operations / G-code panel"));
         });
         let help = ui.menu_button(tr("Help"), |ui| {
+            if ui.add(egui::Button::new(tr("Command palette")).shortcut_text("Ctrl+K")).clicked(){app.commands.open=true;ui.close_menu();}
             ui.style_mut().wrap = Some(false);
             ui.set_min_width(200.0);
             if ui.button(tr("Quick tour")).on_hover_text(tr("A two-minute look at where things are")).clicked() { app.tour.start(); ui.close_menu(); }

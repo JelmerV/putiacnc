@@ -43,14 +43,15 @@ impl App {
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
             let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone };
-            let Some((ls, n)) = joints::make_fingers(bx, &spec, l.op) else {
+            let Some((mut ls, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
                 return Some(tr_f("The fingers do not fit: the rectangle must be more than twice the material thickness ({depth} mm) in both directions.", &[("depth", &depth)]));
             };
+            for shape in &mut ls {shape.ops=l.ops.clone();}
             dogs += n;
             made.push((i, ls));
         }
         if made.is_empty() { return None; }
-        self.hist.record(&self.project.data);
+        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Finger joints"));
         let d = &mut self.project.data;
         let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
         let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
@@ -83,7 +84,7 @@ impl App {
             match joints::refit(&group, t) {
                 joints::Refit::Done(ls) if ls.len() == idx.len() => {
                     let d = &mut self.project.data;
-                    for (&i, l) in idx.iter().zip(ls) { let op = d.loops[i].op; d.loops[i] = putiacnc_core::model::LoopData { op, ..l }; }
+                    for (&i, l) in idx.iter().zip(ls) { let ops = d.loops[i].ops.clone(); d.loops[i] = putiacnc_core::model::LoopData { ops, ..l }; }
                     changed = true;
                 }
                 joints::Refit::Done(_) => { for &i in &idx { self.project.data.loops[i].fj = None; } }
@@ -145,7 +146,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(has, egui::Button::new(tr("OK"))).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
+            if ui.add_enabled(has, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select a rectangle")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
@@ -178,7 +179,7 @@ mod tests {
         let msg = a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.05, None).unwrap();
         assert!(msg.contains("Fingers cut"), "{msg}");
         assert!(a.project.data.loops[0].pts.len() > n0);
-        assert_eq!(a.project.data.loops[0].op, 1);
+        assert_eq!(a.project.data.loops[0].first_operation(), 1);
         a.do_undo();
         assert_eq!(a.project.data.loops[0].pts.len(), n0);
         // slots with dogbones add reliefs

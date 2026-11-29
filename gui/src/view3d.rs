@@ -143,7 +143,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if app.v3.part > app.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
     let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.project.data, app.output.as_ref()) };
     let st = &mut app.v3;
-    let hid: Vec<bool> = app.project.data.ops.iter().map(|o| app.project.data.hidden_ops.contains(&o.id)).collect();
+    let hid: Vec<bool> = app.project.data.ops.iter().map(|o| match app.solo_op {Some(id)=>id!=o.id,None=>app.project.data.hidden_ops.contains(&o.id)}).collect();
     let only_hid = st.sim.is_some() && st.ver == app.out_ver && st.built_part == st.part && st.hid != hid;
     if st.sim.is_none() || st.ver != app.out_ver || st.built_part != st.part || only_hid {
         let other_part = st.built_part != st.part;
@@ -277,7 +277,15 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
 
 pub fn tab_strip(ui: &mut Ui, app: &mut App) {
     let theme = app.theme;
+    ui.horizontal(|ui| {
     tabs(ui, &theme, &mut app.view_tab, &[(ViewTab::Design, tr("2D design")), (ViewTab::Split, tr("2D + 3D")), (ViewTab::Preview, tr("3D preview"))]);
+        if app.view_tab == ViewTab::Split {
+            egui::ComboBox::from_id_source("split_orientation").selected_text(if app.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut app.prefs.split_vertical, false, tr("Side by side"));
+                ui.selectable_value(&mut app.prefs.split_vertical, true, tr("Stacked"));
+            }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+        }
+    });
 }
 
 /// Painted play / pause / restart glyphs.
@@ -301,13 +309,13 @@ fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
 /// view toggles sit to its right, in the bottom bar (`panels::tool_bar`).
 pub fn play_bar(ui: &mut Ui, app: &mut App) {
     let have = app.v3.total > 0.0;
-    ui.add_enabled_ui(have, |ui| {
+    crate::widgets::why_ui(ui.add_enabled_ui(have, |ui| {
         if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { app.v3.t = 0.0; app.v3.playing = true; }
         let playing = app.v3.playing;
         if glyph_button(ui, if playing { 1 } else { 0 }, if playing { tr("Pause") } else { tr("Play") }).clicked() {
             if playing { app.v3.playing = false; } else { if app.v3.t >= app.v3.total - 1e-9 { app.v3.t = 0.0; } app.v3.playing = true; }
         }
-    });
+    }), (!have).then(|| tr("No toolpath to play yet")));
     let label = format!("{} / {}", fmt_time(app.v3.t), fmt_time(app.v3.total));
     // room for the longest time this job can show (its total), at most 3 digits of minutes: no spare space either side
     let digits = ((app.v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
@@ -317,18 +325,18 @@ pub fn play_bar(ui: &mut Ui, app: &mut App) {
     ui.spacing_mut().slider_width = (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
     let total = app.v3.total.max(1e-6);
     let mut t = app.v3.t;
-    let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false));
+    let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false)).on_disabled_hover_text(tr("No toolpath to play yet"));
     if r.changed() { app.v3.t = t; app.v3.playing = false; }
     ui.allocate_ui_with_layout(Vec2::new(lw, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(label); });
 }
 
 /// The playback speed box, `width` wide (the width of the Guides button in the 2D bar, so the toggles next to it stay put).
 pub fn speed_box(ui: &mut Ui, app: &mut App, width: f32) {
-    ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
+    crate::widgets::why_ui(ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
         egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[app.v3.speed_idx].1).show_ui(ui, |ui| {
             for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut app.v3.speed_idx, i, *n); }
         }).response.on_hover_text(tr("Playback speed relative to the machine's real time"));
-    });
+    }), (!(app.v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
 }
 
 pub fn preview(ui: &mut Ui, app: &mut App) {
@@ -449,13 +457,15 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let o = &*rp_arc;
         let done = sim.done;
+        let hover_ops=crate::hoverlink::ids(ui.ctx());
         let mut run: Vec<Pos2> = Vec::new();
         let mut run_key: Option<(usize, bool)> = None;
         let flush = |run: &mut Vec<Pos2>, key: Option<(usize, bool)>| {
             if run.len() >= 2 {
                 if let Some((op, executed)) = key {
                     let c = crate::theme::op_color(op, dark);
-                    let (c, wd) = if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
+                    let hot=app.v3_data().ops.get(op).is_some_and(|o|hover_ops.contains(&o.id));
+                    let (c, wd) = if hot {(c,2.8_f32)} else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
                     painter.add(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
                 }
             }
@@ -575,7 +585,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         if let Some(m) = o.moves.get(cur) {
             let pass = o.moves[..=cur].iter().rev().take_while(|x| x.op == m.op).find(|x| x.pass > 0).map_or(0, |x| x.pass);
             let passes = o.moves.iter().filter(|x| x.op == m.op).map(|x| x.pass).max().unwrap_or(0);
-            let name = app.project.data.ops.get(m.op).map(|op| crate::panels::label_of(crate::panels::KINDS, &op.p.kind)).unwrap_or_default();
+            let name = app.project.data.ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
             let imp = app.imperial;
             let zfmt = |z: f64| if imp { format!("{:.4} in", z / 25.4) } else { format!("{:.3} mm", z) };
@@ -674,13 +684,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // (under the playback line, which can take two lines in a narrow view)
     let n_hid = app.v3.hid.iter().filter(|&&h| h).count();
     if n_hid > 0 {
-        let text = putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all");
+        let text = if app.solo_op.is_some() {tr("Exit Solo").to_string()} else {putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all")};
         let g = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
         let r = Rect::from_min_size(Pos2::new(rect.left() + 10.0, (rect.top() + 50.0).max(label_bottom + 8.0)), g.size() + Vec2::new(18.0, 8.0));
         let resp = ui.interact(r, ui.id().with("v3_show_all"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         painter.rect_filled(r, 6.0, Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }));
         painter.galley(r.min + Vec2::new(9.0, 4.0), g, Color32::WHITE);
-        if resp.clicked() { app.project.data.hidden_ops.clear(); app.touch(); }
+        if resp.clicked() { if app.solo_op.is_some() {app.solo_op=None;} else {app.project.data.hidden_ops.clear();app.touch();} }
     }
     if app.v3.catching_up {
         let total = rp_arc.moves.len().max(1);
@@ -954,4 +964,45 @@ fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: 
         if v.len() == N { painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge))); }
     }
     for i in (0..N).step_by(N / 4) { if let (Some(a), Some(b)) = (lo[i], hi[i]) { painter.line_segment([a, b], Stroke::new(1.0_f32, edge)); } }
+}
+
+#[cfg(test)]
+mod split_layout_tests {
+    use super::*;
+    #[test]
+    fn both_split_orientations_render_and_keep_their_preference() {
+        for vertical in [false,true] {
+            let mut a = App::new(None); a.view_tab = ViewTab::Split; a.prefs.split_vertical = vertical;
+            let ctx = egui::Context::default();
+            for n in 0..4 { let _ = ctx.run(egui::RawInput { screen_rect:Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0,1000.0))), time:Some(n as f64 * 0.1), ..Default::default() }, |ctx| a.ui_frame(ctx)); }
+            let r = a.split_rect.expect("3D has a separate panel");
+            if vertical { assert!(r.width()>r.height(),"{r:?}"); } else { assert!(r.height()>r.width(),"{r:?}"); }
+            assert_eq!(a.prefs.split_vertical,vertical);
+        }
+    }
+}
+
+#[cfg(test)]
+mod solo_tests {
+    use super::*;
+    #[test]
+    fn solo_changes_only_the_views_and_restores_previous_visibility() {
+        let mut app=App::new(None);
+        app.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.regenerate();
+        let id=app.project.data.ops[0].id;
+        app.project.data.hidden_ops=vec![id];
+        app.view_tab=ViewTab::Split;
+        let ctx=egui::Context::default();
+        let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
+        for _ in 0..4 {frame(&mut app);}
+        let before=app.project.data.clone();let program=app.output.as_ref().unwrap().lines.clone();
+        app.solo_op=Some(id);
+        for _ in 0..4 {frame(&mut app);}
+        assert_eq!(app.v3.hid,vec![false,true]);
+        assert_eq!(app.project.data,before,"Solo is temporary view state, not project/operation membership");
+        assert_eq!(app.output.as_ref().unwrap().lines,program);
+        app.solo_op=None;for _ in 0..4 {frame(&mut app);}
+        assert_eq!(app.v3.hid,vec![true,false]);
+    }
 }
