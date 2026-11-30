@@ -303,6 +303,9 @@ struct Em {
     change_z: Option<f64>,
     /// The tools the program changes to, in order of first use (each once): their numbers are resolved after the walk (`toolnum`).
     used: Vec<Tool>,
+    /// X and Y have been written: until then the machine's position on that axis is not known (`cur` only assumes the work origin, for
+    /// the time estimate), so a move that gives the axis writes it even when it is where `cur` says.
+    known: [bool; 2],
 }
 
 impl Em {
@@ -317,13 +320,14 @@ impl Em {
     /// (X and Y both given, wherever they were), then down on Z alone. A rapid is done by those two; a cut (never the first move of an
     /// operation) is preceded by both, over the point the tool is at and down to the height it was at.
     fn go(&mut self, is_cut: bool, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) {
+        let (gx, gy) = (x.is_some(), y.is_some());
         let x = x.unwrap_or(self.cur[0]);
         let y = y.unwrap_or(self.cur[1]);
         let z = z.unwrap_or(self.cur[2]);
         // in work coordinates: the renderer converts to the output units and rounds
         let mut to = Xyz::NONE;
-        if x != self.cur[0] { to.put(0, x - self.ox); }
-        if y != self.cur[1] { to.put(1, y - self.oy); }
+        if x != self.cur[0] || (gx && !self.known[0]) { to.put(0, x - self.ox); }
+        if y != self.cur[1] || (gy && !self.known[1]) { to.put(1, y - self.oy); }
         if z != self.cur[2] { to.put(2, z + self.zt); }
         let write_feed = is_cut && Some(fd) != self.lf;
         if to.is_empty() && !write_feed { return; }
@@ -348,6 +352,8 @@ impl Em {
         }
         // the machine stops where, since the last move, the spindle starts or stops, it waits, pauses, or changes the tool itself
         let stop = self.ev[self.last_ev.min(self.ev.len())..].iter().any(|e| e.halts(self.atc));
+        if to.get(0).is_some() { self.known[0] = true; }
+        if to.get(1).is_some() { self.known[1] = true; }
         self.ev.push(if is_cut { Event::Feed { to, feed: fd, write_feed } } else { Event::Rapid { to } });
         self.last_ev = self.ev.len();
         let dist = ((x - self.cur[0]).powi(2) + (y - self.cur[1]).powi(2) + (z - self.cur[2]).powi(2)).sqrt();
@@ -459,9 +465,10 @@ fn floor_rings(piece: &[Path], step: f64, z: f64) -> Vec<(Path, f64)> {
 }
 
 /// Offset without cleaning. Repeated offsets feed this uncleaned result into the next step, which keeps
-/// cleaning error from adding up and avoids Clipper's very slow case of one huge inward offset that collapses a shape.
+/// cleaning error from adding up.
 fn off_raw(region: &[Path], d: f64) -> Vec<Path> { clip::offset(region, d, S * 0.01) }
-// Thinned to 0.02 mm of the true offset (Clipper's own `clean` let the error add up: chords 0.23 mm inside a large ellipse, so the tool cut into the part).
+// Thinned to 0.02 mm of the true offset with Douglas-Peucker (judging each vertex by its current neighbours lets the error add up: chords
+// 0.23 mm inside a large ellipse, so the tool cut into the part).
 fn clean_paths(o: &[Path]) -> Vec<Path> { clip::thin(o, S * 0.02) }
 fn off(region: &[Path], d: f64) -> Vec<Path> { clean_paths(&off_raw(region, d)) }
 
@@ -1955,7 +1962,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, last_ring: None, link_ok: false, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, marks: vec![], lead_skipped: 0, helix_skipped: 0, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
                     length_offset: caps.length_offset, rearm: false, stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
-                    change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![] };
+                    change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![], known: [false; 2] };
     let mut notes: Vec<String> = limit_notes;
 
     if data.loops.iter().filter(|l| l.ops.is_empty() || !l.ops.iter().all(|id|data.ops.iter().any(|o|o.id==*id && o.p.surf))).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {

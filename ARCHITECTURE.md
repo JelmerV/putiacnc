@@ -63,7 +63,7 @@ get wrong.
 |---|---|
 | `model` | The data structures above, with serde defaults for keys a file leaves out. |
 | `shapes` | Making and changing shapes, per-operation defaults, `add_operation` / `add_inlay`, `GroupCopies` (fresh group ids when copying), tabs bookkeeping. |
-| `clip` | A thin safe wrapper over Clipper 6.4 for offsets and boolean operations. |
+| `clip` | Polygon booleans, even-odd union and round-join offsets on integer points, in pure Rust (the `i_overlay` crate). |
 | `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items_from`, on the numbers as the post writes them). The post engine uses it; the tests also read text into the same items (`arcs::text`). |
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |

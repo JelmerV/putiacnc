@@ -21,16 +21,15 @@ N200 G0 Z5
 N210 ; Tool: 6 mm flat end mill
 N220 M0 Start the spindle at 18000 rpm, then resume
 N230 ; Operation 2: inside, tool 6 mm
-N240 G0 X44.618 Y20.015
+N240 G0 X44.511 Y20.025
 N250 G0 Z0.5
 N260 G1 Z0 F800
 N270 ; Pass 1
 N280 G1 Z-1
 N290 G1 F3000
-N300 G2 X45.382 Y29.985 I0.382 J4.985
-N310 G2 X45.116 Y20.001 I-0.382 J-4.985
-N320 G1 X44.618 Y20.015
-N330 G0 Z5
-N340 M0 Stop the spindle, then resume
-N350 G0 X0 Y0
-N360 ; End of program
+N300 G2 X45.489 Y29.975 I0.489 J4.975
+N310 G2 X44.511 Y20.025 I-0.489 J-4.975
+N320 G0 Z5
+N330 M0 Stop the spindle, then resume
+N340 G0 X0 Y0
+N350 ; End of program
