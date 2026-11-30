@@ -147,11 +147,11 @@ that runs while the toolpath updates costs 0.01 ms, so it is not a problem.
    file or the new one, never part of one. A failed write leaves the old file as it was.
 2. **A crash leaves a report.** A panic writes a report (version, thread, message, place, backtrace) to the config folder; after a panic
    on the UI thread, the next start says so beside the recovery offer.
-3. **The UI thread never waits on a process, the network or a generation.** The theme is followed by a watcher thread. Save and Export
-   wait for the toolpath without blocking frames.
+3. **The UI thread never waits on a process, the network or a generation.** The desktop theme is read once at start, not every 3 s.
+   Save and Export wait for the toolpath without blocking frames.
 4. **One way to run background work.** `Job<T>` spawns, returns the result, wakes the window, drops a stale result by version and
-   carries a cancel flag. `thread::spawn` appears only in `jobs.rs`, the writer and the watcher. No timed repaint exists only to
-   notice a finished worker.
+   carries a cancel flag. `thread::spawn` appears only in `jobs.rs` and the writer. No timed repaint exists only to notice a finished
+   worker.
 5. **Big data is shared.** `Relief.hm` is an `Arc<str>`, the toolpath outputs are `Arc<Output>`, and the generation input is shared
    with the worker. The file format does not change.
 6. **The 2D view scales.** In the `perf.rs` harness (release, CPU side), 5,000 shapes with their toolpath take at most 33 ms a frame
@@ -194,15 +194,15 @@ that runs while the toolpath updates costs 0.01 ms, so it is not a problem.
   │   v3:     view3d::State                                          │        Write { path, bytes } → persist::write_atomic
   │   chrome: Chrome       settings, theme, banner, panels,          │        latest per path wins; errors come back
   │                        which windows are open                    │
-  │   jobs, writer, desktop, updater, recovery, setup, tour          │◄──── Desktop watcher (desktop.rs)
-  └──────────────────────────────────────────────────────────────────┘        theme, accent, font size; only on a change
+  │   jobs, writer, updater, recovery, setup, tour                   │
+  └──────────────────────────────────────────────────────────────────┘
 ```
 
 Rules that keep it that way:
 
 - **Only the UI thread changes `App`.** Workers get owned or `Arc`-shared inputs and send results back.
-- **The UI thread does not write files or start processes.** Writes go through the writer; the desktop is read by the watcher; long
-  work runs as a `Job`. Reading files on an explicit user action (Open, Import) stays on the UI thread (measured as fast enough).
+- **The UI thread does not write files or start processes.** Writes go through the writer; the desktop is read once, before the
+  window opens; long work runs as a `Job`. Reading files on an explicit user action (Open, Import) stays on the UI thread (measured as fast enough).
 - **Derived data is keyed by a version.** `doc.edit_ver` moves on every change to the project, `gen.out_ver` on every new toolpath.
   A cache keyed by them is never stale.
 - **Windows take parts.** A window function's parameters say what it may change. `&mut App` needs an allowlist entry (a lint test,
@@ -267,7 +267,7 @@ shows a banner beside the recovery offer: "PutiaCNC closed unexpectedly last tim
 *Open folder* button. A worker panic is only recorded, because the window already says the toolpath could not be generated. Test: a
 panic on a named thread with a temporary config folder writes one report naming the thread.
 
-## Jobs, the watcher, and Save without waiting (phase 2)
+## Jobs, the theme once, and Save without waiting (phase 2)
 
 **`gui/src/jobs.rs`**
 
@@ -304,9 +304,26 @@ they matched. Serialising and writing run as a `Job`: the embedded G-code of a b
 when the saved `edit_ver` is still the current one; an edit during the save keeps the title's `*`. *Save then quit* quits after the
 job reports success. `finish_generation` and `regenerate` stay for tests.
 
-**The desktop watcher** (`gui/src/desktop.rs`): a thread that runs `theme::detect_mode` every 3 s (30 s while the window is not
-focused, which the UI tells it through an `AtomicBool`) and sends a `Theme` only when it changed, then wakes the window. A change of
-the Preferences theme choice is sent to it over a channel. The first `theme::detect()` before the window opens stays synchronous.
+**The desktop theme, once at start.** The app stops following the desktop while it runs; a change shows after a restart (decided
+by the maintainer, 30 Nov 2026). `theme.rs` splits in two:
+
+```rust
+/// What the desktop asks for: dark or light, the accent colour, the font size. Starts the gsettings/gdbus processes; called once,
+/// before the window opens.
+pub fn read_desktop() -> Desktop;
+/// The theme for the Preferences choice ("system", "light", "dark") on that desktop. Starts no process.
+pub fn for_mode(mode: &str, desktop: &Desktop) -> Theme;
+```
+
+- `App` keeps the `Desktop` it read, so the Preferences choice applies at once without a process. Today start-up reads the desktop
+  twice (`App::new`'s `detect()` and `apply_prefs`'s `detect_mode`), and Preferences reads it again on each change; afterwards it is
+  read once.
+- The check every 3 s in `ui_frame` goes, and with it the idle wake-up (`request_repaint_after`: 3 s, or 30 s while not focused).
+- **Trap:** that wake-up also kept two timed things running in an idle window. Without it, an edit followed by no input would not be
+  autosaved until the next mouse move. So each schedules its own: the recovery autosave asks to be woken when its next save is due
+  (while the project is modified), and the delayed workspace write (2 s after the last change) does the same.
+- Tests: `for_mode` for each choice on a dark and a light desktop. After an edit, the frame's requested repaint delay
+  (`FullOutput.viewport_output[ROOT].repaint_delay`) is at most the time to the next autosave.
 
 ## Shared data (phase 3a)
 
@@ -366,7 +383,7 @@ behaviour change; the `&mut App` allowlist shrinks each time.
 | 5d | `tools: ToolWindows` | the loose ones grouped into structs like `ArrayTool`: `OffsetTool {open, mm, inward, keep}`, `CombineTool {open, op, keep, swap}`, `AlignTool {open, btn}`; the existing `clean, text, trace, pic, model3d, picrelief, array, nest, corners, fingers, surface, reliefgen, boxgen`; `tool_note, tool_wins_seen` | `one_tool_window`, `open_tool_window`; `preview` takes `(&mut Document, &mut Ghost)` | `offset`, `combine`, `cleanup`, `array`, `corners`, `fingers`, `surface`, `boxgen`, `nest` |
 | 5e | `canvas: CanvasState` and `chrome: Chrome` | Canvas: the view (`scale, offset, fit_*`, the palette and canvas edges), `drag`, `node_*`, `mode`, `rotate_*`, `poly`, `measure`, snapping, the drawing tools' options (`circle_*`, `rect_radius`, `poly_*`, `point_*`, `grid_*`), `dyn_in`, `pick_cycle`, `ctx_menu`, `zoom_act`, `tab_edit`, `tab_drag`, `ghost`, `preview_on`, the textures. Chrome: `prefs, prefs_saved, theme, theme_mode`, the banner (`error, banner_level, note, notes`), `pending, dlg, after_save, quit_ok, want_quit, last_title`, the panels and `show_*`, `tab, view_tab`, the `*_open` flags, the display units, workspaces | `say`, `sync_prefs`, `remember_workspace` | `about`, `shortcuts`, `prefwin` |
 
-After 5e, `App` holds `doc, gen, lib, canvas, tools, v3, chrome, jobs, writer, desktop, updater, recovery, setup, tour` and the
+After 5e, `App` holds `doc, gen, lib, canvas, tools, v3, chrome, jobs, writer, updater, recovery, setup, tour` and the
 `scenes`. `Document` holds no egui type, so it could later move to the core (an open question).
 
 **The allowlist** (`gui/src/app_lint.rs`, test only): reads every `fn` outside `gui/src/app/` whose parameters include `&mut App` or
@@ -381,8 +398,8 @@ several parts by design.
 |---|---|
 | 1 Nothing half-written | `persist` unit tests: a failed write leaves the old file and no temporary file; symlinks and permissions kept. `tests/persist_lint.rs`. Machine `plan`/`apply` tests |
 | 2 Crash report | The hook test; a screenshot of the banner (`PUTIACNC_*` scene for a pending report) |
-| 3 No waits on the UI thread | Release test: Save pressed during a generation of over 1 s; every frame under 50 ms; the file holds the matching G-code; an edit during the wait keeps `modified`. A test that the watcher's theme reaches the frame |
-| 4 One job type | The lint test counts `thread::spawn` (only in `jobs.rs`, `writer.rs`, `desktop.rs`); each remaining timed repaint has a comment saying what moves |
+| 3 No waits on the UI thread | Release test: Save pressed during a generation of over 1 s; every frame under 50 ms; the file holds the matching G-code; an edit during the wait keeps `modified`. `theme::for_mode` tests; an idle window with unsaved changes asks to be woken in time for its autosave |
+| 4 One job type | The lint test counts `thread::spawn` (only in `jobs.rs` and `writer.rs`); each remaining timed repaint has a comment saying what moves |
 | 5 Shared data | Samples' JSON unchanged; measured hand-off and undo memory in the phase log |
 | 6 2D at scale | New `perf.rs` limits (release); screenshots at rest identical |
 | 7 `App` in parts | `app_lint.rs`; field count of `App` in each phase log |
@@ -392,7 +409,8 @@ several parts by design.
 
 As `CLAUDE.md` asks, each phase also runs the CLI flow (`putia-gcode` on `tests/data/*.project.json` and `examples/projects/`: the exit
 code and the `note:` lines), and for every phase that touches the GUI, the app under `scripts/shot.sh`. By hand on a desktop (the
-maintainer): switch the desktop theme while dragging a shape (no stutter); fill a small disk and save (the old project survives);
+maintainer): drag a shape for half a minute (no stutter every 3 s); switch between light and dark in Preferences (applies at once)
+and on the desktop (applies after a restart); fill a small disk and save (the old project survives);
 save a big job and keep editing (the window answers, the title keeps `*`).
 
 ## Roadmap
@@ -403,7 +421,7 @@ Each phase merges only when its gate passes, and the phases land in order. Effor
 | --- | --- | --- | --- | --- | --- |
 | 0 | Baseline: the measurements above as `perf.rs` cases (2D at 500, 2,000 and 5,000 shapes; updating; all selected; the Save wait; the `Output` hand-off; undo memory with a relief) and a finer split of the left panel; the screenshot sweep's pictures kept as the reference; the lint tests with today's counts | only new tests and files; numbers in the log | S | open | |
 | 1 | `persist` (atomic writes) for every writer; the writer thread; machines `plan`/`apply`; the panic hook and the next-start banner | persist and lint tests; goldens unchanged; screenshot of the banner | M | open | |
-| 2 | `Job<T>` and `Cancel` (core); every worker on it; timed polling removed; the desktop watcher; Save, Export and Setup sheet as pending actions on a job | the Save-during-generation test; the `thread::spawn` lint; sweep identical | M | open | |
+| 2 | `Job<T>` and `Cancel` (core); every worker on it; timed polling removed; the desktop theme read once at start (autosave and the workspace write get their own wake-ups); Save, Export and Setup sheet as pending actions on a job | the Save-during-generation test; the `thread::spawn` lint; sweep identical | M | open | |
 | 3a | `Relief.hm: Arc<str>`, `Arc<Output>`, shared generation input | file format unchanged; measured hand-off and memory | S | open | |
 | 3b | `edit_ver` and its fuzz guard; cached object rows; the 2D toolpath layer (runs, half-pixel merge, cached mesh) | the goal-6 limits in `perf.rs`; screenshots at rest identical | M | open | |
 | 4 | `scenes.rs`, `App::new(Start)` | sweep identical; the env lint; `Scenes` ↔ `docs/testing.md` | S | open | |
@@ -432,6 +450,7 @@ Each phase merges only when its gate passes, and the phases land in order. Effor
 | `fsync` is slow on a hard disk or network folder | A pause on Save in phase 1 | Settings go through the writer in phase 1; the project save moves to a job in phase 2 |
 | Non-blocking Save changes when `modified` is cleared | A title without `*` over unsaved edits | `edit_ver` rule and its test |
 | An edit skips `touch()`, so `edit_ver` does not move | A stale cached object list | The fuzz guard names the action |
+| The 3 s idle wake-up goes with the theme check | An idle window with unsaved changes is not autosaved, and the workspace not written, until the next input | Each schedules its own wake-up; the repaint-delay test |
 | The cached toolpath mesh grows with huge programs | Memory | Half-pixel merge before caching; vertex count in the phase log for the 3.5-million-move case |
 | `total_cmp` orders -0.0 before +0.0, where `partial_cmp` says equal | A stable sort reorders, and G-code changes | The golden gate; a change is investigated, never regenerated without a reason |
 | Points of the review not taken come up again | Re-litigation | "The review, claim by claim" is the record |
@@ -450,12 +469,12 @@ Each phase merges only when its gate passes, and the phases land in order. Effor
 | 2D toolpath: cached mesh or GL? | Cached mesh with merging first, since it works headless and `perf.rs` can measure it; GL only if it misses the target | Phase 3b |
 | `unwrap` policy | Denied outside tests; `expect` with a reason is allowed; `total_cmp` for floats | Phase 6 |
 | Structured generator notes (`add_setting_warnings` parses text) | Handed to the pipeline sprint's phase 2, which already reorders the notes | Not in this sprint |
+| Follow the desktop theme while the app runs? | No: read once at start; a desktop change shows after a restart. **Decided by the maintainer, 30 Nov 2026** | No watcher thread; phase 2 removes the 3 s check |
 
 ## Open questions
 
 - Should `Document` (project, history, selection, edits) move to the core, so that the CLI could run edit scripts and tests could edit
   without the GUI?
-- Should the watcher listen for the portal's `SettingChanged` signal (or `gsettings monitor`) instead of asking every 3 s?
 - Once reliefs are shared, should the history be bounded by size instead of 60 steps?
 - Does a long "Saving…" need a Cancel button?
 

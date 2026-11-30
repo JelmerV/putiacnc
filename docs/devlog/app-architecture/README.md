@@ -17,7 +17,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 |---|---|---|---|---|
 | 0: baseline | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | open |
 | 1: safe writes | `persist::write_atomic` for every file; a writer thread; machines `plan`/`apply`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
-| 2: jobs | `Job<T>` and `Cancel`; every worker on it; no timed polling; the desktop watcher; Save and Export as pending actions | | frames under 50 ms while saving during a generation | open |
+| 2: jobs | `Job<T>` and `Cancel`; every worker on it; no timed polling; the desktop theme read once at start; Save and Export as pending actions | | frames under 50 ms while saving during a generation | open |
 | 3a: shared data | `Relief.hm` and `Output` behind `Arc`; shared generation input | | file format unchanged | open |
 | 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath as a cached, merged mesh | | 5,000 shapes ≤ 33 ms a frame | open |
 | 4: scenes | `PUTIACNC_*` hooks out of `App::new` into `scenes.rs` | | screenshot sweep identical | open |
@@ -33,6 +33,7 @@ Next: confirm the spec's decisions, then phase 0. Start from the spec's "Backgro
 | 29 Nov 2026 | proposed | No async runtime, no message enum for edits, no `Dialog` trait, no storage trait | None of them fixes a measured problem; each costs a rewrite or indirection |
 | 29 Nov 2026 | proposed | Split `App` by owner into parts with methods, not into loose fields | Windows call `App`'s edit methods (`preview`, `run_tool`, `touch`), not only its fields |
 | 29 Nov 2026 | proposed | Fix the measured problems (writes, waits, copies, 2D drawing) before the split | They protect work and responsiveness now; the split is structural |
+| 30 Nov 2026 | decided (maintainer) | The desktop theme is read once at start; a desktop change shows after a restart | Simpler than a watcher thread; Preferences still switches light and dark at once |
 
 ## Where the code lives
 
