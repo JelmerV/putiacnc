@@ -212,20 +212,13 @@ fn all_direct_writes() -> Vec<String> {
     found
 }
 
-/// Phase 0 baseline ceiling: direct writes present before phase 1 migrates them to `persist`.
-/// Phase 1 drops this to 0.
-const BASELINE_MAX_DIRECT_WRITES: usize = 15;
-
 #[test]
-fn direct_file_writes_do_not_exceed_baseline() {
+fn every_file_write_goes_through_persist() {
     let found = all_direct_writes();
-    eprintln!("persist_lint: {} direct write site(s) outside allowlist:", found.len());
-    for f in &found { eprintln!("  {f}"); }
     assert!(
-        found.len() <= BASELINE_MAX_DIRECT_WRITES,
-        "direct file writes grew to {} (limit {}):\n{}",
+        found.is_empty(),
+        "{} direct file write(s) bypass putiacnc_core::persist:\n{}",
         found.len(),
-        BASELINE_MAX_DIRECT_WRITES,
         found.join("\n")
     );
 }

@@ -184,7 +184,7 @@ impl App {
         self.save_machines();
         let name = self.machines.resolve(&id).name.clone();
         let r = self.mach_store.folder_of(&id).ok_or_else(|| tr("The machine has no folder yet.").to_string())
-            .and_then(|dir| machs::export_folder(&dir)).and_then(|bytes| std::fs::write(&p, bytes).map_err(|e| e.to_string()));
+            .and_then(|dir| machs::export_folder(&dir)).and_then(|bytes| putiacnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string()));
         let ok = r.is_ok();
         self.mach_msg = match r {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &name)]),

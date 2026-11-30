@@ -169,18 +169,24 @@ pub fn can_self_update(r: &Release) -> bool {
 fn install(url: &str, target: &std::path::Path) -> Result<(), String> {
     use std::io::Read;
     let resp = agent(120)?.get(url).call().map_err(|e| tr_f("Download failed: {e}", &[("e", &e)]))?;
-    let tmp = target.with_extension("AppImage.new");
-    let res = (|| -> Result<(), String> {
-        let mut f = std::fs::File::create(&tmp).map_err(|e| tr_f("Cannot write next to the AppImage: {e}", &[("e", &e)]))?;
-        let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), &mut f).map_err(|e| tr_f("Download failed: {e}", &[("e", &e)]))?;
-        if n < 1024 * 1024 { return Err(tr("The downloaded file is too small to be the app.").into()); }
-        drop(f);
+    enum ErrKind { Io(std::io::Error), Msg(String) }
+    impl From<std::io::Error> for ErrKind { fn from(e: std::io::Error) -> Self { Self::Io(e) } }
+    putiacnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
+        let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), f)
+            .map_err(|e| ErrKind::Msg(tr_f("Download failed: {e}", &[("e", &e)])))?;
+        if n < 1024 * 1024 {
+            return Err(ErrKind::Msg(tr("The downloaded file is too small to be the app.").into()));
+        }
         #[cfg(unix)]
-        { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?; }
-        std::fs::rename(&tmp, target).map_err(|e| tr_f("Could not replace the AppImage: {e}", &[("e", &e)]))
-    })();
-    if res.is_err() { let _ = std::fs::remove_file(&tmp); }
-    res
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }).map_err(|e| match e {
+        ErrKind::Msg(m) => m,
+        ErrKind::Io(e) => tr_f("Could not replace the AppImage: {e}", &[("e", &e)]),
+    })
 }
 
 // ---------------------------------------------------------------------------- pure helpers

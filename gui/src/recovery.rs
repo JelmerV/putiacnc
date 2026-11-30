@@ -46,17 +46,6 @@ fn scan(dir:&Path)->Vec<Candidate> {
     entries.sort_by_key(|a|std::cmp::Reverse(a.saved));
     entries
 }
-#[cfg(not(target_os="windows"))]
-fn replace(from:&Path,to:&Path)->std::io::Result<()> {fs::rename(from,to)}
-#[cfg(target_os="windows")]
-fn replace(from:&Path,to:&Path)->std::io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name="kernel32")] extern "system" {fn MoveFileExW(from:*const u16,to:*const u16,flags:u32)->i32;}
-    let a:Vec<u16>=from.as_os_str().encode_wide().chain(Some(0)).collect();
-    let b:Vec<u16>=to.as_os_str().encode_wide().chain(Some(0)).collect();
-    // Replace existing + write through; never remove the last valid snapshot before the replacement is ready.
-    if unsafe{MoveFileExW(a.as_ptr(),b.as_ptr(),9)}==0 {Err(std::io::Error::last_os_error())} else {Ok(())}
-}
 impl State {
     pub fn start(dir:Option<PathBuf>)->Self {
         let mut s=Self::default();
@@ -109,11 +98,10 @@ impl State {
         let snapshot=Snapshot {format:"putia-recovery-v1".into(),saved:now(),original:path.into(),project};
         let destination=self.own.clone();let guard=self.generation.clone();let previous=self.hash;
         let token={let mut g=guard.lock().unwrap_or_else(|e|e.into_inner());*g+=1;*g};
-        let temporary=destination.with_extension(format!("pending-{token}"));
         let (tx,rx)=mpsc::channel();self.job=Some(Job{rx});self.armed=true;
         std::thread::spawn(move|| {
             let result=(||->Result<u64,String>{
-                use std::hash::{Hash,Hasher};use std::io::Write;
+                use std::hash::{Hash,Hasher};
                 let mut hasher=std::collections::hash_map::DefaultHasher::new();
                 // The timestamp must not cause unchanged projects to be rewritten.
                 let body=serde_json::to_vec(&(&snapshot.project,&snapshot.original)).map_err(|e|e.to_string())?;
@@ -121,13 +109,11 @@ impl State {
                 if previous==Some(hash){return Ok(hash);}
                 let bytes=serde_json::to_vec(&snapshot).map_err(|e|e.to_string())?;
                 serde_json::from_slice::<Snapshot>(&bytes).map_err(|e|e.to_string())?;
-                let mut file=File::create(&temporary).map_err(|e|e.to_string())?;
-                file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|e|e.to_string())?;drop(file);
-                let generation=guard.lock().unwrap_or_else(|e|e.into_inner());
-                if *generation==token {replace(&temporary,&destination).map_err(|e|e.to_string())?;}
+                putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
+                    *guard.lock().unwrap_or_else(|e|e.into_inner()) == token
+                }).map_err(|e|e.to_string())?;
                 Ok(hash)
             })();
-            let _=fs::remove_file(temporary);
             let _=tx.send(result);
         });
     }

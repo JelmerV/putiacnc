@@ -262,10 +262,9 @@ fn read_opt(p: &Path) -> Result<Option<String>, String> {
     }
 }
 
-/// Writes `text` to `p` unless the file already holds exactly that.
+/// Writes `text` to `p` atomically unless the file already holds exactly that.
 fn write_if_changed(p: &Path, text: &str) -> Result<(), String> {
-    if std::fs::read(p).ok().as_deref() == Some(text.as_bytes()) { return Ok(()); }
-    std::fs::write(p, text).map_err(|e| format!("{}: {e}", p.display()))
+    crate::persist::write_if_changed(p, text.as_bytes()).map(|_| ()).map_err(|e| format!("{}: {e}", p.display()))
 }
 
 /// `machine.json` of a machine: its settings, without the post package (its files are beside it in the folder).
@@ -643,7 +642,7 @@ impl Store {
         let (dir, folder) = self.folder_for(ms, id)?;
         let file = dir.join(MANIFEST);
         if file.exists() && !replace { return Ok(Customised::Exists); }
-        std::fs::write(&file, d.source()).map_err(|e| format!("{}: {e}", file.display()))?;
+        crate::persist::write_atomic(&file, d.source().as_bytes()).map_err(|e| format!("{}: {e}", file.display()))?;
         let files = read_post_files(&dir)?;
         let m = ms.get_mut(id).ok_or_else(|| tr("No such machine.").to_string())?;
         m.post_package = Some(PostPackage::new(&folder_label(&folder), files));

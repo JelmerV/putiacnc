@@ -121,7 +121,7 @@ impl Output {
     /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
     pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
         let p = self.file_path(path);
-        std::fs::write(&p, self.program_text())?;
+        crate::persist::write_atomic(&p, self.program_text().as_bytes())?;
         Ok(p)
     }
 

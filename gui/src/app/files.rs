@@ -114,7 +114,7 @@ impl App {
                 let files = self.gcode_files(&p);
                 if !files.is_empty() {
                     let mut err = None;
-                    for (path, text) in &files { if let Err(e) = std::fs::write(path, text) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
+                    for (path, text) in &files { if let Err(e) = putiacnc_core::persist::write_atomic(path, text.as_bytes()) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
                     match err {
                         Some(e) => self.say(crate::app::Level::Error, e),
                         None if files.len() > 1 => {
@@ -358,7 +358,7 @@ impl App {
                 let mut out: Vec<(std::path::PathBuf, String)> = files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text())).collect();
                 out.extend(self.gcode_files(&path).into_iter().skip(1));
                 let mut err = None;
-                for (p, t) in &out { if let Err(e) = std::fs::write(p, t) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
+                for (p, t) in &out { if let Err(e) = putiacnc_core::persist::write_atomic(p, t.as_bytes()) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
                 match err {
                     Some(e) => self.say(crate::app::Level::Error, e),
                     None => {
@@ -413,7 +413,7 @@ impl App {
         parts.extend(self.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: pp.output.clone() }));
         let units = if self.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
         let page = putiacnc_core::setupsheet::html(&self.project.data, &parts, units, &putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() }, &self.project.name);
-        match std::fs::write(&p, page) {
+        match putiacnc_core::persist::write_atomic(&p, page.as_bytes()) {
             Ok(()) => {
                 let _ = open::that_detached(&p);
                 self.say(Level::Info, tr_f("Saved {file} and opened it in your browser: print it, or save it as PDF from there.", &[("file", &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())]));
@@ -449,7 +449,7 @@ impl App {
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
         if let Some(o) = &self.output { p.data.gcode = o.gcode(); }
-        match save_project(&p).and_then(|s| std::fs::write(&self.path, s).map_err(|e| e.to_string())) {
+        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.path), s.as_bytes()).map_err(|e| e.to_string())) {
             Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.saved_data = Some(self.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }

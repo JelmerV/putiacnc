@@ -24,6 +24,7 @@ mod fingers;
 mod surface;
 mod reliefgen;
 mod csd;
+mod crash;
 mod dynin;
 mod icons;
 mod layers;
@@ -102,6 +103,7 @@ fn window_icon() -> Option<egui::IconData> {
 pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
 
 fn main() -> eframe::Result<()> {
+    crash::install_hook(toolmgr::config_dir());
     let arg = std::env::args().nth(1);
     let saved = prefs::load().window;
     let saved_restore = saved.clone();
@@ -127,6 +129,11 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
         let mut app = App::new(arg);
         if std::env::var_os("PUTIACNC_WIN").is_none() { app.win_restore = saved_restore.map(app::session::WinRestore::new); }
+        // PUTIACNC_SHOW_CRASH: a sample crash banner with an Open folder button (for screenshots)
+        if std::env::var_os("PUTIACNC_SHOW_CRASH").is_some() {
+            let dir = toolmgr::config_dir().unwrap_or_else(std::env::temp_dir);
+            app.crash_report = Some(dir.join("crash-demo.txt"));
+        }
         // PUTIACNC_SHOW_ERR[=warning|info]: a sample message in the banner (an error unless said otherwise)
         if let Ok(v) = std::env::var("PUTIACNC_SHOW_ERR") {
             match v.as_str() {
@@ -294,6 +301,9 @@ impl App {
         let preview = self.view_tab == view3d::ViewTab::Preview;
         let r = egui::TopBottomPanel::top("viewtabs").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 8.0, bottom: 4.0 })).show(ctx, |ui| view3d::tab_strip(ui, self));
         tour::note(ctx, "tabs", r.response.rect);
+        if self.crash_report.is_some() {
+            egui::TopBottomPanel::top("crashbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| crash::bar(ui, &mut self.crash_report, self.theme.dark));
+        }
         if self.error.is_some() {
             egui::TopBottomPanel::top("msgbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::message_bar(ui, self));
         }

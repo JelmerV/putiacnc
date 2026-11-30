@@ -105,7 +105,7 @@ pub fn load() -> Settings {
 pub fn save(s: &Settings) {
     if let Some(p) = path() {
         if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-        if let Ok(j) = serde_json::to_string_pretty(s) { let _ = std::fs::write(p, j); }
+        if let Ok(j) = serde_json::to_string_pretty(s) { let _ = putiacnc_core::persist::write_atomic(&p, j.as_bytes()); }
     }
 }
 

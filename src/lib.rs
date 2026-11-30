@@ -101,3 +101,4 @@ pub mod deps;
 pub mod stale;
 
 pub mod op_presets;
+pub mod persist;

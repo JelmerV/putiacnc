@@ -102,7 +102,7 @@ fn main() {
         return;
     }
     for (path, text) in &files {
-        std::fs::write(path, text).unwrap_or_else(|e| fail(&format!("error: cannot write {}: {e}", path.display()), 1));
+        putiacnc_core::persist::write_atomic(path, text.as_bytes()).unwrap_or_else(|e| fail(&format!("error: cannot write {}: {e}", path.display()), 1));
         if files.len() > 1 { eprintln!("wrote {}", path.display()); }
     }
 }

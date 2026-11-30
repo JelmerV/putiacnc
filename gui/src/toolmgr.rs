@@ -35,7 +35,7 @@ impl App {
         let mut copy = self.tool_libs.clone();
         copy.repair();
         if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-        if let Err(e) = std::fs::write(&p, copy.to_json()) { self.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]); }
+        if let Err(e) = putiacnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) { self.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]); }
     }
 
     /// Make the project's tools match the current library: tools the project brings along are
@@ -106,7 +106,7 @@ impl App {
     }
 
     pub fn finish_lib_export(&mut self, p: std::path::PathBuf) {
-        self.tool_msg = match std::fs::write(&p, self.tool_libs.export_current()) {
+        self.tool_msg = match putiacnc_core::persist::write_atomic(&p, self.tool_libs.export_current().as_bytes()) {
             Ok(()) => tr_f("Exported \"{name}\".", &[("name", &self.tool_libs.current().name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };

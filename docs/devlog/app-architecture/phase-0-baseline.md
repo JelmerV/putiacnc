@@ -1,6 +1,6 @@
 # Phase 0: baseline
 
-[Index](README.md) · [Spec](spec.md)
+[Index](README.md) · [Spec](spec.md) · next: [Phase 1](phase-1-safe-writes.md)
 
 Makes the spec's measurements permanent in `gui/src/perf.rs` and records today's static lint counts before any production code changes. Only new tests.
 
