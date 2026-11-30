@@ -92,7 +92,7 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 
 ### Build from source
 
-PutiaCNC needs Rust 1.89 or newer and a C++ compiler (the Clipper library is C++, built by the `cc` crate). Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
+PutiaCNC needs Rust 1.89 or newer; it is pure Rust, so no C or C++ compiler is needed. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p putiacnc-gui
     cargo run --release -p putiacnc-gui -- path/to/project.putia
@@ -103,19 +103,19 @@ The program is called `putiacnc`. Your tool and machine libraries are stored per
 
 #### Linux
 
-- Install a C++ compiler, `pkg-config` and the OpenSSL development files (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora); the window needs the usual X11 or Wayland and OpenGL libraries.
+- Install `pkg-config` and the OpenSSL development files (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora); the window needs the usual X11 or Wayland and OpenGL libraries.
 - Libraries are kept in `~/.config/putiacnc` (or `$XDG_CONFIG_HOME/putiacnc`).
 - `packaging/install.sh` installs the build for your user: the program in `~/.local/bin`, a menu entry and the icons (`--uninstall` removes them). Run it on Wayland (Hyprland, Sway, GNOME): there the window cannot carry its own icon, so taskbars and launchers find it through the menu entry.
 
 #### macOS
 
-- Install the Xcode command line tools (`xcode-select --install`), which include the C++ compiler. No other libraries are needed.
+- Install Rust. No other libraries are needed.
 - Libraries are kept in `~/Library/Application Support/PutiaCNC`.
 - The released disk image is ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy & Security).
 
 #### Windows
 
-- Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with C++" workload, then Rust (the default MSVC toolchain). No other libraries are needed.
+- Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with C++" workload (the MSVC linker Rust uses), then Rust (the default MSVC toolchain). No other libraries are needed.
 - Libraries are kept in `%APPDATA%\PutiaCNC`.
 - The released zip is portable: unzip it and run `PutiaCNC.exe`. It is not code-signed, so SmartScreen may warn the first time ("More info" → "Run anyway").
 
@@ -154,7 +154,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | File | Purpose |
 |---|---|
 | `src/model.rs` | Data model (serde). Reads and writes the project files (`"app": "putia-cnc"`). |
-| `src/clip.rs` | Safe wrapper around Clipper 6.4: even-odd union, round-join offset, cleaning, area. |
+| `src/clip.rs` | Polygon geometry on `i_overlay` (pure Rust): even-odd union, booleans, round-join offset, thinning, area. |
 | `src/toolpath.rs` | Profile (outside / inside / on line), pocket, V-carve, drill, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
 | `src/svg.rs` | SVG import into closed and open shapes. |
 | `src/bitmap.rs` | Bitmap import: threshold, trace outlines and holes into closed shapes. |
@@ -175,7 +175,7 @@ Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers
 
 ## Build and test
 
-Needs Rust 1.89 or newer and a C++ compiler (Clipper is C++, built by the `cc` crate).
+Needs Rust 1.89 or newer.
 
     cargo test
     cargo run --release --bin putia-gcode -- tests/data/tabs.project.json -o tabs.nc
@@ -196,10 +196,10 @@ now this project's own. To add a scenario, save a project from the app into `tes
 
 ## Notes
 
-- Lengths are millimetres, feeds are mm/min, loop points are integers in 1/1000 mm (Clipper's scale).
+- Lengths are millimetres, feeds are mm/min, loop points are integers in 1/1000 mm.
 - G-code numbers are formatted to match the reference output exactly (fixed decimals, shortest form for integers).
-- Offsets that collapse a shape are very slow in Clipper. Repeated offsets (pocket rings, V-carve rings)
-  therefore offset the previous ring by one step instead of offsetting the original shape by a growing distance.
+- Repeated offsets (pocket rings, V-carve rings) offset the previous ring by one step instead of offsetting the original
+  shape by a growing distance.
 
 ## Trademarks and bit data
 

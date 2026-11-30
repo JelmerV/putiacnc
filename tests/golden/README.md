@@ -96,8 +96,8 @@ A change nobody can explain is a bug. A refactor must not change any file at all
 
 ## Platform notes
 
-The files are made on Linux (CI). Number formatting is Rust's own and the same on every platform, and Clipper works in
-integers, but `sin`, `cos`, `atan2`, `powf` and `exp` come from the platform's maths library and can differ in the last
+The files are made on Linux (CI). Number formatting is Rust's own and the same on every platform, and the polygon
+geometry (`i_overlay`) works in integers, but `sin`, `cos`, `atan2`, `powf` and `exp` come from the platform's maths library and can differ in the last
 bit between Linux, macOS and Windows. After rounding to 3 decimals (4 in inches) that very rarely flips a digit: if a
 coordinate differs by exactly one unit in the last place on another platform, that is the cause, not a regression.
 `tests/golden/** -text` in `.gitattributes` keeps the LF line endings on Windows checkouts.

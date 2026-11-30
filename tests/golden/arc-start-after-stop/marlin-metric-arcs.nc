@@ -21,15 +21,14 @@ G0 Z5
 ; Tool: 3 mm flat end mill
 M0 Start the spindle at 18000 rpm, then resume
 ; Operation 1: outside, tool 3 mm
-G0 X30.214 Y10.502
+G0 X30.015 Y10.5
 G0 Z0.5
 G1 Z0 F500
 ; Pass 1
 G1 Z-1
 G1 F1600
-G3 X30.733 Y29.472 I-0.214 J9.498
-G3 X29.267 Y10.528 I-0.733 J-9.472
-G1 X30.214 Y10.502
+G3 X29.985 Y29.5 I-0.015 J9.5
+G3 X30.015 Y10.5 I0.015 J-9.5
 G0 Z5
 M0 Stop the spindle . move X 10 Y 2 away
 M0 Start the spindle at 18000 rpm, then resume
@@ -39,9 +38,8 @@ G1 Z0 F500
 ; Pass 1
 G1 Z-1
 G1 F1600
-G3 X30.733 Y29.472 I-0.214 J9.498
-G3 X29.267 Y10.528 I-0.733 J-9.472
-G1 X30.214 Y10.502
+G3 X29.985 Y29.5 I-0.015 J9.5
+G3 X30.015 Y10.5 I0.015 J-9.5
 G0 Z5
 M0 Stop the spindle, then resume
 G0 X0 Y0
