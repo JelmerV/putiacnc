@@ -10,6 +10,7 @@ pub use crate::post::{number_lines, stop_message};
 mod cut;
 mod emit;
 mod geom;
+pub mod oppath;
 mod strategy;
 
 pub use cut::finish_depths;

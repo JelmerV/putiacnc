@@ -144,6 +144,76 @@ impl Em {
         if let Some(pz) = self.change_z { self.rapid(None, None, Some(pz.max(sz))); }
         self.stop_for_change(running, ran);
     }
+    /// Emits one operation's `OpPath` into events and moves, applying every modal rule, tool change,
+    /// trochoidal loop range (`MoveKind::Loop`) and operator stop.
+    #[allow(dead_code)]
+    pub(super) fn emit_op(&mut self, ts: &mut ToolSt, path: &super::oppath::OpPath, tools: &[Option<(Tool, Option<usize>)>; 3]) {
+        use super::oppath::{Item, MoveKind};
+        let mut loop_start: Option<usize> = None;
+        let close_loop = |this: &mut Em, start: &mut Option<usize>| {
+            if let Some(from) = start.take() {
+                this.troch.push((from, this.ev.len()));
+            }
+        };
+        for item in &path.items {
+            let is_loop = matches!(item, Item::Move(seg) if seg.kind == MoveKind::Loop);
+            if is_loop && loop_start.is_none() {
+                let floor = self.troch.last().map_or(0, |r| r.1);
+                let (mut from, mut n) = (self.ev.len(), 0);
+                while from > floor && n < 8 {
+                    from -= 1;
+                    if !self.ev[from].is_marker() { n += 1; }
+                }
+                loop_start = Some(from);
+            } else if !is_loop {
+                close_loop(self, &mut loop_start);
+            }
+            match item {
+                Item::Move(seg) => {
+                    self.pn = seg.pass as usize;
+                    self.lap = seg.lap;
+                    if seg.rapid {
+                        self.rapid(seg.x(), seg.y(), seg.z());
+                    } else {
+                        self.feed(seg.x(), seg.y(), seg.z(), seg.feed);
+                    }
+                }
+                Item::Comment { kind, text } => self.comment(*kind, text.clone()),
+                Item::Tool { which, safe_z } => {
+                    self.alt = false;
+                    self.det = false;
+                    if let Some((tool, dec)) = &tools[*which as usize] {
+                        if tool.shape == "pen" {
+                            select_pen(self, ts, tool, *safe_z);
+                        } else {
+                            let d = dec.unwrap_or_else(|| self.dec());
+                            let dia_txt = num(to_fixed(tool.dia / self.ku, d));
+                            let un = if self.imp { "in" } else { "mm" };
+                            select_tool(self, ts, tool, *safe_z, &dia_txt, un);
+                        }
+                    }
+                    self.alt = *which == 1;
+                    self.det = *which == 2;
+                }
+                Item::Stop { message } => {
+                    self.alt = false;
+                    self.det = false;
+                    if ts.spun { self.spindle_off(); }
+                    let msg = if self.manual_spindle && ts.spun { format!("Stop the spindle. {message}") } else { message.clone() };
+                    self.stop(&msg);
+                    ts.r = None;
+                    self.lf = None;
+                }
+                Item::Dwell { seconds } => {
+                    self.ev.push(Event::Dwell { seconds: *seconds, why: DwellWhy::Requested });
+                }
+            }
+        }
+        close_loop(self, &mut loop_start);
+        self.alt = false;
+        self.det = false;
+        self.lap = false;
+    }
 }
 
 pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
