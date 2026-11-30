@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 PutiaCNC fork (JelmerV/putiacnc, app id `io.github.jelmerv.putiacnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
 `putiacnc_core`, CLI `putia-gcode`) and the egui desktop app (`gui/`, binary `putiacnc`). The sprints, their specs and their
@@ -6,7 +6,7 @@ status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` be
 
 ## Build and test
 
-Needs Rust 1.89+ (`rust-version` in `Cargo.toml`). The core is pure Rust: no C or C++ compiler is needed.
+Needs Rust 1.89+ (`rust-version` in `Cargo.toml`) and a C++ compiler (`clipper-sys` builds Clipper from C++).
 On Linux the GUI also needs the window libraries CI installs:
 `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`.
 To *run* the GUI (screenshots under Xvfb) it also needs `libxkbcommon-x11-0`; without it the app panics at start
