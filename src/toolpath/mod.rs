@@ -16,9 +16,9 @@ pub use cut::finish_depths;
 pub use strategy::relief::relief_depth;
 pub(crate) use emit::{tool_label, zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
-use cut::{apply_starts, assign_manual_tabs, cut, finish_pass, mk_jobs, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
+use cut::{apply_starts, assign_manual_tabs, no_toolpath_reason, start_points, Job, OpCtx};
 use emit::{op_pause, select_tool, Em, ToolSt};
-use geom::{clean_paths, narrowest_width, off, off_raw, path_f, S};
+use geom::S;
 use strategy::{draw::draw_op, photo::photo_op, relief::relief_op};
 
 #[derive(Debug, Clone)]
@@ -288,98 +288,8 @@ impl ToolGeo {
 }
 
 
-// ---------- geometry helpers ----------
-/// The parts of `cur` (a V-carve ring region at offset `d`) that are gone from `next` (the region `step` further in): thin parts of the shape that
-/// died out between the two rings. Their middle is carved with finer steps, as rings at the depth that goes with their distance from the edge
-/// (never deeper than the true distance, so it cannot cut too far). Parts too small for a 0.04 mm step are left to the V-bit's own width.
-fn lost_parts(cur: &[Path], next: &[Path], step: f64, d: f64, geo: &ToolGeo, zmax: f64, dmax: f64) -> Vec<(Path, f64)> {
-    let grown = if next.is_empty() { Vec::new() } else { off_raw(next, step * S) };
-    let mut c = clip::boolean(clip::BoolKind::Difference, &clip::simplify_even_odd(cur), &grown);
-    let mut out = Vec::new();
-    let (mut s, mut st) = (0.0, step / 2.0);
-    for _ in 0..40 {
-        if st < 0.04 || d + s + st > dmax { break; }
-        let n = off_raw(&c, -st * S);
-        let q = clean_paths(&n);
-        if q.is_empty() { st /= 2.0; continue; }
-        c = n;
-        s += st;
-        let z = -geo.rise(d + s).min(zmax);
-        for p in q { out.push((p, z)); }
-    }
-    out
-}
-
-/// The part of a flat floor that the flat end mill cannot reach: the corners it is too round for and the parts narrower than it is.
-/// (The floor minus the floor opened by the cutter's radius.) Slivers a few hundredths of a millimetre wide are rounding noise, not floor.
-fn floor_left(area: &[Path], r: f64) -> Vec<Path> {
-    let reach = off_raw(&off_raw(area, -r * S), r * S);
-    clip::boolean(clip::BoolKind::Difference, &clip::simplify_even_odd(area), &reach).into_iter().filter(|p| clip::area(p).abs() > 0.02 * S * S).collect()
-}
-
-/// V-bit rings that clear a flat piece of floor with the tip at the floor's depth `z`: the outline, then outlines stepping inwards, with
-/// finer steps for the last bit so a narrow piece is carved right along its middle. The cone only cuts above its tip, so it never
-/// goes below the floor.
-fn floor_rings(piece: &[Path], step: f64, z: f64) -> Vec<(Path, f64)> {
-    let mut out: Vec<(Path, f64)> = clean_paths(piece).into_iter().map(|p| (p, z)).collect();
-    let (mut cur, mut st) = (piece.to_vec(), step);
-    for _ in 0..4000 {
-        let next = off_raw(&cur, -st * S);
-        let q = clean_paths(&next);
-        if q.is_empty() { st /= 2.0; if st < 0.02 { break; } continue; }
-        cur = next;
-        out.extend(q.into_iter().map(|p| (p, z)));
-    }
-    out
-}
-
-
-
-/// Rest machining of a pocket: after the main cutter, a smaller flat cutter visits only what the main one could not reach.
-#[allow(clippy::too_many_arguments)]
-fn rest_pass(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, o: &Operation, k: usize, main: &OpCtx, region: &[Path], tool: &Tool, id: &str) {
-    let pre = format!("Op {}: ", k + 1);
-    let (ku, un) = (e.ku, if e.imp { "in" } else { "mm" });
-    let Some(rt) = data.tools.iter().find(|t| t.id == id) else { notes.push(tr_f("{pre}rest machining skipped: its tool is not in the tool list.", &[("pre", &pre)])); return };
-    if rt.shape != "flat" || tool.shape != "flat" { notes.push(tr_f("{pre}rest machining needs flat end mills (the main tool and the cleanup tool).", &[("pre", &pre)])); return; }
-    if rt.dia >= tool.dia - 1e-9 { notes.push(tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)])); return; }
-    if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) { notes.push(tr_f("{pre}rest machining skipped: check the cleanup tool's values.", &[("pre", &pre)])); return; }
-    let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0);
-    if area.is_empty() { notes.push(tr_f("{pre}rest machining: nothing is left for the {v} {un} tool to clear.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)])); return; }
-    let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd).min(rt.pd);
-    let nz = (o.p.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
-    let zs: Vec<f64> = (0..nz).map(|i| -(o.p.depth / nz as f64) * (i as f64 + 1.0)).collect();
-    let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: main.ramp, rev: main.rev, helix: None, adapt: false, z0: main.z0, sz: main.sz, zs: zs.clone(),
-        tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None };
-    let mut jobs = mk_jobs(&rctx, &area, &[], &[], rt.dia / 2.0);
-    if jobs.is_empty() { notes.push(tr_f("{pre}rest machining: what is left is too narrow for the {v} {un} tool.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)])); return; }
-    select_tool(e, ts, rt, main.sz, &num(to_fixed(rt.dia / ku, 4)), un);
-    e.op_comment(format!("Operation {}: pocket, corners and narrow parts, tool {} {}", k + 1, num(to_fixed(rt.dia / ku, 4)), un));
-    e.alt = true;
-    run_jobs(e, &rctx, &mut jobs, &area, &zs, &[]);
-    e.alt = false;
-}
-
-
-
-
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move stays 2 mm above the stock.
 fn air_lift(depth: f64) -> f64 { 10.0_f64.max(depth + 2.0) }
-
-
-/// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
-fn emit_rings(e: &mut Em, rings: &[(Path, f64)], rev: bool, z0: f64, sz: f64, hop: f64, plunge: f64, feed: f64) {
-    for (idx, (p, z)) in rings.iter().enumerate() {
-        let pts = path_f(p, rev, true);
-        let a = pts[0];
-        e.pn = idx + 1;
-        e.rapid(None, None, Some(if idx > 0 { z0 + hop } else { sz }));
-        e.rapid(Some(a[0]), Some(a[1]), None);
-        e.feed(None, None, Some(z0 + z), plunge);
-        for q in pts { e.feed(Some(q[0]), Some(q[1]), Some(z0 + z), feed); }
-    }
-    e.rapid(None, None, Some(sz));
-}
 
 /// `tool` with an operation's custom feeds and speeds, held to the machine's limits (with a note when they were held).
 fn custom_tool(cf: &CustomFeeds, tool: &Tool, machine: &Machine, notes: &mut Vec<String>, pre: &str, which: &str) -> Tool {
@@ -566,263 +476,29 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             troch: if kind == "pocket" && !adapt && o.p.troch { Some((dia * 0.2, dia * o.p.troch_so.filter(|v| *v > 0.0).unwrap_or(20.0).clamp(3.0, 60.0) / 100.0)) } else { None } };
 
         if kind == "inlay" || kind == "plug" {
-            let female = kind == "inlay";
-            let label = if female { "inlay pocket" } else { "inlay plug" };
-            if !geo.cone { return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))])); }
-            let Some(ft) = o.p.tool2.as_deref().and_then(|id| data.tools.iter().find(|t| t.id == id)) else {
-                return Err(tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]));
-            };
-            if ToolGeo::new(ft).cone { return Err(tr_f("Operation {n}: the clearing tool of an inlay must be a flat end mill", &[("n", &(k + 1))])); }
-            let ft_own;
-            let ft = match &o.p.custom2 { Some(cf) => { ft_own = custom_tool(cf, ft, &machine, &mut notes, &pre, "flat end mill"); &ft_own } None => ft };
-            if !(ft.dia > 0.0 && ft.pd > 0.0 && ft.so > 0.0 && ft.feed > 0.0 && ft.plunge > 0.0) {
-                return Err(tr_f("Operation {n}: check the clearing tool's values", &[("n", &(k + 1))]));
+            if strategy::inlay::inlay_op(&mut e, &mut ts, &mut notes, data, &machine, o, k, &pre, tool, &geo, &region, depth, z0, sz, ku, un, imp)? {
+                any = true;
             }
-            if region.is_empty() { notes.push(tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)])); continue; }
-            if geo.rt > 1e-9 { notes.push(tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)])); }
-            let tn = geo.tn;
-            let pdepth = depth.min(geo.z_full);
-            if depth > geo.z_full + 1e-6 { notes.push(tr_f("{pre}depth limited to {v} {un} (the V-bit diameter is reached).", &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)])); }
-            // how far the walls slope sideways over the whole depth
-            let total = pdepth * tn;
-            let fit = o.p.fit.unwrap_or(0.05).max(0.0);
-            let rf = ft.dia / 2.0;
-            let hop = data.job.safe.min(1.0);
-            let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
-            let fpd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
-            let conv = o.p.dir == "conv";
-            let mkzs = |d: f64| -> Vec<f64> { let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize; (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect() };
-            let fctx = |kind: &'static str, zs: Vec<f64>, rev: bool| OpCtx {
-                kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.p.ramp, rev, helix: None, adapt: false, z0, sz, zs,
-                tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None,
-            };
-            let ring_rev = !conv;
-            let fdia = num(fl(ft.dia));
-            let vtxt = format!("{} deg V-bit {} {}", num(if tool.angle != 0.0 { tool.angle } else { 60.0 }), num(fl(dia)), un);
-            let ftxt = format!("flat {} {}", fdia, un);
-            // V-bit rings: tip depth and the sideways position of the tool go together along the slope
-            let mut rings: Vec<(Path, f64)> = Vec::new();
-            if female {
-                // the tool at offset d inside the outline has its tip d / tn deep, so the wall slopes at the cone's angle
-                let mut cur = region.clone();
-                let mut d = 0.0;
-                loop {
-                    let next = (d + sv).min(total);
-                    if next - d < 1e-9 { break; }
-                    cur = off_raw(&cur, -(next - d) * S);
-                    d = next;
-                    let q = clean_paths(&cur);
-                    if q.is_empty() { break; }
-                    let z = (d / tn).min(pdepth);
-                    for p in q { rings.push((p, -z)); }
-                    if d >= total - 1e-9 { break; }
-                }
-            } else {
-                // plug: the V-bit runs along the wall of the boss, deepest at the base of the boss
-                let base = if fit > 0.0 { off(&region, -fit * S) } else { region.clone() };
-                let mut cur = base;
-                let mut d = 0.0;
-                loop {
-                    let z = pdepth - d / tn;
-                    if z < 0.02 || cur.is_empty() { break; }
-                    let q = clean_paths(&cur);
-                    if q.is_empty() { break; }
-                    for p in q { rings.push((p, -z)); }
-                    let step = sv.min(total - d);
-                    if step < 1e-6 { break; }
-                    cur = off_raw(&cur, -step * S);
-                    d += step;
-                }
-                // shallow rings first
-                rings.reverse();
-            }
-            if rings.is_empty() { notes.push(tr_f("{pre}no V-bit toolpath: the shapes are too thin for this depth.", &[("pre", &pre)])); }
-
-            if female {
-                // 1. flat end mill clears the floor, up to where the walls begin
-                let floor = off(&region, -total * S);
-                let zsf = mkzs(pdepth);
-                let c = fctx("pocket", zsf.clone(), !conv);
-                let mut jobs = mk_jobs(&c, &floor, &[], &[], rf);
-                if jobs.is_empty() {
-                    notes.push(tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]));
-                } else {
-                    select_tool(&mut e, &mut ts, ft, sz, &fdia, un);
-                    e.alt = true;
-                    e.op_comment(format!("Operation {}: {}, clear the floor, {}", k + 1, label, ftxt));
-                    for &z in &zsf { for j in jobs.iter_mut() { cut(&mut e, &c, j, &[z], &[]); } }
-                    e.alt = false;
-                }
-                // 2. V-bit cuts the sloped walls
-                select_tool(&mut e, &mut ts, tool, sz, &num(fl(dia)), un);
-                e.op_comment(format!("Operation {}: {}, sloped walls, {}", k + 1, label, vtxt));
-                emit_rings(&mut e, &rings, ring_rev, z0, sz, hop, plunge, feed);
-            } else {
-                // 1. V-bit carves the sloped sides of the plug
-                select_tool(&mut e, &mut ts, tool, sz, &num(fl(dia)), un);
-                e.op_comment(format!("Operation {}: {}, sloped sides, {}", k + 1, label, vtxt));
-                emit_rings(&mut e, &rings, ring_rev, z0, sz, hop, plunge, feed);
-                // 2. flat end mill cuts the plug out, through the stock
-                let base = if fit > 0.0 { off(&region, -fit * S) } else { region.clone() };
-                let zso = mkzs(st.t);
-                let c = fctx("outside", zso.clone(), conv);
-                let mut jobs = mk_jobs(&c, &base, &[], &[], rf);
-                if jobs.is_empty() { notes.push(tr_f("{pre}nothing to cut out.", &[("pre", &pre)])); }
-                else {
-                    select_tool(&mut e, &mut ts, ft, sz, &fdia, un);
-                    e.alt = true;
-                    e.op_comment(format!("Operation {}: {}, cut out through the stock, {}", k + 1, label, ftxt));
-                    let guard: Vec<Path> = jobs.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
-                    for j in jobs.iter_mut() { cut(&mut e, &c, j, &zso, &guard); }
-                    e.alt = false;
-                    notes.push(tr_f("{pre}the plug is cut free of the stock: hold it down, and it is sanded flush after gluing.", &[("pre", &pre)]));
-                }
-            }
-            any = true;
             continue;
         }
 
         let mut jobs: Vec<Job> = Vec::new();
         let mut vr: Vec<(Path, f64)> = Vec::new();
-        let mut flat_clear: Option<(Tool, Vec<Path>, OpCtx, Vec<Job>, Vec<f64>)> = None;
+        let mut flat_clear: Option<strategy::vcarve::FlatClear<'_>> = None;
         let mut by_pass = false;
         let mut holes: Vec<[f64; 2]> = Vec::new();
         // the walls cut to size in a last pass (when the depth passes left some stock on them)
         let mut fin: Vec<Job> = Vec::new();
         if kind == "drill" {
-            let (mut wide, mut odd) = (0, 0);
-            for l in mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2) {
-                let Some(b) = crate::shapes::bbox(l) else { continue };
-                holes.push([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-                if (b[2] - b[0]).max(b[3] - b[1]) > dia * 1.1 + 1e-6 { wide += 1; }
-                if !crate::shapes::is_circle(l) && !crate::shapes::is_point(l) { odd += 1; }
-            }
-            if wide > 0 { notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).", &[("pre", &pre), ("n", &wide)])); }
-            if odd > 0 { notes.push(tr_f("{pre}{n} shape(s) are not circles; drilled at their centre.", &[("pre", &pre), ("n", &odd)])); }
-            if !open.is_empty() { notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &open.len())])); }
-            // visit the holes in a short order: always the nearest one next, starting from where the tool is
-            let mut from = [e.cur[0], e.cur[1]];
-            let mut left = std::mem::take(&mut holes);
-            while !left.is_empty() {
-                let k = (0..left.len()).min_by(|&a, &b| {
-                    let (da, db) = ((left[a][0] - from[0]).hypot(left[a][1] - from[1]), (left[b][0] - from[0]).hypot(left[b][1] - from[1]));
-                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-                }).unwrap();
-                from = left.remove(k);
-                holes.push(from);
-            }
+            holes = strategy::drill::prepare_drill(&mine, &open, dia, [e.cur[0], e.cur[1]], &pre, &mut notes);
         } else if kind == "vcarve" {
-            if !(geo.cone || matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc)) { return Err(tr_f("Operation {n}: V-carve needs a V-bit, engraving, tapered, ball nose or arc profile tool (choose one in Manage…)", &[("n", &(k + 1))])); }
-            let mut zmax = depth.min(geo.z_full);
-            if depth > geo.z_full + 1e-6 { notes.push(tr_f("{pre}V-carve depth limited to {v} {un} (the tool diameter is reached).", &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)])); }
-            let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
-            // a flat floor: the V-bit carves only the sloped band down to the flat depth, and a flat end mill clears the floor inside it
-            let mut dmax = f64::INFINITY;
-            let mut left: Vec<Path> = Vec::new();
-            if let Some(fd) = o.p.flat.filter(|v| *v > 1e-6) {
-                if fd < zmax - 1e-9 { zmax = fd; }
-                else if fd > zmax + 1e-9 { notes.push(tr_f("{pre}the flat depth ({v} {un}) is deeper than the V-carve depth, so it is {v2} {un2}.", &[("pre", &pre), ("v", &num(fl(fd))), ("un", &un), ("v2", &num(fl(zmax))), ("un2", &un)])); }
-                if let Some(id) = o.p.tool2.as_deref() {
-                    match data.tools.iter().find(|t| t.id == id) {
-                        None => notes.push(tr_f("{pre}the flat end mill is not in the tool list: the V-bit clears the floor.", &[("pre", &pre)])),
-                        Some(rt) if rt.shape != "flat" || !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) =>
-                            notes.push(tr_f("{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.", &[("pre", &pre)])),
-                        Some(rt) => {
-                            // this operation's own values for the flat end mill (the V-bit's are `custom`)
-                            let rt_own;
-                            let rt = match &o.p.custom2 { Some(cf) => { rt_own = custom_tool(cf, rt, &machine, &mut notes, &pre, "flat end mill"); &rt_own } None => rt };
-                            // how far in from the edge the V-bit's wall reaches the flat depth: from there inwards the floor is flat
-                            let (mut lo, mut hi) = (0.0_f64, geo.r);
-                            for _ in 0..50 { let mid = (lo + hi) / 2.0; if geo.rise(mid) < zmax { lo = mid } else { hi = mid } }
-                            let df = hi;
-                            let area = off_raw(&region, -df * S);
-                            let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(rt.pd).min(rt.pd);
-                            let nz = (zmax / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
-                            let zs: Vec<f64> = (0..nz).map(|i| -(zmax / nz as f64) * (i as f64 + 1.0)).collect();
-                            let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: zs.clone(),
-                                tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None };
-                            let fj = if area.is_empty() { Vec::new() } else { mk_jobs(&rctx, &area, &[], &[], rt.dia / 2.0) };
-                            if fj.is_empty() {
-                                notes.push(tr_f("{pre}the flat floor is too narrow for the {v} {un} end mill (or there is none): the V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
-                            } else {
-                                dmax = df;
-                                left = floor_left(&area, rt.dia / 2.0);
-                                flat_clear = Some((rt.clone(), area, rctx, fj, zs));
-                            }
-                        }
-                    }
-                }
-            }
-            let mut cur = region.clone();
-            let mut d = 0.0;
-            // parts of the shape that die out between a ring and the next (a thin stroke, a narrow arm) would be left with a ridge up to the
-            // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
-            // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
-            let mut checks: Vec<(usize, Vec<Path>, Vec<Path>, f64, f64)> = Vec::new();
-            for _ in 1..3000 {
-                let step = sv.min(dmax - d);
-                if step < 1e-6 { break; }
-                let next = off_raw(&cur, -step * S);
-                let q = clean_paths(&next);
-                if q.is_empty() { break; }
-                checks.push((vr.len(), cur.clone(), next.clone(), step, d));
-                cur = next;
-                d += step;
-                let z = -geo.rise(d).min(zmax);
-                for p in q { vr.push((p, z)); }
-            }
-            {
-                use rayon::prelude::*;
-                let found: Vec<Vec<(Path, f64)>> = checks.par_iter().map(|(_, c, n, st, dd)| lost_parts(c, n, *st, *dd, &geo, zmax, dmax)).collect();
-                // from the back, so the insert positions of the earlier rings stay right
-                for ((at, ..), parts) in checks.iter().zip(found).rev() { vr.splice(*at..*at, parts); }
-            }
-            // the last full step overshoots the centre line: finish with smaller steps so that narrow parts
-            // are carved right to their middle, not left with a ridge
-            let mut step = sv;
-            for _ in 0..40 {
-                if d >= dmax - 1e-6 { break; }
-                step /= 2.0;
-                if step < 0.01 { break; }
-                let next = off_raw(&cur, -step * S);
-                let q = clean_paths(&next);
-                if q.is_empty() { continue; }
-                cur = next;
-                d += step;
-                let z = -geo.rise(d).min(zmax);
-                for p in q { vr.push((p, z)); }
-                step *= 2.0; // it fitted: try the same step again
-            }
-            // the corners and narrow parts of the floor that the end mill cannot get into: the V-bit clears them, tip at the floor's depth
-            if flat_clear.is_some() && d >= dmax - 1e-3 && !left.is_empty() {
-                vr.extend(floor_rings(&left, sv, -zmax));
-                notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
-            }
-            if flat_clear.is_some() && d < dmax - 1e-3 {
-                // the shape ran out before the flat depth was reached: the V-bit has done it all
-                flat_clear = None;
-                notes.push(tr_f("{pre}the shape is narrower than the flat floor needs, so the V-bit carves it all and the flat end mill is not used.", &[("pre", &pre)]));
-            }
+            (vr, flat_clear) = strategy::vcarve::prepare_vcarve(data, &machine, o, k, &pre, &geo, &region, &ctx, dia, so, depth, ku, un, imp, &mut notes)?;
         } else if geo.cone && kind != "online" {
             by_pass = true;
             notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(geo.shape.label()))]));
             if kind == "pocket" { notes.push(tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)])); }
         } else {
-            let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full { geo.r_at(depth) } else { rr };
-            if rm < rr - 1e-6 && kind != "online" { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
-            jobs = mk_jobs(&ctx, &region, &closed, &open, rm);
-            // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
-            if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, "outside" | "inside" | "pocket")).map(|v| v.min(2.0)) {
-                let rough = mk_jobs(&ctx, &region, &closed, &open, rm + wl);
-                if rough.is_empty() {
-                    notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
-                } else {
-                    fin = if kind == "pocket" { off(&region, -rm * S).into_iter().map(|p| Job { p, closed: true, pocket: false, gen: 0, iv: None, troch: false, skin: false, entry: false }).collect() } else { std::mem::take(&mut jobs) };
-                    jobs = rough;
-                    notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
-                    if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
-                }
-            }
+            (jobs, fin) = strategy::profile::prepare_jobs(o, kind, tool, &geo, &ctx, &region, &closed, &open, rr, depth, fz_limited, ku, un, imp, &pre, &mut notes);
         }
         ctx.rev = (kind == "inside" || kind == "pocket" || kind == "vcarve") != (o.p.dir == "conv");
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
@@ -834,19 +510,9 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         }
         if if kind == "drill" { holes.is_empty() } else if kind == "vcarve" { vr.is_empty() } else { !by_pass && jobs.is_empty() } {
             // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
-            if kind == "pocket" && !by_pass {
-                if let Some(id) = o.p.rest.as_deref() {
-                    let before = e.moves.len();
-                    rest_pass(&mut e, &mut ts, &mut notes, data, o, k, &ctx, &region, tool, id);
-                    if e.moves.len() > before {
-                        let rn = data.tools.iter().find(|t| t.id == id).map(|t| tool_label(&t.name)).unwrap_or_default();
-                        notes.push(tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
-                            &[("pre", &pre), ("tool", &tool_label(&tool.name)), ("w", &num(to_fixed(narrowest_width(&region, dia) / ku, 2))), ("un", &un), ("corners", &rn)]));
-                        op_pause(&mut e, &mut ts, o, k, sz);
-                        any = true;
-                        continue;
-                    }
-                }
+            if kind == "pocket" && !by_pass && strategy::pocket::try_rest_fallback(&mut e, &mut ts, &mut notes, data, o, k, &pre, &ctx, &region, tool, dia, sz, ku, un) {
+                any = true;
+                continue;
             }
             notes.push(no_toolpath_reason(data, k, kind, tool, &region, &closed, ku, un).unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])));
             continue;
@@ -865,62 +531,15 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             if geo.cone { format!(", {} deg", num(if tool.angle != 0.0 { tool.angle } else { 60.0 })) } else { String::new() }));
 
         if kind == "drill" {
-            let hop = data.job.safe.min(1.0);
-            for (idx, h) in holes.iter().enumerate() {
-                e.pn = 0;
-                e.rapid(None, None, Some(if idx > 0 { z0 + hop } else { sz }));
-                e.rapid(Some(h[0]), Some(h[1]), None);
-                e.rapid(None, None, Some(z0 + 1.0));
-                for (i, &z) in zs.iter().enumerate() {
-                    e.pn = i + 1;
-                    e.feed(None, None, Some(z0 + z), plunge);
-                    if i + 1 < zs.len() {
-                        // peck: out of the hole to clear the chips, then back down to just above the bottom
-                        e.rapid(None, None, Some(z0 + 1.0));
-                        e.rapid(None, None, Some(z0 + z + 0.3));
-                    }
-                }
-                e.rapid(None, None, Some(z0 + hop));
-            }
-            e.rapid(None, None, Some(sz));
+            strategy::drill::emit_drill(&mut e, data, &holes, &zs, z0, sz, plunge);
         } else if kind == "vcarve" {
-            let hop = data.job.safe.min(1.0);
-            for (idx, (p, z)) in vr.iter().enumerate() {
-                let mut pts = path_f(p, ctx.rev, true);
-                let a = pts[0];
-                e.pn = idx + 1;
-                e.rapid(None, None, Some(if idx > 0 { z0 + hop } else { sz }));
-                e.rapid(Some(a[0]), Some(a[1]), None);
-                e.feed(None, None, Some(z0 + z), plunge);
-                for q in pts.drain(..) { e.feed(Some(q[0]), Some(q[1]), Some(z0 + z), feed); }
-            }
-            e.rapid(None, None, Some(sz));
-            // then the flat floor with the flat end mill, down to the flat depth
-            if let Some((rt, area, rctx, mut fj, zs)) = flat_clear.take() {
-                let (ku, un2) = (e.ku, if e.imp { "in" } else { "mm" });
-                let dia_txt = num(to_fixed(rt.dia / ku, 4));
-                select_tool(&mut e, &mut ts, &rt, sz, &dia_txt, un2);
-                e.op_comment(format!("Operation {}: V-carve, flat floor, tool {} {}", k + 1, dia_txt, un2));
-                e.alt = true;
-                run_jobs(&mut e, &rctx, &mut fj, &area, &zs, &[]);
-                e.alt = false;
-            }
+            strategy::vcarve::emit_vcarve(&mut e, &mut ts, data, k, &vr, &mut flat_clear, ctx.rev, z0, sz, plunge, feed);
         } else if by_pass {
-            for &z in &zs {
-                let mut jb = mk_jobs(&ctx, &region, &closed, &open, geo.r_at(-z));
-                let guard: Vec<Path> = jb.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
-                run_jobs(&mut e, &ctx, &mut jb, &region, &[z], &guard);
-            }
+            strategy::profile::emit_by_pass(&mut e, &ctx, &geo, &region, &closed, &open, &zs);
         } else if kind == "pocket" {
-            run_jobs(&mut e, &ctx, &mut jobs, &region, &zs, &[]);
-            finish_pass(&mut e, &ctx, &mut fin, &region, &fz, o.p.f_pass.is_some(), k);
-            if let Some(id) = o.p.rest.as_deref() {
-                rest_pass(&mut e, &mut ts, &mut notes, data, o, k, &ctx, &region, tool, id);
-            }
+            strategy::pocket::emit_pocket(&mut e, &mut ts, &mut notes, data, o, k, &ctx, &mut jobs, &mut fin, &region, &zs, &fz, tool);
         } else {
-            let guard: Vec<Path> = jobs.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
-            run_jobs(&mut e, &ctx, &mut jobs, &region, &zs, &guard);
-            finish_pass(&mut e, &ctx, &mut fin, &region, &fz, o.p.f_pass.is_some(), k);
+            strategy::profile::emit_profile(&mut e, &ctx, &mut jobs, &mut fin, &region, &zs, &fz, o.p.f_pass.is_some(), k);
         }
         if e.helix_skipped > 0 {
             notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &e.helix_skipped)]));
@@ -1046,6 +665,7 @@ mod to_fixed_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use strategy::vcarve::{floor_left, floor_rings};
     #[test]
     fn the_finishing_pass_goes_full_depth_or_in_its_own_steps() {
         let zs = [-3.0, -6.0, -9.0];
