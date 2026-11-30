@@ -1,6 +1,6 @@
 # Phase 0: byte coverage and timing baseline (commits ecc4468, 401193b)
 
-[Index](README.md)
+[Index](README.md) · next: [Phase 1](phase-1-modules.md)
 
 Closes the golden-matrix coverage gap for every path `cut()` and the operation branches take before any refactor begins, and adds `examples/op_time.rs` with baseline timings. Gate: only new golden files added (`git diff --stat 39b5752 -- tests/golden tests/data` touches only `tests/golden/README.md` and the 14 new `tests/golden/opt-*/` folders); deterministic across runs, single-thread execution (`RAYON_NUM_THREADS=1`, `--test-threads=1`) and `LC_ALL=C`.
 
