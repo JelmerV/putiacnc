@@ -6,7 +6,8 @@ every toolpath move every frame (136 ms a frame with 5,000 shapes), files are wr
 the theme is read from `gsettings` on the UI thread every 3 s, Save blocks until the toolpath is generated, and big toolpaths and
 reliefs are copied where they could be shared. The sprint fixes those first. Then it splits the 200-field `App` into parts that
 windows take as parameters, so features and phase sessions stop colliding in `main.rs` and `app/mod.rs`. No phase changes the G-code
-or the file formats. The spec's "The review, claim by claim" says, for each point of the review, whether it applies, and where.
+or a file format, except one change to confirm: project files stop embedding a copy of the G-code that nothing reads. The spec's "The
+review, claim by claim" says, for each point of the review, whether it applies, and where.
 
 **Status: proposed (29 Nov 2026), not started.** The decisions at the end of the spec are to be confirmed by the maintainer first.
 The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint is in the spec's "Roadmap".
@@ -16,12 +17,14 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
 | 0: baseline | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | open |
-| 1: safe writes | `persist::write_atomic` for every file; a writer thread; machines `plan`/`apply`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
-| 2: jobs | `Job<T>` and `Cancel`; every worker on it; no timed polling; the desktop theme read once at start; Save and Export as pending actions | | frames under 50 ms while saving during a generation | open |
-| 3a: shared data | `Relief.hm` and `Output` behind `Arc`; shared generation input | | file format unchanged | open |
-| 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath as a cached, merged mesh | | 5,000 shapes ≤ 33 ms a frame | open |
-| 4: scenes | `PUTIACNC_*` hooks out of `App::new` into `scenes.rs` | | screenshot sweep identical | open |
-| 5a–5e: parts | `App` split into `Document`, `Toolpaths`, `Libraries`, `ToolWindows`, `CanvasState` and `Chrome` | | no behaviour change; the `&mut App` allowlist shrinks | open |
+| 1: safe writes | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
+| 2a: jobs | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | open |
+| 2b: no waiting | Save without waiting (the embedded G-code dropped, to confirm); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |
+| 3a: shared data | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | open |
+| 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |
+| 4: scenes | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | open |
+| 5a: document | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | open |
+| 5b–5e: parts | `Toolpaths`, `Libraries`, `ToolWindows`, `CanvasState` and `Chrome`, as decided after 5a | | no behaviour change; the `&mut App` allowlist shrinks | open |
 | 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
 
 Next: confirm the spec's decisions, then phase 0. Start from the spec's "Background" (the measurements to make permanent).
@@ -33,7 +36,10 @@ Next: confirm the spec's decisions, then phase 0. Start from the spec's "Backgro
 | 29 Nov 2026 | proposed | No async runtime, no message enum for edits, no `Dialog` trait, no storage trait | None of them fixes a measured problem; each costs a rewrite or indirection |
 | 29 Nov 2026 | proposed | Split `App` by owner into parts with methods, not into loose fields | Windows call `App`'s edit methods (`preview`, `run_tool`, `touch`), not only its fields |
 | 29 Nov 2026 | proposed | Fix the measured problems (writes, waits, copies, 2D drawing) before the split | They protect work and responsiveness now; the split is structural |
-| 30 Nov 2026 | decided (maintainer) | The desktop theme is read once at start; a desktop change shows after a restart | Simpler than a watcher thread; Preferences still switches light and dark at once |
+| 30 Nov 2026 | decided (maintainer) | Keep the idle tick, and keep following the desktop theme on it, with the check as a job off the UI thread | The tick also drives autosave, the workspace write and the recovery copy's age; on it, the theme check is a few lines. Replaces the same day's "read once at start" |
+| 30 Nov 2026 | proposed (review of the draft) | No writer thread: the small writes stay synchronous and in order, measured with `fsync` in phase 1 | A queue, error routing, flush at quit and a split `machines::Store::save` were to be built against a pause nobody has measured |
+| 30 Nov 2026 | proposed (review of the draft) | Save stops embedding the G-code (to confirm); Export writes a snapshot taken when its button is pressed | Nothing reads the embedded copy, and it is Save's only reason to wait; the snapshot is the toolpath that was checked |
+| 30 Nov 2026 | proposed (review of the draft) | `Job` without version or cancel flag; `App::new` unchanged; 5a as a pilot for the split | Only the generation would use them; 91 calls of `App::new`; the split's cost is known only after the first part |
 
 ## Where the code lives
 
