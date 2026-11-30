@@ -117,6 +117,8 @@ fn z_zero(st: &crate::model::Stock, units: Units) -> String {
 
 /// The setup sheet of a job: `parts` are its programs (the main one first, then the separate plug pieces) as `generate_parts` makes them.
 pub fn html(data: &ProjectData, parts: &[PartOutput], units: Units, info: &SheetInfo, project_name: &str) -> String {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     let main = &parts[0].out;
     let n = data.ops.len();
     let mut timing: Timing = main.timing(n);
