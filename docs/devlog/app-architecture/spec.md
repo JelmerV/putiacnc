@@ -77,8 +77,8 @@ a frame as `gui/src/perf.rs` measures it. Phase 0 makes these measurements perma
    shrinks.
 8. `App::new` reads no environment variable.
 9. `clippy::unwrap_used` is denied outside tests, float sorts use `total_cmp`, and the two crate-wide `allow`s are gone.
-10. No behaviour change: goldens and the screenshot sweep are unchanged. The one exception, still to confirm, is dropping the embedded
-    G-code (phase 2b).
+10. No behaviour change: goldens and the screenshot sweep are unchanged. The one intended change: project files no longer embed the
+    G-code (phase 2b, decided by the maintainer on 30 Nov 2026).
 
 **Non-goals:** an async runtime; building the UI on several threads; a message enum for every edit; a `Dialog` trait; a storage
 trait; new crates; moving imports off the UI thread; an egui upgrade.
@@ -147,11 +147,14 @@ screenshot sweep kept as the reference, and lint tests that record today's count
   - A theme choice in Preferences applies at once, with no process.
 
 **2b: Save and Export without waiting.**
-- Save (**to confirm**): stop writing the embedded G-code and remove the `gcode` field.
-  - Old files still open, because unknown keys are ignored.
-  - Save never waits and stays synchronous, and the files of big jobs shrink by the size of their program.
-  - Fallback if the field must stay: Save becomes a pending action that runs once the toolpath matches the project, and a job writes
-    the file. `modified` is cleared only if `edit_ver` has not changed since.
+- Save stops embedding the G-code (**decided by the maintainer, 30 Nov 2026**). The `gcode` field goes from `ProjectData`, and so
+  do its users: `write_project`, recovery's clearing of it, `shapes::blank_project` and `tests/tx35.rs`.
+  - Old files that have the key still open, because keys this version does not know are ignored. This is not a legacy reader:
+    nothing is converted.
+  - Save no longer calls `finish_generation`. It never waits, stays synchronous, and needs no new state.
+  - The files of big jobs shrink by the size of their program (about 100 MB for the 3.5-million-line pocket).
+  - `CLAUDE.md` rules out parity with the old browser app and compatibility with older versions, so no reader of the copy has to be
+    kept. A CHANGELOG line says the key is gone; Export is how to get the G-code.
 - Export: the window opens at once. *Export…* is greyed out, with its reason and a spinner, until the toolpath and its checks are
   current.
   - Pressing it takes a snapshot of the `Arc<Output>`s (plus `out_from` for split files), and a job writes them.
@@ -210,7 +213,7 @@ phases, runs `scripts/shot.sh`, as `CLAUDE.md` asks. In addition:
 |---|---|
 | 1 | Persist tests (a failed write keeps the old file, no temporary file is left); the lint; write times in the log; a screenshot of the banner |
 | 2a | The `thread::spawn` lint; the theme tests; the requested repaint delay when idle is at most 3 s |
-| 2b | Release test: Export during a generation of more than 1 s keeps every frame under 50 ms and writes the snapshot; Save right after an edit returns at once |
+| 2b | Release test: Export during a generation of more than 1 s keeps every frame under 50 ms and writes the snapshot; Save right after an edit returns at once; a saved project has no `gcode` key, and an old file with one still opens |
 | 3a | The samples' JSON is unchanged; undo memory is measured |
 | 3b | The goal 6 limits in `perf.rs`; 2D screenshots at rest are identical |
 | 4, 5 | The screenshot sweep is identical; the lint tests pass |
@@ -255,7 +258,7 @@ S is about one session, M two or three, L more.
 | Merge conflicts during 5a–5e | Short sub-phases; no other GUI phase open meanwhile; the rename script can be run again on a branch |
 | `fsync` makes a write slow | Phase 1 measures it; a slow writer moves to a job |
 | A Windows rename fails because another program holds the file | Retries; the old file stays; the message says the file is in use |
-| A program outside this repository reads the embedded G-code | The maintainer confirms first; none is known; a CHANGELOG line |
+| A program outside this repository reads the embedded G-code | Decided by the maintainer; none is known; parity with the browser app is not a goal (`CLAUDE.md`); a CHANGELOG line |
 | A theme check hangs on D-Bus (up to 25 s) | It runs as a job; the next check waits for it |
 | A new timed task bypasses `housekeeping()` | The architecture rule; every timed repaint carries a comment |
 | An edit skips `touch()` | The fuzz guard names the action |
@@ -269,7 +272,7 @@ S is about one session, M two or three, L more.
 | `Job` | A channel and a wake-up only; no version, no cancel flag |
 | The idle tick | Kept as the clock of `housekeeping()` (maintainer, 30 Nov 2026) |
 | The desktop theme | Follows the desktop live, checked by a job on the tick (maintainer, 30 Nov 2026) |
-| Save | Drop the embedded G-code (**to confirm**); fallback: a pending action |
+| Save | Stops embedding the G-code, so it never waits (maintainer, 30 Nov 2026) |
 | Export | Writes a snapshot taken when *Export…* is pressed |
 | The 2D toolpath | Runs and merging first; a mesh cache only if needed; GL last |
 | `App::new` | Keeps its signature; scenes come in through `App::with` |

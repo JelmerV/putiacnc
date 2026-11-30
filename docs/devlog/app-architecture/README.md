@@ -6,7 +6,7 @@ every toolpath move every frame (136 ms a frame with 5,000 shapes), files are wr
 the theme is read from `gsettings` on the UI thread every 3 s, Save blocks until the toolpath is generated, and big toolpaths and
 reliefs are copied where they could be shared. The sprint fixes those first. Then it splits the 200-field `App` into parts that
 windows take as parameters, so features and phase sessions stop colliding in `main.rs` and `app/mod.rs`. No phase changes the G-code
-or a file format, except one change to confirm: project files stop embedding a copy of the G-code that nothing reads. The spec's "The
+or a file format, except one, decided by the maintainer: project files stop embedding a copy of the G-code that nothing reads. The spec's "The
 review, claim by claim" says, for each point of the review, whether it applies, and where.
 
 **Status: proposed (29 Nov 2026), not started.** The decisions at the end of the spec are to be confirmed by the maintainer first.
@@ -19,7 +19,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | 0: baseline | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | open |
 | 1: safe writes | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
 | 2a: jobs | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | open |
-| 2b: no waiting | Save without waiting (the embedded G-code dropped, to confirm); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |
+| 2b: no waiting | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |
 | 3a: shared data | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | open |
 | 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |
 | 4: scenes | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | open |
@@ -38,7 +38,8 @@ Next: confirm the spec's decisions, then phase 0. Start from the spec's "Backgro
 | 29 Nov 2026 | proposed | Fix the measured problems (writes, waits, copies, 2D drawing) before the split | They protect work and responsiveness now; the split is structural |
 | 30 Nov 2026 | decided (maintainer) | Keep the idle tick, and keep following the desktop theme on it, with the check as a job off the UI thread | The tick also drives autosave, the workspace write and the recovery copy's age; on it, the theme check is a few lines. Replaces the same day's "read once at start" |
 | 30 Nov 2026 | proposed (review of the draft) | No writer thread: the small writes stay synchronous and in order, measured with `fsync` in phase 1 | A queue, error routing, flush at quit and a split `machines::Store::save` were to be built against a pause nobody has measured |
-| 30 Nov 2026 | proposed (review of the draft) | Save stops embedding the G-code (to confirm); Export writes a snapshot taken when its button is pressed | Nothing reads the embedded copy, and it is Save's only reason to wait; the snapshot is the toolpath that was checked |
+| 30 Nov 2026 | decided (maintainer) | Save stops embedding the G-code | Nothing reads the copy, and it was Save's only reason to wait; parity with the browser app is not a goal |
+| 30 Nov 2026 | proposed (review of the draft) | Export writes a snapshot taken when its button is pressed | The snapshot is the toolpath that was checked; today an edit made during the file dialog is written without its warnings |
 | 30 Nov 2026 | proposed (review of the draft) | `Job` without version or cancel flag; `App::new` unchanged; 5a as a pilot for the split | Only the generation would use them; 91 calls of `App::new`; the split's cost is known only after the first part |
 
 ## Where the code lives
