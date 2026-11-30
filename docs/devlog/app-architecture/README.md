@@ -16,7 +16,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: baseline | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | open |
+| [0: baseline](phase-0-baseline.md) | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | done |
 | 1: safe writes | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
 | 2a: jobs | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | open |
 | 2b: no waiting | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |

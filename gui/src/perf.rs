@@ -146,3 +146,226 @@ fn frame_times_for_small_medium_and_large_toolpaths() {
         report(&format!("{n} circles"), &r);
     }
 }
+
+/// An outside profile on a grid of `n` 8 mm squares (the spec's 2D scale benchmark).
+fn grid_project(n: usize) -> App {
+    let mut a = App::new(None);
+    let cols = (n as f64).sqrt().ceil().max(1.0) as usize;
+    let rows = n.div_ceil(cols);
+    let d = &mut a.project.data;
+    d.stock.w = (cols as f64 * 12.0 + 20.0).max(100.0);
+    d.stock.h = (rows as f64 * 12.0 + 20.0).max(100.0);
+    d.stock.t = 12.0;
+    let tool = d.tools[0].id.clone();
+    let mut p = shapes::default_op_params(&tool);
+    p.kind = "outside".into();
+    p.depth = 3.0;
+    d.ops.push(Operation { name: String::new(), id: 1, p });
+    d.oid = 1;
+    d.act = 1;
+    d.loops.clear();
+    for i in 0..n {
+        let (col, row) = (i % cols, i / cols);
+        let (x, y) = (10.0 + col as f64 * 12.0, 10.0 + row as f64 * 12.0);
+        d.loops.push(shapes::new_rect([x, y], [x + 8.0, y + 8.0], 0.0, 1));
+    }
+    a.touch();
+    a
+}
+
+struct Split2d {
+    rest: Stats,
+    build_ms: f64,
+    tess_ms: f64,
+    left_ms: f64,
+    objlist_ms: f64,
+    canvas_ms: f64,
+    updating: Stats,
+    all_sel: Stats,
+    moves: usize,
+}
+
+fn measure_2d(n: usize, frames: usize) -> Split2d {
+    let mut a = grid_project(n);
+    crate::fuzz::settle(&mut a).expect("the toolpath settles");
+    let moves = a.output.as_ref().map_or(0, |o| o.moves.len());
+    let ctx = egui::Context::default();
+    let mut clock = 0.0;
+    a.view_tab = crate::view3d::ViewTab::Design;
+    // warm up layout & fit
+    for _ in 0..3 { frame(&ctx, &mut a, &mut clock); }
+
+    SPLIT.with(|s| *s.borrow_mut() = (0.0, 0.0, 0));
+    let rest: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
+    let (build_ms, tess_ms) = SPLIT.with(|s| {
+        let s = s.borrow();
+        let d = s.2.max(1) as f64;
+        (s.0 / d, s.1 / d)
+    });
+
+    // finer timing split: left panel, object list alone, and 2D canvas alone
+    let mut left_v = Vec::with_capacity(frames);
+    let mut obj_v = Vec::with_capacity(frames);
+    let mut canvas_v = Vec::with_capacity(frames);
+    for _ in 0..frames {
+        clock += 1.0 / 60.0;
+        let inp = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(clock), ..Default::default() };
+        let t0 = std::time::Instant::now();
+        let _ = ctx.run(inp, |ctx| {
+            egui::SidePanel::left("perf_left").exact_width(394.0).show(ctx, |ui| crate::panels::left_panel(ui, &mut a));
+        });
+        left_v.push(t0.elapsed().as_secs_f64() * 1000.0);
+
+        clock += 1.0 / 60.0;
+        let inp = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(clock), ..Default::default() };
+        let mut changed = false;
+        let t0 = std::time::Instant::now();
+        let _ = ctx.run(inp, |ctx| {
+            egui::SidePanel::left("perf_obj").exact_width(394.0).show(ctx, |ui| {
+                crate::objlist::section(ui, &mut a.project.data, &mut a.sel, &mut changed);
+            });
+        });
+        obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);
+
+        clock += 1.0 / 60.0;
+        let inp = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(clock), ..Default::default() };
+        let t0 = std::time::Instant::now();
+        let _ = ctx.run(inp, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| crate::canvas::canvas(ui, &mut a));
+        });
+        canvas_v.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // updating state: toolpath on screen is stale while a new one is pending
+    let saved_depth = a.project.data.ops[0].p.depth;
+    a.project.data.ops[0].p.depth = saved_depth + 1.0;
+    a.gen_pending = true;
+    // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
+    let (_tx, rx) = std::sync::mpsc::channel();
+    a.gen_rx = Some(rx);
+    let updating: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
+    a.gen_rx = None;
+    a.gen_pending = false;
+    a.project.data.ops[0].p.depth = saved_depth;
+
+    // all shapes selected
+    a.sel = (0..n).collect();
+    let all_sel: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
+
+    Split2d {
+        rest: stats(rest),
+        build_ms,
+        tess_ms,
+        left_ms: stats(left_v).median,
+        objlist_ms: stats(obj_v).median,
+        canvas_ms: stats(canvas_v).median,
+        updating: stats(updating),
+        all_sel: stats(all_sel),
+        moves,
+    }
+}
+
+fn report_2d(n: usize, r: &Split2d) {
+    eprintln!("2D {n} shapes ({} moves):", r.moves);
+    eprintln!(
+        "  at rest      median {:>6.1} ms  p95 {:>6.1}  max {:>6.1}  (build {:.1} + tess {:.1}; left {:.1}, objlist {:.1}, canvas {:.1})",
+        r.rest.median, r.rest.p95, r.rest.max, r.build_ms, r.tess_ms, r.left_ms, r.objlist_ms, r.canvas_ms
+    );
+    eprintln!("  updating     median {:>6.1} ms  p95 {:>6.1}  max {:>6.1}", r.updating.median, r.updating.p95, r.updating.max);
+    eprintln!("  all selected median {:>6.1} ms  p95 {:>6.1}  max {:>6.1}", r.all_sel.median, r.all_sel.p95, r.all_sel.max);
+}
+
+#[test]
+fn the_2d_frame_baseline_runs() {
+    let release = !cfg!(debug_assertions);
+    let n = if release { 500 } else { 40 };
+    let r = measure_2d(n, if release { 15 } else { 4 });
+    report_2d(n, &r);
+    assert!(r.moves > 0);
+}
+
+#[test]
+#[ignore]
+fn frame_times_2d_at_scale() {
+    for n in [500, 2000, 5000] {
+        let r = measure_2d(n, 20);
+        report_2d(n, &r);
+    }
+}
+
+#[test]
+fn export_wait_baseline() {
+    let mut a = App::new(None);
+    let path = if cfg!(debug_assertions) {
+        format!("{}/../tests/data/outside_holes.project.json", env!("CARGO_MANIFEST_DIR"))
+    } else {
+        format!("{}/../examples/projects/oval-sign.project.json", env!("CARGO_MANIFEST_DIR"))
+    };
+    a.open(&path);
+    crate::fuzz::settle(&mut a).expect("initial toolpath settles");
+    a.checks.clear();
+    a.checks_ver = a.out_ver;
+    // Edit right before pressing Export: in phase 0 Export blocks inside finish_generation.
+    a.project.data.stock.t += 1.0;
+    a.touch();
+    let t0 = std::time::Instant::now();
+    a.export_gcode_dialog();
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("export_wait_baseline: {ms:.1} ms (export_open={})", a.export_open);
+    assert!(a.export_open);
+}
+
+#[test]
+fn output_handoff_baseline() {
+    let n = if cfg!(debug_assertions) { 4 } else { 12 };
+    let mut a = busy_project(n);
+    crate::fuzz::settle(&mut a).expect("toolpath settles");
+    let out = a.output.as_ref().expect("output");
+    let t0 = std::time::Instant::now();
+    let copy = out.clone();
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("output_handoff_baseline ({} moves): {ms:.2} ms", copy.moves.len());
+    assert_eq!(copy.moves.len(), out.moves.len());
+}
+
+#[test]
+fn undo_memory_with_relief_baseline() {
+    let mut d = shapes::blank_project().data;
+    // 600,000-cell height map (~1.6 MB base64), the import limit described in the spec
+    let hm_bytes = 600_000 * 2 * 4 / 3;
+    d.relief = Some(putiacnc_core::model::Relief {
+        name: "hill.stl".into(),
+        nx: 1000,
+        ny: 600,
+        res: 0.2,
+        zmax: 20.0,
+        hm: "A".repeat(hm_bytes),
+        x: 0.0,
+        y: 0.0,
+        scale: 1.0,
+        edge: false,
+    });
+    d.loops = vec![shapes::new_rect([10.0, 10.0], [50.0, 50.0], 0.0, 0)];
+    let mut hist = putiacnc_core::history::History::default();
+    for _ in 0..60 {
+        hist.record(&d);
+        shapes::translate(&mut d.loops[0], 1.0, 0.0);
+        hist.classify(&d);
+    }
+    let mut seen: std::collections::BTreeSet<(usize, usize)> = Default::default();
+    for e in &hist.undo {
+        if let Some(r) = &e.snap.relief {
+            seen.insert((r.hm.as_ptr() as usize, r.hm.len()));
+        }
+    }
+    let unique_bytes: usize = seen.iter().map(|(_, len)| *len).sum();
+    eprintln!(
+        "undo_memory_with_relief_baseline: {} steps, {} unique relief buffer(s), {:.1} MB",
+        hist.undo.len(),
+        seen.len(),
+        unique_bytes as f64 / (1024.0 * 1024.0)
+    );
+    assert_eq!(hist.undo.len(), 60);
+    assert!(unique_bytes > 0);
+}
+

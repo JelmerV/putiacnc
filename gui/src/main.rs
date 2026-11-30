@@ -68,6 +68,8 @@ mod delask;
 mod compareui;
 #[cfg(test)]
 mod disabled_lint;
+#[cfg(test)]
+mod app_lint;
 mod objlist;
 mod cutcues;
 #[cfg(test)]

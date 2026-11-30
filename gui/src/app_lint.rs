@@ -1,0 +1,309 @@
+//! Architecture lints for the `app-architecture` sprint.
+//!
+//! Each check records today's baseline ceiling in Phase 0 and tightens as its phase lands:
+//! - `thread::spawn` / `thread::Builder`: tightened in Phase 2a to `gui/src/jobs.rs` only.
+//! - `env::var` / `env::var_os` under `gui/src/app/`: tightened in Phase 4 to 0.
+//! - `&mut App` function signatures outside `gui/src/app/`: converted to a shrinking allowlist in Phase 5a–5e.
+//! - `.unwrap()` outside tests: replaced by `#![deny(clippy::unwrap_used)]` in Phase 6.
+
+use std::path::{Path, PathBuf};
+
+const GUI_TEST_ONLY: &[&str] = &[
+    "app/shared_geometry_tests.rs",
+    "app_lint.rs",
+    "audit.rs",
+    "disabled_lint.rs",
+    "fuzz.rs",
+    "perf.rs",
+    "tips.rs",
+    "walkthrough.rs",
+];
+
+fn gui_src() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+fn core_src() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("src")
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            collect_rs(&p, out);
+        } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
+}
+
+/// Replaces comments and string literals with spaces while preserving line numbers.
+fn strip_comments_and_strings(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'/' {
+            while i < b.len() && b[i] != b'\n' { out.push(b' '); i += 1; }
+            continue;
+        }
+        if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+            let mut depth = 1usize;
+            out.extend_from_slice(b"  ");
+            i += 2;
+            while i < b.len() && depth > 0 {
+                if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
+                    depth += 1; out.extend_from_slice(b"  "); i += 2;
+                } else if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'/' {
+                    depth -= 1; out.extend_from_slice(b"  "); i += 2;
+                } else {
+                    out.push(if b[i] == b'\n' { b'\n' } else { b' ' });
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if b[i] == b'r' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
+            let mut j = i + 1;
+            while j < b.len() && b[j] == b'#' { j += 1; }
+            if j < b.len() && b[j] == b'"' {
+                let hashes = j - (i + 1);
+                while i <= j { out.push(b' '); i += 1; }
+                while i < b.len() {
+                    if b[i] == b'"' && b[i + 1..].starts_with(&vec![b'#'; hashes]) {
+                        out.extend(std::iter::repeat_n(b' ', hashes + 1));
+                        i += hashes + 1;
+                        break;
+                    }
+                    out.push(if b[i] == b'\n' { b'\n' } else { b' ' });
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        if b[i] == b'"' {
+            out.push(b' ');
+            i += 1;
+            while i < b.len() {
+                if b[i] == b'\\' && i + 1 < b.len() {
+                    out.push(b' ');
+                    out.push(if b[i + 1] == b'\n' { b'\n' } else { b' ' });
+                    i += 2;
+                } else if b[i] == b'"' {
+                    out.push(b' ');
+                    i += 1;
+                    break;
+                } else {
+                    out.push(if b[i] == b'\n' { b'\n' } else { b' ' });
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        if b[i] == b'\'' && i + 2 < b.len() {
+            if b[i + 1] == b'\\' && i + 3 < b.len() && b[i + 3] == b'\'' {
+                out.extend_from_slice(b"    ");
+                i += 4;
+                continue;
+            } else if b[i + 1] != b'\'' && b[i + 2] == b'\'' {
+                out.extend_from_slice(b"   ");
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Drops `#[cfg(test)]` items from cleaned source, keeping newlines intact.
+fn strip_cfg_test(clean: &str) -> String {
+    let b = clean.as_bytes();
+    let mut out = b.to_vec();
+    let mut from = 0;
+    while let Some(rel) = clean[from..].find("#[cfg(test)]") {
+        let start = from + rel;
+        let mut i = start + "#[cfg(test)]".len();
+        let mut brace = None;
+        while i < b.len() {
+            if b[i] == b'{' { brace = Some(i); break; }
+            if b[i] == b';' { i += 1; break; }
+            i += 1;
+        }
+        if let Some(open) = brace {
+            let mut depth = 1usize;
+            i = open + 1;
+            while i < b.len() && depth > 0 {
+                if b[i] == b'{' { depth += 1; } else if b[i] == b'}' { depth -= 1; }
+                i += 1;
+            }
+        }
+        for slot in &mut out[start..i] {
+            if *slot != b'\n' { *slot = b' '; }
+        }
+        from = i;
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn prod_code(src: &str) -> String {
+    strip_cfg_test(&strip_comments_and_strings(src))
+}
+
+fn find_pattern(clean: &str, pat: &str) -> Vec<usize> {
+    let mut lines = Vec::new();
+    let mut from = 0;
+    while let Some(k) = clean[from..].find(pat) {
+        let pos = from + k;
+        from = pos + pat.len();
+        let line = clean[..pos].matches('\n').count() + 1;
+        lines.push(line);
+    }
+    lines
+}
+
+/// Finds non-test `fn <name>(... &mut App ...)` signatures in `clean`.
+fn mut_app_fns(clean: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let b = clean.as_bytes();
+    let mut from = 0;
+    while let Some(k) = clean[from..].find("fn ") {
+        let pos = from + k;
+        from = pos + 3;
+        let before = if pos == 0 { b' ' } else { b[pos - 1] };
+        if before.is_ascii_alphanumeric() || before == b'_' { continue; }
+        let mut i = pos + 3;
+        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
+        let name_start = i;
+        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
+        if i == name_start { continue; }
+        let name = &clean[name_start..i];
+        // Skip optional generics <...>
+        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
+        if i < b.len() && b[i] == b'<' {
+            let mut depth = 1usize;
+            i += 1;
+            while i < b.len() && depth > 0 {
+                if b[i] == b'<' { depth += 1; } else if b[i] == b'>' { depth -= 1; }
+                i += 1;
+            }
+        }
+        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
+        if i >= b.len() || b[i] != b'(' { continue; }
+        let open = i;
+        let mut depth = 1usize;
+        i += 1;
+        while i < b.len() && depth > 0 {
+            if b[i] == b'(' { depth += 1; } else if b[i] == b')' { depth -= 1; }
+            i += 1;
+        }
+        let params = &clean[open..i];
+        let compact: String = params.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.contains("&mutApp") || compact.contains("&mutcrate::app::App") || compact.contains("&mutapp::App") {
+            let line = clean[..pos].matches('\n').count() + 1;
+            out.push((line, name.to_string()));
+        }
+    }
+    out
+}
+
+#[test]
+fn baseline_thread_spawns() {
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    files.sort();
+    let mut found = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for pat in ["thread::spawn", "thread::Builder"] {
+            for line in find_pattern(&clean, pat) {
+                found.push(format!("gui/src/{rel}:{line}: {pat}"));
+            }
+        }
+    }
+    eprintln!("app_lint thread spawns: {} site(s)", found.len());
+    for f in &found { eprintln!("  {f}"); }
+    // Phase 0 baseline (11 sites); Phase 2a restricts all thread creation to gui/src/jobs.rs.
+    assert!(found.len() <= 11, "thread spawns grew to {}:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+fn baseline_env_reads_in_app() {
+    let root = gui_src().join("app");
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    files.sort();
+    let mut found = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        if rel == "shared_geometry_tests.rs" { continue; }
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for pat in ["env::var(", "env::var_os("] {
+            for line in find_pattern(&clean, pat) {
+                found.push(format!("gui/src/app/{rel}:{line}: {pat}"));
+            }
+        }
+    }
+    eprintln!("app_lint env reads in gui/src/app/: {} site(s)", found.len());
+    // Phase 0 baseline (77 sites); Phase 4 moves all PUTIACNC_* hooks to gui/src/scenes.rs (target: 0).
+    assert!(found.len() <= 77, "env reads in gui/src/app/ grew to {}:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+fn baseline_mut_app_functions() {
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    files.sort();
+    let mut found = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for (line, name) in mut_app_fns(&clean) {
+            found.push(format!("gui/src/{rel}:{line}: {name}"));
+        }
+    }
+    eprintln!("app_lint &mut App functions: {} site(s)", found.len());
+    // Phase 0 baseline (115 sites); Phase 5a switches this to an explicit allowlist that shrinks through 5e.
+    assert!(found.len() <= 115, "&mut App functions grew to {}:\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+fn baseline_unwrap_counts() {
+    let mut core_hits = Vec::new();
+    let mut core_files = Vec::new();
+    collect_rs(&core_src(), &mut core_files);
+    core_files.sort();
+    for f in core_files {
+        let rel = f.strip_prefix(core_src()).unwrap().to_string_lossy().replace('\\', "/");
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for line in find_pattern(&clean, ".unwrap()") {
+            core_hits.push(format!("src/{rel}:{line}"));
+        }
+    }
+
+    let mut gui_hits = Vec::new();
+    let mut gui_files = Vec::new();
+    collect_rs(&gui_src(), &mut gui_files);
+    gui_files.sort();
+    for f in gui_files {
+        let rel = f.strip_prefix(gui_src()).unwrap().to_string_lossy().replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+        for line in find_pattern(&clean, ".unwrap()") {
+            gui_hits.push(format!("gui/src/{rel}:{line}"));
+        }
+    }
+
+    eprintln!("app_lint .unwrap() outside tests: core {}, gui {}", core_hits.len(), gui_hits.len());
+    // Phase 0 baseline (core 71, gui 22); Phase 6 denies clippy::unwrap_used outside tests.
+    assert!(core_hits.len() <= 71, "core .unwrap() grew to {}", core_hits.len());
+    assert!(gui_hits.len() <= 22, "gui .unwrap() grew to {}", gui_hits.len());
+}
