@@ -3,11 +3,17 @@
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::clip::{self, Path};
 use crate::model::*;
-use crate::program::{CommentKind, DwellWhy, Event, Meta, NumberFrom, Program, ToolRef, Xyz};
+use crate::program::{CommentKind, DwellWhy, Event, Meta, Program, ToolRef, Xyz};
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
 pub use crate::post::{number_lines, stop_message};
 
-const S: f64 = 1000.0;
+mod emit;
+mod geom;
+
+pub(crate) use emit::{tool_label, zero_offsets, zero_text};
+pub(crate) use geom::inside_eo;
+use emit::{op_pause, select_pen, select_tool, Em, ToolSt};
+use geom::{clean_paths, component_of, dist2, group_by_component, narrowest_width, nearest_on_ring, nearest_order, off, off_raw, path_f, point_at, ring_from, start_mid_edge, S};
 
 #[derive(Debug, Clone)]
 pub struct Move {
@@ -275,149 +281,6 @@ impl ToolGeo {
     }
 }
 
-// ---------- emitter ----------
-/// The emitter: walks the toolpath and pushes events (`program.rs`). It decides which axes a move writes, when the feed is written,
-/// and keeps the move list and the time estimate; the post writes the text afterwards. What it emits depends on the post's
-/// capabilities (`crate::post::Caps`), never on which controller it is.
-struct Em {
-    ev: Vec<Event>, cur: [f64; 3], lf: Option<f64>, time: f64, tc: f64, pn: usize, oi: usize, lap: bool, pw: Option<(usize, usize, bool)>,
-    moves: Vec<Move>, last_ring: Option<(f64, Vec<[f64; 2]>)>, link_ok: bool,
-    /// Event ranges of trochoidal loops (fitted as arcs when the machine does no arcs otherwise).
-    troch: Vec<(usize, usize)>,
-    /// The number of events up to and including the last move: what comes after it is scanned for a halt.
-    last_ev: usize,
-    alt: bool, det: bool, marks: Vec<TabMark>, lead_skipped: usize, helix_skipped: usize, ox: f64, oy: f64, zt: f64, ku: f64, imp: bool, rap: f64, tsc: f64, spin: f64, rates: crate::motion::Rates, capped: usize,
-    /// `caps.spindle = manual`: the operator starts and stops the spindle when the program stops and asks.
-    manual_spindle: bool,
-    /// `caps.tool_change = atc`: the controller changes the tool itself (no stop for the operator), and the machine stands still there.
-    atc: bool,
-    /// `caps.length_offset`: the post writes `G43 H#` after every tool change, so the work Z is only known once the first tool is in
-    /// (no first lift), and after every tool change the first move goes across at the changer's height, then down (`rearm`).
-    length_offset: bool,
-    /// A tool change with length offsets happened and no move since: the next move is split (`go`).
-    rearm: bool,
-    /// The post's well-known `stop_spindle_before_tool_change` property, when it has one (`None`: it has not).
-    stop_prop: Option<bool>,
-    /// The park height (stock coordinates) when the controller changes tools and the post has `park_z`: the program goes up to it
-    /// before every tool change, as Vectric goes up to its home Z.
-    change_z: Option<f64>,
-    /// The tools the program changes to, in order of first use (each once): their numbers are resolved after the walk (`toolnum`).
-    used: Vec<Tool>,
-    /// X and Y have been written: until then the machine's position on that axis is not known (`cur` only assumes the work origin, for
-    /// the time estimate), so a move that gives the axis writes it even when it is where `cur` says.
-    known: [bool; 2],
-}
-
-impl Em {
-    fn dec(&self) -> usize { if self.imp { 4 } else { 3 } }
-    fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>) { self.go(false, x, y, z, 0.0); }
-    fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) { self.go(true, x, y, z, fd); }
-    /// A move to (x, y, z) (an axis left out stays where it is): a cut at `fd` mm/min, or a rapid. Only the axes that change are
-    /// written, and the feed only when it changed; a move that writes nothing is no move.
-    ///
-    /// The first move after a tool change on a post with length offsets (`rearm`) is split, so that every post writes it safely: the
-    /// changer left the tool at its own height (in machine terms, the work Z is not known), so the tool first goes across at that height
-    /// (X and Y both given, wherever they were), then down on Z alone. A rapid is done by those two; a cut (never the first move of an
-    /// operation) is preceded by both, over the point the tool is at and down to the height it was at.
-    fn go(&mut self, is_cut: bool, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) {
-        let (gx, gy) = (x.is_some(), y.is_some());
-        let x = x.unwrap_or(self.cur[0]);
-        let y = y.unwrap_or(self.cur[1]);
-        let z = z.unwrap_or(self.cur[2]);
-        // in work coordinates: the renderer converts to the output units and rounds
-        let mut to = Xyz::NONE;
-        if x != self.cur[0] || (gx && !self.known[0]) { to.put(0, x - self.ox); }
-        if y != self.cur[1] || (gy && !self.known[1]) { to.put(1, y - self.oy); }
-        if z != self.cur[2] { to.put(2, z + self.zt); }
-        let write_feed = is_cut && Some(fd) != self.lf;
-        if to.is_empty() && !write_feed { return; }
-        if self.rearm {
-            self.rearm = false;
-            let [ax, ay, az] = if is_cut { self.cur } else { [x, y, z] };
-            self.put(false, Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None), [ax, ay, self.cur[2]], 0.0, false);
-            self.put(false, Xyz::new(None, None, Some(az + self.zt)), [ax, ay, az], 0.0, false);
-            if !is_cut { return; }
-        }
-        if write_feed { self.lf = Some(fd); }
-        self.put(is_cut, to, [x, y, z], fd, write_feed);
-    }
-    /// One move event to `[x, y, z]` (`to`: the axes it gives, in work coordinates), with its `Move`, time and pass comment.
-    fn put(&mut self, is_cut: bool, to: Xyz, [x, y, z]: [f64; 3], fd: f64, write_feed: bool) {
-        // the text says which pass a move belongs to, so what reads the text (the 3D replay) can label it
-        // (a rapid ends the pass for the reader, so the next cut says its pass again)
-        if !is_cut { self.pw = None; }
-        if is_cut && self.pn > 0 && self.pw != Some((self.oi, self.pn, self.lap)) {
-            self.comment(CommentKind::Pass, format!("Pass {}{}", self.pn, if self.lap { ", levelling lap" } else { "" }));
-            self.pw = Some((self.oi, self.pn, self.lap));
-        }
-        // the machine stops where, since the last move, the spindle starts or stops, it waits, pauses, or changes the tool itself
-        let stop = self.ev[self.last_ev.min(self.ev.len())..].iter().any(|e| e.halts(self.atc));
-        if to.get(0).is_some() { self.known[0] = true; }
-        if to.get(1).is_some() { self.known[1] = true; }
-        self.ev.push(if is_cut { Event::Feed { to, feed: fd, write_feed } } else { Event::Rapid { to } });
-        self.last_ev = self.ev.len();
-        let dist = ((x - self.cur[0]).powi(2) + (y - self.cur[1]).powi(2) + (z - self.cur[2]).powi(2)).sqrt();
-        let asked = if is_cut { fd } else { self.rap };
-        let feed = crate::motion::cap_speed(&self.rates, asked, self.cur, [x, y, z]);
-        if is_cut && feed < asked - 1e-6 { self.capped += 1; }
-        let dt = dist / feed * self.tsc;
-        self.moves.push(Move { from: self.cur, to: [x, y, z], cut: is_cut, dt, feed, stop, pass: self.pn, op: self.oi, alt: self.alt, det: self.det, lap: self.lap });
-        self.time += dt;
-        if is_cut { self.tc += dt; }
-        self.cur = [x, y, z];
-    }
-    /// A comment line (`text` without its brackets).
-    fn comment(&mut self, kind: CommentKind, text: String) { self.ev.push(Event::Comment { text, kind }); }
-    /// What an operation does, as a comment.
-    fn op_comment(&mut self, text: String) { self.comment(CommentKind::Operation, text); }
-    /// A stop for the operator, with a message (the post writes it in its own form).
-    fn stop(&mut self, msg: &str) { self.ev.push(Event::Stop { message: msg.to_string(), optional: false }); }
-    /// The spindle starts at `rpm`, or, when the operator runs the spindle (`caps.spindle = manual`), a stop that asks them to.
-    fn spindle_on(&mut self, rpm: f64) {
-        if self.manual_spindle { self.stop(&format!("Start the spindle at {} rpm, then resume", num(rpm))); } else { self.ev.push(Event::SpindleOn { rpm }); }
-    }
-    /// The spindle stops, or nothing here when the operator runs it (the stop that follows says it).
-    fn spindle_off(&mut self) { if !self.manual_spindle { self.ev.push(Event::SpindleOff); } }
-    /// Wait for the spindle to come up to speed (nothing when the wait is 0: a machine set to 0 s, an operator who runs the spindle, a
-    /// controller that cannot dwell). Counted in the time estimate.
-    fn spin_wait(&mut self) {
-        if self.spin > 0.0 {
-            self.ev.push(Event::Dwell { seconds: self.spin, why: DwellWhy::SpinUp });
-            self.time += self.spin / 60.0;
-        }
-    }
-    /// Closes the open operation: an `OperationEnd` after what it wrote, or, when it wrote nothing (no shapes, nothing to cut), no
-    /// operation at all (its `OperationStart` is taken back; nothing was pushed after it).
-    fn end_op(&mut self) {
-        let Some(i) = self.ev.iter().rposition(|e| matches!(e, Event::OperationStart { .. } | Event::OperationEnd { .. })) else { return };
-        let Event::OperationStart { index, .. } = self.ev[i] else { return };
-        if i + 1 == self.ev.len() { self.ev.pop(); } else { self.ev.push(Event::OperationEnd { index }); }
-    }
-    /// This tool is in the spindle from here on. Its number is the order of first use for now; `generate` resolves the numbers of all
-    /// the tools once the program is complete (first-use numbers skip the numbers of tools used later). `sz`: the operation's safe height.
-    fn tool_change(&mut self, tool: &Tool, number: usize, sz: f64) {
-        if !self.used.iter().any(|t| t.id == tool.id) { self.used.push(tool.clone()); }
-        self.ev.push(Event::ToolChange { tool: Box::new(ToolRef { id: tool.id.clone(), name: tool.name.clone(), number: number.min(u16::MAX as usize) as u16, length_offset: None,
-                                                                  from: NumberFrom::FirstUse, dia: tool.dia, shape: tool.shape.clone() }) });
-        // with length offsets the changer leaves the tool at its own height: the next move goes across first, then down (`go`) to the
-        // operation's safe height, which is where the program has the tool from here (not a park height it went up to before the change)
-        if self.length_offset { self.rearm = true; self.cur[2] = sz; }
-    }
-    /// The spindle stop before a tool change. A post with the `stop_spindle_before_tool_change` property decides it for a change the
-    /// controller makes: one stop when the property is on and the spindle runs (`running`), none when it is off (the controller's
-    /// macro stops it). Otherwise (a manual change, a post without the property) it is written as it always was (`ran`).
-    fn stop_for_change(&mut self, running: bool, ran: bool) {
-        let stop = match (self.atc, self.stop_prop) { (true, Some(on)) => on && running, _ => ran };
-        if stop { self.spindle_off(); }
-    }
-    /// Before a tool change the controller makes, up from the safe height `sz` to the park height (`change_z`, never lower), and the
-    /// spindle stop (`stop_for_change`). With length offsets the tool comes back down to the safe height after the change (`go`).
-    fn leave_for_change(&mut self, sz: f64, running: bool, ran: bool) {
-        self.rapid(None, None, Some(sz));
-        if let Some(pz) = self.change_z { self.rapid(None, None, Some(pz.max(sz))); }
-        self.stop_for_change(running, ran);
-    }
-}
 
 // ---------- geometry helpers ----------
 /// The parts of `cur` (a V-carve ring region at offset `d`) that are gone from `next` (the region `step` further in): thin parts of the shape that
@@ -464,13 +327,6 @@ fn floor_rings(piece: &[Path], step: f64, z: f64) -> Vec<(Path, f64)> {
     out
 }
 
-/// Offset without cleaning. Repeated offsets feed this uncleaned result into the next step, which keeps
-/// cleaning error from adding up.
-fn off_raw(region: &[Path], d: f64) -> Vec<Path> { clip::offset(region, d, S * 0.01) }
-// Thinned to 0.02 mm of the true offset with Douglas-Peucker (judging each vertex by its current neighbours lets the error add up: chords
-// 0.23 mm inside a large ellipse, so the tool cut into the part).
-fn clean_paths(o: &[Path]) -> Vec<Path> { clip::thin(o, S * 0.02) }
-fn off(region: &[Path], d: f64) -> Vec<Path> { clean_paths(&off_raw(region, d)) }
 
 /// `gen` is the generation of a pocket ring: 0 for the rings next to the walls, 1 for the rings inside those, and so on.
 struct Job {
@@ -570,37 +426,6 @@ fn entry(j: &Job, rev: bool) -> [f64; 2] {
     q.map(|q| [q[0] as f64 / S, q[1] as f64 / S]).unwrap_or([0.0, 0.0])
 }
 
-fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 { (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) }
-
-/// The order in which to visit places so that each next one is the nearest to where the tool is (nearest neighbour). Returns indices.
-fn nearest_order(starts: &[[f64; 2]], from: [f64; 2]) -> Vec<usize> {
-    let mut left: Vec<usize> = (0..starts.len()).collect();
-    let (mut out, mut at) = (Vec::with_capacity(starts.len()), from);
-    while !left.is_empty() {
-        let k = (0..left.len()).min_by(|&a, &b| dist2(starts[left[a]], at).partial_cmp(&dist2(starts[left[b]], at)).unwrap_or(std::cmp::Ordering::Equal)).unwrap();
-        let i = left.remove(k);
-        at = starts[i];
-        out.push(i);
-    }
-    out
-}
-
-/// Which separate piece of the region each point lies in: the smallest region path that contains it (so rings of an island inside a hole
-/// belong to the island, rings around a hole belong to the outline).
-fn component_of(region: &[Path], pts: &[[f64; 2]]) -> Vec<usize> {
-    let mut by_size: Vec<usize> = (0..region.len()).collect();
-    by_size.sort_by(|&a, &b| clip::area(&region[a]).abs().partial_cmp(&clip::area(&region[b]).abs()).unwrap_or(std::cmp::Ordering::Equal));
-    pts.iter().map(|p| by_size.iter().copied().find(|&i| inside_eo(std::slice::from_ref(&region[i]), p[0], p[1])).unwrap_or(usize::MAX)).collect()
-}
-
-/// Groups of consecutive indices that share a component, each group in its original order, groups in order of first appearance.
-fn group_by_component(comp: &[usize]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
-    for (i, &c) in comp.iter().enumerate() {
-        match groups.iter_mut().find(|g| g.0 == c) { Some(g) => g.1.push(i), None => groups.push((c, vec![i])) }
-    }
-    groups.into_iter().map(|g| g.1).collect()
-}
 
 /// Cuts the jobs of one operation. The order keeps the tool's travel short: a pocket goes region by region (each depth pass
 /// starts at the region nearest to where the tool is), and profiles go nearest first, but never before something inside them (holes and
@@ -716,12 +541,6 @@ fn run_jobs(e: &mut Em, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64]
     }
 }
 
-fn path_f(p: &Path, rev: bool, closed: bool) -> Vec<[f64; 2]> {
-    let mut v: Vec<[f64; 2]> = p.iter().map(|q| [q[0] as f64 / S, q[1] as f64 / S]).collect();
-    if rev && closed { v.reverse(); }
-    if closed { let a = v[0]; v.push(a); }
-    v
-}
 
 fn tab_iv(e: &mut Em, c: &OpCtx, job: &mut Job, pts: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
     if let Some(iv) = &job.iv { return iv.clone(); }
@@ -737,20 +556,6 @@ fn tab_iv(e: &mut Em, c: &OpCtx, job: &mut Job, pts: &[[f64; 2]]) -> Option<Vec<
     Some(iv)
 }
 
-/// Point and direction at distance `s` along a polyline.
-fn point_at(pts: &[[f64; 2]], s: f64) -> Option<([f64; 2], [f64; 2])> {
-    let mut cum = 0.0;
-    for i in 1..pts.len() {
-        let (a, b) = (pts[i - 1], pts[i]);
-        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
-        if l > 0.0 && cum + l >= s - 1e-9 {
-            let u = ((s - cum) / l).clamp(0.0, 1.0);
-            return Some(([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], [(b[0] - a[0]) / l, (b[1] - a[1]) / l]));
-        }
-        cum += l;
-    }
-    None
-}
 
 fn tab_pass(e: &mut Em, c: &OpCtx, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
     let mut cum = vec![0.0];
@@ -818,22 +623,6 @@ fn assign_manual_tabs(c: &OpCtx, jobs: &mut [Job], tabs: &[[f64; 2]], notes: &mu
     if skipped > 0 { notes.push(tr_nf(skipped as u64, "{pre}{n} manual tab is not on the outline, skipped.", "{pre}{n} manual tabs are not on the outline, skipped.", &[("pre", &pre)])); }
 }
 
-/// Even-odd test of a point (mm) against a set of closed paths.
-pub(crate) fn inside_eo(paths: &[Path], x: f64, y: f64) -> bool {
-    let (xi, yi) = (x * S, y * S);
-    let mut c = false;
-    for p in paths {
-        let n = p.len();
-        if n < 3 { continue; }
-        let mut j = n - 1;
-        for i in 0..n {
-            let (a, b) = ([p[i][0] as f64, p[i][1] as f64], [p[j][0] as f64, p[j][1] as f64]);
-            if (a[1] > yi) != (b[1] > yi) && xi < a[0] + (yi - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) { c = !c; }
-            j = i;
-        }
-    }
-    c
-}
 
 /// A helix to enter a closed toolpath: a circle the tool centre follows, on the waste side and touching the path at its start, so the
 /// spiral ends where the cut goes on. `guard` and `waste_inside` say where the tool centre may be, as for `make_lead`. The radius shrinks
@@ -932,16 +721,6 @@ fn make_lead(pts: &[[f64; 2]], guard: &[Path], waste_inside: bool, r_max: f64) -
     None
 }
 
-/// A closed path (last point = first) started at the middle of its longest edge instead.
-fn start_mid_edge(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
-    let n = pts.len() - 1;
-    let long = (0..n).max_by(|&i, &j| { let l = |k: usize| (pts[k + 1][0] - pts[k][0]).hypot(pts[k + 1][1] - pts[k][1]); l(i).total_cmp(&l(j)) }).unwrap_or(0);
-    let m = [(pts[long][0] + pts[long + 1][0]) / 2.0, (pts[long][1] + pts[long + 1][1]) / 2.0];
-    let mut v = vec![m];
-    v.extend((1..=n).map(|k| pts[(long + k) % n]));
-    v.push(m);
-    v
-}
 
 /// The start points placed on the closed shapes of operation `op` (mm).
 fn start_points(data: &ProjectData, op: i64) -> Vec<[f64; 2]> {
@@ -988,28 +767,6 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
     v
 }
 
-/// The point of a closed path (last point = first) nearest to `p`, with the number of the edge it lies on.
-fn nearest_on_ring(pts: &[[f64; 2]], p: [f64; 2]) -> ([f64; 2], usize, f64) {
-    let mut best = (pts[0], 0, f64::INFINITY);
-    for (i, w) in pts.windows(2).enumerate() {
-        let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-        let l2 = dx * dx + dy * dy;
-        let t = if l2 > 0.0 { (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
-        let q = [w[0][0] + dx * t, w[0][1] + dy * t];
-        let d = dist2(p, q).sqrt();
-        if d < best.2 { best = (q, i, d); }
-    }
-    best
-}
-
-/// A closed path started at `q`, a point on its edge number `seg`.
-fn ring_from(pts: &[[f64; 2]], seg: usize, q: [f64; 2]) -> Vec<[f64; 2]> {
-    let n = pts.len() - 1;
-    let mut v = vec![q];
-    for k in 1..=n { v.push(pts[(seg + k) % n]); }
-    v.push(q);
-    v
-}
 
 /// A run of cutting moves along `pts` at depth `z`. With the corner slowdown on, the moves just before and after a sharp turn go at a lower
 /// feed: the tool is buried deeper in the material there than along a straight edge.
@@ -1220,61 +977,6 @@ fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path]) {
     else { e.last_ring = None; e.rapid(None, None, Some(c.sz)); }
 }
 
-pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
-    let ox = match st.zr.as_str() { "lr" | "ur" => st.w, "c" => st.w / 2.0, _ => 0.0 };
-    let oy = match st.zr.as_str() { "ul" | "ur" => st.h, "c" => st.h / 2.0, _ => 0.0 };
-    (ox, oy)
-}
-fn zero_label(zr: &str) -> &'static str {
-    match zr { "lr" => "lower-right corner", "ul" => "upper-left corner", "ur" => "upper-right corner", "c" => "center", _ => "lower-left corner" }
-}
-
-/// Where the job's zero is, as the stock comment says it after "; " ("XY0 = lower-left corner of stock, Z0 = top surface"), in `units`.
-/// The summary says the same for a post that writes no comments.
-pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
-    let (ku, imp) = (units.factor(), units == Units::Imperial);
-    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    format!("XY0 = {} of stock, Z0 = {}", zero_label(&st.zr), if st.zm == "top" { "top surface".to_string() } else { format!("stock bottom + {} {}", num(fl(st.zh)), units.name()) })
-}
-
-/// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
-pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
-
-/// Which tool is in the spindle, and the tool numbers (in order of first use).
-#[derive(Default)]
-/// `r` is the spindle speed that is running; `None` while the spindle is stopped (the next tool selection starts it again).
-struct ToolSt { d: Option<f64>, r: Option<f64>, t: Option<String>, ids: Vec<String>, spun: bool }
-
-/// Emit what it takes to start cutting with `tool`: spindle start, or a tool change when another tool was in.
-fn select_tool(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64, dia_txt: &str, un: &str) {
-    if !st.ids.contains(&tool.id) { st.ids.push(tool.id.clone()); }
-    let tno = st.ids.iter().position(|i| *i == tool.id).unwrap_or(0) + 1;
-    let rpm = tool.rpm;
-    st.spun = true;
-    match st.d {
-        None => {
-            e.tool_change(tool, tno, sz);
-            e.spindle_on(rpm); e.spin_wait();
-        }
-        Some(_) if st.t.as_deref() != Some(tool.id.as_str()) => {
-            e.leave_for_change(sz, st.r.is_some(), true);
-            // a controller with a tool changer changes the tool itself (caps.tool_change = atc); else the program stops for the operator
-            if !e.atc {
-                let m = if e.manual_spindle { format!("Stop the spindle and change tool to {} {}, then touch off Z0 and resume", dia_txt, un) } else { format!("Change tool to {} {}, then touch off Z0 and resume", dia_txt, un) };
-                e.stop(&m);
-            }
-            e.tool_change(tool, tno, sz);
-            e.spindle_on(rpm);
-            e.spin_wait();
-        }
-        Some(_) if st.r != Some(rpm) => { e.spindle_on(rpm); e.spin_wait(); }
-        _ => {}
-    }
-    st.d = Some(tool.dia); st.r = Some(rpm); st.t = Some(tool.id.clone()); e.lf = None;
-}
-
-/// Emit what it takes to start drawing with a pen: no spindle, ever. A tool change when another tool was in (the spindle stops first
-/// if it ever ran), and a marker line the checker reads so that it does not call the moves "cutting with the spindle off".
 /// Rest machining of a pocket: after the main cutter, a smaller flat cutter visits only what the main one could not reach.
 #[allow(clippy::too_many_arguments)]
 fn rest_pass(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, o: &Operation, k: usize, main: &OpCtx, region: &[Path], tool: &Tool, id: &str) {
@@ -1300,15 +1002,6 @@ fn rest_pass(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &Projec
     e.alt = false;
 }
 
-/// How wide the shape is at its narrowest, up to `max_dia`: the biggest tool diameter that still fits, found by halving.
-fn narrowest_width(region: &[Path], max_dia: f64) -> f64 {
-    let (mut lo, mut hi) = (0.0_f64, max_dia / 2.0);
-    for _ in 0..14 {
-        let mid = (lo + hi) / 2.0;
-        if off_raw(region, -mid * S).is_empty() { hi = mid; } else { lo = mid; }
-    }
-    2.0 * lo
-}
 
 /// Why an operation that should cut something produced no toolpath, in words that tell the user what to change. `None` when it is not a case
 /// we can name (the caller then says what it always said).
@@ -1332,22 +1025,6 @@ fn no_toolpath_reason(data: &ProjectData, k: usize, kind: &str, tool: &Tool, reg
     Some(format!("{pre}{kname}: the {tname} is {} {un} wide, but the shape is only about {} {un} wide at its narrowest, so the tool does not fit inside. {advice}", fl(tool.dia), fl(width)))
 }
 
-fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
-    if !st.ids.contains(&tool.id) { st.ids.push(tool.id.clone()); }
-    let tno = st.ids.iter().position(|i| *i == tool.id).unwrap_or(0) + 1;
-    let tname = tool_label(&tool.name);
-    match &st.t {
-        None => e.tool_change(tool, tno, sz),
-        Some(t) if *t != tool.id => {
-            e.leave_for_change(sz, st.r.is_some(), st.spun);
-            if !e.atc { e.stop(&format!("Change tool to the pen {}, then touch off Z0 on the paper and resume", tname)); }
-            e.tool_change(tool, tno, sz);
-        }
-        _ => {}
-    }
-    e.comment(CommentKind::Info, "Pen: the spindle stays off".into());
-    st.d = Some(tool.dia); st.r = None; st.t = Some(tool.id.clone()); e.lf = None;
-}
 
 /// How far above the stock an air cut runs: 10 mm, or more when the operation is deeper than that, so that even its lowest move stays 2 mm above the stock.
 fn air_lift(depth: f64) -> f64 { 10.0_f64.max(depth + 2.0) }
@@ -1547,19 +1224,6 @@ fn hatch_lines(polys: &[Vec<[f64; 2]>], angle: f64, gap: f64) -> Vec<Vec<[f64; 2
     out
 }
 
-/// A pause the operator asked for after an operation: lift, stop the spindle (if there is one), wait.
-fn op_pause(e: &mut Em, ts: &mut ToolSt, o: &Operation, k: usize, sz: f64) {
-    if let Some(msg) = &o.p.pause {
-        let msg: String = msg.replace(['″', '"'], "in").replace(['(', ')'], "-").chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect::<String>().trim().chars().take(80).collect();
-        e.rapid(None, None, Some(sz));
-        if ts.spun { e.spindle_off(); }
-        let msg = if msg.is_empty() { format!("Operation {} done: resume when ready", k + 1) } else { msg };
-        let msg = if e.manual_spindle && ts.spun { format!("Stop the spindle. {msg}") } else { msg };
-        e.stop(&msg);
-        ts.r = None;
-        e.lf = None;
-    }
-}
 
 /// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
 fn emit_rings(e: &mut Em, rings: &[(Path, f64)], rev: bool, z0: f64, sz: f64, hop: f64, plunge: f64, feed: f64) {
