@@ -7,13 +7,13 @@ older work. The refactor phases change no G-code. The first new behaviour is cor
 then a Bore operation as the first strategy added through the registry. The scope was chosen from a comparison of seven CAM packages:
 the spec's "Where the comparison fits" says, for each suggestion, whether it is done already, in this sprint, or later.
 
-**Status: proposed (29 Nov 2026), not started.** The decisions at the end of the spec are to be confirmed by the maintainer first.
+**Status: in progress (started 30 Nov 2026).** Phase 0 is done; phase 1 next.
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: coverage | Golden option cases for every path `cut()` takes that no golden file reaches yet; a per-operation timing example; baseline numbers | | only new golden files, deterministic | open |
+| [0: coverage](phase-0-coverage.md) | Golden option cases for every path `cut()` takes that no golden file reaches yet; a per-operation timing example; baseline numbers | | only new golden files, deterministic | done |
 | 1: modules | `src/toolpath.rs` becomes `src/toolpath/`, moves only | | no golden changed | open |
 | 2: strategies | `OpPath`, the `Strategy` trait and registry; the emitter alone writes events | | no golden changed, timing ≤ +5 % | open |
 | 3: dressups | Lead, entry, tabs and corner slowdown out of `cut()`; the precedence table | | no golden changed | open |
@@ -21,7 +21,7 @@ the spec's "Where the comparison fits" says, for each suggestion, whether it is 
 | 5: corner relief | Dogbone and T-bone on Profile and Pocket, following the cutter | | no existing golden changed | open |
 | 6: bore | The Bore operation (helical, no loose core); arcs from the generator | | no existing golden changed | open (may move) |
 
-Next: confirm the spec's decisions, then phase 0. Start from the spec's "Background" (the golden coverage gap) and "Roadmap".
+Next: phase 1 (split `src/toolpath.rs` into `src/toolpath/`, moves only).
 
 ## Decisions
 

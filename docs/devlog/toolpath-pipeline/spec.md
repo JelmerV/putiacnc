@@ -447,7 +447,7 @@ prove them before the new behaviour of 5 and 6.
 
 | Phase | What | Gate | Status | PR |
 | --- | --- | --- | --- | --- |
-| 0 | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | open | |
+| [0](phase-0-coverage.md) | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | done | |
 | 1 | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, one file per kind's code as it is), moves only | no golden changed; `git diff -M` shows moved code | open | |
 | 2 | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | open | |
 | 3 | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | open | |
