@@ -1,0 +1,1 @@
+Op 1: the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.

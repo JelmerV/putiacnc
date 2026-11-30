@@ -121,7 +121,7 @@ fn vcarve_with_flat_tool_is_an_error() {
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
-    use putiacnc_core::model::{Machine, Operation, PlugPiece, ProjectData, Relief};
+    use putiacnc_core::model::{CustomFeeds, Machine, Operation, PlugPiece, ProjectData, Relief};
     use putiacnc_core::post::Dialect;
     use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
     use putiacnc_core::post::PropValue;
@@ -394,6 +394,21 @@ mod matrix {
             // a stop whose message has X and Y words ("move X10 Y2 away"), then a profile that starts where the last one ended
             // (no XY move between): the arc fitter takes the position from the program, not from the words of the stop line
             Case { slug: "arc-start-after-stop", make: |_| arc_start_after_stop(), opts: PLAIN, units: METRIC, arcs: &[true], posts: ALL },
+            // toolpath-pipeline phase 0: every path cut() and the operation branches take that the matrix above does not reach
+            Case { slug: "opt-lead", make: lead_in_out, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-helix", make: helix_entry, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-corner-slow", make: corner_slow, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-finish-pass", make: finish_pass, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-adaptive", make: adaptive, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-manual-tabs", make: manual_tabs, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-start-points", make: start_points, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-open-line", make: open_line, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-drill-peck", make: drill_peck, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-vcarve-flat", make: vcarve_flat, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-tabs-lead", make: tabs_lead, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-tabs-helix", make: tabs_helix, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-ramp-so-45", make: |_| pocket_ramp_so(45.0), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-ramp-so-50", make: |_| pocket_ramp_so(50.0), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
         ]
     }
 
@@ -417,6 +432,20 @@ mod matrix {
     #[test] fn golden_rack() { check_case("rack"); }
     #[test] fn golden_rack_first_use() { check_case("rack-first-use"); }
     #[test] fn golden_arc_start_after_stop() { check_case("arc-start-after-stop"); }
+    #[test] fn golden_opt_lead() { check_case("opt-lead"); }
+    #[test] fn golden_opt_helix() { check_case("opt-helix"); }
+    #[test] fn golden_opt_corner_slow() { check_case("opt-corner-slow"); }
+    #[test] fn golden_opt_finish_pass() { check_case("opt-finish-pass"); }
+    #[test] fn golden_opt_adaptive() { check_case("opt-adaptive"); }
+    #[test] fn golden_opt_manual_tabs() { check_case("opt-manual-tabs"); }
+    #[test] fn golden_opt_start_points() { check_case("opt-start-points"); }
+    #[test] fn golden_opt_open_line() { check_case("opt-open-line"); }
+    #[test] fn golden_opt_drill_peck() { check_case("opt-drill-peck"); }
+    #[test] fn golden_opt_vcarve_flat() { check_case("opt-vcarve-flat"); }
+    #[test] fn golden_opt_tabs_lead() { check_case("opt-tabs-lead"); }
+    #[test] fn golden_opt_tabs_helix() { check_case("opt-tabs-helix"); }
+    #[test] fn golden_opt_ramp_so_45() { check_case("opt-ramp-so-45"); }
+    #[test] fn golden_opt_ramp_so_50() { check_case("opt-ramp-so-50"); }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
@@ -586,6 +615,205 @@ mod matrix {
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
         shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+        d
+    }
+
+    fn tool_id(d: &ProjectData, name: &str) -> String {
+        d.tools.iter().find(|t| t.name == name).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    /// Lead-in and lead-out arcs on outside and inside profiles, plus a tight inside circle where no arc fits (`lead_skipped`).
+    fn lead_in_out(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 80.0; d.stock.h = 55.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        for (id, kind) in [(1, "outside"), (2, "inside")] {
+            let mut p = shapes::default_op_params(&t3);
+            p.kind = kind.into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.lead = Some(2.0);
+            d.ops.push(Operation { name: String::new(), id, p });
+        }
+        d.loops.push(shapes::new_rect([10.0, 10.0], [35.0, 35.0], 0.0, 1));
+        d.loops.push(shapes::new_circle([57.5, 22.5], 12.0, 2));
+        d.loops.push(shapes::new_circle([57.5, 45.0], 1.85, 2));
+        d.oid = 2; d.act = 1;
+        d
+    }
+
+    /// Helical entry on an outside profile (rectangle hitting `start_mid_edge`, plus a circle), a pocket with an island
+    /// (outer ring helix, inner rings linking at depth), and a tight inside circle where no helix fits (`helix_skipped`).
+    fn helix_entry(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 100.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        for (id, kind) in [(1, "outside"), (2, "pocket"), (3, "inside")] {
+            let mut p = shapes::default_op_params(&t3);
+            p.kind = kind.into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.helix = true;
+            d.ops.push(Operation { name: String::new(), id, p });
+        }
+        d.loops.push(shapes::new_rect([10.0, 10.0], [35.0, 32.0], 0.0, 1));
+        d.loops.push(shapes::new_circle([22.5, 46.0], 6.0, 1));
+        d.loops.push(shapes::new_rect([45.0, 10.0], [90.0, 50.0], 0.0, 2));
+        d.loops.push(shapes::new_rect([60.0, 22.0], [74.0, 36.0], 0.0, 2));
+        d.loops.push(shapes::new_circle([8.0, 52.0], 1.85, 3));
+        d.oid = 3; d.act = 1;
+        d
+    }
+
+    /// Corner slowdown on the pocket with an island (`slow_moves`).
+    fn corner_slow(_: Units) -> ProjectData {
+        let mut d = load("pocket_island");
+        for o in d.ops.iter_mut() { o.p.cslow = Some(50.0); o.p.ramp = false; o.p.depth = 3.0; o.p.pass_depth = Some(1.5); }
+        d
+    }
+
+    /// Wall finishing pass (`w_leave = 0.3`): an outside profile at the roughing depths (`f_pass = None`) and a pocket at full depth (`f_pass = Some(0.0)`).
+    fn finish_pass(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 100.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p1 = shapes::default_op_params(&t3);
+        p1.kind = "outside".into(); p1.depth = 6.0; p1.d_man = true; p1.pass_depth = Some(2.0); p1.w_leave = Some(0.3); p1.ramp = false;
+        let mut p2 = shapes::default_op_params(&t3);
+        p2.kind = "pocket".into(); p2.depth = 6.0; p2.d_man = true; p2.pass_depth = Some(2.0); p2.w_leave = Some(0.3); p2.f_pass = Some(0.0); p2.ramp = false;
+        d.ops.push(Operation { name: String::new(), id: 1, p: p1 });
+        d.ops.push(Operation { name: String::new(), id: 2, p: p2 });
+        d.loops.push(shapes::new_rect([10.0, 15.0], [40.0, 45.0], 0.0, 1));
+        d.loops.push(shapes::new_rect([55.0, 15.0], [90.0, 45.0], 0.0, 2));
+        d.oid = 2; d.act = 1;
+        d
+    }
+
+    /// Adaptive clearing on a pocket with an island (light stepover, rounded inner rings).
+    fn adaptive(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t6 = tool_id(&d, "6 mm flat end mill");
+        let mut p = shapes::default_op_params(&t6);
+        p.kind = "pocket".into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.adaptive = true; p.adaptive_so = Some(18.0);
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_rect([10.0, 10.0], [65.0, 48.0], 0.0, 1));
+        d.loops.push(shapes::new_rect([30.0, 23.0], [44.0, 35.0], 0.0, 1));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// Manual tabs on `outside_holes`, placed on the rectangle outline (as `tests/tabs.rs` places them).
+    fn manual_tabs(_: Units) -> ProjectData {
+        let mut d = load("outside_holes");
+        let anchor = |loops: &[putiacnc_core::model::LoopData], pt: [f64; 2]| {
+            let li = (0..loops.len()).min_by(|&a, &b| shapes::dist_to_loop(&loops[a], pt).total_cmp(&shapes::dist_to_loop(&loops[b], pt))).unwrap();
+            shapes::tab_anchor(loops, li, pt).unwrap()
+        };
+        let tabs = vec![anchor(&d.loops, [70.0, 30.0]), anchor(&d.loops, [110.0, 55.0])];
+        let op = &mut d.ops[0].p;
+        op.depth = 3.0; op.pass_depth = Some(1.0); op.ramp = false;
+        op.tabs = true; op.tab_w = Some(6.0); op.tab_h = Some(2.0); op.tab_pts = Some(tabs);
+        d
+    }
+
+    /// Start points placed on closed shapes, in both cutting directions (`climb` and `conv`).
+    fn start_points(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 100.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        for (id, kind, dir) in [(1, "outside", "climb"), (2, "inside", "conv")] {
+            let mut p = shapes::default_op_params(&t3);
+            p.kind = kind.into(); p.dir = dir.into(); p.depth = 2.0; p.pass_depth = Some(1.0); p.ramp = false;
+            d.ops.push(Operation { name: String::new(), id, p });
+        }
+        let mut r1 = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
+        r1.start = Some(0.3);
+        let mut r2 = shapes::new_rect([55.0, 10.0], [90.0, 45.0], 0.0, 2);
+        r2.start = Some(0.65);
+        d.loops.push(r1);
+        d.loops.push(r2);
+        d.oid = 2; d.act = 1;
+        d
+    }
+
+    /// An open L-shaped line cut back and forth over three depths (`at_end`).
+    fn open_line(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params(&t3);
+        p.kind = "online".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]], false, 1).unwrap());
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// Drill with pecks: three circles visited nearest-first, a drill point, a hole wider than the tool and a non-circle (both noted).
+    fn drill_peck(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 120.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params(&t3);
+        p.kind = "drill".into(); p.depth = 6.0; p.pass_depth = Some(2.0);
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_circle([100.0, 20.0], 1.5, 1));
+        d.loops.push(shapes::new_circle([10.0, 10.0], 1.5, 1));
+        d.loops.push(shapes::new_circle([12.0, 30.0], 1.5, 1));
+        d.loops.push(shapes::new_point([40.0, 25.0], 1));
+        d.loops.push(shapes::new_circle([70.0, 35.0], 5.0, 1));
+        d.loops.push(shapes::new_rect([50.0, 10.0], [53.0, 13.0], 0.0, 1));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// V-carve with a flat depth cleared by a flat end mill, and the V-bit cleaning the corners (`tests/vcarve_flat.rs`).
+    fn vcarve_flat(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 12.0;
+        let mut v = d.tools.iter().find(|t| t.shape == "vbit").expect("a V-bit").clone();
+        v.id = "v90".into(); v.angle = 90.0; v.dia = 12.0; v.name = "90 deg V-bit".into();
+        d.tools.push(v);
+        let flat_id = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params("v90");
+        p.kind = "vcarve".into(); p.depth = 5.0; p.flat = Some(2.0); p.tool2 = Some(flat_id);
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// Holding tabs combined with lead-in/out arcs: lead wraps plain passes above the tab top and tabbed passes below it.
+    fn tabs_lead(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params(&t3);
+        p.kind = "outside".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.tabs = true; p.tab_h = Some(1.5); p.tab_w = Some(5.0); p.tab_n = Some(4.0); p.lead = Some(2.0);
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// Holding tabs combined with helical entry: passes above the tab top helix in, passes below plunge and lift over the tabs.
+    fn tabs_helix(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params(&t3);
+        p.kind = "outside".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.tabs = true; p.tab_h = Some(1.5); p.tab_w = Some(5.0); p.tab_n = Some(4.0); p.helix = true;
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.loops.push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// Ramped pocket with stepover `so` %: at 45 % inner rings link at depth and outer rings level every depth (`inner_plunge`);
+    /// at 50 % inner rings ramp and only the last depth gets a levelling lap.
+    fn pocket_ramp_so(so: f64) -> ProjectData {
+        let mut d = load("pocket_island");
+        for o in d.ops.iter_mut() {
+            o.p.ramp = true; o.p.depth = 3.0; o.p.pass_depth = Some(1.5);
+            o.p.custom = Some(CustomFeeds { so: Some(so), ..Default::default() });
+        }
         d
     }
 
