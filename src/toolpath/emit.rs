@@ -1,7 +1,7 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
 use crate::model::*;
 use crate::program::{CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
-use super::{num, to_fixed, Move, TabMark};
+use super::{num, to_fixed, tool_label, Move, TabMark};
 
 /// The emitter: walks the toolpath and pushes events (`program.rs`). It decides which axes a move writes, when the feed is written,
 /// and keeps the move list and the time estimate; the post writes the text afterwards. What it emits depends on the post's
@@ -146,7 +146,6 @@ impl Em {
     }
     /// Emits one operation's `OpPath` into events and moves, applying every modal rule, tool change,
     /// trochoidal loop range (`MoveKind::Loop`) and operator stop.
-    #[allow(dead_code)]
     pub(super) fn emit_op(&mut self, ts: &mut ToolSt, path: &super::oppath::OpPath, tools: &[Option<(Tool, Option<usize>)>; 3]) {
         use super::oppath::{Item, MoveKind};
         let mut loop_start: Option<usize> = None;
@@ -232,9 +231,6 @@ pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     format!("XY0 = {} of stock, Z0 = {}", zero_label(&st.zr), if st.zm == "top" { "top surface".to_string() } else { format!("stock bottom + {} {}", num(fl(st.zh)), units.name()) })
 }
-
-/// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
-pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
 
 /// Which tool is in the spindle, and the tool numbers (in order of first use).
 #[derive(Default)]

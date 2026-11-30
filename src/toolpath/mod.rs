@@ -15,12 +15,16 @@ mod strategy;
 
 pub use cut::finish_depths;
 pub use strategy::relief::relief_depth;
-pub(crate) use emit::{tool_label, zero_offsets, zero_text};
+pub(crate) use emit::{zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
 use cut::{apply_starts, assign_manual_tabs, no_toolpath_reason, start_points, Job, OpCtx};
 use emit::{op_pause, select_tool, Em, ToolSt};
 use geom::S;
-use strategy::{draw::draw_op, photo::photo_op, relief::relief_op};
+use oppath::{Cancel, GenError};
+use strategy::{draw::Draw, photo::Photo, relief::Relief, OpInput, OpTools, Strategy};
+
+/// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
+pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
 
 #[derive(Debug, Clone)]
 pub struct Move {
@@ -399,20 +403,46 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let mut ts = ToolSt::default();
     let mut any = false;
 
+    let cancel = Cancel::never();
     for (k, o) in data.ops.iter().enumerate() {
         e.end_op();
         e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
-        if o.p.kind == "relief" {
-            relief_op(&mut e, &mut ts, &mut notes, data, &machine, o, k, sz_init)?;
-            any = true;
-            continue;
-        }
-        if o.p.kind == "photo" {
-            photo_op(&mut e, &mut ts, &mut notes, data, &machine, o, k)?;
-            op_pause(&mut e, &mut ts, o, k, data.job.safe + if o.p.air || data.job.air { air_lift(o.p.depth) } else { 0.0 });
-            any = true;
+        let standalone: Option<&dyn Strategy> = match o.p.kind.as_str() {
+            "relief" => Some(&Relief),
+            "photo" => Some(&Photo),
+            "draw" => Some(&Draw),
+            _ => None,
+        };
+        if let Some(strat) = standalone {
+            let input = OpInput {
+                k,
+                op: o,
+                shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
+                tools: OpTools {
+                    main: data.tools.iter().find(|t| t.id == o.p.tool),
+                    second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+                    detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+                },
+                data,
+                machine: &machine,
+                units,
+            };
+            let prep = strat.prepare(&input, &cancel).map_err(|err| match err {
+                GenError::Failed(s) => s,
+                GenError::Cancelled => "Cancelled".into(),
+            })?;
+            let planned = strat.plan(&prep, &input, e.cur).map_err(|err| match err {
+                GenError::Failed(s) => s,
+                GenError::Cancelled => "Cancelled".into(),
+            })?;
+            notes.extend(prep.notes);
+            notes.extend(planned.notes);
+            e.marks.extend(planned.marks);
+            e.emit_op(&mut ts, &planned.path, &planned.tools);
+            debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
+            if planned.produced { any = true; }
             continue;
         }
         let mut mine: Vec<&LoopData> = data.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
@@ -422,12 +452,6 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             if mine.len() < n { notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))])); }
         }
         if mine.is_empty() { notes.push(no_shapes_note(k)); continue; }
-        if o.p.kind == "draw" {
-            draw_op(&mut e, &mut ts, &mut notes, data, o, k, &mine)?;
-            op_pause(&mut e, &mut ts, o, k, data.job.safe + if o.p.air || data.job.air { air_lift(o.p.depth) } else { 0.0 });
-            any = true;
-            continue;
-        }
         let tool = data.tools.iter().find(|t| t.id == o.p.tool)
             .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
         if tool.shape == "pen" { return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))])); }

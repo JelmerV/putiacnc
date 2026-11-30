@@ -59,6 +59,20 @@ pub struct Planned {
     pub produced: bool,
 }
 
+impl Planned {
+    pub(super) fn empty(from: [f64; 3]) -> Self {
+        Self {
+            path: OpPath { items: Vec::new(), end: from },
+            tools: [None, None, None],
+            notes: Vec::new(),
+            marks: Vec::new(),
+            lead_skipped: 0,
+            helix_skipped: 0,
+            produced: false,
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub trait Strategy: Send + Sync {
     /// The `OpParams.kind` values this strategy serves.

@@ -2,9 +2,9 @@
 use crate::clip::{self, Path};
 use crate::i18n::tr_nf;
 use crate::model::*;
-use super::emit::{tool_label, Em};
+use super::emit::Em;
 use super::geom::{clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width, nearest_on_ring, nearest_order, off, off_raw, path_f, point_at, ring_from, start_mid_edge, S};
-use super::{num, to_fixed, TabMark};
+use super::{num, to_fixed, tool_label, TabMark};
 
 /// `gen` is the generation of a pocket ring: 0 for the rings next to the walls, 1 for the rings inside those, and so on.
 pub(super) struct Job {
