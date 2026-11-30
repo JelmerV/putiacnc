@@ -87,7 +87,7 @@ pub struct State {
 type PrepKey = (u64, usize, Vec<bool>);
 
 /// A simulation made on a worker thread: the stock cut by the whole program, and the program read back as steps.
-pub struct Prep { key: PrepKey, rx: std::sync::mpsc::Receiver<(Sim, putiacnc_core::replay::Replay)> }
+pub struct Prep { key: PrepKey, job: crate::jobs::Job<(Sim, putiacnc_core::replay::Replay)> }
 
 /// Whether the simulation is made on a worker thread. The tests build it in the frame, so that a few frames give a finished view.
 const BACKGROUND: bool = !cfg!(test);
@@ -167,17 +167,16 @@ fn cells(stk: &putiacnc_core::model::Stock) -> usize { (stk.w * stk.h / (stk.w.m
 
 /// Makes the simulation for `key` on a worker thread: the stock, the program read back as steps, and the stock cut by all of it (the
 /// view opens at the end of the program). Stopped work is simply dropped: a newer program makes a newer `Prep`.
-fn spawn_prep(data: &putiacnc_core::ProjectData, out: &putiacnc_core::toolpath::Output, key: PrepKey) -> Prep {
-    let (data, lines, hid) = (data.clone(), out.lines.clone(), key.2.clone());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("3d-preview".into()).spawn(move || {
+fn spawn_prep(ctx: &egui::Context, data: &putiacnc_core::ProjectData, out: &std::sync::Arc<putiacnc_core::toolpath::Output>, key: PrepKey) -> Prep {
+    let (data, out, hid) = (data.clone(), std::sync::Arc::clone(out), key.2.clone());
+    let job = crate::jobs::Job::spawn(ctx, "3d-preview", move || {
         let mut sim = Sim::new(&data, cells(&data.stock));
         sim.skip = hid;
-        let rp = putiacnc_core::replay::replay(&lines, &data);
+        let rp = putiacnc_core::replay::replay(&out.lines, &data);
         sim.advance_for(&rp.moves, rp.moves.len(), None);
-        let _ = tx.send((sim, rp));
+        (sim, rp)
     });
-    Prep { key, rx }
+    Prep { key, job }
 }
 
 /// Gets the 3D view ready while the drawing is on screen, so that opening it is quick: once the program has stayed the same for a
@@ -187,13 +186,13 @@ pub fn prepare(app: &mut App, ctx: &egui::Context) {
     let Some(out) = app.output.as_ref() else { return };
     let now = ctx.input(|i| i.time);
     if app.v3.seen.0 != app.out_ver { app.v3.seen = (app.out_ver, now); }
-    // a program that is still being edited would be simulated for nothing
+    // debounce: wait 0.6 s after the last toolpath update before spawning background 3D simulation
     if now - app.v3.seen.1 < 0.6 { ctx.request_repaint_after(std::time::Duration::from_millis(650)); return; }
     let key: PrepKey = (app.out_ver, 0, hidden(app));
     let st = &app.v3;
     let built = st.sim.is_some() && st.ver == key.0 && st.built_part == 0 && st.hid == key.2;
     if built || st.prep.as_ref().is_some_and(|p| p.key == key) { return; }
-    app.v3.prep = Some(spawn_prep(&app.project.data, out, key));
+    app.v3.prep = Some(spawn_prep(ctx, &app.project.data, out, key));
 }
 
 /// Draws a small "getting ready" card in the middle of the 3D view.
@@ -203,6 +202,7 @@ fn loading_card(ctx: &egui::Context, rect: Rect, text: &str) {
             ui.horizontal(|ui| { ui.add(egui::Spinner::new().size(18.0)); ui.label(text); });
         });
     });
+    // animation: spinner on the 3D loading card
     ctx.request_repaint_after(std::time::Duration::from_millis(50));
 }
 
@@ -220,10 +220,10 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         if BACKGROUND {
             if let Some(o) = out {
                 let key: PrepKey = (app.out_ver, st.part, hid.clone());
-                if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(data, o, key)); }
-                match st.prep.as_ref().map(|p| p.rx.try_recv()) {
-                    Some(Ok(m)) => { made = Some(m); st.prep = None; }
-                    Some(Err(std::sync::mpsc::TryRecvError::Empty)) => { st.loading = true; ctx.request_repaint_after(std::time::Duration::from_millis(30)); return; }
+                if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(ctx, data, o, key)); }
+                match st.prep.as_ref().map(|p| p.job.poll()) {
+                    Some(crate::jobs::Poll::Ready(m)) => { made = Some(m); st.prep = None; }
+                    Some(crate::jobs::Poll::Running) => { st.loading = true; return; }
                     // the worker failed: make it here instead
                     _ => { st.prep = None; }
                 }
@@ -286,6 +286,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if let Some(v) = std::env::var_os("PUTIACNC_T_FILE").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| t.trim().parse::<f64>().ok()) {
         st.t = v.clamp(0.0, st.total);
         st.playing = true; // only so the play button shows as playing; the time is set from the file every frame
+        // Demo recording mode: re-read replay timestamp file while active.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     if st.playing && std::env::var_os("PUTIACNC_T_FILE").is_none() {
@@ -703,6 +704,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let mut since = since;
             if shown != (m.op, pass, lap) {
                 if now - since > 0.3 || shown.0 != m.op && now - since > 0.1 { shown = (m.op, pass, lap); since = now; }
+                // HUD label debounce: wait briefly before swapping pass/op text during fast playback.
                 else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
             }
             ui.data_mut(|d| d.insert_temp(hid, (shown, since)));

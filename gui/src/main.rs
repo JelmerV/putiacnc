@@ -27,6 +27,7 @@ mod csd;
 mod crash;
 mod dynin;
 mod icons;
+mod jobs;
 mod layers;
 mod machmgr;
 mod machimport;
@@ -128,6 +129,7 @@ fn main() -> eframe::Result<()> {
     };
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
         let mut app = App::new(arg);
+        app.ctx = cc.egui_ctx.clone();
         if std::env::var_os("PUTIACNC_WIN").is_none() { app.win_restore = saved_restore.map(app::session::WinRestore::new); }
         // PUTIACNC_SHOW_CRASH: a sample crash banner with an Open folder button (for screenshots)
         if std::env::var_os("PUTIACNC_SHOW_CRASH").is_some() {
@@ -201,9 +203,11 @@ fn main() -> eframe::Result<()> {
                 if std::env::var("PUTIACNC_VIEW").as_deref() == Ok("3d") { app.view_tab = view3d::ViewTab::Preview; }
             } else { app.open_tool_window(app::ToolWin::Surface); }
         }
+        if app.updater.open { app.updater.check(&app.ctx, false); }
+        else if app.updater.auto { app.updater.check(&app.ctx, true); }
         theme::apply_fonts(&cc.egui_ctx);
         theme::apply_style(&cc.egui_ctx, &app.theme);
-        app.recovery=recovery::State::start(toolmgr::config_dir());
+        app.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
         Box::new(app)
     }))
 }
@@ -267,17 +271,8 @@ impl App {
             self.pending = Some(app::Action::Quit);
         }
 
-        // follow GNOME's dark/light, accent and font-size settings while running
-        if self.theme_checked.elapsed().as_secs() >= 3 {
-            self.theme_checked = std::time::Instant::now();
-            let t = theme::detect_mode(&self.theme_mode);
-            if t != self.theme { self.theme = t; theme::apply_style(ctx, &t); }
-        }
-        // slow idle wake-ups (theme check); even slower while the window is in the background
-        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-        ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
-
-        self.poll_dialog(ctx);
+        self.housekeeping(ctx);
+        self.poll_dialog();
         if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open && self.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
@@ -343,7 +338,7 @@ impl App {
         testpost::window(ctx, self);
         machimport::window(ctx, self);
         postask::window(ctx, self);
-        self.updater.poll(ctx);
+        self.updater.poll();
         self.sync_prefs(ctx);
         update::window(ctx, self);
         self.one_tool_window();
@@ -379,8 +374,6 @@ impl App {
         picrelief::dialog(ctx, self);
         recovery::dialog(ctx,self);
         commands::window(ctx,self);
-        if let Some(error)=self.recovery.error.take(){self.say(app::Level::Warning,error);}
-        self.recovery.tick(&self.project,&self.path,self.modified,self.prefs.autosave_enabled.unwrap_or(true),self.prefs.autosave_seconds.unwrap_or(30),ctx.input(|i|i.pointer.any_down()));
         csd::tab_skip(ctx);
         if self.machines_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_machines(); }
         if self.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
@@ -388,11 +381,10 @@ impl App {
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy && !ctx.wants_keyboard_input() { self.hist.open = false; }
         if !busy { self.hist.classify(&self.project.data); }
-        if self.poll_checks() { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
-        if self.poll_generation() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
-        if self.gen_pending && !busy && self.gen_rx.is_none() {
+        self.poll_checks();
+        self.poll_generation();
+        if self.gen_pending && !busy && self.gen_job.is_none() {
             self.start_generation();
-            ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
 
         let title = format!("{}{} - PutiaCNC", self.project.name, if self.modified { " *" } else { "" });
@@ -452,6 +444,48 @@ mod icon_tests {
         let i = super::window_icon().expect("icon");
         assert_eq!((i.width, i.height), (256, 256));
         assert_eq!(i.rgba.len(), 256 * 256 * 4);
+    }
+
+    #[test]
+    fn idle_repaint_delay_is_at_most_three_seconds_when_focused() {
+        use eframe::egui;
+        let ctx = egui::Context::default();
+        let mut app = super::App::new(None);
+        app.ctx = ctx.clone();
+        // Settle initial generation so the window is truly idle (no spinner or background work).
+        crate::fuzz::settle(&mut app).expect("settle");
+        // Set theme_checked to now so housekeeping does not spawn a theme job during this frame.
+        app.theme_checked = std::time::Instant::now();
+        app.win_restore = None;
+        let run = |ctx: &egui::Context, app: &mut super::App, focused: bool, t: f64| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 860.0))),
+                time: Some(t),
+                ..Default::default()
+            };
+            input.viewports.entry(egui::ViewportId::ROOT).or_default().focused = Some(focused);
+            ctx.run(input, |ctx| app.ui_frame(ctx))
+        };
+        // Warm up two frames so first-frame layout/focus repaints finish.
+        let _ = run(&ctx, &mut app, true, 1.0);
+        let _ = run(&ctx, &mut app, true, 2.0);
+        let out_focused = run(&ctx, &mut app, true, 3.0);
+        let delay_focused = out_focused.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!(
+            delay_focused <= std::time::Duration::from_secs(3),
+            "focused idle repaint_delay {delay_focused:?} must be <= 3s"
+        );
+        assert!(
+            delay_focused >= std::time::Duration::from_secs(1),
+            "focused idle repaint_delay {delay_focused:?} should not spin faster than 1s when idle"
+        );
+
+        let out_unfocused = run(&ctx, &mut app, false, 4.0);
+        let delay_unfocused = out_unfocused.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert!(
+            delay_unfocused <= std::time::Duration::from_secs(30),
+            "unfocused idle repaint_delay {delay_unfocused:?} must be <= 30s"
+        );
     }
 }
 

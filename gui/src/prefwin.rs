@@ -191,14 +191,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if auto != app.updater.auto { app.updater.auto = auto; crate::prefs::modify(|s| s.update_check = auto); }
                 ui.end_row();
                 ui.label("");
-                if ui.button(tr("Check for updates…")).tip(tr("Asks GitHub for the latest release; nothing is contacted unless you ask")).clicked() { app.updater.open = true; app.updater.check(false); }
+                if ui.button(tr("Check for updates…")).tip(tr("Asks GitHub for the latest release; nothing is contacted unless you ask")).clicked() { app.updater.open = true; app.updater.check(ctx, false); }
                 ui.end_row();
             });
         });
     }));
     if let Some(m) = theme {
         app.theme_mode = m.to_string();
-        app.theme = crate::theme::detect_mode(m);
+        app.theme = crate::theme::for_mode(m, &app.desktop);
         crate::theme::apply_style(ctx, &app.theme);
     }
     if let Some(code) = lang {

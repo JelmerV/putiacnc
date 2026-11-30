@@ -1232,6 +1232,7 @@ fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color3
     let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
     let now = ctx.input(|i| i.time);
     let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
+    // On-screen updating badge spinner animation and 250 ms reveal delay.
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
     if now - since < 0.25 { return; }
     let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();

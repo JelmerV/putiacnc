@@ -3,7 +3,7 @@ use super::*;
 
 impl App {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
-    pub fn gen_stale(&self) -> bool { self.gen_pending || self.gen_rx.is_some() }
+    pub fn gen_stale(&self) -> bool { self.gen_pending || self.gen_job.is_some() }
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
@@ -16,7 +16,7 @@ impl App {
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// Does nothing while one is already running: the change is picked up as soon as it finishes.
     pub fn start_generation(&mut self) {
-        if self.gen_rx.is_some() { return; }
+        if self.gen_job.is_some() { return; }
         // PUTIACNC_STALE_DEMO=k (screenshots): once the first toolpath is in, operation k is changed and the next toolpath never starts,
         // so the picture shows the updating state
         if std::env::var_os("PUTIACNC_STALE_DEMO").is_some() && self.output.is_some() { return; }
@@ -24,25 +24,23 @@ impl App {
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let data = self.project.data.clone();
         self.gen_from = Some(data.clone());
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        self.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
             let r = putiacnc_core::pieces::generate_parts(&data, units);
-            let _ = tx.send((r, t.elapsed().as_secs_f64() * 1000.0));
-        });
-        self.gen_rx = Some(rx);
+            (r, t.elapsed().as_secs_f64() * 1000.0)
+        }));
         self.gen_started = Some(std::time::Instant::now());
     }
 
     /// Picks up a finished toolpath; true while one is still being worked out.
     pub fn poll_generation(&mut self) -> bool {
-        let Some(rx) = &self.gen_rx else { return false };
-        match rx.try_recv() {
-            Ok((r, ms)) => { self.gen_rx = None; self.gen_started = None; self.apply_generated(r, ms); false }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+        let Some(job) = &self.gen_job else { return false };
+        match job.poll() {
+            crate::jobs::Poll::Ready((r, ms)) => { self.gen_job = None; self.gen_started = None; self.apply_generated(r, ms); false }
+            crate::jobs::Poll::Running => true,
+            crate::jobs::Poll::Lost => {
                 // the worker stopped without an answer (a bug in the generator): say so instead of waiting for ever
-                self.gen_rx = None; self.gen_started = None;
+                self.gen_job = None; self.gen_started = None;
                 self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0);
                 false
             }
@@ -52,11 +50,11 @@ impl App {
     /// Makes sure the toolpath matches the drawing right now, waiting for or redoing the generation if needed. Saving and exporting call
     /// it, so the file never carries a toolpath of an earlier version of the drawing.
     pub fn finish_generation(&mut self) {
-        if let Some(rx) = self.gen_rx.take() {
+        if let Some(job) = self.gen_job.take() {
             self.gen_started = None;
-            match rx.recv() {
-                Ok((r, ms)) => self.apply_generated(r, ms),
-                Err(_) => self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
+            match job.wait() {
+                Some((r, ms)) => self.apply_generated(r, ms),
+                None => self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
             }
         }
         if self.gen_pending { self.regenerate(); }
@@ -81,8 +79,8 @@ impl App {
                     if let Some(o) = self.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; }
                 }
                 let mut parts = parts.into_iter();
-                self.output = parts.next().map(|p| p.out);
-                self.pieces = parts.filter_map(|p| p.piece.map(|job| PiecePart { job, output: p.out })).collect();
+                self.output = parts.next().map(|p| std::sync::Arc::new(p.out));
+                self.pieces = parts.filter_map(|p| p.piece.map(|job| PiecePart { job, output: std::sync::Arc::new(p.out) })).collect();
                 self.gen_error = None;
             }
             Err(e) => { self.output = None; self.out_from = None; self.gen_error = Some(e); }
@@ -90,21 +88,19 @@ impl App {
         self.gen_ms = ms;
         // the warnings are worked out beside the UI: they replay the whole program
         self.checks.clear(); self.check_parts.clear(); self.check_sel = None;
-        self.checks_rx = None;
+        self.checks_job = None;
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.gen_pending { return; }
-        if let Some(o) = self.output.clone() {
-            let (tx, rx) = std::sync::mpsc::channel();
+        if let Some(o) = self.output.as_ref().map(std::sync::Arc::clone) {
             let (data, ver) = (putiacnc_core::pieces::split(&self.project.data).0, self.out_ver);
             // each plug piece is checked on its own, in its own coordinates
-            let pieces: Vec<(putiacnc_core::model::ProjectData, putiacnc_core::toolpath::Output)> = self.pieces.iter().map(|p| (p.job.data.clone(), p.output.clone())).collect();
-            std::thread::spawn(move || {
+            let pieces: Vec<(putiacnc_core::model::ProjectData, std::sync::Arc<putiacnc_core::toolpath::Output>)> = self.pieces.iter().map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output))).collect();
+            self.checks_job = Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
                 let mut all: Vec<(usize, putiacnc_core::checks::Finding)> = putiacnc_core::checks::run(&data, &o).into_iter().map(|f| (0, f)).collect();
                 if std::env::var_os("PUTIACNC_DEBUG_CHECKS").is_some() { eprintln!("checks: {} findings, tool0 flute {:?}", all.len(), data.tools.first().map(|t| (t.flute, t.shank))); }
                 for (i, (d, out)) in pieces.iter().enumerate() { all.extend(putiacnc_core::checks::run(d, out).into_iter().map(|f| (i + 1, f))); }
-                let _ = tx.send((ver, all));
-            });
-            self.checks_rx = Some(rx);
+                (ver, all)
+            }));
         }
     }
 
@@ -129,9 +125,9 @@ impl App {
 
     /// Pick up finished warnings; true while they are still being worked out.
     pub fn poll_checks(&mut self) -> bool {
-        let Some(rx) = &self.checks_rx else { return false };
-        match rx.try_recv() {
-            Ok((v, f)) => {
+        let Some(job) = &self.checks_job else { return false };
+        match job.poll() {
+            crate::jobs::Poll::Ready((v, f)) => {
                 if v == self.out_ver {
                     let mut hits: Vec<(usize, Vec<usize>)> = vec![];
                     for x in f.iter().filter(|(_, x)| x.kind.about_clamps()).map(|(_, x)| x) {
@@ -143,13 +139,13 @@ impl App {
                     self.checks_ver = v;
                     self.add_setting_warnings();
                 }
-                self.checks_rx = None;
+                self.checks_job = None;
                 // testing aid: press "Show in 3D" on this warning
                 if let Some(i) = std::env::var("PUTIACNC_CHECK_SHOW").ok().and_then(|s| s.parse::<usize>().ok()) { if i < self.checks.len() { crate::checkui::show_in_3d(self, i); } }
                 false
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(_) => { self.checks_rx = None; false }
+            crate::jobs::Poll::Running => true,
+            crate::jobs::Poll::Lost => { self.checks_job = None; false }
         }
     }
 

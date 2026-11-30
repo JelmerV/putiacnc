@@ -8,7 +8,7 @@ use putiacnc_core::model::LoopData;
 use putiacnc_core::shapes;
 use putiacnc_core::linetext::line_text_loops;
 use putiacnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct FontEntry {
@@ -71,7 +71,7 @@ pub struct TextTool {
     pub preview: Vec<LoopData>,
     pub err: Option<String>,
     db: Option<Arc<fontdb::Database>>,
-    rx: Option<mpsc::Receiver<(Arc<fontdb::Database>, Vec<FontEntry>)>>,
+    job: Option<crate::jobs::Job<(Arc<fontdb::Database>, Vec<FontEntry>)>>,
     loading: bool,
     key: String,
     bytes_for: Option<usize>,
@@ -94,7 +94,7 @@ impl Default for TextTool {
         fonts.extend([FontEntry { label: "Hack".into(), id: None, line: None }, FontEntry { label: "Ubuntu Light".into(), id: None, line: None }]);
         TextTool {
             open: false, focus: false, pos: None, content: String::new(), size: 10.0, letter_pct: 0.0, word_pct: 0.0, kerning: true, align: Align::Left, flow: Flow::Straight, radius: 60.0, arc_deg: 90.0, arc_in: false, path: vec![], gap: 6.0, outside: false, fit_on: false, fit_w: 100.0, fit_key: String::new(), shadow: [0.0, 0.0], sections: Default::default(), angle: 0.0, rest: [1.0, 0.0, 0.0, 1.0], edit: None, edit_req: None,
-            fonts, sel: first_outline, picked: false, filter: String::new(), found: None, preview: vec![], err: None, db: None, rx: None, loading: false, key: String::new(), bytes_for: None, bytes: None, previews: Default::default(),
+            fonts, sel: first_outline, picked: false, filter: String::new(), found: None, preview: vec![], err: None, db: None, job: None, loading: false, key: String::new(), bytes_for: None, bytes: None, previews: Default::default(),
         }
     }
 }
@@ -104,10 +104,7 @@ impl TextTool {
     fn load(&mut self, ctx: &egui::Context) {
         if self.loading { return; }
         self.loading = true;
-        let (tx, rx) = mpsc::channel();
-        self.rx = Some(rx);
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        self.job = Some(crate::jobs::Job::spawn(ctx, "font-scan", || {
             let mut db = fontdb::Database::new();
             db.load_system_fonts();
             let mut v: Vec<FontEntry> = db.faces().filter_map(|f| {
@@ -127,32 +124,35 @@ impl TextTool {
             }).collect();
             v.sort_by_key(|a| a.label.to_lowercase());
             v.dedup_by(|a, b| a.label == b.label);
-            let _ = tx.send((Arc::new(db), v));
-            ctx.request_repaint();
-        });
+            (Arc::new(db), v)
+        }));
     }
 
     fn poll(&mut self) {
-        let Some(rx) = &self.rx else { return };
-        if let Ok((db, list)) = rx.try_recv() {
-            let current = self.fonts.get(self.sel).map(|f| f.label.clone());
-            let first_time = !self.picked;
-            self.found = Some(list.len());
-            let mut all = list;
-            for b in ["Ubuntu Light", "Hack"] { all.push(FontEntry { label: b.into(), id: None, line: None }); }
-            all.sort_by_key(|a| a.label.to_lowercase());
-            let mut fonts = line_entries();
-            let first_outline = fonts.len();
-            fonts.extend(all);
-            self.fonts = fonts;
-            self.db = Some(db);
-            self.rx = None;
-            // keep the chosen font; a fresh tool starts on a plain, sturdy sans if there is one
-            let want = if first_time { ["DejaVu Sans", "Liberation Sans", "Arial", "Noto Sans", "Cantarell"].iter().find(|w| self.fonts.iter().any(|f| f.label == **w)).map(|s| s.to_string()).or(current) } else { current };
-            self.sel = want.and_then(|w| self.fonts.iter().position(|f| f.label == w)).unwrap_or(first_outline);
-            self.key.clear();
-            self.bytes_for = None;
-            self.previews.clear();
+        let Some(job) = &self.job else { return };
+        match job.poll() {
+            crate::jobs::Poll::Ready((db, list)) => {
+                let current = self.fonts.get(self.sel).map(|f| f.label.clone());
+                let first_time = !self.picked;
+                self.found = Some(list.len());
+                let mut all = list;
+                for b in ["Ubuntu Light", "Hack"] { all.push(FontEntry { label: b.into(), id: None, line: None }); }
+                all.sort_by_key(|a| a.label.to_lowercase());
+                let mut fonts = line_entries();
+                let first_outline = fonts.len();
+                fonts.extend(all);
+                self.fonts = fonts;
+                self.db = Some(db);
+                self.job = None;
+                // keep the chosen font; a fresh tool starts on a plain, sturdy sans if there is one
+                let want = if first_time { ["DejaVu Sans", "Liberation Sans", "Arial", "Noto Sans", "Cantarell"].iter().find(|w| self.fonts.iter().any(|f| f.label == **w)).map(|s| s.to_string()).or(current) } else { current };
+                self.sel = want.and_then(|w| self.fonts.iter().position(|f| f.label == w)).unwrap_or(first_outline);
+                self.key.clear();
+                self.bytes_for = None;
+                self.previews.clear();
+            }
+            crate::jobs::Poll::Lost => { self.job = None; }
+            crate::jobs::Poll::Running => {}
         }
     }
 
@@ -517,7 +517,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             app.text.edit_req = None;
             // PUTIACNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
             if let Some(h) = std::env::var("PUTIACNC_EDIT_SIZE").ok().and_then(|v| v.parse::<f64>().ok()) { app.text.size = h; }
-        } else { ctx.request_repaint_after(std::time::Duration::from_millis(100)); return; }
+        } else { return; }
         if !app.text.open { return; }
     }
     // text starts at the XY zero until a position is clicked or typed

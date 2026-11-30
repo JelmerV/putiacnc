@@ -5,9 +5,9 @@ use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::App;
 use crate::icons::Icon;
 use crate::panels::dlg_button;
+use crate::jobs::{Job, Poll};
 use eframe::egui;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,59 +64,53 @@ pub struct Updater {
     pub status: Status,
     pub open: bool,
     pub auto: bool,
-    rx: Option<Receiver<Msg>>,
+    job: Option<Job<Msg>>,
     /// Startup check: stay quiet unless there is something to show.
     silent: bool,
 }
 
 impl Updater {
     pub fn new() -> Self {
-        Updater { status: Status::Idle, open: false, auto: load_auto(), rx: None, silent: false }
+        Updater { status: Status::Idle, open: false, auto: load_auto(), job: None, silent: false }
     }
 
-    pub fn check(&mut self, silent: bool) {
+    pub fn check(&mut self, ctx: &egui::Context, silent: bool) {
         if matches!(self.status, Status::Checking | Status::Downloading(_)) { return; }
         self.status = Status::Checking;
         self.silent = silent;
-        let (tx, rx) = channel();
-        self.rx = Some(rx);
-        std::thread::spawn(move || { let _ = tx.send(Msg::Checked(fetch_latest())); });
+        self.job = Some(Job::spawn(ctx, "update-check", || Msg::Checked(fetch_latest())));
     }
 
-    fn download(&mut self, r: Release) {
+    fn download(&mut self, ctx: &egui::Context, r: Release) {
         let Some((_, url)) = r.asset.clone() else { return };
         let Some(target) = self_update_target() else { return };
         self.status = Status::Downloading(r);
-        let (tx, rx) = channel();
-        self.rx = Some(rx);
-        std::thread::spawn(move || { let _ = tx.send(Msg::Downloaded(install(&url, &target))); });
+        self.job = Some(Job::spawn(ctx, "update-download", move || Msg::Downloaded(install(&url, &target))));
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.rx else { return };
-        match rx.try_recv() {
-            Ok(Msg::Checked(res)) => {
-                self.rx = None;
+    pub fn poll(&mut self) {
+        let Some(job) = &self.job else { return };
+        match job.poll() {
+            Poll::Ready(Msg::Checked(res)) => {
+                self.job = None;
                 self.status = match res {
                     Ok(None) => Status::NoReleases,
                     Ok(Some(r)) if is_newer(&r.version, CURRENT) => { self.open = true; Status::Available(r) }
                     Ok(Some(_)) => Status::UpToDate,
                     Err(e) => { if !self.silent { self.open = true; } Status::Failed(e) }
                 };
-                ctx.request_repaint();
             }
-            Ok(Msg::Downloaded(res)) => {
-                self.rx = None;
+            Poll::Ready(Msg::Downloaded(res)) => {
+                self.job = None;
                 let rel = match std::mem::replace(&mut self.status, Status::Idle) { Status::Downloading(r) => Some(r), _ => None };
                 self.status = match (res, rel) {
                     (Ok(()), Some(r)) => Status::Installed(r),
                     (Err(e), _) => Status::Failed(e),
                     _ => Status::Idle,
                 };
-                ctx.request_repaint();
             }
-            Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(150)),
-            Err(TryRecvError::Disconnected) => { self.rx = None; self.status = Status::Failed(tr("The update check stopped unexpectedly.").into()); }
+            Poll::Running => {}
+            Poll::Lost => { self.job = None; self.status = Status::Failed(tr("The update check stopped unexpectedly.").into()); }
         }
     }
 }
@@ -280,8 +274,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if auto != up.auto { up.auto = auto; save_auto(auto); }
-    if do_check { up.check(false); }
-    if let Some(r) = do_download { up.download(r); }
+    if do_check { up.check(ctx, false); }
+    if let Some(r) = do_download { up.download(ctx, r); }
     if close { up.open = false; }
 }
 

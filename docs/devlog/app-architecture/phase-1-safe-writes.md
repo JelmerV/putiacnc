@@ -1,6 +1,6 @@
 # Phase 1: safe writes and crash report
 
-[Index](README.md) · previous: [Phase 0](phase-0-baseline.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 0](phase-0-baseline.md) · next: [Phase 2a](phase-2a-jobs.md) · [Spec](spec.md)
 
 Every file written by PutiaCNC and `putia-gcode` now goes through atomic write-and-rename (`src/persist.rs`), and panics write a crash report with a startup banner after a main-thread crash.
 

@@ -241,10 +241,10 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     a.project.data.ops[0].p.depth = saved_depth + 1.0;
     a.gen_pending = true;
     // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
-    let (_tx, rx) = std::sync::mpsc::channel();
-    a.gen_rx = Some(rx);
+    let (_tx, job) = crate::jobs::Job::pending();
+    a.gen_job = Some(job);
     let updating: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
-    a.gen_rx = None;
+    a.gen_job = None;
     a.gen_pending = false;
     a.project.data.ops[0].p.depth = saved_depth;
 
@@ -322,9 +322,10 @@ fn output_handoff_baseline() {
     crate::fuzz::settle(&mut a).expect("toolpath settles");
     let out = a.output.as_ref().expect("output");
     let t0 = std::time::Instant::now();
-    let copy = out.clone();
+    let copy = std::sync::Arc::clone(out);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("output_handoff_baseline ({} moves): {ms:.2} ms", copy.moves.len());
+    eprintln!("output_handoff_baseline ({} moves): {ms:.4} ms", copy.moves.len());
+    assert!(std::sync::Arc::ptr_eq(out, &copy));
     assert_eq!(copy.moves.len(), out.moves.len());
 }
 

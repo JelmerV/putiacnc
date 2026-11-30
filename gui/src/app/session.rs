@@ -93,9 +93,9 @@ impl App {
         self.fit_pending = true;
         self.gen_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
-        self.gen_rx = None; self.gen_started = None;
+        self.gen_job = None; self.gen_started = None;
         self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.saved_data = None; self.compare_open = false;
-        self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_rx = None; self.check_sel = None;
+        self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_job = None; self.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
         self.modified = n > 0;
@@ -105,7 +105,7 @@ impl App {
     pub(super) fn apply_prefs(&mut self) {
         let p = crate::prefs::load();
         putiacnc_core::i18n::set_language(&std::env::var("PUTIACNC_LANG").ok().or(p.language.clone()).unwrap_or_else(|| "auto".into()));
-        if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.theme_mode = m.to_string(); self.theme = crate::theme::detect_mode(m); }
+        if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.theme_mode = m.to_string(); self.theme = crate::theme::for_mode(m, &self.desktop); }
         self.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
         if let Some(v) = p.show_left { self.show_left = v; }
         if let Some(v) = p.show_right { self.show_right = v; }
@@ -146,9 +146,53 @@ impl App {
         self.prefs = p;
     }
 
+    /// Periodic idle housekeeping (runs every frame; owns the single idle wake-up tick: 3 s focused, 30 s unfocused).
+    ///
+    /// Clients of the idle tick:
+    /// - Desktop theme poll (dark/light, accent, font size) on a background `Job` (at most one in flight).
+    /// - Recovery autosave timer and status-age display.
+    /// - Periodic workspace layout write (`remember_workspace`).
+    pub fn housekeeping(&mut self, ctx: &eframe::egui::Context) {
+        if let Some(job) = &self.theme_job {
+            match job.poll() {
+                crate::jobs::Poll::Ready(d) => {
+                    self.theme_job = None;
+                    if d != self.desktop {
+                        self.desktop = d;
+                        let t = crate::theme::for_mode(&self.theme_mode, &self.desktop);
+                        if t != self.theme {
+                            self.theme = t;
+                            crate::theme::apply_style(ctx, &t);
+                        }
+                    }
+                }
+                crate::jobs::Poll::Running => {}
+                crate::jobs::Poll::Lost => { self.theme_job = None; }
+            }
+        }
+        if self.theme_checked.elapsed().as_secs() >= 3 && self.theme_job.is_none() {
+            self.theme_checked = std::time::Instant::now();
+            self.theme_job = Some(crate::jobs::Job::spawn(ctx, "theme", crate::theme::read_desktop));
+        }
+        let busy = ctx.input(|i| i.pointer.any_down());
+        if !busy { self.remember_workspace(false); }
+        if let Some(error) = self.recovery.error.take() { self.say(Level::Warning, error); }
+        self.recovery.tick(
+            ctx,
+            &self.project,
+            &self.path,
+            self.modified,
+            self.prefs.autosave_enabled.unwrap_or(true),
+            self.prefs.autosave_seconds.unwrap_or(30),
+            busy,
+        );
+        // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
+    }
+
     /// Called every frame: writes the settings to disk when something changed (not while a mouse button is down).
     pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
-        if !ctx.input(|i| i.pointer.any_down()) { self.remember_workspace(false); }
         let mut s = self.prefs.clone();
         s.sidebar_collapsed = crate::widgets::sidebar_collapsed(ctx);
         s.update_check = self.updater.auto;
@@ -192,6 +236,7 @@ impl App {
                 RestoreStep::Wait => settling = true,
                 RestoreStep::Ask(cmds) => { settling = true; for c in cmds { ctx.send_viewport_cmd(c); } }
             }
+            // Start-up window-placement timer: re-check until the window manager settles (stops after 1.5 s).
             if settling { ctx.request_repaint_after(std::time::Duration::from_millis(50)); }
         }
         if let (Some(r), false) = (inner, settling) {

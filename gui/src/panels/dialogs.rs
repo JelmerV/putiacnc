@@ -91,7 +91,12 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             ui.add(egui::Spinner::new().size(12.0));
             ui.label(tr("generating…")).on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
             ui.separator();
+            // On-screen spinner animation while generation runs past the 200 ms threshold.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        } else if let Some(started) = app.gen_started {
+            // Wake once at the 200 ms threshold to show the spinner if generation is still running.
+            let left = std::time::Duration::from_millis(200).saturating_sub(started.elapsed());
+            if !left.is_zero() { ui.ctx().request_repaint_after(left); }
         }
         match &app.output {
             Some(o) => {
@@ -130,6 +135,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             if age < 6.0 {
                 ui.separator();
                 ui.label(egui::RichText::new(msg).strong());
+                // On-screen status note expiry timer (clears after 6 s).
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
             }
         }

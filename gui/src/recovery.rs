@@ -1,20 +1,20 @@
 //! Separate, atomic recovery copies. Active windows hold OS locks; a later process only offers abandoned copies.
 use crate::app::{Action,App};
+use crate::jobs::{Job, Poll};
 use eframe::egui;
 use putiacnc_core::{model::ProjectFile, load_project, save_project};
 use putiacnc_core::i18n::{tr,tr_f};
 use serde::{Deserialize,Serialize};
-use std::{fs::{self,File,OpenOptions},path::{Path,PathBuf},sync::{Arc,Mutex,mpsc},time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
+use std::{fs::{self,File,OpenOptions},path::{Path,PathBuf},sync::{Arc,Mutex},time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
 
 #[derive(Serialize,Deserialize)]
 struct Snapshot { format:String, saved:u64, original:String, project:ProjectFile }
 #[derive(Clone)]
 pub struct Candidate { pub file:PathBuf, pub name:String, pub original:String, pub saved:u64 }
-struct Job { rx:mpsc::Receiver<Result<u64,String>> }
 pub struct State {
     saved_at:Option<SystemTime>, failed:bool,
     dir:Option<PathBuf>, own:PathBuf, _owner:Option<File>, generation:Arc<Mutex<u64>>,
-    job:Option<Job>, scan:Option<mpsc::Receiver<Vec<Candidate>>>, hash:Option<u64>, next:Instant, armed:bool,
+    job:Option<Job<Result<u64,String>>>, scan:Option<Job<Vec<Candidate>>>, hash:Option<u64>, next:Instant, armed:bool,
     adopted:Option<(PathBuf,File)>, pub candidates:Vec<Candidate>, pub open:bool, pub error:Option<String>,
 }
 impl Default for State {
@@ -47,7 +47,7 @@ fn scan(dir:&Path)->Vec<Candidate> {
     entries
 }
 impl State {
-    pub fn start(dir:Option<PathBuf>)->Self {
+    pub fn start(dir:Option<PathBuf>, ctx:&egui::Context)->Self {
         let mut s=Self::default();
         let Some(dir)=dir else {s.error=Some(tr("Recovery copies are unavailable: no configuration folder.").into());return s};
         let directory=dir.join("recovery");
@@ -57,21 +57,23 @@ impl State {
             Ok(owner)=>{s._owner=Some(owner);s.dir=Some(directory.clone());}
             Err(e)=>{s.error=Some(tr_f("Cannot create recovery copies: {error}",&[("error",&e)]));return s;}
         }
-        let (tx,rx)=mpsc::channel();
-        std::thread::spawn(move||{let _=tx.send(scan(&directory));});
-        s.scan=Some(rx);
+        s.scan=Some(Job::spawn(ctx, "recovery-scan", move|| scan(&directory)));
         s
     }
     pub fn poll(&mut self) {
-        if let Some(rx)=&self.scan {
-            if let Ok(candidates)=rx.try_recv() {self.candidates=candidates;self.open = !self.candidates.is_empty();self.scan=None;}
+        if let Some(scan)=&self.scan {
+            match scan.poll() {
+                Poll::Ready(candidates)=>{self.candidates=candidates;self.open = !self.candidates.is_empty();self.scan=None;}
+                Poll::Lost=>{self.scan=None;}
+                Poll::Running=>{}
+            }
         }
         if let Some(job)=&self.job {
-            match job.rx.try_recv() {
-                Ok(Ok(hash))=>{self.hash=Some(hash);self.saved_at=fs::metadata(&self.own).and_then(|m|m.modified()).ok();self.failed=false;self.job=None;}
-                Ok(Err(e))=>{self.failed=true;self.error=Some(tr_f("Recovery copy could not be saved: {error}",&[("error",&e)]));self.job=None;}
-                Err(mpsc::TryRecvError::Disconnected)=>{self.failed=true;self.error=Some(tr("The recovery writer stopped unexpectedly.").into());self.job=None;}
-                _=>{}
+            match job.poll() {
+                Poll::Ready(Ok(hash))=>{self.hash=Some(hash);self.saved_at=fs::metadata(&self.own).and_then(|m|m.modified()).ok();self.failed=false;self.job=None;}
+                Poll::Ready(Err(e))=>{self.failed=true;self.error=Some(tr_f("Recovery copy could not be saved: {error}",&[("error",&e)]));self.job=None;}
+                Poll::Lost=>{self.failed=true;self.error=Some(tr("The recovery writer stopped unexpectedly.").into());self.job=None;}
+                Poll::Running=>{}
             }
         }
     }
@@ -84,38 +86,35 @@ impl State {
         if let Some((file,guard))=self.adopted.take() {let _=fs::remove_file(&file);drop(guard);let _=fs::remove_file(lock_path(&file));}
         self.next=Instant::now()+Duration::from_secs(30);
     }
-    pub fn tick(&mut self,project:&ProjectFile,path:&str,modified:bool,enabled:bool,seconds:u64,busy:bool) {
+    pub fn tick(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str,modified:bool,enabled:bool,seconds:u64,busy:bool) {
         self.poll();
         if !modified {if self.armed || self.adopted.is_some(){self.clear();}return;}
         if enabled && self.dir.is_some() && !busy && self.job.is_none() && Instant::now()>=self.next {
-            self.queue(project,path);
+            self.queue(ctx,project,path);
             self.next=Instant::now()+Duration::from_secs(seconds.clamp(10,600));
         }
     }
-    fn queue(&mut self,project:&ProjectFile,path:&str) {
+    fn queue(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str) {
         if self.dir.is_none(){return;}
         let mut project=project.clone();project.data.gcode.clear(); // regenerate from restored geometry, never replay a stale cache
         let snapshot=Snapshot {format:"putia-recovery-v1".into(),saved:now(),original:path.into(),project};
         let destination=self.own.clone();let guard=self.generation.clone();let previous=self.hash;
         let token={let mut g=guard.lock().unwrap_or_else(|e|e.into_inner());*g+=1;*g};
-        let (tx,rx)=mpsc::channel();self.job=Some(Job{rx});self.armed=true;
-        std::thread::spawn(move|| {
-            let result=(||->Result<u64,String>{
-                use std::hash::{Hash,Hasher};
-                let mut hasher=std::collections::hash_map::DefaultHasher::new();
-                // The timestamp must not cause unchanged projects to be rewritten.
-                let body=serde_json::to_vec(&(&snapshot.project,&snapshot.original)).map_err(|e|e.to_string())?;
-                body.hash(&mut hasher);let hash=hasher.finish();
-                if previous==Some(hash){return Ok(hash);}
-                let bytes=serde_json::to_vec(&snapshot).map_err(|e|e.to_string())?;
-                serde_json::from_slice::<Snapshot>(&bytes).map_err(|e|e.to_string())?;
-                putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
-                    *guard.lock().unwrap_or_else(|e|e.into_inner()) == token
-                }).map_err(|e|e.to_string())?;
-                Ok(hash)
-            })();
-            let _=tx.send(result);
-        });
+        self.armed=true;
+        self.job=Some(Job::spawn(ctx, "recovery-write", move|| -> Result<u64,String> {
+            use std::hash::{Hash,Hasher};
+            let mut hasher=std::collections::hash_map::DefaultHasher::new();
+            // The timestamp must not cause unchanged projects to be rewritten.
+            let body=serde_json::to_vec(&(&snapshot.project,&snapshot.original)).map_err(|e|e.to_string())?;
+            body.hash(&mut hasher);let hash=hasher.finish();
+            if previous==Some(hash){return Ok(hash);}
+            let bytes=serde_json::to_vec(&snapshot).map_err(|e|e.to_string())?;
+            serde_json::from_slice::<Snapshot>(&bytes).map_err(|e|e.to_string())?;
+            putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
+                *guard.lock().unwrap_or_else(|e|e.into_inner()) == token
+            }).map_err(|e|e.to_string())?;
+            Ok(hash)
+        }));
     }
     pub fn restore(&mut self,path:&Path)->Result<ProjectFile,String> {
         let guard=lock(path).map_err(|_|tr("This recovery copy is already open in another window.").to_string())?;
@@ -175,29 +174,32 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
     fn temp()->PathBuf {let p=std::env::temp_dir().join(format!("putia-recovery-test-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));fs::create_dir_all(&p).unwrap();p}
     fn finish(s:&mut State){for _ in 0..300 {s.poll();if s.job.is_none() && s.scan.is_none(){return;}std::thread::sleep(Duration::from_millis(5));}panic!("writer did not finish");}
     #[test] fn recovery_survives_a_crash_and_skips_active_windows() {
+        let ctx=egui::Context::default();
         let directory=temp();let original=directory.join("job.putia");fs::write(&original,"saved original").unwrap();
-        let mut a=State::start(Some(directory.clone()));let mut project=putiacnc_core::shapes::blank_project();project.name="Unsaved design".into();project.data.gcode="stale program".into();
-        a.queue(&project,original.to_str().unwrap());finish(&mut a);
+        let mut a=State::start(Some(directory.clone()),&ctx);let mut project=putiacnc_core::shapes::blank_project();project.name="Unsaved design".into();project.data.gcode="stale program".into();
+        a.queue(&ctx,&project,original.to_str().unwrap());finish(&mut a);
         assert!(scan(&directory.join("recovery")).is_empty(),"active windows are not offered");
         let snapshot=a.own.clone();drop(a); // OS releases its lock after a crash
-        let mut b=State::start(Some(directory.clone()));finish(&mut b);
+        let mut b=State::start(Some(directory.clone()),&ctx);finish(&mut b);
         assert_eq!(b.candidates.len(),1);assert!(b.prompt());
         let restored=b.restore(&snapshot).unwrap();assert_eq!(restored.name,project.name);assert!(restored.data.gcode.is_empty());
         assert_eq!(fs::read_to_string(&original).unwrap(),"saved original");
         b.clear();assert!(!snapshot.exists());drop(b);fs::remove_dir_all(directory).unwrap();
     }
     #[test] fn status_reports_only_successfully_written_recovery(){
-        let directory=temp();let mut s=State::start(Some(directory.clone()));
+        let ctx=egui::Context::default();
+        let directory=temp();let mut s=State::start(Some(directory.clone()),&ctx);
         assert_eq!(s.status(false,"example.putia",true),"Saved");assert!(s.status(true,"",true).contains("pending"));
-        s.queue(&putiacnc_core::shapes::blank_project(),"");finish(&mut s);assert!(s.status(true,"",true).contains("Recovery copy"));
+        s.queue(&ctx,&putiacnc_core::shapes::blank_project(),"");finish(&mut s);assert!(s.status(true,"",true).contains("Recovery copy"));
         assert!(s.status(true,"",false).contains("off"));s.clear();assert!(s.saved_at.is_none());drop(s);fs::remove_dir_all(directory).unwrap();
     }
     #[test] fn restoring_is_guarded_and_keeps_the_copy_until_a_deliberate_save() {
-        let directory=temp();let mut source=State::start(Some(directory.clone()));
+        let ctx=egui::Context::default();
+        let directory=temp();let mut source=State::start(Some(directory.clone()),&ctx);
         let mut project=putiacnc_core::shapes::blank_project();project.name="Recovered copy".into();
-        source.queue(&project,"/never-overwrite.putia");finish(&mut source);
+        source.queue(&ctx,&project,"/never-overwrite.putia");finish(&mut source);
         let snapshot=source.own.clone();drop(source);
-        let mut app=App::new(None);app.recovery=State::start(Some(directory.clone()));finish(&mut app.recovery);
+        let mut app=App::new(None);app.recovery=State::start(Some(directory.clone()),&ctx);finish(&mut app.recovery);
         app.modified=true;app.request(Action::Recover(snapshot.clone()));
         assert!(app.pending.is_some());assert_ne!(app.project.name,project.name);
         let action=app.pending.take().unwrap();app.perform(action);
@@ -206,8 +208,9 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         app.recovery.clear();assert!(!snapshot.exists());drop(app);fs::remove_dir_all(directory).unwrap();
     }
     #[test] fn save_or_new_project_invalidates_a_pending_writer() {
-        let directory=temp();let mut s=State::start(Some(directory.clone()));
-        s.queue(&putiacnc_core::shapes::blank_project(),"");s.clear();
+        let ctx=egui::Context::default();
+        let directory=temp();let mut s=State::start(Some(directory.clone()),&ctx);
+        s.queue(&ctx,&putiacnc_core::shapes::blank_project(),"");s.clear();
         std::thread::sleep(Duration::from_millis(100));
         assert!(!s.own.exists(),"a late worker must not resurrect a recovery file after Save");
         // Incomplete temporary files and malformed files never become offered projects.

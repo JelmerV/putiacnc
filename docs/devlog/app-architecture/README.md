@@ -18,7 +18,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 |---|---|---|---|---|
 | [0: baseline](phase-0-baseline.md) | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | done |
 | [1: safe writes](phase-1-safe-writes.md) | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | done |
-| 2a: jobs | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | open |
+| [2a: jobs](phase-2a-jobs.md) | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | done |
 | 2b: no waiting | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |
 | 3a: shared data | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | open |
 | 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |

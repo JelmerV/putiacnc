@@ -211,26 +211,29 @@ fn mut_app_fns(clean: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
-fn baseline_thread_spawns() {
+fn threads_only_in_jobs() {
     let root = gui_src();
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
     files.sort();
-    let mut found = Vec::new();
+    let mut stray = Vec::new();
+    let mut in_jobs = 0usize;
     for f in files {
         let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for pat in ["thread::spawn", "thread::Builder"] {
             for line in find_pattern(&clean, pat) {
-                found.push(format!("gui/src/{rel}:{line}: {pat}"));
+                if rel == "jobs.rs" {
+                    in_jobs += 1;
+                } else {
+                    stray.push(format!("gui/src/{rel}:{line}: {pat}"));
+                }
             }
         }
     }
-    eprintln!("app_lint thread spawns: {} site(s)", found.len());
-    for f in &found { eprintln!("  {f}"); }
-    // Phase 0 baseline (11 sites); Phase 2a restricts all thread creation to gui/src/jobs.rs.
-    assert!(found.len() <= 11, "thread spawns grew to {}:\n{}", found.len(), found.join("\n"));
+    assert!(in_jobs >= 1, "expected gui/src/jobs.rs to own thread creation");
+    assert!(stray.is_empty(), "direct thread creation outside gui/src/jobs.rs:\n{}", stray.join("\n"));
 }
 
 #[test]

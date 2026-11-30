@@ -20,8 +20,8 @@ pub fn post_extension(app: &App) -> String {
 pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
     let key = egui::Id::new(("export_post_info", app.out_ver, split, app.project.data.machine.as_ref().map(|m| m.post_props.len())));
     if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
-    let mut outs: Vec<&putiacnc_core::Output> = app.output.iter().collect();
-    outs.extend(app.pieces.iter().map(|pp| &pp.output));
+    let mut outs: Vec<&putiacnc_core::Output> = app.output.as_deref().into_iter().collect();
+    outs.extend(app.pieces.iter().map(|pp| &*pp.output));
     let v = putiacnc_core::post::describe::export_info(&app.project.data, &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
     v
@@ -87,7 +87,7 @@ fn review(ui:&mut egui::Ui,app:&mut App)->bool{
             }
             if !app.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
             ui.separator();
-            if app.checks_ver!=app.out_ver || app.checks_rx.is_some(){ui.weak(tr("Toolpath checks pending…"));}
+            if app.checks_ver!=app.out_ver || app.checks_job.is_some(){ui.weak(tr("Toolpath checks pending…"));}
             else if app.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
             else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&app.checks.len())]));for f in &app.checks{ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
         });
@@ -95,8 +95,8 @@ fn review(ui:&mut egui::Ui,app:&mut App)->bool{
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    // a split being made: keep the frames coming until the files are written
-    if app.split_job.is_some() && app.poll_split() { ctx.request_repaint_after(std::time::Duration::from_millis(50)); }
+    // a split being made: its Job wakes the window as soon as the files are ready
+    if app.split_job.is_some() { app.poll_split(); }
     if !app.export_open { return; }
     let name = if app.project.name.trim().is_empty() { "output".to_string() } else { app.project.name.trim().to_string() };
     let (mut close, mut go) = (false, false);

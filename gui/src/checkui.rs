@@ -9,7 +9,7 @@ pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
 
 /// "checking…" at the right of the status bar while the warnings are being worked out (the warnings themselves are in `bar`).
 pub fn chip(ui: &mut egui::Ui, app: &mut App) {
-    if app.output.is_some() && app.checks_rx.is_some() { ui.weak(tr("checking…")); ui.separator(); }
+    if app.output.is_some() && app.checks_job.is_some() { ui.weak(tr("checking…")); ui.separator(); }
 }
 
 /// The findings the bar under the view tabs speaks for: all but those about clamps, which have a bar of their own.

@@ -47,23 +47,21 @@ impl App {
     /// Run a blocking file dialog on a worker thread; `poll_dialog` picks up the answer.
     pub fn spawn_dialog(&mut self, kind: DlgKind, f: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
         if self.dlg.is_some() { return; }
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || { let _ = tx.send(f()); });
-        self.dlg = Some(Dlg { kind, rx });
+        let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
+        self.dlg = Some(Dlg { kind, job });
     }
 
-    /// Called every frame: finish a dialog that has been answered, keep the window awake while one is open.
-    pub fn poll_dialog(&mut self, ctx: &eframe::egui::Context) {
+    /// Called every frame: finish a dialog that has been answered. The worker wakes the window when it closes.
+    pub fn poll_dialog(&mut self) {
         let Some(d) = &self.dlg else { return };
         let kind = d.kind;
-        match d.rx.try_recv() {
-            Ok(res) => {
+        match d.job.poll() {
+            crate::jobs::Poll::Ready(res) => {
                 self.dlg = None;
                 match res { Some(p) => self.finish_dialog(kind, p), None => self.after_save = None }
-                ctx.request_repaint();
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.dlg = None; self.after_save = None; }
+            crate::jobs::Poll::Running => {}
+            crate::jobs::Poll::Lost => { self.dlg = None; self.after_save = None; }
         }
     }
 
@@ -106,9 +104,8 @@ impl App {
                     // the files are made on a worker, like the whole program is; the export window picks them up
                     let data = self.project.data.clone();
                     let units = if self.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    std::thread::spawn(move || { let _ = tx.send(putiacnc_core::split::generate_files(&data, units, mode)); });
-                    self.split_job = Some((rx, p));
+                    let job = crate::jobs::Job::spawn(&self.ctx, "split-export", move || putiacnc_core::split::generate_files(&data, units, mode));
+                    self.split_job = Some((job, p));
                     return;
                 }
                 let files = self.gcode_files(&p);
@@ -345,11 +342,11 @@ impl App {
 
     /// Picks up the split files when they are ready and writes them, with the plug pieces next to them.
     pub fn poll_split(&mut self) -> bool {
-        let Some((rx, _)) = &self.split_job else { return false };
-        let res = match rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return true,
-            Err(_) => Err(tr("the split stopped without an answer.").to_string()),
+        let Some((job, _)) = &self.split_job else { return false };
+        let res = match job.poll() {
+            crate::jobs::Poll::Ready(r) => r,
+            crate::jobs::Poll::Running => return true,
+            crate::jobs::Poll::Lost => Err(tr("the split stopped without an answer.").to_string()),
         };
         let (_, path) = self.split_job.take().expect("a job");
         match res {
@@ -408,9 +405,9 @@ impl App {
     fn write_setup_sheet(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() { p.set_extension("html"); }
         self.finish_generation();
-        let Some(out) = self.output.clone() else { self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into()); return };
+        let Some(out) = self.output.as_deref().cloned() else { self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into()); return };
         let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out }];
-        parts.extend(self.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: pp.output.clone() }));
+        parts.extend(self.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: (*pp.output).clone() }));
         let units = if self.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
         let page = putiacnc_core::setupsheet::html(&self.project.data, &parts, units, &putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() }, &self.project.name);
         match putiacnc_core::persist::write_atomic(&p, page.as_bytes()) {
