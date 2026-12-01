@@ -73,14 +73,63 @@ fn measure(label: &str, d: &ProjectData, runs: usize) {
     println!("| {label} | {whole:.1} ms | {} |", ops.join(", "));
 }
 
+fn measure_cache(label: &str, d: &ProjectData, runs: usize) {
+    use putiacnc_core::toolpath::{generate_cached, Cache, Cancel, cache::DEFAULT_PREP_MAX_BYTES};
+    let never = Cancel::never();
+    // 1. Cold (prepare + plan + emit + post + verify)
+    let cold = best_ms(d, runs).unwrap_or_else(|e| panic!("{label}: {e}"));
+    // 2. Warm prepare only (plan + emit + post + verify)
+    let prep_only = Cache::with_budget(DEFAULT_PREP_MAX_BYTES, 0);
+    let _ = generate_cached(d, Units::Metric, &prep_only, &never).unwrap();
+    let prep_bytes = prep_only.stats().prep_bytes;
+    let mut plan_emit = f64::INFINITY;
+    for _ in 0..runs {
+        let t = Instant::now();
+        let o = generate_cached(d, Units::Metric, &prep_only, &never).unwrap();
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(&o);
+        if ms < plan_emit { plan_emit = ms; }
+    }
+    // 3. Warm prepare + plan (emit + post + verify)
+    let both = Cache::with_budget(DEFAULT_PREP_MAX_BYTES, DEFAULT_PREP_MAX_BYTES / 2);
+    let _ = generate_cached(d, Units::Metric, &both, &never).unwrap();
+    let plan_bytes = both.stats().plan_bytes;
+    let mut emit_only = f64::INFINITY;
+    for _ in 0..runs {
+        let t = Instant::now();
+        let o = generate_cached(d, Units::Metric, &both, &never).unwrap();
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        std::hint::black_box(&o);
+        if ms < emit_only { emit_only = ms; }
+    }
+    let prep_ms = (cold - plan_emit).max(0.0);
+    let plan_ms = (plan_emit - emit_only).max(0.0);
+    let prep_share = if prep_ms + plan_ms > 0.0 { 100.0 * prep_ms / (prep_ms + plan_ms) } else { 0.0 };
+    println!(
+        "| {label} | {cold:.1} ms | {prep_ms:.1} ms | {plan_ms:.1} ms | {emit_only:.1} ms | {prep_share:.1}% | {:.1} KB | {:.1} KB |",
+        prep_bytes as f64 / 1024.0,
+        plan_bytes as f64 / 1024.0,
+    );
+}
+
 fn main() {
     let runs: usize = std::env::var("N").ok().and_then(|v| v.parse().ok()).unwrap_or(3).max(1);
-    println!("| Project | Whole project (best of {runs}) | Each operation alone |");
-    println!("|---|---|---|");
-    measure("sample oval sign (Kind::Oval)", &sample(Kind::Oval), runs);
-    measure("examples/projects/oval-sign.project.json", &load_example("examples/projects/oval-sign.project.json"), runs);
-    measure("sample relief (Kind::Relief)", &sample(Kind::Relief), runs);
-    measure("sample shaped relief (Kind::ShapedRelief)", &sample(Kind::ShapedRelief), runs);
-    measure("sample box (Kind::Box)", &sample(Kind::Box), runs);
-    measure("sample name plate (Kind::NamePlate)", &sample(Kind::NamePlate), runs);
+    let show_cache = std::env::args().any(|a| a == "--cache");
+    let cases = [
+        ("sample oval sign (Kind::Oval)", sample(Kind::Oval)),
+        ("examples/projects/oval-sign.project.json", load_example("examples/projects/oval-sign.project.json")),
+        ("sample relief (Kind::Relief)", sample(Kind::Relief)),
+        ("sample shaped relief (Kind::ShapedRelief)", sample(Kind::ShapedRelief)),
+        ("sample box (Kind::Box)", sample(Kind::Box)),
+        ("sample name plate (Kind::NamePlate)", sample(Kind::NamePlate)),
+    ];
+    if show_cache {
+        println!("| Project | Cold | Prepare | Plan | Emit+Post+Verify | Prepare / (Prepare+Plan) | Prep cache | Plan memo |");
+        println!("|---|---|---|---|---|---|---|---|");
+        for (label, d) in &cases { measure_cache(label, d, runs); }
+    } else {
+        println!("| Project | Whole project (best of {runs}) | Each operation alone |");
+        println!("|---|---|---|");
+        for (label, d) in &cases { measure(label, d, runs); }
+    }
 }
