@@ -397,7 +397,7 @@ fn undo_memory_with_relief_baseline() {
         ny: 600,
         res: 0.2,
         zmax: 20.0,
-        hm: "A".repeat(hm_bytes),
+        hm: "A".repeat(hm_bytes).into(),
         x: 0.0,
         y: 0.0,
         scale: 1.0,
@@ -424,6 +424,7 @@ fn undo_memory_with_relief_baseline() {
         unique_bytes as f64 / (1024.0 * 1024.0)
     );
     assert_eq!(hist.undo.len(), 60);
+    assert_eq!(seen.len(), 1, "all 60 undo snapshots must share the single Arc<str> relief buffer");
     assert!(unique_bytes > 0);
 }
 

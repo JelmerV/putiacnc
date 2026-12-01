@@ -336,7 +336,7 @@ impl App {
     /// Freezes the current toolpath, plug pieces and project snapshot for Export or Setup sheet.
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let output = self.output.as_ref().map(std::sync::Arc::clone)?;
-        let data = self.out_from.clone().unwrap_or_else(|| self.project.data.clone());
+        let data = self.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.project.data.clone()));
         let split = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         Some(ExportSnapshot {

@@ -1,6 +1,6 @@
 # Phase 2b: Save and Export without waiting
 
-[Index](README.md) · previous: [Phase 2a](phase-2a-jobs.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 2a](phase-2a-jobs.md) · next: [Phase 3a](phase-3a-shared-data.md) · [Spec](spec.md)
 
 Save no longer blocks on toolpath generation, project files stop embedding an unused copy of the G-code, Export opens immediately and writes a frozen snapshot on a background `Job`, and Setup sheet is greyed out with a reason while updating and writes from a frozen snapshot.
 

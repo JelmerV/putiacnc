@@ -20,7 +20,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [1: safe writes](phase-1-safe-writes.md) | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | done |
 | [2a: jobs](phase-2a-jobs.md) | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | done |
 | [2b: no waiting](phase-2b-no-waiting.md) | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | done |
-| 3a: shared data | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | open |
+| [3a: shared data](phase-3a-shared-data.md) | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | done |
 | 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |
 | 4: scenes | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | open |
 | 5a: document | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | open |

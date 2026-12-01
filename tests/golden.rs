@@ -528,7 +528,7 @@ mod matrix {
         let (nx, ny) = (240usize, 160usize);
         let mut b = Vec::new();
         for _ in 0..ny { for i in 0..nx { b.extend(((65535 - i * 65535 / (nx - 1)) as u16).to_le_bytes()); } }
-        d.relief = Some(Relief { name: "gradient".into(), nx, ny, res: 0.25, zmax: 3.0, hm: b64(&b), x: 20.0, y: 30.0, scale: 1.0, edge: false });
+        d.relief = Some(Relief { name: "gradient".into(), nx, ny, res: 0.25, zmax: 3.0, hm: b64(&b).into(), x: 20.0, y: 30.0, scale: 1.0, edge: false });
         shapes::add_operation(&mut d, &Default::default(), "photo").expect("a photo operation");
         d
     }

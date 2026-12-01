@@ -82,7 +82,7 @@ pub struct PiecePart { pub job: putiacnc_core::pieces::PieceJob, pub output: std
 pub struct ExportSnapshot {
     pub output: std::sync::Arc<Output>,
     pub pieces: Vec<PiecePart>,
-    pub data: putiacnc_core::model::ProjectData,
+    pub data: std::sync::Arc<putiacnc_core::model::ProjectData>,
     pub units: Units,
     pub split: putiacnc_core::split::Split,
     pub name: String,
@@ -202,8 +202,8 @@ pub struct App {
     pub ws_dirty: Option<std::time::Instant>,
     /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
     /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
-    pub gen_from: Option<ProjectData>,
-    pub out_from: Option<ProjectData>,
+    pub gen_from: Option<std::sync::Arc<ProjectData>>,
+    pub out_from: Option<std::sync::Arc<ProjectData>>,
     /// The project as it was when it was last opened or saved, to compare the design with (`compareui.rs`); `None` for one never saved.
     pub saved_data: Option<ProjectData>,
     /// The comparison with the saved version is open.

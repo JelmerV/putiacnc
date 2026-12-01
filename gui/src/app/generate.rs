@@ -22,8 +22,8 @@ impl App {
         if std::env::var_os("PUTIACNC_STALE_DEMO").is_some() && self.output.is_some() { return; }
         self.gen_pending = false;
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
-        let data = self.project.data.clone();
-        self.gen_from = Some(data.clone());
+        let data = std::sync::Arc::new(self.project.data.clone());
+        self.gen_from = Some(std::sync::Arc::clone(&data));
         self.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
             let r = putiacnc_core::pieces::generate_parts(&data, units);
@@ -64,7 +64,7 @@ impl App {
     #[cfg(test)]
     pub fn regenerate(&mut self) {
         self.gen_pending = false;
-        self.gen_from = Some(self.project.data.clone());
+        self.gen_from = Some(std::sync::Arc::new(self.project.data.clone()));
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let t = std::time::Instant::now();
         let r = putiacnc_core::pieces::generate_parts(&self.project.data, units);

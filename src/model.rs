@@ -176,7 +176,7 @@ pub struct Relief {
     /// Height of the model in mm at scale 1; the highest cell holds 65535.
     pub zmax: f64,
     /// Heights, row by row from the bottom (y up), as little-endian u16 in base64.
-    pub hm: String,
+    pub hm: std::sync::Arc<str>,
     /// Lower-left corner on the stock, mm.
     pub x: f64,
     pub y: f64,

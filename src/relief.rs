@@ -199,7 +199,7 @@ impl Relief {
             } }
         }
         let bytes: Vec<u8> = g.iter().flat_map(|&z| ((z as f64 / zmax * 65535.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes()).collect();
-        Ok(Relief { name: name.into(), nx, ny, res, zmax, hm: b64_encode(&bytes), x: 0.0, y: 0.0, scale: 1.0, edge: false })
+        Ok(Relief { name: name.into(), nx, ny, res, zmax, hm: b64_encode(&bytes).into(), x: 0.0, y: 0.0, scale: 1.0, edge: false })
     }
 
     /// A picture (PNG, JPEG or BMP) read as a height map, light = high: the shading of a portrait becomes the depth of the carving. The grid is as
@@ -247,7 +247,7 @@ impl Relief {
         if let Some(m) = bg { let a = p.lighten_bg.clamp(0.0, 1.0) as f32; for (x, m) in g.iter_mut().zip(m) { *x += (1.0 - *x) * m * a; } }
         let top = g.iter().cloned().fold(0.0f32, f32::max).max(1e-6);
         let bytes: Vec<u8> = g.iter().flat_map(|&z| (((z / top) as f64 * 65535.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes()).collect();
-        Ok(Relief { name: name.into(), nx, ny, res, zmax: p.zmax, hm: b64_encode(&bytes), x: 0.0, y: 0.0, scale: 1.0, edge: true })
+        Ok(Relief { name: name.into(), nx, ny, res, zmax: p.zmax, hm: b64_encode(&bytes).into(), x: 0.0, y: 0.0, scale: 1.0, edge: true })
     }
 
     /// Model size on the stock, mm.
