@@ -28,19 +28,19 @@ pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc
 }
 
 /// The names and times of the files a split would write for `name` (the project name), without generating anything.
-pub fn file_list(app: &App, mode: Split, name: &str) -> Vec<(String, f64)> {
-    let ext = post_extension(app);
-    let times = crate::timeui::total_timing(app);
+pub fn file_list(doc: &crate::app::Document, tp: &mut crate::app::Toolpaths, mode: Split, name: &str) -> Vec<(String, f64)> {
+    let ext = putiacnc_core::post::for_machine(&doc.project.data.machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into());
+    let times = crate::timeui::total_timing(tp, doc);
     let t = |ops: &[usize]| times.as_ref().map_or(0.0, |t| ops.iter().filter_map(|&i| t.ops.get(i)).map(|o| o.total()).sum());
     let mut v: Vec<(String, f64)> = vec![];
     if mode == Split::One {
         v.push((format!("{name}.{ext}"), times.as_ref().map_or(0.0, |t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits)));
     } else {
-        for (ops, suffix, _) in split::plan(&app.doc.project.data, mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
+        for (ops, suffix, _) in split::plan(&doc.project.data, mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
     }
-    for pp in &app.tp.pieces {
-        let own = pp.output.timing(app.doc.project.data.ops.len());
-        let suffix = if app.tp.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
+    for pp in &tp.pieces {
+        let own = pp.output.timing(doc.project.data.ops.len());
+        let suffix = if tp.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
         v.push((format!("{name}{suffix}.{ext}"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
     }
     v
@@ -71,7 +71,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
 }
 
 /// Review the current project and generated result without changing export acknowledgements.
-fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&crate::app::Toolpaths)->bool{
+fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpaths)->bool{
     let mut fix=false;
     egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
         egui::ScrollArea::vertical().id_source("export_review").max_height(220.0).show(ui,|ui|{
@@ -107,7 +107,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);
-        if review(ui,&app.doc,&app.tp){app.ui.checks_open=true;close=true;}
+        if review(ui,&app.doc,&mut app.tp){app.ui.checks_open=true;close=true;}
         // the post that writes the file, and what to know about it before saving
         let can_split = app.can_split();
         let split = can_split && app.ui.export_split != Split::One;
@@ -140,7 +140,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
             ui.add_space(10.0);
         }
-        let files = file_list(app, if can_split { app.ui.export_split } else { Split::One }, &name);
+        let files = file_list(&app.doc, &mut app.tp, if can_split { app.ui.export_split } else { Split::One }, &name);
         ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
         ui.add_space(4.0);
         let total: f64 = files.iter().map(|f| f.1).sum();
@@ -219,11 +219,11 @@ mod tests {
 
     #[test]
     fn the_list_names_the_files_and_adds_the_times_up() {
-        let a = app("hardware_m0_aircut.project.json");
-        let one = file_list(&a, Split::One, "job");
+        let mut a = app("hardware_m0_aircut.project.json");
+        let one = file_list(&a.doc, &mut a.tp, Split::One, "job");
         assert_eq!(one.len(), 1);
         assert_eq!(one[0].0, "job.nc");
-        let per = file_list(&a, Split::PerOperation, "job");
+        let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "job");
         assert_eq!(per.len(), 3, "{per:?}");
         assert!(per[0].0.starts_with("job-1-") && per[0].0.ends_with(".nc"), "{per:?}");
         let sum: f64 = per.iter().map(|f| f.1).sum();
@@ -233,9 +233,9 @@ mod tests {
 
     #[test]
     fn the_names_in_the_list_are_the_names_that_are_written() {
-        let a = app("hardware_m0_aircut.project.json");
+        let mut a = app("hardware_m0_aircut.project.json");
         for mode in [Split::PerTool, Split::PerOperation] {
-            let listed = file_list(&a, mode, "job");
+            let listed = file_list(&a.doc, &mut a.tp, mode, "job");
             let made = split::generate_files(&a.doc.project.data, putiacnc_core::Units::Metric, mode).unwrap();
             let written: Vec<String> = made.iter().map(|f| App::split_path(std::path::Path::new("job.nc"), &f.suffix).display().to_string()).collect();
             assert_eq!(listed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), written);
@@ -273,9 +273,9 @@ mod tests {
     fn a_pen_project_lists_and_writes_its_files_without_a_spindle() {
         let mut a = app("hardware_pen_test.project.json");
         assert!(a.can_split());
-        let per = file_list(&a, Split::PerOperation, "plot");
+        let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "plot");
         assert_eq!(per.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["plot-1-draw.nc", "plot-2-draw.nc"]);
-        assert_eq!(file_list(&a, Split::PerTool, "plot").len(), 1, "one pen, one file");
+        assert_eq!(file_list(&a.doc, &mut a.tp, Split::PerTool, "plot").len(), 1, "one pen, one file");
         a.ui.export_split = Split::PerOperation;
         let dir = std::env::temp_dir().join(format!("putia-pen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

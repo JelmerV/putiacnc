@@ -1,15 +1,15 @@
 //! The estimated time, split up: where it goes, operation by operation. Opens from the time in the status bar.
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::{fmt_time, App, Document, Toolpaths};
+use crate::app::{fmt_time, Document, Toolpaths};
 use eframe::egui::{self, Color32, Sense, Vec2};
 use putiacnc_core::toolpath::Timing;
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
-pub fn total_timing(app: &App) -> Option<Timing> {
-    app.tp.total_timing(app.doc.project.data.ops.len())
+pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {
+    tp.total_timing(doc.project.data.ops.len())
 }
 
-pub fn window(ctx: &egui::Context, doc: &Document, tp: &Toolpaths, dark: bool, open: &mut bool) {
+pub fn window(ctx: &egui::Context, doc: &Document, tp: &mut Toolpaths, dark: bool, open: &mut bool) {
     if !*open { return; }
     let Some(t) = tp.total_timing(doc.project.data.ops.len()) else { return };
     let mut close = false;

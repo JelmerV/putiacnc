@@ -5,7 +5,6 @@ use crate::jobs::Job;
 use crate::memo::Memo;
 use putiacnc_core::model::ProjectData;
 use putiacnc_core::toolpath::{OpTime, Output, Timing};
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
@@ -49,8 +48,8 @@ pub struct Toolpaths {
     /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
     pub clamp_hits: Vec<(usize, Vec<usize>)>,
     pub checks_job: Option<Job<ChecksResult>>,
-    pub stale_memo: RefCell<StaleMemo>,
-    pub timing_memo: RefCell<Memo<(u64, usize), Option<Timing>>>,
+    pub stale_memo: StaleMemo,
+    pub timing_memo: Memo<(u64, usize), Option<Timing>>,
     /// Snapshots taken when starting Export or Setup sheet, and the active background export job.
     pub export_snap: Option<ExportSnapshot>,
     pub setup_snap: Option<ExportSnapshot>,
@@ -101,14 +100,13 @@ impl Toolpaths {
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    pub fn stale_ops(&self, doc: &Document) -> Option<BTreeSet<usize>> {
+    pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
         if !self.gen_stale() || self.output.is_none() {
             return None;
         }
-        let mut memo = self.stale_memo.borrow_mut();
-        memo.get((self.out_ver, doc.edit_ver), || {
+        self.stale_memo.get((self.out_ver, doc.edit_ver), || {
             let from = self.out_from.as_ref()?;
             Some(putiacnc_core::stale::stale_ops(from, &doc.project.data))
         })
@@ -160,10 +158,9 @@ impl Toolpaths {
     }
 
     /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
-    pub fn total_timing(&self, op_count: usize) -> Option<Timing> {
+    pub fn total_timing(&mut self, op_count: usize) -> Option<Timing> {
         self.output.as_ref()?;
-        let mut memo = self.timing_memo.borrow_mut();
-        memo.get((self.out_ver, op_count), || {
+        self.timing_memo.get((self.out_ver, op_count), || {
             let out = self.output.as_ref()?;
             let mut t = out.timing(op_count);
             for pp in &self.pieces {

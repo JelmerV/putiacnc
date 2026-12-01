@@ -7,7 +7,6 @@
 use putiacnc_core::history::History;
 use putiacnc_core::model::{LoopData, ProjectData, ProjectFile};
 use putiacnc_core::shapes;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -36,6 +35,19 @@ impl PartialEq<(u64, &BTreeSet<usize>)> for SelKey {
     }
 }
 
+/// Whether shape `i` is locked, by its own flag or by its group's. Free rather than a `Document` method so that
+/// [`Document::sel_info`] can call it from a closure that must not borrow the document the memo lives in.
+fn loop_locked_in(d: &ProjectData, i: usize) -> bool {
+    d.loops.get(i).is_some_and(|l| {
+        d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+    })
+}
+
+/// Whether shape `i` sits on a hidden layer (not drawn, not picked, not in a selection box).
+fn loop_hidden_in(d: &ProjectData, i: usize) -> bool {
+    d.loops.get(i).is_some_and(|l| d.shape_hidden(l))
+}
+
 /// Pure document state owned by [`crate::app::App`].
 pub struct Document {
     pub path: String,
@@ -51,8 +63,8 @@ pub struct Document {
     pub edit_ver: u64,
     /// Lazily captured `Arc<ProjectData>` snapshot for the current `edit_ver` (avoids per-frame clones).
     pub edit_snap: Option<(u64, Arc<ProjectData>)>,
-    pub sel_memo: RefCell<crate::memo::Memo<SelKey, Arc<SelInfo>>>,
-    pub obj_count_memo: RefCell<crate::memo::Memo<u64, usize>>,
+    pub sel_memo: crate::memo::Memo<SelKey, Arc<SelInfo>>,
+    pub obj_count_memo: crate::memo::Memo<u64, usize>,
 }
 
 impl Default for Document {
@@ -132,16 +144,12 @@ impl Document {
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
     pub fn loop_locked(&self, i: usize) -> bool {
-        let d = &self.project.data;
-        d.loops.get(i).is_some_and(|l| {
-            d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-        })
+        loop_locked_in(&self.project.data, i)
     }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
     pub fn loop_hidden(&self, i: usize) -> bool {
-        let d = &self.project.data;
-        d.loops.get(i).is_some_and(|l| d.shape_hidden(l))
+        loop_hidden_in(&self.project.data, i)
     }
 
     /// The layer a new shape goes on (none = the first layer).
@@ -174,29 +182,31 @@ impl Document {
     }
 
     /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
-    pub fn sel_info(&self) -> Arc<SelInfo> {
-        let mut memo = self.sel_memo.borrow_mut();
-        Arc::clone(memo.get_by(
-            &(self.edit_ver, &self.sel),
+    pub fn sel_info(&mut self) -> Arc<SelInfo> {
+        // the memo is a plain field, so it is borrowed mutably here: the key and the closure must therefore name
+        // the other fields directly (`sel`, `data`) instead of reaching for `self`, which would alias the memo.
+        let (edit_ver, sel, data) = (self.edit_ver, &self.sel, &self.project.data);
+        let key = (edit_ver, sel);
+        Arc::clone(self.sel_memo.get_by(
+            &key,
             |(v, s)| SelKey { edit_ver: *v, sel: (*s).clone() },
             || {
-                let d = &self.project.data;
-                if self.sel.is_empty() {
+                if sel.is_empty() {
                     return Arc::new(SelInfo::default());
                 }
-                let bbox = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i)));
-                let locked = self.sel.iter().any(|&i| self.loop_locked(i));
+                let bbox = shapes::bbox_many(sel.iter().filter_map(|&i| data.loops.get(i)));
+                let locked = sel.iter().any(|&i| loop_locked_in(data, i));
                 let handles_apply = !locked
-                    && self.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
-                let hidden: Vec<usize> = self.sel.iter().copied().filter(|&i| self.loop_hidden(i)).collect();
+                    && sel.iter().any(|&i| data.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
+                let hidden: Vec<usize> = sel.iter().copied().filter(|&i| loop_hidden_in(data, i)).collect();
                 let obj_count = ProjectData::object_count(
-                    self.sel.iter().filter_map(|&i| d.loops.get(i)),
+                    sel.iter().filter_map(|&i| data.loops.get(i)),
                 );
                 let single_unit = if obj_count == 1 {
-                    let sel_vec: Vec<usize> = self.sel.iter().copied().collect();
-                    let unit = putiacnc_core::selection::unit_of(d, &sel_vec);
-                    if unit.len() == self.sel.len() && putiacnc_core::selection::unit_count(d, &self.sel) == 1 {
-                        let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
+                    let sel_vec: Vec<usize> = sel.iter().copied().collect();
+                    let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
+                    if unit.len() == sel.len() && putiacnc_core::selection::unit_count(data, sel) == 1 {
+                        let row = putiacnc_core::objects::rows(data).into_iter().find(|r| r.shapes == unit);
                         let fallback = row.as_ref().map_or_else(String::new, |r| {
                             if r.named { String::new() } else { r.label.clone() }
                         });
@@ -213,9 +223,8 @@ impl Document {
     }
 
     /// Cached total number of objects in `project.data.loops`, keyed by `edit_ver`.
-    pub fn total_object_count(&self) -> usize {
-        let mut memo = self.obj_count_memo.borrow_mut();
-        *memo.get(self.edit_ver, || ProjectData::object_count(&self.project.data.loops))
+    pub fn total_object_count(&mut self) -> usize {
+        *self.obj_count_memo.get(self.edit_ver, || ProjectData::object_count(&self.project.data.loops))
     }
 }
 
@@ -248,5 +257,41 @@ mod dirty_tracking_tests {
         d.clear_dirty();
         assert!(!d.dirty());
         assert_eq!(d.edit_ver, v, "saving or opening does not pretend the data changed again");
+    }
+}
+
+#[cfg(test)]
+mod memo_no_refcell_tests {
+    use crate::app::App;
+
+    /// Finding 1d: the selection/timing/stale memos were wrapped in `RefCell` so they could be read through `&self`,
+    /// which paid a runtime borrow check to buy exclusivity the callers already had. They are plain fields now and
+    /// the readers take `&mut self`; the caching behaviour must be unchanged.
+    #[test]
+    fn sel_info_reuses_its_cache_and_recomputes_after_an_edit() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.doc.sel = [0].into_iter().collect();
+
+        let first = a.sel_info();
+        let again = a.sel_info();
+        assert!(std::sync::Arc::ptr_eq(&first, &again), "an unchanged key must reuse the memoized Arc");
+
+        a.touch();
+        let after = a.sel_info();
+        assert!(!std::sync::Arc::ptr_eq(&first, &after), "a new edit_ver must recompute");
+        assert_eq!(after.obj_count, first.obj_count, "the same selection, so the same answer");
+    }
+
+    /// The object count is keyed on `edit_ver` alone, like `sel_info`.
+    #[test]
+    fn the_object_count_is_memoized_per_edit_version() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        let n = a.total_object_count();
+        assert_eq!(a.total_object_count(), n);
+        a.doc.project.data.loops.clear();
+        a.touch();
+        assert_eq!(a.total_object_count(), 0, "an edit invalidates the count");
     }
 }

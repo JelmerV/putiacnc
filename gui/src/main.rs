@@ -287,7 +287,7 @@ impl App {
         tour::window(ctx, &mut self.ui);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
-        timeui::window(ctx, &self.doc, &self.tp, self.ui.theme.dark, &mut self.ui.time_open);
+        timeui::window(ctx, &self.doc, &mut self.tp, self.ui.theme.dark, &mut self.ui.time_open);
         histui::window(ctx, self);
         if let Some(act) = delask::window(ctx, &mut self.doc, &mut self.ui.delete_ask) {
             match act {

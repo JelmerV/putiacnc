@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{Action, App, Drag, Mode, NodeDrag, View};
+use crate::app::{Action, App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
 use crate::icons::{icon_button, Icon};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -458,7 +458,10 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                             }
                             else if app.doc.sel.contains(&h) && !cycle_pick {
                                 // clicking a selected shape again swaps the resize handles for rotate handles and back
-                                if handles_apply(app) && !app.sel_locked() {
+                                // resize handles are for real shapes only: never for a locked drawing, and a selection of
+                                // only drill points has none (a point keeps its size)
+                                let handles = app.sel_info().handles_apply;
+                                if handles && !app.sel_locked() {
                                     app.canvas.rotate_mode = !app.canvas.rotate_mode;
                                     app.canvas.rot_pivot = if app.canvas.rotate_mode {
                                         shapes::bbox_many(app.doc.sel.iter().filter_map(|&i| app.doc.project.data.loops.get(i))).map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
@@ -650,6 +653,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     // ---------------------------------------------------------------- painting
     let th = app.ui.theme;
     let dark = th.dark;
+    // taken before `d` is borrowed: the memo behind `sel_info` needs `&mut app`, and `d` outlives this block
+    let sel_info = app.sel_info();
     let d = &app.doc.project.data;
     let to_s = |p: [f64; 2]| view.w2s(p);
     if app.canvas.grid_on {
@@ -879,7 +884,6 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             }
         }
     }
-    let sel_info = app.sel_info();
     if let Some(b) = sel_info.bbox.filter(|_| editing_nodes.is_none()) {
         let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(4.0);
         // a selected shape on a hidden layer is not drawn: its outline is only suggested, dashed, and the box says the same
@@ -917,7 +921,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             painter.circle_stroke(pv, 5.0, acc);
             painter.line_segment([pv - Vec2::new(8.0, 0.0), pv + Vec2::new(8.0, 0.0)], acc);
             painter.line_segment([pv - Vec2::new(0.0, 8.0), pv + Vec2::new(0.0, 8.0)], acc);
-        } else if app.canvas.mode == Mode::Select && handles_apply(app) {
+        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply {
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
@@ -1054,7 +1058,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     }
 
     if app.canvas.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
-    if app.canvas.show_toolpath { updating_badge(&painter, app, rect, th.accent); }
+    if app.canvas.show_toolpath { updating_badge(&painter, &mut app.tp, &app.doc, rect, th.accent); }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
     crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
@@ -1589,17 +1593,17 @@ fn draw_toolpath_runs(
 
 /// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
 /// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
-fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color32) {
+fn updating_badge(painter: &egui::Painter, tp: &mut Toolpaths, doc: &Document, rect: Rect, accent: Color32) {
     let key = egui::Id::new("stale_since");
     let ctx = painter.ctx();
-    let stale = app.stale_ops().filter(|s| !s.is_empty());
+    let stale = tp.stale_ops(doc).filter(|s| !s.is_empty());
     let Some(stale) = stale else { ctx.data_mut(|d| d.remove::<f64>(key)); return };
     let now = ctx.input(|i| i.time);
     let since: f64 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
     // On-screen updating badge spinner animation and 250 ms reveal delay.
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
     if now - since < 0.25 { return; }
-    let names: Vec<String> = stale.iter().filter_map(|&k| app.tp.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
+    let names: Vec<String> = stale.iter().filter_map(|&k| tp.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
     let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
         else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
     let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];

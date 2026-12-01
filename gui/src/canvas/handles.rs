@@ -64,11 +64,6 @@ pub(super) fn handle_screen(view: &View, b: [f64; 4], h: usize) -> Pos2 {
     p + Vec2::new(dx, dy)
 }
 
-/// Resize handles are for real shapes and never for a locked drawing; a selection of only drill points has none (a point keeps its size).
-pub(super) fn handles_apply(app: &App) -> bool {
-    app.sel_info().handles_apply
-}
-
 pub(super) fn hit_handle(view: &View, b: [f64; 4], pos: Pos2) -> Option<usize> {
     (0..8).find(|&h| handle_screen(view, b, h).distance(pos) <= 9.0)
 }

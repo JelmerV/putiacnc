@@ -7,7 +7,7 @@ impl App {
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
-    pub fn stale_ops(&self) -> Option<std::collections::BTreeSet<usize>> { self.tp.stale_ops(&self.doc) }
+    pub fn stale_ops(&mut self) -> Option<std::collections::BTreeSet<usize>> { self.tp.stale_ops(&self.doc) }
 
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// If an older job is still running, sets its cancellation flag and starts the newer request at once.

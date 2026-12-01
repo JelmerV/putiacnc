@@ -16,10 +16,13 @@ impl<K: PartialEq, V> Memo<K, V> {
     /// Returns the cached value when `key` matches, otherwise computes and stores a fresh one.
     pub fn get(&mut self, key: K, build: impl FnOnce() -> V) -> &V {
         if !self.entry.as_ref().is_some_and(|(k, _)| *k == key) {
-            let v = build();
-            self.entry = Some((key, v));
+            self.entry = Some((key, build()));
         }
-        &self.entry.as_ref().expect("memo entry populated").1
+        // just filled above when it did not match, so the entry is always occupied here
+        match &self.entry {
+            Some((_, v)) => v,
+            None => unreachable!("memo entry populated"),
+        }
     }
 
     /// Like [`Memo::get`], but borrows the key first and clones it only on a cache miss.
@@ -29,10 +32,12 @@ impl<K: PartialEq, V> Memo<K, V> {
     {
         if !self.entry.as_ref().is_some_and(|(k, _)| k == key) {
             let owned = to_owned(key);
-            let v = build();
-            self.entry = Some((owned, v));
+            self.entry = Some((owned, build()));
         }
-        &self.entry.as_ref().expect("memo entry populated").1
+        match &self.entry {
+            Some((_, v)) => v,
+            None => unreachable!("memo entry populated"),
+        }
     }
 }
 

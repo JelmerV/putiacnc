@@ -255,7 +255,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if ops {crate::hoverlink::operation(ui.ctx(),None);}
     if ops && app.canvas.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.canvas.solo_op=None; }
     let op_times: Vec<f64> = if ops {
-        crate::timeui::total_timing(app).map_or_else(|| vec![0.0; app.doc.project.data.ops.len()], |t| t.ops.iter().map(|o| o.total()).collect())
+        let n = app.doc.project.data.ops.len();
+        crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(|| vec![0.0; n], |t| t.ops.iter().map(|o| o.total()).collect())
     } else {
         Vec::new()
     };

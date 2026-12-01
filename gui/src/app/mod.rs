@@ -552,7 +552,7 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         assert!(!a.tp.pieces.is_empty(), "the plug has its own piece");
-        let t = crate::timeui::total_timing(&a).expect("there is an output");
+        let t = crate::timeui::total_timing(&mut a.tp, &a.doc).expect("there is an output");
         let o = a.tp.output.as_ref().unwrap();
         let total = o.time_min + a.tp.pieces.iter().map(|p| p.output.time_min).sum::<f64>();
         let sum = t.ops.iter().map(|x| x.total()).sum::<f64>() + t.waits;
@@ -661,10 +661,10 @@ impl App {
 
 impl App {
     /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
-    pub fn sel_info(&self) -> std::sync::Arc<SelInfo> { self.doc.sel_info() }
+    pub fn sel_info(&mut self) -> std::sync::Arc<SelInfo> { self.doc.sel_info() }
 
     /// Cached total number of objects in `project.data.loops`, keyed by `edit_ver`.
-    pub fn total_object_count(&self) -> usize { self.doc.total_object_count() }
+    pub fn total_object_count(&mut self) -> usize { self.doc.total_object_count() }
 
     /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
     pub fn show_in_3d(&mut self) {
