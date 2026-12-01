@@ -12,7 +12,7 @@ use std::time::Instant;
 
 pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>, f64);
 pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
-pub type StaleMemo = Memo<(u64, u64, bool), Option<BTreeSet<usize>>>;
+pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
 /// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
 pub struct Toolpaths {
@@ -102,12 +102,13 @@ impl Toolpaths {
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     pub fn stale_ops(&self, doc: &Document) -> Option<BTreeSet<usize>> {
-        let stale = self.gen_stale();
-        if !stale || self.output.is_none() {
+        // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
+        // keying the memo on that fact (as it once did) would only make the key look like it carried information.
+        if !self.gen_stale() || self.output.is_none() {
             return None;
         }
         let mut memo = self.stale_memo.borrow_mut();
-        memo.get((self.out_ver, doc.edit_ver, stale), || {
+        memo.get((self.out_ver, doc.edit_ver), || {
             let from = self.out_from.as_ref()?;
             Some(putiacnc_core::stale::stale_ops(from, &doc.project.data))
         })
@@ -115,6 +116,12 @@ impl Toolpaths {
     }
 
     /// Drops any in-flight toolpath and results when a new project is opened or created.
+    ///
+    /// The `out_ver` bump invalidates `stale_ops` and `total_timing`, whose keys include it. It does **not** invalidate
+    /// the `edit_ver`-keyed caches in [`Document`]; every caller must therefore follow this with a `reset_after_load()`
+    /// (which calls [`Document::set_dirty`]/[`Document::note_data_changed`]). A future path that swaps the project
+    /// without a full reset — "Open Recent" reusing the current window, say — would otherwise leave those caches
+    /// answering for the previous project's data.
     pub fn clear_on_load(&mut self) {
         self.gen_pending = true;
         if let Some(cancel) = self.gen_cancel.take() {
@@ -173,5 +180,52 @@ impl Toolpaths {
             Some(t)
         })
         .clone()
+    }
+}
+
+#[cfg(test)]
+mod memo_key_tests {
+    use crate::app::App;
+
+    /// Finding 1e: `stale_ops` used to key its memo on `(out_ver, edit_ver, stale)` although `stale` was
+    /// necessarily `true` by the time the memo was reached. The key is now `(out_ver, edit_ver)`; the answers
+    /// must be exactly the ones the triple produced.
+    #[test]
+    fn the_stale_set_is_current_and_drops_to_none_once_the_toolpath_is_up_to_date() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.start_generation();
+        a.finish_generation();
+        assert!(a.tp.output.is_some(), "{:?}", a.tp.gen_error);
+        assert!(!a.tp.gen_stale(), "a finished toolpath is current");
+        assert_eq!(a.tp.stale_ops(&a.doc), None, "nothing is stale while the toolpath matches the drawing");
+
+        // an edit makes the toolpath stale: the operation it touches (here: all, since the stock changed) is reported
+        a.doc.project.data.stock.h += 1.0;
+        a.touch();
+        assert!(a.tp.gen_stale(), "an edit marks the toolpath pending");
+        let stale = a.tp.stale_ops(&a.doc).expect("a stale set");
+        assert!(!stale.is_empty(), "the edit made operations out of date: {stale:?}");
+
+        // a second call with nothing changed must return the memoized answer, not a fresh computation of a changed answer
+        assert_eq!(Some(a.tp.stale_ops(&a.doc).unwrap()), Some(stale));
+    }
+
+    /// Finding 1f: `clear_on_load` bumps `out_ver` (its own caches) but not `edit_ver` (the `Document` caches);
+    /// `reset_after_load` is what covers the latter. This pins the contract the doc-comment describes.
+    #[test]
+    fn clear_on_load_invalidates_the_toolpath_caches_but_leaves_edit_ver_to_the_reset() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.start_generation();
+        a.finish_generation();
+        let (out_ver, edit_ver) = (a.tp.out_ver, a.doc.edit_ver);
+        a.tp.clear_on_load();
+        assert!(a.tp.out_ver > out_ver, "the toolpath-keyed caches are invalidated");
+        assert_eq!(a.doc.edit_ver, edit_ver, "clear_on_load alone does not touch the document caches");
+        assert!(a.tp.output.is_none() && a.tp.gen_pending);
+        // the full load path is the one that covers both
+        a.reset_after_load();
+        assert!(a.doc.edit_ver > edit_ver, "reset_after_load is what moves the document caches");
     }
 }

@@ -166,6 +166,7 @@ impl App {
                     }
                 }
                 crate::jobs::Poll::Running => {}
+                // the theme is cosmetic: a worker that dies just leaves the previous theme in place, silently
                 crate::jobs::Poll::Lost => { self.ui.theme_job = None; }
             }
         }

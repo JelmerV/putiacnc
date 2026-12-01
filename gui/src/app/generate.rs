@@ -153,6 +153,8 @@ impl App {
                 false
             }
             crate::jobs::Poll::Running => true,
+            // a check worker that dies loses only its warnings; the toolpath itself is still good, and a spurious
+            // "could not be checked" banner would be worse than the silence. (Generation, above, does report.)
             crate::jobs::Poll::Lost => { self.tp.checks_job = None; false }
         }
     }
