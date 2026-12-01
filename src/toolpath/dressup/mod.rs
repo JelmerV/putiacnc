@@ -4,10 +4,13 @@
 //! `crate::post`, `crate::program::Event`, or `emit::Em`.
 use super::oppath::{MoveKind, PathBuilder};
 
+pub(in crate::toolpath) mod corner_relief;
 pub(in crate::toolpath) mod corner_slow;
 pub(in crate::toolpath) mod entry;
 pub(in crate::toolpath) mod lead;
 pub(in crate::toolpath) mod tabs;
+
+pub(in crate::toolpath) use corner_relief::CornerRelief;
 
 /// What kind of cut a path represents — the only role information dressups inspect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +48,8 @@ pub(in crate::toolpath) struct DressupSettings {
     pub(in crate::toolpath) lead: f64,
     /// Trochoidal clearing: loop radius and advance per loop, mm.
     pub(in crate::toolpath) troch: Option<(f64, f64)>,
+    /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
+    pub(in crate::toolpath) corners: Option<CornerRelief>,
 }
 
 /// Per-cut slot eligibility (rows 1–3 of the precedence table), independent of depth.
@@ -161,9 +166,17 @@ pub(in crate::toolpath) fn choose_depth(
     DepthEntry::Plunge
 }
 
-/// Body cut: emits a flat cutting run along `pts` at depth `z`, or trochoidal loops when `role` asks for them.
+/// Body cut: emits a flat cutting run along `pts` at depth `z` (with optional corner-relief out-and-back
+/// moves labelled `MoveKind::Relief`), or trochoidal loops when `role` asks for them.
 /// Corner slowdown is applied afterwards as an `OpPath -> OpPath` path dressup (`corner_slow::apply`).
-pub(in crate::toolpath) fn emit_body(b: &mut PathBuilder, s: &DressupSettings, role: Role, pts: &[[f64; 2]], z: f64) {
+pub(in crate::toolpath) fn emit_body(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    role: Role,
+    pts: &[[f64; 2]],
+    z: f64,
+    reliefs: &[Option<[f64; 2]>],
+) {
     let loops = matches!(role, Role::PocketRing { loops: true, .. });
     if let (true, Some((rl, adv))) = (loops, s.troch) {
         let t = trochoid(pts, rl, adv);
@@ -173,7 +186,13 @@ pub(in crate::toolpath) fn emit_body(b: &mut PathBuilder, s: &DressupSettings, r
     }
     let Some(&first) = pts.first() else { return };
     b.feed(Some(first[0]), Some(first[1]), Some(s.z0 + z), s.feed, MoveKind::Cut);
-    for q in &pts[1..] { b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Cut); }
+    for (i, q) in pts.iter().enumerate().skip(1) {
+        b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Cut);
+        if let Some(target) = reliefs.get(i).copied().flatten() {
+            b.feed(Some(target[0]), Some(target[1]), Some(s.z0 + z), s.feed, MoveKind::Relief);
+            b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Relief);
+        }
+    }
 }
 
 /// A closed path (last point = first) walked as a string of circles: the tool goes once round a circle of radius `rl` centred on the path, steps
@@ -220,7 +239,7 @@ mod tests {
         DressupSettings {
             dia: 6.0, so: 40.0, plunge: 300.0, feed: 1000.0, ramp: false, helix: None,
             z0: 0.0, sz: 5.0, tabs_on: false, ztab: -4.0, tab_w: 5.0, tab_n: 4.0,
-            lead: 0.0, troch: None,
+            lead: 0.0, troch: None, corners: None,
         }
     }
 

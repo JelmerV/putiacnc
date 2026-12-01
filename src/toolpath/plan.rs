@@ -2,18 +2,20 @@
 //! start points, finishing passes, and cut execution via the fixed dressup slots (`dressup::*`).
 use crate::clip::{self, Path};
 use crate::model::*;
-use super::dressup::{self, entry as d_entry, lead as d_lead, tabs as d_tabs, DepthEntry, DressupSettings, Role};
+use super::dressup::{self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief, DepthEntry, DressupSettings, Role};
 use super::geom::{clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width, nearest_on_ring, nearest_order, off, off_raw, path_f, S};
 use super::oppath::{MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label};
 
-/// One contour to be cut, tagged with its geometric [`Role`] and optional cached tab intervals.
+/// One contour to be cut, tagged with its geometric [`Role`], optional cached tab intervals,
+/// and the effective cutter radius (`relief_r > 0`) when this job cuts a wall to size with corner relief.
 #[derive(Clone)]
 pub(super) struct Job {
     pub(super) p: Path,
     pub(super) closed: bool,
     pub(super) role: Role,
     pub(super) iv: Option<Option<Vec<[f64; 2]>>>,
+    pub(super) relief_r: f64,
 }
 
 impl Job {
@@ -37,6 +39,8 @@ pub(super) struct OpCtx {
     pub(super) slow: f64,
     /// Trochoidal clearing: loop radius and how far each loop moves on, mm.
     pub(super) troch: Option<(f64, f64)>,
+    /// Corner relief style (dogbone or T-bone) on wall cuts; `None` = round.
+    pub(super) corners: Option<CornerRelief>,
 }
 
 impl OpCtx {
@@ -56,6 +60,7 @@ impl OpCtx {
             tab_n: self.tab_n,
             lead: self.lead,
             troch: self.troch,
+            corners: self.corners,
         }
     }
 }
@@ -76,8 +81,8 @@ pub(super) fn mk_jobs_cancel(
     let r = rm * S;
     match c.kind {
         "online" => {
-            for p in closed { jb.push(Job { p: p.clone(), closed: true, role: Role::Line, iv: None }); }
-            for p in open { jb.push(Job { p: p.clone(), closed: false, role: Role::Line, iv: None }); }
+            for p in closed { jb.push(Job { p: p.clone(), closed: true, role: Role::Line, iv: None, relief_r: 0.0 }); }
+            for p in open { jb.push(Job { p: p.clone(), closed: false, role: Role::Line, iv: None, relief_r: 0.0 }); }
         }
         "pocket" => {
             let st2 = c.dia * c.so / 100.0 * S;
@@ -88,15 +93,15 @@ pub(super) fn mk_jobs_cancel(
             if let Some((rl, _)) = c.troch {
                 let first = off_raw(&cur, -rl * S);
                 if !first.is_empty() {
-                    for p in clean_paths(&cur) { jb.push(Job { p, closed: true, role: Role::PocketRing { gen: 0, entry: false, skin: true, loops: false }, iv: None }); }
-                    for p in clean_paths(&first) { jb.push(Job { p, closed: true, role: Role::PocketRing { gen: 1, entry: true, skin: false, loops: true }, iv: None }); }
+                    for p in clean_paths(&cur) { jb.push(Job { p, closed: true, role: Role::PocketRing { gen: 0, entry: false, skin: true, loops: false }, iv: None, relief_r: 0.0 }); }
+                    for p in clean_paths(&first) { jb.push(Job { p, closed: true, role: Role::PocketRing { gen: 1, entry: true, skin: false, loops: true }, iv: None, relief_r: 0.0 }); }
                     let mut ring = off_raw(&first, -st2);
                     let mut gen = 2usize;
                     while !ring.is_empty() && gen < 500 {
                         if cancel.is_cancelled() { return Err(super::oppath::GenError::Cancelled); }
                         let q = clean_paths(&ring);
                         if q.is_empty() { break; }
-                        for p in q { jb.push(Job { p, closed: true, role: Role::PocketRing { gen, entry: false, skin: false, loops: false }, iv: None }); }
+                        for p in q { jb.push(Job { p, closed: true, role: Role::PocketRing { gen, entry: false, skin: false, loops: false }, iv: None, relief_r: 0.0 }); }
                         gen += 1;
                         ring = off_raw(&ring, -st2);
                     }
@@ -120,7 +125,7 @@ pub(super) fn mk_jobs_cancel(
                 } else { cur.clone() };
                 let q = clean_paths(if shown.is_empty() { &cur } else { &shown });
                 if q.is_empty() { break; }
-                for p in q { jb.push(Job { p, closed: true, role: Role::PocketRing { gen, entry: false, skin: false, loops: false }, iv: None }); }
+                for p in q { jb.push(Job { p, closed: true, role: Role::PocketRing { gen, entry: false, skin: false, loops: false }, iv: None, relief_r: 0.0 }); }
                 cur = off_raw(&cur, -st2);
             }
         }
@@ -136,7 +141,7 @@ pub(super) fn mk_jobs_cancel(
             if inside {
                 q.sort_by(|a, b| clip::area(a).abs().partial_cmp(&clip::area(b).abs()).unwrap_or(std::cmp::Ordering::Equal));
             }
-            for p in q { jb.push(Job { p, closed: true, role: Role::Profile { inside }, iv: None }); }
+            for p in q { jb.push(Job { p, closed: true, role: Role::Profile { inside }, iv: None, relief_r: 0.0 }); }
         }
     }
     Ok(jb)
@@ -237,7 +242,7 @@ pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region:
                 nearest_order(&gs, [b.cur[0], b.cur[1]])
             } else { (0..groups.len()).collect() };
             b.link_ok = true;
-            for gi in order { for &ji in &orders[gi] { cut(b, c, &mut jobs[ji], &[z], guard); } }
+            for gi in order { for &ji in &orders[gi] { cut(b, c, &mut jobs[ji], &[z], guard, region); } }
             b.link_ok = false;
             if b.last_ring.take().is_some() { b.rapid(None, None, Some(c.sz), MoveKind::Retract); }
         }
@@ -246,7 +251,7 @@ pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region:
     // inside-before-outside: job i must wait for every other job whose start lies within it (only for profiles; a line has no inside)
     let n = jobs.len();
     if !(2..=600).contains(&n) || matches!(jobs[0].role, Role::Line) {
-        for j in jobs.iter_mut() { cut(b, c, j, zs, guard); }
+        for j in jobs.iter_mut() { cut(b, c, j, zs, guard, region); }
         return;
     }
     let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
@@ -266,7 +271,7 @@ pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region:
             .or_else(|| (0..n).find(|&i| !done[i]));
         let Some(i) = pick else { break };
         done[i] = true;
-        cut(b, c, &mut jobs[i], zs, guard);
+        cut(b, c, &mut jobs[i], zs, guard, region);
     }
 }
 
@@ -321,7 +326,7 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
 }
 
 /// Executes one cut by filling the fixed dressup slots (lead -> entry -> body) in `dressup::choose_*` order.
-pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path]) {
+pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path], region: &[Path]) {
     let s = c.dressups();
     let mut pts = path_f(&job.p, c.rev, job.closed);
     let slots = dressup::choose_cut(job.role, job.closed, pts.len(), zl.len(), b.link_ok, &s);
@@ -348,6 +353,18 @@ pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], gua
     // 3. Link-at-depth slot (suppressed when lead or helix was placed)
     let linked = slots.try_link && lead.is_none() && helix.is_none()
         && d_entry::try_link(b, &s, &mut pts, zl[0], &c.zs, guard);
+
+    // Corner relief targets aligned to the finalized `pts` (only on wall-to-size jobs with `relief_r > 0`).
+    let reliefs = if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {
+        if job.closed && job.relief_r > 1e-6 && !region.is_empty() {
+            let dc = corner_relief::find_design_corners(region, cut_inside);
+            corner_relief::match_reliefs(&pts, &dc, job.relief_r, style)
+        } else {
+            Vec::new()
+        }
+    } else {
+        Vec::new()
+    };
 
     let mut pz = d_entry::initial_prev_z(job.role, s.ramp, zl, &c.zs);
     if !linked {
@@ -380,19 +397,19 @@ pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], gua
         );
         match depth_entry {
             DepthEntry::Tabs => {
-                if let Some(iv) = &tiv { d_tabs::emit_pass(b, &s, &pts, z, iv); }
+                if let Some(iv) = &tiv { d_tabs::emit_pass(b, &s, &pts, z, iv, &reliefs); }
             }
             DepthEntry::Helix => {
                 if let (Some(h), Some((_, ang))) = (&helix, s.helix) {
                     d_entry::emit_helix(b, &s, h, ang, pts[0], pz, z);
-                    dressup::emit_body(b, &s, job.role, &pts, z);
+                    dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                 }
             }
             DepthEntry::Ramp { level_lap } => {
-                d_entry::emit_ramp(b, &s, &pts, pz, z);
+                d_entry::emit_ramp(b, &s, &pts, pz, z, &reliefs);
                 if level_lap {
                     b.lap = true;
-                    dressup::emit_body(b, &s, job.role, &pts, z);
+                    dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                     b.lap = false;
                 }
             }
@@ -400,9 +417,9 @@ pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], gua
                 if !linked { b.feed(None, None, Some(s.z0 + z), s.plunge, MoveKind::Plunge); }
                 if at_end {
                     let r: Vec<[f64; 2]> = pts.iter().rev().copied().collect();
-                    dressup::emit_body(b, &s, Role::Line, &r, z);
+                    dressup::emit_body(b, &s, Role::Line, &r, z, &[]);
                 } else {
-                    dressup::emit_body(b, &s, job.role, &pts, z);
+                    dressup::emit_body(b, &s, job.role, &pts, z, &reliefs);
                 }
                 if !job.closed { at_end = !at_end; }
             }

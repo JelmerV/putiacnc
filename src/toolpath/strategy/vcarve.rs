@@ -143,7 +143,7 @@ impl Strategy for VCarve {
                         let nz = (zmax / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
                         let zs: Vec<f64> = (0..nz).map(|i| -(zmax / nz as f64) * (i as f64 + 1.0)).collect();
                         let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: zs.clone(),
-                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None };
+                            tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
                         let fj = if area.is_empty() { Vec::new() } else { mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)? };
                         if fj.is_empty() {
                             notes.push(tr_f("{pre}the flat floor is too narrow for the {v} {un} end mill (or there is none): the V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));

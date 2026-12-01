@@ -194,7 +194,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("tool", n_("cutter"), Val::Cutter), ("tool2", n_("second cutter"), Val::Cutter), ("rest", n_("corners cutter"), Val::Cutter),
     ("ramp", n_("ramp in"), Val::Flag), ("tabs", n_("holding tabs"), Val::Flag), ("tabN", n_("tab count"), Val::Num), ("tabW", n_("tab width"), Val::Len), ("tabH", n_("tab height"), Val::Len),
     ("tabPts", n_("tab positions"), Val::Text), ("air", n_("air cut"), Val::Flag), ("surf", n_("surfacing"), Val::Flag), ("leadR", n_("lead-in radius"), Val::Len),
-    ("cornerSlow", n_("corner slowdown"), Val::Pct), ("helix", n_("helical entry"), Val::Flag), ("helixD", n_("helix diameter"), Val::Pct), ("helixA", n_("helix angle"), Val::Num),
+    ("cornerSlow", n_("corner slowdown"), Val::Pct), ("corners", n_("corner relief"), Val::Text), ("helix", n_("helical entry"), Val::Flag), ("helixD", n_("helix diameter"), Val::Pct), ("helixA", n_("helix angle"), Val::Num),
     ("adaptive", n_("adaptive clearing"), Val::Flag), ("troch", n_("trochoidal clearing"), Val::Flag), ("wLeave", n_("stock to leave"), Val::Len), ("fit", n_("fit allowance"), Val::Len),
     ("flat", n_("flat depth"), Val::Len), ("pause", n_("pause afterwards"), Val::Text), ("custom", n_("custom feeds and speeds"), Val::Text), ("custom2", n_("second cutter's feeds and speeds"), Val::Text),
     ("lift", n_("pen lift"), Val::Len), ("hatch", n_("hatching"), Val::Text), ("repeat", n_("repeats"), Val::Num), ("dwell", n_("dwell"), Val::Num), ("piece", n_("plug piece"), Val::Text),

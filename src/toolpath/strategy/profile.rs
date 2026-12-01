@@ -2,7 +2,7 @@
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::dressup::{corner_slow, Role};
+use super::super::dressup::{corner_relief, corner_slow, Role};
 use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
@@ -58,7 +58,7 @@ pub(super) fn prepare_jobs(
             notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
         } else {
             fin = if kind == "pocket" {
-                off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None }).collect()
+                off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None, relief_r: 0.0 }).collect()
             } else {
                 std::mem::take(&mut jobs)
             };
@@ -67,13 +67,29 @@ pub(super) fn prepare_jobs(
             if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
         }
     }
+    if ctx.corners.is_some() {
+        let wall_jobs = if !fin.is_empty() { &mut fin } else { &mut jobs };
+        for j in wall_jobs.iter_mut() {
+            if corner_relief::cut_side(j.role).is_some() {
+                j.relief_r = rm;
+            }
+        }
+    }
     Ok((jobs, fin))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, region: &[Path], closed: &[Path], open: &[Path], zs: &[f64]) {
     for &z in zs {
-        let mut jb = mk_jobs(ctx, region, closed, open, geo.r_at(-z));
+        let r = geo.r_at(-z);
+        let mut jb = mk_jobs(ctx, region, closed, open, r);
+        if ctx.corners.is_some() {
+            for j in &mut jb {
+                if corner_relief::cut_side(j.role).is_some() {
+                    j.relief_r = r;
+                }
+            }
+        }
         let guard: Vec<Path> = jb.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
         run_jobs(b, ctx, &mut jb, region, &[z], &guard);
     }

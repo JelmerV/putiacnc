@@ -240,6 +240,13 @@ pub(super) fn prepare_cut<'a>(
         troch: if kind == "pocket" && !adapt && o.p.troch {
             Some((dia * 0.2, dia * o.p.troch_so.filter(|v| *v > 0.0).unwrap_or(20.0).clamp(3.0, 60.0) / 100.0))
         } else { None },
+        corners: if matches!(kind, "outside" | "inside" | "pocket") {
+            match o.p.corners.as_deref() {
+                Some("dogbone") => Some(super::dressup::CornerRelief::Dogbone),
+                Some("tbone") => Some(super::dressup::CornerRelief::TBone),
+                _ => None,
+            }
+        } else { None },
     };
     Ok(Some(CutSetup { mine, tool, geo, rr, depth, z0, sz, closed, open, region, zs, fz, fz_limited, tabs_req, tabs_on, ctx }))
 }

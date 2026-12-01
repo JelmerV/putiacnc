@@ -133,12 +133,27 @@ pub(in crate::toolpath) fn emit_helix(b: &mut PathBuilder, s: &DressupSettings, 
     }
 }
 
-/// Emits one ramped pass around `pts` from `pz` down to `z`.
-pub(in crate::toolpath) fn emit_ramp(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], pz: f64, z: f64) {
+/// Emits one ramped pass around `pts` from `pz` down to `z`, inserting horizontal corner-relief
+/// moves at each relieved corner's ramp height so deep ramped cuts step down gradually in corners too.
+pub(in crate::toolpath) fn emit_ramp(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    pts: &[[f64; 2]],
+    pz: f64,
+    z: f64,
+    reliefs: &[Option<[f64; 2]>],
+) {
     let mut lc = vec![0.0];
     let mut t = 0.0;
     for i in 1..pts.len() { t += (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); lc.push(t); }
     for (i, q) in pts.iter().enumerate() {
-        b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + pz + (z - pz) * lc[i] / t), s.feed, MoveKind::Ramp);
+        let zi = s.z0 + pz + (z - pz) * lc[i] / t;
+        b.feed(Some(q[0]), Some(q[1]), Some(zi), s.feed, MoveKind::Ramp);
+        if i > 0 {
+            if let Some(target) = reliefs.get(i).copied().flatten() {
+                b.feed(Some(target[0]), Some(target[1]), Some(zi), s.feed, MoveKind::Relief);
+                b.feed(Some(q[0]), Some(q[1]), Some(zi), s.feed, MoveKind::Relief);
+            }
+        }
     }
 }

@@ -8,10 +8,10 @@ pub(in crate::toolpath) fn apply(path: &mut OpPath, reach: f64, slow: f64) {
     apply_items(&mut path.items, reach, slow);
 }
 
-/// Transforms flat `MoveKind::Cut` runs in `items` (skipping tabbed passes bounded by `TabUp`/`TabDown`).
+/// Transforms flat `MoveKind::Cut` / `MoveKind::Relief` runs in `items` (skipping tabbed passes bounded by `TabUp`/`TabDown`).
 pub(in crate::toolpath) fn apply_items(items: &mut Vec<Item>, reach: f64, slow: f64) {
     if slow <= 0.0 || reach <= 0.0 || items.is_empty() { return; }
-    let is_flat_cut = |item: &Item| matches!(item, Item::Move(seg) if !seg.rapid && seg.kind == MoveKind::Cut && seg.x().is_some() && seg.y().is_some());
+    let is_flat_cut = |item: &Item| matches!(item, Item::Move(seg) if !seg.rapid && matches!(seg.kind, MoveKind::Cut | MoveKind::Relief) && seg.x().is_some() && seg.y().is_some());
     let is_tab_move = |item: &Item| matches!(item, Item::Move(seg) if matches!(seg.kind, MoveKind::TabUp | MoveKind::TabDown));
 
     let mut out = Vec::with_capacity(items.len());
@@ -34,7 +34,7 @@ pub(in crate::toolpath) fn apply_items(items: &mut Vec<Item>, reach: f64, slow: 
         let lap = first_seg.lap;
         while i < n {
             let same_run = match items[i] {
-                Item::Move(seg) => !seg.rapid && seg.kind == MoveKind::Cut && seg.x().is_some() && seg.y().is_some()
+                Item::Move(seg) => !seg.rapid && matches!(seg.kind, MoveKind::Cut | MoveKind::Relief) && seg.x().is_some() && seg.y().is_some()
                     && seg.z() == z0 && seg.feed == base_feed && seg.pass == pass && seg.lap == lap,
                 _ => false,
             };
@@ -52,15 +52,19 @@ pub(in crate::toolpath) fn apply_items(items: &mut Vec<Item>, reach: f64, slow: 
             Item::Move(seg) => [seg.x().unwrap(), seg.y().unwrap()],
             _ => unreachable!(),
         }).collect();
+        let kinds: Vec<MoveKind> = items[start..end].iter().map(|it| match it {
+            Item::Move(seg) => seg.kind,
+            _ => unreachable!(),
+        }).collect();
         let closed = pts.first() == pts.last();
         out.push(items[start].clone());
         let slow_feed = (base_feed * slow).max(1.0);
-        for (q, is_slow) in slow_moves(&pts, closed, reach) {
+        for (q, is_slow, seg_idx) in slow_moves_indexed(&pts, closed, reach) {
             out.push(Item::Move(Seg::new(
                 false,
                 [Some(q[0]), Some(q[1]), z0],
                 if is_slow { slow_feed } else { base_feed },
-                MoveKind::Cut,
+                kinds[seg_idx + 1],
                 pass,
                 lap,
             )));
@@ -69,8 +73,9 @@ pub(in crate::toolpath) fn apply_items(items: &mut Vec<Item>, reach: f64, slow: 
     *items = out;
 }
 
-/// The moves along a path after its first point, each flagged when it should be slow: those within `reach` of a turn sharper than 35 degrees.
-pub(in crate::toolpath) fn slow_moves(pts: &[[f64; 2]], closed: bool, reach: f64) -> Vec<([f64; 2], bool)> {
+/// The moves along a path after its first point, each flagged when it should be slow (within `reach` of a turn sharper than 35 degrees)
+/// and tagged with its source segment index so `MoveKind::Cut` / `MoveKind::Relief` is preserved.
+fn slow_moves_indexed(pts: &[[f64; 2]], closed: bool, reach: f64) -> Vec<([f64; 2], bool, usize)> {
     let n = pts.len();
     let dir = |a: [f64; 2], b: [f64; 2]| { let (dx, dy) = (b[0] - a[0], b[1] - a[1]); let l = dx.hypot(dy); (dx, dy, l) };
     let sharp = |i: usize| -> bool {
@@ -89,8 +94,8 @@ pub(in crate::toolpath) fn slow_moves(pts: &[[f64; 2]], closed: bool, reach: f64
         let head = sharp(s) && s > 0 || (closed && s == 0 && sharp(0));
         let tail = sharp(s + 1);
         let (h, t) = (if head { reach.min(l / 2.0) } else { 0.0 }, if tail { reach.min(l / 2.0) } else { 0.0 });
-        if h > 0.0 { out.push((at(h), true)); }
-        if t > 0.0 { if l - t > h + 1e-9 { out.push((at(l - t), false)); } out.push((b, true)); } else { out.push((b, h > 0.0 && l <= h + 1e-9)); }
+        if h > 0.0 { out.push((at(h), true, s)); }
+        if t > 0.0 { if l - t > h + 1e-9 { out.push((at(l - t), false, s)); } out.push((b, true, s)); } else { out.push((b, h > 0.0 && l <= h + 1e-9, s)); }
     }
     out
 }

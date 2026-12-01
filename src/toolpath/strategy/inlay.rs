@@ -101,7 +101,7 @@ impl Strategy for Inlay {
         let mkzs = |d: f64| -> Vec<f64> { let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize; (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect() };
         let fctx = |kind: &'static str, zs: Vec<f64>, rev: bool| OpCtx {
             kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.p.ramp, rev, helix: None, adapt: false, z0, sz, zs,
-            tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None,
+            tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None, corners: None,
         };
         let ring_rev = !conv;
 
@@ -213,7 +213,7 @@ impl Strategy for Inlay {
                 b.tool(1, ready.sz);
                 b.op_comment(format!("Operation {}: {}, clear the floor, {}", k + 1, label, ftxt));
                 for &z in &ready.flat_zs {
-                    for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &[z], &[]); }
+                    for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &[z], &[], &[]); }
                 }
             }
             // 2. V-bit cuts the sloped walls
@@ -231,7 +231,7 @@ impl Strategy for Inlay {
                 b.tool(1, ready.sz);
                 b.op_comment(format!("Operation {}: {}, cut out through the stock, {}", k + 1, label, ftxt));
                 let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
-                for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard); }
+                for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard, &[]); }
             }
         }
         let (path, marks, lead_skipped, helix_skipped) = b.finish();

@@ -26,7 +26,15 @@ pub(in crate::toolpath) fn resolve_intervals(
 }
 
 /// Emits one depth pass at `z` that lifts over each holding tab interval in `iv` (`MoveKind::TabUp` / `TabDown`).
-pub(in crate::toolpath) fn emit_pass(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
+/// Any corner relief follows the body's Z (cut at `ztab` when the corner falls inside a tab).
+pub(in crate::toolpath) fn emit_pass(
+    b: &mut PathBuilder,
+    s: &DressupSettings,
+    pts: &[[f64; 2]],
+    z: f64,
+    iv: &[[f64; 2]],
+    reliefs: &[Option<[f64; 2]>],
+) {
     let mut cum = vec![0.0];
     for i in 1..pts.len() { let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); cum.push(l); }
     let mut bps: Vec<(f64, bool)> = Vec::new();
@@ -44,7 +52,23 @@ pub(in crate::toolpath) fn emit_pass(b: &mut PathBuilder, s: &DressupSettings, p
             cur = t;
             b.feed(None, None, Some(s.z0 + if cur { s.ztab } else { z }), s.plunge, if cur { MoveKind::TabUp } else { MoveKind::TabDown });
         }
-        b.feed(Some(pts[i][0]), Some(pts[i][1]), Some(s.z0 + if cur { s.ztab } else { z }), s.feed, MoveKind::Cut);
+        let zh = s.z0 + if cur { s.ztab } else { z };
+        b.feed(Some(pts[i][0]), Some(pts[i][1]), Some(zh), s.feed, MoveKind::Cut);
+        if let Some(target) = reliefs.get(i).copied().flatten() {
+            let in_wrapped_tab = !cur
+                && i + 1 == pts.len()
+                && iv.first().is_some_and(|v| v[0] <= 1e-9)
+                && iv.last().is_some_and(|v| v[1] >= cum[i] - 1e-9);
+            let rz = if in_wrapped_tab {
+                let tz = s.z0 + s.ztab;
+                b.feed(None, None, Some(tz), s.plunge, MoveKind::TabUp);
+                tz
+            } else {
+                zh
+            };
+            b.feed(Some(target[0]), Some(target[1]), Some(rz), s.feed, MoveKind::Relief);
+            b.feed(Some(pts[i][0]), Some(pts[i][1]), Some(rz), s.feed, MoveKind::Relief);
+        }
     }
 }
 
