@@ -104,7 +104,6 @@ pub enum MoveKind {
 
 /// Planner-side builder for an `OpPath`: records labelled moves and tracks the tool's position,
 /// pass number, pocket ring-linking state, tab marks and skipped-entry counts without touching `Em`.
-#[allow(dead_code)]
 pub(super) struct PathBuilder {
     pub(super) items: Vec<Item>,
     pub(super) cur: [f64; 3],
@@ -118,7 +117,6 @@ pub(super) struct PathBuilder {
     pub(super) helix_skipped: usize,
 }
 
-#[allow(dead_code)]
 impl PathBuilder {
     pub(super) fn new(oi: usize, from: [f64; 3]) -> Self {
         Self {

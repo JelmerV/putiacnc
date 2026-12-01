@@ -1,7 +1,6 @@
 //! Toolpath and G-code generation. This is a direct port of the browser app's `build()`
 //! so the two produce the same output for the same project.
 use crate::i18n::{tr, tr_f, tr_n};
-use crate::clip::{self, Path};
 use crate::model::*;
 use crate::program::{CommentKind, Event, Meta, Program, ToolRef, Xyz};
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
@@ -15,13 +14,13 @@ mod strategy;
 
 pub use cut::finish_depths;
 pub use strategy::relief::relief_depth;
+pub use strategy::STRATEGIES;
 pub(crate) use emit::{zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
-use cut::{apply_starts, assign_manual_tabs, no_toolpath_reason, start_points, Job, OpCtx};
-use emit::{op_pause, select_tool, Em, ToolSt};
+use emit::{Em, ToolSt};
 use geom::S;
 use oppath::{Cancel, GenError};
-use strategy::{draw::Draw, photo::Photo, relief::Relief, OpInput, OpTools, Strategy};
+use strategy::{OpInput, OpTools};
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
 pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
@@ -374,10 +373,11 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     // what the controller can do decides what is emitted; the post writes the text at the end
     let caps = post.caps();
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
-    let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, last_ring: None, link_ok: false, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, marks: vec![], lead_skipped: 0, helix_skipped: 0, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
+    let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
                     length_offset: caps.length_offset, rearm: false, stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
                     change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![], known: [false; 2] };
     let mut notes: Vec<String> = limit_notes;
+    let mut marks: Vec<TabMark> = Vec::new();
 
     if data.loops.iter().filter(|l| l.ops.is_empty() || !l.ops.iter().all(|id|data.ops.iter().any(|o|o.id==*id && o.p.surf))).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {
         notes.push(tr("⚠ Shapes extend beyond the stock.").into());
@@ -409,174 +409,40 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
-        let standalone: Option<&dyn Strategy> = match o.p.kind.as_str() {
-            "relief" => Some(&Relief),
-            "photo" => Some(&Photo),
-            "draw" => Some(&Draw),
-            _ => None,
+        let strat = strategy::find(&o.p.kind, k)?;
+        let input = OpInput {
+            k,
+            op: o,
+            shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
+            tools: OpTools {
+                main: data.tools.iter().find(|t| t.id == o.p.tool),
+                second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+                detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+            },
+            data,
+            machine: &machine,
+            units,
         };
-        if let Some(strat) = standalone {
-            let input = OpInput {
-                k,
-                op: o,
-                shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
-                tools: OpTools {
-                    main: data.tools.iter().find(|t| t.id == o.p.tool),
-                    second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                    detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                },
-                data,
-                machine: &machine,
-                units,
-            };
-            let prep = strat.prepare(&input, &cancel).map_err(|err| match err {
-                GenError::Failed(s) => s,
-                GenError::Cancelled => "Cancelled".into(),
-            })?;
-            let planned = strat.plan(&prep, &input, e.cur).map_err(|err| match err {
-                GenError::Failed(s) => s,
-                GenError::Cancelled => "Cancelled".into(),
-            })?;
-            notes.extend(prep.notes);
-            notes.extend(planned.notes);
-            e.marks.extend(planned.marks);
-            e.emit_op(&mut ts, &planned.path, &planned.tools);
-            debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
-            if planned.produced { any = true; }
-            continue;
+        let prep = strat.prepare(&input, &cancel).map_err(|err| match err {
+            GenError::Failed(s) => s,
+            GenError::Cancelled => "Cancelled".into(),
+        })?;
+        let planned = strat.plan(&prep, &input, e.cur).map_err(|err| match err {
+            GenError::Failed(s) => s,
+            GenError::Cancelled => "Cancelled".into(),
+        })?;
+        notes.extend(prep.notes);
+        notes.extend(planned.notes);
+        if planned.helix_skipped > 0 {
+            notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)]));
         }
-        let mut mine: Vec<&LoopData> = data.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
-        if o.p.kind != "drill" {
-            let n = mine.len();
-            mine.retain(|l| !crate::shapes::is_point(l));
-            if mine.len() < n { notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))])); }
+        if planned.lead_skipped > 0 {
+            notes.push(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)]));
         }
-        if mine.is_empty() { notes.push(no_shapes_note(k)); continue; }
-        let tool = data.tools.iter().find(|t| t.id == o.p.tool)
-            .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
-        if tool.shape == "pen" { return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))])); }
-        // this operation's own feeds and speeds, held to the machine's limits like the tool's
-        let tool_own;
-        let tool = match &o.p.custom {
-            Some(cf) => { tool_own = custom_tool(cf, tool, &machine, &mut notes, &pre, if matches!(o.p.kind.as_str(), "inlay" | "plug") { "V-bit" } else { "" }); &tool_own }
-            None => tool,
-        };
-        let (dia, so, pd, feed, plunge) = (tool.dia, tool.so, tool.pd, tool.feed, tool.plunge);
-        let depth = o.p.depth;
-        let z0 = if o.p.air || data.job.air { air_lift(depth) } else { 0.0 };
-        let sz = data.job.safe + z0;
-        if !(dia > 0.0 && depth > 0.0 && pd > 0.0 && so > 0.0 && feed > 0.0 && plunge > 0.0) {
-            return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]));
-        }
-        let kind = o.p.kind.as_str();
-        let geo = ToolGeo::new(tool);
-        let rr = dia / 2.0;
-        // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
-        // Feeding it twice to the even-odd region would cancel it (and duplicate on-line profile cuts).
-        let mut seen_closed = std::collections::HashSet::new();
-        let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2)
-            .filter(|l| seen_closed.insert(l.pts.as_slice())).map(|l| l.path()).collect();
-        let open: Vec<Path> = mine.iter().filter(|l| !l.closed()).map(|l| l.path()).collect();
-        if depth > st.t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
-        // drilling goes by each shape's centre; the union of the shapes (slow when there are many) is not needed
-        let region = if kind == "drill" { Vec::new() } else { clip::simplify_even_odd(&closed) };
-        if kind != "online" && kind != "drill" && !open.is_empty() { notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &open.len())])); }
-
-        let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
-        let nz = (depth / pd - 1e-9).ceil() as usize;
-        // a pass depth of a thousandth of the depth would write millions of passes (and run the computer out of memory)
-        if nz > 5000 { return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(depth))), ("un2", &un), ("nz", &nz)])); }
-        let zs: Vec<f64> = (0..nz).map(|i| -(depth / nz as f64) * (i as f64 + 1.0)).collect();
-        // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
-        let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.p.f_pass);
-        let tab_h = o.p.tab_h.unwrap_or(2.0);
-        let tabs_req = o.p.tabs && (kind == "outside" || kind == "inside" || kind == "online"); // open paths on a line are cut without tabs
-        let tabs_on = tabs_req && tab_h > 0.0 && tab_h < depth - 1e-6;
-        let adapt = o.p.adaptive && kind == "pocket";
-        let so = if adapt { o.p.adaptive_so.filter(|v| *v > 0.0).unwrap_or(12.0).clamp(2.0, 40.0) } else { so };
-        let mut ctx = OpCtx { kind, dia, so, adapt, plunge, feed, ramp: o.p.ramp, rev: false, helix: if o.p.helix && matches!(kind, "outside" | "inside" | "pocket") { Some((o.p.helix_d.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0), o.p.helix_a.filter(|v| *v > 0.0).unwrap_or(3.0).clamp(0.5, 45.0))) } else { None }, z0, sz, zs: zs.clone(),
-            tabs_on, ztab: -(depth - tab_h), tab_w: o.p.tab_w.unwrap_or(5.0), tab_n: o.p.tab_n.unwrap_or(4.0),
-            lead: if kind == "outside" || kind == "inside" { o.p.lead.filter(|r| *r > 0.0).unwrap_or(0.0) } else { 0.0 },
-            slow: if matches!(kind, "outside" | "inside" | "pocket") { o.p.cslow.filter(|p| *p > 0.0 && *p < 100.0).map_or(0.0, |p| p / 100.0) } else { 0.0 },
-            troch: if kind == "pocket" && !adapt && o.p.troch { Some((dia * 0.2, dia * o.p.troch_so.filter(|v| *v > 0.0).unwrap_or(20.0).clamp(3.0, 60.0) / 100.0)) } else { None } };
-
-        if kind == "inlay" || kind == "plug" {
-            if strategy::inlay::inlay_op(&mut e, &mut ts, &mut notes, data, &machine, o, k, &pre, tool, &geo, &region, depth, z0, sz, ku, un, imp)? {
-                any = true;
-            }
-            continue;
-        }
-
-        let mut jobs: Vec<Job> = Vec::new();
-        let mut vr: Vec<(Path, f64)> = Vec::new();
-        let mut flat_clear: Option<strategy::vcarve::FlatClear<'_>> = None;
-        let mut by_pass = false;
-        let mut holes: Vec<[f64; 2]> = Vec::new();
-        // the walls cut to size in a last pass (when the depth passes left some stock on them)
-        let mut fin: Vec<Job> = Vec::new();
-        if kind == "drill" {
-            holes = strategy::drill::prepare_drill(&mine, &open, dia, [e.cur[0], e.cur[1]], &pre, &mut notes);
-        } else if kind == "vcarve" {
-            (vr, flat_clear) = strategy::vcarve::prepare_vcarve(data, &machine, o, k, &pre, &geo, &region, &ctx, dia, so, depth, ku, un, imp, &mut notes)?;
-        } else if geo.cone && kind != "online" {
-            by_pass = true;
-            notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(geo.shape.label()))]));
-            if kind == "pocket" { notes.push(tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)])); }
-        } else {
-            (jobs, fin) = strategy::profile::prepare_jobs(o, kind, tool, &geo, &ctx, &region, &closed, &open, rr, depth, fz_limited, ku, un, imp, &pre, &mut notes);
-        }
-        ctx.rev = (kind == "inside" || kind == "pocket" || kind == "vcarve") != (o.p.dir == "conv");
-        // start points the user placed on the shapes: each profile ring begins at the one nearest to it
-        if matches!(kind, "outside" | "inside" | "online") {
-            let starts = start_points(data, o.id);
-            let reach = rr * 1.5 + o.p.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
-            apply_starts(&mut jobs, &starts, reach, ctx.rev);
-            apply_starts(&mut fin, &starts, reach, ctx.rev);
-        }
-        if if kind == "drill" { holes.is_empty() } else if kind == "vcarve" { vr.is_empty() } else { !by_pass && jobs.is_empty() } {
-            // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
-            if kind == "pocket" && !by_pass && strategy::pocket::try_rest_fallback(&mut e, &mut ts, &mut notes, data, o, k, &pre, &ctx, &region, tool, dia, sz, ku, un) {
-                any = true;
-                continue;
-            }
-            notes.push(no_toolpath_reason(data, k, kind, tool, &region, &closed, ku, un).unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])));
-            continue;
-        }
-        if tabs_req && !tabs_on { notes.push(tr_f("{pre}tabs skipped: the tab height must be smaller than the cut depth.", &[("pre", &pre)])); }
-        if tabs_on {
-            if let Some(tp) = &o.p.tab_pts {
-                let pts: Vec<[f64; 2]> = tp.iter().filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0)).collect();
-                assign_manual_tabs(&ctx, &mut jobs, &pts, &mut notes, &pre);
-                assign_manual_tabs(&ctx, &mut fin, &pts, &mut Vec::new(), &pre);
-            }
-        }
-
-        select_tool(&mut e, &mut ts, tool, sz, &num(fl(dia)), un);
-        e.op_comment(format!("Operation {}: {}, tool {} {}{}", k + 1, kind, num(fl(dia)), un,
-            if geo.cone { format!(", {} deg", num(if tool.angle != 0.0 { tool.angle } else { 60.0 })) } else { String::new() }));
-
-        if kind == "drill" {
-            strategy::drill::emit_drill(&mut e, data, &holes, &zs, z0, sz, plunge);
-        } else if kind == "vcarve" {
-            strategy::vcarve::emit_vcarve(&mut e, &mut ts, data, k, &vr, &mut flat_clear, ctx.rev, z0, sz, plunge, feed);
-        } else if by_pass {
-            strategy::profile::emit_by_pass(&mut e, &ctx, &geo, &region, &closed, &open, &zs);
-        } else if kind == "pocket" {
-            strategy::pocket::emit_pocket(&mut e, &mut ts, &mut notes, data, o, k, &ctx, &mut jobs, &mut fin, &region, &zs, &fz, tool);
-        } else {
-            strategy::profile::emit_profile(&mut e, &ctx, &mut jobs, &mut fin, &region, &zs, &fz, o.p.f_pass.is_some(), k);
-        }
-        if e.helix_skipped > 0 {
-            notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &e.helix_skipped)]));
-            e.helix_skipped = 0;
-        }
-        if e.lead_skipped > 0 {
-            notes.push(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &e.lead_skipped)]));
-            e.lead_skipped = 0;
-        }
-        // a pause the operator asked for: lift, stop the spindle, wait; the next operation starts the spindle again
-        op_pause(&mut e, &mut ts, o, k, sz);
-        any = true;
+        marks.extend(planned.marks);
+        e.emit_op(&mut ts, &planned.path, &planned.tools);
+        debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
+        if planned.produced { any = true; }
     }
     e.end_op();
     if !any {
@@ -635,7 +501,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         e.time += after - before;
         e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
     }
-    Ok(Output { lines, source, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: e.marks, numbered, extension, line_ending, comments: caps.comments })
+    Ok(Output { lines, source, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: marks, numbered, extension, line_ending, comments: caps.comments })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
@@ -690,6 +556,7 @@ mod to_fixed_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::{self, Path};
     use strategy::vcarve::{floor_left, floor_rings};
     #[test]
     fn the_finishing_pass_goes_full_depth_or_in_its_own_steps() {
@@ -835,5 +702,159 @@ mod tests {
         assert!((g.r_at(1.5) - 1.5).abs() < 1e-9);
         assert!((g.r_at(10.0) - 3.0).abs() < 1e-9);
         assert!((g.z_full - 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_op_kind_has_exactly_one_strategy() {
+        let mut seen = std::collections::HashSet::new();
+        for s in STRATEGIES {
+            assert!(!s.kinds().is_empty(), "a strategy must declare at least one kind");
+            for &k in s.kinds() {
+                assert!(seen.insert(k), "duplicate strategy registration for kind {k:?}");
+            }
+        }
+        for &(kind, _) in crate::objects::OP_KINDS {
+            let matches: Vec<_> = STRATEGIES.iter().filter(|s| s.kinds().contains(&kind)).collect();
+            assert_eq!(matches.len(), 1, "OP_KINDS entry {kind:?} matched {} strategies", matches.len());
+        }
+        assert_eq!(seen.len(), crate::objects::OP_KINDS.len(), "STRATEGIES and OP_KINDS must cover the exact same kinds");
+    }
+
+    #[test]
+    fn unknown_operation_kind_is_refused_with_its_name() {
+        let mut d = crate::shapes::blank_project().data;
+        d.loops.clear();
+        d.loops.push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
+        d.ops.clear();
+        let tool = d.tools[0].id.clone();
+        let mut p = crate::shapes::default_op_params(&tool);
+        p.kind = "spiral".into();
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
+        let err = generate(&d, Units::Metric).expect_err("unknown operation kind must be refused");
+        assert!(err.contains("spiral"), "error must name the unknown kind, got: {err}");
+    }
+
+    #[test]
+    fn strategies_and_dressups_do_not_import_post_events_or_emitter() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath");
+        let mut files: Vec<std::path::PathBuf> = vec![root.join("cut.rs")];
+        for dir in ["strategy", "dressup"] {
+            let d = root.join(dir);
+            if d.is_dir() {
+                for ent in std::fs::read_dir(&d).expect("read dir") {
+                    let p = ent.expect("dir entry").path();
+                    if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+                        files.push(p);
+                    }
+                }
+            }
+        }
+        let forbidden = ["crate::post", "crate::program::Event", "emit::Em", "super::emit", "super::super::emit"];
+        let mut bad = Vec::new();
+        for f in files {
+            let src = std::fs::read_to_string(&f).expect("read source");
+            for (i, line) in src.lines().enumerate() {
+                let t = line.trim();
+                if t.starts_with("//") { continue; }
+                if t.starts_with("use ") || t.starts_with("pub use ") || t.starts_with("pub(") && t.contains(" use ") {
+                    for &pat in &forbidden {
+                        if t.contains(pat) {
+                            bad.push(format!("{}:{}: forbidden import `{pat}` in `{t}`", f.display(), i + 1));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "dependency boundary violations:\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn oppath_end_matches_emitter_position_across_ops_and_posts() {
+        let verify_project = |data: &ProjectData, units: Units, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>| {
+            let mut machine = data.machine.clone().unwrap_or_default();
+            crate::machines::normalize(&mut machine);
+            let st = &data.stock;
+            let sz_init = data.job.safe + if data.job.air { 10.0 } else { 0.0 };
+            let (ox, oy) = zero_offsets(st);
+            let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
+            let caps = post.caps();
+            let manual_spindle = caps.spindle == SpindleCtl::Manual;
+            let ku = units.factor();
+            let imp = units == Units::Imperial;
+            let mut e = Em {
+                ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox, oy, zt, ku, imp,
+                rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle,
+                atc: caps.tool_change_halts(), length_offset: caps.length_offset, rearm: false,
+                stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
+                change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt),
+                used: vec![], known: [false; 2],
+            };
+            let mut ts = ToolSt::default();
+            let cancel = Cancel::never();
+            for (k, o) in data.ops.iter().enumerate() {
+                e.oi = k;
+                let strat = strategy::find(&o.p.kind, k).expect("known kind");
+                let input = OpInput {
+                    k, op: o,
+                    shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
+                    tools: OpTools {
+                        main: data.tools.iter().find(|t| t.id == o.p.tool),
+                        second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+                        detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
+                    },
+                    data, machine: &machine, units,
+                };
+                let prep = strat.prepare(&input, &cancel).expect("prepare");
+                let planned = strat.plan(&prep, &input, e.cur).expect("plan");
+                e.emit_op(&mut ts, &planned.path, &planned.tools);
+                assert_eq!(planned.path.end, e.cur, "OpPath.end != Em.cur on op {} ({}) post {}", k + 1, o.p.kind, post.name());
+            }
+        };
+
+        let grbl = crate::post::for_machine(&Machine::default()).expect("grbl");
+        let empty_props = std::collections::BTreeMap::new();
+        for kind in [crate::sample::Kind::NamePlate, crate::sample::Kind::Box, crate::sample::Kind::Oval, crate::sample::Kind::Relief] {
+            let mut p = crate::shapes::blank_project();
+            crate::sample::fill_kind(&mut p.data, false, kind).expect("sample");
+            verify_project(&p.data, Units::Metric, &*grbl, &empty_props);
+        }
+        // Drill + pen + TX-35 with length_offset = true and park_z
+        verify_project(&drill_project(3.0, None), Units::Metric, &*grbl, &empty_props);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pen_json = std::fs::read_to_string(root.join("tests/data/hardware_pen_test.project.json")).expect("pen project");
+        let pen: ProjectFile = serde_json::from_str(&pen_json).expect("parse pen");
+        verify_project(&pen.data, Units::Metric, &*grbl, &empty_props);
+        let tx_json = std::fs::read_to_string(root.join("tests/data/tx35_two_tools.project.json")).expect("tx35 project");
+        let mut tx: ProjectFile = serde_json::from_str(&tx_json).expect("parse tx35");
+        let (tx_machine, _) = crate::machines::read_folder(&root.join("examples/machines/tx35"), "tx35").expect("tx35 machine");
+        let tx_post = crate::post::for_machine(&tx_machine).expect("tx35 post");
+        tx.data.machine = Some(tx_machine.clone());
+        verify_project(&tx.data, Units::Metric, &*tx_post, &tx_machine.post_props);
+    }
+
+    #[test]
+    fn emit_op_records_trochoid_ranges_from_loop_moves() {
+        use oppath::{MoveKind, PathBuilder};
+        let tool = Tool { id: "t1".into(), name: "Flat 6".into(), sys: "mm".into(), shape: "flat".into(), angle: 0.0, flutes: 2, dia: 6.0, rpm: 12000.0, feed: 1000.0, plunge: 300.0, so: 40.0, pd: 3.0, notes: String::new(), tip: 0.0, arc: 0.0, concave: false, flute: 0.0, shank: 0.0, stick: 0.0, color: None, number: None, length_offset: None };
+        let mut b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
+        b.tool(0, 5.0);
+        b.rapid(Some(10.0), Some(10.0), None, MoveKind::Approach);
+        b.feed(None, None, Some(-1.0), 300.0, MoveKind::Plunge);
+        b.pn = 1;
+        b.feed(Some(11.0), Some(10.0), Some(-1.0), 1000.0, MoveKind::Loop);
+        b.feed(Some(12.0), Some(11.0), Some(-1.0), 1000.0, MoveKind::Loop);
+        b.rapid(None, None, Some(5.0), MoveKind::Retract);
+        let (path, ..) = b.finish();
+
+        let mut e = Em {
+            ev: vec![], cur: [0.0, 0.0, 5.0], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox: 0.0, oy: 0.0, zt: 0.0, ku: 1.0, imp: false,
+            rap: 3000.0, tsc: 1.0, spin: 0.0, rates: crate::motion::Rates::default(), capped: 0, manual_spindle: false, atc: false, length_offset: false, rearm: false, stop_prop: None, change_z: None, used: vec![], known: [false; 2],
+        };
+        let mut ts = ToolSt::default();
+        e.emit_op(&mut ts, &path, &[Some((tool, None)), None, None]);
+        assert_eq!(e.troch.len(), 1);
+        let (from, to) = e.troch[0];
+        assert!(from < to && to < e.ev.len(), "expected trochoid range before final retract: {:?}", e.troch);
+        assert_eq!(path.end, e.cur);
     }
 }

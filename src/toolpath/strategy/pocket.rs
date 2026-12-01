@@ -2,64 +2,203 @@
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::cut::{finish_pass, mk_jobs, run_jobs, Job, OpCtx};
-use super::super::emit::{op_pause, select_tool, tool_label, Em, ToolSt};
+use super::super::cut::{finish_pass, mk_jobs, no_toolpath_reason, run_jobs, Job, OpCtx};
 use super::super::geom::narrowest_width;
-use super::super::{num, to_fixed};
+use super::super::oppath::{Cancel, GenError, PathBuilder};
+use super::super::{num, to_fixed, tool_label, ToolGeo};
+use super::profile::{emit_by_pass, prepare_jobs};
+use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
+use std::sync::Arc;
 
-/// Rest machining of a pocket: after the main cutter, a smaller flat cutter visits only what the main one could not reach.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::toolpath) fn rest_pass(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, o: &Operation, k: usize, main: &OpCtx, region: &[Path], tool: &Tool, id: &str) {
+pub(in crate::toolpath) struct Pocket;
+
+struct RestPlan {
+    tool: Tool,
+    area: Vec<Path>,
+    ctx: OpCtx,
+    jobs: Vec<Job>,
+    zs: Vec<f64>,
+}
+
+struct PocketReady {
+    tool: Tool,
+    geo: ToolGeo,
+    ctx: OpCtx,
+    by_pass: bool,
+    jobs: Vec<Job>,
+    fin: Vec<Job>,
+    region: Vec<Path>,
+    closed: Vec<Path>,
+    open: Vec<Path>,
+    zs: Vec<f64>,
+    fz: Vec<f64>,
+    rest: Option<RestPlan>,
+}
+
+enum PocketPrep {
+    Empty,
+    /// Main tool was too wide; the whole pocket is cut with the Corners (rest) tool alone.
+    RestOnly(Box<(RestPlan, f64)>),
+    Ready(Box<PocketReady>),
+}
+
+/// Prepares the rest-machining cleanup pass for a pocket, pushing any skip notes into `notes`.
+fn prepare_rest(
+    input: &OpInput,
+    main: &OpCtx,
+    region: &[Path],
+    tool: &Tool,
+    notes: &mut Vec<String>,
+) -> Option<RestPlan> {
+    let (o, k) = (input.op, input.k);
     let pre = format!("Op {}: ", k + 1);
-    let (ku, un) = (e.ku, if e.imp { "in" } else { "mm" });
-    let Some(rt) = data.tools.iter().find(|t| t.id == id) else { notes.push(tr_f("{pre}rest machining skipped: its tool is not in the tool list.", &[("pre", &pre)])); return };
-    if rt.shape != "flat" || tool.shape != "flat" { notes.push(tr_f("{pre}rest machining needs flat end mills (the main tool and the cleanup tool).", &[("pre", &pre)])); return; }
-    if rt.dia >= tool.dia - 1e-9 { notes.push(tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)])); return; }
-    if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) { notes.push(tr_f("{pre}rest machining skipped: check the cleanup tool's values.", &[("pre", &pre)])); return; }
+    let ku = input.units.factor();
+    let un = input.units.name();
+    let Some(rt) = input.tools.second else {
+        notes.push(tr_f("{pre}rest machining skipped: its tool is not in the tool list.", &[("pre", &pre)]));
+        return None;
+    };
+    if rt.shape != "flat" || tool.shape != "flat" {
+        notes.push(tr_f("{pre}rest machining needs flat end mills (the main tool and the cleanup tool).", &[("pre", &pre)]));
+        return None;
+    }
+    if rt.dia >= tool.dia - 1e-9 {
+        notes.push(tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]));
+        return None;
+    }
+    if !(rt.dia > 0.0 && rt.so > 0.0 && rt.feed > 0.0 && rt.plunge > 0.0 && rt.pd > 0.0) {
+        notes.push(tr_f("{pre}rest machining skipped: check the cleanup tool's values.", &[("pre", &pre)]));
+        return None;
+    }
     let area = crate::rest::cleanup_region(region, tool.dia / 2.0, rt.dia / 2.0);
-    if area.is_empty() { notes.push(tr_f("{pre}rest machining: nothing is left for the {v} {un} tool to clear.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)])); return; }
+    if area.is_empty() {
+        notes.push(tr_f("{pre}rest machining: nothing is left for the {v} {un} tool to clear.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)]));
+        return None;
+    }
     let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd).min(rt.pd);
     let nz = (o.p.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
     let zs: Vec<f64> = (0..nz).map(|i| -(o.p.depth / nz as f64) * (i as f64 + 1.0)).collect();
     let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: main.ramp, rev: main.rev, helix: None, adapt: false, z0: main.z0, sz: main.sz, zs: zs.clone(),
         tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None };
-    let mut jobs = mk_jobs(&rctx, &area, &[], &[], rt.dia / 2.0);
-    if jobs.is_empty() { notes.push(tr_f("{pre}rest machining: what is left is too narrow for the {v} {un} tool.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)])); return; }
-    select_tool(e, ts, rt, main.sz, &num(to_fixed(rt.dia / ku, 4)), un);
-    e.op_comment(format!("Operation {}: pocket, corners and narrow parts, tool {} {}", k + 1, num(to_fixed(rt.dia / ku, 4)), un));
-    e.alt = true;
-    run_jobs(e, &rctx, &mut jobs, &area, &zs, &[]);
-    e.alt = false;
-}
-
-/// A pocket the main tool is too wide for is cut whole by its Corners tool, when it has one. Returns true when it cut something.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::toolpath) fn try_rest_fallback(
-    e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, o: &Operation, k: usize, pre: &str,
-    ctx: &OpCtx, region: &[Path], tool: &Tool, dia: f64, sz: f64, ku: f64, un: &str,
-) -> bool {
-    if let Some(id) = o.p.rest.as_deref() {
-        let before = e.moves.len();
-        rest_pass(e, ts, notes, data, o, k, ctx, region, tool, id);
-        if e.moves.len() > before {
-            let rn = data.tools.iter().find(|t| t.id == id).map(|t| tool_label(&t.name)).unwrap_or_default();
-            notes.push(tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
-                &[("pre", &pre), ("tool", &tool_label(&tool.name)), ("w", &num(to_fixed(narrowest_width(region, dia) / ku, 2))), ("un", &un), ("corners", &rn)]));
-            op_pause(e, ts, o, k, sz);
-            return true;
-        }
+    let jobs = mk_jobs(&rctx, &area, &[], &[], rt.dia / 2.0);
+    if jobs.is_empty() {
+        notes.push(tr_f("{pre}rest machining: what is left is too narrow for the {v} {un} tool.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)]));
+        return None;
     }
-    false
+    Some(RestPlan { tool: rt.clone(), area, ctx: rctx, jobs, zs })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::toolpath) fn emit_pocket(
-    e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, o: &Operation, k: usize,
-    ctx: &OpCtx, jobs: &mut [Job], fin: &mut [Job], region: &[Path], zs: &[f64], fz: &[f64], tool: &Tool,
-) {
-    run_jobs(e, ctx, jobs, region, zs, &[]);
-    finish_pass(e, ctx, fin, region, fz, o.p.f_pass.is_some(), k);
-    if let Some(id) = o.p.rest.as_deref() {
-        rest_pass(e, ts, notes, data, o, k, ctx, region, tool, id);
+fn emit_rest(b: &mut PathBuilder, k: usize, rp: &RestPlan, sz: f64, units: Units, tools: &mut ResolvedTools) {
+    let ku = units.factor();
+    let un = units.name();
+    let dia_txt = num(to_fixed(rp.tool.dia / ku, 4));
+    tools[1] = Some((rp.tool.clone(), Some(4)));
+    b.tool(1, sz);
+    b.op_comment(format!("Operation {}: pocket, corners and narrow parts, tool {} {}", k + 1, dia_txt, un));
+    let mut jobs = rp.jobs.clone();
+    run_jobs(b, &rp.ctx, &mut jobs, &rp.area, &rp.zs, &[]);
+}
+
+impl Strategy for Pocket {
+    fn kinds(&self) -> &'static [&'static str] { &["pocket"] }
+
+    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+        let (data, o, k) = (input.data, input.op, input.k);
+        let pre = format!("Op {}: ", k + 1);
+        let ku = input.units.factor();
+        let un = input.units.name();
+        let imp = input.units == Units::Imperial;
+        let mut notes = Vec::new();
+        let Some(setup) = prepare_cut(input, "pocket", "", &mut notes)? else {
+            return Ok(Prepared { notes, inner: Arc::new(PocketPrep::Empty) });
+        };
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+
+        let mut by_pass = false;
+        let (jobs, fin) = if setup.geo.cone {
+            by_pass = true;
+            notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(setup.geo.shape.label()))]));
+            notes.push(tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)]));
+            (Vec::new(), Vec::new())
+        } else {
+            prepare_jobs(o, "pocket", &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes)
+        };
+
+        if !by_pass && jobs.is_empty() {
+            // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
+            if o.p.rest.is_some() {
+                if let Some(rp) = prepare_rest(input, &setup.ctx, &setup.region, &setup.tool, &mut notes) {
+                    let rn = tool_label(&rp.tool.name);
+                    notes.push(tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
+                        &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(narrowest_width(&setup.region, setup.tool.dia) / ku, 2))), ("un", &un), ("corners", &rn)]));
+                    return Ok(Prepared { notes, inner: Arc::new(PocketPrep::RestOnly(Box::new((rp, setup.sz)))) });
+                }
+            }
+            notes.push(no_toolpath_reason(data, k, "pocket", &setup.tool, &setup.region, &setup.closed, ku, un)
+                .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])));
+            return Ok(Prepared { notes, inner: Arc::new(PocketPrep::Empty) });
+        }
+
+        let rest = if !by_pass && o.p.rest.is_some() {
+            if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+            prepare_rest(input, &setup.ctx, &setup.region, &setup.tool, &mut notes)
+        } else { None };
+
+        Ok(Prepared {
+            notes,
+            inner: Arc::new(PocketPrep::Ready(Box::new(PocketReady {
+                tool: setup.tool,
+                geo: setup.geo,
+                ctx: setup.ctx,
+                by_pass,
+                jobs,
+                fin,
+                region: setup.region,
+                closed: setup.closed,
+                open: setup.open,
+                zs: setup.zs,
+                fz: setup.fz,
+                rest,
+            }))),
+        })
+    }
+
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+        let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
+            return Err(GenError::Failed("internal: wrong prepared state for Pocket".into()));
+        };
+        let (o, k) = (input.op, input.k);
+        match pp {
+            PocketPrep::Empty => Ok(Planned::empty(from)),
+            PocketPrep::RestOnly(boxed) => {
+                let (rp, sz) = &**boxed;
+                let mut b = PathBuilder::new(k, from);
+                let mut tools: ResolvedTools = [None, None, None];
+                emit_rest(&mut b, k, rp, *sz, input.units, &mut tools);
+                b.pause(o, k, *sz);
+                let (path, marks, lead_skipped, helix_skipped) = b.finish();
+                Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
+            }
+            PocketPrep::Ready(ready) => {
+                let mut b = PathBuilder::new(k, from);
+                let mut tools: ResolvedTools = [Some((ready.tool.clone(), None)), None, None];
+                b.tool(0, ready.ctx.sz);
+                b.op_comment(op_header_comment(k, "pocket", &ready.tool, &ready.geo, input.units));
+                if ready.by_pass {
+                    emit_by_pass(&mut b, &ready.ctx, &ready.geo, &ready.region, &ready.closed, &ready.open, &ready.zs);
+                } else {
+                    let mut jobs = ready.jobs.clone();
+                    let mut fin = ready.fin.clone();
+                    run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &[]);
+                    finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
+                    if let Some(rp) = &ready.rest {
+                        emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);
+                    }
+                }
+                b.pause(o, k, ready.ctx.sz);
+                let (path, marks, lead_skipped, helix_skipped) = b.finish();
+                Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
+            }
+        }
     }
 }

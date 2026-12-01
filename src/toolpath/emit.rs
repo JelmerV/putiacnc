@@ -1,19 +1,19 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
 use crate::model::*;
 use crate::program::{CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
-use super::{num, to_fixed, tool_label, Move, TabMark};
+use super::{num, to_fixed, tool_label, Move};
 
 /// The emitter: walks the toolpath and pushes events (`program.rs`). It decides which axes a move writes, when the feed is written,
 /// and keeps the move list and the time estimate; the post writes the text afterwards. What it emits depends on the post's
 /// capabilities (`crate::post::Caps`), never on which controller it is.
 pub(super) struct Em {
     pub(super) ev: Vec<Event>, pub(super) cur: [f64; 3], pub(super) lf: Option<f64>, pub(super) time: f64, pub(super) tc: f64, pub(super) pn: usize, pub(super) oi: usize, pub(super) lap: bool, pub(super) pw: Option<(usize, usize, bool)>,
-    pub(super) moves: Vec<Move>, pub(super) last_ring: Option<(f64, Vec<[f64; 2]>)>, pub(super) link_ok: bool,
+    pub(super) moves: Vec<Move>,
     /// Event ranges of trochoidal loops (fitted as arcs when the machine does no arcs otherwise).
     pub(super) troch: Vec<(usize, usize)>,
     /// The number of events up to and including the last move: what comes after it is scanned for a halt.
     pub(super) last_ev: usize,
-    pub(super) alt: bool, pub(super) det: bool, pub(super) marks: Vec<TabMark>, pub(super) lead_skipped: usize, pub(super) helix_skipped: usize, pub(super) ox: f64, pub(super) oy: f64, pub(super) zt: f64, pub(super) ku: f64, pub(super) imp: bool, pub(super) rap: f64, pub(super) tsc: f64, pub(super) spin: f64, pub(super) rates: crate::motion::Rates, pub(super) capped: usize,
+    pub(super) alt: bool, pub(super) det: bool, pub(super) ox: f64, pub(super) oy: f64, pub(super) zt: f64, pub(super) ku: f64, pub(super) imp: bool, pub(super) rap: f64, pub(super) tsc: f64, pub(super) spin: f64, pub(super) rates: crate::motion::Rates, pub(super) capped: usize,
     /// `caps.spindle = manual`: the operator starts and stops the spindle when the program stops and asks.
     pub(super) manual_spindle: bool,
     /// `caps.tool_change = atc`: the controller changes the tool itself (no stop for the operator), and the machine stands still there.
@@ -95,8 +95,6 @@ impl Em {
     }
     /// A comment line (`text` without its brackets).
     pub(super) fn comment(&mut self, kind: CommentKind, text: String) { self.ev.push(Event::Comment { text, kind }); }
-    /// What an operation does, as a comment.
-    pub(super) fn op_comment(&mut self, text: String) { self.comment(CommentKind::Operation, text); }
     /// A stop for the operator, with a message (the post writes it in its own form).
     pub(super) fn stop(&mut self, msg: &str) { self.ev.push(Event::Stop { message: msg.to_string(), optional: false }); }
     /// The spindle starts at `rpm`, or, when the operator runs the spindle (`caps.spindle = manual`), a stop that asks them to.
@@ -282,18 +280,4 @@ pub(super) fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
     }
     e.comment(CommentKind::Info, "Pen: the spindle stays off".into());
     st.d = Some(tool.dia); st.r = None; st.t = Some(tool.id.clone()); e.lf = None;
-}
-
-/// A pause the operator asked for after an operation: lift, stop the spindle (if there is one), wait.
-pub(super) fn op_pause(e: &mut Em, ts: &mut ToolSt, o: &Operation, k: usize, sz: f64) {
-    if let Some(msg) = &o.p.pause {
-        let msg: String = msg.replace(['″', '"'], "in").replace(['(', ')'], "-").chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect::<String>().trim().chars().take(80).collect();
-        e.rapid(None, None, Some(sz));
-        if ts.spun { e.spindle_off(); }
-        let msg = if msg.is_empty() { format!("Operation {} done: resume when ready", k + 1) } else { msg };
-        let msg = if e.manual_spindle && ts.spun { format!("Stop the spindle. {msg}") } else { msg };
-        e.stop(&msg);
-        ts.r = None;
-        e.lf = None;
-    }
 }

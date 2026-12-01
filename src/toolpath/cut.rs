@@ -2,11 +2,12 @@
 use crate::clip::{self, Path};
 use crate::i18n::tr_nf;
 use crate::model::*;
-use super::emit::Em;
 use super::geom::{clean_paths, component_of, dist2, group_by_component, inside_eo, narrowest_width, nearest_on_ring, nearest_order, off, off_raw, path_f, point_at, ring_from, start_mid_edge, S};
+use super::oppath::{MoveKind, PathBuilder};
 use super::{num, to_fixed, tool_label, TabMark};
 
 /// `gen` is the generation of a pocket ring: 0 for the rings next to the walls, 1 for the rings inside those, and so on.
+#[derive(Clone)]
 pub(super) struct Job {
     pub(super) p: Path, pub(super) closed: bool, pub(super) pocket: bool, pub(super) gen: usize, pub(super) iv: Option<Option<Vec<[f64; 2]>>>,
     /// Trochoidal clearing: this ring is cut as a string of loops. `skin`: the last, plain ring along the walls. `entry`: a ring with no cleared
@@ -14,8 +15,9 @@ pub(super) struct Job {
     pub(super) troch: bool, pub(super) skin: bool, pub(super) entry: bool,
 }
 
-pub(super) struct OpCtx<'a> {
-    pub(super) kind: &'a str, pub(super) dia: f64, pub(super) so: f64, pub(super) plunge: f64, pub(super) feed: f64, pub(super) ramp: bool, pub(super) rev: bool,
+#[derive(Clone)]
+pub(super) struct OpCtx {
+    pub(super) kind: &'static str, pub(super) dia: f64, pub(super) so: f64, pub(super) plunge: f64, pub(super) feed: f64, pub(super) ramp: bool, pub(super) rev: bool,
     /// Helical entry: the circle's diameter (% of the tool) and the steepest angle (degrees).
     pub(super) helix: Option<(f64, f64)>,
     /// Adaptive clearing: the inner rings of a pocket have their corners rounded.
@@ -131,11 +133,11 @@ pub fn finish_depths(zs: &[f64], flute: f64, want: Option<f64>) -> (Vec<f64>, bo
 
 /// The finishing pass of walls the depth passes left stock on, at the depths `fz` (`finish_depths`): each step only takes the thin stock
 /// off, so it can go deeper than the passes before it. `own`: the operation chose its steps (the comment counts them).
-pub(super) fn finish_pass(e: &mut Em, c: &OpCtx, fin: &mut [Job], region: &[Path], fz: &[f64], own: bool, k: usize) {
+pub(super) fn finish_pass(b: &mut PathBuilder, c: &OpCtx, fin: &mut [Job], region: &[Path], fz: &[f64], own: bool, k: usize) {
     if fin.is_empty() || fz.is_empty() { return; }
-    e.op_comment(format!("Operation {}: finishing pass to size{}", k + 1, if fz.len() == 1 { ", full depth".to_string() } else if own { format!(", {} steps", fz.len()) } else { String::new() }));
+    b.op_comment(format!("Operation {}: finishing pass to size{}", k + 1, if fz.len() == 1 { ", full depth".to_string() } else if own { format!(", {} steps", fz.len()) } else { String::new() }));
     let guard: Vec<Path> = fin.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
-    run_jobs(e, c, fin, region, fz, &guard);
+    run_jobs(b, c, fin, region, fz, &guard);
 }
 
 /// The order in which one piece of a pocket's rings are cut: each ring right after the one next to it on the outside (its parent, the ring it
@@ -168,7 +170,7 @@ fn ring_order(jobs: &[Job], all: &[usize], rev: bool) -> Vec<usize> {
     order
 }
 
-pub(super) fn run_jobs(e: &mut Em, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64], guard: &[Path]) {
+pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64], guard: &[Path]) {
     if c.kind == "pocket" {
         let groups = if jobs.len() > 1 {
             let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry(j, c.rev)).collect();
@@ -183,19 +185,19 @@ pub(super) fn run_jobs(e: &mut Em, c: &OpCtx, jobs: &mut [Job], region: &[Path],
         for &z in zs {
             let order: Vec<usize> = if groups.len() > 1 {
                 let gs: Vec<[f64; 2]> = groups.iter().map(|g| entry(&jobs[g[0]], c.rev)).collect();
-                nearest_order(&gs, [e.cur[0], e.cur[1]])
+                nearest_order(&gs, [b.cur[0], b.cur[1]])
             } else { (0..groups.len()).collect() };
-            e.link_ok = true;
-            for gi in order { for &ji in &orders[gi] { cut(e, c, &mut jobs[ji], &[z], guard); } }
-            e.link_ok = false;
-            if e.last_ring.take().is_some() { e.rapid(None, None, Some(c.sz)); }
+            b.link_ok = true;
+            for gi in order { for &ji in &orders[gi] { cut(b, c, &mut jobs[ji], &[z], guard); } }
+            b.link_ok = false;
+            if b.last_ring.take().is_some() { b.rapid(None, None, Some(c.sz), MoveKind::Retract); }
         }
         return;
     }
     // inside-before-outside: job i must wait for every other job whose start lies within it (only for profiles; a line has no inside)
     let n = jobs.len();
     if !(2..=600).contains(&n) || c.kind == "online" || c.kind == "drill" {
-        for j in jobs.iter_mut() { cut(e, c, j, zs, guard); }
+        for j in jobs.iter_mut() { cut(b, c, j, zs, guard); }
         return;
     }
     let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry(j, c.rev)).collect();
@@ -208,19 +210,19 @@ pub(super) fn run_jobs(e: &mut Em, c: &OpCtx, jobs: &mut [Job], region: &[Path],
     }
     let mut done = vec![false; n];
     for _ in 0..n {
-        let at = [e.cur[0], e.cur[1]];
+        let at = [b.cur[0], b.cur[1]];
         let pick = (0..n).filter(|&i| !done[i] && waits_for[i].iter().all(|&k| done[k]))
             .min_by(|&a, &b| dist2(starts[a], at).partial_cmp(&dist2(starts[b], at)).unwrap_or(std::cmp::Ordering::Equal))
             // two paths that contain each other's start (overlapping shapes): the plain order breaks the tie
             .or_else(|| (0..n).find(|&i| !done[i]));
         let Some(i) = pick else { break };
         done[i] = true;
-        cut(e, c, &mut jobs[i], zs, guard);
+        cut(b, c, &mut jobs[i], zs, guard);
     }
 }
 
 
-fn tab_iv(e: &mut Em, c: &OpCtx, job: &mut Job, pts: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
+fn tab_iv(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, pts: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
     if let Some(iv) = &job.iv { return iv.clone(); }
     let mut lp = 0.0;
     for i in 1..pts.len() { lp += (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); }
@@ -229,19 +231,19 @@ fn tab_iv(e: &mut Em, c: &OpCtx, job: &mut Job, pts: &[[f64; 2]]) -> Option<Vec<
     if n < 1.0 { job.iv = Some(None); return None; }
     let mut iv = Vec::new();
     for q in 0..(n as usize) { let c0 = (q as f64 + 0.5) * lp / n; iv.push([c0 - len / 2.0, c0 + len / 2.0]); }
-    for [a, b] in &iv { if let Some((mid, dir)) = point_at(pts, (a + b) / 2.0) { e.marks.push(TabMark { op: e.oi, mid, dir }); } }
+    for [a, bpt] in &iv { if let Some((mid, dir)) = point_at(pts, (a + bpt) / 2.0) { b.marks.push(TabMark { op: b.oi, mid, dir }); } }
     job.iv = Some(Some(iv.clone()));
     Some(iv)
 }
 
 
-fn tab_pass(e: &mut Em, c: &OpCtx, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
+fn tab_pass(b: &mut PathBuilder, c: &OpCtx, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
     let mut cum = vec![0.0];
     for i in 1..pts.len() { let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); cum.push(l); }
     let mut bps: Vec<(f64, bool)> = Vec::new();
-    for [a, b] in iv { bps.push((*a, true)); bps.push((*b, false)); }
+    for [a, bpt] in iv { bps.push((*a, true)); bps.push((*bpt, false)); }
     let (mut bi, mut cur) = (0usize, false);
-    e.feed(None, None, Some(c.z0 + z), c.plunge);
+    b.feed(None, None, Some(c.z0 + z), c.plunge, MoveKind::Plunge);
     for i in 1..pts.len() {
         while bi < bps.len() && bps[bi].0 <= cum[i] + 1e-9 {
             let (s, t) = bps[bi]; bi += 1;
@@ -249,11 +251,11 @@ fn tab_pass(e: &mut Em, c: &OpCtx, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
             let u = if d != 0.0 { (s - cum[i - 1]) / d } else { 0.0 };
             let x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u;
             let y = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u;
-            e.feed(Some(x), Some(y), Some(c.z0 + if cur { c.ztab } else { z }), c.feed);
+            b.feed(Some(x), Some(y), Some(c.z0 + if cur { c.ztab } else { z }), c.feed, MoveKind::Cut);
             cur = t;
-            e.feed(None, None, Some(c.z0 + if cur { c.ztab } else { z }), c.plunge);
+            b.feed(None, None, Some(c.z0 + if cur { c.ztab } else { z }), c.plunge, if cur { MoveKind::TabUp } else { MoveKind::TabDown });
         }
-        e.feed(Some(pts[i][0]), Some(pts[i][1]), Some(c.z0 + if cur { c.ztab } else { z }), c.feed);
+        b.feed(Some(pts[i][0]), Some(pts[i][1]), Some(c.z0 + if cur { c.ztab } else { z }), c.feed, MoveKind::Cut);
     }
 }
 
@@ -448,25 +450,20 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
 
 /// A run of cutting moves along `pts` at depth `z`. With the corner slowdown on, the moves just before and after a sharp turn go at a lower
 /// feed: the tool is buried deeper in the material there than along a straight edge.
-fn flat_run(e: &mut Em, c: &OpCtx, pts: &[[f64; 2]], closed: bool, z: f64, loops: bool) {
+fn flat_run(b: &mut PathBuilder, c: &OpCtx, pts: &[[f64; 2]], closed: bool, z: f64, loops: bool) {
     if let (true, Some((rl, adv))) = (loops, c.troch) {
         let t = trochoid(pts, rl, adv);
-        // the loops are circles, which the post's arc fitting writes as G2/G3; the 8 events before them tell it where the tool is (the
-        // operation markers write no line, so they are not counted)
-        let floor = e.troch.last().map_or(0, |r| r.1);
-        let (mut from, mut n) = (e.ev.len(), 0);
-        while from > floor && n < 8 { from -= 1; if !e.ev[from].is_marker() { n += 1; } }
-        for q in &t { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed); }
-        e.troch.push((from, e.ev.len()));
+        // the emitter computes the trochoidal arc-fitting ranges from contiguous MoveKind::Loop runs
+        for q in &t { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed, MoveKind::Loop); }
         return;
     }
     let Some(&first) = pts.first() else { return };
-    e.feed(Some(first[0]), Some(first[1]), Some(c.z0 + z), c.feed);
+    b.feed(Some(first[0]), Some(first[1]), Some(c.z0 + z), c.feed, MoveKind::Cut);
     if c.slow <= 0.0 || pts.len() < 3 {
-        for q in &pts[1..] { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed); }
+        for q in &pts[1..] { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed, MoveKind::Cut); }
         return;
     }
-    for (q, slow) in slow_moves(pts, closed, c.dia * 0.75) { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), if slow { (c.feed * c.slow).max(1.0) } else { c.feed }); }
+    for (q, slow) in slow_moves(pts, closed, c.dia * 0.75) { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), if slow { (c.feed * c.slow).max(1.0) } else { c.feed }, MoveKind::Cut); }
 }
 
 /// A closed path (last point = first) walked as a string of circles: the tool goes once round a circle of radius `rl` centred on the path, steps
@@ -531,11 +528,11 @@ fn slow_moves(pts: &[[f64; 2]], closed: bool, reach: f64) -> Vec<([f64; 2], bool
     out
 }
 
-pub(super) fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path]) {
+pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path]) {
     let mut pts = path_f(&job.p, c.rev, job.closed);
     let lead = if c.lead > 0.0 && job.closed && !job.pocket {
         let l = make_lead(&pts, guard, c.kind == "inside", c.lead);
-        if l.is_none() { e.lead_skipped += 1; }
+        if l.is_none() { b.lead_skipped += 1; }
         l
     } else { None };
     // helical entry: a spiral down beside the start of the path (the first ring of a pocket, or a profile). A circle cannot touch a corner of
@@ -550,7 +547,7 @@ pub(super) fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Pat
                 let moved = start_mid_edge(&pts);
                 if let Some(h2) = make_helix(&moved, &g, waste_inside, r_max, r_min) { pts = moved; h = Some(h2); }
             }
-            if h.is_none() { e.helix_skipped += 1; }
+            if h.is_none() { b.helix_skipped += 1; }
             h
         }
         _ => None,
@@ -558,13 +555,13 @@ pub(super) fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Pat
     // a pocket ring that starts beside the ring just cut at this depth is reached by a feed move through the slot that ring left, at
     // depth: no climb to the safe height, no new plunge. The ring then starts where the tool arrives, the nearest point of its path.
     let mut linked = false;
-    if e.link_ok && job.pocket && job.gen > 0 && !job.entry && lead.is_none() && helix.is_none() && !c.tabs_on && zl.len() == 1 && pts.len() > 3 && (!c.ramp || c.so <= 45.0) {
-        if let Some((lz, lp)) = &e.last_ring {
-            let here = [e.cur[0], e.cur[1]];
+    if b.link_ok && job.pocket && job.gen > 0 && !job.entry && lead.is_none() && helix.is_none() && !c.tabs_on && zl.len() == 1 && pts.len() > 3 && (!c.ramp || c.so <= 45.0) {
+        if let Some((lz, lp)) = &b.last_ring {
+            let here = [b.cur[0], b.cur[1]];
             let (q, seg, d) = nearest_on_ring(&pts, here);
             let chip = c.dia * c.so / 100.0 * 1.25 + 0.05;
             let n = ((d / 0.4).ceil() as usize).max(1);
-            let ok = *lz == zl[0] && (e.cur[2] - (c.z0 + zl[0])).abs() < 1e-9 && d <= 2.0 * chip
+            let ok = *lz == zl[0] && (b.cur[2] - (c.z0 + zl[0])).abs() < 1e-9 && d <= 2.0 * chip
                 && (0..=n).all(|k| {
                     let u = k as f64 / n as f64;
                     let t = [here[0] + (q[0] - here[0]) * u, here[1] + (q[1] - here[1]) * u];
@@ -572,41 +569,41 @@ pub(super) fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Pat
                 });
             if ok {
                 pts = ring_from(&pts, seg, q);
-                e.pn = c.zs.iter().position(|&x| x == zl[0]).map(|i| i + 1).unwrap_or(0);
-                e.feed(Some(q[0]), Some(q[1]), None, c.feed);
+                b.pn = c.zs.iter().position(|&x| x == zl[0]).map(|i| i + 1).unwrap_or(0) as u32;
+                b.feed(Some(q[0]), Some(q[1]), None, c.feed, MoveKind::Link);
                 linked = true;
             }
         }
     }
     let a = lead.as_ref().map(|l| l.s).unwrap_or(pts[0]);
     if !linked {
-        e.rapid(None, None, Some(c.sz));
-        e.rapid(Some(a[0]), Some(a[1]), None);
+        b.rapid(None, None, Some(c.sz), MoveKind::Retract);
+        b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
     }
-    e.pn = 0;
+    b.pn = 0;
     // a pocket ring is cut one depth at a time: it ramps down from the depth before, through the air of the pass above it
     // With a stepover of 45 % of the tool or less (a margin under half), the start of an inner ring is inside the slot the ring outside it just cut (and
     // levelled), so only the rings next to the walls ramp; the others plunge there, through air, and cut flat.
     let inner_plunge = job.pocket && c.ramp && c.so <= 45.0;
     let mut pz = if job.pocket && c.ramp { zl.first().and_then(|z| c.zs.iter().position(|q| q == z)).and_then(|i| i.checked_sub(1)).map(|i| c.zs[i]).unwrap_or(0.0) } else { 0.0 };
     if !linked {
-        e.rapid(None, None, Some(c.z0 + 0.5));
-        e.feed(None, None, Some(c.z0), c.plunge);
-        if pz < 0.0 { e.feed(None, None, Some(c.z0 + pz), c.plunge); }
+        b.rapid(None, None, Some(c.z0 + 0.5), MoveKind::Approach);
+        b.feed(None, None, Some(c.z0), c.plunge, MoveKind::Plunge);
+        if pz < 0.0 { b.feed(None, None, Some(c.z0 + pz), c.plunge, MoveKind::Plunge); }
     }
     // whether the tool is at the end of an open line (so the next depth runs back along it)
     let mut at_end = false;
     for &z in zl {
-        e.pn = c.zs.iter().position(|&q| q == z).map(|i| i + 1).unwrap_or(0);
-        let tiv = if c.tabs_on && job.closed && z < c.ztab - 1e-9 { tab_iv(e, c, job, &pts) } else { None };
+        b.pn = c.zs.iter().position(|&q| q == z).map(|i| i + 1).unwrap_or(0) as u32;
+        let tiv = if c.tabs_on && job.closed && z < c.ztab - 1e-9 { tab_iv(b, c, job, &pts) } else { None };
         if let Some(l) = &lead {
             // back to the start of the arc (it is in the waste, so this is free air), down, and onto the line
-            e.feed(Some(l.s[0]), Some(l.s[1]), Some(c.z0 + pz), c.feed);
-            e.feed(None, None, Some(c.z0 + z), c.plunge);
-            for q in &l.arc_in { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed); }
+            b.feed(Some(l.s[0]), Some(l.s[1]), Some(c.z0 + pz), c.feed, MoveKind::LeadIn);
+            b.feed(None, None, Some(c.z0 + z), c.plunge, MoveKind::Plunge);
+            for q in &l.arc_in { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed, MoveKind::LeadIn); }
         }
         if let Some(iv) = tiv {
-            tab_pass(e, c, &pts, z, &iv);
+            tab_pass(b, c, &pts, z, &iv);
         } else if let (Some(h), Some((_, ang))) = (&helix, c.helix) {
             // down in a spiral at the start of the path (the tool is there, at the height of the pass above), a flat turn to clear the
             // floor of the hole, then the pass itself
@@ -617,42 +614,42 @@ pub(super) fn cut(e: &mut Em, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Pat
             for k in 1..=n {
                 let th = h.th0 + h.sign * std::f64::consts::TAU * turns * k as f64 / n as f64;
                 let q = if k == n { pts[0] } else { [h.c[0] + h.r * th.cos(), h.c[1] + h.r * th.sin()] };
-                e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + pz + (z - pz) * k as f64 / n as f64), c.feed);
+                b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + pz + (z - pz) * k as f64 / n as f64), c.feed, MoveKind::Helix);
             }
             for k in 1..=sp {
                 let th = h.th0 + h.sign * std::f64::consts::TAU * k as f64 / sp as f64;
                 let q = if k == sp { pts[0] } else { [h.c[0] + h.r * th.cos(), h.c[1] + h.r * th.sin()] };
-                e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed);
+                b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed, MoveKind::Helix);
             }
-            flat_run(e, c, &pts, job.closed, z, job.troch);
+            flat_run(b, c, &pts, job.closed, z, job.troch);
         } else if c.ramp && lead.is_none() && job.closed && (!job.pocket || c.kind == "pocket") && pts.len() > 2 && (!inner_plunge || job.gen == 0 || job.entry) {
             let mut lc = vec![0.0];
             let mut t = 0.0;
             for i in 1..pts.len() { t += (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); lc.push(t); }
-            for (i, q) in pts.iter().enumerate() { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + pz + (z - pz) * lc[i] / t), c.feed); }
+            for (i, q) in pts.iter().enumerate() { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + pz + (z - pz) * lc[i] / t), c.feed, MoveKind::Ramp); }
             // the sloped lap leaves a sloped floor, but the next lap ramps down from there and cuts deeper everywhere, so
             // only the last depth needs a flat lap to level the floor: 3 depth passes are 3 ramps and one flat lap, not 6 laps
             // a pocket ring is cut one depth at a time, so its last depth is the last of the operation; when the rings inside
             // plunge into the slot of the ones outside, those must leave a flat floor at every depth
             if if job.pocket { inner_plunge || c.zs.last() == Some(&z) } else { zl.last() == Some(&z) } {
-                e.lap = true;
-                flat_run(e, c, &pts, job.closed, z, job.troch);
-                e.lap = false;
+                b.lap = true;
+                flat_run(b, c, &pts, job.closed, z, job.troch);
+                b.lap = false;
             }
         } else {
             // an open line is cut back and forth: each depth starts where the last one ended, instead of cutting a line
             // straight back across the work from the end to the start of the path at the new depth
-            if !linked { e.feed(None, None, Some(c.z0 + z), c.plunge); }
-            if at_end { let r: Vec<[f64; 2]> = pts.iter().rev().copied().collect(); flat_run(e, c, &r, false, z, false); }
-            else { flat_run(e, c, &pts, job.closed, z, job.troch); }
+            if !linked { b.feed(None, None, Some(c.z0 + z), c.plunge, MoveKind::Plunge); }
+            if at_end { let r: Vec<[f64; 2]> = pts.iter().rev().copied().collect(); flat_run(b, c, &r, false, z, false); }
+            else { flat_run(b, c, &pts, job.closed, z, job.troch); }
             if !job.closed { at_end = !at_end; }
         }
-        if let Some(l) = &lead { for q in &l.arc_out { e.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed); } }
+        if let Some(l) = &lead { for q in &l.arc_out { b.feed(Some(q[0]), Some(q[1]), Some(c.z0 + z), c.feed, MoveKind::LeadOut); } }
         pz = z;
     }
     // inside a pocket the tool stays down for the next ring to link to (run_jobs lifts it when the rings are done)
-    if e.link_ok && job.pocket && zl.len() == 1 { e.last_ring = Some((zl[0], pts)); }
-    else { e.last_ring = None; e.rapid(None, None, Some(c.sz)); }
+    if b.link_ok && job.pocket && zl.len() == 1 { b.last_ring = Some((zl[0], pts)); }
+    else { b.last_ring = None; b.rapid(None, None, Some(c.sz), MoveKind::Retract); }
 }
 
 /// Why an operation that should cut something produced no toolpath, in words that tell the user what to change. `None` when it is not a case
