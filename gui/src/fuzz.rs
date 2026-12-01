@@ -55,7 +55,7 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     for _ in 0..30000 {
         a.poll_generation();
-        if a.tp.gen_pending && a.tp.gen_job.is_none() { a.start_generation(); }
+        if a.tp.gen_pending { a.start_generation(); }
         if !a.gen_stale() { break; }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }

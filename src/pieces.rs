@@ -7,7 +7,7 @@
 //! The parts are made by splitting the project into ordinary projects and running the ordinary generator on each, so
 //! everything the generator checks and writes (zero, safe height, tool limits, notes) works the same for a piece.
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData, Units};
-use crate::toolpath::{generate, Output};
+use crate::toolpath::Output;
 
 /// True for an inlay plug that is cut from a separate piece of stock.
 pub fn is_piece_op(o: &Operation) -> bool { o.p.kind == "plug" && o.p.piece.is_some() }
@@ -27,6 +27,8 @@ pub struct PieceJob {
 /// All operations stay in every part, so operation numbers in messages and moves match the operation list; the parts
 /// that are not theirs just have no shapes.
 pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     let ids: Vec<i64> = data.ops.iter().filter(|o| is_piece_op(o)).map(|o| o.id).collect();
     if ids.is_empty() { return (data.clone(), vec![]); }
     let mut main = data.clone();
@@ -69,15 +71,29 @@ pub struct PartOutput {
 
 /// Generates the main job and, for each separate piece, its own job. The first part is always the main one.
 pub fn generate_parts(data: &ProjectData, units: Units) -> Result<Vec<PartOutput>, String> {
+    generate_parts_cached(data, units, &crate::toolpath::Cache::new(), &crate::toolpath::Cancel::never()).map_err(|e| match e {
+        crate::toolpath::GenError::Failed(s) => s,
+        crate::toolpath::GenError::Cancelled => "Cancelled".into(),
+    })
+}
+
+/// Like [`generate_parts`], passing `cache` and `cancel` through to the main job and every plug piece.
+pub fn generate_parts_cached(
+    data: &ProjectData,
+    units: Units,
+    cache: &crate::toolpath::Cache,
+    cancel: &crate::toolpath::Cancel,
+) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
     let (main, pieces) = split(data);
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
-    let mut out_main = generate(&main, units)?;
+    let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
     // the plugs that have a piece are not in this part; drop the "no shapes" notes about them
     out_main.notes.retain(|n| !ids.iter().any(|&k| *n == crate::toolpath::no_shapes_note(k)));
     crate::summary::add_header(&mut out_main, &main, units, false);
     let mut parts = vec![PartOutput { piece: None, out: out_main }];
     for pj in pieces {
-        let mut out = generate(&pj.data, units)?;
+        if cancel.is_cancelled() { return Err(crate::toolpath::GenError::Cancelled); }
+        let mut out = crate::toolpath::generate_cached(&pj.data, units, cache, cancel)?;
         // in a piece's job every other operation has no shapes: not worth a note
         out.notes.retain(|n| !(crate::toolpath::is_no_shapes_note(n) && *n != crate::toolpath::no_shapes_note(pj.op_index)));
         // the header says what this file is: the plug's piece, not "the stock"
@@ -113,6 +129,7 @@ pub fn default_piece(main: &crate::model::Stock) -> PlugPiece {
 mod tests {
     use super::*;
     use crate::shapes::{add_operation, blank_project, new_rect};
+    use crate::toolpath::generate;
 
     /// A project with a pocket and its plug on a separate piece; the pocket is a 20 x 10 rectangle at (30, 40).
     fn inlay_with_piece() -> ProjectData {

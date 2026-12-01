@@ -1,31 +1,33 @@
 //! Which operations of a toolpath an edit has made out of date. The window keeps the last toolpath on screen while the new one is worked
 //! out (so it does not blink off with every change); the operations listed here are drawn as "updating", the others are still exactly what
 //! will be cut. Operations are named by their index in the project the toolpath was made from (`Move::op`).
-use crate::model::{LoopData, ProjectData};
+use crate::model::{LoopData, ProjectData, Units};
 use std::collections::BTreeSet;
 
 /// What of a shape decides its toolpath (its name, eye and lock do not).
-fn cut_part(l: &LoopData) -> CutPart<'_> { (l.c, &l.pts, l.rc, l.cr, l.el, l.pt, l.start) }
+pub(crate) fn cut_part(l: &LoopData) -> CutPart<'_> { (l.c, &l.pts, l.rc, l.cr, l.el, l.pt, l.start) }
 
-type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>);
-/// The shapes an operation cuts, as far as their toolpath goes.
-fn shapes_of(d: &ProjectData, op: i64) -> Vec<CutPart<'_>> { d.loops.iter().filter(|l| l.uses_operation(op)).map(cut_part).collect() }
+pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>);
 
 /// The operations (indices into `made_from.ops`) whose cutting may differ in `now`. Everything, when what all operations share changed
-/// (stock, job, machine, 3D model); otherwise each operation whose settings, cutters, place in the order or shapes changed, and every one
-/// that was removed.
+/// (stock, job, machine); otherwise each operation whose [`crate::toolpath::OpKey`] or place in the order changed, and every one
+/// that was removed. Built on the same [`crate::toolpath::op_key`] definition as the per-operation cache so "updating" marks and
+/// recomputation cannot disagree.
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
-    if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine || made_from.relief != now.relief { return all(); }
+    if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine { return all(); }
+    let made_exp = crate::arrays::expand(made_from);
+    let now_exp = crate::arrays::expand(now);
+    let (made_from, now) = (made_exp.as_ref(), now_exp.as_ref());
+    let mut machine = now.machine_or_default().into_owned();
+    crate::machines::normalize(&mut machine);
     let mut out = BTreeSet::new();
     for (k, o) in made_from.ops.iter().enumerate() {
-        let Some((j, n)) = now.ops.iter().enumerate().find(|(_, x)| x.id == o.id) else { out.insert(k); continue };
-        // the preset link is only a name: it changes nothing that is cut
-        let same_settings = { let (mut a, mut b) = (n.p.clone(), o.p.clone()); a.preset = None; b.preset = None; a == b };
-        if j != k || !same_settings { out.insert(k); continue; }
-        let tools = |d: &ProjectData| -> Vec<crate::model::Tool> { d.tools.iter().filter(|t| t.id == o.p.tool || o.p.tool2.as_ref() == Some(&t.id) || o.p.rest.as_ref() == Some(&t.id)).cloned().collect() };
-        if tools(made_from) != tools(now) { out.insert(k); continue; }
-        if made_from.loops != now.loops && shapes_of(made_from, o.id) != shapes_of(now, o.id) { out.insert(k); }
+        let Some((j, _)) = now.ops.iter().enumerate().find(|(_, x)| x.id == o.id) else { out.insert(k); continue };
+        if j != k { out.insert(k); continue; }
+        let ka = crate::toolpath::op_key(made_from, &machine, k, Units::Metric);
+        let kb = crate::toolpath::op_key(now, &machine, j, Units::Metric);
+        if ka != kb { out.insert(k); }
     }
     out
 }
@@ -68,5 +70,25 @@ mod tests {
         let t = b.ops[0].p.tool.clone();
         b.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 1.0;
         assert!(stale_ops(&a, &b).contains(&0));
+    }
+
+    #[test]
+    fn live_array_edits_mark_only_affected_operations_stale() {
+        let mut a = d();
+        let first = a.loops.iter().position(|l| l.uses_operation(a.ops[0].id)).unwrap();
+        let g = crate::model::GridArray { cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..Default::default() };
+        crate::arrays::create(&mut a, &[first], g);
+        assert!(stale_ops(&a, &a).is_empty());
+
+        let mut b = a.clone();
+        b.arrays[0].sx += 3.0;
+        assert_eq!(stale_ops(&a, &b), [0].into(), "changing the live array spacing affects only op 0");
+
+        let cache = crate::toolpath::Cache::new();
+        let out_a = crate::toolpath::generate_cached(&a, Units::Metric, &cache, &crate::toolpath::Cancel::never()).unwrap();
+        let out_b_cached = crate::toolpath::generate_cached(&b, Units::Metric, &cache, &crate::toolpath::Cancel::never()).unwrap();
+        let out_b_fresh = crate::toolpath::generate(&b, Units::Metric).unwrap();
+        assert_ne!(out_a.gcode(), out_b_cached.gcode());
+        assert_eq!(out_b_cached.gcode(), out_b_fresh.gcode());
     }
 }

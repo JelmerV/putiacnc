@@ -1,6 +1,7 @@
 //! Undo and redo: snapshots of the project, each tagged with the part of it the edit touched, so the toolbar can step
 //! back through drawing changes only while the Edit menu steps back through everything.
-use crate::model::ProjectData;
+use crate::backdrop::Backdrop;
+use crate::model::{Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, ProjectData, Relief, ShapeGroup, Stock, Tool};
 
 /// Which part of the project an edit touched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -24,10 +25,21 @@ pub struct Entry {
     pub label: Option<String>,
 }
 
-fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool {
-    a.stock == b.stock && a.job == b.job && a.machine == b.machine && a.ops == b.ops && a.tools == b.tools
-        && a.clamps == b.clamps && a.relief == b.relief && a.notes == b.notes && a.act == b.act && a.oid == b.oid
+/// The drawing: the shapes, their groups, the layers (and which one is active) and the live arrays.
+type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>);
+/// The rest of the project: stock, job, machine, operations, cutters, clamps, backdrop, 3D model, notes and the operation ids.
+type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a Option<Backdrop>, &'a Option<Relief>, &'a String, &'a i64, &'a i64);
+
+/// The project taken apart into the two parts an edit can touch. Every field is named (no `..`), so a new field of `ProjectData` does
+/// not compile until it is placed here, and in `restore`. The operations the 3D preview hides are in neither part:
+/// changing them is not an undo step of its own.
+fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, hidden_ops: _ } = d;
+    ((loops, groups, layers, active_layer, arrays), (stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid))
 }
+
+fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
+fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b).1 }
 
 /// Undo/redo as whole-project snapshots (projects are small, this is simple and robust). Each edit is
 /// classified as a change to the drawing, to the rest of the project, or both, so that the toolbar can
@@ -72,7 +84,7 @@ impl History {
             if self.undo[i].kind.is_some() { continue; }
             let after = if i + 1 < n { &self.undo[i + 1].snap } else { cur };
             let before = &self.undo[i].snap;
-            let (d, p) = (before.loops != after.loops || before.groups != after.groups, !rest_eq(before, after));
+            let (d, p) = (!drawing_eq(before, after), !rest_eq(before, after));
             let label = (self.undo[i].label.is_none() && (d || p)).then(|| crate::changes::label(before, after));
             match (d, p) {
                 (false, false) => drop.push(i),
@@ -129,12 +141,18 @@ impl History {
     pub fn can_redo(&self, s: Scope) -> bool { Self::find(&self.redo, s).is_some() }
 }
 
-/// Put back the part of `snap` that an edit of this kind changed.
-pub fn restore(cur: &mut ProjectData, mut snap: ProjectData, kind: Kind) {
-    match kind {
-        Kind::Both => *cur = snap,
-        Kind::Drawing => { cur.loops = snap.loops; cur.groups = snap.groups; }
-        Kind::Project => { snap.loops = std::mem::take(&mut cur.loops); snap.groups = std::mem::take(&mut cur.groups); *cur = snap; }
+/// Put back the part of `snap` that an edit of this kind changed; the other part stays as it is in `cur`. The parts are the ones
+/// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed.
+pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, hidden_ops } = snap;
+    if kind != Kind::Project {
+        cur.loops = loops; cur.groups = groups; cur.layers = layers; cur.active_layer = active_layer; cur.arrays = arrays;
+    }
+    if kind != Kind::Drawing {
+        cur.stock = stock; cur.job = job; cur.machine = machine; cur.ops = ops; cur.tools = tools; cur.clamps = clamps;
+        cur.backdrop = backdrop; cur.relief = relief; cur.notes = notes; cur.act = act; cur.oid = oid;
+        // not compared, but it goes back with the operations it belongs to, as it always has
+        cur.hidden_ops = hidden_ops;
     }
 }
 
@@ -142,13 +160,112 @@ pub fn restore(cur: &mut ProjectData, mut snap: ProjectData, kind: Kind) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shapes;
+    use crate::{arrays, shapes};
 
     fn project_with_a_circle() -> ProjectData {
         let mut d = shapes::blank_project().data;
         d.loops.clear();
         d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
         d
+    }
+
+    type FieldEdit = (&'static str, Kind, fn(&mut ProjectData));
+
+    /// One edit for every field the history compares, each changing only that field, with the part of the project it belongs to.
+    fn one_field_edits() -> Vec<FieldEdit> {
+        vec![
+            ("loops", Kind::Drawing, |d| d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))),
+            ("groups", Kind::Drawing, |d| d.groups.push(ShapeGroup { id: 1, name: "logo.svg".into(), locked: false, text: None })),
+            ("layers", Kind::Drawing, |d| { d.add_layer("Cut"); }),
+            ("active_layer", Kind::Drawing, |d| d.active_layer = 1),
+            ("arrays", Kind::Drawing, |d| d.arrays.push(GridArray { id: 1, ..GridArray::default() })),
+            ("stock", Kind::Project, |d| d.stock.w += 10.0),
+            ("job", Kind::Project, |d| d.job.safe += 1.0),
+            ("machine", Kind::Project, |d| d.machine = Some(Machine::default())),
+            ("ops", Kind::Project, |d| { let p = shapes::default_op_params(&d.tools[0].id); d.ops.push(Operation { id: 1, name: String::new(), p }); }),
+            ("tools", Kind::Project, |d| d.tools[0].dia += 1.0),
+            ("clamps", Kind::Project, |d| d.clamps.push(Clamp { x: 0.0, y: 0.0, w: 10.0, h: 10.0, height: 20.0 })),
+            ("backdrop", Kind::Project, |d| d.backdrop = Some(Backdrop { name: "photo.png".into(), x: 0.0, y: 0.0, w: 100.0, aspect: 0.5, opacity: 0.4, visible: true, locked: false, img: "".into() })),
+            ("relief", Kind::Project, |d| d.relief = Some(Relief { name: "model.stl".into(), nx: 1, ny: 1, res: 1.0, zmax: 1.0, hm: std::sync::Arc::from(""), x: 0.0, y: 0.0, scale: 1.0, edge: false })),
+            ("notes", Kind::Project, |d| d.notes = "Use the 6 mm cutter".into()),
+            ("act", Kind::Project, |d| d.act = 7),
+            ("oid", Kind::Project, |d| d.oid = 7),
+        ]
+    }
+
+    #[test]
+    fn an_edit_of_any_one_compared_field_is_one_undo_step_and_undoing_it_puts_the_old_value_back() {
+        for (name, kind, edit) in one_field_edits() {
+            let mut d = project_with_a_circle();
+            let old = d.clone();
+            let mut h = History::default();
+            h.record(&d);
+            edit(&mut d);
+            assert_ne!(d, old, "{name}: the edit changes the project");
+            let new = d.clone();
+            h.classify(&d);
+            assert_eq!(h.undo.len(), 1, "{name}: one undo step");
+            assert_eq!(h.undo[0].kind, Some(kind), "{name}: the part it belongs to");
+            assert_eq!(h.can_undo(Scope::Drawing), kind == Kind::Drawing, "{name}: the toolbar undoes drawing edits only");
+            let s = if kind == Kind::Drawing { Scope::Drawing } else { Scope::All };
+            assert!(h.step(&mut d, s, true), "{name}: undone");
+            assert_eq!(d, old, "{name}: the undo puts the old value back");
+            assert!(h.step(&mut d, s, false), "{name}: redone");
+            assert_eq!(d, new, "{name}: the redo puts the new value back");
+        }
+    }
+
+    #[test]
+    fn restore_puts_back_the_part_of_its_kind_and_keeps_the_other_part_as_it_is() {
+        let edits = one_field_edits();
+        let cur = project_with_a_circle();
+        let mut snap = cur.clone();
+        for (_, _, edit) in &edits { edit(&mut snap); }
+        snap.hidden_ops = vec![1];
+        for kind in [Kind::Drawing, Kind::Project, Kind::Both] {
+            let mut want = cur.clone();
+            for (_, part, edit) in &edits { if kind == Kind::Both || kind == *part { edit(&mut want); } }
+            // not compared, but it goes back with the operations
+            if kind != Kind::Drawing { want.hidden_ops = snap.hidden_ops.clone(); }
+            let mut d = cur.clone();
+            restore(&mut d, snap.clone(), kind);
+            assert_eq!(d, want, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn undoing_a_drawing_step_that_changed_shapes_and_layers_puts_both_back() {
+        let mut d = project_with_a_circle();
+        let old = d.clone();
+        let mut h = History::default();
+        h.record(&d);
+        let id = d.add_layer("Engrave");
+        d.active_layer = id;
+        d.loops.push(LoopData { lay: Some(id), ..shapes::new_circle([50.0, 20.0], 5.0, 0) });
+        arrays::create(&mut d, &[1], GridArray::default());
+        h.classify(&d);
+        assert_eq!(h.undo[0].kind, Some(Kind::Drawing));
+        assert!(h.step(&mut d, Scope::Drawing, true));
+        assert_eq!(d, old, "shapes, layers, the active layer and the array all go back");
+    }
+
+    #[test]
+    fn the_toolbar_takes_back_the_whole_drawing_half_of_a_step_that_changed_both() {
+        let mut d = project_with_a_circle();
+        let old = d.clone();
+        let mut h = History::default();
+        h.record(&d);
+        let id = d.add_layer("Engrave");
+        d.loops[0].lay = Some(id);
+        d.stock.w += 10.0;
+        let w = d.stock.w;
+        h.classify(&d);
+        assert_eq!(h.undo[0].kind, Some(Kind::Both));
+        assert!(h.step(&mut d, Scope::Drawing, true));
+        assert_eq!((&d.loops, &d.layers), (&old.loops, &old.layers), "the shape and the layer go back");
+        assert_eq!(d.stock.w, w, "the stock change stays for the Edit menu");
+        assert!(h.step(&mut d, Scope::All, true));
+        assert_eq!(d, old);
     }
 
     #[test]

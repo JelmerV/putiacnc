@@ -396,7 +396,7 @@ fn no_unwrap_outside_tests_and_toolpath() {
     core_files.sort();
     for f in core_files {
         let rel = f.strip_prefix(core_src()).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "toolpath.rs" || CORE_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        if rel == "toolpath.rs" || rel.starts_with("toolpath/") || CORE_TEST_ONLY.contains(&rel.as_str()) { continue; }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for line in find_pattern(&clean, ".unwrap()") {
             core_hits.push(format!("src/{rel}:{line}"));

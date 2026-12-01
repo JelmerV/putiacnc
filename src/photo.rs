@@ -66,6 +66,13 @@ pub fn coverage(dark: f64, pass: Pass) -> f64 {
 /// The lines of one direction (`along_x`: along X, otherwise along Y). Every line is a list of runs; a run is a groove of
 /// varying depth, as points (x, y, z) with z below the surface (negative). `depth`: the depth of black; `spacing`: the distance between lines.
 pub fn lines(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, pass: Pass) -> Vec<Vec<Vec<[f64; 3]>>> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    lines_cancel(tones, depth, spacing, along_x, tol, pass, &never).unwrap_or_default()
+}
+
+/// Cancellable variant of [`lines`]; returns `None` when `cancel` is set.
+pub(crate) fn lines_cancel(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, pass: Pass, cancel: &std::sync::atomic::AtomicBool) -> Option<Vec<Vec<Vec<[f64; 3]>>>> {
+    use std::sync::atomic::Ordering;
     let (w, h) = tones.size();
     let (across, along) = if along_x { (h, w) } else { (w, h) };
     let n = ((across / spacing).ceil() as usize).max(1);
@@ -76,6 +83,7 @@ pub fn lines(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, p
     let (o_across, o_along) = if along_x { (tones.y0, tones.x0) } else { (tones.x0, tones.y0) };
     let mut out = Vec::with_capacity(n);
     for li in 0..n {
+        if li % 16 == 0 && cancel.load(Ordering::Relaxed) { return None; }
         let c = o_across + (li as f64 + 0.5) * step;
         // the depth along the line, from the tone averaged across the strip the line stands for
         let prof: Vec<f64> = (0..=m).map(|k| {
@@ -120,7 +128,7 @@ pub fn lines(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, p
         if li % 2 == 1 { runs.reverse(); for r in runs.iter_mut() { r.reverse(); } }
         out.push(runs);
     }
-    out
+    Some(out)
 }
 
 /// What the etching looks like from above: for every pixel of a picture drawn at `ppm` pixels per mm, how much of it the grooves cover (0 wood .. 1 groove),

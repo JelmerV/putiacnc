@@ -364,7 +364,7 @@ impl App {
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
-        if self.tp.gen_pending && !busy && self.tp.gen_job.is_none() {
+        if self.tp.gen_pending && !busy {
             self.start_generation();
         }
 

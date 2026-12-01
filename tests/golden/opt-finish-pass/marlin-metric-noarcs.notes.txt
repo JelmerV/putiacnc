@@ -1,0 +1,2 @@
+Op 1: the walls are cut 0.3 mm oversize in the depth passes, then to size in a finishing pass.
+Op 2: the walls are cut 0.3 mm oversize in the depth passes, then to size in a finishing pass.

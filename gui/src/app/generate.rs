@@ -10,20 +10,24 @@ impl App {
     pub fn stale_ops(&self) -> Option<std::collections::BTreeSet<usize>> { self.tp.stale_ops(&self.doc) }
 
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
-    /// Does nothing while one is already running: the change is picked up as soon as it finishes.
+    /// If an older job is still running, sets its cancellation flag and starts the newer request at once.
     pub fn start_generation(&mut self) {
-        if self.tp.gen_job.is_some() { return; }
         // Scene hook (`PUTIACNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
         if self.scenes.stale_demo.is_some() && self.tp.output.is_some() { return; }
+        if let Some(cancel) = self.tp.gen_cancel.take() { cancel.cancel(); }
         self.tp.gen_pending = false;
         let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
         let data = std::sync::Arc::new(self.doc.project.data.clone());
         self.tp.gen_from = Some(std::sync::Arc::clone(&data));
+        let cache = self.tp.gen_cache.clone();
+        let cancel = putiacnc_core::toolpath::Cancel::new();
+        let worker_cancel = cancel.clone();
         self.tp.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
-            let r = putiacnc_core::pieces::generate_parts(&data, units);
+            let r = putiacnc_core::pieces::generate_parts_cached(&data, units, &cache, &worker_cancel);
             (r, t.elapsed().as_secs_f64() * 1000.0)
         }));
+        self.tp.gen_cancel = Some(cancel);
         self.tp.gen_started = Some(std::time::Instant::now());
     }
 
@@ -31,11 +35,24 @@ impl App {
     pub fn poll_generation(&mut self) -> bool {
         let Some(job) = &self.tp.gen_job else { return false };
         match job.poll() {
-            crate::jobs::Poll::Ready((r, ms)) => { self.tp.gen_job = None; self.tp.gen_started = None; self.apply_generated(r, ms); false }
+            crate::jobs::Poll::Ready((Ok(parts), ms)) => {
+                self.tp.gen_job = None; self.tp.gen_cancel = None; self.tp.gen_started = None;
+                self.apply_generated(Ok(parts), ms);
+                false
+            }
+            crate::jobs::Poll::Ready((Err(putiacnc_core::toolpath::GenError::Failed(e)), ms)) => {
+                self.tp.gen_job = None; self.tp.gen_cancel = None; self.tp.gen_started = None;
+                self.apply_generated(Err(e), ms);
+                false
+            }
+            crate::jobs::Poll::Ready((Err(putiacnc_core::toolpath::GenError::Cancelled), _)) => {
+                self.tp.gen_job = None; self.tp.gen_cancel = None; self.tp.gen_started = None;
+                false
+            }
             crate::jobs::Poll::Running => true,
             crate::jobs::Poll::Lost => {
                 // the worker stopped without an answer (a bug in the generator): say so instead of waiting for ever
-                self.tp.gen_job = None; self.tp.gen_started = None;
+                self.tp.gen_job = None; self.tp.gen_cancel = None; self.tp.gen_started = None;
                 self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0);
                 false
             }
@@ -45,25 +62,40 @@ impl App {
     /// Blocks until the toolpath matches the drawing right now (tests only; production Save/Export never wait).
     #[cfg(test)]
     pub fn finish_generation(&mut self) {
+        if self.tp.gen_pending {
+            // a newer change is waiting: cancel any outdated worker and compute the latest synchronously
+            if let Some(cancel) = self.tp.gen_cancel.take() { cancel.cancel(); }
+            self.tp.gen_job = None;
+            self.tp.gen_started = None;
+            self.regenerate();
+            return;
+        }
         if let Some(job) = self.tp.gen_job.take() {
+            self.tp.gen_cancel = None;
             self.tp.gen_started = None;
             match job.wait() {
-                Some((r, ms)) => self.apply_generated(r, ms),
+                Some((Ok(parts), ms)) => self.apply_generated(Ok(parts), ms),
+                Some((Err(putiacnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e), ms),
+                Some((Err(putiacnc_core::toolpath::GenError::Cancelled), _)) => self.regenerate(),
                 None => self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
             }
         }
-        if self.tp.gen_pending { self.regenerate(); }
     }
 
     /// Works out the toolpath synchronously on the calling thread (tests only).
     #[cfg(test)]
     pub fn regenerate(&mut self) {
         self.bump_edit_ver();
+        if let Some(cancel) = self.tp.gen_cancel.take() { cancel.cancel(); }
+        self.tp.gen_job = None;
+        self.tp.gen_started = None;
         self.tp.gen_pending = false;
-        self.tp.gen_from = Some(std::sync::Arc::new(self.doc.project.data.clone()));
         let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
+        let data = std::sync::Arc::new(self.doc.project.data.clone());
+        self.tp.gen_from = Some(std::sync::Arc::clone(&data));
         let t = std::time::Instant::now();
-        let r = putiacnc_core::pieces::generate_parts(&self.doc.project.data, units);
+        let r = putiacnc_core::pieces::generate_parts_cached(&data, units, &self.tp.gen_cache, &putiacnc_core::toolpath::Cancel::never())
+            .map_err(|e| match e { putiacnc_core::toolpath::GenError::Failed(s) => s, putiacnc_core::toolpath::GenError::Cancelled => String::new() });
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
     }
 

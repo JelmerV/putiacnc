@@ -1,0 +1,1 @@
+Op 3: helical entry skipped on 1 path(s): not enough room for the circle, so they enter as the Ramp in setting says.

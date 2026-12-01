@@ -4,6 +4,7 @@
 #![allow(clippy::needless_range_loop, clippy::field_reassign_with_default, clippy::explicit_counter_loop, clippy::manual_clamp, clippy::while_let_loop, clippy::neg_cmp_op_on_partial_ord)]
 #![deny(clippy::unwrap_used)]
 pub mod arcs;
+pub mod arrays;
 pub mod i18n;
 pub mod i18n_tools;
 pub mod backdrop;
@@ -24,6 +25,7 @@ pub mod grblsettings;
 pub mod machines;
 pub mod model;
 pub mod motion;
+pub mod moves;
 pub mod nest;
 pub mod pieces;
 pub mod photo;

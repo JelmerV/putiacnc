@@ -447,7 +447,7 @@ mod gen_tests {
     fn settle(a: &mut App) {
         for _ in 0..2000 {
             a.poll_generation();
-            if a.tp.gen_pending && a.tp.gen_job.is_none() { a.start_generation(); }
+            if a.tp.gen_pending { a.start_generation(); }
             if !a.gen_stale() { return; }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -592,15 +592,20 @@ mod gen_tests {
     }
 
     #[test]
-    fn only_one_generation_runs_and_the_latest_change_wins() {
+    fn a_newer_change_cancels_the_running_generation_and_starts_at_once() {
         let mut a = app_with_job();
         a.start_generation();
         assert!(a.tp.gen_job.is_some());
-        // a change while it runs: no second worker, the change waits
+        let first_cancel = a.tp.gen_cancel.clone().expect("running worker has a cancel flag");
+        assert!(!first_cancel.is_cancelled());
+        // a change while it runs: cancel the old worker and start the newer request at once
         a.doc.project.data.ops[0].p.depth = 5.0;
         a.touch();
         a.start_generation();
-        assert!(a.tp.gen_pending, "the change is still waiting while the first worker runs");
+        assert!(first_cancel.is_cancelled(), "the outdated worker's cancel flag was set");
+        assert!(!a.tp.gen_pending, "the newer request started at once instead of waiting");
+        assert!(a.tp.gen_job.is_some());
+        assert!(a.tp.gen_cancel.as_ref().is_some_and(|c| !c.is_cancelled()), "the new worker has a fresh cancel flag");
         settle(&mut a);
         let deepest = a.tp.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 5.0).abs() < 1e-6, "the toolpath is for the latest depth: {deepest}");
@@ -626,8 +631,10 @@ mod gen_tests {
     fn opening_another_project_drops_the_old_toolpath() {
         let mut a = app_with_job();
         a.start_generation();
+        let old_cancel = a.tp.gen_cancel.clone().expect("running worker has a cancel flag");
         a.doc.project = shapes::blank_project();
         a.reset_after_load();
+        assert!(old_cancel.is_cancelled(), "opening another project cancels the old worker");
         assert!(a.tp.gen_job.is_none() && a.tp.output.is_none(), "nothing of the old project is kept or picked up later");
         settle(&mut a);
         assert!(a.tp.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");

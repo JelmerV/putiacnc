@@ -864,6 +864,33 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Leave the corners as the main tool cuts them")).clicked() { p.rest = None; changed = true; }
                         });
                     }
+                    if matches!(p.kind.as_str(), "outside" | "inside" | "pocket") {
+                        // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer wall)
+                        let has_rest_row = p.kind == "pocket" && main_dia.is_some();
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = sp;
+                            let lbl = rlabel(ui, l1, if has_rest_row { "" } else { tr("Corners") });
+                            if !has_rest_row {
+                                lbl.tip(tr("Inside corners: round (default), dogbone or T-bone relief so a square part fits without changing the drawing"));
+                            }
+                            let cur = match p.corners.as_deref() { Some("dogbone") => 1, Some("tbone") => 2, _ => 0 };
+                            let (c, _) = crate::zoomcard::seg3(
+                                ui,
+                                [tr("Round"), tr("Dogbone"), tr("T-bone")],
+                                [
+                                    tr("Leave inside corners rounded to the cutter's radius"),
+                                    tr("Cut a small relief along the diagonal into each inside corner so a square part fits"),
+                                    tr("Cut a small relief straight into the longer wall at each inside corner, leaving the shorter wall untouched"),
+                                ],
+                                cur,
+                            );
+                            if let Some(i) = c {
+                                let next = match i { 1 => Some("dogbone".to_string()), 2 => Some("tbone".to_string()), _ => None };
+                                if p.corners != next { p.corners = next; changed = true; }
+                            }
+                        });
+                    }
                     if matches!(p.kind.as_str(), "outside" | "inside" | "pocket") && tools.iter().find(|t| t.id == p.tool).is_some_and(|t| matches!(t.shape.as_str(), "flat" | "ball")) {
                         // stock to leave on the walls in the depth passes, cut to size in a last pass
                         ui.add_space(4.0);

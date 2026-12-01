@@ -273,7 +273,13 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                 }
                 if row(ui, tr("Align…"), "") { app.open_tool_window(ToolWin::Align); close = true; }
             }
-            if row(ui, tr("Array and copy…"), "") { app.open_tool_window(ToolWin::Array); close = true; }
+            if let Some(arr_id) = putiacnc_core::arrays::array_of(&app.doc.project.data, &app.doc.sel).map(|g| g.id) {
+                if row(ui, tr("Edit grid array\u{2026}"), "") { app.open_tool_window(ToolWin::Array); close = true; }
+                if row(ui, tr("Flatten grid array"), "") { app.flatten_array(arr_id); close = true; }
+                if row(ui, tr("Remove grid array"), "") { app.remove_array(arr_id); close = true; }
+            } else if row(ui, tr("Array and copy\u{2026}"), "") {
+                app.open_tool_window(ToolWin::Array); close = true;
+            }
             ui.separator();
             if row(ui, tr("Offset…"), "") { app.open_tool_window(ToolWin::Offset); close = true; }
             if app.selection_has_corners() && row(ui, tr("Fillet and chamfer…"), "") { app.open_tool_window(ToolWin::Corners); close = true; }

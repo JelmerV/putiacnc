@@ -156,6 +156,8 @@ fn seg_near_rect(a: [f64; 2], b: [f64; 2], c: &crate::model::Clamp, r: f64) -> b
 }
 
 pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     let mut found: Vec<Finding> = Vec::new();
     let t_stock = data.stock.t;
 

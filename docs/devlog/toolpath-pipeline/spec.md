@@ -240,6 +240,11 @@ Rules:
   entry uses today otherwise. The `Move` list always gets short straight pieces, because the simulation, the checks and the 3D
   preview stamp straight moves.
 
+**As built (phase 2):** `Seg` packs `[f64; 3]` with an axis bitmask (`mask: u8`, accessed via `x()` / `y()` / `z()`) and uses `pass: u32`
+(since `Draw` allows up to 200,000 hatch lines × 20 repeats), keeping `size_of::<Seg>() == 40` and `size_of::<Item>() == 48`. `Planned`
+also carries `tools: [Option<(Tool, Option<usize>)>; 3]` (for custom feeds and 4-decimal rest/flat-floor tool-change diameters) and
+`produced: bool`. `Em::emit_op` pre-reserves `ev` and `moves` from `path.items.len()`. See [phase 2](phase-2-strategies.md).
+
 ## Strategies
 
 ```rust
@@ -331,6 +336,12 @@ The table becomes `dressup::choose(cut, settings) -> Slots` with a table-driven 
 stepover side of 45 % and role. One thing it shows: a depth pass below the tab top plunges straight even when helix or ramp is on.
 Making that pass ramp would change G-code, so it is listed under "Open questions" and not done in this sprint.
 
+**As built (phase 3):** The precedence table is split into `dressup::choose_cut` (steps 1–3, returning `CutSlots`) and
+`dressup::choose_depth` (steps 4–7, returning `DepthEntry`), decoupling pure precedence from geometry checks (`lead::make_lead`,
+`entry::fit_helix`, `entry::try_link`, `tabs::resolve_intervals`). `Profile` finishing passes keep `Role::Profile { inside }`, while
+`Pocket` finishing passes use `Role::Finish`. `corner_slow::apply` / `apply_items` runs as an `OpPath` → `OpPath` path dressup over
+flat `MoveKind::Cut` runs, skipping runs adjacent to `TabUp`/`TabDown`. See [phase 3](phase-3-dressups.md).
+
 ## Cache and cancellation
 
 - **The key.** `OpKey` hashes everything `prepare` reads: the strategy's kind; the operation's settings without `preset` (a name only);
@@ -354,6 +365,13 @@ Making that pass ramp would change G-code, so it is listed under "Open questions
 - **GUI.** `App` owns the `Cache`. `start_generation` sets the running job's flag and starts the new request at once, instead of waiting
   for the running one to finish. `PUTIACNC_NO_CACHE=1` turns the cache off, to rule it out in a bug report.
 - Not cached: the checks (`checks::run`) and the post. Both run after the walk, as today.
+
+**As built (phase 4):** `OpKey` is a 128-bit streaming hash (SipHash-1-3 + FNV-1a via `serde_json::to_writer`, streaming `relief.hm` bytes directly)
+that also includes the operation index `k`, active locale (for translated notes) and loop indices when manual tabs are present. `Cache` stores
+`Arc<Prepared>` (256 MB LRU) and `Arc<Planned>` (128 MB LRU, keyed by `(OpKey, [f64::to_bits; 3])`), and `Profile`/`Pocket` compute
+`no_toolpath_reason` in `plan()` so editing unrelated tools never invalidates cached `Prepared` entries. `stale::stale_ops` builds on `op_key`.
+`App` holds `gen_cache` (honouring `PUTIACNC_NO_CACHE=1`) and `gen_cancel`, cancelling any running worker immediately on newer edits. See
+[phase 4](phase-4-cache.md).
 
 ## Corner relief (the first target)
 
@@ -385,6 +403,13 @@ option for the non-destructive way.
 6 mm cutter, dogbone and T-bone, cuts full depth in the cell 0.1 mm inside each design corner along its bisector; with *Round* the
 cell there is left uncut (the control). The same with a finishing pass and with tabs. `verify` passes. The golden option cases
 `opt-corners-dogbone` and `opt-corners-tbone` (a pocket and an inside profile with a 90° and a 60° corner), in every dialect.
+
+**As built (phase 5):** `dressup::corner_relief` finds inside corners on the cutter side (`5°..=140°`, walking past collinear nodes so
+T-bone compares full wall lengths) and matches `1..pts.len()` against wall-to-size jobs (`Job.relief_r` stamped by `prepare_jobs` /
+`emit_by_pass`). `MoveKind::Relief` out-and-back moves run in `emit_body`, `emit_ramp` (horizontally at each ramped corner's Z), and
+`tabs::emit_pass` (at `ztab` when inside a tab, including wrapped seam tabs), and `corner_slow` treats `Cut | Relief` together while
+preserving `MoveKind`. Verified by 4 unit tests, 6 `Sim` + `verify` tests in `tests/corner_relief.rs`, `opt-corners-dogbone` /
+`opt-corners-tbone` across all 5 dialects, and GUI `tips`/`audit`/`disabled_lint`/`i18n`. See [phase 5](phase-5-corner-relief.md).
 
 ## Bore (a new strategy through the registry)
 
@@ -447,11 +472,11 @@ prove them before the new behaviour of 5 and 6.
 
 | Phase | What | Gate | Status | PR |
 | --- | --- | --- | --- | --- |
-| 0 | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | open | |
-| 1 | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, one file per kind's code as it is), moves only | no golden changed; `git diff -M` shows moved code | open | |
-| 2 | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | open | |
-| 3 | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | open | |
-| 4 | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | open | |
+| [0](phase-0-coverage.md) | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | done | |
+| [1](phase-1-modules.md) | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, `cut.rs`, one file per kind under `strategy/`), moves only | no golden changed; `git diff -M` shows moved code | done | |
+| [2](phase-2-strategies.md) | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | done | |
+| [3](phase-3-dressups.md) | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | done | |
+| [4](phase-4-cache.md) | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | done | |
 | 5 | Corner relief (dogbone, T-bone) on Profile and Pocket | no existing golden changed; new cases; simulation test; screenshot | open | |
 | 6 | The Bore operation; arcs from the generator | no existing golden changed; new case; readers accept it; screenshot | open (may move to the next sprint without blocking the close) | |
 

@@ -92,7 +92,7 @@ impl App {
         self.canvas.poly.clear();
         self.doc.modified = false;
         self.canvas.fit_pending = true;
-        // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
+        // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.doc.saved_data = None; self.ui.compare_open = false; self.ui.check_sel = None;
         let n = self.sync_tools();

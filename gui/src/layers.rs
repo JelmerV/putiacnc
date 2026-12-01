@@ -168,6 +168,7 @@ mod tests {
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[0].lay = Some(b);
         a.doc.sel = [0].into_iter().collect();
+        a.tools.array.virtual_array = false;
         a.tools.array.cols = 2.0;
         a.array_selection();
         let on_b = a.doc.project.data.loops.iter().filter(|l| l.lay == Some(b)).count();

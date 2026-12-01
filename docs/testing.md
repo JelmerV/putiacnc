@@ -45,6 +45,9 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `putia-gcode` and `--check-post` on the folder; the golden
   `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test tx35 -- --ignored
   write_the_comparison_project` puts the new post into the comparison project's machine copy.
+- **Independence** (`tests/independence.rs`): reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into
+  `crate::toolpath` or `crate::post` (a `use` line, an item of a `use crate::{…}` group, a path written out in the code, or a name the crate
+  root re-exports from either), naming the file and line; comments and strings are not read as code.
 - **Replay** (`tests/replay.rs`, `tests/common`): the G-code text is played back the way the 3D preview does it (steps with their line, arcs cut into short pieces, stops, waits, tools) and held to what the generator says: cutting length, time, end point, the passes and their lowest Z, the second tool, the levelling lap. Every random project goes through the same check.
 - **Random projects** (`tests/random_projects.rs`): projects built from a seed (stock, tools, one to three operations
   of every kind including inlay, shapes with holes, a random machine) go through the generator and the independent

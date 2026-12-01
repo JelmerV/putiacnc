@@ -1,0 +1,1 @@
+Op 2: lead-in/out skipped on 1 path(s): not enough room for the arc.

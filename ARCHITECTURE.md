@@ -4,7 +4,7 @@ Two Rust crates in one workspace.
 
 | Crate | Folder | What it is |
 |---|---|---|
-| `putiacnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `putia-gcode` (project JSON in, G-code out with the machine's post; `--check-post` lints a post). |
+| `putiacnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `putia-gcode` (project JSON in, G-code out with the machine's post; `--check-post` lints a post), and `putia-i18n` for translators (`i18n_tools`). |
 | `putiacnc-gui` | `gui/src/` | The egui/eframe window. Binary `putiacnc`. |
 
 The rule that keeps this manageable: **anything that decides something lives in the core crate, with a test.**
@@ -23,8 +23,9 @@ changes the project inside a drawing function, it probably belongs in core.
   the machine list of those versions (`machines.json`) is not read. The one conversion left is the project-wide air-cut switch, which
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
-- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `ops` (operations),
-  `tools`, `clamps`, the optional 3D `relief`, and the machine.
+- `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `layers`, `arrays` (live grid
+  arrays: only their originals are shapes in `loops`), `ops` (operations), `tools`, `clamps`, the optional `backdrop` picture and
+  3D `relief`, and the machine.
 - Each `LoopData` has `ops: Vec<i64>`: operation IDs referencing the same editable geometry. The legacy JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
   They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
@@ -55,7 +56,9 @@ ProjectData ──► toolpath::generate ──► Program (IR: events) ──�
 **The independence rule:** `verify`, `replay` and `crosscheck`'s reader see only the final text. They share no code with `toolpath`
 or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
 the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
-get wrong.
+get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
+comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. `tests/independence.rs`
+reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into `toolpath` or `post`, naming the line.
 
 ## Core crate (`src/`)
 
@@ -63,21 +66,31 @@ get wrong.
 |---|---|
 | `model` | The data structures above, with serde defaults for keys a file leaves out. |
 | `shapes` | Making and changing shapes, per-operation defaults, `add_operation` / `add_inlay`, `GroupCopies` (fresh group ids when copying), tabs bookkeeping. |
+| `arrays` | Live grid arrays (Array and copy → Grid): copies in columns and rows, each in the same operations as its original, with spacing, row and column shifts and mirroring. Only the originals are in the drawing (the shapes whose `arr` is the array's id); the copies are made from them when needed, so a change to an original reaches every copy. `expand` is the project as it is cut (the generator, the checks, the inlay plugs and the setup sheet go through it), `copies` is what the drawing shows faded, and `flatten` turns the copies into shapes of their own. |
 | `clip` | Polygon booleans, even-odd union and round-join offsets on integer points, in pure Rust (the `i_overlay` crate). |
 | `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items_from`, on the numbers as the post writes them). The post engine uses it; the tests also read text into the same items (`arcs::text`). |
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output`: profile, pocket, V-carve, drill, inlay, tabs, lead-in; the emitter pushes the program as events, with the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect branches. |
+| `backdrop` | A picture shown behind the drawing, to trace by hand or to place the drawing on a photo of the work. It is kept in the project file (JPEG or PNG in base64, at most 2048 pixels on the long side), so the project can be moved or sent without the picture file. |
+| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU) and plans an `OpPath` (memoised by `(OpKey, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
+| `moves` | The move record (`Move`: from, to, cut, time, pass, operation, which tool): built by the generator and by the replay, used by the timing (`motion`), the simulation and the 3D preview. Plain data in a module of its own so the replay need not reach into `toolpath`. |
 | `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`; the design: `docs/devlog/post-processors-and-machines/spec.md`). |
 | `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
 | `post` | Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`putia-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`. |
 | `gcodelink` | The link between a line of the G-code tab and a step of the 3D preview, through the source map (`Output.source`, kept in step when the summary, a split or a plug piece adds lines): the same for every post, without reading its dialect. |
+| `path_cues` | Direction cues for the canvas: the start and arrows along each operation's first pass, taken from the moves the generator made (`Output.moves`), never guessed from a contour's winding. |
 | `machines` | The machine list: one folder per machine under `<config dir>/machines/` (`machine.json`, and `post.toml` for a post of its own; `index.json` keeps the order and the default), and a machine as one `.putiamachine` zip. A machine's post is `"builtin:<name>"` or `"local"`; anything else is refused where it is read, imported or exported, naming the value (`post::machine::invalid_post`), and an old project's machine copy gives the note to choose its machine again (`old_machine_note`). What the machine manager decides is here too: a machine's post changed (`set_post`), Customise and Reload (`Store::customise`, `reload`), what stops a machine from exporting (`post_issues`), a project's copy of a post against the installed one (`post_difference`), the import preview and replacing a machine. |
+| `grblsettings` | Reads a Grbl `$$` settings dump into a machine: travel, top speeds, accelerations, junction deviation and spindle range. Settings the dump does not hold keep the new machine's defaults. |
+| `sha256` | SHA-256, small and with no dependency: the hash of a machine's own post package (`post::package_hash`), so a project's copy can be told apart from the one in the machine's folder, and of the big golden files. |
 | `relief` | The 3D model roughing, finishing and detail (rest machining) passes. |
+| `reliefshapes` | A relief built from closed shapes: each shape gets a height and a profile (flat top, rounded edge, dome, slope), and the result is a height map like an imported model's, carved by the same 3D relief operation. A shape inside another is a hole in it. |
+| `photo` | Photo V-carve: a picture etched into a flat surface with a V-bit along parallel lines, deeper where the picture is darker, so the width of the grooves gives the tones. The picture is the project's height map read as a tone map (1 is white, 0 is black). |
 | `rest` | Rest machining of pockets: what the main cutter leaves (the pocket minus the pocket "opened" by the cutter) and the area a smaller cutter must visit. |
 | `joints` | Dogbone corner reliefs and finger joints, and the box plates. |
+| `nest` | Nesting parts on the stock, simple and predictable rather than optimal: by their boxes in rows ("shelves"), tallest first, with an optional quarter turn (`nest`); or by their outlines on a grid, largest first, trying each angle given, with other parts allowed into a part's holes (`nest_shapes`). Both keep clear of the clamps. |
 | `pieces`, `split` | Inlay plugs on a separate piece of stock; one program split into several files (per tool or per operation). |
 | `feeds` | Feeds and speeds by material, tool and machine stiffness. |
+| `motion` | How long the machine really takes: it speeds up and slows down at a limited acceleration, takes a corner at the speed the corner allows and keeps each axis under its top speed, as Grbl's planner does. Used for the time estimate and the playback of the 3D preview when the machine has an acceleration set; without one the time is length / feed. |
 | `linetext` | Single-line (Hershey) text for pen drawing. |
 | `sim` | Material-removal simulation on a height field: each cutting move is stamped into a grid with the tool's profile, which the 3D preview shows. |
 | `checks` | Reads the generated toolpath and reports what would go wrong: clamp collisions, depth beyond the stock, and so on. |
@@ -86,14 +99,19 @@ get wrong.
 | `setup`, `sample`, `surface`, `setupsheet` | First-run setup (machine and starter tools); the sample projects (name plate, finger-joint box) made to fit the user's machine; the Surface tool (a pocket over the whole stock with a wide cutter); the printable setup sheet (HTML). |
 | `history` | Undo and redo as project snapshots, each tagged Drawing / Project / Both, so the toolbar and the Edit menu can step differently, and named ("Resize rectangle"): by the command, or by `changes::label` when the step is classified. |
 | `selection` | Selection units, group and ungroup. |
+| `alignment` | Smart alignment while moving shapes, on bounding boxes in mm: snaps an edge or the centre to another shape's within the snap tolerance (`correction`) and gives the guide lines to draw, with the nearest clear gap on each axis (`guides`). |
 | `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock), its search, naming, hiding and locking. |
 | `changes` | What changed between two states of a project, in words (shapes matched by alignment; operations and cutters by id): the history's step names and preview, and the comparison with the saved file (`diff`, `label`, `summary`, `affected`). |
 | `multiop` | Editing several operations at once: which settings they share, their common value or Mixed, setting one value on all. |
+| `op_presets` | Operation presets: an operation's settings without its geometry or project ids. An operation made from a preset keeps its name (`OpParams::preset`); `status` says whether it still matches and which settings differ, `reapply` puts the preset's settings back, and `Preset::capture` under the same name updates the preset. |
 | `why` | Why an action is unavailable, as the greyed-out control says it; the window greys a control out exactly when this gives a reason. |
+| `number` | Arithmetic in number fields: numbers, `+ - * /` and brackets (`2*(25+3)`), bounded in length and depth. No variables, no code, and never a result that is not finite. |
 | `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
 | `deps` | What deleting shapes takes from each operation, and detaching them from one operation instead. |
-| `stale` | Which operations of the toolpath on screen an edit has made out of date. |
+| `stale` | Which operations of the toolpath on screen an edit has made out of date, built on the same `toolpath::op_key` as the cache. |
 | `toollib` | The tool library store and the bundled libraries (`libraries/*.json`). |
+| `i18n` | Translation of the text the program shows. The English text is the key (`tr`; `tr_f` puts values in by name, `tr_n` picks the form for a count); the translations are `locales/<code>.json`, embedded in the program, and a text without one is shown in English. G-code comments and the summary written into a file stay in English: the 3D replay reads them. |
+| `i18n_tools` | Finds the texts that go through `tr`, writes the template for translators and checks a translation against the code. Used by `putia-i18n` and the tests. |
 
 ## GUI crate (`gui/src/`)
 
@@ -102,33 +120,50 @@ get wrong.
 
 | Module | Job |
 |---|---|
-| `app/mod.rs` | The `App` struct, the drag states, `Mode`, and the tests that exercise `App` as a whole. |
+| `app/mod.rs` | The `App` struct, the drag states, `Mode`, and the tests that exercise `App` as a whole (with `shared_geometry_tests.rs`: one outline in several operations, through edits, duplicate, delete and undo). |
 | `app/session.rs`, `files.rs`, `generate.rs`, `edit.rs` | New / load / preferences; opening, importing, saving, exporting; background toolpath generation and the checks; delete, duplicate, offset, combine, undo steps, snapping. |
-| `canvas/` | The 2D drawing: `mod.rs` (the big `canvas()` function and keys), `palette.rs` (tool palette, options bar, zoom card), `handles.rs`, `tabs.rs`, `nodes.rs`, `trim.rs`, `rulers.rs`, `draw.rs`. |
+| `canvas/` | The 2D drawing: `mod.rs` (the big `canvas()` function and keys), `palette.rs` (tool palette, options bar, zoom card), `handles.rs`, `tabs.rs`, `nodes.rs`, `trim.rs`, `rulers.rs`, `draw.rs`, `backdrop.rs` (moving, resizing and scaling the backdrop picture), `measure.rs` (the Measure tool: distance, X and Y differences and angle; nothing is saved). |
 | `panels/` | `menu.rs`, `bottom.rs` (the bottom bar), `dialogs.rs` (status bar, confirm), `project.rs` (project and operations panels), `stock.rs` (stock and clamps cards). |
 | `view3d.rs`, `viewcube.rs` | The 3D preview and its cube card. |
 | `preview.rs` | The "ghost" previews for tools that change the drawing: the tool runs on a scratch copy, what it would change is drawn over the canvas, and applying does exactly that. |
 | `model3d.rs` | The Import 3D model dialog (pick which axis is up). |
+| `imagechoice.rs` | The question when a picture is imported: trace its outlines into shapes, show it behind the drawing as a backdrop, or V-carve it as a photo. |
+| `picrelief.rs` | The Photo V-carve dialog: the picture read as a tone map (light is not cut, dark is cut deep) and shown as the 3D model dialog does, with the few settings that decide how the tones are read. Importing places the picture and adds a Photo V-carve operation. |
+| `reliefgen.rs` | Relief from shapes: gives the selected closed shapes a height and a profile and makes them the project's relief (`reliefshapes`). Once made it is a relief of its own: change it by making it again. |
 | `zoomcard.rs` | The zoom card (2D and 3D). |
 | `text.rs`, `array.rs`, `offset.rs`, `combine.rs`, `corners.rs`, `align.rs`, `trace.rs`, `cleanup.rs` | The dialogs and popovers of the tools of the same name (Text, Array and copy, Offset, Combine, Fillet and chamfer, Align, bitmap trace, Clean up). |
+| `nest.rs` | The Nest dialog: packs the selected shapes onto the stock (`nest` in core), by their boxes or their outlines, a group or a placed text as one part. Parts that do not fit stay where they are. |
+| `editpoints.rs` | The Edit points window: says which shape's points are being edited and simplifies the shape. The points are dragged, added and removed on the canvas; rounding or bevelling them is the Fillet and chamfer window. |
 | `toolmgr.rs`, `machmgr.rs`, `toolpick.rs` | Tool and machine managers, the tool picker. |
 | `posttab.rs`, `racktab.rs`, `testpost.rs` | The machine manager's Post tab (the post, Customise, Open folder, Reload, the settings form) and Tool rack tab, and the Test post window. |
 | `postask.rs`, `machimport.rs` | The question when a project's copy of its machine's post differs from the installed one; the import window of File → Import machine…. |
 | `fingers.rs`, `boxgen.rs`, `surface.rs` | The Finger joint, Box and Surface windows. |
 | `setup.rs`, `tour.rs` | The setup assistant (first run) and the quick tour. |
-| `exportui.rs`, `timeui.rs`, `units.rs`, `tips.rs` | The export window (split into files); the time breakdown; messages from the core rewritten in the user's units; hover help. |
-| `audit.rs`, `fuzz.rs`, `perf.rs`, `walkthrough.rs` | Tests only: the machine manager's walk-through driven through the `App` (install, rack, settings, Test post, export = `putia-gcode`); every dialog drawn and checked in every size and unit; random sequences of user actions; frame time of the 3D preview with big toolpaths. |
+| `exportui.rs`, `timeui.rs`, `units.rs` | The export window (split into files); the time breakdown; messages from the core rewritten in the user's units. |
+| `audit.rs`, `fuzz.rs`, `perf.rs`, `walkthrough.rs`, `tips.rs` | Tests only: the machine manager's walk-through driven through the `App` (install, rack, settings, Test post, export = `putia-gcode`); every dialog drawn and checked in every size and unit; random sequences of user actions; frame time of the 3D preview with big toolpaths; hover help (the pointer is put over every label and field that has help, and the same help has to come up for both, and for nothing else). |
 | `checkui.rs`, `osnap.rs`, `dynin.rs` | The warnings chip, list and 3D markers; object snap; typed values while drawing. |
+| `cutcues.rs` | The cut direction on the canvas: a start marker naming the operation, its kind and its direction, and arrows along its first pass (`path_cues`), for the operation hovered, selected or active, while the toolpath is up to date. |
 | `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The Objects section of the left panel; the History window; the card for several selected operations; the start marker of a profile's shape. |
+| `layers.rs` | The Layers section of the left panel: a name, a colour, an eye and a lock for each layer. A layer only organizes the drawing: a hidden layer's shapes are not drawn or picked, but operations still cut them. |
+| `usedby.rs` | The "Used by" line of a selection: the operations its shapes are in, to open one, take the shapes out of one operation only, or add them to another. |
+| `opdrag.rs` | Reordering operations by dragging their cards: the order changes only on drop, so one drop is one undo step. |
+| `presetui.rs` | Operation presets in the window: the presets menu (apply to the selection, delete), Save as preset… on an operation, and the line on an operation's card that says whether it still matches its preset (put the preset back, update the preset, unlink). |
+| `hoverlink.rs` | Hover emphasis between the panels and the canvas: the operation card or object-list rows under the pointer, and the History window's preview outlines. Kept in egui's memory for this frame and the next, never in the project or the selection. |
+| `commands.rs` | The command search (Ctrl+K): the actions of the menus and toolbar, found by typing, and unavailable for the reasons the menus give. |
 | `delask.rs`, `compareui.rs`, `wsui.rs` | The question before deleting shapes operations use; the comparison with the saved version; restoring each project's workspace. |
+| `recovery.rs` | Recovery copies: while a project has unsaved changes, a copy is written in the background now and then, atomically, in a file of its own. A running window holds a lock on its copy, so a later start offers only copies left behind (after a crash). |
 | `disabled_lint.rs` | Tests only: reads the window code and fails on a control that can be greyed out without saying why. |
 | `icons.rs`, `theme.rs`, `widgets.rs`, `csd.rs`, `about.rs`, `update.rs`, `prefs.rs`, `shortcuts.rs` | Drawn icons, colours, shared widgets, the window header, About, update check, preferences, the shortcut list. |
+| `msg.rs` | The look of a message, in one place: each level (error, warning, news) has one colour and one sign wherever it is shown. |
+| `colorpick.rs` | The colour picker: standard colours, the user's own, a hex field (#RRGGBB, so a colour can be pasted) and a colour wheel. |
+| `prefwin.rs` | File → Preferences: the person's settings, not a project's (theme, language, how lengths and speeds are shown). A choice takes effect at once and is remembered, so there is nothing to apply. |
+| `display_dpi.rs` | The display's real DPI, read from the monitor the window is on and kept apart from the OS scaling, for true size in the zoom card; without usable monitor data the zoom card falls back to its OS scaling estimate. |
+| `wmstate.rs` | Whether the window manager has the window maximized, read from the X server every frame (eframe does not ask on Linux), so the header buttons, the resize edges and the saved window state follow the real state. Under Wayland there is nothing to read. |
 
 ## How a change reaches the machine
 
 1. An edit records a snapshot in `App.hist`, changes `project.data`, and calls `App::touch()`.
-2. `touch()` marks the toolpath stale. `generate.rs` starts a worker thread that runs `toolpath::generate`
-   on a copy of the project; only the latest request wins, and a result for an old project is dropped.
+2. `touch()` marks the toolpath stale. `generate.rs` cancels any running worker (`Cancel`), shares `App.gen_cache` (`Cache`, disabled with `PUTIACNC_NO_CACHE=1`), and starts a worker thread running `pieces::generate_parts_cached` on a copy of the project at once so only edited operations are prepared again.
 3. When the result arrives, `checks::run` is started in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.
 

@@ -120,6 +120,7 @@ impl App {
         for &i in self.doc.sel.iter().rev() { self.doc.project.data.loops.remove(i); }
         let removed: Vec<usize> = self.doc.sel.iter().copied().collect();
         shapes::tabs_after_delete(&mut self.doc.project.data.ops, &removed);
+        putiacnc_core::arrays::prune(&mut self.doc.project.data);
         self.doc.sel.clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -169,7 +170,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
-            ToolWin::Array => self.tools.array.open = true,
+            ToolWin::Array => { self.tools.array.load_from(&self.doc.project.data, &self.doc.sel); self.tools.array.open = true; }
             ToolWin::Nest => self.tools.nest.open = true,
             ToolWin::Corners => self.tools.corners.open = true,
             ToolWin::Combine => self.tools.combine.open = true,
@@ -187,14 +188,15 @@ impl App {
     pub fn changes_selection(tool: &str) -> bool { matches!(tool, "corners" | "combine" | "offset" | "fingers" | "nest") }
 
     pub fn run_tool(&mut self, tool: &'static str, f: impl FnOnce(&mut App) -> Option<String>) -> bool {
-        let before = self.doc.project.data.loops.clone();
+        let before_loops = self.doc.project.data.loops.clone();
+        let before_arrays = self.doc.project.data.arrays.clone();
         self.tools.note = None;
         if Self::changes_selection(tool) && self.sel_locked() {
             self.tools.note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
             return false;
         }
         let msg = f(self);
-        let changed = self.doc.project.data.loops != before;
+        let changed = self.doc.project.data.loops != before_loops || self.doc.project.data.arrays != before_arrays;
         // a result that only matters while the window is open stays in the window; a note about what was done goes to the banner
         if let Some(m) = msg { if changed { self.say(Level::Info, m); } else { self.tools.note = Some((tool, m)); } }
         changed

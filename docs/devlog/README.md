@@ -9,13 +9,16 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | [`i18n/`](i18n/README.md) | The interface in other languages: `tr()`, `locales/`, Italian first | 2026-11-11 (dce1bf8) – 2026-11-13 (102055a) | steps 0–6 and 8 done; step 7 (review of the Italian) in progress | v0.7.0 | [`i18n/plan.md`](i18n/plan.md) |
 | [`post-processors-and-machines/`](post-processors-and-machines/README.md) | Pluggable post-processors and machines: golden files, the IR, the post engine, tool numbers, machine folders and `.putiamachine`, the TX-35 package, the machine manager | 2026-11-27 (9149491) – 2026-11-28 (40433ea) | done (phases 0–4c and the pre-release cleanup); 5 and 6 open, after v0.8.0 | v0.8.0 | [`post-processors-and-machines/spec.md`](post-processors-and-machines/spec.md) |
 | [`intuitive-workflow/`](intuitive-workflow/README.md) | Twenty usability improvements following shared geometry: phase 1 (links, cues, presets, palette, export review), phase 2 (names and object list, named history, multi-operation editing, start points, disabled reasons, workspaces, preset state, delete warnings, updating toolpaths, comparison) | 2026-11-28 – 2026-11-29 | phases 1 and 2 implemented and checked | v0.8.0 | [`spec.md`](intuitive-workflow/spec.md) |
-| [`toolpath-pipeline/`](toolpath-pipeline/README.md) | The pipeline's front made pluggable: operation kinds as strategies, lead/entry/tabs/corner slowdown as shared dressups, a per-operation cache with cancellation; then corner relief (dogbone, T-bone) and a Bore operation | proposed 2026-11-29 | spec written, not started | | [`spec.md`](toolpath-pipeline/spec.md) |
+| [`toolpath-pipeline/`](toolpath-pipeline/README.md) | The pipeline's front made pluggable: operation kinds as strategies, lead/entry/tabs/corner slowdown as shared dressups, a per-operation cache with cancellation; then corner relief (dogbone, T-bone) and a Bore operation | 2026-11-30 – | phases 0–5 done; phase 6 open | | [`spec.md`](toolpath-pipeline/spec.md) |
 | [`app-architecture/`](app-architecture/README.md) | The answer to the scalability review: atomic writes and a crash report, background jobs that wake the window, shared big data, the 2D view at 5,000 shapes, then `App` split into parts | 2026-11-29 – 2026-12-01 | phases 0–6 implemented and checked | | [`spec.md`](app-architecture/spec.md) |
+| [`three-step-workflow/`](three-step-workflow/README.md) | The document underneath (stable shape ids, `Document::edit` as the only writer), then the three-step UI (`Design` / `Operations` / `Export` in the header bar, paused sketching generation, pick-safe Operations, one action list, operation cards from the core), then Mirror-copy and linked Parts (`PartDef` + `PartInstance`, in-place edit, one expansion with live arrays); operations by layer optional | proposed 2026-12-01, ready to implement the same day | spec ready, not started | | [`spec.md`](three-step-workflow/spec.md) |
 
 The sprint on the architecture's pluggability is [`toolpath-pipeline/`](toolpath-pipeline/README.md): the toolpath stage's
 strategies and dressups. Plugin systems that run user code (Rhai post handlers, generator scripts) build on it and on the post sprint's
 phase 5. The app's own structure (safe writes, background jobs, drawing big projects, `App` in parts) is
-[`app-architecture/`](app-architecture/README.md); its spec gives the order of the two sprints.
+[`app-architecture/`](app-architecture/README.md); its spec gives the order of those two sprints. The staged workflow and linked parts
+sprint ([`three-step-workflow/`](three-step-workflow/README.md)) lands after app-architecture's phases 0–5 and the pipeline's phases 0–4; its
+spec says why.
 
 ## Writing an entry
 

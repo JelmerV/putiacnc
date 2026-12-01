@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64);
+pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>, f64);
 pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64, bool), Option<BTreeSet<usize>>>;
 
@@ -27,8 +27,11 @@ pub struct Toolpaths {
     /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
     pub gcode_part: usize,
     pub gen_pending: bool,
-    /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
-    /// when it finishes), with the version it was started for and when.
+    /// Per-operation toolpath cache shared across worker runs.
+    pub gen_cache: putiacnc_core::toolpath::Cache,
+    /// Cancellation flag for the currently running generation worker, if any.
+    pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
+    /// The toolpath being worked out on a worker thread (a newer edit cancels the old worker and starts at once), with when it started.
     pub gen_job: Option<Job<GenResult>>,
     pub gen_started: Option<Instant>,
     pub gen_error: Option<String>,
@@ -70,6 +73,8 @@ impl Toolpaths {
             gcode_seen: None,
             gcode_part: 0,
             gen_pending: true,
+            gen_cache: putiacnc_core::toolpath::Cache::new(),
+            gen_cancel: None,
             gen_job: None,
             gen_started: None,
             gen_error: None,
@@ -112,6 +117,9 @@ impl Toolpaths {
     /// Drops any in-flight toolpath and results when a new project is opened or created.
     pub fn clear_on_load(&mut self) {
         self.gen_pending = true;
+        if let Some(cancel) = self.gen_cancel.take() {
+            cancel.cancel();
+        }
         self.gen_job = None;
         self.gen_started = None;
         self.output = None;
