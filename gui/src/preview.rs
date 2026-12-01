@@ -58,15 +58,19 @@ impl App {
         self.sel = sel;
         self.modified = modified; self.gen_pending = gen_pending; self.note = note; (self.error, self.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
-        let mut used = vec![false; after.loops.len()];
+        let orig_len = self.project.data.loops.len();
+        let before_exp = putiacnc_core::arrays::expand(&self.project.data);
+        let after_exp = putiacnc_core::arrays::expand(&after);
+        let mut used = vec![false; after_exp.loops.len()];
         let mut hide = BTreeSet::new();
-        for (i, l) in self.project.data.loops.iter().enumerate() {
-            match after.loops.iter().enumerate().position(|(k, a)| !used[k] && a == l) {
+        for (i, l) in before_exp.loops.iter().enumerate() {
+            match after_exp.loops.iter().enumerate().position(|(k, a)| !used[k] && a == l) {
                 Some(k) => used[k] = true,
-                None => { hide.insert(i); }
+                None if i < orig_len => { hide.insert(i); }
+                None => {}
             }
         }
-        let loops: Vec<LoopData> = after.loops.into_iter().zip(used).filter(|(_, u)| !*u).map(|(l, _)| l).collect();
+        let loops: Vec<LoopData> = after_exp.into_owned().loops.into_iter().zip(used).filter(|(_, u)| !*u).map(|(l, _)| l).collect();
         self.ghost = Ghost { owner, key, loops, hide, note: msg };
     }
 }

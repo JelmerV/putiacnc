@@ -16,6 +16,9 @@ pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Optio
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
     if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine { return all(); }
+    let made_exp = crate::arrays::expand(made_from);
+    let now_exp = crate::arrays::expand(now);
+    let (made_from, now) = (made_exp.as_ref(), now_exp.as_ref());
     let mut machine = now.machine_or_default().into_owned();
     crate::machines::normalize(&mut machine);
     let mut out = BTreeSet::new();
@@ -67,5 +70,25 @@ mod tests {
         let t = b.ops[0].p.tool.clone();
         b.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 1.0;
         assert!(stale_ops(&a, &b).contains(&0));
+    }
+
+    #[test]
+    fn live_array_edits_mark_only_affected_operations_stale() {
+        let mut a = d();
+        let first = a.loops.iter().position(|l| l.uses_operation(a.ops[0].id)).unwrap();
+        let g = crate::model::GridArray { cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..Default::default() };
+        crate::arrays::create(&mut a, &[first], g);
+        assert!(stale_ops(&a, &a).is_empty());
+
+        let mut b = a.clone();
+        b.arrays[0].sx += 3.0;
+        assert_eq!(stale_ops(&a, &b), [0].into(), "changing the live array spacing affects only op 0");
+
+        let cache = crate::toolpath::Cache::new();
+        let out_a = crate::toolpath::generate_cached(&a, Units::Metric, &cache, &crate::toolpath::Cancel::never()).unwrap();
+        let out_b_cached = crate::toolpath::generate_cached(&b, Units::Metric, &cache, &crate::toolpath::Cancel::never()).unwrap();
+        let out_b_fresh = crate::toolpath::generate(&b, Units::Metric).unwrap();
+        assert_ne!(out_a.gcode(), out_b_cached.gcode());
+        assert_eq!(out_b_cached.gcode(), out_b_fresh.gcode());
     }
 }

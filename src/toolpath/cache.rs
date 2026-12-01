@@ -72,6 +72,8 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
 /// - stock dimensions `(w, h, t)`, job `(safe, air)`, machine limits and rigidity
 /// - relief height map for `"relief"` and `"photo"` operations
 pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> OpKey {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     let mut w = DualHashWriter::new();
     let Some(o) = data.ops.get(k) else {
         write_json(&mut w, &(k, "missing"));

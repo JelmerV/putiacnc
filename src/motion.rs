@@ -2,7 +2,7 @@
 //! acceleration, and it takes a corner at a speed the corner allows (the way Grbl's planner does). Used for the time estimate and
 //! the 3D playback when the machine has an acceleration set; without one the time is the plain length / feed.
 use crate::model::Machine;
-use crate::toolpath::Move;
+use crate::moves::Move;
 
 /// The machine's motion limits.
 #[derive(Debug, Clone, Copy, PartialEq)]

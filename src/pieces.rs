@@ -27,6 +27,8 @@ pub struct PieceJob {
 /// All operations stay in every part, so operation numbers in messages and moves match the operation list; the parts
 /// that are not theirs just have no shapes.
 pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     let ids: Vec<i64> = data.ops.iter().filter(|o| is_piece_op(o)).map(|o| o.id).collect();
     if ids.is_empty() { return (data.clone(), vec![]); }
     let mut main = data.clone();

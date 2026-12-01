@@ -1,5 +1,8 @@
+# Normalize text files and check them out with Linux-style LF line endings.
+* text=auto eol=lf
+
 # VCarve fixtures for the TX-35 post are compared byte for byte, CRLF line endings included: never convert them.
 tests/data/tx35/** -text
-# Golden G-code (tests/golden.rs) is compared byte for byte: keep LF line endings on every platform.
-tests/golden/** -text
+# Golden G-code (tests/golden.rs) is compared byte for byte: keep LF line endings and suppress content diffs.
+tests/golden/** -text -diff
 tests/fixtures/tx35-phase4a/*.nc -text

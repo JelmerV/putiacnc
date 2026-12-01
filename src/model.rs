@@ -52,6 +52,41 @@ pub struct ProjectData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<Layer>,
     /// The layer new shapes go on.
     #[serde(default, skip_serializing_if = "is_zero_i64")] pub active_layer: i64,
+    /// Live grid arrays: their originals are the shapes with `arr` set to the array's id; the copies are made from them when needed
+    /// (`arrays::expand`), never stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub arrays: Vec<GridArray>,
+}
+
+/// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array
+/// (`ProjectData::arrays`, a "virtual array"): the shapes whose `arr` is `id` are the originals, and the copies follow every change
+/// made to them until the array is flattened into shapes of their own (`arrays::flatten`).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct GridArray {
+    pub id: i64,
+    /// Columns (along X) and rows (along Y), the originals included.
+    pub cols: u32,
+    pub rows: u32,
+    /// Spacing along X and Y in mm: the gap between the edges of neighbouring copies, or with `centres` the distance between their centres.
+    pub sx: f64,
+    pub sy: f64,
+    #[serde(default, skip_serializing_if = "is_false")] pub centres: bool,
+    /// Every other row is moved this far along X (a brick pattern), and every other column this far along Y, in mm.
+    #[serde(default, rename = "rowShift", skip_serializing_if = "is_zero")] pub row_shift: f64,
+    #[serde(default, rename = "colShift", skip_serializing_if = "is_zero")] pub col_shift: f64,
+    /// Mirror the copies of every other column (`mir_col_*`) or row (`mir_row_*`), left to right (`*_x`) or top to bottom (`*_y`).
+    #[serde(default, rename = "mirColX", skip_serializing_if = "is_false")] pub mir_col_x: bool,
+    #[serde(default, rename = "mirColY", skip_serializing_if = "is_false")] pub mir_col_y: bool,
+    #[serde(default, rename = "mirRowX", skip_serializing_if = "is_false")] pub mir_row_x: bool,
+    #[serde(default, rename = "mirRowY", skip_serializing_if = "is_false")] pub mir_row_y: bool,
+    /// The grid grows to the left (`rev_x`) or downwards (`rev_y`) from the originals, instead of to the right and upwards.
+    #[serde(default, rename = "revX", skip_serializing_if = "is_false")] pub rev_x: bool,
+    #[serde(default, rename = "revY", skip_serializing_if = "is_false")] pub rev_y: bool,
+}
+
+impl Default for GridArray {
+    fn default() -> Self {
+        GridArray { id: 0, cols: 3, rows: 1, sx: 5.0, sy: 5.0, centres: false, row_shift: 0.0, col_shift: 0.0, mir_col_x: false, mir_col_y: false, mir_row_x: false, mir_row_y: false, rev_x: false, rev_y: false }
+    }
 }
 
 /// A layer of the drawing: a name, a colour, and whether it is shown and whether its shapes can be changed.
@@ -645,6 +680,8 @@ pub struct LoopData {
     /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
     /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub start: Option<f64>,
+    /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub arr: Option<i64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
     pub pts: Vec<i64>,
 }
