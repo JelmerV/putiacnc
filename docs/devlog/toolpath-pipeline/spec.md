@@ -336,6 +336,12 @@ The table becomes `dressup::choose(cut, settings) -> Slots` with a table-driven 
 stepover side of 45 % and role. One thing it shows: a depth pass below the tab top plunges straight even when helix or ramp is on.
 Making that pass ramp would change G-code, so it is listed under "Open questions" and not done in this sprint.
 
+**As built (phase 3):** The precedence table is split into `dressup::choose_cut` (steps 1–3, returning `CutSlots`) and
+`dressup::choose_depth` (steps 4–7, returning `DepthEntry`), decoupling pure precedence from geometry checks (`lead::make_lead`,
+`entry::fit_helix`, `entry::try_link`, `tabs::resolve_intervals`). `Profile` finishing passes keep `Role::Profile { inside }`, while
+`Pocket` finishing passes use `Role::Finish`. `corner_slow::apply` / `apply_items` runs as an `OpPath` → `OpPath` path dressup over
+flat `MoveKind::Cut` runs, skipping runs adjacent to `TabUp`/`TabDown`. See [phase 3](phase-3-dressups.md).
+
 ## Cache and cancellation
 
 - **The key.** `OpKey` hashes everything `prepare` reads: the strategy's kind; the operation's settings without `preset` (a name only);
@@ -455,7 +461,7 @@ prove them before the new behaviour of 5 and 6.
 | [0](phase-0-coverage.md) | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | done | |
 | [1](phase-1-modules.md) | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, `cut.rs`, one file per kind under `strategy/`), moves only | no golden changed; `git diff -M` shows moved code | done | |
 | [2](phase-2-strategies.md) | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | done | |
-| 3 | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | open | |
+| [3](phase-3-dressups.md) | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | done | |
 | 4 | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | open | |
 | 5 | Corner relief (dogbone, T-bone) on Profile and Pocket | no existing golden changed; new cases; simulation test; screenshot | open | |
 | 6 | The Bore operation; arcs from the generator | no existing golden changed; new case; readers accept it; screenshot | open (may move to the next sprint without blocking the close) | |

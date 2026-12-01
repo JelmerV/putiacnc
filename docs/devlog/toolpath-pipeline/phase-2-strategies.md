@@ -1,6 +1,6 @@
 # Phase 2: `OpPath`, `Strategy` trait and registry (commits 1ddae61 – 82e01b4)
 
-[Index](README.md) · previous: [Phase 1](phase-1-modules.md)
+[Index](README.md) · previous: [Phase 1](phase-1-modules.md) · next: [Phase 3](phase-3-dressups.md)
 
 Introduces `OpPath` (`Item`, packed `Seg`, `MoveKind`, `PathBuilder`), the `Strategy` trait (`prepare` / `plan`) and the `STRATEGIES` registry (`&[&Profile, &Pocket, &VCarve, &Drill, &Inlay, &Draw, &Relief, &Photo]`). Every operation strategy and `cut.rs` now build an `OpPath` instead of pushing into `Em`; `Em::emit_op` alone writes `Event`s and computes `Meta.troch` from contiguous `MoveKind::Loop` moves. `generate_with` holds zero `kind ==` branches and refuses unknown operation kinds with an error naming the kind. Gate: no golden file or snapshot changed (`git diff --stat 1ed42c5 -- tests/golden tests/data` is empty), no reader changed (`git diff --stat 1ed42c5 -- src/verify.rs src/replay.rs src/crosscheck.rs` is empty), dependency boundary lint passes, `OpPath.end == Em.cur` verified across the matrix, and release timing is within ≤ +5% of the Phase 0 baseline.
 
