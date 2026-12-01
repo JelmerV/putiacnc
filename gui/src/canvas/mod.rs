@@ -847,6 +847,33 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             painter.galley(badge.center()-text.size()/2.0,text,ink);
         }
     }
+    // live ("virtual") array copies: drawn dashed and muted, following every change to their originals
+    if !d.arrays.is_empty() {
+        let previewing = app.array.open && app.ghost.owner == "array";
+        for cp in putiacnc_core::arrays::copies(d) {
+            if d.shape_hidden(&cp.shape) { continue; }
+            if previewing && app.array.editing == Some(cp.array) { continue; }
+            let preferred = app.solo_op.unwrap_or(d.act);
+            let opi = d.ops.iter().position(|o| o.id == preferred && cp.shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| cp.shape.uses_operation(o.id)));
+            let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(&cp.shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
+            let base = if app.sel.contains(&cp.src) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
+            let solo_fade = if app.solo_op.is_some_and(|id| !cp.shape.uses_operation(id)) { 0.12 } else { 1.0 };
+            let col = base.gamma_multiply(0.55 * solo_fade);
+            if shapes::is_point(&cp.shape) {
+                if let Some(b) = shapes::bbox(&cp.shape) {
+                    let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+                    let st = Stroke::new(1.4_f32, col);
+                    painter.circle_stroke(s, 4.0, st);
+                    painter.line_segment([s - Vec2::new(7.0, 0.0), s + Vec2::new(7.0, 0.0)], st);
+                    painter.line_segment([s - Vec2::new(0.0, 7.0), s + Vec2::new(0.0, 7.0)], st);
+                }
+                continue;
+            }
+            let mut pts: Vec<Pos2> = cp.shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if cp.shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
+        }
+    }
     // the preview of the tool whose dialog is open: what it would add or change
     for l in &app.ghost.loops {
         if shapes::is_point(l) { continue; }

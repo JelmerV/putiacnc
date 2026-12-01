@@ -1924,6 +1924,8 @@ pub fn generate(data: &ProjectData, units: Units) -> Result<Output, String> {
 
 /// `generate` with a given post and its property values (`PostCtx.props`), whatever the machine copy names: for tests and test posts.
 pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>) -> Result<Output, String> {
+    let expanded = crate::arrays::expand(data);
+    let data = expanded.as_ref();
     sanity(data)?;
     let ku = units.factor();
     let un = units.name();
