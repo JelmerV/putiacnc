@@ -194,6 +194,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("While you are editing the points of a shape, it rounds or bevels only the corners you selected."));
             ui.add_space(4.0);
             ui.label(tr("A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit."));
+            ui.add_space(4.0);
+            ui.label(tr("Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."));
         }) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         let k = app.node_sel.len();
