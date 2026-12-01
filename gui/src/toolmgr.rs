@@ -45,9 +45,11 @@ impl App {
         let lib = self.libs.tool_libs.current_mut();
         toollib::merge_project_tools(lib, &self.doc.project.data.tools);
         let tools = lib.tools.clone();
+        let before = self.doc.project.data.tools.clone();
         let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         self.doc.project.data.tools = tools;
-        if n > 0 { self.doc.modified = true; }
+        // the project's tool list changed too, not only the operations that were re-pointed
+        if n > 0 || self.doc.project.data.tools != before { self.doc.set_dirty(true); }
         self.tp.gen_pending = true;
         self.libs.libs_dirty = true;
         n
@@ -60,9 +62,11 @@ impl App {
         self.doc.project.data.tools = tools;
     }
 
-    /// Call after editing tools in the current library.
+    /// Call after editing tools in the current library. The project's tool list changed, so the edit-keyed caches are
+    /// invalidated and the toolpath is marked stale together (finding 1b: `gen_pending` alone left `edit_ver` behind).
     fn tools_edited(&mut self) {
         self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
+        self.doc.note_data_changed();
         self.tp.gen_pending = true;
         self.libs.libs_dirty = true;
     }
@@ -129,7 +133,7 @@ impl App {
         let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         if n > 0 {
             self.doc.hist.push(before);
-            self.doc.modified = true;
+            self.doc.mark_edited();
         }
         let first = tools[0].name.clone();
         self.libs.tool_msg = if n > 0 {
@@ -340,7 +344,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                     let n = toollib::reassign_missing(&mut app.doc.project.data.ops, &tools);
                     app.libs.tool_sel = tools[0].id.clone();
                     app.tools_edited();
-                    if n > 0 { app.doc.modified = true; app.libs.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
+                    if n > 0 { app.doc.mark_edited(); app.libs.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
                 }
                 app.libs.confirm_tool_del = false;
                 return;

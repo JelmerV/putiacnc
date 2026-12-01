@@ -201,7 +201,7 @@ impl App {
 
         // window close button: ask first when there are unsaved changes
         if ctx.input(|i| i.viewport().close_requested()) { self.remember_workspace(true); }
-        if ctx.input(|i| i.viewport().close_requested()) && self.doc.modified && !self.ui.quit_ok {
+        if ctx.input(|i| i.viewport().close_requested()) && self.doc.dirty() && !self.ui.quit_ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.ui.pending = Some(app::Action::Quit);
         }
@@ -368,7 +368,7 @@ impl App {
             self.start_generation();
         }
 
-        let title = format!("{}{} - PutiaCNC", self.doc.project.name, if self.doc.modified { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.doc.project.name, if self.doc.dirty() { " *" } else { "" });
         if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.ui.last_title = title;

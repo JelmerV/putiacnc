@@ -60,7 +60,7 @@ impl App {
         self.doc.project.data.tools.clear(); // a new project uses the current library
         self.doc.path.clear();
         self.reset_after_load();
-        self.doc.modified = false;
+        self.doc.clear_dirty();
         self.doc.saved_data = None;
     }
 
@@ -76,8 +76,8 @@ impl App {
                 self.doc.sel.clear();
                 self.tp.gen_pending = true;
                 self.canvas.fit_pending = true;
-                self.doc.modified = true;
-                self.bump_edit_ver();
+                // the sample replaced the project data: one edit-version bump for the flag and for the caches
+                self.doc.set_dirty(true);
             }
             Err(e) => { self.new_project(); self.libs.mach_msg = e; }
         }
@@ -90,15 +90,16 @@ impl App {
         self.doc.hist = History::default();
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
-        self.doc.modified = false;
+        self.doc.clear_dirty();
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.doc.saved_data = None; self.ui.compare_open = false; self.ui.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
-        self.doc.modified = n > 0;
-        self.bump_edit_ver();
+        // `sync_tools`/`sync_machine` may have changed the project; the bump below covers them either way
+        self.doc.clear_dirty();
+        self.doc.set_dirty(n > 0);
     }
 
     /// Takes the remembered settings from disk (called once at start).
@@ -179,7 +180,7 @@ impl App {
             ctx,
             &self.doc.project,
             &self.doc.path,
-            self.doc.modified,
+            self.doc.dirty(),
             self.ui.prefs.autosave_enabled.unwrap_or(true),
             self.ui.prefs.autosave_seconds.unwrap_or(30),
             busy,

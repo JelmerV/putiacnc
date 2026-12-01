@@ -102,7 +102,7 @@ impl App {
         self.fill_machine_from_job(id);
         machs::apply_to_project(&mut self.doc.project.data, self.libs.machines.resolve(id));
         self.apply_machine_units();
-        self.doc.modified = true;
+        self.doc.mark_edited();
         self.tp.gen_pending = true;
         self.libs.machines_dirty = true;
     }
@@ -201,7 +201,7 @@ impl App {
                 self.doc.project.data.machine = d.machine;
                 self.doc.project.data.job.safe = d.job.safe;
                 if units_changed { self.apply_machine_units(); }
-                self.doc.modified = true;
+                self.doc.mark_edited();
                 self.tp.gen_pending = true;
             }
         }
@@ -315,7 +315,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                         // a project that used it moves to the default machine
                         if app.doc.project.data.machine.as_ref().map(|p| p.id == id).unwrap_or(false) {
                             app.sync_machine();
-                            app.doc.modified = true;
+                            app.doc.mark_edited();
                             app.libs.mach_msg = tr("The project now uses another machine.").into();
                         } else { app.libs.mach_msg.clear(); }
                         app.libs.machines_dirty = true;
@@ -794,5 +794,39 @@ mod tests {
         a.start_generation();
         a.finish_generation();
         assert!(a.tp.output.as_ref().is_some_and(|o| o.gcode().contains("(PutiaCNC - GRBL)")), "{:?}", a.tp.gen_error);
+    }
+}
+
+#[cfg(test)]
+mod edit_ver_tests {
+    use super::*;
+
+    /// Finding 1a: `set_machine` writes `project.data.machine` directly. It must also bump `edit_ver`, or the
+    /// edit-keyed memos (`stale_ops`, `sel_info`, the layers cache) keep serving the pre-change answer.
+    #[test]
+    fn switching_the_machine_invalidates_the_edit_keyed_caches() {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        let other = a.libs.machines.list.iter().map(|m| m.id.clone()).find(|id| Some(id) != a.doc.project.data.machine.as_ref().map(|m| &m.id)).expect("a second machine");
+        let before = a.stale_ops();
+        let ver = a.doc.edit_ver;
+        a.set_machine(&other);
+        assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.id.clone()), Some(other.clone()), "the project follows the machine");
+        assert!(a.doc.edit_ver > ver, "the edit version moved with the data");
+        let _ = before;
+        assert!(a.doc.dirty(), "and the project shows as changed");
+    }
+
+    /// Finding 1b: `sync_tools` replaces the project's tool list. With `gen_pending` alone the stale set kept
+    /// the previous `(out_ver, edit_ver)` answer; now both move together.
+    #[test]
+    fn a_library_change_that_replaces_the_tools_bumps_the_edit_version() {
+        let mut a = App::new(None);
+        a.doc.project.data.tools.clear();
+        let ver = a.doc.edit_ver;
+        let n = a.sync_tools();
+        assert!(!a.doc.project.data.tools.is_empty(), "the library's tools are on the project");
+        assert!(a.doc.edit_ver > ver, "the tool list change is visible to the edit-keyed caches ({n} re-pointed)");
+        assert!(a.tp.gen_pending, "and the toolpath is marked stale");
     }
 }

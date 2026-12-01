@@ -73,7 +73,7 @@ impl App {
     }
 
     fn apply_setup(&mut self, w: Wizard) {
-        let was_modified = self.doc.modified;
+        let was_dirty = self.doc.dirty();
         let mut ms = w.machine.clone();
         ms.inches = w.inches;
         let m = ms.into_machine();
@@ -97,7 +97,8 @@ impl App {
         self.libs.libs_dirty = true;
         self.libs.machines_dirty = true;
         self.tp.gen_pending = true;
-        if w.first { self.doc.modified = was_modified; }
+        // `set_machine` marked the document edited (and bumped `edit_ver`); the first run leaves the project as it was found
+        if w.first { self.doc.set_dirty(was_dirty); }
     }
 
     /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
@@ -641,14 +642,14 @@ mod tests {
     #[test]
     fn first_run_replaces_the_defaults_and_leaves_the_project_unmodified() {
         let mut a = App::new(None);
-        a.doc.modified = false;
+        a.doc.clear_dirty();
         a.apply_setup(wiz(true, false));
         assert_eq!(a.libs.machines.list.len(), 1);
         assert_eq!(a.libs.machines.resolve(&a.libs.machines.def).name, "Shop router");
         assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
         assert!(!a.libs.tool_libs.current().tools.is_empty());
         assert_eq!(a.doc.project.data.tools.len(), a.libs.tool_libs.current().tools.len());
-        assert!(!a.doc.modified && !a.ui.imperial);
+        assert!(!a.doc.dirty() && !a.ui.imperial);
     }
 
     #[test]
@@ -723,6 +724,6 @@ mod tests {
         assert_eq!(a.libs.tool_libs.libs.len(), l0 + 1);
         assert_eq!(a.libs.tool_libs.libs[0].tools.len(), old_tools, "the old library is untouched");
         assert!(a.ui.imperial && a.libs.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
-        assert!(a.doc.modified);
+        assert!(a.doc.dirty());
     }
 }

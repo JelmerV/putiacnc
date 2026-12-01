@@ -64,7 +64,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
 
 /// The status bar's word for the save state, with the comparison one click away while there are changes.
 pub fn status_label(ui: &mut egui::Ui, doc: &crate::app::Document, compare_open: &mut bool, short: &str, status: &str) {
-    if doc.modified && doc.saved_data.is_some() {
+    if doc.dirty() && doc.saved_data.is_some() {
         let r = ui.add(egui::Label::new(egui::RichText::new(short).weak()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
         let n = changes(doc).len();
         let r = r.on_hover_text(format!("{status}\n{}", tr_f("{n} changes since the last save: click to compare", &[("n", &n)])));

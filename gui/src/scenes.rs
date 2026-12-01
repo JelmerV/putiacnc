@@ -360,7 +360,7 @@ impl App {
             a.canvas.show_machine_area = !h.contains("machine");
             if h.contains("toolpaths") { a.canvas.show_toolpath = false; }
         }
-        if s.show_confirm { a.doc.modified = true; a.ui.pending = Some(Action::Quit); }
+        if s.show_confirm { a.doc.set_dirty(true); a.ui.pending = Some(Action::Quit); }
         match s.view.as_deref() {
             Some("3d") => a.ui.view_tab = ViewTab::Preview,
             Some("split") => a.ui.view_tab = ViewTab::Split,

@@ -69,7 +69,7 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     match choice {
         1 => {
             if app.doc.path.trim().is_empty() { app.ui.after_save = Some(action); app.ui.pending = None; app.save_as_dialog(); }
-            else { app.save(); if !app.doc.modified { app.perform(action); } }
+            else { app.save(); if !app.doc.dirty() { app.perform(action); } }
         }
         2 => app.perform(action),
         3 => { app.ui.pending = None; app.ui.quit_ok = false; }
@@ -80,8 +80,8 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
-        let status=app.ui.recovery.status(app.doc.modified,&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
-        let short=if app.doc.modified{tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
+        let status=app.ui.recovery.status(app.doc.dirty(),&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
         crate::compareui::status_label(ui, &app.doc, &mut app.ui.compare_open, short, &status);
         ui.separator();
         crate::checkui::chip(ui, &app.tp);

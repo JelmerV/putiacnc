@@ -21,7 +21,7 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
-        if self.doc.modified { self.ui.pending = Some(a); } else { self.perform(a); }
+        if self.doc.dirty() { self.ui.pending = Some(a); } else { self.perform(a); }
     }
 
     pub fn perform(&mut self, a: Action) {
@@ -35,7 +35,7 @@ impl App {
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
                 Ok(project)=>{
                     let recovery=std::mem::take(&mut self.ui.recovery);
-                    self.doc.project=project;self.doc.path.clear();self.reset_after_load();self.canvas.mode=Mode::Select;self.doc.modified=true;
+                    self.doc.project=project;self.doc.path.clear();self.reset_after_load();self.canvas.mode=Mode::Select;self.doc.set_dirty(true);
                     self.ui.recovery=recovery;
                 }
                 Err(error)=>self.say(Level::Error,error),
@@ -99,7 +99,7 @@ impl App {
                 }
                 self.doc.path = p.display().to_string();
                 self.write_project();
-                if !self.doc.modified { if let Some(a) = self.ui.after_save.take() { self.perform(a); } }
+                if !self.doc.dirty() { if let Some(a) = self.ui.after_save.take() { self.perform(a); } }
                 self.ui.after_save = None;
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
@@ -488,7 +488,7 @@ impl App {
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
         match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.doc.path), s.as_bytes()).map_err(|e| e.to_string())) {
-            Ok(()) => { self.ui.recovery.clear(); self.doc.modified = false; self.ui.error = None; let p = self.doc.path.clone(); crate::prefs::push_recent(&mut self.ui.prefs.recent, &p); self.remember_workspace(true); self.doc.saved_data = Some(self.doc.project.data.clone()); }
+            Ok(()) => { self.ui.recovery.clear(); self.doc.clear_dirty(); self.ui.error = None; let p = self.doc.path.clone(); crate::prefs::push_recent(&mut self.ui.prefs.recent, &p); self.remember_workspace(true); self.doc.saved_data = Some(self.doc.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }
@@ -534,7 +534,7 @@ mod saved_project_tests {
         let saved = path.with_extension("putia");
         assert_eq!(std::path::Path::new(&a.doc.path), saved);
         assert_eq!(a.doc.project.name, load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap().name, "a project that has a name keeps it");
-        assert!(!a.doc.modified);
+        assert!(!a.doc.dirty());
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
         assert_eq!(reopened.doc.project.data.loops,a.doc.project.data.loops);
@@ -590,7 +590,7 @@ mod saved_project_tests {
         a.touch();
         assert!(a.gen_stale());
         a.save();
-        assert!(!a.doc.modified, "Save succeeded immediately");
+        assert!(!a.doc.dirty(), "Save succeeded immediately");
         assert!(a.gen_stale(), "Save did not wait for or consume the running generation");
         let reopened = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(reopened.data.stock.t, a.doc.project.data.stock.t);

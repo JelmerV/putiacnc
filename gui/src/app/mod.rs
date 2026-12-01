@@ -169,7 +169,7 @@ impl App {
         // what the machine list's load found (an old machine list not read, a folder left out) is also a banner, not only a line in the
         // machine manager
         if !a.libs.mach_msg.is_empty() { let m = a.libs.mach_msg.clone(); a.say(Level::Warning, m); }
-        a.doc.modified = false;
+        a.doc.clear_dirty();
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
             if App::is_drawing(&p) { a.import_file(&p); }

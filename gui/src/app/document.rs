@@ -42,7 +42,9 @@ pub struct Document {
     pub project: ProjectFile,
     pub hist: History,
     pub sel: BTreeSet<usize>,
-    pub modified: bool,
+    /// The project has unsaved changes. Private so that it cannot be set apart from `edit_ver`: read it with
+    /// [`Document::dirty`] and set it with [`Document::set_dirty`] / [`Document::mark_edited`].
+    modified: bool,
     /// The project as it was when it was last opened or saved, to compare the design with (`compareui.rs`); `None` for one never saved.
     pub saved_data: Option<ProjectData>,
     /// Monotonic counter incremented whenever `project.data` changes (edits, undo/redo, open, new).
@@ -85,6 +87,30 @@ impl Document {
     pub fn mark_edited(&mut self) {
         self.bump_edit_ver();
         self.modified = true;
+    }
+
+    /// Whether the project has unsaved changes.
+    pub fn dirty(&self) -> bool {
+        self.modified
+    }
+
+    /// Sets the unsaved-changes flag **and** invalidates the edit-keyed caches (`edit_ver`), because the flag is only ever
+    /// changed together with `project.data`. Every callsite that used to write `doc.modified` directly goes through here.
+    pub fn set_dirty(&mut self, dirty: bool) {
+        self.bump_edit_ver();
+        self.modified = dirty;
+    }
+
+    /// Forgets unsaved changes without pretending the data changed (opening, saving, or undoing the change): the caller has
+    /// already reset or captured `project.data`, so the caches must not be invalidated again.
+    pub fn clear_dirty(&mut self) {
+        self.modified = false;
+    }
+
+    /// Records that `project.data` changed while the unsaved-changes flag is decided by the caller (a startup migration, a
+    /// machine list that the project follows). The edit-keyed caches must still be invalidated.
+    pub fn note_data_changed(&mut self) {
+        self.bump_edit_ver();
     }
 
     /// Returns a shared snapshot of `project.data` for the current `edit_ver`, cloning at most once per edit.
@@ -190,5 +216,37 @@ impl Document {
     pub fn total_object_count(&self) -> usize {
         let mut memo = self.obj_count_memo.borrow_mut();
         *memo.get(self.edit_ver, || ProjectData::object_count(&self.project.data.loops))
+    }
+}
+
+#[cfg(test)]
+mod dirty_tracking_tests {
+    use super::*;
+
+    #[test]
+    fn setting_the_dirty_flag_always_bumps_the_edit_version() {
+        let mut d = Document::new();
+        let v0 = d.edit_ver;
+        d.set_dirty(true);
+        assert!(d.dirty());
+        assert_ne!(d.edit_ver, v0, "set_dirty must invalidate the edit-keyed caches");
+        let v1 = d.edit_ver;
+        d.set_dirty(false);
+        assert!(!d.dirty());
+        assert_ne!(d.edit_ver, v1, "clearing it with a data change still invalidates");
+        // the cache-invalidating snapshot follows the version
+        let v2 = d.edit_ver;
+        d.note_data_changed();
+        assert!(d.edit_ver > v2 && !d.dirty(), "a data change the caller reports does not touch the flag");
+    }
+
+    #[test]
+    fn clearing_the_flag_without_a_data_change_keeps_the_edit_version() {
+        let mut d = Document::new();
+        d.set_dirty(true);
+        let v = d.edit_ver;
+        d.clear_dirty();
+        assert!(!d.dirty());
+        assert_eq!(d.edit_ver, v, "saving or opening does not pretend the data changed again");
     }
 }
