@@ -31,7 +31,7 @@ The sprint is done and shipped in v0.8.0 (`docs/devlog/post-processors-and-machi
 ## Small
 - [ ] Wayland: the maximized state is not read from the compositor (under X11 it is, `gui/src/wmstate.rs`, 0.7.5), so a window the compositor maximizes or restores can show the wrong title-bar button there.
 - [ ] A narrow window (tiled to half the screen, below about 914 points) hides both side panels and cannot show either; a panel could be shown over a narrower drawing.
-- [ ] macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer), then a native title bar (planned for about next week; today the window draws its own bar with buttons at the top right).
+- [ ] macOS (the app runs there; checked by the maintainer): fix a few mouse cursor icons (list to come from the maintainer). The app keeps its own header bar on macOS (no native title bar; see `docs/devlog/three-step-workflow/spec.md`).
 - [x] Mark clamp collisions on the 2D drawing too (a clamp the toolpath runs into turns solid red with the same warning sign as the 3D preview).
 - [x] Count the tool holder in the clamp check: Holder dia. in the machine settings (behind a "Tool holder" switch, off by default), Stick-out in the tool manager (0 = unknown, check off). Also drawn in the 3D preview, which turns the clamp and the touching part red during the replay, with a banner. Not done: the holder against the stock itself (a deep cut with a short stick-out) and the shank diameter in the clamp check.
 - [x] Move shapes into an existing operation: "Use selected shapes" (shown in the active operation, and in any operation without shapes). Maybe later: a right-click menu.
