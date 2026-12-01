@@ -314,9 +314,26 @@ impl Strategy for Relief {
 
         let mut nlines = 0u32;
         if let Some(fin) = &rp.finish {
+            #[allow(clippy::too_many_arguments)]
+            fn emit_fin(b: &mut PathBuilder, mut iter: impl Iterator<Item = [f64; 3]>, si: usize, li: usize, z0: f64, sz: f64, hop: f64, tool: &Tool) {
+                if let Some(a) = iter.next() {
+                    if li == 0 {
+                        // the first line of a direction: up, across to its start, down (the end of the last line is far away)
+                        b.rapid(None, None, Some(if si == 0 { sz } else { z0 + hop }), MoveKind::Retract);
+                        b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
+                        b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
+                        b.feed(None, None, Some(z0 + a[2]), tool.plunge, MoveKind::Plunge);
+                    } else {
+                        b.feed(Some(a[0]), Some(a[1]), Some(z0 + a[2]), tool.feed, MoveKind::Link);
+                    }
+                    for p in iter { b.feed(Some(p[0]), Some(p[1]), Some(z0 + p[2]), tool.feed, MoveKind::Relief); }
+                }
+            }
             let tool = &fin.tool;
             tools[0] = Some((tool.clone(), None));
             nlines = fin.sets.iter().map(|s| s.len()).sum::<usize>() as u32;
+            let est: usize = fin.sets.iter().flat_map(|s| s.iter()).map(Vec::len).sum();
+            b.items.reserve(est + 8);
             b.tool(0, sz);
             b.op_comment(format!("Operation {}: relief, finishing, {} {} {}, lines {} {} apart", k + 1, fin.shape_label, fnum(tool.dia), un, fnum(fin.step_mm), un));
             let mut count = 0u32;
@@ -325,22 +342,10 @@ impl Strategy for Relief {
                 for (li, line) in lines.iter().enumerate() {
                     count += 1;
                     b.pn = layers + count;
-                    let mut iter: Box<dyn Iterator<Item = [f64; 3]> + '_> = if li % 2 == 1 {
-                        Box::new(line.iter().rev().copied())
+                    if li % 2 == 1 {
+                        emit_fin(&mut b, line.iter().rev().copied(), si, li, z0, sz, hop, tool);
                     } else {
-                        Box::new(line.iter().copied())
-                    };
-                    if let Some(a) = iter.next() {
-                        if li == 0 {
-                            // the first line of a direction: up, across to its start, down (the end of the last line is far away)
-                            b.rapid(None, None, Some(if si == 0 { sz } else { z0 + hop }), MoveKind::Retract);
-                            b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
-                            b.rapid(None, None, Some(z0 + hop), MoveKind::Approach);
-                            b.feed(None, None, Some(z0 + a[2]), tool.plunge, MoveKind::Plunge);
-                        } else {
-                            b.feed(Some(a[0]), Some(a[1]), Some(z0 + a[2]), tool.feed, MoveKind::Link);
-                        }
-                        for p in iter { b.feed(Some(p[0]), Some(p[1]), Some(z0 + p[2]), tool.feed, MoveKind::Relief); }
+                        emit_fin(&mut b, line.iter().copied(), si, li, z0, sz, hop, tool);
                     }
                 }
             }
@@ -348,6 +353,16 @@ impl Strategy for Relief {
         }
 
         if let Some(det) = &rp.detail {
+            #[allow(clippy::too_many_arguments)]
+            fn emit_det(b: &mut PathBuilder, mut iter: impl Iterator<Item = [f64; 3]>, first: &mut bool, z0: f64, sz: f64, hop: f64, dt: &Tool) {
+                if let Some(a) = iter.next() {
+                    b.rapid(None, None, Some(if *first { sz } else { z0 + hop }), MoveKind::Retract);
+                    b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
+                    b.feed(None, None, Some(z0 + a[2]), dt.plunge, MoveKind::Plunge);
+                    *first = false;
+                    for p in iter { b.feed(Some(p[0]), Some(p[1]), Some(z0 + p[2]), dt.feed, MoveKind::Relief); }
+                }
+            }
             let dt = &det.tool;
             tools[2] = Some((dt.clone(), None));
             b.tool(2, sz);
@@ -355,26 +370,17 @@ impl Strategy for Relief {
             let mut n = 0u32;
             let mut first = true;
             for (ri, row) in det.rows.iter().enumerate() {
-                let rev = ri % 2 == 1;
-                let row_iter: Box<dyn Iterator<Item = &Vec<[f64; 3]>> + '_> = if rev {
-                    Box::new(row.iter().rev())
+                if ri % 2 == 1 {
+                    for seg in row.iter().rev() {
+                        n += 1;
+                        b.pn = layers + nlines + n;
+                        emit_det(&mut b, seg.iter().rev().copied(), &mut first, z0, sz, hop, dt);
+                    }
                 } else {
-                    Box::new(row.iter())
-                };
-                for seg in row_iter {
-                    n += 1;
-                    b.pn = layers + nlines + n;
-                    let mut iter: Box<dyn Iterator<Item = [f64; 3]> + '_> = if rev {
-                        Box::new(seg.iter().rev().copied())
-                    } else {
-                        Box::new(seg.iter().copied())
-                    };
-                    if let Some(a) = iter.next() {
-                        b.rapid(None, None, Some(if first { sz } else { z0 + hop }), MoveKind::Retract);
-                        b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
-                        b.feed(None, None, Some(z0 + a[2]), dt.plunge, MoveKind::Plunge);
-                        first = false;
-                        for p in iter { b.feed(Some(p[0]), Some(p[1]), Some(z0 + p[2]), dt.feed, MoveKind::Relief); }
+                    for seg in row.iter() {
+                        n += 1;
+                        b.pn = layers + nlines + n;
+                        emit_det(&mut b, seg.iter().copied(), &mut first, z0, sz, hop, dt);
                     }
                 }
             }

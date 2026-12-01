@@ -146,6 +146,8 @@ impl Em {
     /// trochoidal loop range (`MoveKind::Loop`) and operator stop.
     pub(super) fn emit_op(&mut self, ts: &mut ToolSt, path: &super::oppath::OpPath, tools: &[Option<(Tool, Option<usize>)>; 3]) {
         use super::oppath::{Item, MoveKind};
+        self.ev.reserve(path.items.len());
+        self.moves.reserve(path.items.len());
         let mut loop_start: Option<usize> = None;
         let close_loop = |this: &mut Em, start: &mut Option<usize>| {
             if let Some(from) = start.take() {
