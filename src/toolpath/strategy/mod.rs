@@ -36,10 +36,27 @@ pub struct OpInput<'a> {
     pub units: Units,
 }
 
-/// Expensive, position-free output of `Strategy::prepare` (later cached per operation key).
+/// Expensive, position-free output of `Strategy::prepare` (cached per operation key).
 pub struct Prepared {
     pub notes: Vec<String>,
     pub inner: Arc<dyn Any + Send + Sync>,
+    /// Estimated heap size in bytes, used for the LRU cache budget.
+    pub bytes: usize,
+}
+
+impl Prepared {
+    pub(super) fn new<T: Any + Send + Sync>(notes: Vec<String>, inner: T, payload_bytes: usize) -> Self {
+        let nbytes: usize = notes.iter().map(|s| s.len() + 24).sum();
+        Self { notes, inner: Arc::new(inner), bytes: 256 + nbytes + payload_bytes }
+    }
+}
+
+pub(super) fn paths_bytes(ps: &[Path]) -> usize {
+    ps.iter().map(|p| 24 + p.len() * std::mem::size_of::<[i64; 2]>()).sum()
+}
+
+pub(super) fn jobs_bytes(js: &[super::plan::Job]) -> usize {
+    js.iter().map(|j| std::mem::size_of::<super::plan::Job>() + j.p.len() * std::mem::size_of::<[i64; 2]>()).sum()
 }
 
 /// Resolved tools (after custom feeds/speeds) for `Item::Tool { which, .. }`, paired with optional
@@ -69,6 +86,19 @@ impl Planned {
             helix_skipped: 0,
             produced: false,
         }
+    }
+
+    /// Estimated heap size in bytes, used for the plan memo LRU budget.
+    pub(crate) fn estimated_bytes(&self) -> usize {
+        let items = self.path.items.len() * std::mem::size_of::<super::oppath::Item>();
+        let strs: usize = self.path.items.iter().map(|it| match it {
+            super::oppath::Item::Comment { text, .. } => text.len(),
+            super::oppath::Item::Stop { message } => message.len(),
+            _ => 0,
+        }).sum();
+        let notes: usize = self.notes.iter().map(|s| s.len() + 24).sum();
+        let marks = self.marks.len() * std::mem::size_of::<TabMark>();
+        256 + items + strs + notes + marks
     }
 }
 

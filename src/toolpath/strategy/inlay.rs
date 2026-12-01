@@ -4,10 +4,9 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::geom::{clean_paths, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{cut, mk_jobs, Job, OpCtx};
+use super::super::plan::{cut, mk_jobs_cancel, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ToolGeo};
-use super::{prepare_cut, OpInput, Planned, Prepared, Strategy};
-use std::sync::Arc;
+use super::{jobs_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
 
 pub(in crate::toolpath) struct Inlay;
 
@@ -58,7 +57,7 @@ impl Strategy for Inlay {
         let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, kind, "V-bit", &mut notes)? else {
-            return Ok(Prepared { notes, inner: Arc::new(InlayPrep::Empty) });
+            return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         };
         let tool = &setup.tool;
         let geo = &setup.geo;
@@ -85,7 +84,7 @@ impl Strategy for Inlay {
         }
         if region.is_empty() {
             notes.push(tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)]));
-            return Ok(Prepared { notes, inner: Arc::new(InlayPrep::Empty) });
+            return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         }
         if geo.rt > 1e-9 { notes.push(tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)])); }
         let tn = geo.tn;
@@ -150,7 +149,7 @@ impl Strategy for Inlay {
             let floor = off(region, -total * S);
             let zsf = mkzs(pdepth);
             let c = fctx("pocket", zsf.clone(), !conv);
-            let jobs = mk_jobs(&c, &floor, &[], &[], rf);
+            let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
                 notes.push(tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]));
             }
@@ -159,7 +158,7 @@ impl Strategy for Inlay {
             let base = if fit > 0.0 { off(region, -fit * S) } else { region.to_vec() };
             let zso = mkzs(st.t);
             let c = fctx("outside", zso.clone(), conv);
-            let jobs = mk_jobs(&c, &base, &[], &[], rf);
+            let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
                 notes.push(tr_f("{pre}nothing to cut out.", &[("pre", &pre)]));
             } else {
@@ -168,9 +167,11 @@ impl Strategy for Inlay {
             (c, zso, jobs)
         };
 
-        Ok(Prepared {
+        let ring_bytes: usize = rings.iter().map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>()).sum();
+        let bytes = ring_bytes + jobs_bytes(&flat_jobs);
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(InlayPrep::Ready(Box::new(InlayReady {
+            InlayPrep::Ready(Box::new(InlayReady {
                 female,
                 vtool: setup.tool,
                 ftool: ft,
@@ -182,8 +183,9 @@ impl Strategy for Inlay {
                 flat_ctx,
                 flat_zs,
                 flat_jobs,
-            }))),
-        })
+            })),
+            bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

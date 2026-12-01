@@ -4,10 +4,9 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
-use super::super::plan::{mk_jobs, run_jobs, Job, OpCtx};
+use super::super::plan::{mk_jobs_cancel, run_jobs, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
-use std::sync::Arc;
+use super::{jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 
 pub(in crate::toolpath) struct VCarve;
 
@@ -38,12 +37,14 @@ enum VCarvePrep {
 /// The parts of `cur` (a V-carve ring region at offset `d`) that are gone from `next` (the region `step` further in): thin parts of the shape that
 /// died out between the two rings. Their middle is carved with finer steps, as rings at the depth that goes with their distance from the edge
 /// (never deeper than the true distance, so it cannot cut too far). Parts too small for a 0.04 mm step are left to the V-bit's own width.
-fn lost_parts(cur: &[Path], next: &[Path], step: f64, d: f64, geo: &ToolGeo, zmax: f64, dmax: f64) -> Vec<(Path, f64)> {
+#[allow(clippy::too_many_arguments)]
+fn lost_parts(cur: &[Path], next: &[Path], step: f64, d: f64, geo: &ToolGeo, zmax: f64, dmax: f64, cancel: &Cancel) -> Vec<(Path, f64)> {
     let grown = if next.is_empty() { Vec::new() } else { off_raw(next, step * S) };
     let mut c = clip::boolean(clip::BoolKind::Difference, &clip::simplify_even_odd(cur), &grown);
     let mut out = Vec::new();
     let (mut s, mut st) = (0.0, step / 2.0);
     for _ in 0..40 {
+        if cancel.is_cancelled() { return Vec::new(); }
         if st < 0.04 || d + s + st > dmax { break; }
         let n = off_raw(&c, -st * S);
         let q = clean_paths(&n);
@@ -66,17 +67,23 @@ pub(in crate::toolpath) fn floor_left(area: &[Path], r: f64) -> Vec<Path> {
 /// V-bit rings that clear a flat piece of floor with the tip at the floor's depth `z`: the outline, then outlines stepping inwards, with
 /// finer steps for the last bit so a narrow piece is carved right along its middle. The cone only cuts above its tip, so it never
 /// goes below the floor.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(in crate::toolpath) fn floor_rings(piece: &[Path], step: f64, z: f64) -> Vec<(Path, f64)> {
+    floor_rings_cancel(piece, step, z, &Cancel::never()).unwrap_or_default()
+}
+
+fn floor_rings_cancel(piece: &[Path], step: f64, z: f64, cancel: &Cancel) -> Result<Vec<(Path, f64)>, GenError> {
     let mut out: Vec<(Path, f64)> = clean_paths(piece).into_iter().map(|p| (p, z)).collect();
     let (mut cur, mut st) = (piece.to_vec(), step);
     for _ in 0..4000 {
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         let next = off_raw(&cur, -st * S);
         let q = clean_paths(&next);
         if q.is_empty() { st /= 2.0; if st < 0.02 { break; } continue; }
         cur = next;
         out.extend(q.into_iter().map(|p| (p, z)));
     }
-    out
+    Ok(out)
 }
 
 impl Strategy for VCarve {
@@ -91,7 +98,7 @@ impl Strategy for VCarve {
         let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, "vcarve", "", &mut notes)? else {
-            return Ok(Prepared { notes, inner: Arc::new(VCarvePrep::Empty) });
+            return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         };
         let geo = &setup.geo;
         let region = &setup.region;
@@ -137,7 +144,7 @@ impl Strategy for VCarve {
                         let zs: Vec<f64> = (0..nz).map(|i| -(zmax / nz as f64) * (i as f64 + 1.0)).collect();
                         let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: zs.clone(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None };
-                        let fj = if area.is_empty() { Vec::new() } else { mk_jobs(&rctx, &area, &[], &[], rt.dia / 2.0) };
+                        let fj = if area.is_empty() { Vec::new() } else { mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)? };
                         if fj.is_empty() {
                             notes.push(tr_f("{pre}the flat floor is too narrow for the {v} {un} end mill (or there is none): the V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
                         } else {
@@ -172,7 +179,7 @@ impl Strategy for VCarve {
         {
             use rayon::prelude::*;
             let found: Vec<Vec<(Path, f64)>> = checks.par_iter().map(|(_, c, n, st, dd)| {
-                if cancel.is_cancelled() { Vec::new() } else { lost_parts(c, n, *st, *dd, geo, zmax, dmax) }
+                if cancel.is_cancelled() { Vec::new() } else { lost_parts(c, n, *st, *dd, geo, zmax, dmax, cancel) }
             }).collect();
             if cancel.is_cancelled() { return Err(GenError::Cancelled); }
             // from the back, so the insert positions of the earlier rings stay right
@@ -197,7 +204,7 @@ impl Strategy for VCarve {
         }
         // the corners and narrow parts of the floor that the end mill cannot get into: the V-bit clears them, tip at the floor's depth
         if flat_clear.is_some() && d >= dmax - 1e-3 && !left.is_empty() {
-            vr.extend(floor_rings(&left, sv, -zmax));
+            vr.extend(floor_rings_cancel(&left, sv, -zmax, cancel)?);
             notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
         }
         if flat_clear.is_some() && d < dmax - 1e-3 {
@@ -207,12 +214,14 @@ impl Strategy for VCarve {
         }
         if vr.is_empty() {
             notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
-            return Ok(Prepared { notes, inner: Arc::new(VCarvePrep::Empty) });
+            return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
-        Ok(Prepared {
+        let vr_bytes: usize = vr.iter().map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>()).sum();
+        let fc_bytes = flat_clear.as_ref().map_or(0, |fc| jobs_bytes(&fc.jobs) + paths_bytes(&fc.area));
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(VCarvePrep::Ready(Box::new(VCarveReady {
+            VCarvePrep::Ready(Box::new(VCarveReady {
                 tool: setup.tool,
                 geo: setup.geo,
                 vr,
@@ -221,8 +230,9 @@ impl Strategy for VCarve {
                 z0: setup.z0,
                 sz: setup.sz,
                 hop: data.job.safe.min(1.0),
-            }))),
-        })
+            })),
+            vr_bytes + fc_bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

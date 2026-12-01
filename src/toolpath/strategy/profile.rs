@@ -5,10 +5,9 @@ use crate::model::*;
 use super::super::dressup::{corner_slow, Role};
 use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
+use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
-use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
-use std::sync::Arc;
+use super::{jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
 
 pub(in crate::toolpath) struct Profile;
 
@@ -27,8 +26,16 @@ struct ProfileReady {
     fz: Vec<f64>,
 }
 
+struct NoToolpathInfo {
+    kind: &'static str,
+    tool: Tool,
+    region: Vec<Path>,
+    closed: Vec<Path>,
+}
+
 enum ProfilePrep {
     Empty,
+    NoToolpath(Box<NoToolpathInfo>),
     Ready(Box<ProfileReady>),
 }
 
@@ -37,15 +44,16 @@ pub(super) fn prepare_jobs(
     o: &Operation, kind: &str, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
     region: &[Path], closed: &[Path], open: &[Path],
     rr: f64, depth: f64, fz_limited: bool, ku: f64, un: &str, imp: bool, pre: &str, notes: &mut Vec<String>,
-) -> (Vec<Job>, Vec<Job>) {
+    cancel: &Cancel,
+) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full { geo.r_at(depth) } else { rr };
     if rm < rr - 1e-6 && kind != "online" { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
-    let mut jobs = mk_jobs(ctx, region, closed, open, rm);
+    let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
     if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, "outside" | "inside" | "pocket")).map(|v| v.min(2.0)) {
-        let rough = mk_jobs(ctx, region, closed, open, rm + wl);
+        let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
             notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
         } else {
@@ -59,7 +67,7 @@ pub(super) fn prepare_jobs(
             if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
         }
     }
-    (jobs, fin)
+    Ok((jobs, fin))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -87,7 +95,7 @@ impl Strategy for Profile {
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, kind, "", &mut notes)? else {
-            return Ok(Prepared { notes, inner: Arc::new(ProfilePrep::Empty) });
+            return Ok(Prepared::new(notes, ProfilePrep::Empty, 0));
         };
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
 
@@ -97,7 +105,7 @@ impl Strategy for Profile {
             notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(setup.geo.shape.label()))]));
             (Vec::new(), Vec::new())
         } else {
-            prepare_jobs(o, kind, &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes)
+            prepare_jobs(o, kind, &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes, cancel)?
         };
 
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
@@ -107,9 +115,13 @@ impl Strategy for Profile {
         apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
 
         if !by_pass && jobs.is_empty() {
-            notes.push(no_toolpath_reason(data, k, kind, &setup.tool, &setup.region, &setup.closed, ku, un)
-                .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])));
-            return Ok(Prepared { notes, inner: Arc::new(ProfilePrep::Empty) });
+            let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
+            return Ok(Prepared::new(notes, ProfilePrep::NoToolpath(Box::new(NoToolpathInfo {
+                kind,
+                tool: setup.tool,
+                region: setup.region,
+                closed: setup.closed,
+            })), bytes));
         }
 
         if setup.tabs_req && !setup.tabs_on {
@@ -123,9 +135,11 @@ impl Strategy for Profile {
             }
         }
 
-        Ok(Prepared {
+        let bytes = jobs_bytes(&jobs) + jobs_bytes(&fin)
+            + paths_bytes(&setup.region) + paths_bytes(&setup.closed) + paths_bytes(&setup.open);
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(ProfilePrep::Ready(Box::new(ProfileReady {
+            ProfilePrep::Ready(Box::new(ProfileReady {
                 kind,
                 tool: setup.tool,
                 geo: setup.geo,
@@ -138,18 +152,29 @@ impl Strategy for Profile {
                 open: setup.open,
                 zs: setup.zs,
                 fz: setup.fz,
-            }))),
-        })
+            })),
+            bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for Profile".into()));
         };
-        let ProfilePrep::Ready(ready) = pp else {
-            return Ok(Planned::empty(from));
-        };
         let (o, k) = (input.op, input.k);
+        let ready = match pp {
+            ProfilePrep::Empty => return Ok(Planned::empty(from)),
+            ProfilePrep::NoToolpath(info) => {
+                let pre = format!("Op {}: ", k + 1);
+                let mut planned = Planned::empty(from);
+                planned.notes.push(
+                    no_toolpath_reason(input.data, k, info.kind, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
+                        .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
+                );
+                return Ok(planned);
+            }
+            ProfilePrep::Ready(ready) => ready,
+        };
         let mut b = PathBuilder::new(k, from);
         b.tool(0, ready.ctx.sz);
         b.op_comment(op_header_comment(k, ready.kind, &ready.tool, &ready.geo, input.units));

@@ -4,7 +4,6 @@ use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
 use super::{OpInput, Planned, Prepared, ResolvedTools, Strategy};
-use std::sync::Arc;
 
 /// Stock left for the finishing pass after roughing a relief, mm.
 const RELIEF_LEAVE: f64 = 0.3;
@@ -61,7 +60,7 @@ impl Strategy for Relief {
     fn kinds(&self) -> &'static [&'static str] { &["relief"] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        use crate::relief::{detail_lines, dilate, finish_lines, leftover_mask, Cleared, Field, Footprint, Rough};
+        use crate::relief::{detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared, Field, Footprint, Rough};
         let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
@@ -137,7 +136,8 @@ impl Strategy for Relief {
                 margin.min((allowed / g).ceil() as usize)
             };
             rough_reach = margin as f64 * g + rt.dia / 2.0;
-            let rp = Rough::new(&f, kc, rt.dia / 2.0, leave as f32, |rho| rg.rise(rho), margin);
+            let rp = Rough::new_cancel(&f, kc, rt.dia / 2.0, leave as f32, |rho| rg.rise(rho), margin, cancel.flag())
+                .ok_or(GenError::Cancelled)?;
             let range = -(rp.min_t as f64);
             if range > 1e-6 {
                 let pdr = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(rt.pd);
@@ -181,7 +181,8 @@ impl Strategy for Relief {
                     }
                     let mut prev: Option<[f64; 2]> = None;
                     let mut moves = Vec::with_capacity(segs.len());
-                    for (a, b) in segs {
+                    for (si, (a, b)) in segs.into_iter().enumerate() {
+                        if si % 256 == 0 && cancel.is_cancelled() { return Err(GenError::Cancelled); }
                         let linked = prev.is_some_and(|p| (p[0] - a[0]).hypot(p[1] - a[1]) < 3.0 * rt.dia && rp.open_line(p, a, z as f32));
                         let drop = if linked {
                             if let Some(p) = prev { cleared.cut(p, a, z, rr, &rise); }
@@ -219,11 +220,13 @@ impl Strategy for Relief {
             // the lines along X, along Y (the surface turned, and the lines turned back), or both, X first
             let dir = o.p.f_dir.as_deref().unwrap_or("x");
             let mut sets: Vec<Vec<Vec<[f64; 3]>>> = Vec::new();
-            if dir != "y" { sets.push(finish_lines(&f, &fp, margin, step, 0.01)); }
+            if dir != "y" {
+                sets.push(finish_lines_cancel(&f, &fp, margin, step, 0.01, cancel.flag()).ok_or(GenError::Cancelled)?);
+            }
             if cancel.is_cancelled() { return Err(GenError::Cancelled); }
             if dir == "y" || dir == "xy" {
                 let ft = f.transposed();
-                let mut ls = finish_lines(&ft, &fp, margin, step, 0.01);
+                let mut ls = finish_lines_cancel(&ft, &fp, margin, step, 0.01, cancel.flag()).ok_or(GenError::Cancelled)?;
                 for l in ls.iter_mut() { for p in l.iter_mut() { *p = [p[1], p[0], p[2]]; } }
                 sets.push(ls);
             }
@@ -246,7 +249,7 @@ impl Strategy for Relief {
                 if cancel.is_cancelled() { return Err(GenError::Cancelled); }
                 let big = Footprint::new(g, tool.dia / 2.0, |rho| fgeo.rise(rho));
                 let bm = (((tool.dia / 2.0 + 0.2) / g).ceil() as usize).min(f.pad);
-                let mask = leftover_mask(&f, &big, bm, 0.05);
+                let mask = leftover_mask_cancel(&f, &big, bm, 0.05, cancel.flag()).ok_or(GenError::Cancelled)?;
                 let total = ((f.nx - 2 * f.pad) * (f.ny - 2 * f.pad)).max(1);
                 let left = mask.iter().filter(|v| **v).count();
                 if left == 0 {
@@ -258,17 +261,27 @@ impl Strategy for Relief {
                     let small = Footprint::new(g, dt.dia / 2.0, |rho| dgeo.rise(rho));
                     let dso = o.p.d_so.filter(|v| *v > 0.0).unwrap_or(dt.so);
                     let step = ((dt.dia * dso / 100.0 / g).round() as usize).max(1);
-                    let rows = detail_lines(&f, &small, &need, step, 2 * rc, 0.01);
+                    let rows = detail_lines_cancel(&f, &small, &need, step, 2 * rc, 0.01, cancel.flag()).ok_or(GenError::Cancelled)?;
                     detail_plan = Some(DetailPlan { tool: dt.clone(), shape_label: dgeo.shape.label(), step_mm: step as f64 * g, rows });
                     notes.push(tr_f("{pre}the detail tool finishes the {pct}% of the surface the finishing tool could not reach.", &[("pre", &pre), ("pct", &format!("{:.0}", 100.0 * left as f64 / total as f64))]));
                 }
             }
         }
 
-        Ok(Prepared {
+        let rbytes: usize = rough_plan.as_ref().map_or(0, |r| {
+            r.layers.iter().map(|l| 32 + l.moves.len() * std::mem::size_of::<([f64; 2], [f64; 2], bool, f64)>()).sum()
+        });
+        let fbytes: usize = finish_plan.as_ref().map_or(0, |fp| {
+            fp.sets.iter().flat_map(|s| s.iter()).map(|l| 24 + l.len() * std::mem::size_of::<[f64; 3]>()).sum()
+        });
+        let dbytes: usize = detail_plan.as_ref().map_or(0, |dp| {
+            dp.rows.iter().flat_map(|r| r.iter()).map(|l| 24 + l.len() * std::mem::size_of::<[f64; 3]>()).sum()
+        });
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(ReliefPrep { z0, sz, hop, rough: rough_plan, finish: finish_plan, detail: detail_plan }),
-        })
+            ReliefPrep { z0, sz, hop, rough: rough_plan, finish: finish_plan, detail: detail_plan },
+            rbytes + fbytes + dbytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

@@ -5,7 +5,6 @@ use super::super::geom::path_f;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{air_lift, no_shapes_note, num, to_fixed, tool_label};
 use super::{OpInput, Planned, Prepared, Strategy};
-use std::sync::Arc;
 
 pub(in crate::toolpath) struct Draw;
 
@@ -41,7 +40,7 @@ impl Strategy for Draw {
         }
         if mine.is_empty() {
             notes.push(no_shapes_note(k));
-            return Ok(Prepared { notes, inner: Arc::new(DrawPrep::Empty) });
+            return Ok(Prepared::new(notes, DrawPrep::Empty, 0));
         }
         let tool = input.tools.main
             .ok_or_else(|| tr_f("Operation {n}: choose a pen (Manage… to create one)", &[("n", &(k + 1))]))?;
@@ -88,10 +87,13 @@ impl Strategy for Draw {
         if strokes.is_empty() {
             notes.push(tr_f("{pre}nothing to draw.", &[("pre", &pre)]));
         }
-        Ok(Prepared {
+        let stroke_bytes: usize = strokes.iter().map(|(v, _, _)| 32 + v.len() * std::mem::size_of::<[f64; 2]>()).sum();
+        let fill_bytes: usize = fill.as_ref().map_or(0, |(ps, _)| ps.iter().map(|v| 24 + v.len() * std::mem::size_of::<[f64; 2]>()).sum());
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(DrawPrep::Ready(Box::new(DrawReady { tool: tool.clone(), strokes, fill, sz, down, lift, up }))),
-        })
+            DrawPrep::Ready(Box::new(DrawReady { tool: tool.clone(), strokes, fill, sz, down, lift, up })),
+            stroke_bytes + fill_bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

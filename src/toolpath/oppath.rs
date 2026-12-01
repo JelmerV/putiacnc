@@ -17,6 +17,7 @@ impl Cancel {
     pub fn new() -> Self { Self::never() }
     pub fn cancel(&self) { self.0.store(true, Ordering::Relaxed); }
     pub fn is_cancelled(&self) -> bool { self.0.load(Ordering::Relaxed) }
+    pub(crate) fn flag(&self) -> &AtomicBool { &self.0 }
 }
 
 /// Failure of a strategy's `prepare` or `plan`.

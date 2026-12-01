@@ -4,7 +4,6 @@ use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
 use super::{OpInput, Planned, Prepared, Strategy};
-use std::sync::Arc;
 
 pub(in crate::toolpath) struct Photo;
 
@@ -24,7 +23,7 @@ impl Strategy for Photo {
     fn kinds(&self) -> &'static [&'static str] { &["photo"] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        use crate::photo::{lines, Pass, Tones};
+        use crate::photo::{lines_cancel, Pass, Tones};
         let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
@@ -72,16 +71,27 @@ impl Strategy for Photo {
         let dir = o.p.f_dir.as_deref().unwrap_or("x");
         let mut sets = Vec::new();
         let (p1, p2) = if dir == "xy" { (Pass::First, Pass::Second) } else { (Pass::Single, Pass::Single) };
-        if dir == "x" || dir == "xy" { sets.push(lines(&tones, depth, spacing, true, 0.01, p1)); }
+        if dir == "x" || dir == "xy" {
+            sets.push(lines_cancel(&tones, depth, spacing, true, 0.01, p1, cancel.flag()).ok_or(GenError::Cancelled)?);
+        }
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-        if dir == "y" { sets.push(lines(&tones, depth, spacing, false, 0.01, p1)); }
-        if dir == "xy" { sets.push(lines(&tones, depth, spacing, false, 0.01, p2)); }
+        if dir == "y" {
+            sets.push(lines_cancel(&tones, depth, spacing, false, 0.01, p1, cancel.flag()).ok_or(GenError::Cancelled)?);
+        }
+        if dir == "xy" {
+            sets.push(lines_cancel(&tones, depth, spacing, false, 0.01, p2, cancel.flag()).ok_or(GenError::Cancelled)?);
+        }
         let count: usize = sets.iter().map(|s| s.len()).sum();
         if count == 0 { notes.push(tr_f("{pre}the picture is too light: nothing is cut.", &[("pre", &pre)])); }
         if dir == "xy" { notes.push(tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)])); }
-        Ok(Prepared {
+        let bytes: usize = sets.iter()
+            .flat_map(|s| s.iter())
+            .flat_map(|line| line.iter())
+            .map(|run| 24 + run.len() * std::mem::size_of::<[f64; 3]>())
+            .sum();
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(PhotoPrep {
+            PhotoPrep {
                 tool: tool.clone(),
                 shape_label: geo.shape.label(),
                 depth,
@@ -90,8 +100,9 @@ impl Strategy for Photo {
                 sz,
                 hop,
                 sets,
-            }),
-        })
+            },
+            bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

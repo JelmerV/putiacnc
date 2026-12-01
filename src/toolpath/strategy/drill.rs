@@ -4,7 +4,6 @@ use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
-use std::sync::Arc;
 
 pub(in crate::toolpath) struct Drill;
 
@@ -31,7 +30,7 @@ impl Strategy for Drill {
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, "drill", "", &mut notes)? else {
-            return Ok(Prepared { notes, inner: Arc::new(DrillPrep::Empty) });
+            return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         };
         let mut holes: Vec<[f64; 2]> = Vec::new();
         let (mut wide, mut odd) = (0, 0);
@@ -46,11 +45,12 @@ impl Strategy for Drill {
         if !setup.open.is_empty() { notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &setup.open.len())])); }
         if holes.is_empty() {
             notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
-            return Ok(Prepared { notes, inner: Arc::new(DrillPrep::Empty) });
+            return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         }
-        Ok(Prepared {
+        let bytes = holes.len() * std::mem::size_of::<[f64; 2]>() + setup.zs.len() * std::mem::size_of::<f64>();
+        Ok(Prepared::new(
             notes,
-            inner: Arc::new(DrillPrep::Ready(Box::new(DrillReady {
+            DrillPrep::Ready(Box::new(DrillReady {
                 tool: setup.tool,
                 geo: setup.geo,
                 holes,
@@ -58,8 +58,9 @@ impl Strategy for Drill {
                 z0: setup.z0,
                 sz: setup.sz,
                 hop: data.job.safe.min(1.0),
-            }))),
-        })
+            })),
+            bytes,
+        ))
     }
 
     fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {

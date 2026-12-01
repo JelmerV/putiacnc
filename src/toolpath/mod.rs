@@ -6,6 +6,7 @@ use crate::program::{CommentKind, Event, Meta, Program, ToolRef, Xyz};
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
 pub use crate::post::{number_lines, stop_message};
 
+pub mod cache;
 mod dressup;
 mod emit;
 mod geom;
@@ -13,6 +14,8 @@ pub mod oppath;
 mod plan;
 mod strategy;
 
+pub use cache::{op_key, Cache, CacheStats, OpKey};
+pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
 pub use strategy::relief::relief_depth;
 pub use strategy::STRATEGIES;
@@ -20,7 +23,6 @@ pub(crate) use emit::{zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
 use emit::{Em, ToolSt};
 use geom::S;
-use oppath::{Cancel, GenError};
 use strategy::{OpInput, OpTools};
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
@@ -326,19 +328,44 @@ fn sanity(data: &ProjectData) -> Result<(), String> {
     Ok(())
 }
 
+fn gen_err_string(e: GenError) -> String {
+    match e {
+        GenError::Failed(s) => s,
+        GenError::Cancelled => "Cancelled".into(),
+    }
+}
+
 /// The program for a project, written with its machine's post (`post::for_machine`: the built-in the machine copy names, or the
 /// machine's own package that the copy carries) and the machine's property values (`Machine.post_props`). A machine whose own post
 /// is missing or does not load is the error.
 pub fn generate(data: &ProjectData, units: Units) -> Result<Output, String> {
+    generate_cached(data, units, &Cache::new(), &Cancel::never()).map_err(gen_err_string)
+}
+
+/// Like [`generate`], reusing `cache` across edits and honouring `cancel`.
+pub fn generate_cached(data: &ProjectData, units: Units, cache: &Cache, cancel: &Cancel) -> Result<Output, GenError> {
     let mut m = data.machine.clone().unwrap_or_default();
     crate::machines::normalize(&mut m);
-    let post = crate::post::for_machine(&m)?;
-    generate_with(data, units, &*post, &m.post_props)
+    let post = crate::post::for_machine(&m).map_err(GenError::Failed)?;
+    generate_cached_with(data, units, &*post, &m.post_props, cache, cancel)
 }
 
 /// `generate` with a given post and its property values (`PostCtx.props`), whatever the machine copy names: for tests and test posts.
 pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>) -> Result<Output, String> {
-    sanity(data)?;
+    generate_cached_with(data, units, post, props, &Cache::new(), &Cancel::never()).map_err(gen_err_string)
+}
+
+/// Like [`generate_with`], reusing `cache` across edits, preparing cache misses in parallel, and honouring `cancel`.
+pub fn generate_cached_with(
+    data: &ProjectData,
+    units: Units,
+    post: &dyn Post,
+    props: &std::collections::BTreeMap<String, PropValue>,
+    cache: &Cache,
+    cancel: &Cancel,
+) -> Result<Output, GenError> {
+    sanity(data).map_err(GenError::Failed)?;
+    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     let ku = units.factor();
     let un = units.name();
     let imp = units == Units::Imperial;
@@ -347,7 +374,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let mut machine = data.machine.clone().unwrap_or_default();
     // a speed or time factor of zero would make the time infinite
     crate::machines::normalize(&mut machine);
-    if imp && !post.writes_inches() { return Err(crate::post::inch_refused(post, &machine)); }
+    if imp && !post.writes_inches() { return Err(GenError::Failed(crate::post::inch_refused(post, &machine))); }
     let mut limit_notes: Vec<String> = Vec::new();
     let limited;
     let data = if machine.rpm_min.is_some() || machine.rpm_max.is_some() || machine.feed_max.is_some() || machine.plunge_max.is_some() {
@@ -404,13 +431,16 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let mut ts = ToolSt::default();
     let mut any = false;
 
-    let cancel = Cancel::never();
+    // 1. Resolve inputs, keys and cache hits for every operation; prepare misses in parallel.
+    let n_ops = data.ops.len();
+    let mut inputs: Vec<OpInput<'_>> = Vec::with_capacity(n_ops);
+    let mut keys: Vec<OpKey> = Vec::with_capacity(n_ops);
+    let mut strats: Vec<Result<&'static dyn strategy::Strategy, String>> = Vec::with_capacity(n_ops);
+    let mut preps: Vec<Option<Result<std::sync::Arc<strategy::Prepared>, GenError>>> = (0..n_ops).map(|_| None).collect();
+    let mut misses: Vec<(usize, OpKey, &'static dyn strategy::Strategy)> = Vec::new();
+
     for (k, o) in data.ops.iter().enumerate() {
-        e.end_op();
-        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
-        e.oi = k;
-        let pre = format!("Op {}: ", k + 1);
-        let strat = strategy::find(&o.p.kind, k)?;
+        let strat = strategy::find(&o.p.kind, k);
         let input = OpInput {
             k,
             op: o,
@@ -424,33 +454,84 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             machine: &machine,
             units,
         };
-        let prep = strat.prepare(&input, &cancel).map_err(|err| match err {
-            GenError::Failed(s) => s,
-            GenError::Cancelled => "Cancelled".into(),
-        })?;
-        let planned = strat.plan(&prep, &input, e.cur).map_err(|err| match err {
-            GenError::Failed(s) => s,
-            GenError::Cancelled => "Cancelled".into(),
-        })?;
-        notes.extend(prep.notes);
-        notes.extend(planned.notes);
+        let key = cache::op_key(data, &machine, k, units);
+        match strat {
+            Ok(s) => {
+                if let Some(hit) = cache.get_prep(key) {
+                    preps[k] = Some(Ok(hit));
+                } else {
+                    misses.push((k, key, s));
+                }
+            }
+            Err(ref msg) => {
+                preps[k] = Some(Err(GenError::Failed(msg.clone())));
+            }
+        }
+        inputs.push(input);
+        keys.push(key);
+        strats.push(strat);
+    }
+
+    if misses.len() == 1 {
+        let (k, key, strat) = misses[0];
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        cache.record_prep_run();
+        let r = strat.prepare(&inputs[k], cancel).map(std::sync::Arc::new);
+        if let Ok(ref p) = r { cache.insert_prep(key, std::sync::Arc::clone(p)); }
+        preps[k] = Some(r);
+    } else if misses.len() > 1 {
+        use rayon::prelude::*;
+        let computed: Vec<(usize, Result<std::sync::Arc<strategy::Prepared>, GenError>)> = misses.par_iter().map(|&(k, key, strat)| {
+            if cancel.is_cancelled() { return (k, Err(GenError::Cancelled)); }
+            cache.record_prep_run();
+            let r = strat.prepare(&inputs[k], cancel).map(std::sync::Arc::new);
+            // finished prepares stay in the cache even when another op cancels or fails
+            if let Ok(ref p) = r { cache.insert_prep(key, std::sync::Arc::clone(p)); }
+            (k, r)
+        }).collect();
+        for (k, r) in computed { preps[k] = Some(r); }
+    }
+    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+
+    // 2. Plan (memoised by `(key, from)`) and emit in operation order.
+    for (k, o) in data.ops.iter().enumerate() {
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        e.end_op();
+        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
+        e.oi = k;
+        let pre = format!("Op {}: ", k + 1);
+        let strat = strats[k].as_ref().copied().map_err(|s| GenError::Failed(s.clone()))?;
+        let prep = preps[k].take().expect("prepared slot filled")?;
+        let key = keys[k];
+        let from = e.cur;
+        let planned = if let Some(hit) = cache.get_plan(key, from) {
+            hit
+        } else {
+            cache.record_plan_run();
+            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from)?);
+            cache.insert_plan(key, from, std::sync::Arc::clone(&p));
+            p
+        };
+        notes.extend(prep.notes.iter().cloned());
+        notes.extend(planned.notes.iter().cloned());
         if planned.helix_skipped > 0 {
             notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)]));
         }
         if planned.lead_skipped > 0 {
             notes.push(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)]));
         }
-        marks.extend(planned.marks);
+        marks.extend(planned.marks.iter().cloned());
         e.emit_op(&mut ts, &planned.path, &planned.tools);
         debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
         if planned.produced { any = true; }
     }
     e.end_op();
+    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     if !any {
         // say why, operation by operation, when we know; the general advice only when nothing more specific is known
         let why: Vec<&String> = notes.iter().filter(|n| n.starts_with("Op ")).collect();
-        return Err(if why.is_empty() { tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &notes.join(" "))]) }
-            else { tr_f("No toolpath. {why}", &[("why", &why.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "))]) });
+        return Err(GenError::Failed(if why.is_empty() { tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &notes.join(" "))]) }
+            else { tr_f("No toolpath. {why}", &[("why", &why.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "))]) }));
     }
     if ts.spun && e.manual_spindle { e.stop("Stop the spindle, then resume"); } else if ts.spun { e.ev.push(Event::SpindleOff); }
     // the park: X0 Y0, at the post's park height when it has one (`park_z`, work coordinates), never below the last lift
@@ -464,7 +545,7 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     e.ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), park_z)) });
     // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
     let used: Vec<&Tool> = e.used.iter().collect();
-    let nums = crate::toolnum::resolve(&used, &machine, caps.tool_numbers)?;
+    let nums = crate::toolnum::resolve(&used, &machine, caps.tool_numbers).map_err(GenError::Failed)?;
     for ev in e.ev.iter_mut() {
         if let Event::ToolChange { tool } = ev {
             if let Some(r) = e.used.iter().position(|t| t.id == tool.id).map(|i| nums[i]) {
@@ -480,8 +561,9 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
         meta: Meta { units, wcs: caps.wcs_name(data.job.wcs), start_at, troch: std::mem::take(&mut e.troch) },
         events: std::mem::take(&mut e.ev),
     };
+    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
-    let r = post.render(&program, &PostCtx { machine: &machine, props, safe_z: data.job.safe }).map_err(|e| e.to_string())?;
+    let r = post.render(&program, &PostCtx { machine: &machine, props, safe_z: data.job.safe }).map_err(|e| GenError::Failed(e.to_string()))?;
     if r.troch_arcs > 0 { notes.push(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)])); }
     if r.arcs > 0 { notes.push(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.")); }
     notes.extend(r.notes.iter().cloned());
@@ -492,9 +574,10 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
     let (lines, source, numbered) = (r.lines, r.source, r.numbered);
     let (extension, line_ending) = (r.extension, r.line_ending);
     if e.capped > 0 { notes.push(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")); }
+    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // last of all, the text itself is read back by a checker that shares nothing with the code above: its hazards are notes, and its
     // moves must be the program's (the cross-check), and on a tool changer its tool changes safe (the ATC checks); those stop the export
-    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units)?);
+    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units).map_err(GenError::Failed)?);
     // with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were)
     if let Some(m) = machine.motion() {
         let before: f64 = e.moves.iter().map(|mv| mv.dt).sum();

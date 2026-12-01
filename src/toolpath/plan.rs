@@ -61,6 +61,17 @@ impl OpCtx {
 }
 
 pub(super) fn mk_jobs(c: &OpCtx, region: &[Path], closed: &[Path], open: &[Path], rm: f64) -> Vec<Job> {
+    mk_jobs_cancel(c, region, closed, open, rm, &super::oppath::Cancel::never()).unwrap_or_default()
+}
+
+pub(super) fn mk_jobs_cancel(
+    c: &OpCtx,
+    region: &[Path],
+    closed: &[Path],
+    open: &[Path],
+    rm: f64,
+    cancel: &super::oppath::Cancel,
+) -> Result<Vec<Job>, super::oppath::GenError> {
     let mut jb = Vec::new();
     let r = rm * S;
     match c.kind {
@@ -82,16 +93,18 @@ pub(super) fn mk_jobs(c: &OpCtx, region: &[Path], closed: &[Path], open: &[Path]
                     let mut ring = off_raw(&first, -st2);
                     let mut gen = 2usize;
                     while !ring.is_empty() && gen < 500 {
+                        if cancel.is_cancelled() { return Err(super::oppath::GenError::Cancelled); }
                         let q = clean_paths(&ring);
                         if q.is_empty() { break; }
                         for p in q { jb.push(Job { p, closed: true, role: Role::PocketRing { gen, entry: false, skin: false, loops: false }, iv: None }); }
                         gen += 1;
                         ring = off_raw(&ring, -st2);
                     }
-                    return jb;
+                    return Ok(jb);
                 }
             }
             for gen in 0..500 {
+                if cancel.is_cancelled() { return Err(super::oppath::GenError::Cancelled); }
                 if cur.is_empty() { break; }
                 // adaptive: the rings inside the first round their corners (out, then back in, with round joins on the way in), so the tool
                 // does not meet a sudden wedge of material where a ring turns sharply; the ring is never moved by more than a little
@@ -126,7 +139,7 @@ pub(super) fn mk_jobs(c: &OpCtx, region: &[Path], closed: &[Path], open: &[Path]
             for p in q { jb.push(Job { p, closed: true, role: Role::Profile { inside }, iv: None }); }
         }
     }
-    jb
+    Ok(jb)
 }
 
 /// Where a job's cutting starts (mm): the first point of its path, or the last when the path is cut the other way round.
