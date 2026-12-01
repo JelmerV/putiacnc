@@ -67,7 +67,7 @@ get wrong.
 | `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items_from`, on the numbers as the post writes them). The post engine uses it; the tests also read text into the same items (`arcs::text`). |
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output` (`src/toolpath/`: `mod.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, drill, inlay, relief, photo, draw) that prepares geometry and plans an `OpPath` through fixed dressup slots (lead, entry, tabs, trochoids, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
+| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU) and plans an `OpPath` (memoised by `(OpKey, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
 | `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`; the design: `docs/devlog/post-processors-and-machines/spec.md`). |
 | `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
 | `post` | Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`putia-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`. |
@@ -92,7 +92,7 @@ get wrong.
 | `why` | Why an action is unavailable, as the greyed-out control says it; the window greys a control out exactly when this gives a reason. |
 | `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
 | `deps` | What deleting shapes takes from each operation, and detaching them from one operation instead. |
-| `stale` | Which operations of the toolpath on screen an edit has made out of date. |
+| `stale` | Which operations of the toolpath on screen an edit has made out of date, built on the same `toolpath::op_key` as the cache. |
 | `toollib` | The tool library store and the bundled libraries (`libraries/*.json`). |
 
 ## GUI crate (`gui/src/`)
@@ -127,8 +127,7 @@ get wrong.
 ## How a change reaches the machine
 
 1. An edit records a snapshot in `App.hist`, changes `project.data`, and calls `App::touch()`.
-2. `touch()` marks the toolpath stale. `generate.rs` starts a worker thread that runs `toolpath::generate`
-   on a copy of the project; only the latest request wins, and a result for an old project is dropped.
+2. `touch()` marks the toolpath stale. `generate.rs` cancels any running worker (`Cancel`), shares `App.gen_cache` (`Cache`, disabled with `PUTIACNC_NO_CACHE=1`), and starts a worker thread running `pieces::generate_parts_cached` on a copy of the project at once so only edited operations are prepared again.
 3. When the result arrives, `checks::run` is started in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.
 

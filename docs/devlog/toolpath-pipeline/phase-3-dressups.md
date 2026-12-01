@@ -1,6 +1,6 @@
 # Phase 3: Dressups and precedence table (commits f036fe9 – 9189a22)
 
-[Index](README.md) · previous: [Phase 2](phase-2-strategies.md)
+[Index](README.md) · previous: [Phase 2](phase-2-strategies.md) · next: [Phase 4](phase-4-cache.md)
 
 Extracts lead-in/out (`lead.rs`), entry (`entry.rs`: helix, ramp, plunge, link at depth), tabs (`tabs.rs`) and corner slowdown (`corner_slow.rs`) out of `cut.rs` into `src/toolpath/dressup/`, renames `cut.rs` to `plan.rs` with `Role` replacing ad-hoc flags on `Job`, and puts the cut-slot precedence table in `dressup::choose_cut` / `choose_depth` with an exhaustive table-driven unit test. Corner slowdown runs as a true `OpPath` → `OpPath` path dressup over labelled flat `MoveKind::Cut` runs. Gate: no golden file or snapshot changed (`git diff --stat 1ed42c5 -- tests/golden tests/data` is empty), no reader changed (`git diff --stat 1ed42c5 -- src/verify.rs src/replay.rs src/crosscheck.rs` is empty), `dressup/` reads only `Role` and `DressupSettings` (never operation kinds or emitter/post types), and release timing stays within ≤ +5% of the Phase 0 baseline.
 

@@ -366,6 +366,13 @@ flat `MoveKind::Cut` runs, skipping runs adjacent to `TabUp`/`TabDown`. See [pha
   for the running one to finish. `PUTIACNC_NO_CACHE=1` turns the cache off, to rule it out in a bug report.
 - Not cached: the checks (`checks::run`) and the post. Both run after the walk, as today.
 
+**As built (phase 4):** `OpKey` is a 128-bit streaming hash (SipHash-1-3 + FNV-1a via `serde_json::to_writer`, streaming `relief.hm` bytes directly)
+that also includes the operation index `k`, active locale (for translated notes) and loop indices when manual tabs are present. `Cache` stores
+`Arc<Prepared>` (256 MB LRU) and `Arc<Planned>` (128 MB LRU, keyed by `(OpKey, [f64::to_bits; 3])`), and `Profile`/`Pocket` compute
+`no_toolpath_reason` in `plan()` so editing unrelated tools never invalidates cached `Prepared` entries. `stale::stale_ops` builds on `op_key`.
+`App` holds `gen_cache` (honouring `PUTIACNC_NO_CACHE=1`) and `gen_cancel`, cancelling any running worker immediately on newer edits. See
+[phase 4](phase-4-cache.md).
+
 ## Corner relief (the first target)
 
 **For the user.** Profile inside, Profile outside and Pocket get a **Corners** row: *Round* (today, the default), *Dogbone*, *T-bone*.
@@ -462,7 +469,7 @@ prove them before the new behaviour of 5 and 6.
 | [1](phase-1-modules.md) | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, `cut.rs`, one file per kind under `strategy/`), moves only | no golden changed; `git diff -M` shows moved code | done | |
 | [2](phase-2-strategies.md) | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | done | |
 | [3](phase-3-dressups.md) | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | done | |
-| 4 | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | open | |
+| [4](phase-4-cache.md) | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | done | |
 | 5 | Corner relief (dogbone, T-bone) on Profile and Pocket | no existing golden changed; new cases; simulation test; screenshot | open | |
 | 6 | The Bore operation; arcs from the generator | no existing golden changed; new case; readers accept it; screenshot | open (may move to the next sprint without blocking the close) | |
 
