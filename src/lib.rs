@@ -24,6 +24,7 @@ pub mod grblsettings;
 pub mod machines;
 pub mod model;
 pub mod motion;
+pub mod moves;
 pub mod nest;
 pub mod pieces;
 pub mod photo;

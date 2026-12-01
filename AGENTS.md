@@ -38,7 +38,8 @@ CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass befor
 - **Core logic lives in `src/` with a test.** Anything that decides G-code, geometry, tool numbers or post behaviour
   goes in the core crate with a unit or integration test, not in `gui/`. The GUI only displays and edits.
 - `verify`/`replay` stay independent of `toolpath` and of the posts: they read the final text. Do not share code
-  between them (see `ARCHITECTURE.md`).
+  between them (see `ARCHITECTURE.md`); `tests/independence.rs` fails on a path into either from `verify`, `replay`, `crosscheck`
+  or `moves`.
 - Fixtures in `tests/data/tx35/` (VCarve post and its output, CRLF) are reference inputs: never edit them.
 - **No legacy readers.** Settings from before v0.8.0 are not converted: an old project opens but its machine is chosen again,
   an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
