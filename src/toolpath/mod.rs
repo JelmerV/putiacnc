@@ -7,6 +7,7 @@ use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMod
 pub use crate::post::{number_lines, stop_message};
 
 mod cut;
+mod dressup;
 mod emit;
 mod geom;
 pub mod oppath;
