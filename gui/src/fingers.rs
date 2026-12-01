@@ -101,18 +101,18 @@ impl App {
             }
         }
         if changed { self.touch(); }
-        if let Some(m) = msg { if self.error.is_none() { self.say(crate::app::Level::Warning, m); } }
+        if let Some(m) = msg { if self.ui.error.is_none() { self.say(crate::app::Level::Warning, m); } }
     }
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.fingers.open { app.ghost.clear_if("fingers"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tools.note = None; } return; }
+    if !app.tools.fingers.open { app.canvas.ghost.clear_if("fingers"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tools.note = None; } return; }
     let ft = &app.tools.fingers;
     let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
     let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
     let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0)), crate::preview::bits(under)]).collect();
     app.preview("fingers", &key, move |a| a.finger_selection_with(edges, width, clearance, dog, under));
-    let pnote = app.ghost.note_of("fingers").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let pnote = app.canvas.ghost.note_of("fingers").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let has = app.selection_has_rect();
     let thick = app.doc.project.data.stock.t;
     let (mut apply, mut close) = (false, false);
@@ -159,7 +159,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(has, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select a rectangle")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
@@ -168,7 +168,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let ft = &app.tools.fingers;
         let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
         let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         if app.run_tool("fingers", |a| a.finger_selection_with(edges, width, clearance, dog, under)) { app.tools.fingers.open = false; }
     }
     if close { app.tools.fingers.open = false; }

@@ -102,14 +102,14 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.nest.open { app.ghost.clear_if("nest"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "nest") { app.tools.note = None; } return; }
+    if !app.tools.nest.open { app.canvas.ghost.clear_if("nest"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "nest") { app.tools.note = None; } return; }
     {
         let t = &app.tools.nest;
         let params = [t.gap.to_bits(), t.margin.to_bits(), t.turn as u64, t.shape as u64, t.holes as u64, t.step.to_bits()];
         app.preview("nest", &params, |x| x.nest_selection());
     }
     // the window already says what to select; the preview's own message would repeat it
-    let pnote = app.ghost.note_of("nest").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let pnote = app.canvas.ghost.note_of("nest").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = crate::align::units(app).len();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Nest on the stock").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -150,12 +150,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to nest first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::Tip::tip(crate::widgets::check(ui, &mut app.preview_on, tr("Preview")), tr("Show the result in the drawing while you change the values"));
+                crate::widgets::Tip::tip(crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")), tr("Show the result in the drawing while you change the values"));
             });
         });
         });
     }));
-    if apply { app.ghost.clear(); app.run_tool("nest", |a| a.nest_selection()); }
+    if apply { app.canvas.ghost.clear(); app.run_tool("nest", |a| a.nest_selection()); }
     if close { app.tools.nest.open = false; }
 }
 
@@ -304,11 +304,11 @@ mod tests {
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(a.doc.project.data == before, "the drawing is untouched");
         assert_eq!(a.doc.hist.undo.len(), undo);
-        assert!(!a.ghost.loops.is_empty(), "the moved parts are shown");
-        assert!(a.ghost.note_of("nest").is_some_and(|m| m.contains("did not fit")), "the preview says what will not fit");
+        assert!(!a.canvas.ghost.loops.is_empty(), "the moved parts are shown");
+        assert!(a.canvas.ghost.note_of("nest").is_some_and(|m| m.contains("did not fit")), "the preview says what will not fit");
         // the preview shows what apply then does
-        let shown: Vec<_> = a.ghost.loops.iter().map(|l| shapes::bbox(l).unwrap()).collect();
-        a.ghost.clear();
+        let shown: Vec<_> = a.canvas.ghost.loops.iter().map(|l| shapes::bbox(l).unwrap()).collect();
+        a.canvas.ghost.clear();
         a.nest_selection();
         for r in shown { assert!(boxes(&a).contains(&r), "{r:?}"); }
     }

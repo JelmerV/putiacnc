@@ -5,13 +5,13 @@ use eframe::egui;
 use putiacnc_core::shapes::BoolOp;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.combine.open { app.ghost.clear_if("combine"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "combine") { app.tools.note = None; } return; }
+    if !app.tools.combine.open { app.canvas.ghost.clear_if("combine"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "combine") { app.tools.note = None; } return; }
     {
         let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
         let code = match op { BoolOp::Union => 0, BoolOp::Subtract => 1, BoolOp::Intersect => 2, BoolOp::Exclude => 3 };
         app.preview("combine", &[code, keep as u64, swap as u64], move |a| a.combine_selection(op, keep, swap));
     }
-    let pnote = app.ghost.note_of("combine").filter(|_| app.doc.sel.len() >= 2).map(String::from);
+    let pnote = app.canvas.ghost.note_of("combine").filter(|_| app.doc.sel.len() >= 2).map(String::from);
     let n = app.doc.sel.len();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Combine shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -45,14 +45,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(n >= 2, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select two or more closed outlines")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).on_hover_text(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).on_hover_text(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
     }));
     if apply {
         let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         if app.run_tool("combine", |a| a.combine_selection(op, keep, swap)) { app.tools.combine.open = false; }
     }
     if close { app.tools.combine.open = false; }

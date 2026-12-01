@@ -7,10 +7,10 @@ const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
 
 impl App {
     pub fn open(&mut self, path: &str) {
-        self.error = None;
+        self.ui.error = None;
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| load_project(&s)) {
-            Ok(p) => { self.doc.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); self.restore_workspace(path); self.doc.saved_data = Some(self.doc.project.data.clone()); }
-            Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.prefs.recent.retain(|r| r != path); }
+            Ok(p) => { self.doc.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.ui.prefs.recent, path); self.restore_workspace(path); self.doc.saved_data = Some(self.doc.project.data.clone()); }
+            Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.ui.prefs.recent.retain(|r| r != path); }
         }
     }
 
@@ -21,47 +21,47 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
-        if self.doc.modified { self.pending = Some(a); } else { self.perform(a); }
+        if self.doc.modified { self.ui.pending = Some(a); } else { self.perform(a); }
     }
 
     pub fn perform(&mut self, a: Action) {
-        self.pending = None;
+        self.ui.pending = None;
         // the project being left keeps its window arrangement for next time
         self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
             Action::Open(p) => { self.doc.path = p.clone(); self.open(&p); }
             Action::Sample(k) => self.load_sample(k),
-            Action::Recover(path) => match self.recovery.restore(&path) {
+            Action::Recover(path) => match self.ui.recovery.restore(&path) {
                 Ok(project)=>{
-                    let recovery=std::mem::take(&mut self.recovery);
-                    self.doc.project=project;self.doc.path.clear();self.reset_after_load();self.mode=Mode::Select;self.doc.modified=true;
-                    self.recovery=recovery;
+                    let recovery=std::mem::take(&mut self.ui.recovery);
+                    self.doc.project=project;self.doc.path.clear();self.reset_after_load();self.canvas.mode=Mode::Select;self.doc.modified=true;
+                    self.ui.recovery=recovery;
                 }
                 Err(error)=>self.say(Level::Error,error),
             },
-            Action::Quit => { self.recovery.clear(); self.quit_ok = true; self.want_quit = true; }
+            Action::Quit => { self.ui.recovery.clear(); self.ui.quit_ok = true; self.ui.want_quit = true; }
         }
     }
 
     /// Run a blocking file dialog on a worker thread; `poll_dialog` picks up the answer.
     pub fn spawn_dialog(&mut self, kind: DlgKind, f: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
-        if self.dlg.is_some() { return; }
+        if self.ui.dlg.is_some() { return; }
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
-        self.dlg = Some(Dlg { kind, job });
+        self.ui.dlg = Some(Dlg { kind, job });
     }
 
     /// Called every frame: finish a dialog that has been answered. The worker wakes the window when it closes.
     pub fn poll_dialog(&mut self) {
-        let Some(d) = &self.dlg else { return };
+        let Some(d) = &self.ui.dlg else { return };
         let kind = d.kind;
         match d.job.poll() {
             crate::jobs::Poll::Ready(res) => {
-                self.dlg = None;
+                self.ui.dlg = None;
                 match res {
                     Some(p) => self.finish_dialog(kind, p),
                     None => {
-                        self.after_save = None;
+                        self.ui.after_save = None;
                         if kind == DlgKind::ExportGcode { self.tp.export_snap = None; }
                         if kind == DlgKind::SetupSheet { self.tp.setup_snap = None; }
                     }
@@ -69,8 +69,8 @@ impl App {
             }
             crate::jobs::Poll::Running => {}
             crate::jobs::Poll::Lost => {
-                self.dlg = None;
-                self.after_save = None;
+                self.ui.dlg = None;
+                self.ui.after_save = None;
                 self.tp.export_snap = None;
                 self.tp.setup_snap = None;
             }
@@ -81,9 +81,9 @@ impl App {
         // a folder chosen in Preferences is the folder itself (the others remember the folder a file is in)
         let chosen = Some(p.display().to_string());
         match kind {
-            DlgKind::DirProject => { self.prefs.dir_project = chosen; return; }
-            DlgKind::DirImport => { self.prefs.dir_svg = chosen; return; }
-            DlgKind::DirGcode => { self.prefs.dir_gcode = chosen; return; }
+            DlgKind::DirProject => { self.ui.prefs.dir_project = chosen; return; }
+            DlgKind::DirImport => { self.ui.prefs.dir_svg = chosen; return; }
+            DlgKind::DirGcode => { self.ui.prefs.dir_gcode = chosen; return; }
             _ => {}
         }
         self.remember_dir(kind, &p);
@@ -99,8 +99,8 @@ impl App {
                 }
                 self.doc.path = p.display().to_string();
                 self.write_project();
-                if !self.doc.modified { if let Some(a) = self.after_save.take() { self.perform(a); } }
-                self.after_save = None;
+                if !self.doc.modified { if let Some(a) = self.ui.after_save.take() { self.perform(a); } }
+                self.ui.after_save = None;
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
             DlgKind::Model => self.import_model(&p.display().to_string()),
@@ -123,7 +123,7 @@ impl App {
     }
 
     pub fn open_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_project);
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), PROJECT_EXTENSIONS).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -133,7 +133,7 @@ impl App {
 
     pub fn save_as_dialog(&mut self) {
         let name = if self.doc.project.name.trim().is_empty() { "project".to_string() } else { self.doc.project.name.trim().to_string() };
-        let dir = if self.doc.path.is_empty() { crate::prefs::existing_dir(&self.prefs.dir_project) } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) };
+        let dir = if self.doc.path.is_empty() { crate::prefs::existing_dir(&self.ui.prefs.dir_project) } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION]).set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -147,7 +147,7 @@ impl App {
     }
 
     pub fn import_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Import, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("Drawings (SVG, DXF)"), &["svg", "svgz", "dxf"]).add_filter(tr("SVG drawing"), &["svg", "svgz"]).add_filter(tr("DXF drawing"), &["dxf"]).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -156,7 +156,7 @@ impl App {
     }
 
     pub fn import_model_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Model, move || {
             let mut dlg = rfd::FileDialog::new().add_filter("3D models (STL, OBJ)", &["stl", "obj"]).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -165,7 +165,7 @@ impl App {
     }
 
     pub fn import_bitmap_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Bitmap, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("Pictures (PNG, JPG, BMP)"), &["png", "jpg", "jpeg", "bmp"]).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -188,7 +188,7 @@ impl App {
     /// Open the picture in the trace dialog; the shapes are placed when the user accepts.
     pub fn import_trace(&mut self, path: &str, link: Option<(f64, f64, f64)>) {
         let st = (self.doc.project.data.stock.w, self.doc.project.data.stock.h);
-        let saved = self.prefs.trace.clone();
+        let saved = self.ui.prefs.trace.clone();
         self.tools.trace.load(path, st, saved);
         self.tools.trace.link = link;
     }
@@ -216,7 +216,7 @@ impl App {
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let saved = if path.to_lowercase().ends_with(".obj") { self.prefs.model_orient_obj } else { self.prefs.model_orient_stl };
+        let saved = if path.to_lowercase().ends_with(".obj") { self.ui.prefs.model_orient_obj } else { self.ui.prefs.model_orient_stl };
         self.tools.model3d.load(path, saved);
     }
 
@@ -274,7 +274,7 @@ impl App {
         if open > 0 {
             note.push(putiacnc_core::i18n::tr_n(open as u64, "{n} open contour (loose ends are marked): Modify > Clean up drawing can join it.", "{n} open contours (loose ends are marked): Modify > Clean up drawing can join them."));
             sentences.push((super::NoteUntil::Closed(gid), note.last().cloned().unwrap_or_default()));
-            self.show_open_ends = true;
+            self.canvas.show_open_ends = true;
         }
         if bw > st.w || bh > st.h {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
@@ -305,9 +305,9 @@ impl App {
             self.doc.project.data.loops.push(l);
         }
         self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
-        self.mode = Mode::Select;
-        if note.is_empty() { self.error = None; } else { self.say(Level::Warning, note.join(" ")); }
-        self.notes = sentences;
+        self.canvas.mode = Mode::Select;
+        if note.is_empty() { self.ui.error = None; } else { self.say(Level::Warning, note.join(" ")); }
+        self.ui.notes = sentences;
         self.touch();
     }
 
@@ -337,8 +337,8 @@ impl App {
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let output = self.tp.output.as_ref().map(std::sync::Arc::clone)?;
         let data = self.tp.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.project.data.clone()));
-        let split = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
-        let units = if self.imperial { Units::Imperial } else { Units::Metric };
+        let split = if self.can_split() { self.ui.export_split } else { putiacnc_core::split::Split::One };
+        let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
         Some(ExportSnapshot {
             output,
             pieces: self.tp.pieces.clone(),
@@ -388,14 +388,14 @@ impl App {
         match res {
             Err(e) => self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
             Ok(done) if done.split => {
-                self.error = None;
+                self.ui.error = None;
                 self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
             }
             Ok(done) if done.names.len() > 1 => {
-                self.error = None;
+                self.ui.error = None;
                 self.say(Level::Info, tr_f("Saved {n} files: {names}. Each piece has its own work zero.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
             }
-            Ok(_) => self.error = None,
+            Ok(_) => self.ui.error = None,
         }
         false
     }
@@ -414,12 +414,12 @@ impl App {
             return;
         }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if !self.gen_stale() && self.tp.checks_ver == self.tp.out_ver && !self.tp.checks.is_empty() && self.checks_key() != self.export_ack {
-            self.export_warn_open = true;
+        if !self.gen_stale() && self.tp.checks_ver == self.tp.out_ver && !self.tp.checks.is_empty() && self.checks_key() != self.ui.export_ack {
+            self.ui.export_warn_open = true;
             return;
         }
-        self.export_open = true;
-        if !self.can_split() { self.export_split = putiacnc_core::split::Split::One; }
+        self.ui.export_open = true;
+        if !self.can_split() { self.ui.export_split = putiacnc_core::split::Split::One; }
     }
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
@@ -434,9 +434,9 @@ impl App {
         };
         self.tp.setup_snap = Some(snap);
         let name = if self.doc.project.name.trim().is_empty() { "job".to_string() } else { self.doc.project.name.trim().to_string() };
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
             .or_else(|| if self.doc.path.is_empty() { None } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) })
-            .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::SetupSheet, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("Web page"), &["html"]).set_file_name(format!("{name} setup sheet.html"));
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -469,9 +469,9 @@ impl App {
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
         let name = if self.doc.project.name.trim().is_empty() { "output".to_string() } else { self.doc.project.name.trim().to_string() };
-        let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
             .or_else(|| if self.doc.path.is_empty() { None } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) })
-            .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
@@ -488,7 +488,7 @@ impl App {
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
         match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.doc.path), s.as_bytes()).map_err(|e| e.to_string())) {
-            Ok(()) => { self.recovery.clear(); self.doc.modified = false; self.error = None; let p = self.doc.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.doc.saved_data = Some(self.doc.project.data.clone()); }
+            Ok(()) => { self.ui.recovery.clear(); self.doc.modified = false; self.ui.error = None; let p = self.doc.path.clone(); crate::prefs::push_recent(&mut self.ui.prefs.recent, &p); self.remember_workspace(true); self.doc.saved_data = Some(self.doc.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }

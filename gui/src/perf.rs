@@ -73,22 +73,22 @@ fn measure(n_circles: usize) -> Run {
     let moves = a.tp.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
-    a.view_tab = crate::view3d::ViewTab::Preview;
+    a.ui.view_tab = crate::view3d::ViewTab::Preview;
     // the preview builds the cut simulation of the whole program in slices; every one of those frames counts
     let mut catch = vec![];
     let c0 = std::time::Instant::now();
     for _ in 0..20000 {
         catch.push(frame(&ctx, &mut a, &mut clock));
-        if a.v3.sim.is_some() && !a.v3.catching_up && a.v3.ver == a.tp.out_ver { break; }
+        if a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.out_ver { break; }
     }
     let catch_s = c0.elapsed().as_secs_f64();
-    assert!(!a.v3.catching_up, "the simulation never caught up");
+    assert!(!a.ui.v3.catching_up, "the simulation never caught up");
     // nothing moves: the cost of drawing the picture again
     SPLIT.with(|s| *s.borrow_mut() = (0.0, 0.0, 0));
     let idle: Vec<f64> = (0..60).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
     SPLIT.with(|s| { let s = s.borrow(); eprintln!("  idle split: building the window {:.1} ms, tessellating {:.1} ms (per frame)", s.0 / s.2 as f64, s.1 / s.2 as f64); });
     // playing from the start at 200 times speed: the simulation has to cut as the cutter goes
-    a.v3.t = 0.0; a.v3.playing = true; a.v3.speed_idx = 4;
+    a.ui.v3.t = 0.0; a.ui.v3.playing = true; a.ui.v3.speed_idx = 4;
     let mut play = vec![];
     for _ in 0..120 { play.push(frame(&ctx, &mut a, &mut clock)); }
     Run { moves, gen_s, catch: stats(catch), catch_s, idle: stats(idle), play: stats(play) }
@@ -125,16 +125,16 @@ fn the_split_view_with_a_busy_toolpath_costs_about_the_two_views_together() {
     let ctx = egui::Context::default();
     let mut clock = 0.0;
     let mut median_of = |a: &mut App, tab| {
-        a.view_tab = tab;
+        a.ui.view_tab = tab;
         for _ in 0..20000 {
             frame(&ctx, a, &mut clock);
-            if tab == crate::view3d::ViewTab::Design || (a.v3.sim.is_some() && !a.v3.catching_up && a.v3.ver == a.tp.out_ver) { break; }
+            if tab == crate::view3d::ViewTab::Design || (a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.out_ver) { break; }
         }
         stats((0..40).map(|_| frame(&ctx, a, &mut clock)).collect()).median
     };
     let (d, p, sp) = (median_of(&mut a, crate::view3d::ViewTab::Design), median_of(&mut a, crate::view3d::ViewTab::Preview), median_of(&mut a, crate::view3d::ViewTab::Split));
     eprintln!("idle frame, median: 2D {d:.1} ms, 3D {p:.1} ms, split {sp:.1} ms");
-    assert!(a.split_rect.is_some(), "the split view was drawn");
+    assert!(a.canvas.split_rect.is_some(), "the split view was drawn");
     if release { assert!(sp < 1.5 * (d + p) + 20.0, "the split view costs {sp:.0} ms where the two views alone cost {d:.0} and {p:.0}"); }
 }
 
@@ -191,7 +191,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     let moves = a.tp.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
-    a.view_tab = crate::view3d::ViewTab::Design;
+    a.ui.view_tab = crate::view3d::ViewTab::Design;
     // warm up layout & fit
     for _ in 0..3 { frame(&ctx, &mut a, &mut clock); }
 
@@ -322,8 +322,8 @@ fn export_wait_baseline() {
     let t0 = std::time::Instant::now();
     a.export_gcode_dialog();
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("export_wait_baseline: {ms:.2} ms (export_open={}, gen_stale={})", a.export_open, a.gen_stale());
-    assert!(a.export_open, "Export window must open immediately while updating");
+    eprintln!("export_wait_baseline: {ms:.2} ms (export_open={}, gen_stale={})", a.ui.export_open, a.gen_stale());
+    assert!(a.ui.export_open, "Export window must open immediately while updating");
     assert!(a.gen_stale(), "Export must not block inside finish_generation");
     assert!(ms < 50.0, "opening Export took {ms:.1} ms (must be < 50 ms)");
 }
@@ -354,7 +354,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
     a.doc.project.data.ops[0].p.depth += 2.0;
     a.touch();
     a.export_gcode_dialog();
-    assert!(a.export_open);
+    assert!(a.ui.export_open);
 
     // Run frames while generation runs in the background; every frame must stay responsive.
     a.start_generation();

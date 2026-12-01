@@ -27,7 +27,7 @@ pub fn project_for_tests() -> App { project() }
 
 fn project() -> App {
     let mut a = App::new(None);
-    a.tab = crate::app::RightTab::Ops;
+    a.ui.tab = crate::app::RightTab::Ops;
     a.doc.project.data.loops.clear();
     a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
     a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
@@ -190,8 +190,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
     use crate::machmgr::MachTab;
     vec![
-        ("about", |a| a.about_open = true),
-        ("preferences", |a| a.prefs_open = true),
+        ("about", |a| a.ui.about_open = true),
+        ("preferences", |a| a.ui.prefs_open = true),
         ("array", |a| { all_sel(a); a.tools.array.open = true; }),
         ("array circle", |a| { all_sel(a); a.tools.array.open = true; a.tools.array.circular = true; }),
         ("box", |a| a.tools.boxgen.open = true),
@@ -202,31 +202,31 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("combine", |a| { all_sel(a); a.tools.combine.open = true; }),
         ("clean up", |a| a.tools.clean.open = true),
         ("fillet", |a| { all_sel(a); a.tools.corners.open = true; }),
-        ("edit points", |a| { a.doc.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); }),
-        ("fillet on points", |a| { a.doc.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); a.tools.corners.open = true; }),
-        ("export", |a| a.export_open = true),
+        ("edit points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); }),
+        ("fillet on points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); a.tools.corners.open = true; }),
+        ("export", |a| a.ui.export_open = true),
         ("fingers", |a| { all_sel(a); a.tools.fingers.open = true; }),
-        ("machines", |a| a.machines_open = true),
+        ("machines", |a| a.ui.machines_open = true),
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
         // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
-        ("post tab GRBL", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.machines_open = true; a.libs.mach_tab = MachTab::Post;
+        ("post tab GRBL", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post;
             let id = a.libs.machines.def.clone(); a.libs.mach_sel = id.clone();
             let m = a.libs.machines.get_mut(&id).unwrap(); putiacnc_core::machines::set_post(m, "builtin:grbl");
             putiacnc_core::machines::set_prop(m, putiacnc_core::post::LINE_NUMBERS, putiacnc_core::post::PropValue::Bool(true));
             putiacnc_core::machines::set_prop(m, putiacnc_core::post::START_CODE, putiacnc_core::post::PropValue::Text("M8\nG4 P1".into())); }),
-        ("post tab TX-35", |a| { with_tx35(a); a.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
-        ("post tab broken post", |a| { with_broken_post(a); a.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
-        ("post tab customise asks", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.libs.customise_ask = true; }),
-        ("test post TX-35", |a| { with_tx35(a); a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.test_post_open = true; }),
-        ("test post broken", |a| { with_broken_post(a); a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.test_post_open = true; }),
-        ("tool rack empty", |a| { with_tx35(a); a.libs.machines.get_mut("tx35").unwrap().tool_table.clear(); a.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
-        ("tool rack TX-35", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into(); a.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
+        ("post tab TX-35", |a| { with_tx35(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
+        ("post tab broken post", |a| { with_broken_post(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
+        ("post tab customise asks", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.libs.customise_ask = true; }),
+        ("test post TX-35", |a| { with_tx35(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }),
+        ("test post broken", |a| { with_broken_post(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }),
+        ("tool rack empty", |a| { with_tx35(a); a.libs.machines.get_mut("tx35").unwrap().tool_table.clear(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
+        ("tool rack TX-35", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
         ("tool rack with a slot twice", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into();
             let t = a.libs.tool_libs.current().tools[0].id.clone();
             let m = a.libs.machines.get_mut("tx35").unwrap();
             m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t.clone(), number: 11, length_offset: Some(21) });
             m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t, number: 0, length_offset: None });
-            a.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
+            a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
         ("installed post question", |a| { with_tx35(a);
             let mut copy = a.libs.machines.get("tx35").unwrap().clone();
             let src = copy.post_package.as_ref().unwrap().files["post.toml"].replace("name = \"TX-35 ATC\"", "name = \"TX-35 (an older copy)\"").replace("default = 29.52", "default = 40.0");
@@ -234,18 +234,18 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             copy.post_props.insert("park_z".into(), putiacnc_core::post::PropValue::Number(31.0));
             let diff = putiacnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
             a.libs.post_question = Some(crate::postask::Question { diff, copy }); }),
-        ("export tool changer", |a| { tx35_project(a); a.export_open = true; }),
+        ("export tool changer", |a| { tx35_project(a); a.ui.export_open = true; }),
         ("import machine", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.read_mach_import(tx35_file()); }),
         ("import machine replacing", |a| { with_tx35(a); a.read_mach_import(tx35_file()); }),
         ("offset", |a| { all_sel(a); a.tools.offset.open = true; }),
-        ("shortcuts", |a| a.shortcuts_open = true),
-        ("time", |a| a.time_open = true),
-        ("tool library", |a| a.tools_open = true),
-        ("text", |a| { a.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
-        ("warnings", |a| a.checks_open = true),
+        ("shortcuts", |a| a.ui.shortcuts_open = true),
+        ("time", |a| a.ui.time_open = true),
+        ("tool library", |a| a.ui.tools_open = true),
+        ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
+        ("warnings", |a| a.ui.checks_open = true),
         ("before you export", |a| {
             a.tp.checks = vec![putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] }];
-            a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver; a.export_warn_open = true;
+            a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver; a.ui.export_warn_open = true;
         }),
         ("import bitmap", |a| a.import_trace(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), None)),
         ("V-carve picture as photo", |a| a.import_picture_photo(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"))),
@@ -258,23 +258,23 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             std::fs::write(&p, s).unwrap();
             a.import_model(p.to_str().unwrap());
         }),
-        ("ready-made library", |a| { a.tools_open = true; a.libs.ready_open = true; }),
-        ("updates", |a| a.updater.open = true),
-        ("updates up to date", |a| { a.updater.open = true; a.updater.status = Status::UpToDate; }),
-        ("updates available", |a| { a.updater.open = true; a.updater.status = Status::Available(release(true)); }),
-        ("updates available, no download", |a| { a.updater.open = true; a.updater.status = Status::Available(release(false)); }),
-        ("updates downloading", |a| { a.updater.open = true; a.updater.status = Status::Downloading(release(true)); }),
-        ("updates installed", |a| { a.updater.open = true; a.updater.status = Status::Installed(release(true)); }),
-        ("updates failed", |a| { a.updater.open = true; a.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into()); }),
-        ("unsaved changes", |a| { a.doc.modified = true; a.pending = Some(crate::app::Action::Quit); }),
-        ("unsaved changes, long name", |a| { a.doc.modified = true; a.doc.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.pending = Some(crate::app::Action::Quit); }),
-        ("setup 1", |a| { a.setup.open = true; a.setup.step = 0; }),
-        ("setup 2", |a| { a.setup.open = true; a.setup.step = 1; }),
-        ("setup 2 machine picked", |a| { a.setup.open = true; a.setup.step = 1; a.setup.pick_machine(0); }),
-        ("setup 3 other", |a| { a.setup.open = true; a.setup.step = 2; }),
-        ("setup 3 machine picked", |a| { a.setup.open = true; a.setup.step = 2; a.setup.pick_machine(0); }),
-        ("setup 4", |a| { a.setup.open = true; a.setup.step = 3; }),
-        ("setup 5", |a| { a.setup.open = true; a.setup.step = 4; }),
+        ("ready-made library", |a| { a.ui.tools_open = true; a.libs.ready_open = true; }),
+        ("updates", |a| a.ui.updater.open = true),
+        ("updates up to date", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::UpToDate; }),
+        ("updates available", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Available(release(true)); }),
+        ("updates available, no download", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Available(release(false)); }),
+        ("updates downloading", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Downloading(release(true)); }),
+        ("updates installed", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Installed(release(true)); }),
+        ("updates failed", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into()); }),
+        ("unsaved changes", |a| { a.doc.modified = true; a.ui.pending = Some(crate::app::Action::Quit); }),
+        ("unsaved changes, long name", |a| { a.doc.modified = true; a.doc.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.ui.pending = Some(crate::app::Action::Quit); }),
+        ("setup 1", |a| { a.ui.setup.open = true; a.ui.setup.step = 0; }),
+        ("setup 2", |a| { a.ui.setup.open = true; a.ui.setup.step = 1; }),
+        ("setup 2 machine picked", |a| { a.ui.setup.open = true; a.ui.setup.step = 1; a.ui.setup.pick_machine(0); }),
+        ("setup 3 other", |a| { a.ui.setup.open = true; a.ui.setup.step = 2; }),
+        ("setup 3 machine picked", |a| { a.ui.setup.open = true; a.ui.setup.step = 2; a.ui.setup.pick_machine(0); }),
+        ("setup 4", |a| { a.ui.setup.open = true; a.ui.setup.step = 3; }),
+        ("setup 5", |a| { a.ui.setup.open = true; a.ui.setup.step = 4; }),
     ]
 }
 
@@ -285,8 +285,8 @@ fn every_dialog_is_laid_out_properly() {
         for inches in [false, true] {
             for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
                 let mut a = project();
-                a.disp_in = inches;
-                a.frac_in = inches;
+                a.ui.disp_in = inches;
+                a.ui.frac_in = inches;
                 setup(&mut a);
                 problems.extend(audit(&format!("{name} ({}, {sw}x{sh})", if inches { "in" } else { "mm" }), &mut a, egui::vec2(sw, sh)));
             }
@@ -305,7 +305,7 @@ fn long_names_do_not_run_out_of_the_panels() {
     for (tab, tname) in [(crate::app::RightTab::Ops, "ops"), (crate::app::RightTab::Gcode, "gcode"), (crate::app::RightTab::Info, "notes")] {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
-            a.tab = tab;
+            a.ui.tab = tab;
             a.doc.project.name = long.clone();
             a.doc.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None });
             for l in a.doc.project.data.loops.iter_mut() { l.grp = Some(77); }
@@ -398,8 +398,8 @@ fn cards_in_one_language() {
             for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
-                    a.disp_in = inches;
-                    a.frac_in = inches;
+                    a.ui.disp_in = inches;
+                    a.ui.frac_in = inches;
                     {
                         let d = &mut a.doc.project.data;
                         let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
@@ -509,11 +509,11 @@ fn survey_of_number_fields() {
     for inches in [false, true] {
         for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
             for (_, setup) in dialogs() {
-                let mut a = project(); a.disp_in = inches; a.frac_in = inches; setup(&mut a);
+                let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; setup(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
             for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
-                let mut a = project(); a.disp_in = inches; a.frac_in = inches;
+                let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches;
                 {
                     let d = &mut a.doc.project.data;
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
@@ -530,7 +530,7 @@ fn survey_of_number_fields() {
                 a.touch(); let _ = crate::fuzz::settle(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            let mut a = project(); a.disp_in = inches; a.frac_in = inches; a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+            let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
             run(&mut a, egui::vec2(sw, sh));
         }
     }

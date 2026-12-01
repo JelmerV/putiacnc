@@ -10,11 +10,14 @@ pub mod libraries;
 pub use libraries::Libraries;
 pub mod tool_windows;
 pub use tool_windows::ToolWindows;
+pub mod canvas_state;
+pub use canvas_state::CanvasState;
+pub mod chrome;
+pub use chrome::Chrome;
 mod edit;
 mod files;
 mod generate;
 pub mod session;
-use std::collections::BTreeSet;
 pub use putiacnc_core::history::{History, Scope};
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -128,205 +131,14 @@ pub struct App {
     pub doc: Document,
     /// Toolpath outputs, plug pieces, background generation/check/export jobs, and check results.
     pub tp: Toolpaths,
-    pub view_tab: crate::view3d::ViewTab,
-    pub v3: crate::view3d::State,
-    pub error: Option<String>,
-    /// Unread main-thread crash report from the previous run (`crash.rs`).
-    pub crash_report: Option<std::path::PathBuf>,
-    /// The level of the banner message; it counts only while `error` still holds exactly that text, otherwise the message is an error.
-    pub banner_level: Option<(Level, String)>,
-    /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
-    pub note: Option<String>,
-    /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
-    pub esc_request: bool,
-    pub imperial: bool,
-    /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
-    pub collapsed: BTreeSet<i64>,
-    /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
-    pub op_sel: BTreeSet<i64>,
-    /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
-    pub tab_edit: Option<i64>,
-    pub tab_drag: Option<usize>,
-    /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
-    pub node_edit: Option<usize>,
-    pub node_sel: BTreeSet<usize>,
-    pub node_drag: NodeDrag,
-    pub node_tol: f64,
-    /// Floating tool windows (Offset, Combine, Align, Text, Trace, Array, Nest, Corners, Fingers, Clean, Surface, Relief, Box, 3D import, Picture).
-    pub tools: ToolWindows,
-    /// Mark the loose ends of open contours on the drawing.
-    pub show_open_ends: bool,
-    /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
-    /// banner as soon as the problem is fixed.
-    pub notes: Vec<(NoteUntil, String)>,
-    /// The backdrop as a texture (keyed by the picture it was made from).
-    pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
-    /// Setting the backdrop scale from two clicked points: the real distance typed so far (mm). Active while Some.
-    pub bd_scale: Option<f64>,
-    /// What is remembered between runs: the live values and what is on disk.
-    pub prefs: crate::prefs::Settings,
-    pub prefs_saved: crate::prefs::Settings,
-    /// The saved window state still being applied at start (see `sync_prefs`).
-    pub win_restore: Option<session::WinRestore>,
-    pub commands: crate::commands::State,
-    /// The window arrangement of each project (`putiacnc_core::workspace`), what was last written for the open one and since when it differs.
-    pub workspaces: putiacnc_core::workspace::Store,
-    pub ws_written: Option<putiacnc_core::workspace::Workspace>,
-    pub ws_dirty: Option<std::time::Instant>,
-    /// The comparison with the saved version is open.
-    pub compare_open: bool,
-    /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
-    pub delete_ask: Option<BTreeSet<usize>>,
-    /// The History window (Edit → History…).
-    pub history_open: bool,
-    pub shortcuts_open: bool,
-    pub about_open: bool,
-    pub setup: crate::setup::Wizard,
-    pub tour: crate::tour::Tour,
-    /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
-    pub gl_info: String,
-    /// What the zoom card asked for this frame, applied by the drawing or the 3D view.
-    pub selection_aspect_lock: bool,
-    pub selection_anchor: usize,
-    pub pick_cycle: Option<([f64; 2], Vec<usize>, usize)>,
-    pub solo_op: Option<i64>,
-    pub recovery: crate::recovery::State,
-    pub zoom_act: Option<crate::zoomcard::Act>,
-    /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
-    pub empty_ops: Vec<i64>,
-    pub about_icon: Option<eframe::egui::TextureHandle>,
-    pub mode: Mode,
-    pub checks_open: bool,
-    /// The question before exporting while there are toolpath warnings, and the warnings the person already said "Export anyway" to (a hash, see `checks_key`).
-    pub export_warn_open: bool,
-    pub export_ack: u64,
-    /// The window with the estimated time split by operation.
-    pub time_open: bool,
-    /// The warning picked in the list: drawn larger in the 3D preview.
-    pub check_sel: Option<usize>,
-    pub show_toolpath: bool,
-    pub show_rapids: bool,
-    pub show_machine_area: bool,
-    pub show_rulers: bool,
-    pub show_axes: bool,
-    pub show_badges: bool,
-    pub show_clamps: bool,
-    pub tab: RightTab,
-    pub grid_on: bool,
-    pub snap_on: bool,
-    pub snap_mm: f64,
-    /// Object snap: corners, midpoints, centres and crossings of the drawing (and the stock).
-    pub osnap_on: bool,
-    /// How close the pointer must be to a snap point, in mm (set from the zoom every frame).
-    pub snap_tol_mm: f64,
-    /// Shapes the pointer must not snap to (the ones being moved or edited).
-    pub snap_skip: Vec<usize>,
-    /// Trim tool: false trims, true extends.
-    pub trim_extend: bool,
-    /// How much taller the tool palette is than one row (it wraps in a narrow canvas); the bars below move down by it.
-    pub palette_extra: f32,
-    /// The palette height the last Fit made room for, and whether the view was moved or zoomed by hand since.
-    pub fit_extra: f32,
-    pub view_touched: bool,
-    /// Right edge of the drawing area on screen, so panels that hang off the palette can stay inside it.
-    pub canvas_right: f32,
-    pub canvas_left: f32,
-    /// The preview of the tool whose dialog is open, and whether previews are wanted.
-    pub ghost: crate::preview::Ghost,
-    pub preview_on: bool,
-    /// Bottom edge of the palette and the option bar under it, on screen: tool dialogs open just below.
-    pub bars_bottom: f32,
-    /// Where the right-click menu on the selection is open (screen position)
-    pub ctx_menu: Option<eframe::egui::Pos2>,
-    /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
-    pub circle_mode: bool,
-    pub circle_diam: bool,
-    /// Typed values for the shape being drawn (see dynin.rs).
-    pub dyn_in: Option<crate::dynin::DynIn>,
-    /// While dragging a selection: the snap point it jumped to, for the marker.
-    pub snap_hit: std::cell::Cell<Option<crate::osnap::Hit>>,
-    pub rect_radius: f64,
-    /// Picture of the 3D model for the 2D view, and which model it is for.
-    pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
-    /// Polygon tool: number of sides (points for a star), star or plain polygon, and the star's inner radius in percent.
-    pub poly_sides: f64,
-    pub poly_star: bool,
-    /// Point tool: place a ring of holes (bolt circle) instead of single points, and how many.
-    pub point_ring: bool,
-    /// Point tool: a rectangular grid of points (columns x rows) dragged out as a box.
-    pub point_grid: bool,
-    pub grid_cols: f64,
-    pub grid_rows: f64,
-    pub point_count: f64,
-    pub point_sweep: f64,
-    pub poly_inner: f64,
-    pub scale: f32,
-    pub offset: Vec2,
-    pub fit_pending: bool,
-    /// Fit the 3D view (menu or F key while the 3D preview is open).
-    pub fit3d_pending: bool,
-    /// Where the 3D side of the split view was drawn last frame (None when the split is not showing).
-    pub split_rect: Option<eframe::egui::Rect>,
-    pub drag: Drag,
-    /// The selection shows rotate handles instead of resize handles (click a selected shape again).
-    pub rotate_mode: bool,
-    /// Centre of rotation while in rotate mode (the selection's centre when entering it).
-    pub rot_pivot: Option<[f64; 2]>,
-    /// The selection the rotate mode belongs to: it ends when the selection changes.
-    pub rot_sel: std::collections::BTreeSet<usize>,
-    pub poly: Vec<[f64; 2]>,
-    /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
-    pub measure: Vec<[f64; 2]>,
-    pub last_title: String,
-    pub show_left: bool,
-    pub show_right: bool,
-    /// Panels hidden for now because the window is too narrow for them (left, right); `show_left` / `show_right` keep what the user chose.
-    pub squeezed: (bool, bool),
-    pub pending: Option<Action>,
-    /// A file dialog running on its own thread (so the window keeps answering the compositor).
-    pub dlg: Option<Dlg>,
-    /// Action to carry on with once a Save As dialog has saved the project.
-    pub after_save: Option<Action>,
-    pub quit_ok: bool,
-    pub want_quit: bool,
-    pub desktop: crate::theme::Desktop,
-    pub theme: crate::theme::Theme,
-    pub theme_checked: std::time::Instant,
-    pub theme_job: Option<crate::jobs::Job<crate::theme::Desktop>>,
-    /// The Preferences choice of theme: "system", "light" or "dark".
-    pub theme_mode: String,
-    /// The Preferences window is open.
-    pub prefs_open: bool,
     /// Tool libraries, machines, and their stores.
     pub libs: Libraries,
-    pub tools_open: bool,
-    /// Lengths are shown (and typed) in inches; stored values stay in mm.
-    pub disp_in: bool,
-    /// Inch fields show fractions of an inch (3/16) where the value is one to 1/64.
-    pub frac_in: bool,
-    /// Decimals of a typical length field in inches, and the smallest fraction of an inch (see `widgets::set_inch_precision`).
-    pub inch_dec: usize,
-    /// Decimals shown by a typical length field in millimetres (Preferences).
-    pub mm_dec: usize,
-    /// Preferences: the navigation hints under the 2D and 3D views are shown.
-    pub show_hints: bool,
-    /// Preferences: the explanatory sentences in the operation cards are shown.
-    pub show_card_notes: bool,
-    /// The operation cards show their advanced options (Preferences file `op_advanced`; the toggle in any card switches it for all).
-    pub show_op_advanced: bool,
-    pub frac_den: u32,
-    /// The display units the grid size was last set for (see `sync_grid_units`).
-    pub grid_units_in: Option<bool>,
-    /// Speed unit (index into `SPEED_UNITS`) of the tool library window and the custom feeds block: one for each view of the lengths (mm, in).
-    pub tool_speed_mm: usize,
-    pub tool_speed_in: usize,
-    pub machines_open: bool,
-    pub updater: crate::update::Updater,
-    /// The export window (how to split the program).
-    pub export_open: bool,
-    pub export_split: putiacnc_core::split::Split,
-    /// The "Test post" window of the selected machine.
-    pub test_post_open: bool,
+    /// Floating tool windows (Offset, Combine, Align, Text, Trace, Array, Nest, Corners, Fingers, Clean, Surface, Relief, Box, 3D import, Picture).
+    pub tools: ToolWindows,
+    /// 2D canvas camera, active drawing/editing mode, snapping, display toggles, and preview textures.
+    pub canvas: CanvasState,
+    /// Window chrome: preferences, theme, panels, 3D view state, banners, display units, and open dialogs.
+    pub ui: Chrome,
     /// Start-up and screenshot scene hooks (`Scenes::default()` in `App::new`, `Scenes::from_env()` in `main`).
     pub scenes: crate::scenes::Scenes,
 }
@@ -340,22 +152,14 @@ impl App {
 
     /// Creates an `App` with explicit start-up scene hooks (`main` passes `Scenes::from_env()`; tests use `App::new`).
     pub fn with(arg: Option<String>, scenes: &crate::scenes::Scenes) -> Self {
-        let desktop = crate::theme::read_desktop();
-        let theme = crate::theme::for_mode("system", &desktop);
-        let ctx = eframe::egui::Context::default();
         let mut a = App {
-            ctx,
-            doc: Document::new(), tp: Toolpaths::new(), view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), note: None, esc_request: false,
-            imperial: false, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, tools: ToolWindows::default(), show_open_ends: false, notes: Vec::new(), banner_level: None, prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, mode: Mode::Select,
-            checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
-            grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, backdrop_tex: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
-            scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
-            show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
-            desktop, theme, theme_checked: std::time::Instant::now(), theme_job: None, theme_mode: "system".into(), prefs_open: false,
-            libs: Libraries::load(), tools_open: false,
-            disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3,
-            machines_open: false, updater: crate::update::Updater::new(),
-            export_open: false, export_split: Default::default(), test_post_open: false,
+            ctx: eframe::egui::Context::default(),
+            doc: Document::new(),
+            tp: Toolpaths::new(),
+            libs: Libraries::load(),
+            tools: ToolWindows::default(),
+            canvas: CanvasState::default(),
+            ui: Chrome::new(),
             scenes: scenes.clone(),
         };
         a.apply_prefs();
@@ -412,15 +216,15 @@ mod offset_tests {
         a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "one shape is left: the operation stays");
-        assert!(a.note.is_none());
+        assert!(a.ui.note.is_none());
         a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "no shape is left: the operation stays, with its settings");
-        assert!(a.note.as_deref().is_some_and(|n| n.contains("keeps its settings")));
+        assert!(a.ui.note.as_deref().is_some_and(|n| n.contains("keeps its settings")));
         a.do_undo();
         assert_eq!(a.doc.project.data.ops.len(), 1);
         assert_eq!(a.doc.project.data.loops.len(), 1);
-        assert!(a.empty_ops.is_empty(), "it has a shape again");
+        assert!(a.ui.empty_ops.is_empty(), "it has a shape again");
     }
 
     #[test]
@@ -678,10 +482,10 @@ mod gen_tests {
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "the operation stays");
         assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
-        assert!(a.note.as_deref().is_some_and(|n| n.contains("keeps its settings")), "{:?}", a.note);
-        a.note = None;
+        assert!(a.ui.note.as_deref().is_some_and(|n| n.contains("keeps its settings")), "{:?}", a.ui.note);
+        a.ui.note = None;
         a.touch();
-        assert!(a.note.is_none(), "it is mentioned once, not on every change");
+        assert!(a.ui.note.is_none(), "it is mentioned once, not on every change");
         // draw the shape again and put it back into the operation
         a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
         let id = a.doc.project.data.ops[0].id;
@@ -693,7 +497,7 @@ mod gen_tests {
         // and an operation emptied again is mentioned again
         a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
-        assert!(a.note.is_some());
+        assert!(a.ui.note.is_some());
     }
 
     #[test]
@@ -842,12 +646,9 @@ mod gen_tests {
 
 impl App {
     /// The speed unit shown for tools: the one chosen for the current view of the lengths (name, mm/min per unit).
-    pub fn tool_speed(&self) -> (&'static str, f64) {
-        let i = if self.disp_in { self.tool_speed_in } else { self.tool_speed_mm };
-        putiacnc_core::toollib::SPEED_UNITS[i.min(putiacnc_core::toollib::SPEED_UNITS.len() - 1)]
-    }
+    pub fn tool_speed(&self) -> (&'static str, f64) { self.ui.tool_speed() }
     /// The setting `tool_speed` reads, for the "Speeds in" box to change.
-    pub fn tool_speed_slot(&mut self) -> &mut usize { if self.disp_in { &mut self.tool_speed_in } else { &mut self.tool_speed_mm } }
+    pub fn tool_speed_slot(&mut self) -> &mut usize { self.ui.tool_speed_slot() }
 }
 
 
@@ -860,12 +661,12 @@ impl App {
 
     /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
     pub fn show_in_3d(&mut self) {
-        if self.view_tab == crate::view3d::ViewTab::Design { self.view_tab = crate::view3d::ViewTab::Preview; }
+        if self.ui.view_tab == crate::view3d::ViewTab::Design { self.ui.view_tab = crate::view3d::ViewTab::Preview; }
     }
 
     /// True when the pointer is over the 3D side of the split view: zoom and fit keys then belong to it, not to the drawing.
     pub fn pointer_in_3d(&self, ctx: &eframe::egui::Context) -> bool {
-        self.split_rect.is_some_and(|r| ctx.pointer_hover_pos().is_some_and(|p| r.contains(p)))
+        self.canvas.split_rect.is_some_and(|r| ctx.pointer_hover_pos().is_some_and(|p| r.contains(p)))
     }
 }
 

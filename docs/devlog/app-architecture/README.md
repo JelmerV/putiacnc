@@ -27,10 +27,10 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [5b: toolpaths](phase-5b-toolpaths.md) | `Toolpaths` out of `App`, clamp hits computed in core | | no behaviour change; allowlist 106 → 100 | done |
 | [5c: libraries](phase-5c-libraries.md) | `Libraries` out of `App` | | no behaviour change; allowlist 100 → 89 | done |
 | [5d: tool windows](phase-5d-tool-windows.md) | `ToolWindows` out of `App` (`OffsetTool`, `CombineTool`, `AlignTool` grouped) | | no behaviour change; allowlist 89 → 81 | done |
-| 5e: canvas & chrome | `CanvasState` and `Chrome` | | no behaviour change; the `&mut App` allowlist shrinks | open |
+| [5e: canvas & chrome](phase-5e-canvas-chrome.md) | `CanvasState` and `Chrome` out of `App` (`App` now 8 part fields) | | no behaviour change; allowlist 81 → 67 | done |
 | 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
 
-Next: confirm the spec's decisions, then phase 0. Start from the spec's "Background" (the measurements to make permanent).
+Next: Phase 6 (lints).
 
 ## Decisions
 
@@ -47,7 +47,19 @@ Next: confirm the spec's decisions, then phase 0. Start from the spec's "Backgro
 
 ## Where the code lives
 
-Filled in as phases land; the target shape is in the spec ("Architecture", "The parts of `App`").
+- **Atomic persistence**: `src/persist.rs`, enforced by `tests/persist_lint.rs`.
+- **Crash reports & banner**: `gui/src/crash.rs`.
+- **Background jobs & housekeeping**: `gui/src/jobs.rs`, `gui/src/app/session.rs` (`housekeeping`), `gui/src/theme.rs`.
+- **Memos & cached 2D meshes**: `gui/src/memo.rs`, `gui/src/canvas/render.rs`, `gui/src/objlist.rs`.
+- **Startup scene hooks**: `gui/src/scenes.rs` (`Scenes::from_env`, `App::with`).
+- **Parts of `App`**:
+  - `gui/src/app/document.rs` (`Document`, zero `egui`)
+  - `gui/src/app/toolpaths.rs` (`Toolpaths`, clamp hits via `src/checks.rs::clamp_hits`)
+  - `gui/src/app/libraries.rs` (`Libraries`)
+  - `gui/src/app/tool_windows.rs` (`ToolWindows`, `OffsetTool`, `CombineTool`, `AlignTool`)
+  - `gui/src/app/canvas_state.rs` (`CanvasState`)
+  - `gui/src/app/chrome.rs` (`Chrome`)
+- **Architecture lints**: `gui/src/app_lint.rs`.
 
 ## Open problems carried forward
 

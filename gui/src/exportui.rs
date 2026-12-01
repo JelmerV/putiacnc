@@ -99,7 +99,7 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&crate::app::Toolpaths)-
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
     if app.tp.export_job.is_some() { app.poll_export(); }
-    if !app.export_open { return; }
+    if !app.ui.export_open { return; }
     let name = if app.doc.project.name.trim().is_empty() { "output".to_string() } else { app.doc.project.name.trim().to_string() };
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -107,10 +107,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);
-        if review(ui,&app.doc,&app.tp){app.checks_open=true;close=true;}
+        if review(ui,&app.doc,&app.tp){app.ui.checks_open=true;close=true;}
         // the post that writes the file, and what to know about it before saving
         let can_split = app.can_split();
-        let split = can_split && app.export_split != Split::One;
+        let split = can_split && app.ui.export_split != Split::One;
         match post_info(ui.ctx(), app, split) {
             Ok(info) => {
                 egui::Grid::new("export_post").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
@@ -134,13 +134,13 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("Split into")).strong());
             ui.add_space(4.0);
             for (mode, label, sub) in OPTIONS {
-                ui.radio_value(&mut app.export_split, mode, tr(label));
+                ui.radio_value(&mut app.ui.export_split, mode, tr(label));
                 ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
                 ui.add_space(3.0);
             }
             ui.add_space(10.0);
         }
-        let files = file_list(app, if can_split { app.export_split } else { Split::One }, &name);
+        let files = file_list(app, if can_split { app.ui.export_split } else { Split::One }, &name);
         ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
         ui.add_space(4.0);
         let total: f64 = files.iter().map(|f| f.1).sum();
@@ -187,10 +187,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }));
     if go {
         app.tp.export_snap = app.capture_export_snapshot();
-        app.export_open = false;
+        app.ui.export_open = false;
         app.choose_export_file();
     }
-    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.export_open = false; }
+    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.export_open = false; }
 }
 
 #[cfg(test)]
@@ -202,16 +202,16 @@ mod tests {
         a.open(&format!("{}/../tests/data/{file}", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_some(), "{:?}", a.error);
+        assert!(a.tp.output.is_some(), "{:?}", a.ui.error);
         a
     }
 
     #[test]
     fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
-        a.tp.checks.clear();a.tp.checks_ver=a.tp.out_ver;a.export_gcode_dialog();assert!(a.export_open);
+        a.tp.checks.clear();a.tp.checks_ver=a.tp.out_ver;a.export_gcode_dialog();assert!(a.ui.export_open);
         let n = a.doc.project.data.ops.len();
-        if n == 1 { assert!(!a.can_split()); a.export_open = false; }
+        if n == 1 { assert!(!a.can_split()); a.ui.export_open = false; }
         // two operations on the same tool: still two files in the per-operation mode
         let a2 = app("two_ops_toolchange.project.json");
         assert!(a2.can_split());
@@ -245,14 +245,14 @@ mod tests {
     #[test]
     fn a_split_export_writes_every_file_complete() {
         let mut a = app("hardware_m0_aircut.project.json");
-        a.export_split = Split::PerOperation;
+        a.ui.export_split = Split::PerOperation;
         let dir = std::env::temp_dir().join(format!("putia-split-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
         for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
-        assert_eq!(names.len(), 3, "{names:?} {:?}", a.error);
+        assert_eq!(names.len(), 3, "{names:?} {:?}", a.ui.error);
         for n in &names {
             let t = std::fs::read_to_string(dir.join(n)).unwrap();
             assert!(t.contains("M3"), "{n} starts the spindle");
@@ -262,7 +262,7 @@ mod tests {
         // one file again: a single file with the chosen name
         let dir2 = dir.join("one");
         std::fs::create_dir_all(&dir2).unwrap();
-        a.export_split = Split::One;
+        a.ui.export_split = Split::One;
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir2.join("all.nc"));
         for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         assert!(dir2.join("all.nc").exists());
@@ -276,13 +276,13 @@ mod tests {
         let per = file_list(&a, Split::PerOperation, "plot");
         assert_eq!(per.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["plot-1-draw.nc", "plot-2-draw.nc"]);
         assert_eq!(file_list(&a, Split::PerTool, "plot").len(), 1, "one pen, one file");
-        a.export_split = Split::PerOperation;
+        a.ui.export_split = Split::PerOperation;
         let dir = std::env::temp_dir().join(format!("putia-pen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("plot.nc"));
         for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         for n in ["plot-1-draw.nc", "plot-2-draw.nc"] {
-            let t = std::fs::read_to_string(dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e} {:?}", a.error));
+            let t = std::fs::read_to_string(dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e} {:?}", a.ui.error));
             assert!(!t.lines().any(|l| l.starts_with("M3") || l.starts_with("M5") || l.starts_with("G4")), "{n}");
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -307,9 +307,9 @@ mod tests {
     #[test]
     fn the_choice_is_remembered_in_the_settings() {
         let mut a = App::new(None);
-        a.export_split = Split::PerTool;
+        a.ui.export_split = Split::PerTool;
         let mut p = crate::prefs::Settings::default();
-        p.export_split = Some(a.export_split.id().to_string());
+        p.export_split = Some(a.ui.export_split.id().to_string());
         let j = serde_json::to_string(&p).unwrap();
         let back: crate::prefs::Settings = serde_json::from_str(&j).unwrap();
         assert_eq!(Split::from_id(back.export_split.as_deref().unwrap()), Split::PerTool);

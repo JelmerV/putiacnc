@@ -199,7 +199,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             28 => { let _ = a.clean_drawing(); "clean up the drawing" }
             29 => { let (each, k) = (r.below(2) == 0, r.below(9) as u8); if crate::align::align_selection(&mut a.doc, each, k) { a.after_doc_edit(); } "align" }
             _ => {
-                a.tab = [RightTab::Ops, RightTab::Gcode, RightTab::Info][r.below(3)];
+                a.ui.tab = [RightTab::Ops, RightTab::Gcode, RightTab::Info][r.below(3)];
                 if r.below(2) == 0 { a.toggle_tool_window([ToolWin::Align, ToolWin::Offset, ToolWin::Array, ToolWin::Corners, ToolWin::Combine, ToolWin::Clean][r.below(6)]); }
                 "change tab or open a tool window"
             }

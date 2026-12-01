@@ -2,12 +2,12 @@ use crate::app::{App,View};
 use eframe::egui::{self,Color32,Stroke,Vec2};
 use putiacnc_core::i18n::{tr,tr_f};
 pub fn draw(painter:&egui::Painter,view:&View,app:&App){
-    if !app.prefs.show_cut_cues.unwrap_or(true) || app.gen_stale(){return;}
+    if !app.ui.prefs.show_cut_cues.unwrap_or(true) || app.gen_stale(){return;}
     let Some(out)=&app.tp.output else{return};
     let mut focus=crate::hoverlink::ids(painter.ctx());
     if focus.is_empty(){focus=app.doc.sel.iter().filter_map(|i|app.doc.project.data.loops.get(*i)).flat_map(|l|l.ops.iter().copied()).collect();}
-    if focus.is_empty(){focus.push(app.solo_op.unwrap_or(app.doc.project.data.act));}
-    let step_mm = 90.0 / app.scale.max(0.05) as f64;
+    if focus.is_empty(){focus.push(app.canvas.solo_op.unwrap_or(app.doc.project.data.act));}
+    let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
     let key = (app.tp.out_ver, step_mm.to_bits());
     let cid = egui::Id::new("cutcues_memo");
     let cues: std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>> = match painter.ctx().data(|d| d.get_temp::<((u64, u64), std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>>)>(cid)) {
@@ -22,7 +22,7 @@ pub fn draw(painter:&egui::Painter,view:&View,app:&App){
     for cue in cues.iter(){
         let Some(op)=app.doc.project.data.ops.get(cue.op)else{continue};if !focus.contains(&op.id){continue;}
         let p=view.w2s(cue.point);if !painter.clip_rect().shrink(10.0).contains(p){continue;}
-        let color=crate::theme::op_color(cue.op,app.theme.dark);let d=Vec2::new(cue.direction[0] as f32,-cue.direction[1] as f32);let n=Vec2::new(-d.y,d.x);
+        let color=crate::theme::op_color(cue.op,app.ui.theme.dark);let d=Vec2::new(cue.direction[0] as f32,-cue.direction[1] as f32);let n=Vec2::new(-d.y,d.x);
         if cue.start{
             painter.circle_filled(p,5.0,Color32::WHITE);painter.circle_stroke(p,5.0,Stroke::new(2.0_f32,color));
             let kind=crate::panels::label_of(crate::panels::KINDS,&op.p.kind);let direction=if op.p.dir=="climb"{tr("Climb")}else{tr("Conventional")};
@@ -34,7 +34,7 @@ pub fn draw(painter:&egui::Painter,view:&View,app:&App){
                 at.y=if overlap.bottom()+g.size().y+9.0<rect.bottom(){overlap.bottom()+6.0}else{overlap.top()-g.size().y-6.0};
             }
             let area=egui::Rect::from_min_size(at-Vec2::splat(3.0),g.size()+Vec2::splat(6.0));labels.push(area);
-            painter.rect_filled(area,3.0,app.theme.view());painter.galley(at,g,color);
+            painter.rect_filled(area,3.0,app.ui.theme.view());painter.galley(at,g,color);
         }else{painter.line_segment([p-d*5.0+n*4.0,p+d*5.0],Stroke::new(2.0_f32,color));painter.line_segment([p-d*5.0-n*4.0,p+d*5.0],Stroke::new(2.0_f32,color));}
     }
 }

@@ -252,14 +252,14 @@ pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 /// Name / Stock / Selection / Tools sections (left panel), so editing and undo logic is shared.
 pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if ops {crate::hoverlink::operation(ui.ctx(),None);}
-    if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
+    if ops && app.canvas.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.canvas.solo_op=None; }
     let op_times: Vec<f64> = if ops {
         crate::timeui::total_timing(app).map_or_else(|| vec![0.0; app.doc.project.data.ops.len()], |t| t.ops.iter().map(|o| o.total()).collect())
     } else {
         Vec::new()
     };
     let timings_ready=app.tp.output.is_some() && !app.gen_stale();
-    let dark = app.theme.dark;
+    let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
     // the operation whose preset is to take its settings ("Update preset"), done once the panel lets go of the project
@@ -288,11 +288,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the buttons that add operations stay put above the list; only the list scrolls
     let mut add_kind: Option<&str> = None;
     // the eye only changes the 3D preview, so it is only there while that tab is open
-    let in3d = app.view_tab.has3d();
+    let in3d = app.ui.view_tab.has3d();
     if ops {
         let d = &app.doc.project.data;
         let sel = &app.doc.sel;
-        let collapsed = &mut app.collapsed;
+        let collapsed = &mut app.ui.collapsed;
         // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
         // an operation is made for the shapes that are selected, so the buttons wait for a selection
         let has_sel = sel.iter().any(|&k| k < d.loops.len());
@@ -350,7 +350,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { doc: crate::app::Document { project, sel, .. }, collapsed, tab_edit, show_clamps, solo_op, op_sel, prefs, .. } = app;
+        let App { doc: crate::app::Document { project, sel, .. }, canvas: crate::app::CanvasState { tab_edit, show_clamps, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
         if !ops {
         ui.horizontal(|ui| {
@@ -1512,10 +1512,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
     if let Some((id,p))=saved_preset{
         let name=p.name.clone();
-        match app.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.prefs.operation_presets.push(p)}
+        match app.ui.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.ui.prefs.operation_presets.push(p)}
         if let Some(o)=app.doc.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
     }
-    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.prefs.operation_presets,&op,&app.doc.project.data);}
+    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.ui.prefs.operation_presets,&op,&app.doc.project.data);}
     if let Some((pocket, plug, pc)) = piece_act {
         app.doc.hist.record(&app.doc.project.data);
         putiacnc_core::shapes::put_plug_on_piece(&mut app.doc.project.data, pocket, plug, pc);
@@ -1528,8 +1528,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
-            (Some(-1), GroupAct::SetScale) => { app.measure.clear(); app.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
-            (Some(-1), GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.backdrop = None; app.backdrop_tex = None; app.touch(); }
+            (Some(-1), GroupAct::SetScale) => { app.canvas.measure.clear(); app.canvas.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
+            (Some(-1), GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.backdrop = None; app.canvas.backdrop_tex = None; app.touch(); }
             (Some(id), GroupAct::Delete) => {
                 app.doc.sel = app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
                 app.delete_selection();
@@ -1542,8 +1542,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             (None, _) => {}
         }
     }
-    if open_tools { app.tools_open = true; }
-    if open_machines { app.machines_open = true; }
+    if open_tools { app.ui.tools_open = true; }
+    if open_machines { app.ui.machines_open = true; }
     if let Some(id) = mach_pick { app.set_machine(&id); }
 
     if changed || name_changed {

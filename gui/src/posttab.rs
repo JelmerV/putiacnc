@@ -96,7 +96,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.end_row();
     });
     ui.add_space(4.0);
-    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.test_post_open = true; }
+    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.ui.test_post_open = true; }
 
     // Customise found a post.toml in the folder: replace it, or use it
     if app.libs.customise_ask {
@@ -135,7 +135,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
     ui.label(egui::RichText::new(tr("Settings of the post")).strong());
     ui.add_space(4.0);
     match post::for_machine(&m) {
-        Ok(p) => changed |= settings(ui, app.disp_in, &mut app.libs.mach_msg, &mut m, &p),
+        Ok(p) => changed |= settings(ui, app.ui.disp_in, &mut app.libs.mach_msg, &mut m, &p),
         Err(_) => { ui.weak(tr("The settings show when the post loads.")); }
     }
 

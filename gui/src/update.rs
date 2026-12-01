@@ -2,7 +2,7 @@
 //! offers to download it. An AppImage can replace itself; other builds open the release page.
 //! Nothing is contacted unless the user chooses "Check for updates" (or turns on the startup check).
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::App;
+use crate::app::Chrome;
 use crate::icons::Icon;
 use crate::panels::dlg_button;
 use crate::jobs::{Job, Poll};
@@ -218,9 +218,9 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 
 // ---------------------------------------------------------------------------- window
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    let accent = app.theme.accent;
-    let up = &mut app.updater;
+pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
+    let accent = chrome.theme.accent;
+    let up = &mut chrome.updater;
     if !up.open { return; }
     let (mut do_check, mut do_download, mut close) = (false, None::<Release>, false);
     let mut auto = up.auto;

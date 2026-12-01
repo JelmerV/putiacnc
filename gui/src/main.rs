@@ -133,15 +133,15 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
         let mut app = App::with(arg, &scenes);
         app.ctx = cc.egui_ctx.clone();
-        if scenes.win.is_none() { app.win_restore = saved_restore.map(app::session::WinRestore::new); }
+        if scenes.win.is_none() { app.ui.win_restore = saved_restore.map(app::session::WinRestore::new); }
         // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean
         let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
-        if scenes.show_setup.is_none() && first_run && !scenes.skip_setup { app.setup.start(true); }
-        if app.updater.open { app.updater.check(&app.ctx, false); }
-        else if app.updater.auto { app.updater.check(&app.ctx, true); }
+        if scenes.show_setup.is_none() && first_run && !scenes.skip_setup { app.ui.setup.start(true); }
+        if app.ui.updater.open { app.ui.updater.check(&app.ctx, false); }
+        else if app.ui.updater.auto { app.ui.updater.check(&app.ctx, true); }
         theme::apply_fonts(&cc.egui_ctx);
-        theme::apply_style(&cc.egui_ctx, &app.theme);
-        app.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
+        theme::apply_style(&cc.egui_ctx, &app.ui.theme);
+        app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
         Box::new(app)
     }))
 }
@@ -163,9 +163,9 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) { wmstate::apply(raw_input); csd::tab_hook(ctx, raw_input); }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.gl_info = about::gl_summary(gl); if self.scenes.print_version_info { eprintln!("{}", about::version_info(ctx, &self.gl_info)); } } }
+        if self.ui.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.ui.gl_info = about::gl_summary(gl); if self.scenes.print_version_info { eprintln!("{}", about::version_info(ctx, &self.ui.gl_info)); } } }
         display_dpi::update(ctx, frame);
-        self.recovery.poll();
+        self.ui.recovery.poll();
         self.ui_frame(ctx);
         csd::focus_ring(ctx);
         wmstate::find(frame);
@@ -175,16 +175,16 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, ctx: &egui::Context) {
-        self.solo_op=self.solo_op.filter(|id|self.doc.project.data.ops.iter().any(|o|o.id==*id));
-        widgets::set_inches(ctx, self.disp_in);
-        widgets::set_fractions(ctx, self.frac_in);
-        widgets::set_card_notes(ctx, self.show_card_notes);
-        widgets::set_op_advanced(ctx, self.show_op_advanced);
-        widgets::set_inch_precision(self.inch_dec, self.frac_den);
-        widgets::set_sidebar_collapsed(ctx, self.prefs.sidebar_collapsed.clone());
-        widgets::set_mm_decimals(self.mm_dec);
+        self.canvas.solo_op=self.canvas.solo_op.filter(|id|self.doc.project.data.ops.iter().any(|o|o.id==*id));
+        widgets::set_inches(ctx, self.ui.disp_in);
+        widgets::set_fractions(ctx, self.ui.frac_in);
+        widgets::set_card_notes(ctx, self.ui.show_card_notes);
+        widgets::set_op_advanced(ctx, self.ui.show_op_advanced);
+        widgets::set_inch_precision(self.ui.inch_dec, self.ui.frac_den);
+        widgets::set_sidebar_collapsed(ctx, self.ui.prefs.sidebar_collapsed.clone());
+        widgets::set_mm_decimals(self.ui.mm_dec);
         let step=|value:Option<f64>,default:f64|value.filter(|v|v.is_finite() && *v>0.0).unwrap_or(default);
-        widgets::set_steps(ctx,[step(self.prefs.number_step,1.0),step(self.prefs.angle_step,1.0),step(self.prefs.feed_step,50.0),step(self.prefs.rpm_step,100.0)]);
+        widgets::set_steps(ctx,[step(self.ui.prefs.number_step,1.0),step(self.ui.prefs.angle_step,1.0),step(self.ui.prefs.feed_step,50.0),step(self.ui.prefs.rpm_step,100.0)]);
         widgets::set_number_step(ctx,1.0);
         widgets::set_speed_unit(ctx, self.tool_speed());
         self.sync_grid_units();
@@ -200,21 +200,21 @@ impl App {
 
         // window close button: ask first when there are unsaved changes
         if ctx.input(|i| i.viewport().close_requested()) { self.remember_workspace(true); }
-        if ctx.input(|i| i.viewport().close_requested()) && self.doc.modified && !self.quit_ok {
+        if ctx.input(|i| i.viewport().close_requested()) && self.doc.modified && !self.ui.quit_ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.pending = Some(app::Action::Quit);
+            self.ui.pending = Some(app::Action::Quit);
         }
 
         self.housekeeping(ctx);
         self.poll_dialog();
-        if self.pending.is_none() && !self.recovery.prompt() { commands::keyboard(ctx,self);if !self.commands.open && self.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
+        if self.ui.pending.is_none() && !self.ui.recovery.prompt() { commands::keyboard(ctx,&mut self.ui.commands);if !self.ui.commands.open && self.ui.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
-        let (fit_left, fit_right) = csd::fit_panels(ctx.screen_rect().width(), MIN_CANVAS_W, left_w(), right_w(), self.show_left, self.show_right);
-        self.squeezed = (self.show_left && !fit_left, self.show_right && !fit_right);
-        egui::TopBottomPanel::top("menu").frame(bar_frame(ctx, self.theme.header()).rounding(csd::corners(ctx, true))).show(ctx, |ui| { ui.set_min_height(csd::HEADER_H); csd::header(ui, self) });
-        let r = egui::TopBottomPanel::bottom("status").frame(bar_frame(ctx, self.theme.header()).rounding(csd::corners(ctx, false))).show(ctx, |ui| panels::status_bar(ui, self));
+        let (fit_left, fit_right) = csd::fit_panels(ctx.screen_rect().width(), MIN_CANVAS_W, left_w(), right_w(), self.ui.show_left, self.ui.show_right);
+        self.ui.squeezed = (self.ui.show_left && !fit_left, self.ui.show_right && !fit_right);
+        egui::TopBottomPanel::top("menu").frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, true))).show(ctx, |ui| { ui.set_min_height(csd::HEADER_H); csd::header(ui, self) });
+        let r = egui::TopBottomPanel::bottom("status").frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, false))).show(ctx, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
         if fit_left {
             let r = self.show_left(ctx);
@@ -226,69 +226,74 @@ impl App {
             tour::note(ctx, "right", r.response.rect);
             csd::allow_tab(ctx, r.response.rect);
         }
-        egui::TopBottomPanel::bottom("toolbar").frame(bar_frame(ctx, self.theme.header())).show(ctx, |ui| panels::tool_bar(ui, self));
-        let preview = self.view_tab == view3d::ViewTab::Preview;
-        let r = egui::TopBottomPanel::top("viewtabs").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 8.0, bottom: 4.0 })).show(ctx, |ui| view3d::tab_strip(ui, self));
+        egui::TopBottomPanel::bottom("toolbar").frame(bar_frame(ctx, self.ui.theme.header())).show(ctx, |ui| panels::tool_bar(ui, &mut self.canvas, &mut self.ui));
+        let preview = self.ui.view_tab == view3d::ViewTab::Preview;
+        let r = egui::TopBottomPanel::top("viewtabs").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 8.0, bottom: 4.0 })).show(ctx, |ui| view3d::tab_strip(ui, &mut self.ui));
         tour::note(ctx, "tabs", r.response.rect);
-        if self.crash_report.is_some() {
-            egui::TopBottomPanel::top("crashbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| crash::bar(ui, &mut self.crash_report, self.theme.dark));
+        if self.ui.crash_report.is_some() {
+            egui::TopBottomPanel::top("crashbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| crash::bar(ui, &mut self.ui.crash_report, self.ui.theme.dark));
         }
-        if self.error.is_some() {
-            egui::TopBottomPanel::top("msgbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::message_bar(ui, self));
+        if self.ui.error.is_some() {
+            egui::TopBottomPanel::top("msgbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::message_bar(ui, &mut self.ui));
         }
         // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
         if !self.tp.clamp_hits.is_empty() && self.tp.output.is_some() {
-            egui::TopBottomPanel::top("clampbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::clamp_bar(ui, self));
+            egui::TopBottomPanel::top("clampbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::clamp_bar(ui, &self.tp, &mut self.ui));
         }
         if !checkui::bar_findings(self).is_empty() {
-            egui::TopBottomPanel::top("checksbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| checkui::bar(ui, self));
+            egui::TopBottomPanel::top("checksbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
         }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
-        let split = self.view_tab == view3d::ViewTab::Split;
-        self.split_rect = None;
-        if split && self.prefs.split_vertical {
+        let split = self.ui.view_tab == view3d::ViewTab::Split;
+        self.canvas.split_rect = None;
+        if split && self.ui.prefs.split_vertical {
             let h = ctx.available_rect().height();
             let r = egui::TopBottomPanel::bottom("split3d_vertical").resizable(true).default_height((h * 0.45).max(150.0)).height_range(120.0..=(h - 160.0).max(121.0))
-                .frame(egui::Frame::none().fill(self.theme.view())).show(ctx, |ui| view3d::preview(ui, self));
-            self.split_rect = Some(r.response.rect);
+                .frame(egui::Frame::none().fill(self.ui.theme.view())).show(ctx, |ui| view3d::preview(ui, self));
+            self.canvas.split_rect = Some(r.response.rect);
         } else if split {
             let w = ctx.available_rect().width();
             let r = egui::SidePanel::right("split3d").resizable(true).default_width((w * 0.45).max(260.0)).width_range(220.0..=(w - 260.0).max(221.0))
-                .frame(egui::Frame::none().fill(self.theme.view())).show(ctx, |ui| {
+                .frame(egui::Frame::none().fill(self.ui.theme.view())).show(ctx, |ui| {
                     view3d::preview(ui, self);
                 });
-            self.split_rect = Some(r.response.rect);
+            self.canvas.split_rect = Some(r.response.rect);
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(self.theme.view()))
+            .frame(egui::Frame::none().fill(self.ui.theme.view()))
             .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self); if !split { view3d::warm_gl(ui, self); } });
         // the drawing alone on screen: the 3D view is made ready in the background, so that opening it is quick
-        if !self.view_tab.has3d() { view3d::prepare(self, ctx); }
+        if !self.ui.view_tab.has3d() { view3d::prepare(self, ctx); }
         csd::edges(ctx);
-        self.show_op_advanced = widgets::op_advanced(ctx);
+        self.ui.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);
         toolmgr::tool_manager(ctx, self);
         machmgr::machine_manager(ctx, self);
-        testpost::window(ctx, &self.libs, &mut self.test_post_open);
+        testpost::window(ctx, &self.libs, &mut self.ui.test_post_open);
         if let Some(replace) = machimport::window(ctx, &mut self.libs) { self.import_pending_machine(replace); }
         if let Some(a) = postask::window(ctx, &self.libs) { self.answer_post_question(a); }
-        self.updater.poll();
+        self.ui.updater.poll();
         self.sync_prefs(ctx);
-        update::window(ctx, self);
+        update::window(ctx, &mut self.ui);
         self.one_tool_window();
         offset::dialog(ctx, self);
         let anchor = csd::anchor(self);
-        if align::popover(ctx, &mut self.doc, &mut self.tools.align, anchor, self.canvas_right) { self.after_doc_edit(); }
+        if align::popover(ctx, &mut self.doc, &mut self.tools.align, anchor, self.canvas.canvas_right) { self.after_doc_edit(); }
         cleanup::dialog(ctx, self);
-        shortcuts::window(ctx, &mut self.shortcuts_open);
-        about::window(ctx, &mut self.about_open, &mut self.about_icon, &self.gl_info);
+        shortcuts::window(ctx, &mut self.ui.shortcuts_open);
+        about::window(ctx, &mut self.ui.about_open, &mut self.ui.about_icon, &self.ui.gl_info);
         setup::window(ctx, self);
-        tour::window(ctx, self);
-        checkui::window(ctx, self);
+        tour::window(ctx, &mut self.ui);
+        checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
-        timeui::window(ctx, &self.doc, &self.tp, self.theme.dark, &mut self.time_open);
+        timeui::window(ctx, &self.doc, &self.tp, self.ui.theme.dark, &mut self.ui.time_open);
         histui::window(ctx, self);
-        delask::window(ctx, self);
+        if let Some(act) = delask::window(ctx, &mut self.doc, &mut self.ui.delete_ask) {
+            match act {
+                delask::DelAction::Detached => self.touch(),
+                delask::DelAction::Delete => self.delete_selection(),
+            }
+        }
         compareui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);
@@ -297,7 +302,7 @@ impl App {
         editpoints::dialog(ctx, self);
         corners::dialog(ctx, self);
         fingers::dialog(ctx, self);
-        if let Some((spec, fill)) = surface::dialog(ctx, &mut self.tools, &self.doc, &mut self.tools_open, anchor) {
+        if let Some((spec, fill)) = surface::dialog(ctx, &mut self.tools, &self.doc, &mut self.ui.tools_open, anchor) {
             if self.run_tool("surface", |a| a.add_surface(&spec, fill)) { self.tools.surface.open = false; self.tools.surface.spec = None; }
         }
         if let Some(p) = reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {
@@ -363,12 +368,12 @@ impl App {
         }
 
         let title = format!("{}{} - PutiaCNC", self.doc.project.name, if self.doc.modified { " *" } else { "" });
-        if title != self.last_title {
+        if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.last_title = title;
+            self.ui.last_title = title;
         }
-        if self.want_quit {
-            self.want_quit = false;
+        if self.ui.want_quit {
+            self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -425,8 +430,8 @@ mod icon_tests {
         // Settle initial generation so the window is truly idle (no spinner or background work).
         crate::fuzz::settle(&mut app).expect("settle");
         // Set theme_checked to now so housekeeping does not spawn a theme job during this frame.
-        app.theme_checked = std::time::Instant::now();
-        app.win_restore = None;
+        app.ui.theme_checked = std::time::Instant::now();
+        app.ui.win_restore = None;
         let run = |ctx: &egui::Context, app: &mut super::App, focused: bool, t: f64| {
             let mut input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 860.0))),
@@ -476,7 +481,7 @@ mod layout_tests {
         for _ in 0..4 {
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1876.0, 1500.0))), ..Default::default() };
             let _ = ctx.run(input, |ctx| {
-                widgets::set_inches(ctx, app.disp_in);
+                widgets::set_inches(ctx, app.ui.disp_in);
                 let l = app.show_left(ctx);
                 let r = app.show_right(ctx);
                 out = [l.response.rect.width(), l.inner.width(), r.response.rect.width(), r.inner.width()];
@@ -488,8 +493,8 @@ mod layout_tests {
     fn check(ctx: &egui::Context, app: &mut App, what: &str) {
         let w = widths(ctx, app);
         let lang = putiacnc_core::i18n::language();
-        assert!((w[0] - LEFT_W).abs() < 0.5 && w[1] <= LEFT_W + 0.5, "left panel is {:.1} wide with content {:.1} (should be {LEFT_W}): {what} [{lang}, inches {}]", w[0], w[1], app.disp_in);
-        assert!((w[2] - RIGHT_W).abs() < 0.5 && w[3] <= RIGHT_W + 0.5, "right panel is {:.1} wide with content {:.1} (should be {RIGHT_W}): {what} [{lang}, inches {}]", w[2], w[3], app.disp_in);
+        assert!((w[0] - LEFT_W).abs() < 0.5 && w[1] <= LEFT_W + 0.5, "left panel is {:.1} wide with content {:.1} (should be {LEFT_W}): {what} [{lang}, inches {}]", w[0], w[1], app.ui.disp_in);
+        assert!((w[2] - RIGHT_W).abs() < 0.5 && w[3] <= RIGHT_W + 0.5, "right panel is {:.1} wide with content {:.1} (should be {RIGHT_W}): {what} [{lang}, inches {}]", w[2], w[3], app.ui.disp_in);
     }
 
     /// A busy project: clamps, a backdrop, and every kind of operation.
@@ -515,7 +520,7 @@ mod layout_tests {
             use putiacnc_core::sample::Kind;
             for kind in [None, Some(Kind::NamePlate), Some(Kind::Box), Some(Kind::Relief), Some(Kind::ShapedRelief), Some(Kind::Oval)] {
                 let mut app = App::new(None);
-                app.disp_in = inches;
+                app.ui.disp_in = inches;
                 if let Some(k) = kind { app.load_sample(k); }
                 for busy_too in [false, true] {
                     if busy_too { busy(&mut app); }
@@ -524,7 +529,7 @@ mod layout_tests {
                     let ops: Vec<i64> = app.doc.project.data.ops.iter().map(|o| o.id).collect();
                     app.doc.sel = (0..app.doc.project.data.loops.len()).collect();
                     for tab in [app::RightTab::Ops, app::RightTab::Gcode, app::RightTab::Info] {
-                        app.tab = tab;
+                        app.ui.tab = tab;
                         check(&ctx, &mut app, &format!("{what}, no operation, tab {tab:?}"));
                         for id in &ops {
                             app.doc.project.data.act = *id;

@@ -19,21 +19,21 @@ pub fn changes(doc: &crate::app::Document) -> Vec<changes::Change> {
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.compare_open { return; }
-    let Some(saved) = app.doc.saved_data.clone() else { app.compare_open = false; return };
+    if !app.ui.compare_open { return; }
+    let Some(saved) = app.doc.saved_data.clone() else { app.ui.compare_open = false; return };
     let all = changes::diff(&saved, &app.doc.project.data);
     let mut close = false;
     let mut pick: Option<usize> = None;
     let mut open_op: Option<i64> = None;
     let mut hover: Option<(Option<usize>, Option<usize>)> = None;
     // at the left of the drawing, so it does not cover the History window at the right
-    let at = egui::pos2(app.canvas_left + 12.0, app.bars_bottom + 12.0);
+    let at = egui::pos2(app.canvas.canvas_left + 12.0, app.canvas.bars_bottom + 12.0);
     egui::Window::new("Compare with saved").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).resizable(false)
         .pivot(egui::Align2::LEFT_TOP).default_pos(at).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(400.0));
         if crate::csd::dialog_header(ui, tr("Compared with the saved file"), true) { close = true; }
         if all.is_empty() { ui.weak(tr("No changes since the project was last saved.")); return; }
-        ui.label(egui::RichText::new(crate::units::localize(&changes::summary(&all), app.disp_in, app.frac_in)).strong());
+        ui.label(egui::RichText::new(crate::units::localize(&changes::summary(&all), app.ui.disp_in, app.ui.frac_in)).strong());
         ui.add_space(4.0);
         egui::ScrollArea::vertical().max_height(380.0).auto_shrink([false, true]).show(ui, |ui| {
             for area in [Area::Shapes, Area::Operations, Area::Cutters, Area::Stock, Area::Other] {
@@ -43,7 +43,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.strong(format!("{} ({})", area.title(), rows.len()));
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                     for c in rows {
-                        let text = crate::units::localize(&c.text, app.disp_in, app.frac_in);
+                        let text = crate::units::localize(&c.text, app.ui.disp_in, app.ui.frac_in);
                         let r = ui.add(egui::Button::new(format!("• {text}")).frame(false).wrap(true));
                         let r = if c.shape.is_some() { r.on_hover_text(tr("Click to select it")) } else if c.op.is_some() { r.on_hover_text(tr("Click to open the operation")) } else { r };
                         if r.hovered() && (c.shape.is_some() || c.was.is_some()) { hover = Some((c.shape, c.was)); }
@@ -58,8 +58,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         crate::hoverlink::ghosts(ctx, was.and_then(|k| saved.loops.get(k).cloned()).into_iter().collect());
     }
     if let Some(i) = pick { if !app.loop_hidden(i) { app.doc.sel = app.text_siblings(i).into_iter().collect(); } }
-    if let Some(id) = open_op { app.show_right = true; app.tab = RightTab::Ops; app.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
-    if close { app.compare_open = false; }
+    if let Some(id) = open_op { app.ui.show_right = true; app.ui.tab = RightTab::Ops; app.ui.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
+    if close { app.ui.compare_open = false; }
 }
 
 /// The status bar's word for the save state, with the comparison one click away while there are changes.

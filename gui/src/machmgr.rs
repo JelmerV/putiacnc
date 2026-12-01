@@ -110,7 +110,7 @@ impl App {
     /// A machine saved before the units moved onto it takes them from the session. (Not the safe Z: a machine of the list always has one,
     /// `machines::DEFAULT_SAFE_Z` when it was saved without, never the open project's.)
     fn fill_machine_from_job(&mut self, id: &str) {
-        let imperial = self.imperial;
+        let imperial = self.ui.imperial;
         if let Some(m) = self.libs.machines.list.iter_mut().find(|m| m.id == id) {
             if m.inches.is_none() { m.inches = Some(imperial); }
         }
@@ -127,16 +127,16 @@ impl App {
     fn apply_machine_units(&mut self) {
         // the machine's units are the units of everything: the G-code, and the lengths and speeds the app shows (File > Preferences > Units can still
         // change the display afterwards)
-        if let Some(i) = self.doc.project.data.machine.as_ref().and_then(|m| m.inches) { self.imperial = i; self.disp_in = i; }
-        if let Some(in_units) = self.scenes.units { self.disp_in = in_units; }
+        if let Some(i) = self.doc.project.data.machine.as_ref().and_then(|m| m.inches) { self.ui.imperial = i; self.ui.disp_in = i; }
+        if let Some(in_units) = self.scenes.units { self.ui.disp_in = in_units; }
     }
 
     /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else
     /// the documents folder. Never left to the system: on Windows a dialog without a folder opens in Quick access / Recent, which can take
     /// seconds to list (network drives, cloud folders).
     pub fn machine_dir(&self) -> Option<std::path::PathBuf> {
-        crate::prefs::existing_dir(&self.prefs.dir_machine)
-            .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project))
+        crate::prefs::existing_dir(&self.ui.prefs.dir_machine)
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project))
             .or_else(|| (!self.doc.path.is_empty()).then(|| std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf())).flatten().filter(|d| d.is_dir()))
             .or_else(dirs_documents)
     }
@@ -183,7 +183,7 @@ impl App {
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };
         // from the File menu the machine manager is closed: the banner says it
-        if !self.machines_open { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.libs.mach_msg.clone()); }
+        if !self.ui.machines_open { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.libs.mach_msg.clone()); }
     }
 
     /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine).
@@ -217,7 +217,7 @@ impl App {
 }
 
 pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
-    if !app.machines_open { return; }
+    if !app.ui.machines_open { return; }
     let mut open = true;
     let mut close = false;
     crate::csd::tall_dialog(ctx, "Machines", egui::Window::new("Machines").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(true)
@@ -229,7 +229,7 @@ pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
         }));
     if close { open = false; }
     if !open {
-        app.machines_open = false;
+        app.ui.machines_open = false;
         app.libs.machines.repair();
         app.sync_machine();
         app.save_machines();
@@ -260,7 +260,7 @@ fn body(ui: &mut Ui, app: &mut App) {
             egui::ScrollArea::vertical().id_source(("machform", tab as usize)).max_height(hh).min_scrolled_height(hh).auto_shrink([false, false]).show_following(ui, |ui| match tab {
                 MachTab::Machine => form(ui, app),
                 MachTab::Post => crate::posttab::post_tab(ui, app),
-                MachTab::Rack => if crate::racktab::rack_tab(ui, &mut app.libs, &app.doc, &mut app.tools_open) { app.machine_edited(); },
+                MachTab::Rack => if crate::racktab::rack_tab(ui, &mut app.libs, &app.doc, &mut app.ui.tools_open) { app.machine_edited(); },
             });
         });
     });
@@ -353,7 +353,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                             for c in putiacnc_core::setup::catalog().iter().filter(|c| c.maker == maker) {
                                 if ui.button(&c.model).on_hover_text(format!("{} × {} × {} mm", c.x, c.y, c.z)).clicked() {
                                     let mut ms = c.setup();
-                                    ms.inches = app.imperial;
+                                    ms.inches = app.ui.imperial;
                                     let m = ms.into_machine();
                                     app.libs.mach_sel = m.id.clone();
                                     app.libs.machines.push_unique(m);
@@ -388,8 +388,8 @@ fn footer(ui: &mut Ui, app: &mut App) {
             });
             ui.label(tr("Speeds in"));
             ui.add_space(8.0);
-            let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], app.disp_in as usize);
-            if let Some(i) = c { app.disp_in = i == 1; }
+            let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], app.ui.disp_in as usize);
+            if let Some(i) = c { app.ui.disp_in = i == 1; }
             ui.label(tr("Lengths in"));
         });
     });
@@ -424,8 +424,8 @@ fn list(ui: &mut Ui, libs: &mut crate::app::Libraries, used: &str, h: f32) {
 }
 
 fn form(ui: &mut Ui, app: &mut App) {
-    let uname = if app.disp_in { "in" } else { "mm" };
-    let k = if app.disp_in { 25.4 } else { 1.0 };
+    let uname = if app.ui.disp_in { "in" } else { "mm" };
+    let k = if app.ui.disp_in { 25.4 } else { 1.0 };
     let (sname, sfac) = app.tool_speed();
     let Some(mut m) = app.libs.machines.get(&app.libs.mach_sel).cloned() else { return };
     let mut changed = false;
@@ -644,7 +644,7 @@ mod tests {
         assert_eq!((q.diff.installed_ref.as_str(), q.diff.installed_hash.as_str()), ("builtin:mach", ""));
         a.answer_post_question(crate::postask::Answer::Dismissed);
         assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
-        assert!(a.error.as_deref().is_some_and(|e| e.contains("another version of the post of \"Shop\"")));
+        assert!(a.ui.error.as_deref().is_some_and(|e| e.contains("another version of the post of \"Shop\"")));
     }
 
     /// A list machine without a safe Z (saved before it moved onto the machine) has the documented default, not the open project's.
@@ -734,9 +734,9 @@ mod tests {
         let id = a.libs.machines.add(Some(&mm), true);
         a.libs.machines.get_mut(&id).unwrap().inches = Some(true);
         a.set_machine(&id);
-        assert!(a.disp_in && a.imperial, "an inch machine shows and writes inches");
+        assert!(a.ui.disp_in && a.ui.imperial, "an inch machine shows and writes inches");
         a.set_machine(&mm);
-        assert!(!a.disp_in && !a.imperial);
+        assert!(!a.ui.disp_in && !a.ui.imperial);
     }
 
     #[test]
@@ -780,7 +780,7 @@ mod tests {
         let n = a.libs.machines.list.len();
         a.open(&format!("{}/../tests/fixtures/old-project/rack_two_tools-v0.7.6.project.json", env!("CARGO_MANIFEST_DIR")));
         assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
-        assert!(a.error.as_deref().is_some_and(|e| e.contains("choose its machine again")), "{:?}", a.error);
+        assert!(a.ui.error.as_deref().is_some_and(|e| e.contains("choose its machine again")), "{:?}", a.ui.error);
         assert_eq!(a.libs.machines.list.len(), n, "the old machine copy is not added to the list");
         assert_eq!(a.doc.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some("mach"), "not converted");
         assert!(!a.doc.project.data.ops.is_empty() && !a.doc.project.data.loops.is_empty(), "the drawing and the operations are there");

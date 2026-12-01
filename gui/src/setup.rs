@@ -67,7 +67,7 @@ impl Wizard {
 impl App {
     /// Puts the choices to work.
     pub fn finish_setup(&mut self) {
-        let w = std::mem::take(&mut self.setup);
+        let w = std::mem::take(&mut self.ui.setup);
         self.apply_setup(w);
         crate::prefs::modify(|s| s.setup_done = Some(true));
     }
@@ -90,8 +90,8 @@ impl App {
             self.libs.tool_libs.rename_current(&name);
         }
         self.libs.machines.def = id.clone();
-        self.disp_in = w.inches;
-        self.imperial = w.inches;
+        self.ui.disp_in = w.inches;
+        self.ui.imperial = w.inches;
         self.set_machine(&id);
         self.apply_lib_tools();
         self.libs.libs_dirty = true;
@@ -102,7 +102,7 @@ impl App {
 
     /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
     pub fn skip_setup(&mut self) {
-        self.setup.open = false;
+        self.ui.setup.open = false;
         crate::prefs::modify(|s| s.setup_done = Some(true));
     }
 }
@@ -563,7 +563,7 @@ fn dim(ctx: &egui::Context) {
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.setup.open { return; }
+    if !app.ui.setup.open { return; }
     let (mut next, mut back, mut done, mut skip, mut tour, mut sample) = (false, false, false, false, false, false);
     dim(ctx);
     let name = tr("Setup assistant");
@@ -578,46 +578,46 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 20.0;
-            brand(ui, body_h, app.setup.step, app.setup.first);
+            brand(ui, body_h, app.ui.setup.step, app.ui.setup.first);
             ui.vertical(|ui| {
                 let pane_w = win_w - BRAND_W - 20.0 - 4.0;
                 ui.set_width(pane_w);
                 ui.set_min_height(body_h);
-                dots(ui, app.setup.step);
+                dots(ui, app.ui.setup.step);
                 ui.add_space(8.0);
                 egui::ScrollArea::vertical().id_source("setup_body").max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
                     ui.set_width(pane_w - 14.0);
-                    match app.setup.step {
-                        0 => units_step(ui, &mut app.setup),
-                        1 => machine_step(ui, &mut app.setup),
-                        2 => details_step(ui, &mut app.setup),
-                        3 => tools_step(ui, &mut app.setup),
-                        _ => finish_step(ui, &app.setup),
+                    match app.ui.setup.step {
+                        0 => units_step(ui, &mut app.ui.setup),
+                        1 => machine_step(ui, &mut app.ui.setup),
+                        2 => details_step(ui, &mut app.ui.setup),
+                        3 => tools_step(ui, &mut app.ui.setup),
+                        _ => finish_step(ui, &app.ui.setup),
                     }
                     ui.add_space(6.0);
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if app.setup.step + 1 < STEPS && ui.button(if app.setup.first { tr("Skip setup") } else { tr("Cancel") }).clicked() { skip = true; }
+                    if app.ui.setup.step + 1 < STEPS && ui.button(if app.ui.setup.first { tr("Skip setup") } else { tr("Cancel") }).clicked() { skip = true; }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let last = app.setup.step + 1 >= STEPS;
+                        let last = app.ui.setup.step + 1 >= STEPS;
                         let label = if last { tr("  Start  ") } else { tr("  Next \u{2192}  ") };
                         let go = egui::Button::new(egui::RichText::new(label).color(Color32::WHITE).strong()).fill(accent(ui)).min_size(egui::vec2(96.0, 28.0));
                         if ui.add(go).clicked() { if last { done = true; } else { next = true; } }
                         if last && ui.add(egui::Button::new(tr("Start with a quick tour")).min_size(egui::vec2(72.0, 28.0))).on_hover_text(tr("Finish the setup, then a two-minute look at where things are")).clicked() { done = true; tour = true; }
                         if last && ui.add(egui::Button::new(tr("Try a sample")).min_size(egui::vec2(72.0, 28.0))).on_hover_text(tr("Finish the setup and open a small name plate made to fit your machine. Help \u{2192} Try a sample has more samples")).clicked() { done = true; sample = true; }
-                        if app.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, 28.0))).clicked() { back = true; }
+                        if app.ui.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, 28.0))).clicked() { back = true; }
                     });
                 });
             });
         });
         ui.add_space(4.0);
     }));
-    if next { app.setup.step += 1; }
-    if back { app.setup.step = app.setup.step.saturating_sub(1); }
+    if next { app.ui.setup.step += 1; }
+    if back { app.ui.setup.step = app.ui.setup.step.saturating_sub(1); }
     if done {
         app.finish_setup();
-        if tour { app.tour.start(); }
+        if tour { app.ui.tour.start(); }
         if sample { app.request(crate::app::Action::Sample(putiacnc_core::sample::Kind::NamePlate)); }
     }
     else if skip || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.skip_setup(); }
@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
         assert!(!a.libs.tool_libs.current().tools.is_empty());
         assert_eq!(a.doc.project.data.tools.len(), a.libs.tool_libs.current().tools.len());
-        assert!(!a.doc.modified && !a.imperial);
+        assert!(!a.doc.modified && !a.ui.imperial);
     }
 
     #[test]
@@ -721,7 +721,7 @@ mod tests {
         assert_eq!(a.libs.machines.list.len(), m0 + 1);
         assert_eq!(a.libs.tool_libs.libs.len(), l0 + 1);
         assert_eq!(a.libs.tool_libs.libs[0].tools.len(), old_tools, "the old library is untouched");
-        assert!(a.imperial && a.libs.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
+        assert!(a.ui.imperial && a.libs.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
         assert!(a.doc.modified);
     }
 }

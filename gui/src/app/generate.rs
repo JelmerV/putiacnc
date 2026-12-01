@@ -16,7 +16,7 @@ impl App {
         // Scene hook (`PUTIACNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
         if self.scenes.stale_demo.is_some() && self.tp.output.is_some() { return; }
         self.tp.gen_pending = false;
-        let units = if self.imperial { Units::Imperial } else { Units::Metric };
+        let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
         let data = std::sync::Arc::new(self.doc.project.data.clone());
         self.tp.gen_from = Some(std::sync::Arc::clone(&data));
         self.tp.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
@@ -61,7 +61,7 @@ impl App {
         self.bump_edit_ver();
         self.tp.gen_pending = false;
         self.tp.gen_from = Some(std::sync::Arc::new(self.doc.project.data.clone()));
-        let units = if self.imperial { Units::Imperial } else { Units::Metric };
+        let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
         let t = std::time::Instant::now();
         let r = putiacnc_core::pieces::generate_parts(&self.doc.project.data, units);
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
@@ -85,7 +85,7 @@ impl App {
         }
         self.tp.gen_ms = ms;
         // the warnings are worked out beside the UI: they replay the whole program
-        self.tp.checks.clear(); self.tp.check_parts.clear(); self.check_sel = None;
+        self.tp.checks.clear(); self.tp.check_parts.clear(); self.ui.check_sel = None;
         self.tp.checks_job = None;
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.tp.gen_pending { return; }
@@ -117,7 +117,7 @@ impl App {
                 }
                 self.tp.checks_job = None;
                 // Scene hook (`PUTIACNC_CHECK_SHOW`): press "Show in 3D" on this warning.
-                if let Some(i) = self.scenes.check_show { if i < self.tp.checks.len() { crate::checkui::show_in_3d(self, i); } }
+                if let Some(i) = self.scenes.check_show { if i < self.tp.checks.len() { crate::checkui::show_in_3d(&self.tp, &mut self.ui, i); } }
                 false
             }
             crate::jobs::Poll::Running => true,

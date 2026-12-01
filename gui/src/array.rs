@@ -122,7 +122,7 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.array.open { app.ghost.clear_if("array"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tools.note = None; } return; }
+    if !app.tools.array.open { app.canvas.ghost.clear_if("array"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tools.note = None; } return; }
     if !app.tools.array.centre_set {
         let s = &app.doc.project.data.stock;
         (app.tools.array.cx, app.tools.array.cy, app.tools.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
@@ -133,7 +133,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.preview("array", &params, |x| x.array_selection());
     }
     // the window already says what to select; the preview's own message would repeat it
-    let pnote = app.ghost.note_of("array").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let pnote = app.canvas.ghost.note_of("array").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
     let path_len = app.doc.project.data.loops.len();
     let (mut apply, mut close) = (false, false);
@@ -195,12 +195,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to copy first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
     }));
-    if apply { app.ghost.clear(); app.run_tool("array", |a| a.array_selection()); }
+    if apply { app.canvas.ghost.clear(); app.run_tool("array", |a| a.array_selection()); }
     if close { app.tools.array.open = false; app.tools.array.picking = false; }
 }
 
@@ -279,7 +279,7 @@ mod tests {
         a.tools.array.cols = 1.0; a.tools.array.rows = 1.0;
         let changed = a.run_tool("array", |a| a.array_selection());
         assert!(!changed);
-        assert!(a.error.is_none(), "banner: {:?}", a.error);
+        assert!(a.ui.error.is_none(), "banner: {:?}", a.ui.error);
         assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "array" && m.contains("Nothing to copy")));
         // a working apply clears the note and changes the drawing
         a.tools.array.cols = 2.0;

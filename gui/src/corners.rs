@@ -161,9 +161,9 @@ fn fillet_base(ctx: &egui::Context, app: &App, node: bool) -> egui::Pos2 {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.corners.open { app.ghost.clear_if("corners"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tools.note = None; } return; }
+    if !app.tools.corners.open { app.canvas.ghost.clear_if("corners"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tools.note = None; } return; }
     // while the points of a shape are being edited the window works on the selected points, not on whole shapes
-    let node = app.node_edit.is_some_and(|i| i < app.doc.project.data.loops.len());
+    let node = app.canvas.node_edit.is_some_and(|i| i < app.doc.project.data.loops.len());
     if node { app.tools.corners.dog = false; }
     {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
@@ -174,11 +174,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.preview("corners", &[app.tools.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk, crate::preview::bits(under)],
             move |a| if node { a.corner_points(kind, size) } else if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
     }
-    let pnote = app.ghost.note_of("corners").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let pnote = app.canvas.ghost.note_of("corners").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
     let has = if node {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        app.node_edit.and_then(|i| app.doc.project.data.loops.get(i)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.node_sel)).is_some())
+        app.canvas.node_edit.and_then(|i| app.doc.project.data.loops.get(i)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.canvas.node_sel)).is_some())
     } else {
         app.selection_has_corners() || (app.tools.corners.dog && app.doc.sel.iter().any(|&i| app.doc.project.data.loops.get(i).is_some_and(|l| l.closed())))
     };
@@ -196,7 +196,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit."));
         }) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        let k = app.node_sel.len();
+        let k = app.canvas.node_sel.len();
         ui.label(if node { if k == 0 { tr("Select points first: click one, Shift-click or drag a box for several.").to_string() } else { tr_n(k as u64, "{n} point selected.", "{n} points selected.") } }
                  else if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
@@ -248,7 +248,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(has, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select an outline with sharp corners (a circle or an ellipse has none)")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
@@ -258,9 +258,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let size = app.tools.corners.size;
         let (dog, outside, tbone, under) = (app.tools.corners.dog, app.tools.corners.outside, app.tools.corners.tbone, app.tools.corners.undercut);
         let dia = cutter_dia(app.tools.corners.auto, app.sel_cutter_dia(), app.tools.corners.dia);
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         if node {
-            if app.run_tool("corners", move |a| a.corner_points(kind, size)) { app.node_sel.clear(); }
+            if app.run_tool("corners", move |a| a.corner_points(kind, size)) { app.canvas.node_sel.clear(); }
         } else {
             app.run_tool("corners", |a| if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
         }

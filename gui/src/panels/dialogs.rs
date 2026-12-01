@@ -26,10 +26,10 @@ pub fn dlg_button(ui: &mut Ui, icon: Icon, text: &str, fill: Option<Color32>, fg
 }
 
 pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(action) = app.pending.clone() else { return };
+    let Some(action) = app.ui.pending.clone() else { return };
     let mut choice = 0; // 1 save, 2 discard, 3 cancel
-    let dark = app.theme.dark;
-    let accent = app.theme.accent;
+    let dark = app.ui.theme.dark;
+    let accent = app.ui.theme.accent;
     let red = crate::msg::colour(crate::app::Level::Error, dark);
     let amber = crate::msg::colour(crate::app::Level::Warning, dark);
     let name = app.file_name();
@@ -68,11 +68,11 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { choice = 3; }
     match choice {
         1 => {
-            if app.doc.path.trim().is_empty() { app.after_save = Some(action); app.pending = None; app.save_as_dialog(); }
+            if app.doc.path.trim().is_empty() { app.ui.after_save = Some(action); app.ui.pending = None; app.save_as_dialog(); }
             else { app.save(); if !app.doc.modified { app.perform(action); } }
         }
         2 => app.perform(action),
-        3 => { app.pending = None; app.quit_ok = false; }
+        3 => { app.ui.pending = None; app.ui.quit_ok = false; }
         _ => {}
     }
 }
@@ -80,9 +80,9 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
-        let status=app.recovery.status(app.doc.modified,&app.doc.path,app.prefs.autosave_enabled.unwrap_or(true));
+        let status=app.ui.recovery.status(app.doc.modified,&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
         let short=if app.doc.modified{tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
-        crate::compareui::status_label(ui, &app.doc, &mut app.compare_open, short, &status);
+        crate::compareui::status_label(ui, &app.doc, &mut app.ui.compare_open, short, &status);
         ui.separator();
         crate::checkui::chip(ui, &app.tp);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
@@ -127,7 +127,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             let sel_n = app.sel_info().obj_count;
             ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
         }
-        if let Some(msg) = app.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
+        if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
         let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::new("status_note")));
         if let Some((msg, t0)) = note {
             let age = ui.input(|i| i.time) - t0;
@@ -139,5 +139,5 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             }
         }
     });
-    if toggle_time { app.time_open = !app.time_open; }
+    if toggle_time { app.ui.time_open = !app.ui.time_open; }
 }

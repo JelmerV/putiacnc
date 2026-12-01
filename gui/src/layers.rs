@@ -191,7 +191,7 @@ mod tests {
         assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
         a.preview("corners", &[1], |x| x.corner_selection(CornerKind::Fillet, 2.0));
-        assert!(a.ghost.loops.is_empty());
+        assert!(a.canvas.ghost.loops.is_empty());
         // nudging does nothing; the unlocked shape still can be changed
         a.nudge(5.0, 0.0);
         assert!(a.doc.project.data.loops == before);

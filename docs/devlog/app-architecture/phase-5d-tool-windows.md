@@ -1,6 +1,6 @@
 # Phase 5d: `ToolWindows`
 
-[Index](README.md) · previous: [Phase 5c](phase-5c-libraries.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 5c](phase-5c-libraries.md) · next: [Phase 5e](phase-5e-canvas-chrome.md) · [Spec](spec.md)
 
 All floating tool windows and generators now live in `gui/src/app/tool_windows.rs` (`pub struct ToolWindows`, `App.tools`), with `OffsetTool`, `CombineTool`, and `AlignTool` grouped like `ArrayTool`, and 8 more functions moved off `&mut App` (89 → 81).
 

@@ -65,7 +65,7 @@ fn text_of(s: &egui::Shape, out: &mut Vec<String>) {
 
 fn project() -> App {
     let mut a = App::new(None);
-    a.tab = crate::app::RightTab::Ops;
+    a.ui.tab = crate::app::RightTab::Ops;
     a.doc.project.data.loops.clear();
     a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
     a.doc.project.data.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
@@ -78,7 +78,7 @@ fn open_last_op(a: &mut App) {
     if let Some(id) = a.doc.project.data.ops.last().map(|o| o.id) {
         a.doc.project.data.act = id;
         a.doc.sel = a.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
-        a.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+        a.ui.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
     }
 }
 
@@ -276,7 +276,7 @@ fn a_label_in_an_earlier_frame_or_on_another_row_is_never_paired() {
 #[test]
 fn the_machines_window_shows_help_on_labels_and_fields() {
     let mut a = project();
-    a.machines_open = true;
+    a.ui.machines_open = true;
     let r = check_scene("machines", &mut a, true);
     assert!(r.0 >= 5, "only {} pairs found", r.0);
 }
@@ -286,7 +286,7 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 #[test]
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
-    a.machines_open = true;
+    a.ui.machines_open = true;
     let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
     if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
@@ -314,7 +314,7 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
 #[test]
 fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     let mut a = project();
-    a.machines_open = true;
+    a.ui.machines_open = true;
     let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
     if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
@@ -328,7 +328,7 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
 fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     let mut a = project();
     a.libs.mach_store = putiacnc_core::machines::Store::none();
-    a.machines_open = true;
+    a.ui.machines_open = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let id = a.libs.machines.def.clone();
     a.libs.mach_sel = id.clone();
@@ -337,7 +337,7 @@ fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     let mut a = project();
     crate::audit::with_tx35(&mut a);
-    a.machines_open = true;
+    a.ui.machines_open = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let r = check_scene("post-tx35", &mut a, true);
     assert!(r.0 >= 2, "only {} pairs found", r.0);
@@ -349,15 +349,15 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
     let mut a = project();
     crate::audit::tx35_project(&mut a);
     // (the project's operation cards would sit under the windows, where the pointer cannot reach them)
-    a.show_left = false; a.show_right = false;
+    a.ui.show_left = false; a.ui.show_right = false;
     a.libs.mach_sel = "tx35".into();
-    a.machines_open = true;
+    a.ui.machines_open = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Rack;
     check_scene("tool-rack", &mut a, true);
     let mut a = project();
     crate::audit::tx35_project(&mut a);
-    a.show_left = false; a.show_right = false;
-    a.tools_open = true;
+    a.ui.show_left = false; a.ui.show_right = false;
+    a.ui.tools_open = true;
     a.libs.tool_sel = a.libs.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
     let r = check_scene("tools-slot", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
@@ -376,7 +376,7 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
 #[test]
 fn the_gcode_tab_shows_help_on_the_work_coordinates_label_and_drop_down() {
     let mut a = project();
-    a.tab = crate::app::RightTab::Gcode;
+    a.ui.tab = crate::app::RightTab::Gcode;
     let r = check_scene("gcode-tab", &mut a, true);
     assert!(r.0 >= 1, "only {} pairs found", r.0);
 }
@@ -384,7 +384,7 @@ fn the_gcode_tab_shows_help_on_the_work_coordinates_label_and_drop_down() {
 #[test]
 fn the_tool_window_shows_help_on_labels_and_fields() {
     let mut a = project();
-    a.tools_open = true;
+    a.ui.tools_open = true;
     let r = check_scene("tools", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
 }
@@ -395,7 +395,7 @@ fn every_tool_shape_in_the_tool_window() {
     assert!(!ids.is_empty());
     for (i, id) in ids.iter().enumerate() {
         let mut a = project();
-        a.tools_open = true;
+        a.ui.tools_open = true;
         a.libs.tool_sel = id.clone();
         check_scene(&format!("tool-{i}"), &mut a, true);
     }
@@ -448,7 +448,7 @@ fn the_operation_card_with_its_options_open() {
 #[test]
 fn the_text_and_trace_windows_show_help_on_labels_and_fields() {
     let mut a = project();
-    a.mode = crate::app::Mode::Text;
+    a.canvas.mode = crate::app::Mode::Text;
     a.tools.text.open = true;
     a.tools.text.pos = Some([10.0, 20.0]);
     a.tools.text.content = "Hello".into();
@@ -531,9 +531,9 @@ fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     assert!(has(&t, "Air cut (run without cutting)") && !has(&t, "Pause afterwards"));
     assert!(has(&t, "Advanced options (1 on)"), "{:?}", t.iter().filter(|x| x.starts_with("Advanced")).collect::<Vec<_>>());
     // the toggle shows them all, and the app keeps the choice
-    a.show_op_advanced = true;
+    a.ui.show_op_advanced = true;
     rig.settle(&mut a);
     let t = rig.frame(&mut a, 0.1);
     for s in ["Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(has(&t, s), "{s} shows with the toggle"); }
-    assert!(a.show_op_advanced);
+    assert!(a.ui.show_op_advanced);
 }

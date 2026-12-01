@@ -136,7 +136,7 @@ impl State {
 }
 
 pub fn dialog(ctx:&egui::Context,app:&mut App) {
-    if !app.recovery.prompt(){return;}
+    if !app.ui.recovery.prompt(){return;}
     let mut restore=None;let mut later=false;
     egui::Area::new(egui::Id::new("recovery_shield")).movable(false).order(egui::Order::Foreground).fixed_pos(ctx.screen_rect().min).show(ctx,|ui| {
         let (r,_)=ui.allocate_exact_size(ctx.screen_rect().size(),egui::Sense::click_and_drag());
@@ -150,7 +150,7 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         ui.label(tr("A previous session left recovery copies. Restore one as an unsaved copy; your saved project will stay untouched."));
         ui.add_space(8.0);
         egui::ScrollArea::vertical().max_height(280.0).show(ui,|ui| {
-            for candidate in &app.recovery.candidates {
+            for candidate in &app.ui.recovery.candidates {
                 ui.group(|ui| {
                     ui.add(egui::Label::new(egui::RichText::new(if candidate.name.is_empty(){tr("Untitled")}else{&candidate.name}).strong()).truncate(true));
                     if !candidate.original.is_empty(){ui.add(egui::Label::new(&candidate.original).truncate(true)).on_hover_text(&candidate.original);}
@@ -165,8 +165,8 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
     });
     ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground,dialog_id));
     if ctx.input(|i|i.key_pressed(egui::Key::Escape)){later=true;}
-    if later{app.recovery.open=false;}
-    if let Some(path)=restore{app.recovery.open=false;app.request(Action::Recover(path));}
+    if later{app.ui.recovery.open=false;}
+    if let Some(path)=restore{app.ui.recovery.open=false;app.request(Action::Recover(path));}
 }
 
 #[cfg(test)] mod tests {
@@ -199,13 +199,13 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         let mut project=putiacnc_core::shapes::blank_project();project.name="Recovered copy".into();
         source.queue(&ctx,&project,"/never-overwrite.putia");finish(&mut source);
         let snapshot=source.own.clone();drop(source);
-        let mut app=App::new(None);app.recovery=State::start(Some(directory.clone()),&ctx);finish(&mut app.recovery);
+        let mut app=App::new(None);app.ui.recovery=State::start(Some(directory.clone()),&ctx);finish(&mut app.ui.recovery);
         app.doc.modified=true;app.request(Action::Recover(snapshot.clone()));
-        assert!(app.pending.is_some());assert_ne!(app.doc.project.name,project.name);
-        let action=app.pending.take().unwrap();app.perform(action);
+        assert!(app.ui.pending.is_some());assert_ne!(app.doc.project.name,project.name);
+        let action=app.ui.pending.take().unwrap();app.perform(action);
         assert_eq!(app.doc.project.name,project.name);assert!(app.doc.path.is_empty());assert!(app.doc.modified);assert!(snapshot.exists());
-        assert_eq!(app.mode,crate::app::Mode::Select);
-        app.recovery.clear();assert!(!snapshot.exists());drop(app);fs::remove_dir_all(directory).unwrap();
+        assert_eq!(app.canvas.mode,crate::app::Mode::Select);
+        app.ui.recovery.clear();assert!(!snapshot.exists());drop(app);fs::remove_dir_all(directory).unwrap();
     }
     #[test] fn save_or_new_project_invalidates_a_pending_writer() {
         let ctx=egui::Context::default();

@@ -31,9 +31,9 @@ impl App {
     /// Shows what `run` (a tool's real apply) would do. `params` are the tool's settings: the preview is redone when they, the
     /// selection or the selected shapes change, and left alone otherwise.
     pub fn preview(&mut self, owner: &'static str, params: &[u64], run: impl FnOnce(&mut App) -> Option<String>) {
-        if !self.preview_on { self.ghost.clear_if(owner); return; }
+        if !self.canvas.preview_on { self.canvas.ghost.clear_if(owner); return; }
         // locked shapes are not changed, so there is nothing to show
-        if App::changes_selection(owner) && self.sel_locked() { self.ghost.clear_if(owner); return; }
+        if App::changes_selection(owner) && self.sel_locked() { self.canvas.ghost.clear_if(owner); return; }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         owner.hash(&mut h);
         params.hash(&mut h);
@@ -43,20 +43,20 @@ impl App {
             if let Some(l) = self.doc.project.data.loops.get(i) { l.pts.hash(&mut h); l.c.hash(&mut h); }
         }
         let key = h.finish();
-        if self.ghost.owner == owner && self.ghost.key == key { return; }
+        if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key { return; }
         if self.doc.project.data.loops.len() > MAX_SHAPES {
-            self.ghost = Ghost { owner, key, note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()), ..Default::default() };
+            self.canvas.ghost = Ghost { owner, key, note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()), ..Default::default() };
             return;
         }
         // run the tool on a scratch copy and put everything it touches back afterwards
         let before = self.doc.project.data.clone();
-        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.modified, self.tp.gen_pending, self.note.clone(), (self.error.clone(), self.banner_level.clone()));
+        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.modified, self.tp.gen_pending, self.ui.note.clone(), (self.ui.error.clone(), self.ui.banner_level.clone()));
         let hist = std::mem::take(&mut self.doc.hist);
         let msg = run(self);
         let after = std::mem::replace(&mut self.doc.project.data, before);
         self.doc.hist = hist;
         self.doc.sel = sel;
-        self.doc.modified = modified; self.tp.gen_pending = gen_pending; self.note = note; (self.error, self.banner_level) = error;
+        self.doc.modified = modified; self.tp.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let mut used = vec![false; after.loops.len()];
         let mut hide = BTreeSet::new();
@@ -67,7 +67,7 @@ impl App {
             }
         }
         let loops: Vec<LoopData> = after.loops.into_iter().zip(used).filter(|(_, u)| !*u).map(|(l, _)| l).collect();
-        self.ghost = Ghost { owner, key, loops, hide, note: msg };
+        self.canvas.ghost = Ghost { owner, key, loops, hide, note: msg };
     }
 }
 
@@ -87,19 +87,19 @@ mod tests {
         a.tools.array.cols = 3.0;
         let (before, undo, modified) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.modified);
         a.preview("array", &[3], |x| x.array_selection());
-        assert_eq!(a.ghost.loops.len(), 2, "two more copies are shown");
-        assert!(a.ghost.hide.is_empty(), "an array keeps its originals");
+        assert_eq!(a.canvas.ghost.loops.len(), 2, "two more copies are shown");
+        assert!(a.canvas.ghost.hide.is_empty(), "an array keeps its originals");
         assert!(a.doc.project.data == before, "the drawing is untouched");
         assert_eq!(a.doc.hist.undo.len(), undo, "nothing to undo");
         assert_eq!(a.doc.modified, modified);
         assert_eq!(a.doc.sel.len(), 1);
         // a tool that replaces the shape fades the original
         a.preview("corners", &[1], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
-        assert_eq!(a.ghost.hide.len(), 1);
-        assert_eq!(a.ghost.loops.len(), 1);
+        assert_eq!(a.canvas.ghost.hide.len(), 1);
+        assert_eq!(a.canvas.ghost.loops.len(), 1);
         // switched off: no ghost
-        a.preview_on = false;
+        a.canvas.preview_on = false;
         a.preview("corners", &[2], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
-        assert!(a.ghost.loops.is_empty());
+        assert!(a.canvas.ghost.loops.is_empty());
     }
 }

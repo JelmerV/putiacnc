@@ -12,7 +12,7 @@ const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 
 /// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile.
 pub fn target(app: &App) -> Option<usize> {
-    if app.mode != Mode::Select || app.doc.sel.len() != 1 || app.node_edit.is_some() || app.tab_edit.is_some() { return None; }
+    if app.canvas.mode != Mode::Select || app.doc.sel.len() != 1 || app.canvas.node_edit.is_some() || app.canvas.tab_edit.is_some() { return None; }
     let i = *app.doc.sel.iter().next()?;
     let d = &app.doc.project.data;
     let l = d.loops.get(i)?;
@@ -64,7 +64,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
     let Some(i) = target(app) else { return };
     let Some(p) = position(app, i) else { return };
     let s = view.w2s(p);
-    let dragging = matches!(app.drag, crate::app::Drag::Start { .. });
+    let dragging = matches!(app.canvas.drag, crate::app::Drag::Start { .. });
     let hot = dragging || hover.is_some_and(|h| h.distance(s) <= 10.0);
     if hot { entry_preview(painter, view, app, i, p, accent); }
     let fill = if app.doc.project.data.loops[i].start.is_some() { accent } else { Color32::WHITE };

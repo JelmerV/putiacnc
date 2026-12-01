@@ -21,13 +21,13 @@ pub fn preview(app: &App, i: usize) -> (Vec<changes::Change>, Vec<usize>, Vec<pu
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.history_open { return; }
+    if !app.ui.history_open { return; }
     app.doc.hist.classify(&app.doc.project.data);
     let mut close = false;
     let mut go = None;
     let mut hover: Option<(String, Vec<changes::Change>, Vec<usize>, Vec<putiacnc_core::model::LoopData>)> = None;
     let n_undo = app.doc.hist.undo.len();
-    let at = egui::pos2(app.canvas_right - 12.0, app.bars_bottom + 12.0);
+    let at = egui::pos2(app.canvas.canvas_right - 12.0, app.canvas.bars_bottom + 12.0);
     egui::Window::new("History").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).resizable(false)
         .pivot(egui::Align2::RIGHT_TOP).default_pos(at).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(330.0));
@@ -72,7 +72,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         match &hover {
             Some((title, ch, ..)) => {
                 ui.strong(title);
-                let localize = |t: &str| crate::units::localize(t, app.disp_in, app.frac_in);
+                let localize = |t: &str| crate::units::localize(t, app.ui.disp_in, app.ui.frac_in);
                 for c in ch.iter().take(8) { ui.label(format!("• {}", localize(&c.text))); }
                 if ch.len() > 8 { ui.weak(tr_n((ch.len() - 8) as u64, "and {n} more change", "and {n} more changes")); }
                 if ch.is_empty() { ui.weak(tr("No visible change")); }
@@ -81,7 +81,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         }
     }));
     if let Some((_, _, now, back)) = hover { crate::hoverlink::loops(ctx, now); crate::hoverlink::ghosts(ctx, back); }
-    if close { app.history_open = false; }
+    if close { app.ui.history_open = false; }
     match go {
         Some(Go::Undo(n)) => { for _ in 0..n { app.do_undo(); } }
         Some(Go::Redo(k)) => { let n = app.doc.hist.redo.len() - k; for _ in 0..n { app.do_redo(); } }
@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(shapes::bbox(&back[0]).map(|b| b[0]), Some(55.0));
         // going there takes two undo steps
-        a.history_open = true;
+        a.ui.history_open = true;
         for _ in 0..2 { a.do_undo(); }
         assert_eq!(a.doc.project.data.loops.len(), 2);
         assert_eq!(a.doc.hist.redo_label(0), "Add point", "the top of the redo list is the newest state");

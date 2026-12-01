@@ -5,13 +5,13 @@ use crate::app::App;
 use eframe::egui;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.offset.open { app.ghost.clear_if("offset"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "offset") { app.tools.note = None; } return; }
+    if !app.tools.offset.open { app.canvas.ghost.clear_if("offset"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "offset") { app.tools.note = None; } return; }
     {
         let d = if app.tools.offset.inward { -app.tools.offset.mm } else { app.tools.offset.mm };
         let keep = app.tools.offset.keep;
         app.preview("offset", &[app.tools.offset.inward as u64, crate::preview::bits(app.tools.offset.mm), keep as u64], move |a| a.offset_selection(d, keep));
     }
-    let pnote = app.ghost.note_of("offset").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let pnote = app.canvas.ghost.note_of("offset").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
     let mut apply = false;
     let mut close = false;
@@ -46,7 +46,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.add_enabled(n > 0, egui::Button::new(tr("Apply"))).on_disabled_hover_text(tr("Select the shapes to offset first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
@@ -54,7 +54,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         let d = if app.tools.offset.inward { -app.tools.offset.mm } else { app.tools.offset.mm };
         let keep = app.tools.offset.keep;
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         app.run_tool("offset", |a| a.offset_selection(d, keep));
     }
     if close { app.tools.offset.open = false; }

@@ -345,33 +345,33 @@ impl App {
     /// Applies scene state that takes effect after preferences and sync, before the start-up file opens.
     pub(crate) fn apply_scenes_before_open(&mut self, s: &Scenes) {
         let a = self;
-        if !s.op_sel.is_empty() { a.op_sel = s.op_sel.iter().copied().collect(); }
-        if s.show_history.is_some() { a.history_open = true; }
-        if s.show_checks { a.checks_open = true; }
-        if s.show_time { a.time_open = true; }
-        if s.tab_gcode { a.tab = RightTab::Gcode; }
-        else if s.tab_notes { a.tab = RightTab::Info; }
-        if s.show_export { a.export_open = true; }
-        if let Some(v) = &s.export_split { a.export_split = putiacnc_core::split::Split::from_id(v); }
+        if !s.op_sel.is_empty() { a.ui.op_sel = s.op_sel.iter().copied().collect(); }
+        if s.show_history.is_some() { a.ui.history_open = true; }
+        if s.show_checks { a.ui.checks_open = true; }
+        if s.show_time { a.ui.time_open = true; }
+        if s.tab_gcode { a.ui.tab = RightTab::Gcode; }
+        else if s.tab_notes { a.ui.tab = RightTab::Info; }
+        if s.show_export { a.ui.export_open = true; }
+        if let Some(v) = &s.export_split { a.ui.export_split = putiacnc_core::split::Split::from_id(v); }
         if let Some(tab) = s.mach_tab { a.libs.mach_tab = tab; }
         if let Some(h) = &s.hide {
-            a.show_left = !h.contains("left");
-            a.show_right = !h.contains("right");
-            a.show_machine_area = !h.contains("machine");
-            if h.contains("toolpaths") { a.show_toolpath = false; }
+            a.ui.show_left = !h.contains("left");
+            a.ui.show_right = !h.contains("right");
+            a.canvas.show_machine_area = !h.contains("machine");
+            if h.contains("toolpaths") { a.canvas.show_toolpath = false; }
         }
-        if s.show_confirm { a.doc.modified = true; a.pending = Some(Action::Quit); }
+        if s.show_confirm { a.doc.modified = true; a.ui.pending = Some(Action::Quit); }
         match s.view.as_deref() {
-            Some("3d") => a.view_tab = ViewTab::Preview,
-            Some("split") => a.view_tab = ViewTab::Split,
+            Some("3d") => a.ui.view_tab = ViewTab::Preview,
+            Some("split") => a.ui.view_tab = ViewTab::Split,
             _ => {}
         }
-        if let Some(n) = s.part { a.v3.part = n; }
+        if let Some(n) = s.part { a.ui.v3.part = n; }
         if let Some(n) = s.gcode_part { a.tp.gcode_part = n; }
-        if let Some(f) = s.play { a.v3.init_frac = Some(f); }
-        if let Some(n) = s.gcode_line { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.tp.gcode_part; }
-        if let Some(i) = s.speed { a.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
-        if s.show_tools { a.tools_open = true; }
+        if let Some(f) = s.play { a.ui.v3.init_frac = Some(f); }
+        if let Some(n) = s.gcode_line { a.ui.v3.goto_line = Some(n.saturating_sub(1)); a.ui.v3.part = a.tp.gcode_part; }
+        if let Some(i) = s.speed { a.ui.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
+        if s.show_tools { a.ui.tools_open = true; }
         if let Some(q) = &s.tool_query { a.libs.tool_query = q.clone(); }
         if let Some(q) = &s.tool_sel {
             if let Some(id) = q.strip_prefix("id:") {
@@ -380,16 +380,16 @@ impl App {
                 a.libs.tool_sel = t.id.clone();
             }
         }
-        if s.show_machines { a.machines_open = true; }
+        if s.show_machines { a.ui.machines_open = true; }
         if let Some(q) = &s.mach_sel {
             if let Some(m) = a.libs.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) {
                 a.libs.mach_sel = m.id.clone();
             }
         }
-        if s.test_post { a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.test_post_open = true; }
+        if s.test_post { a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }
         if let Some(p) = &s.import_machine { a.read_mach_import(std::path::PathBuf::from(p)); }
         if s.show_nest { a.tools.nest.open = true; }
-        if s.show_update { a.updater.open = true; }
+        if s.show_update { a.ui.updater.open = true; }
     }
 
     /// Applies scene state that depends on the opened project (after `arg` is opened or imported).
@@ -424,17 +424,17 @@ impl App {
             }
             a.touch();
         }
-        if s.show_compare { a.compare_open = true; }
+        if s.show_compare { a.ui.compare_open = true; }
         if s.select_all { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if let Some([x, y]) = s.ctx_menu { a.ctx_menu = Some(eframe::egui::pos2(x, y)); }
+        if let Some([x, y]) = s.ctx_menu { a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y)); }
         if let Some(ids) = &s.select { a.doc.sel = ids.iter().copied().collect(); }
         if s.delete_ask { a.request_delete(); }
-        if s.rotate { a.rotate_mode = true; a.rot_sel = a.doc.sel.clone(); }
+        if s.rotate { a.canvas.rotate_mode = true; a.canvas.rot_sel = a.doc.sel.clone(); }
         if s.select_one && !a.doc.project.data.loops.is_empty() { a.doc.sel = [0].into(); }
         if s.align { a.tools.align.open = true; }
-        if s.show_shortcuts { a.shortcuts_open = true; }
-        if s.show_about { a.about_open = true; }
-        if s.show_prefs { a.prefs_open = true; }
+        if s.show_shortcuts { a.ui.shortcuts_open = true; }
+        if s.show_about { a.ui.about_open = true; }
+        if s.show_prefs { a.ui.prefs_open = true; }
         if s.show_array { a.tools.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if let Some(i) = s.array_path { a.tools.array.along = true; a.tools.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
         if s.show_corners { a.tools.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
@@ -458,7 +458,7 @@ impl App {
                 _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.tools.array.open = true; a.tools.array.cols = 1.0; a.tools.array.rows = 1.0; }
             }
             a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
-            a.preview_on = false;
+            a.canvas.preview_on = false;
             match which.as_str() {
                 "combine" => { let (op, keep, swap) = (a.tools.combine.op, a.tools.combine.keep, a.tools.combine.swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
                 "corners" => { let (kind, size) = (if a.tools.corners.chamfer { putiacnc_core::shapes::CornerKind::Chamfer } else { putiacnc_core::shapes::CornerKind::Fillet }, a.tools.corners.size); a.run_tool("corners", |a| a.corner_selection(kind, size)); }
@@ -466,19 +466,19 @@ impl App {
             }
         }
         if let Some(kind) = &s.polygon {
-            a.poly_star = true;
+            a.canvas.poly_star = true;
             for l in [shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0), shapes::new_polygon([130.0, 75.0], 30.0, std::f64::consts::FRAC_PI_2, 5, Some(0.5), 0)].into_iter().flatten() { a.add_loop(l); }
             if kind == "ring" {
                 a.doc.project.data.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                a.mode = Mode::Point; a.point_grid = true; a.doc.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
+                a.canvas.mode = Mode::Point; a.canvas.point_grid = true; a.doc.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
             } else if kind == "point" {
                 for x in [30.0, 60.0, 90.0] { a.doc.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
-                a.mode = Mode::Point;
-            } else { a.mode = Mode::Polygon; }
+                a.canvas.mode = Mode::Point;
+            } else { a.canvas.mode = Mode::Polygon; }
             a.doc.sel.clear();
         }
         if let Some(text) = &s.show_text {
-            a.mode = Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = text.replace("\\n", "\n");
+            a.canvas.mode = Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = text.replace("\\n", "\n");
             if let Some(l) = &s.text_font { a.tools.text.select_font(l); }
             if let Some(side) = &s.text_shape {
                 if let Some(p) = (0..a.doc.project.data.loops.len()).find_map(|i| crate::text::shape_path(&a.doc.project.data, i)) {
@@ -487,7 +487,7 @@ impl App {
                     if let Some(v) = s.text_deg { a.tools.text.arc_deg = v; }
                     a.tools.text.arc_in = s.text_in;
                     a.tools.text.align = putiacnc_core::text::Align::Center;
-                    if s.text_place { crate::text::place(a); a.tools.text.open = false; a.mode = Mode::Select; }
+                    if s.text_place { crate::text::place(a); a.tools.text.open = false; a.canvas.mode = Mode::Select; }
                 }
             }
         }
@@ -498,20 +498,20 @@ impl App {
             if s.edit_text { if let Some(g) = a.doc.project.data.groups.last().map(|g| g.id) { a.edit_text(g); } }
         }
         if let Some([x, y]) = s.dyn_in {
-            a.mode = Mode::Ellipse;
-            a.dyn_in = Some(crate::dynin::DynIn { kind: crate::dynin::Kind::Box, vals: vec!["2".into(), String::new(), String::new(), String::new()], active: 0, focus: true, diam: false, pos: eframe::egui::pos2(x, y) });
+            a.canvas.mode = Mode::Ellipse;
+            a.canvas.dyn_in = Some(crate::dynin::DynIn { kind: crate::dynin::Kind::Box, vals: vec!["2".into(), String::new(), String::new(), String::new()], active: 0, focus: true, diam: false, pos: eframe::egui::pos2(x, y) });
         }
         if let Some(i) = s.node_edit {
-            a.mode = Mode::Node;
-            a.node_edit = Some(i);
+            a.canvas.mode = Mode::Node;
+            a.canvas.node_edit = Some(i);
             a.doc.sel.insert(i);
-            a.node_sel.extend([0usize, 1]);
+            a.canvas.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
             let loops = a.doc.project.data.loops.clone();
             if let Some(o) = a.doc.project.data.ops.iter_mut().find(|o| o.p.tabs) {
                 o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
-                a.tab_edit = Some(o.id);
+                a.canvas.tab_edit = Some(o.id);
             }
             a.touch();
         }
@@ -519,7 +519,7 @@ impl App {
         // Start-up showcase hooks previously run in `main.rs` right after `App::new`.
         if s.show_crash {
             let dir = crate::toolmgr::config_dir().unwrap_or_else(std::env::temp_dir);
-            a.crash_report = Some(dir.join("crash-demo.txt"));
+            a.ui.crash_report = Some(dir.join("crash-demo.txt"));
         }
         if let Some(v) = &s.show_err {
             match v.as_str() {
@@ -530,29 +530,29 @@ impl App {
         }
         if s.tab_edit {
             if let Some(o) = a.doc.project.data.ops.first_mut() {
-                o.p.tabs = true; o.p.tab_pts = Some(vec![]); a.tab_edit = Some(o.id); a.doc.project.data.act = o.id;
+                o.p.tabs = true; o.p.tab_pts = Some(vec![]); a.canvas.tab_edit = Some(o.id); a.doc.project.data.act = o.id;
             }
         }
         if let Some(n) = s.op {
             if let Some(id) = a.doc.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
                 a.doc.project.data.act = id;
                 a.doc.sel = a.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
-                a.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+                a.ui.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
             }
         }
         for &n in &s.collapse {
-            if let Some(o) = a.doc.project.data.ops.get(n.saturating_sub(1)) { a.collapsed.insert(o.id); }
+            if let Some(o) = a.doc.project.data.ops.get(n.saturating_sub(1)) { a.ui.collapsed.insert(o.id); }
         }
         if let Some(v) = &s.show_setup {
-            a.setup.start(v != "again");
-            if s.setup_inches { a.setup.inches = true; a.setup.machine.inches = true; }
-            if let Some(i) = s.setup_pick { a.setup.pick_machine(i); }
-            a.setup.step = s.setup_step.unwrap_or(0);
+            a.ui.setup.start(v != "again");
+            if s.setup_inches { a.ui.setup.inches = true; a.ui.setup.machine.inches = true; }
+            if let Some(i) = s.setup_pick { a.ui.setup.pick_machine(i); }
+            a.ui.setup.step = s.setup_step.unwrap_or(0);
         }
         if let Some(p) = &s.show_photo { a.import_picture_photo(p); }
         if let Some(p) = &s.show_picchoice { a.tools.pic.load(p); }
-        if s.no_paths { a.show_toolpath = false; }
-        if let Some(step) = s.show_tour { a.tour.start(); a.tour.step = step; }
+        if s.no_paths { a.canvas.show_toolpath = false; }
+        if let Some(step) = s.show_tour { a.ui.tour.start(); a.ui.tour.step = step; }
         if let Some(kind) = &s.show_sample {
             a.load_sample(match kind.as_str() {
                 "box" => putiacnc_core::sample::Kind::Box,
@@ -561,9 +561,9 @@ impl App {
                 "oval" => putiacnc_core::sample::Kind::Oval,
                 _ => putiacnc_core::sample::Kind::NamePlate,
             });
-            if s.view.as_deref() == Some("3d") { a.view_tab = ViewTab::Preview; }
+            if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
             if s.air { for o in &mut a.doc.project.data.ops { o.p.air = true; } }
-            if s.no_paths { a.show_toolpath = false; }
+            if s.no_paths { a.canvas.show_toolpath = false; }
         }
         if let Some(kind) = &s.show_rest {
             let by = |a: &App, n: &str| a.doc.project.data.tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
@@ -576,7 +576,7 @@ impl App {
                 d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
                 d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
                 d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
-                if s.view.as_deref() == Some("3d") { a.view_tab = ViewTab::Preview; }
+                if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
                 a.bump_edit_ver();
             }
         }
@@ -586,7 +586,7 @@ impl App {
                     let _ = putiacnc_core::surface::add_surfacing(&mut a.doc.project.data, &putiacnc_core::surface::defaults(&t, false));
                     a.bump_edit_ver();
                 }
-                if s.view.as_deref() == Some("3d") { a.view_tab = ViewTab::Preview; }
+                if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
             } else {
                 a.open_tool_window(ToolWin::Surface);
             }
@@ -622,13 +622,13 @@ mod tests {
     #[test]
     fn default_scenes_is_inert_and_with_applies_fields() {
         let plain = App::new(None);
-        assert!(!plain.about_open);
-        assert!(!plain.shortcuts_open);
+        assert!(!plain.ui.about_open);
+        assert!(!plain.ui.shortcuts_open);
 
         let scenes = Scenes { show_about: true, show_shortcuts: true, ..Default::default() };
         let with = App::with(None, &scenes);
-        assert!(with.about_open);
-        assert!(with.shortcuts_open);
+        assert!(with.ui.about_open);
+        assert!(with.ui.shortcuts_open);
     }
 
     #[test]

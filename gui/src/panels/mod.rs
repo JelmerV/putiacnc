@@ -94,12 +94,12 @@ pub(super) fn combo_w(ui: &mut Ui, w: f32, id: &str, cur: &mut String, opts: &[(
 }
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {
-    let theme = app.theme;
-    crate::view3d::tabs_badged(ui, &theme, &mut app.tab, &[(RightTab::Ops, tr("Operations"), 0), (RightTab::Gcode, tr("G-code"), 0), (RightTab::Info, tr("Notes"), 0)]);
+    let theme = app.ui.theme;
+    crate::view3d::tabs_badged(ui, &theme, &mut app.ui.tab, &[(RightTab::Ops, tr("Operations"), 0), (RightTab::Gcode, tr("G-code"), 0), (RightTab::Info, tr("Notes"), 0)]);
     ui.separator();
-    if app.tab == RightTab::Ops { ops_panel(ui, app); return; }
-    if app.tab == RightTab::Info { notes_panel(ui, &mut app.doc); return; }
-    if app.tab == RightTab::Gcode {
+    if app.ui.tab == RightTab::Ops { ops_panel(ui, app); return; }
+    if app.ui.tab == RightTab::Info { notes_panel(ui, &mut app.doc); return; }
+    if app.ui.tab == RightTab::Gcode {
         let (d, n) = (app.doc.project.data.post_name(), app.doc.project.data.numbered());
         ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
         ui.add_space(4.0);
@@ -126,18 +126,18 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let mut copy: Option<String> = None;
     // the lines of the event the 3D preview is at are highlighted (the source map links them, `gcodelink`); a click on a line takes the
     // preview there
-    let cur = if app.v3.part == app.tp.gcode_part { app.current_gcode_lines() } else { None };
+    let cur = if app.ui.v3.part == app.tp.gcode_part { app.current_gcode_lines() } else { None };
     let first = cur.as_ref().map(|r| r.start);
     let scroll_to = if first != app.tp.gcode_seen { app.tp.gcode_seen = first; first } else { None };
     let mut clicked = None;
-    match (&app.tp.output, app.tab) {
+    match (&app.tp.output, app.ui.tab) {
         (Some(main), RightTab::Gcode) => {
             let o = app.tp.gcode_part.checked_sub(1).and_then(|i| app.tp.pieces.get(i)).map_or(main, |pp| &pp.output);
             let several = !app.tp.pieces.is_empty();
             // what the program will do, in plain words; made again only when the G-code was
             let key = (app.tp.out_ver, app.tp.gcode_part);
             if app.tp.summary.as_ref().map(|s| s.0) != Some(key) {
-                let units = if app.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
+                let units = if app.ui.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
                 app.tp.summary = Some((key, putiacnc_core::summary::describe(&app.doc.project.data, o, units, app.tp.gcode_part > 0)));
             }
             if let Some((_, rows)) = &app.tp.summary {
@@ -212,8 +212,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     if let Some(t) = copy { ui.ctx().copy_text(t); }
     if export { app.export_gcode_dialog(); }
     if let Some(i) = clicked {
-        app.v3.part = app.tp.gcode_part;
-        app.v3.goto_line = Some(i);
+        app.ui.v3.part = app.tp.gcode_part;
+        app.ui.v3.goto_line = Some(i);
         app.show_in_3d();
     }
 }
@@ -295,10 +295,10 @@ pub fn fmt_num(v: f64) -> String {
 }
 
 /// Dismissible message bar under the view tabs (import warnings, save errors...). Wraps at any width.
-pub fn message_bar(ui: &mut Ui, app: &mut App) {
-    let Some(msg) = app.error.clone() else { return };
-    let level = app.banner_level_now();
-    let dark = app.theme.dark;
+pub fn message_bar(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    let Some(msg) = chrome.error.clone() else { return };
+    let level = chrome.banner_level_now();
+    let dark = chrome.theme.dark;
     let col = crate::msg::colour(level, dark);
     let mut close = false;
     ui.horizontal_top(|ui| {
@@ -308,16 +308,16 @@ pub fn message_bar(ui: &mut Ui, app: &mut App) {
         ui.allocate_ui(egui::vec2(w, 0.0), |ui| { ui.set_width(w); ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &msg)).color(col)).wrap(true)); });
         if icon_close(ui).clicked() { close = true; }
     });
-    if close { app.error = None; }
+    if close { chrome.error = None; }
 }
 
 /// The bar for clamp collisions: which operations run into which clamps, and a way to see where. It cannot be dismissed; it is there
 /// while the toolpath hits a clamp. (The warnings bar's count and list still include these.)
-pub fn clamp_bar(ui: &mut Ui, app: &mut App) {
-    let col = crate::msg::colour(Level::Error, app.theme.dark);
-    let mut ops: Vec<usize> = app.tp.clamp_hits.iter().flat_map(|h| h.1.iter().copied()).collect();
+pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
+    let col = crate::msg::colour(Level::Error, chrome.theme.dark);
+    let mut ops: Vec<usize> = tp.clamp_hits.iter().flat_map(|h| h.1.iter().copied()).collect();
     ops.sort_unstable(); ops.dedup();
-    let mut clamps: Vec<usize> = app.tp.clamp_hits.iter().map(|h| h.0).collect();
+    let mut clamps: Vec<usize> = tp.clamp_hits.iter().map(|h| h.0).collect();
     clamps.sort_unstable(); clamps.dedup();
     let list = |v: &[usize]| -> String {
         let n: Vec<String> = v.iter().map(|x| (x + 1).to_string()).collect();
@@ -330,7 +330,7 @@ pub fn clamp_bar(ui: &mut Ui, app: &mut App) {
         (false, false) => tr_f("Operations {ops} run into clamps {clamps}. Move the clamp or change the drawing.", &[("ops", &list(&ops)), ("clamps", &list(&clamps))]),
     };
     // the first finding about a clamp, once the checks have listed them
-    let first = app.tp.checks.iter().position(|f| f.kind.about_clamps() && f.mv.is_some());
+    let first = tp.checks.iter().position(|f| f.kind.about_clamps() && f.mv.is_some());
     let mut show = false;
     // the button at the right, the sign and the text in what is left; everything centred on the row's middle
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -341,7 +341,7 @@ pub fn clamp_bar(ui: &mut Ui, app: &mut App) {
             ui.add(egui::Label::new(egui::RichText::new(&text).color(col)).wrap(true));
         });
     });
-    if show { if let Some(i) = first { crate::checkui::show_in_3d(app, i); } }
+    if show { if let Some(i) = first { crate::checkui::show_in_3d(tp, chrome, i); } }
 }
 
 pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {

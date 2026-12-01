@@ -336,7 +336,7 @@ pub fn place(app: &mut App) {
     app.tools.text.edit = None;
     app.tools.text.angle = 0.0;
     app.tools.text.rest = [1.0, 0.0, 0.0, 1.0];
-    app.mode = Mode::Select;
+    app.canvas.mode = Mode::Select;
 }
 
 impl App {
@@ -344,7 +344,7 @@ impl App {
     /// once the fonts are listed.
     pub fn edit_text(&mut self, gid: i64) {
         if self.doc.project.data.groups.iter().all(|g| g.id != gid || g.text.is_none()) { return; }
-        self.mode = Mode::Text;
+        self.canvas.mode = Mode::Text;
         self.tools.text.open = true;
         self.tools.text.edit_req = Some(gid);
         self.tools.text.edit = None;
@@ -355,7 +355,7 @@ impl App {
     /// Whether shape `i` is drawn faded because a preview stands in for it: a tool's ghost replaces it, or it is a letter of the text being edited
     /// while the preview of the new settings shows.
     pub fn dimmed_by_preview(&self, i: usize) -> bool {
-        if self.ghost.hide.contains(&i) { return true; }
+        if self.canvas.ghost.hide.contains(&i) { return true; }
         match (self.tools.text.open, self.tools.text.edit, self.doc.project.data.loops.get(i)) {
             (true, Some(gid), Some(l)) => l.grp == Some(gid) && !self.tools.text.preview.is_empty(),
             _ => false,
@@ -420,10 +420,10 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
     let Some(idx) = app.tools.text.fonts.iter().position(|f| f.label == spec.font) else {
         if app.tools.text.found.is_none() { return false; }
         let msg = tr_f("The font \"{font}\" is not on this computer, so this text cannot be edited here. You can still convert it to outlines.", &[("font", &spec.font)]);
-        app.notes.push((crate::app::NoteUntil::NotText(gid), msg.clone()));
+        app.ui.notes.push((crate::app::NoteUntil::NotText(gid), msg.clone()));
         app.say(crate::app::Level::Warning, msg);
         app.tools.text.open = false;
-        app.mode = Mode::Select;
+        app.canvas.mode = Mode::Select;
         return true;
     };
     app.tools.text.sel = idx;
@@ -440,7 +440,7 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
         app.text_to_outlines(gid);
         app.say(crate::app::Level::Info, tr("These letters were edited as shapes, so they can no longer be edited as text. They are plain outlines now.").into());
         app.tools.text.open = false;
-        app.mode = Mode::Select;
+        app.canvas.mode = Mode::Select;
         return true;
     };
     let (s, turn, rest) = af.decompose();
@@ -505,7 +505,7 @@ fn help_text(ui: &mut egui::Ui, editing: bool, found: Option<usize>) {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if app.mode != Mode::Text { app.tools.text.open = false; }
+    if app.canvas.mode != Mode::Text { app.tools.text.open = false; }
     if !app.tools.text.open { return; }
     app.tools.text.poll();
     if app.tools.text.db.is_none() { app.tools.text.load(ctx); }
@@ -748,7 +748,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if do_place { place(app); }
-    if cancel { app.tools.text.open = false; app.tools.text.edit = None; app.tools.text.angle = 0.0; app.tools.text.rest = [1.0, 0.0, 0.0, 1.0]; app.mode = Mode::Select; }
+    if cancel { app.tools.text.open = false; app.tools.text.edit = None; app.tools.text.angle = 0.0; app.tools.text.rest = [1.0, 0.0, 0.0, 1.0]; app.canvas.mode = Mode::Select; }
 }
 
 #[cfg(test)]
@@ -797,7 +797,7 @@ mod tests {
         a.tools.text.open = false;
         assert!(letters.iter().all(|&i| !a.dimmed_by_preview(i)));
         // a tool's own ghost still fades what it replaces
-        a.ghost.hide.insert(other);
+        a.canvas.ghost.hide.insert(other);
         assert!(a.dimmed_by_preview(other));
     }
 
@@ -857,7 +857,7 @@ mod tests {
         assert!(begin_edit(&mut a, gid));
         assert!(a.doc.project.data.groups.is_empty());
         assert!(a.doc.project.data.loops.iter().all(|l| l.grp.is_none()));
-        assert!(a.error.is_some());
+        assert!(a.ui.error.is_some());
     }
 
     #[test]
@@ -1090,7 +1090,7 @@ mod tests {
         for flow in [Flow::Straight, Flow::Shape] {
             let mut a = oval_app();
             a.tools.text.flow = flow;
-            a.mode = Mode::Text;
+            a.canvas.mode = Mode::Text;
             a.tools.text.open = true;
             a.tools.text.focus = true;
             let ctx = egui::Context::default();

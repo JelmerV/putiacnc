@@ -169,7 +169,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
 }
 
 pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
-    if !app.tools_open { return; }
+    if !app.ui.tools_open { return; }
     let mut open = true;
     let mut close = false;
     crate::csd::tall_dialog(ctx, "Tool library", egui::Window::new("Tool library").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(true)
@@ -184,14 +184,14 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
     if let Some(i) = ready_window(ctx, &mut app.libs) { app.lib_action(LibAct::Bundled(i)); }
     if close { open = false; }
     if !open {
-        app.tools_open = false;
+        app.ui.tools_open = false;
         app.libs.tool_libs.repair();
         app.tools_edited();
         app.save_tool_libs();
     }
 }
 
-fn unit_k(app: &App) -> f64 { if app.disp_in { 25.4 } else { 1.0 } }
+fn unit_k(app: &App) -> f64 { if app.ui.disp_in { 25.4 } else { 1.0 } }
 
 fn body(ui: &mut Ui, app: &mut App) {
 
@@ -232,8 +232,8 @@ fn body(ui: &mut Ui, app: &mut App) {
 }
 
 fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
-    let groups: [(&str, &str); 2] = if app.disp_in { [("in", tr("Imperial")), ("mm", tr("Metric"))] } else { [("mm", tr("Metric")), ("in", tr("Imperial"))] };
-    let dark = app.theme.dark;
+    let groups: [(&str, &str); 2] = if app.ui.disp_in { [("in", tr("Imperial")), ("mm", tr("Metric"))] } else { [("mm", tr("Metric")), ("in", tr("Imperial"))] };
+    let dark = app.ui.theme.dark;
     let lib = app.libs.tool_libs.current().clone();
     // each tool's slot in the tool rack of the project's machine (read only; the Tool rack tab of the machine edits it)
     let rack = rack_machine(app);
@@ -261,7 +261,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
             if g.is_empty() { continue; }
             // a group the user opened or closed stays that way (also after a restart); the others start open only around the selected tool
             let ukey = format!("{}|{}", lib.id, sys);
-            let unit_open = searching || app.prefs.tool_groups.get(&ukey).copied().unwrap_or_else(|| g.iter().any(|t| t.id == app.libs.tool_sel));
+            let unit_open = searching || app.ui.prefs.tool_groups.get(&ukey).copied().unwrap_or_else(|| g.iter().any(|t| t.id == app.libs.tool_sel));
             let ur = egui::CollapsingHeader::new(egui::RichText::new(format!("{label}  ({})", g.len())).strong())
                 .id_source(("tgrp", lib.id.clone(), sys)).open(Some(unit_open)).show(ui, |ui| {
             let mut kinds: Vec<(usize, &str)> = g.iter().map(|t| toollib::category(&t.shape)).collect();
@@ -270,7 +270,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
               let n = g.iter().filter(|t| toollib::category(&t.shape).0 == ko).count();
               let has_sel = g.iter().any(|t| t.id == app.libs.tool_sel && toollib::category(&t.shape).0 == ko);
               let tkey = format!("{}|{}|{}", lib.id, sys, ko);
-              let type_open = searching || app.prefs.tool_groups.get(&tkey).copied().unwrap_or(has_sel);
+              let type_open = searching || app.ui.prefs.tool_groups.get(&tkey).copied().unwrap_or(has_sel);
               let tr = egui::CollapsingHeader::new(egui::RichText::new(format!("{kname}  ({n})")).small().weak())
                 .id_source(("tgrp", lib.id.clone(), sys, ko)).open(Some(type_open)).show(ui, |ui| {
                 for t in g.iter().filter(|t| toollib::category(&t.shape).0 == ko).copied() {
@@ -317,7 +317,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
         if searching && shown == 0 { ui.add_space(6.0); ui.weak(tr("No tool in this library matches.")); }
     });
     let _ = dark;
-    for (k, v) in toggles { app.prefs.tool_groups.insert(k, v); }
+    for (k, v) in toggles { app.ui.prefs.tool_groups.insert(k, v); }
     ui.add_space(4.0);
     tool_buttons(ui, app);
     if let Some(id) = pick {
@@ -349,7 +349,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
         } else {
             if icon_button(ui, Icon::Add, false, true, tr("New tool")).clicked() {
                 let sel = app.libs.tool_libs.current().tools.iter().find(|t| t.id == app.libs.tool_sel).cloned();
-                let sys = if app.disp_in { "in" } else { "mm" };
+                let sys = if app.ui.disp_in { "in" } else { "mm" };
                 let mut t = toollib::new_tool_from(sel.as_ref(), false, sys);
                 t.sys = sys.into();
                 app.libs.tool_sel = t.id.clone();
@@ -359,7 +359,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
             }
             if icon_button(ui, Icon::Copy, false, true, tr("Duplicate tool")).clicked() {
                 let sel = app.libs.tool_libs.current().tools.iter().find(|t| t.id == app.libs.tool_sel).cloned();
-                let sys = if app.disp_in { "in" } else { "mm" };
+                let sys = if app.ui.disp_in { "in" } else { "mm" };
                 let t = toollib::new_tool_from(sel.as_ref(), true, sys);
                 app.libs.tool_sel = t.id.clone();
                 app.libs.tool_libs.current_mut().tools.push(t);
@@ -445,7 +445,7 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
 }
 
 fn tool_form(ui: &mut Ui, app: &mut App) {
-    let uname = if app.disp_in { "in" } else { "mm" };
+    let uname = if app.ui.disp_in { "in" } else { "mm" };
     let k = unit_k(app);
     let (sname, fspd) = app.tool_speed();
     let Some(idx) = app.libs.tool_libs.current().tools.iter().position(|t| t.id == app.libs.tool_sel) else { return };
@@ -543,7 +543,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 }}; }
                 cell!(if pen { tr("Line width") } else { tr("Diameter") }, uname, ui, {
                     let mut d = t.dia / k;
-                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").tip(if pen { tr("How wide the pen's line is") } else { tr("The cutting diameter of the bit") }).changed() { t.dia = d * k; t.sys = if app.disp_in { "in" } else { "mm" }.into(); changed = true; }
+                    if crate::widgets::num(ui, [fu, 22.0], &mut d, 0.01 / k, 1000.0 / k, 0.05 / k, 4, "").tip(if pen { tr("How wide the pen's line is") } else { tr("The cutting diameter of the bit") }).changed() { t.dia = d * k; t.sys = if app.ui.disp_in { "in" } else { "mm" }.into(); changed = true; }
                 });
                 if !pen { cell!(tr("Spindle"), "rpm", ui, { changed |= crate::widgets::num_kind(ui, [fu, 22.0], &mut t.rpm, 0.0, 100000.0, 50.0, 0, "", crate::widgets::NumberKind::Rpm).tip(tr("How fast the spindle turns while this tool cuts")).changed(); }); }
                 cell!(if pen { tr("Draw speed") } else { tr("Feed") }, sname, ui, {
@@ -594,7 +594,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             // what these numbers mean for the cut
             egui::Grid::new("tool_form_est").num_columns(2).spacing([sp, 4.0]).show(ui, |ui| {
                 use putiacnc_core::toollib::{chip_load, chip_load_range, load_level, removal_rate, Load};
-                let (unit_len, per) = if app.disp_in { ("in", 25.4) } else { ("mm", 1.0) };
+                let (unit_len, per) = if app.ui.disp_in { ("in", 25.4) } else { ("mm", 1.0) };
                 rlabel(ui, lw, tr("Chip load"));
                 match chip_load(&t) {
                     Some(c) => {
@@ -617,7 +617,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 ui.end_row();
                 rlabel(ui, lw, tr("Removal"));
                 let r = removal_rate(&t);
-                let txt = if app.disp_in { format!("{:.2} in³/min", r / 16387.064) } else { format!("{:.1} cm³/min", r / 1000.0) };
+                let txt = if app.ui.disp_in { format!("{:.2} in³/min", r / 16387.064) } else { format!("{:.1} cm³/min", r / 1000.0) };
                 ui.weak(txt).tip(tr("Material removed per minute by a cut as wide as the stepover and as deep as the maximum pass"));
                 ui.end_row();
             });
@@ -641,7 +641,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     });
                     ui.end_row();
                 });
-                if jump { app.libs.mach_sel = m.id.clone(); app.libs.mach_tab = crate::machmgr::MachTab::Rack; app.machines_open = true; }
+                if jump { app.libs.mach_sel = m.id.clone(); app.libs.mach_tab = crate::machmgr::MachTab::Rack; app.ui.machines_open = true; }
                 ui.add_space(8.0);
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
@@ -660,7 +660,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
     // its own line, so it never runs into the unit selectors however narrow the window is
     let used = app.doc.project.data.ops.iter().filter(|o| o.p.tool == app.libs.tool_sel).count();
     ui.weak(if used > 0 { tr_n(used as u64, "Used by {n} operation in this project.", "Used by {n} operations in this project.") } else { " ".to_string() });
-    units_row(ui, &mut app.disp_in, &mut app.tool_speed_mm, &mut app.tool_speed_in);
+    units_row(ui, &mut app.ui.disp_in, &mut app.ui.tool_speed_mm, &mut app.ui.tool_speed_in);
 }
 
 /// The machine whose tool rack the tool manager shows: the project's machine, as the list has it.

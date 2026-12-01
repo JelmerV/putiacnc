@@ -103,7 +103,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             let gone = cleanup::simplify(&mut copy, &app.simplify_scope(), app.tools.clean.simp_tol.max(1e-4));
             ui.indent("simp_note", |ui| { ui.weak(tr_f("{stay} of {total} points would stay (green on the drawing; red ones go).", &[("stay", &(total - gone)), ("total", &total)])); });
         }
-        crate::widgets::check(ui, &mut app.show_open_ends, tr("Show loose ends on the drawing")).tip(tr("Red rings: nothing meets this end. Amber rings: another end is within the tolerance"));
+        crate::widgets::check(ui, &mut app.canvas.show_open_ends, tr("Show loose ends on the drawing")).tip(tr("Red rings: nothing meets this end. Amber rings: another end is within the tolerance"));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button(tr("Clean up")).clicked() { apply = true; }

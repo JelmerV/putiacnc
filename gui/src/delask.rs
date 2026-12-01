@@ -10,25 +10,30 @@ impl App {
     /// Delete, as the Del key, the Edit menu and the selection's menu ask for it: asks first when operations use the shapes.
     pub fn request_delete(&mut self) {
         if self.doc.sel.is_empty() { return; }
-        if deps::impact(&self.doc.project.data, &self.doc.sel).is_empty() { self.delete_selection(); } else { self.delete_ask = Some(self.doc.sel.clone()); }
+        if deps::impact(&self.doc.project.data, &self.doc.sel).is_empty() { self.delete_selection(); } else { self.ui.delete_ask = Some(self.doc.sel.clone()); }
     }
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    let Some(asked) = app.delete_ask.clone() else { return };
+pub enum DelAction {
+    Detached,
+    Delete,
+}
+
+pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &mut Option<std::collections::BTreeSet<usize>>) -> Option<DelAction> {
+    let asked = delete_ask.clone()?;
     // the question is about this selection: another one ends it
-    if asked != app.doc.sel { app.delete_ask = None; return; }
-    let impacts = deps::impact(&app.doc.project.data, &asked);
+    if asked != doc.sel { *delete_ask = None; return None; }
+    let impacts = deps::impact(&doc.project.data, &asked);
     let (enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
     let mut detach: Option<i64> = None;
     let (mut delete, mut keep) = (enter, esc);
-    let n = putiacnc_core::selection::unit_count(&app.doc.project.data, &asked);
+    let n = putiacnc_core::selection::unit_count(&doc.project.data, &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(ctx.screen_rect().center()).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
         if crate::csd::dialog_header(ui, &tr_n(n as u64, "Delete {n} object?", "Delete {n} objects?"), true) { keep = true; }
         // what is about to go, by name
-        let rows: Vec<String> = putiacnc_core::objects::rows(&app.doc.project.data).into_iter().filter(|r| r.shapes.iter().any(|i| asked.contains(i))).map(|r| r.label).collect();
+        let rows: Vec<String> = putiacnc_core::objects::rows(&doc.project.data).into_iter().filter(|r| r.shapes.iter().any(|i| asked.contains(i))).map(|r| r.label).collect();
         let shown = if rows.len() > 4 { format!("{}, …", rows[..4].join(", ")) } else { rows.join(", ") };
         ui.add(egui::Label::new(egui::RichText::new(shown).strong()).wrap(true));
         ui.add_space(4.0);
@@ -54,12 +59,14 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             if ui.button(if impacts.is_empty() { tr("Keep them") } else { tr("Cancel") }).on_hover_text(tr("Delete nothing (Esc)")).clicked() { keep = true; }
         });
     }));
+    let mut act = None;
     if let Some(op) = detach {
-        app.doc.hist.record(&app.doc.project.data);
-        if deps::detach(&mut app.doc.project.data, &asked, op) { app.touch(); }
+        doc.hist.record(&doc.project.data);
+        if deps::detach(&mut doc.project.data, &asked, op) { act = Some(DelAction::Detached); }
     }
-    if delete { app.delete_ask = None; app.delete_selection(); }
-    else if keep { app.delete_ask = None; }
+    if delete { *delete_ask = None; return Some(DelAction::Delete); }
+    if keep { *delete_ask = None; }
+    act
 }
 
 #[cfg(test)]
@@ -82,7 +89,7 @@ mod tests {
         a.doc.sel = [1].into_iter().collect();
         a.request_delete();
         assert_eq!(a.doc.project.data.loops.len(), 2, "nothing deleted yet");
-        assert_eq!(a.delete_ask, Some(a.doc.sel.clone()));
+        assert_eq!(a.ui.delete_ask, Some(a.doc.sel.clone()));
         // detach instead: the circle stays, out of the profile, and the question then offers a plain delete
         a.doc.hist.record(&a.doc.project.data);
         assert!(deps::detach(&mut a.doc.project.data, &a.doc.sel, op));
@@ -91,11 +98,11 @@ mod tests {
         a.do_undo();
         assert!(a.doc.project.data.loops[1].uses_operation(op), "undo brings the link back");
         // a shape no operation uses goes at once
-        a.delete_ask = None;
+        a.ui.delete_ask = None;
         a.doc.project.data.loops.push(shapes::new_point([5.0, 5.0], 0));
         a.doc.sel = [2].into_iter().collect();
         a.request_delete();
-        assert!(a.delete_ask.is_none());
+        assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.project.data.loops.len(), 2);
     }
 
@@ -106,11 +113,15 @@ mod tests {
         let mut a = app();
         a.doc.sel = [1].into_iter().collect();
         a.request_delete();
-        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Escape)], ..Default::default() }, |ctx| window(ctx, &mut a));
-        assert!(a.delete_ask.is_none());
+        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Escape)], ..Default::default() }, |ctx| {
+            if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
+        });
+        assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.project.data.loops.len(), 2);
         a.request_delete();
-        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Enter)], ..Default::default() }, |ctx| window(ctx, &mut a));
+        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Enter)], ..Default::default() }, |ctx| {
+            if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
+        });
         assert_eq!(a.doc.project.data.loops.len(), 1);
     }
 }

@@ -54,7 +54,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     assert_eq!((p.name.as_str(), p.post_name.as_deref(), p.post_error.as_ref(), p.same_id.as_ref(), p.rack.len()), ("TX-35 ATC", Some("TX-35 ATC"), None, None, 2));
     frames(&mut a, &ctx, 3);
     a.import_pending_machine(false);
-    assert!(a.libs.mach_import.is_none() && a.machines_open);
+    assert!(a.libs.mach_import.is_none() && a.ui.machines_open);
     assert_eq!(a.libs.mach_sel, "tx35");
     let folder = a.libs.mach_store.folder_of("tx35").expect("installed in its folder");
     assert!(folder.join("post.toml").is_file() && folder.join("machine.json").is_file());
@@ -100,14 +100,14 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     frames(&mut a, &ctx, 2);
 
     // 5. Test post: the window, and the report it shows (the --check-post report of the same machine)
-    a.test_post_open = true;
+    a.ui.test_post_open = true;
     frames(&mut a, &ctx, 3);
-    assert!(a.test_post_open);
+    assert!(a.ui.test_post_open);
     let r = putiacnc_core::post::check::check_machine(a.libs.machines.get("tx35").unwrap(), &folder.display().to_string(), putiacnc_core::Units::Metric).unwrap();
     assert!(r.summary.iter().any(|l| l.starts_with("property park_z = 29.52, the machine's: 31.5")), "{:?}", r.summary);
     assert!(r.program.iter().any(|l| l == "G43H1"), "{:?}", r.program);
-    a.test_post_open = false;
-    a.machines_open = false;
+    a.ui.test_post_open = false;
+    a.ui.machines_open = false;
     frames(&mut a, &ctx, 2);
     a.save_machines();
 
@@ -115,7 +115,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     a.start_generation();
     a.finish_generation();
     assert!(a.tp.output.is_some(), "{:?}", a.tp.gen_error);
-    a.export_split = putiacnc_core::split::Split::One;
+    a.ui.export_split = putiacnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
     a.finish_dialog(DlgKind::ExportGcode, gui.clone());
     for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }

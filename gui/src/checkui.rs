@@ -13,19 +13,21 @@ pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
 }
 
 /// The findings the bar under the view tabs speaks for: all but those about clamps, which have a bar of their own.
-pub fn bar_findings(app: &App) -> Vec<usize> {
-    if app.tp.output.is_none() { return vec![]; }
-    (0..app.tp.checks.len()).filter(|&i| !app.tp.checks[i].kind.about_clamps()).collect()
+pub fn bar_findings(app: &App) -> Vec<usize> { bar_findings_tp(&app.tp) }
+
+pub fn bar_findings_tp(tp: &crate::app::Toolpaths) -> Vec<usize> {
+    if tp.output.is_none() { return vec![]; }
+    (0..tp.checks.len()).filter(|&i| !tp.checks[i].kind.about_clamps()).collect()
 }
 
 /// The bar under the view tabs for the toolpath warnings: the first one in words, how many more there are, and the way to the list
 /// and to the place in the 3D preview. It cannot be dismissed; it is there while the warnings are.
-pub fn bar(ui: &mut egui::Ui, app: &mut App) {
-    let col = crate::msg::colour(crate::app::Level::Warning, app.theme.dark);
-    let ids = bar_findings(app);
+pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
+    let col = crate::msg::colour(crate::app::Level::Warning, chrome.theme.dark);
+    let ids = bar_findings_tp(tp);
     let Some(&first) = ids.first() else { return };
-    let n = app.tp.checks.len();
-    let f = &app.tp.checks[first];
+    let n = tp.checks.len();
+    let f = &tp.checks[first];
     let text = if ids.len() == 1 { f.msg.clone() } else { tr_f("{msg} (and {n} more)", &[("msg", &f.msg), ("n", &(ids.len() - 1))]) };
     let go = f.mv.is_some();
     let (mut show, mut list) = (false, false);
@@ -38,8 +40,8 @@ pub fn bar(ui: &mut egui::Ui, app: &mut App) {
             ui.add(egui::Label::new(egui::RichText::new(crate::widgets::localize(ui, &text)).color(col)).wrap(true));
         });
     });
-    if show { show_in_3d(app, first); }
-    if list { app.checks_open = !app.checks_open; if app.checks_open { app.check_sel = None; } }
+    if show { show_in_3d(tp, chrome, first); }
+    if list { chrome.checks_open = !chrome.checks_open; if chrome.checks_open { chrome.check_sel = None; } }
 }
 
 /// A warning sign in the 3D preview: a small dot on the exact spot, and a red triangle with a "!" standing over it. The picked
@@ -71,18 +73,17 @@ pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &st
     }
 }
 
-pub fn show_in_3d(app: &mut App, i: usize) {
-    let Some(mv) = app.tp.checks[i].mv else { return };
-    app.check_sel = Some(i);
-    app.v3.part = app.tp.check_parts.get(i).copied().unwrap_or(0);
-    app.v3.goto_mv = Some(mv);
-    app.show_in_3d();
-    let st = &mut app.v3;
-    st.playing = false;
+pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i: usize) {
+    let Some(mv) = tp.checks[i].mv else { return };
+    chrome.check_sel = Some(i);
+    chrome.v3.part = tp.check_parts.get(i).copied().unwrap_or(0);
+    chrome.v3.goto_mv = Some(mv);
+    if chrome.view_tab == crate::view3d::ViewTab::Design { chrome.view_tab = crate::view3d::ViewTab::Preview; }
+    chrome.v3.playing = false;
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.checks_open { return; }
+pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
+    if !chrome.checks_open { return; }
     let mut close = false;
     let mut show: Option<usize> = None;
     let mut goto: Option<usize> = None;
@@ -92,15 +93,15 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         if crate::csd::dialog_header(ui, tr("Toolpath warnings"), true) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         ui.add_space(8.0);
-        if app.tp.checks.is_empty() {
+        if tp.checks.is_empty() {
             ui.label(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp."));
         } else {
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap(true));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
-                let list: Vec<(usize, Finding)> = app.tp.checks.iter().cloned().enumerate().collect();
+                let list: Vec<(usize, Finding)> = tp.checks.iter().cloned().enumerate().collect();
                 for (i, f) in list {
-                    let sel = app.check_sel == Some(i);
+                    let sel = chrome.check_sel == Some(i);
                     egui::Frame::none().fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
                         .inner_margin(egui::Margin::symmetric(6.0, 5.0)).rounding(4.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -108,7 +109,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
                             crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                             ui.label(egui::RichText::new(f.kind.title()).strong().size(19.0));
-                            if app.tp.check_parts.get(i).is_some_and(|&p| p > 0) { ui.weak(tr("plug piece")); }
+                            if tp.check_parts.get(i).is_some_and(|&p| p > 0) { ui.weak(tr("plug piece")); }
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);
@@ -127,11 +128,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         });
     }));
-    if let Some(i) = show { show_in_3d(app, i); }
+    if let Some(i) = show { show_in_3d(tp, chrome, i); }
     if let Some(i) = goto {
-        if let Some(op) = app.tp.checks[i].op { if let Some(o) = app.doc.project.data.ops.get(op) { app.doc.project.data.act = o.id; app.tab = crate::app::RightTab::Ops; } }
+        if let Some(op) = tp.checks[i].op { if let Some(o) = doc.project.data.ops.get(op) { doc.project.data.act = o.id; chrome.tab = crate::app::RightTab::Ops; } }
     }
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.checks_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chrome.checks_open = false; }
 }
 
 /// A warning line: the painted triangle, then the text wrapped beside it, both in `col`.
@@ -146,7 +147,7 @@ pub fn warn_line(ui: &mut egui::Ui, col: Color32, text: &str) -> egui::Response 
 /// "Before you export": the warnings about the toolpath, asked once (only while there are some). Export anyway goes on to the export
 /// window and remembers these warnings; Review opens the list; Cancel goes back.
 pub fn export_gate(ctx: &egui::Context, app: &mut App) {
-    if !app.export_warn_open { return; }
+    if !app.ui.export_warn_open { return; }
     let (mut close, mut review, mut go) = (false, false, false);
     egui::Window::new("Before you export").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -179,9 +180,9 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
-    if go { app.export_ack = app.checks_key(); app.export_warn_open = false; app.export_gcode_dialog(); }
-    else if review { app.export_warn_open = false; app.checks_open = true; app.check_sel = None; }
-    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.export_warn_open = false; }
+    if go { app.ui.export_ack = app.checks_key(); app.ui.export_warn_open = false; app.export_gcode_dialog(); }
+    else if review { app.ui.export_warn_open = false; app.ui.checks_open = true; app.ui.check_sel = None; }
+    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.export_warn_open = false; }
 }
 
 #[cfg(test)]
@@ -194,7 +195,7 @@ mod tests {
         a.open(&format!("{}/../tests/data/outside_holes.project.json", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_some(), "{:?}", a.error);
+        assert!(a.tp.output.is_some(), "{:?}", a.ui.error);
         a
     }
 
@@ -208,26 +209,26 @@ mod tests {
         // nothing found: straight to the file chooser or the split window, never the question
         a.tp.checks.clear(); a.tp.checks_ver = a.tp.out_ver;
         a.export_gcode_dialog();
-        assert!(!a.export_warn_open);
-        a.export_open = false;
+        assert!(!a.ui.export_warn_open);
+        a.ui.export_open = false;
         // a warning: the question comes first and nothing is exported yet
         a.tp.checks = vec![finding(0, "Goes past the edge of the machine.")]; a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver;
         a.export_gcode_dialog();
-        assert!(a.export_warn_open && !a.export_open);
+        assert!(a.ui.export_warn_open && !a.ui.export_open);
         // "Export anyway": remembered, and the same warning does not ask again
-        a.export_ack = a.checks_key(); a.export_warn_open = false;
+        a.ui.export_ack = a.checks_key(); a.ui.export_warn_open = false;
         a.export_gcode_dialog();
-        assert!(!a.export_warn_open);
-        a.export_open = false;
+        assert!(!a.ui.export_warn_open);
+        a.ui.export_open = false;
         // a different warning asks again
         a.tp.checks = vec![finding(0, "Goes past the edge of the machine."), finding(0, "Another one.")]; a.tp.check_parts = vec![0, 0];
         a.export_gcode_dialog();
-        assert!(a.export_warn_open);
+        assert!(a.ui.export_warn_open);
         // warnings from an older toolpath do not count
-        a.export_warn_open = false;
+        a.ui.export_warn_open = false;
         a.tp.checks_ver = a.tp.out_ver.wrapping_sub(1);
         a.export_gcode_dialog();
-        assert!(!a.export_warn_open);
+        assert!(!a.ui.export_warn_open);
     }
 
     fn settled(a: &mut App) {

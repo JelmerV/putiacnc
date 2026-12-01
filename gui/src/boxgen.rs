@@ -70,14 +70,14 @@ const LW: f32 = 100.0;
 fn lw_now() -> f32 { crate::csd::dialog_w(LW) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.boxgen.open { app.ghost.clear_if("box"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "box") { app.tools.note = None; } return; }
+    if !app.tools.boxgen.open { app.canvas.ghost.clear_if("box"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "box") { app.tools.note = None; } return; }
     let spec = |a: &App| BoxSpec { w: a.tools.boxgen.w, d: a.tools.boxgen.d, h: a.tools.boxgen.h, t: a.doc.project.data.stock.t, finger: a.tools.boxgen.finger, clearance: a.tools.boxgen.clearance, lid: a.tools.boxgen.lid, div_w: a.tools.boxgen.div_w, div_d: a.tools.boxgen.div_d };
     let dia = crate::corners::cutter_dia(app.tools.boxgen.auto, app.inherited_cutter_dia(), app.tools.boxgen.dia);
     let relief = if app.tools.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
     let (s, dog, cut) = (spec(app), app.tools.boxgen.dogbone.then_some((dia, relief)), app.tools.boxgen.cut);
     let key: Vec<u64> = [s.w, s.d, s.h, s.t, s.finger, s.clearance, dog.map_or(0.0, |d| d.0)].iter().map(|v| crate::preview::bits(*v)).chain([s.lid as u64, cut as u64, s.div_w as u64, s.div_d as u64, app.tools.boxgen.tbone as u64]).collect();
     app.preview("box", &key, move |a| a.add_box(s, dog, cut));
-    let pnote = app.ghost.note_of("box").map(String::from);
+    let pnote = app.canvas.ghost.note_of("box").map(String::from);
     let thick = app.doc.project.data.stock.t;
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Box").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -153,7 +153,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.button(tr("OK")).on_hover_text(tr("Add the box to the drawing and close the window")).clicked() { apply = true; }
             if ui.button(tr("Cancel")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the plates in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the plates in the drawing while you change the values"));
             });
         });
         });
@@ -162,7 +162,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let dia = crate::corners::cutter_dia(app.tools.boxgen.auto, app.inherited_cutter_dia(), app.tools.boxgen.dia);
         let relief = if app.tools.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
     let (s, dog, cut) = (spec(app), app.tools.boxgen.dogbone.then_some((dia, relief)), app.tools.boxgen.cut);
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         if app.run_tool("box", |a| a.add_box(s, dog, cut)) { app.tools.boxgen.open = false; }
     }
     if close { app.tools.boxgen.open = false; }

@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn crash_banner_draws_with_open_folder_button() {
         let mut app = crate::app::App::new(None);
-        app.crash_report = Some(PathBuf::from("/tmp/crash-12345.txt"));
+        app.ui.crash_report = Some(PathBuf::from("/tmp/crash-12345.txt"));
         let ctx = egui::Context::default();
         let out = ctx.run(
             egui::RawInput {

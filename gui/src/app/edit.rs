@@ -24,10 +24,10 @@ impl App {
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).
     fn clear_fixed_notes(&mut self) {
-        if self.notes.is_empty() { return; }
-        if self.error.is_none() { self.notes.clear(); return; }
+        if self.ui.notes.is_empty() { return; }
+        if self.ui.error.is_none() { self.ui.notes.clear(); return; }
         let d = &self.doc.project.data;
-        let done: Vec<String> = self.notes.iter().filter(|(until, _)| match *until {
+        let done: Vec<String> = self.ui.notes.iter().filter(|(until, _)| match *until {
             NoteUntil::Fits(g) => match shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g))) {
                 Some(b) => (b[2] - b[0]) <= d.stock.w + 1e-6 && (b[3] - b[1]) <= d.stock.h + 1e-6,
                 None => true,
@@ -36,12 +36,12 @@ impl App {
             NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == g && x.text.is_some()),
         }).map(|(_, s)| s.clone()).collect();
         if done.is_empty() { return; }
-        self.notes.retain(|(_, s)| !done.contains(s));
-        if let Some(mut e) = self.error.take() {
+        self.ui.notes.retain(|(_, s)| !done.contains(s));
+        if let Some(mut e) = self.ui.error.take() {
             let level = self.banner_level_with(&e);
             for s in &done { e = e.replacen(s.as_str(), "", 1); }
             let e = e.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !e.is_empty() { self.banner_level = level.map(|l| (l, e.clone())); self.error = Some(e); }
+            if !e.is_empty() { self.ui.banner_level = level.map(|l| (l, e.clone())); self.ui.error = Some(e); }
         }
     }
 
@@ -51,16 +51,16 @@ impl App {
     pub(super) fn note_empty_ops(&mut self) {
         let d = &self.doc.project.data;
         let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
-        let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.empty_ops.contains(id)).collect();
+        let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.ui.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
             let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::operation_name(&d.ops[k]))).unwrap_or_default();
-            self.note = Some(if fresh.len() == 1 {
+            self.ui.note = Some(if fresh.len() == 1 {
                 tr_f("Operation {op} has no shapes now but keeps its settings: select shapes and press \"Use selected shapes\" in it", &[("op", &name(fresh[0]))])
             } else {
                 tr_f("{n} operations have no shapes now but keep their settings", &[("n", &fresh.len())])
             });
         }
-        self.empty_ops = empty;
+        self.ui.empty_ops = empty;
     }
 
     /// Undo the last change of any kind (Edit menu, Ctrl+Z).
@@ -130,22 +130,15 @@ impl App {
     pub fn close_tool_windows(&mut self) { self.tools.close_selection(); }
 
     /// Shows `msg` in the banner at the given level.
-    pub fn say(&mut self, level: Level, msg: String) {
-        self.banner_level = Some((level, msg.clone()));
-        self.error = Some(msg);
-    }
+    pub fn say(&mut self, level: Level, msg: String) { self.ui.say(level, msg); }
 
     fn banner_level_with(&self, msg: &str) -> Option<Level> {
-        self.banner_level.as_ref().filter(|(_, m)| m == msg).map(|(l, _)| *l)
+        self.ui.banner_level.as_ref().filter(|(_, m)| m == msg).map(|(l, _)| *l)
     }
 
     /// The level of the message now in the banner.
-    pub fn banner_level_now(&self) -> Level {
-        match (&self.banner_level, &self.error) {
-            (Some((l, m)), Some(e)) if m == e => *l,
-            _ => Level::Error,
-        }
-    }
+    #[cfg(test)]
+    pub fn banner_level_now(&self) -> Level { self.ui.banner_level_now() }
 
     /// The Text window with whatever it was doing: a text being edited goes back as it was.
     pub fn close_text_window(&mut self) { self.tools.close_text(); }
@@ -171,7 +164,7 @@ impl App {
     /// Opens the window of a selection tool. Only one tool is active at a time, so every other tool window closes, the Text tool too.
     pub fn open_tool_window(&mut self, w: ToolWin) {
         self.close_tool_windows();
-        if self.mode == Mode::Text { self.mode = Mode::Select; }
+        if self.canvas.mode == Mode::Text { self.canvas.mode = Mode::Select; }
         self.close_text_window();
         match w {
             ToolWin::Align => self.tools.align.open = true,
@@ -290,7 +283,7 @@ impl App {
     /// Mirrors the selection about its own centre, left to right or top to bottom (Modify menu).
     pub fn mirror_selection(&mut self, left_right: bool) {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
-        self.rotate_mode = false;
+        self.canvas.rotate_mode = false;
         self.doc.hist.record_named(&self.doc.project.data, if left_right { putiacnc_core::i18n::tr("Mirror left to right") } else { putiacnc_core::i18n::tr("Mirror top to bottom") });
         let sel = self.doc.sel.clone();
         let d = &mut self.doc.project.data;
@@ -303,8 +296,8 @@ impl App {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
         let d = &self.doc.project.data;
         let Some(b) = shapes::bbox_many(self.doc.sel.iter().filter_map(|&i| d.loops.get(i))) else { return };
-        self.rotate_mode = false;
-        self.rot_pivot = None;
+        self.canvas.rotate_mode = false;
+        self.canvas.rot_pivot = None;
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]));
         let sel = self.doc.sel.clone();
         let d = &mut self.doc.project.data;
@@ -316,15 +309,15 @@ impl App {
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
     pub fn start_rotate(&mut self) {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
-        self.mode = Mode::Select;
-        self.rot_sel = self.doc.sel.clone();
-        self.rot_pivot = None;
-        self.rotate_mode = true;
+        self.canvas.mode = Mode::Select;
+        self.canvas.rot_sel = self.doc.sel.clone();
+        self.canvas.rot_pivot = None;
+        self.canvas.rotate_mode = true;
     }
 
     pub fn nudge(&mut self, dx: f64, dy: f64) {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
-        self.rotate_mode = false;
+        self.canvas.rotate_mode = false;
         self.doc.hist.record(&self.doc.project.data);
         for &i in &self.doc.sel { shapes::translate(&mut self.doc.project.data.loops[i], dx, dy); }
         self.touch();
@@ -344,17 +337,17 @@ impl App {
         self.doc.project.data.loops.push(l);
         self.doc.sel.clear();
         // drawing a shape hands control back to the select tool
-        self.mode = Mode::Select;
-        self.poly.clear();
+        self.canvas.mode = Mode::Select;
+        self.canvas.poly.clear();
         self.doc.sel.insert(self.doc.project.data.loops.len() - 1);
         self.touch();
     }
 
     /// The object snap point near `p`, if object snap is on and one is close.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
-        if !self.osnap_on { return None; }
+        if !self.canvas.osnap_on { return None; }
         let st = &self.doc.project.data.stock;
-        crate::osnap::find(&self.doc.project.data.loops, &self.snap_skip, (st.w, st.h), p, self.snap_tol_mm)
+        crate::osnap::find(&self.doc.project.data.loops, &self.canvas.snap_skip, (st.w, st.h), p, self.canvas.snap_tol_mm)
     }
 
     pub fn snap(&self, p: [f64; 2]) -> [f64; 2] {
@@ -363,8 +356,8 @@ impl App {
     }
 
     pub fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
-        if self.snap_on && self.snap_mm > 1e-6 {
-            [(p[0] / self.snap_mm).round() * self.snap_mm, (p[1] / self.snap_mm).round() * self.snap_mm]
+        if self.canvas.snap_on && self.canvas.snap_mm > 1e-6 {
+            [(p[0] / self.canvas.snap_mm).round() * self.canvas.snap_mm, (p[1] / self.canvas.snap_mm).round() * self.canvas.snap_mm]
         } else { p }
     }
 }
@@ -376,12 +369,12 @@ const GRID_IN_MM: f64 = 25.4 / 32.0;
 impl App {
     /// A grid size nobody has changed follows the display units: 1 mm in millimetres, 1/32 in in inches. A size the user chose is kept.
     pub fn sync_grid_units(&mut self) {
-        if self.grid_units_in == Some(self.disp_in) { return; }
-        let was_in = self.grid_units_in.unwrap_or(false);
-        self.grid_units_in = Some(self.disp_in);
+        if self.ui.grid_units_in == Some(self.ui.disp_in) { return; }
+        let was_in = self.ui.grid_units_in.unwrap_or(false);
+        self.ui.grid_units_in = Some(self.ui.disp_in);
         let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-        if self.disp_in && near(self.snap_mm, GRID_MM) { self.snap_mm = GRID_IN_MM; }
-        else if !self.disp_in && was_in && near(self.snap_mm, GRID_IN_MM) { self.snap_mm = GRID_MM; }
+        if self.ui.disp_in && near(self.canvas.snap_mm, GRID_MM) { self.canvas.snap_mm = GRID_IN_MM; }
+        else if !self.ui.disp_in && was_in && near(self.canvas.snap_mm, GRID_IN_MM) { self.canvas.snap_mm = GRID_MM; }
     }
 }
 
@@ -392,22 +385,22 @@ mod grid_unit_tests {
     #[test]
     fn the_default_grid_follows_the_display_units() {
         let mut a = App::new(None);
-        a.disp_in = false;
-        a.grid_units_in = None;
-        a.snap_mm = 1.0;
+        a.ui.disp_in = false;
+        a.ui.grid_units_in = None;
+        a.canvas.snap_mm = 1.0;
         a.sync_grid_units();
-        assert_eq!(a.snap_mm, 1.0);
-        a.disp_in = true;
+        assert_eq!(a.canvas.snap_mm, 1.0);
+        a.ui.disp_in = true;
         a.sync_grid_units();
-        assert!((a.snap_mm - 25.4 / 32.0).abs() < 1e-9);
-        a.disp_in = false;
+        assert!((a.canvas.snap_mm - 25.4 / 32.0).abs() < 1e-9);
+        a.ui.disp_in = false;
         a.sync_grid_units();
-        assert_eq!(a.snap_mm, 1.0);
+        assert_eq!(a.canvas.snap_mm, 1.0);
         // a size the user chose stays
-        a.snap_mm = 5.0;
-        a.disp_in = true;
+        a.canvas.snap_mm = 5.0;
+        a.ui.disp_in = true;
         a.sync_grid_units();
-        assert_eq!(a.snap_mm, 5.0);
+        assert_eq!(a.canvas.snap_mm, 5.0);
     }
 }
 
