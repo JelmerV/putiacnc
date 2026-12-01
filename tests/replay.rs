@@ -79,6 +79,28 @@ fn a_pens_rest_is_read_in_the_unit_of_the_controller() {
     }
 }
 
+/// The replay works out where the job's zero is from the stock on its own (it shares no code with the generator), so the two are held
+/// to each other here: for every corner and the centre, the cuts the text makes are where the generator cut them.
+#[test]
+fn every_work_zero_replays_where_the_generator_cuts() {
+    let base = sample("two_ops_toolchange");
+    assert!(base.stock.w != base.stock.h, "a stock that is not square tells the corners apart");
+    let bounds = |ms: &mut dyn Iterator<Item = [f64; 3]>| ms.fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+    for zr in ["ll", "lr", "ul", "ur", "c"] {
+        let mut d = base.clone();
+        d.stock.zr = zr.into();
+        for units in [Units::Metric, Units::Imperial] {
+            let o = generate(&d, units).unwrap();
+            let bad = common::replay_problems(&d, &o, units);
+            assert!(bad.is_empty(), "{zr} ({units:?}): {bad:?}");
+            let r = replay(&o.lines, &d);
+            let rb = bounds(&mut r.moves.iter().filter(|m| m.cut).map(|m| m.to));
+            let gb = bounds(&mut o.moves.iter().filter(|m| m.cut).map(|m| m.to));
+            assert!(rb.iter().zip(&gb).all(|(a, b)| (a - b).abs() < 0.01), "{zr} ({units:?}): the replay cuts within {rb:?}, the generator within {gb:?}");
+        }
+    }
+}
+
 #[test]
 fn lines_that_cannot_be_placed_are_listed_not_guessed() {
     let d = sample("outside_holes");

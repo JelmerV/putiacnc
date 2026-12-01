@@ -55,7 +55,9 @@ ProjectData ──► toolpath::generate ──► Program (IR: events) ──�
 **The independence rule:** `verify`, `replay` and `crosscheck`'s reader see only the final text. They share no code with `toolpath`
 or the posts (not even a number parser), so a mistake in the generator or a post cannot hide itself in the check. `crosscheck` gets
 the program's events from the generator, but pairs moves by order, never through the post's source map, which a broken post could
-get wrong.
+get wrong. What the replay needs from the project (where the work zero is, how a stop line carries its message, a tool's name as a
+comment writes it) it works out itself; the move record it builds, like the generator, is plain data in `moves`. `tests/independence.rs`
+reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into `toolpath` or `post`, naming the line.
 
 ## Core crate (`src/`)
 
@@ -68,6 +70,7 @@ get wrong.
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
 | `toolpath` | `generate(&ProjectData, Units) -> Output`: profile, pocket, V-carve, drill, inlay, tabs, lead-in; the emitter pushes the program as events, with the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect branches. |
+| `moves` | The move record (`Move`: from, to, cut, time, pass, operation, which tool): built by the generator and by the replay, used by the timing (`motion`), the simulation and the 3D preview. Plain data in a module of its own so the replay need not reach into `toolpath`. |
 | `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`; the design: `docs/devlog/post-processors-and-machines/spec.md`). |
 | `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
 | `post` | Post-processors: the `Post` trait and `Caps`, the engine that loads a post package (TOML manifest, `manifest.rs`; templates checked at load, `template.rs`) and renders a program with it (`engine.rs`: arc fitting, handlers, word modes, start/end code, line numbers, a source map), number formats and text filters (`text.rs`), and the five built-in dialects as embedded packages (`builtin/<name>/post.toml`). `machine.rs` picks a machine's post (its built-in, or its own package carried in the machine copy) and `check.rs` lints one (`putia-gcode --check-post`, and the machine manager's Test post: `check_machine`). `props.rs` holds the one check of a property value that the export and the machine manager's form share, reads a form field in the app's units and carries values over when a machine's post changes; `describe.rs` says what a post means in words (its capabilities in one line, the export window's warnings). How to write one: `docs/posts/authoring.md`. |

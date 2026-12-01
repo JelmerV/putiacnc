@@ -8,8 +8,13 @@
 //! What the text does not say is read from the comments the generator writes: `(Operation k: ...)` for the operation,
 //! `(Tool: name)` for the tool in the spindle (an operation's second tool shows as `alt`), `(Pass n)` and `(Pass n, levelling lap)`.
 //! Lines it cannot place (machine coordinates with `G53`, relative moves, radius arcs) are listed in `unknown`, not guessed at.
-use crate::model::ProjectData;
-use crate::toolpath::{stop_message, tool_label, zero_offsets, Move};
+//!
+//! The independence rule (`ARCHITECTURE.md`): this module reads the final text and shares no code with `toolpath` or the posts, so a
+//! mistake in the generator or a post shows in the preview instead of agreeing with itself. Where the work zero is, how a stop line
+//! carries its message and how a tool's name looks in a comment are worked out here; `tests/independence.rs` fails on an import of
+//! either. The move record itself is plain data in `moves`.
+use crate::model::{ProjectData, Stock};
+use crate::moves::Move;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
@@ -86,6 +91,44 @@ fn split(line: &str) -> (Vec<(char, f64)>, Vec<String>) {
     (words, comments)
 }
 
+/// Where the job's XY zero is on the drawing, from the stock: the text's X0 Y0 is this point. `zr` names a corner of the stock, its
+/// first letter lower or upper (Y at 0 or at the stock's height), its second left or right (X at 0 or at the width); `c` is the centre.
+/// Anything else is the lower-left corner.
+fn work_zero(st: &Stock) -> (f64, f64) {
+    match st.zr.as_str() {
+        "lr" => (st.w, 0.0),
+        "ul" => (0.0, st.h),
+        "ur" => (st.w, st.h),
+        "c" => (st.w / 2.0, st.h / 2.0),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// A tool's name as a comment in the text carries it, to know the tool a `(Tool: …)` comment names: an inch mark (`"` or `″`)
+/// becomes `in`, a bracket `-` (it would end the comment), and only plain ASCII without control characters is left.
+fn name_in_comment(name: &str) -> String {
+    let mut s = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            '"' | '″' => s.push_str("in"),
+            '(' | ')' => s.push('-'),
+            c if c.is_ascii() && !c.is_ascii_control() => s.push(c),
+            _ => {}
+        }
+    }
+    s
+}
+
+/// The message of a stop line (`M0`) whose comments give none: what follows the `M0` word, without the marks of a `;` comment
+/// (`M0 ; message`) or a bracketed one (`M0 (message)`), or as it stands for a controller that shows everything after `M0`
+/// (`M0 message`, Marlin). `None` when nothing follows.
+fn stop_text(line: &str) -> Option<&str> {
+    let rest = line.trim_end().strip_prefix("M0 ")?;
+    if let Some(m) = rest.strip_prefix("; ") { return Some(m); }
+    if let Some(m) = rest.strip_prefix('(') { return Some(m.strip_suffix(')').unwrap_or(m)); }
+    Some(rest).filter(|m| !m.is_empty())
+}
+
 /// The tool name in a `(Tool: name)` or `(Tool 2: name)` comment.
 fn tool_in(comment: &str) -> Option<String> {
     let r = comment.strip_prefix("Tool")?;
@@ -99,14 +142,14 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
     let (rapid, tsc) = (machine.rapid.max(1.0), machine.tsc);
     let rates = machine.rates();
     let st = &data.stock;
-    let (ox, oy) = zero_offsets(st);
+    let (ox, oy) = work_zero(st);
     let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
     // seconds per unit of G4's P, as the controller reads it (the post's caps.dwell, a fact about the controller): Marlin in milliseconds;
     // GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC in seconds
     let p_secs = data.dwell_p_seconds();
     // per operation: the labels of its tool and its second tool
     let labels: Vec<(String, Option<String>, Option<String>)> = data.ops.iter().map(|o| {
-        let name = |id: &str| data.tools.iter().find(|t| t.id == id).map(|t| tool_label(&t.name)).unwrap_or_default();
+        let name = |id: &str| data.tools.iter().find(|t| t.id == id).map(|t| name_in_comment(&t.name)).unwrap_or_default();
         (name(&o.p.tool), o.p.second_tool().map(name), o.p.detail_tool().map(name))
     }).collect();
 
@@ -159,7 +202,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
                 1003 | 1004 => { r.moves.push(zero(pos, op, pass, 0.0)); r.info.push(Info { line: li, kind: Kind::Spindle(true) }); }
                 1005 => { r.moves.push(zero(pos, op, pass, 0.0)); r.info.push(Info { line: li, kind: Kind::Spindle(false) }); }
                 1000 | 1001 => {
-                    let msg = comments.iter().find(|c| !c.is_empty()).cloned().or_else(|| stop_message(text.trim()).map(String::from)).unwrap_or_default();
+                    let msg = comments.iter().find(|c| !c.is_empty()).cloned().or_else(|| stop_text(text.trim()).map(String::from)).unwrap_or_default();
                     r.moves.push(zero(pos, op, pass, 0.0));
                     r.info.push(Info { line: li, kind: Kind::Stop(msg) });
                 }
@@ -222,4 +265,37 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
 fn zero(pos: [f64; 3], op: usize, pass: usize, dt: f64) -> Move {
     let at = [pos[0], pos[1], if pos[2].is_nan() { 0.0 } else { pos[2] }];
     Move { from: at, to: at, cut: false, dt: dt.max(1e-7), feed: 0.0, stop: true, pass, op, alt: false, det: false, lap: false }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_work_zero_is_the_corner_the_stock_names() {
+        let mut st = Stock { w: 300.0, h: 200.0, t: 12.0, mat: "wood".into(), cut: String::new(), zr: String::new(), zm: "top".into(), zh: 0.0 };
+        for (zr, want) in [("ll", (0.0, 0.0)), ("lr", (300.0, 0.0)), ("ul", (0.0, 200.0)), ("ur", (300.0, 200.0)), ("c", (150.0, 100.0)), ("", (0.0, 0.0)), ("xx", (0.0, 0.0))] {
+            st.zr = zr.into();
+            assert_eq!(work_zero(&st), want, "{zr:?}");
+        }
+    }
+
+    #[test]
+    fn a_tool_name_is_matched_as_a_comment_carries_it() {
+        assert_eq!(name_in_comment("6 mm flat end mill"), "6 mm flat end mill");
+        assert_eq!(name_in_comment("1/4\" V-bit (60°)"), "1/4in V-bit -60-");
+        assert_eq!(name_in_comment("3″ ball\tnose é"), "3in ballnose ");
+    }
+
+    #[test]
+    fn a_stop_message_is_read_in_each_form_a_controller_shows() {
+        assert_eq!(stop_text("M0 ; Change tool to 3 mm"), Some("Change tool to 3 mm"));
+        assert_eq!(stop_text("M0 (Flip the stock)"), Some("Flip the stock"));
+        assert_eq!(stop_text("M0 (unclosed"), Some("unclosed"));
+        assert_eq!(stop_text("M0 Change tool to 3 mm  "), Some("Change tool to 3 mm"));
+        assert_eq!(stop_text("M0"), None);
+        assert_eq!(stop_text("M0   "), None);
+        assert_eq!(stop_text("M1 Look"), None, "the text after the word is read on M0 only (an M1 gives its message in a comment)");
+        assert_eq!(stop_text("G0 X0"), None);
+    }
 }
