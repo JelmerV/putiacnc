@@ -409,6 +409,9 @@ mod matrix {
             Case { slug: "opt-tabs-helix", make: tabs_helix, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "opt-ramp-so-45", make: |_| pocket_ramp_so(45.0), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "opt-ramp-so-50", make: |_| pocket_ramp_so(50.0), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // toolpath-pipeline phase 5: corner relief (dogbone and T-bone) on a pocket and an inside profile with 90° and 60° corners
+            Case { slug: "opt-corners-dogbone", make: |_| corners_relief("dogbone"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            Case { slug: "opt-corners-tbone", make: |_| corners_relief("tbone"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
         ]
     }
 
@@ -446,6 +449,8 @@ mod matrix {
     #[test] fn golden_opt_tabs_helix() { check_case("opt-tabs-helix"); }
     #[test] fn golden_opt_ramp_so_45() { check_case("opt-ramp-so-45"); }
     #[test] fn golden_opt_ramp_so_50() { check_case("opt-ramp-so-50"); }
+    #[test] fn golden_opt_corners_dogbone() { check_case("opt-corners-dogbone"); }
+    #[test] fn golden_opt_corners_tbone() { check_case("opt-corners-tbone"); }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
@@ -814,6 +819,26 @@ mod matrix {
             o.p.ramp = true; o.p.depth = 3.0; o.p.pass_depth = Some(1.5);
             o.p.custom = Some(CustomFeeds { so: Some(so), ..Default::default() });
         }
+        d
+    }
+
+    /// Corner relief (`dogbone` or `tbone`) on a 40 x 20 mm pocket and an inside profile with 90° and 60° corners (6 mm flat cutter).
+    fn corners_relief(style: &str) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 110.0; d.stock.h = 60.0; d.stock.t = 10.0;
+        let t6 = tool_id(&d, "6 mm flat end mill");
+        for (id, kind) in [(1, "pocket"), (2, "inside")] {
+            let mut p = shapes::default_op_params(&t6);
+            p.kind = kind.into(); p.depth = 4.0; p.pass_depth = Some(2.0); p.ramp = false;
+            p.corners = Some(style.into());
+            d.ops.push(Operation { name: String::new(), id, p });
+        }
+        // Op 1: 40 x 20 mm rectangular pocket (90° corners, distinct wall lengths for T-bone wall choice)
+        d.loops.push(shapes::new_rect([10.0, 15.0], [50.0, 35.0], 0.0, 1));
+        // Op 2: inside profile with 90° corners at (60, 15) and (60, 40), a 60° corner at (100, 15), and a 120° corner at top-right
+        let top_right_x = 100.0 - 25.0 / 3.0_f64.sqrt();
+        d.loops.push(shapes::new_poly(&[[60.0, 15.0], [100.0, 15.0], [top_right_x, 40.0], [60.0, 40.0]], true, 2).unwrap());
+        d.oid = 2; d.act = 1;
         d
     }
 
