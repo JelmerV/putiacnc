@@ -10,6 +10,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
+pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64);
+pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
+pub type StaleMemo = Memo<(u64, u64, bool), Option<BTreeSet<usize>>>;
+
 /// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
 pub struct Toolpaths {
     pub output: Option<Arc<Output>>,
@@ -25,7 +29,7 @@ pub struct Toolpaths {
     pub gen_pending: bool,
     /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
     /// when it finishes), with the version it was started for and when.
-    pub gen_job: Option<Job<(Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64)>>,
+    pub gen_job: Option<Job<GenResult>>,
     pub gen_started: Option<Instant>,
     pub gen_error: Option<String>,
     pub gen_ms: f64,
@@ -41,8 +45,8 @@ pub struct Toolpaths {
     /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
     /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
     pub clamp_hits: Vec<(usize, Vec<usize>)>,
-    pub checks_job: Option<Job<(u64, Vec<(usize, putiacnc_core::checks::Finding)>)>>,
-    pub stale_memo: RefCell<Memo<(u64, u64, bool), Option<BTreeSet<usize>>>>,
+    pub checks_job: Option<Job<ChecksResult>>,
+    pub stale_memo: RefCell<StaleMemo>,
     pub timing_memo: RefCell<Memo<(u64, usize), Option<Timing>>>,
     /// Snapshots taken when starting Export or Setup sheet, and the active background export job.
     pub export_snap: Option<ExportSnapshot>,

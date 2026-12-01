@@ -19,6 +19,10 @@ const GUI_TEST_ONLY: &[&str] = &[
     "walkthrough.rs",
 ];
 
+const CORE_TEST_ONLY: &[&str] = &[
+    "post/tests.rs",
+];
+
 fn gui_src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
 }
@@ -359,13 +363,40 @@ fn mut_app_functions_allowlist() {
 }
 
 #[test]
-fn baseline_unwrap_counts() {
+fn no_unwrap_outside_tests_and_toolpath() {
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let clippy_toml = std::fs::read_to_string(repo_root.join("clippy.toml"))
+        .expect("clippy.toml must exist at workspace root");
+    assert!(
+        clippy_toml.contains("allow-unwrap-in-tests = true"),
+        "clippy.toml must enable allow-unwrap-in-tests = true"
+    );
+
+    for crate_root in [
+        "src/lib.rs",
+        "src/bin/putia-gcode.rs",
+        "src/bin/putia-i18n.rs",
+        "gui/src/main.rs",
+    ] {
+        let src = std::fs::read_to_string(repo_root.join(crate_root))
+            .unwrap_or_else(|e| panic!("cannot read {crate_root}: {e}"));
+        assert!(
+            src.contains("#![deny(clippy::unwrap_used)]"),
+            "{crate_root} must declare #![deny(clippy::unwrap_used)]"
+        );
+        assert!(
+            !src.contains("clippy::too_many_arguments") && !src.contains("clippy::type_complexity"),
+            "{crate_root} must not keep crate-wide too_many_arguments or type_complexity allows"
+        );
+    }
+
     let mut core_hits = Vec::new();
     let mut core_files = Vec::new();
     collect_rs(&core_src(), &mut core_files);
     core_files.sort();
     for f in core_files {
         let rel = f.strip_prefix(core_src()).unwrap().to_string_lossy().replace('\\', "/");
+        if rel == "toolpath.rs" || CORE_TEST_ONLY.contains(&rel.as_str()) { continue; }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for line in find_pattern(&clean, ".unwrap()") {
             core_hits.push(format!("src/{rel}:{line}"));
@@ -385,8 +416,6 @@ fn baseline_unwrap_counts() {
         }
     }
 
-    eprintln!("app_lint .unwrap() outside tests: core {}, gui {}", core_hits.len(), gui_hits.len());
-    // Phase 0 baseline (core 71, gui 22); Phase 6 denies clippy::unwrap_used outside tests.
-    assert!(core_hits.len() <= 71, "core .unwrap() grew to {}", core_hits.len());
-    assert!(gui_hits.len() <= 22, "gui .unwrap() grew to {}", gui_hits.len());
+    assert!(core_hits.is_empty(), "production .unwrap() in core outside src/toolpath.rs:\n{}", core_hits.join("\n"));
+    assert!(gui_hits.is_empty(), "production .unwrap() in gui:\n{}", gui_hits.join("\n"));
 }

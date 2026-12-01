@@ -67,7 +67,7 @@ fn cuts(loops: &[LoopData], target: usize, p: &[P], closed: bool) -> Vec<f64> {
             }
         }
     }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    out.sort_by(f64::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
     // on a closed path the end of the last segment is the start of the first
     if closed && out.len() > 1 && (out[0] + n as f64 - out[out.len() - 1]).abs() < 1e-7 { out.pop(); }
@@ -110,7 +110,7 @@ pub fn plan_trim(loops: &[LoopData], target: usize, at: P) -> Option<TrimPlan> {
     if closed {
         if c.len() < 2 { return None; }
         // the cut just before the click and the one just after (wrapping around)
-        let a = c.iter().copied().rev().find(|&x| x <= s + e).unwrap_or(*c.last().unwrap());
+        let a = c.iter().copied().rev().find(|&x| x <= s + e).unwrap_or(c[c.len() - 1]);
         let b = c.iter().copied().find(|&x| x > s + e).unwrap_or(c[0]);
         let fwd = |from: f64, to: f64| { let d = to - from; if d < 0.0 { d + nf } else { d } };
         let between = |from: f64, to: f64| -> Vec<P> {

@@ -86,6 +86,7 @@ impl State {
         if let Some((file,guard))=self.adopted.take() {let _=fs::remove_file(&file);drop(guard);let _=fs::remove_file(lock_path(&file));}
         self.next=Instant::now()+Duration::from_secs(30);
     }
+    #[allow(clippy::too_many_arguments)] // Periodic recovery tick taking project state and user preferences
     pub fn tick(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str,modified:bool,enabled:bool,seconds:u64,busy:bool) {
         self.poll();
         if !modified {if self.armed || self.adopted.is_some(){self.clear();}return;}

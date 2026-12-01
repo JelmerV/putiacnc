@@ -55,7 +55,7 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
         let horiz = k == 6;
         let ax = |bb: [f64; 4]| if horiz { (bb[0], bb[2]) } else { (bb[1], bb[3]) };
         let mut items: Vec<(usize, f64, f64)> = units.iter().enumerate().filter_map(|(n, u)| ubox(d, u).map(|bb| { let (lo, hi) = ax(bb); (n, lo, hi) })).collect();
-        items.sort_by(|p, q| (p.1 + p.2).partial_cmp(&(q.1 + q.2)).unwrap());
+        items.sort_by(|p, q| (p.1 + p.2).total_cmp(&(q.1 + q.2)));
         let (lo, hi) = ax(b);
         let total: f64 = items.iter().map(|t| t.2 - t.1).sum();
         let gap = (hi - lo - total) / (items.len() - 1) as f64;

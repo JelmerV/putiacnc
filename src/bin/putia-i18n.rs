@@ -5,6 +5,7 @@
 //!   putia-i18n review <code> [file.csv]   write a table to read a translation in a spreadsheet: where each text is, the English, the translation,
 //!                                         and an empty Correction column (default file: <code>-review.csv)
 //!   putia-i18n apply <code> <file.csv>    put the filled Correction cells of such a table into locales/<code>.json
+#![deny(clippy::unwrap_used)]
 use putiacnc_core::i18n_tools::{check, scan, sync_json, template_json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,14 +18,20 @@ fn main() {
         let p = root.join("locales").join(format!("{code}.json"));
         std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     };
+    let write_or_exit = |p: &std::path::Path, text: String| {
+        if let Err(e) = std::fs::write(p, text) {
+            eprintln!("cannot write {}: {e}", p.display());
+            std::process::exit(1);
+        }
+    };
     match args.first().map(String::as_str) {
         Some("extract") => {
-            std::fs::write(root.join("locales/template.json"), template_json(&found)).unwrap();
+            write_or_exit(&root.join("locales/template.json"), template_json(&found));
             println!("{} texts written to locales/template.json", found.len());
         }
         Some("sync") => {
             let Some(code) = args.get(1) else { eprintln!("sync needs a language code, like `sync it`"); std::process::exit(2) };
-            std::fs::write(root.join("locales").join(format!("{code}.json")), sync_json(&found, &read(code))).unwrap();
+            write_or_exit(&root.join("locales").join(format!("{code}.json")), sync_json(&found, &read(code)));
             let r = check(&found, &read(code));
             println!("locales/{code}.json: {} of {} texts still to translate", r.missing.len(), found.len());
         }
@@ -53,7 +60,7 @@ fn main() {
             rows.sort_by(|a, b| a.0.cmp(&b.0)); // by file, in the order of the code within one
             let mut csv = String::from("Where,English,English (for one),Translation,Correction,Note\n");
             for (file, key, one, t) in &rows { csv += &format!("{},{},{},{},,\n", cell(file), cell(key), cell(one), cell(t)); }
-            std::fs::write(&out, csv).unwrap();
+            write_or_exit(std::path::Path::new(&out), csv);
             println!("{} texts written to {out}", rows.len());
         }
         Some("apply") => {
@@ -70,7 +77,7 @@ fn main() {
                 if !found.iter().any(|f| &f.key == k) { unknown += 1; println!("  not a text of the program (skipped): {k}"); continue; }
                 if tr.get(k).map(String::as_str) != Some(v.as_str()) { tr.insert(k.clone(), v.clone()); changed += 1; }
             }
-            std::fs::write(root.join("locales").join(format!("{code}.json")), sync_json(&found, &tr)).unwrap();
+            write_or_exit(&root.join("locales").join(format!("{code}.json")), sync_json(&found, &tr));
             println!("locales/{code}.json: {changed} texts changed, {unknown} skipped; run `putia-i18n check {code}` next");
         }
         _ => { eprintln!("usage: putia-i18n extract | sync <code> | check [<code>] | review <code> [file.csv] | apply <code> <file.csv>"); std::process::exit(2); }

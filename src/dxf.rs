@@ -195,6 +195,8 @@ enum Item { Path(Path), Circle(P, f64) }
 fn flip(e: &Ent) -> bool { e.f(230).is_some_and(|z| z < 0.0) }
 
 /// `lays` holds the layer of every item of `out`; an entity on layer "0" takes the layer of the block reference that holds it.
+// Recursive DXF block walker: carries the transform, recursion depth, inherited layer, and three output collectors.
+#[allow(clippy::too_many_arguments)]
 fn entities(ents: &[Ent], doc: &Doc, m: &M, depth: usize, out: &mut Vec<Item>, lays: &mut Vec<String>, inherit: &str, skipped: &mut BTreeMap<String, usize>) {
     let mut i = 0;
     while i < ents.len() {
@@ -319,8 +321,8 @@ fn join(paths: Vec<Path>) -> Vec<Path> {
             let mut grew = false;
             for k in 0..open.len() {
                 let Some(p) = open[k].as_ref() else { continue };
-                let (cs, ce) = (chain.pts[0], *chain.pts.last().unwrap());
-                let (ps, pe) = (p.pts[0], *p.pts.last().unwrap());
+                let (cs, ce) = (chain.pts[0], chain.pts[chain.pts.len() - 1]);
+                let (ps, pe) = (p.pts[0], p.pts[p.pts.len() - 1]);
                 let mut add: Option<Vec<P>> = None;
                 let mut front = false;
                 if near(ce, ps) { add = Some(p.pts[1..].to_vec()); }
@@ -336,7 +338,7 @@ fn join(paths: Vec<Path>) -> Vec<Path> {
             }
             if !grew { break; }
         }
-        if chain.pts.len() > 2 && near(chain.pts[0], *chain.pts.last().unwrap()) { chain.pts.pop(); chain.closed = true; }
+        if chain.pts.len() > 2 && near(chain.pts[0], chain.pts[chain.pts.len() - 1]) { chain.pts.pop(); chain.closed = true; }
         done.push(chain);
     }
     done

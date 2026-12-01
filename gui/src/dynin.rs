@@ -153,7 +153,7 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
     { let now = ctx.frame_nr(); ctx.data_mut(|d| d.insert_temp(egui::Id::new(crate::csd::DYN_ACTIVE), now)); }
     let (enter, esc, tab) = ctx.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::Enter), i.consume_key(Modifiers::NONE, Key::Escape), i.consume_key(Modifiers::NONE, Key::Tab) || i.consume_key(Modifiers::SHIFT, Key::Tab)));
     if esc { app.canvas.dyn_in = None; return; }
-    let mut d = app.canvas.dyn_in.clone().unwrap();
+    let Some(mut d) = app.canvas.dyn_in.clone() else { return };
     if tab { d.active = (d.active + 1) % d.vals.len(); d.focus = true; }
     let title = match d.kind { Kind::Start if app.canvas.mode == Mode::Point => tr("Drill point"), Kind::Radial if app.canvas.mode == Mode::Point => tr("Bolt circle"), Kind::Radial => if app.canvas.poly_star { tr("Star") } else { tr("Polygon") }, Kind::Box if app.canvas.mode == Mode::Point => tr("Point grid"), Kind::Start => tr("Start point"), Kind::Segment => tr("Next point"), Kind::Circle => tr("Circle"), Kind::Box => if app.canvas.mode == Mode::Ellipse { tr("Ellipse") } else { tr("Rectangle") } };
     let labels = d.labels();

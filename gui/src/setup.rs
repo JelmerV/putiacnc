@@ -133,6 +133,7 @@ pub(crate) fn section(ui: &mut egui::Ui, t: &str) {
 }
 
 /// A number field followed by its unit; it shows a length or a speed in the chosen unit (`k` mm or mm/min per unit) while the value is kept in mm.
+#[allow(clippy::too_many_arguments)] // Numeric field helper mirroring widgets::num arguments
 fn field(ui: &mut egui::Ui, v: &mut f64, k: f64, lo: f64, hi: f64, step: f64, unit: &str, tip: &str) {
     let mut x = *v / k;
     if num_unit_w(ui, &mut x, lo / k, hi / k, step / k, unit).tip(tip).changed() { *v = (x * k).clamp(lo, hi); }

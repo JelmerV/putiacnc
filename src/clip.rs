@@ -140,7 +140,7 @@ fn thin_ring(p: &Path, tol: f64) -> Path {
         ((q[0] - a[0]) as f64 * dy - (q[1] - a[1]) as f64 * dx).abs() / l2.sqrt()
     };
     // split the ring at vertex 0 and the vertex farthest from it, then thin both halves
-    let far = (1..n).max_by_key(|&i| { let (dx, dy) = (v[i][0] - v[0][0], v[i][1] - v[0][1]); dx * dx + dy * dy }).unwrap();
+    let far = (1..n).max_by_key(|&i| { let (dx, dy) = (v[i][0] - v[0][0], v[i][1] - v[0][1]); dx * dx + dy * dy }).unwrap_or(1);
     let mut keep = vec![false; n];
     keep[0] = true; keep[far] = true;
     let mut stack = vec![(0usize, far), (far, n)];

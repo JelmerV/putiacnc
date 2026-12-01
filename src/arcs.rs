@@ -125,7 +125,7 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
             i += 1;
             continue;
         }
-        let start = pos.unwrap();
+        let start = pos.expect("arc run only starts after a finite position");
         let mut pts: Vec<[f64; 2]> = Vec::with_capacity(run.len() + 1);
         pts.push(start);
         pts.extend_from_slice(&run);
@@ -153,7 +153,7 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
             if !written { a += 1; }
         }
         i += run.len();
-        pos = Some(*pts.last().unwrap());
+        pos = Some(*pts.last().expect("pts always includes start"));
     }
     out
 }

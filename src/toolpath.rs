@@ -1562,6 +1562,7 @@ fn op_pause(e: &mut Em, ts: &mut ToolSt, o: &Operation, k: usize, sz: f64) {
 }
 
 /// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
+#[allow(clippy::too_many_arguments)] // Waiting on toolpath-pipeline sprint refactor
 fn emit_rings(e: &mut Em, rings: &[(Path, f64)], rev: bool, z0: f64, sz: f64, hop: f64, plunge: f64, feed: f64) {
     for (idx, (p, z)) in rings.iter().enumerate() {
         let pts = path_f(p, rev, true);
@@ -1588,6 +1589,7 @@ pub fn relief_depth(data: &ProjectData, p: &crate::model::OpParams) -> f64 {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Waiting on toolpath-pipeline sprint refactor
 fn relief_op(e: &mut Em, ts: &mut ToolSt, notes: &mut Vec<String>, data: &ProjectData, machine: &Machine, o: &Operation, k: usize, sz_init: f64) -> Result<(), String> {
     use crate::relief::{finish_lines, Cleared, Field, Footprint, Rough};
     let pre = format!("Op {}: ", k + 1);
@@ -2185,7 +2187,8 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
 
         let mut jobs: Vec<Job> = Vec::new();
         let mut vr: Vec<(Path, f64)> = Vec::new();
-        let mut flat_clear: Option<(Tool, Vec<Path>, OpCtx, Vec<Job>, Vec<f64>)> = None;
+        type FlatClear<'a> = (Tool, Vec<Path>, OpCtx<'a>, Vec<Job>, Vec<f64>);
+        let mut flat_clear: Option<FlatClear<'_>> = None;
         let mut by_pass = false;
         let mut holes: Vec<[f64; 2]> = Vec::new();
         // the walls cut to size in a last pass (when the depth passes left some stock on them)
@@ -2259,7 +2262,8 @@ pub fn generate_with(data: &ProjectData, units: Units, post: &dyn Post, props: &
             // parts of the shape that die out between a ring and the next (a thin stroke, a narrow arm) would be left with a ridge up to the
             // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
             // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
-            let mut checks: Vec<(usize, Vec<Path>, Vec<Path>, f64, f64)> = Vec::new();
+            type RingCheck = (usize, Vec<Path>, Vec<Path>, f64, f64);
+            let mut checks: Vec<RingCheck> = Vec::new();
             for _ in 1..3000 {
                 let step = sv.min(dmax - d);
                 if step < 1e-6 { break; }

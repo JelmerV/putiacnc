@@ -57,6 +57,7 @@ pub(super) fn placement_fields(ui: &mut Ui, key: egui::Id, b: [f64; 4], zero: (f
 /// The Spindle / Feed / Plunge / Stepover rows of a custom feeds block. A value that differs from the tool's turns blue (a lighter blue in
 /// the dark theme) and shows the tool's value and a reset button; the others keep following the tool. Feeds are shown in the speed unit
 /// `spd` (name, mm/min per unit) of the tool library window and stored in mm/min. Returns true when something changed.
+#[allow(clippy::too_many_arguments)] // Shared grid layout helper for custom feed/speed overrides
 fn custom_rows(ui: &mut Ui, id: impl std::hash::Hash, cf: &mut putiacnc_core::model::CustomFeeds, t0: &putiacnc_core::model::Tool, l1: f32, sp: f32, accent: Color32, spd: (&str, f64), so_row: bool) -> bool {
     let mut changed = false;
     let (sname, fk) = (spd.0, spd.1.max(1e-9));
@@ -336,9 +337,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let mut used = reserve;
             for i in group {
                 let w = widths[i] + sp;
-                if used + w > avail + 6.0 && !lines.last().unwrap().is_empty() { lines.push(vec![]); used = 0.0; }
+                let last = lines.len() - 1;
+                if used + w > avail + 6.0 && !lines[last].is_empty() { lines.push(vec![]); used = 0.0; }
                 used += w;
-                lines.last_mut().unwrap().push(i);
+                let last = lines.len() - 1;
+                lines[last].push(i);
             }
             for (n, line) in lines.iter().enumerate() {
                 ui.horizontal(|ui| {

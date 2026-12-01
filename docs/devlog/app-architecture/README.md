@@ -9,7 +9,7 @@ windows take as parameters, so features and phase sessions stop colliding in `ma
 or a file format, except one, decided by the maintainer: project files stop embedding a copy of the G-code that nothing reads. The spec's "The
 review, claim by claim" says, for each point of the review, whether it applies, and where.
 
-**Status: proposed (29 Nov 2026), not started.** The decisions at the end of the spec are to be confirmed by the maintainer first.
+**Status: done (phases 0–6 implemented on branch `app-architecture`).**
 The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint is in the spec's "Roadmap".
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
@@ -28,9 +28,9 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [5c: libraries](phase-5c-libraries.md) | `Libraries` out of `App` | | no behaviour change; allowlist 100 → 89 | done |
 | [5d: tool windows](phase-5d-tool-windows.md) | `ToolWindows` out of `App` (`OffsetTool`, `CombineTool`, `AlignTool` grouped) | | no behaviour change; allowlist 89 → 81 | done |
 | [5e: canvas & chrome](phase-5e-canvas-chrome.md) | `CanvasState` and `Chrome` out of `App` (`App` now 8 part fields) | | no behaviour change; allowlist 81 → 67 | done |
-| 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
+| [6: lints](phase-6-lints.md) | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | done |
 
-Next: Phase 6 (lints).
+Next: none (all phases complete; `src/toolpath.rs` keeps its local `#[allow(clippy::unwrap_used)]` until the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint moves it).
 
 ## Decisions
 
@@ -50,7 +50,7 @@ Next: Phase 6 (lints).
 - **Atomic persistence**: `src/persist.rs`, enforced by `tests/persist_lint.rs`.
 - **Crash reports & banner**: `gui/src/crash.rs`.
 - **Background jobs & housekeeping**: `gui/src/jobs.rs`, `gui/src/app/session.rs` (`housekeeping`), `gui/src/theme.rs`.
-- **Memos & cached 2D meshes**: `gui/src/memo.rs`, `gui/src/canvas/render.rs`, `gui/src/objlist.rs`.
+- **Memos & cached 2D meshes**: `gui/src/memo.rs`, `gui/src/canvas/mod.rs`, `gui/src/objlist.rs`.
 - **Startup scene hooks**: `gui/src/scenes.rs` (`Scenes::from_env`, `App::with`).
 - **Parts of `App`**:
   - `gui/src/app/document.rs` (`Document`, zero `egui`)
@@ -59,8 +59,8 @@ Next: Phase 6 (lints).
   - `gui/src/app/tool_windows.rs` (`ToolWindows`, `OffsetTool`, `CombineTool`, `AlignTool`)
   - `gui/src/app/canvas_state.rs` (`CanvasState`)
   - `gui/src/app/chrome.rs` (`Chrome`)
-- **Architecture lints**: `gui/src/app_lint.rs`.
+- **Clippy & architecture lints**: `clippy.toml`, `gui/src/app_lint.rs`.
 
 ## Open problems carried forward
 
-None yet. The spec's "Open questions" lists what the phases must decide.
+- `src/toolpath.rs` keeps a local `#[allow(clippy::unwrap_used)]` on `pub mod toolpath;` in `src/lib.rs` (and two local `too_many_arguments` allows) until the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint refactors it.

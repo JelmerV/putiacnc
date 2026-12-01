@@ -108,8 +108,8 @@ fn add_path(path: &usvg::tiny_skia_path::Path, ctx: &mut Ctx) {
         for p in cur.drain(..) { if pts.last().is_none_or(|q| dist(*q, p) > 1e-4) { pts.push(p); } }
         let mut closed = closed;
         // an open path that ends where it starts is a closed shape
-        if pts.len() > 2 && dist(pts[0], *pts.last().unwrap()) < 1e-3 { pts.pop(); closed = true; }
-        if closed && pts.len() > 1 && dist(pts[0], *pts.last().unwrap()) < 1e-4 { pts.pop(); }
+        if pts.len() > 2 && dist(pts[0], pts[pts.len() - 1]) < 1e-3 { pts.pop(); closed = true; }
+        if closed && pts.len() > 1 && dist(pts[0], pts[pts.len() - 1]) < 1e-4 { pts.pop(); }
         if pts.len() < 2 || (closed && pts.len() < 3) { return; }
         loops.push(LoopData {
             c: closed as u8, ops: vec![], rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: None, fj: None,

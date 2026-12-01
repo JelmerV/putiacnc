@@ -71,7 +71,7 @@ pub struct State {
     pub catching_up: bool,
     pub last_upload: Option<std::time::Instant>,
     pub glres: std::sync::Arc<std::sync::Mutex<GlRes>>,
-    pub pending: std::sync::Arc<std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>>,
+    pub pending: std::sync::Arc<PendingHeightmap>,
     /// The simulation being made on a worker thread (`prepare`): ahead of the view being opened, or while it waits for it.
     pub prep: Option<Prep>,
     /// The view is waiting for `prep`: it shows that it is getting ready.
@@ -82,6 +82,9 @@ pub struct State {
     /// The program version the 2D view has had on screen, and since when (seconds): the work ahead starts once it has settled.
     pub seen: (u64, f64),
 }
+
+/// Pending heightmap upload `(nx, ny, heights)` handed from the UI thread to the GL paint callback.
+pub type PendingHeightmap = std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>;
 
 /// What a simulation is made for: the program version, the part and the operations left out.
 type PrepKey = (u64, usize, Vec<bool>);
@@ -490,7 +493,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // while catching up the copy for the GPU is made a few times a second only
     let due = !app.ui.v3.catching_up || app.ui.v3.last_upload.is_none_or(|t| t.elapsed().as_millis() > 150);
     if app.ui.v3.uploaded != Some(stamp) && due {
-        *app.ui.v3.pending.lock().unwrap() = Some((sim.nx, sim.ny, sim.z.clone()));
+        *app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some((sim.nx, sim.ny, sim.z.clone()));
         app.ui.v3.uploaded = Some(stamp);
         app.ui.v3.last_upload = Some(std::time::Instant::now());
     }
@@ -510,7 +513,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         rect,
         callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |info, p| draw_gl(&glres, &pending, &u, &info, p))),
     });
-    let sim = app.ui.v3.sim.as_ref().unwrap();
+    let Some(sim) = app.ui.v3.sim.as_ref() else { return };
 
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
     let now = tool_now(app);
@@ -972,7 +975,7 @@ pub fn warm_gl(ui: &Ui, app: &App) {
     if app.ui.v3.glres.lock().is_ok_and(|r| r.tried) { return; }
     let rect = Rect::from_min_size(ui.max_rect().min, Vec2::splat(1.0));
     let glres = app.ui.v3.glres.clone();
-    ui.painter().add(egui::PaintCallback { rect, callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |_info, p| { let mut r = glres.lock().unwrap(); compile(&mut r, p.gl()); })) });
+    ui.painter().add(egui::PaintCallback { rect, callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |_info, p| { let mut r = glres.lock().unwrap_or_else(|e| e.into_inner()); compile(&mut r, p.gl()); })) });
 }
 
 fn compile(r: &mut GlRes, gl: &glow::Context) {
@@ -988,16 +991,16 @@ fn compile(r: &mut GlRes, gl: &glow::Context) {
     }
 }
 
-fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
+fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &PendingHeightmap, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
     let gl: &glow::Context = painter.gl();
-    let mut r = res.lock().unwrap();
+    let mut r = res.lock().unwrap_or_else(|e| e.into_inner());
     compile(&mut r, gl);
     if !r.ok { return; }
     unsafe {
         gl.active_texture(glow::TEXTURE1);
         if r.tex.is_none() { r.tex = gl.create_texture().ok(); }
         gl.bind_texture(glow::TEXTURE_2D, r.tex);
-        if let Some((nx, ny, z)) = pending.lock().unwrap().take() {
+        if let Some((nx, ny, z)) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let bytes = std::slice::from_raw_parts(z.as_ptr() as *const u8, z.len() * 4);
             if r.dims != (nx, ny) {
                 gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R32F as i32, nx as i32, ny as i32, 0, glow::RED, glow::FLOAT, Some(bytes));
@@ -1012,7 +1015,7 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usi
         }
         if r.dims == (0, 0) { gl.active_texture(glow::TEXTURE0); return; }
         let vp = info.viewport_in_pixels();
-        let prog = r.prog.unwrap();
+        let Some(prog) = r.prog else { gl.active_texture(glow::TEXTURE0); return; };
         gl.use_program(Some(prog));
         let loc = |n: &str| gl.get_uniform_location(prog, n);
         gl.uniform_1_i32(loc("u_h").as_ref(), 1);

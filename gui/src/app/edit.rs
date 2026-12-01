@@ -234,10 +234,10 @@ impl App {
         for i in sel {
             let l = self.doc.project.data.loops[i].clone();
             if !l.closed() { skipped += 1; continue; }
-            let res = shapes::offset_loop(&l, dist);
+            let mut res = shapes::offset_loop(&l, dist);
             if res.is_empty() { vanished += 1; continue; }
             if keep { added.extend(res); }
-            else if res.len() == 1 { self.doc.project.data.loops[i] = res.into_iter().next().unwrap(); replaced.push(i); }
+            else if res.len() == 1 { self.doc.project.data.loops[i] = res.swap_remove(0); replaced.push(i); }
             else { removed.push(i); added.extend(res); }
         }
         removed.sort_unstable();

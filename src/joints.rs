@@ -356,7 +356,7 @@ pub fn box_panels(b: BoxSpec) -> Result<Vec<Panel>, String> {
     let (xs_list, ys_list) = (divider_positions(b.w, b.div_w, t), divider_positions(b.d, b.div_d, t));
     let sides: Vec<Side> = if b.lid { vec![Side::Bottom, Side::Top, Side::Front, Side::Back, Side::Left, Side::Right] } else { vec![Side::Bottom, Side::Front, Side::Back, Side::Left, Side::Right] };
     // the plate that owns the corner cube where three plates (one of each pair of axes) would meet
-    let corner_owner = |z: Option<Side>, y: Side, x: Side| -> Side { [z, Some(y), Some(x)].into_iter().flatten().min_by_key(|s| s.rank()).unwrap() };
+    let corner_owner = |z: Option<Side>, y: Side, x: Side| -> Side { [z, Some(y), Some(x)].into_iter().flatten().min_by_key(|s| s.rank()).unwrap_or(x) };
     let mut out = Vec::new();
     for &side in &sides {
         // size, and for each local edge (bottom, right, top, left) the neighbouring plate, and for each local corner

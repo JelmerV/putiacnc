@@ -25,7 +25,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     app.doc.hist.classify(&app.doc.project.data);
     let mut close = false;
     let mut go = None;
-    let mut hover: Option<(String, Vec<changes::Change>, Vec<usize>, Vec<putiacnc_core::model::LoopData>)> = None;
+    type HistoryHover = (String, Vec<changes::Change>, Vec<usize>, Vec<putiacnc_core::model::LoopData>);
+    let mut hover: Option<HistoryHover> = None;
     let n_undo = app.doc.hist.undo.len();
     let at = egui::pos2(app.canvas.canvas_right - 12.0, app.canvas.bars_bottom + 12.0);
     egui::Window::new("History").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).resizable(false)

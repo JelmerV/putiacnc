@@ -18,7 +18,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.doc.sel.clear(); }
     // the text window opens with the tool, so a position can be typed without clicking first
     if m == Mode::Text { app.tools.text.open = true; }
-    if m == Mode::Node && app.doc.sel.len() == 1 { let i = *app.doc.sel.iter().next().unwrap(); enter_node_edit(app, i); }
+    if m == Mode::Node && app.doc.sel.len() == 1 { if let Some(&i) = app.doc.sel.iter().next() { enter_node_edit(app, i); } }
 }
 
 pub(super) fn enter_node_edit(app: &mut App, li: usize) {
@@ -40,7 +40,7 @@ pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize>
     pts.iter().enumerate()
         .map(|(i, p)| (i, (p[0] - w[0]).hypot(p[1] - w[1]) * s))
         .filter(|(_, d)| *d <= 8.0)
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
 }
 
@@ -79,6 +79,7 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
 pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, li: usize, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
     let prim = PointerButton::Primary;
     let shift = ctx.input(|i| i.modifiers.shift);

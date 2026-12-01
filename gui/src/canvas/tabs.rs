@@ -10,7 +10,7 @@ pub(super) const TAB_REACH_PX: f64 = 16.0;
 pub(super) fn nearest_outline(app: &App, op_id: i64, w: [f64; 2]) -> Option<(usize, [f64; 2], f64, [f64; 2])> {
     app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(op_id) && l.closed())
         .filter_map(|(i, l)| shapes::nearest_on_loop(l, w).map(|(q, d, t)| (i, q, d, t)))
-        .min_by(|a, b| a.2.partial_cmp(&b.2).unwrap())
+        .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
 /// Index of the placed tab under the pointer, if any.
@@ -21,7 +21,7 @@ pub(super) fn hovered_tab(app: &App, op_id: i64, w: [f64; 2]) -> Option<usize> {
     tp.iter().enumerate()
         .filter_map(|(i, t)| shapes::tab_resolve(&d.loops, op_id, t).map(|(q, _)| (i, (q[0] - w[0]).hypot(q[1] - w[1]) * s)))
         .filter(|(_, d)| *d < 11.0)
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
 }
 

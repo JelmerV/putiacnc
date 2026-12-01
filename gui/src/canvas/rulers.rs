@@ -19,6 +19,7 @@ pub(super) fn tick_label(v: f64, step: f64) -> String {
 
 /// Rulers along the top and left edges of the drawing area: millimetres in the same coordinates as the X / Y
 /// fields, the pointer position marked on both, and the selection's extent shaded.
+#[allow(clippy::too_many_arguments)] // Renders top and left rulers from per-frame view/selection state
 pub(super) fn draw_rulers(painter: &egui::Painter, rect: Rect, view: &View, scale: f32, (zx, zy): (f64, f64), hover: Option<[f64; 2]>, sel: Option<[f64; 4]>, accent: Color32, ui: &Ui) {
     let vis = ui.visuals();
     let (bg, ink, line) = (vis.panel_fill, vis.text_color().gamma_multiply(0.75), vis.widgets.noninteractive.bg_stroke.color);

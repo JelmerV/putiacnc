@@ -16,7 +16,7 @@ fn trim_hover_doc(doc: &crate::app::Document, trim_extend: bool, w: [f64; 2], to
         .filter(|(i, l)| !doc.project.data.shape_hidden(l) && !doc.loop_locked(*i))
         .map(|(i, l)| (i, shapes::dist_to_loop(l, w)))
         .filter(|(_, d)| *d <= tol)
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)?;
     Some(if trim_extend {
         match putiacnc_core::trim::plan_extend(loops, t, w) { Some(p) => TrimHover::Extend(t, p), None => TrimHover::Nothing }

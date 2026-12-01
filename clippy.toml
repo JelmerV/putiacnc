@@ -1,0 +1,2 @@
+# Tests may use .unwrap(); production code uses Result, Option combinators, or .expect("reason").
+allow-unwrap-in-tests = true

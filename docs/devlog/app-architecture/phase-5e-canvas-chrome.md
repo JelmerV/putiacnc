@@ -1,6 +1,6 @@
 # Phase 5e: `CanvasState` and `Chrome`
 
-[Index](README.md) · previous: [Phase 5d](phase-5d-tool-windows.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 5d](phase-5d-tool-windows.md) · next: [Phase 6](phase-6-lints.md) · [Spec](spec.md)
 
 The remaining flat fields on `App` now live in `gui/src/app/canvas_state.rs` (`CanvasState`, `App.canvas`) and `gui/src/app/chrome.rs` (`Chrome`, `App.ui`), reducing `App` from ~200 flat fields to 8 clean fields (`ctx`, `doc`, `tp`, `libs`, `tools`, `canvas`, `ui`, `scenes`), and 14 more functions moved off `&mut App` (81 → 67, down from 115 at Phase 0).
 

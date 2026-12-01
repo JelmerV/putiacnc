@@ -124,7 +124,7 @@ fn glyph(f: &Font, ch: char) -> Option<Glyph> {
     if base.eq_ignore_ascii_case(&'i') && g.strokes.len() > 1 {
         // the dot of an i is replaced by the mark
         let dot = (0..g.strokes.len()).filter(|&k| { let b = bounds(&g.strokes[k..=k]).unwrap_or([0.0; 4]); b[2] - b[0] < 3.5 && b[3] - b[1] < 3.5 })
-            .max_by(|&a, &b| bounds(&g.strokes[a..=a]).unwrap()[1].total_cmp(&bounds(&g.strokes[b..=b]).unwrap()[1]));
+            .max_by(|&a, &b| bounds(&g.strokes[a..=a]).unwrap_or([0.0; 4])[1].total_cmp(&bounds(&g.strokes[b..=b]).unwrap_or([0.0; 4])[1]));
         if let Some(d) = dot { g.strokes.remove(d); }
     }
     let b = bounds(&g.strokes)?;

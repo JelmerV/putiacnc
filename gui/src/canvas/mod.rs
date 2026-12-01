@@ -311,9 +311,10 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     match hit {
                         Some(h) => {
                             if !app.doc.sel.contains(&h) { if !shift { app.doc.sel.clear(); } let sib = app.text_siblings(h); app.doc.sel.extend(sib); }
-                            let b = shapes::bbox_many(app.doc.sel.iter().map(|&i| &app.doc.project.data.loops[i])).unwrap();
-                            // a locked drawing is selected but stays where it is
-                            app.canvas.drag = if app.sel_locked() { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
+                            if let Some(b) = shapes::bbox_many(app.doc.sel.iter().map(|&i| &app.doc.project.data.loops[i])) {
+                                // a locked drawing is selected but stays where it is
+                                app.canvas.drag = if app.sel_locked() { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
+                            }
                         }
                         // empty space over the 3D model drags the model (Shift box-selects instead)
                         None if !shift && clamp_at(app, w, tol).is_some() => {
@@ -638,7 +639,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                 if let Some(w) = hover_w {
                     let loops = &app.doc.project.data.loops;
                     let edge = loops.iter().enumerate().map(|(i, l)| (i, shapes::dist_to_loop(l, w))).filter(|(_, d)| *d <= tol)
-                        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).map(|(i, _)| i);
+                        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
                     let hit = edge.or_else(|| app.doc.sel.iter().copied().find(|&i| shapes::point_in_loop(&loops[i], w)));
                     if hit.is_some_and(|h| app.doc.sel.contains(&h) && !app.loop_locked(h)) { ctx.set_cursor_icon(egui::CursorIcon::AllScroll); }
                 }
@@ -944,7 +945,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                         None => shapes::auto_tab_points(&d.loops, o.id, o.p.tab_n.unwrap_or(4.0).round().max(1.0) as usize),
                     };
                     spots.into_iter().map(|t| {
-                        d.loops.iter().filter(|l| l.uses_operation(o.id)).filter_map(|l| shapes::nearest_on_loop(l, t)).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).map(|n| (n.0, n.2))
+                        d.loops.iter().filter(|l| l.uses_operation(o.id)).filter_map(|l| shapes::nearest_on_loop(l, t)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| (n.0, n.2))
                     }).collect()
                 }
             };
@@ -989,7 +990,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             }).collect();
             let n_ops = made_ops.len().max(pens.len()).max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));
             let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
-            let mut op_styles: Vec<(Stroke, Stroke, Option<(f32, Color32)>)> = Vec::with_capacity(n_ops);
+            let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
             for op in 0..n_ops {
                 if stale.contains(&op) {
                     op_styles.push((stale_stroke, stale_stroke, None));
@@ -1018,7 +1019,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             let f = fade * if app.canvas.solo_op.is_some_and(|id| app.doc.project.data.ops.get(pp.job.op_index).is_none_or(|o| o.id != id)) { 0.12 } else { 1.0 };
             let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
             let rapid = Stroke::new(1.0_f32, th.rapid().gamma_multiply(f));
-            let op_styles: Vec<(Stroke, Stroke, Option<(f32, Color32)>)> = (0..n_ops)
+            let op_styles: Vec<OpStyle> = (0..n_ops)
                 .map(|op| (Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)), rapid, None))
                 .collect();
             draw_toolpath_runs(&painter, &view, app.tp.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.canvas.show_rapids, &op_styles);
@@ -1104,9 +1105,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     }
     if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
         let mut pts: Vec<Pos2> = app.canvas.poly.iter().map(|p| to_s(*p)).collect();
-        if let (Some(h), true) = (hover_w, app.canvas.dyn_in.is_none()) {
+        if let (Some(h), Some(&last), true) = (hover_w, app.canvas.poly.last(), app.canvas.dyn_in.is_none()) {
             let c = app.snap(h);
-            let last = *app.canvas.poly.last().unwrap();
             hud = Some(crate::widgets::fmt_len(ui, (c[0] - last[0]).hypot(c[1] - last[1])));
             pts.push(to_s(c));
         }
@@ -1249,6 +1249,7 @@ fn hash_set(set: &std::collections::BTreeSet<usize>) -> u64 {
     h.finish()
 }
 
+#[allow(clippy::too_many_arguments)] // Per-frame 2D shape mesh cache helper taking view, theme, and hover state
 fn draw_shapes_mesh(
     painter: &egui::Painter,
     view: &View,
@@ -1366,7 +1367,10 @@ struct CachedMesh {
     mesh: egui::Mesh,
 }
 
-fn hash_styles(op_styles: &[(Stroke, Stroke, Option<(f32, Color32)>)]) -> u64 {
+/// Per-operation 2D toolpath style: `(cut_stroke, rapid_stroke, optional_pen_cap)`.
+type OpStyle = (Stroke, Stroke, Option<(f32, Color32)>);
+
+fn hash_styles(op_styles: &[OpStyle]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for (c, r, cap) in op_styles {
@@ -1416,6 +1420,7 @@ fn simplify_screen_pts(pts: &mut Vec<Pos2>, tol_px: f32) {
 /// - Coalesces consecutive moves of one style into polylines (`PathShape`),
 /// - Merges screen points closer than 0.5 px and drops sub-pixel collinear points,
 /// - Tessellates once per `(out_ver, style, zoom, dpi)` and translates the cached mesh on pan.
+#[allow(clippy::too_many_arguments)] // Per-frame 2D toolpath mesh cache helper taking view, moves, and styles
 fn draw_toolpath_runs(
     painter: &egui::Painter,
     view: &View,
@@ -1424,7 +1429,7 @@ fn draw_toolpath_runs(
     moves: &[putiacnc_core::toolpath::Move],
     shift: [f64; 2],
     show_rapids: bool,
-    op_styles: &[(Stroke, Stroke, Option<(f32, Color32)>)],
+    op_styles: &[OpStyle],
 ) {
     if moves.is_empty() || op_styles.is_empty() { return; }
     let ctx = painter.ctx();
