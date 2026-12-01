@@ -240,6 +240,11 @@ Rules:
   entry uses today otherwise. The `Move` list always gets short straight pieces, because the simulation, the checks and the 3D
   preview stamp straight moves.
 
+**As built (phase 2):** `Seg` packs `[f64; 3]` with an axis bitmask (`mask: u8`, accessed via `x()` / `y()` / `z()`) and uses `pass: u32`
+(since `Draw` allows up to 200,000 hatch lines × 20 repeats), keeping `size_of::<Seg>() == 40` and `size_of::<Item>() == 48`. `Planned`
+also carries `tools: [Option<(Tool, Option<usize>)>; 3]` (for custom feeds and 4-decimal rest/flat-floor tool-change diameters) and
+`produced: bool`. `Em::emit_op` pre-reserves `ev` and `moves` from `path.items.len()`. See [phase 2](phase-2-strategies.md).
+
 ## Strategies
 
 ```rust
@@ -449,7 +454,7 @@ prove them before the new behaviour of 5 and 6.
 | --- | --- | --- | --- | --- |
 | [0](phase-0-coverage.md) | Byte coverage of what the refactor touches. Option cases: lead-in (outside, inside), helix (profile, pocket), corner slowdown, finishing pass, adaptive, manual tabs, start points, an open line over several depths, drill with pecks, V-carve flat floor, tabs with lead, tabs with helix, ramp with stepover above and below 45 %. `examples/op_time.rs` (each operation's time). The baseline numbers in the log | only new golden files; deterministic over runs, threads and locales | done | |
 | [1](phase-1-modules.md) | `src/toolpath.rs` becomes `src/toolpath/` (`mod.rs`, `emit.rs`, `geom.rs`, `cut.rs`, one file per kind under `strategy/`), moves only | no golden changed; `git diff -M` shows moved code | done | |
-| 2 | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | open | |
+| [2](phase-2-strategies.md) | `OpPath`, the `Strategy` trait and the registry: strategies return `OpPath`, the emitter alone writes events; the planner's position; unknown kinds refused | no golden changed; timing ≤ +5 % | done | |
 | 3 | Dressups: lead, entry (helix, ramp, plunge, link), tabs, corner slowdown out of `cut()`; the precedence table in code, with its test | no golden changed | open | |
 | 4 | `prepare` / `plan`, the cache, parallel prepare, cancellation; `stale` on keys; the app uses them | no golden changed; cached = uncached; only the edited operation prepared again | open | |
 | 5 | Corner relief (dogbone, T-bone) on Profile and Pocket | no existing golden changed; new cases; simulation test; screenshot | open | |

@@ -1,6 +1,6 @@
 # Phase 1: `src/toolpath.rs` becomes `src/toolpath/` (commits 43f89cb – 9bb7a87)
 
-[Index](README.md) · previous: [Phase 0](phase-0-coverage.md)
+[Index](README.md) · previous: [Phase 0](phase-0-coverage.md) · next: [Phase 2](phase-2-strategies.md)
 
 Splits the 2,695-line `src/toolpath.rs` into a directory of focused modules (`mod.rs`, `emit.rs`, `geom.rs`, `cut.rs`, and `strategy/{draw,drill,inlay,photo,pocket,profile,relief,vcarve}.rs`) as pure moves, keeping every float expression, ordering rule and public re-export intact. Gate: no golden file or snapshot changed (`git diff --stat 1ed42c5 -- tests/golden tests/data` is empty), no reader changed (`git diff --stat 1ed42c5 -- src/verify.rs src/replay.rs src/crosscheck.rs` is empty), and the initial move commit `43f89cb` records `src/toolpath.rs => src/toolpath/mod.rs` at 87% similarity under `git diff -M`.
 
