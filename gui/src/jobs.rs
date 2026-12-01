@@ -7,6 +7,9 @@
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+/// The most bytes of a thread name the kernel keeps (`PR_SET_NAME` is 16 bytes including the terminator).
+pub const THREAD_NAME_MAX: usize = 15;
+
 /// Outcome of a non-blocking poll on a running [`Job`].
 pub enum Poll<T> {
     Ready(T),
@@ -29,7 +32,11 @@ pub struct Job<T> {
 
 impl<T: Send + 'static> Job<T> {
     /// Starts `f` on a named worker thread and wakes `ctx` as soon as `f` finishes or unwinds.
+    ///
+    /// The name is truncated by Linux at 15 bytes (`PR_SET_NAME`), so callers must keep it short and static;
+    /// a debug build asserts that it fits, so a dynamic `format!("gen-{}", …)` name fails loudly in development.
     pub fn spawn(ctx: &egui::Context, name: &str, f: impl FnOnce() -> T + Send + 'static) -> Self {
+        debug_assert!(name.len() <= THREAD_NAME_MAX, "job thread name {name:?} is {} bytes; the kernel keeps 15", name.len());
         let (tx, rx) = mpsc::channel();
         let wake = WakeOnDrop(ctx.clone());
         let body = move || {
@@ -37,7 +44,11 @@ impl<T: Send + 'static> Job<T> {
             let val = f();
             let _ = tx.send(val);
         };
-        let _ = std::thread::Builder::new().name(name.to_string()).spawn(body);
+        // If the OS refuses the thread the receiver would only report `Poll::Lost`, exactly like a worker panic,
+        // and nothing would say which of the two it was. Report it through the crash-report channel instead.
+        if let Err(e) = std::thread::Builder::new().name(name.to_string()).spawn(body) {
+            crate::crash::record_worker_start_failure(name, &e);
+        }
         Self { rx }
     }
 
@@ -104,5 +115,33 @@ mod tests {
     fn lost_job_reports_lost_without_blocking() {
         let j = Job::<i32>::lost();
         assert!(matches!(j.poll(), Poll::Lost));
+    }
+}
+
+#[cfg(test)]
+mod spawn_failure_tests {
+    use super::*;
+
+    #[test]
+    fn job_thread_names_fit_the_kernel_limit() {
+        for n in ["toolpath", "checks", "theme", "export", "setup", "history", "test-ok"] {
+            assert!(n.len() <= THREAD_NAME_MAX, "{n} would be silently truncated");
+        }
+    }
+
+    /// Finding 1c: a refused spawn used to leave the receiver to report `Poll::Lost` with no diagnostic at all.
+    /// The failure is now written through the crash-report channel, so the field report says which it was.
+    #[test]
+    fn a_refused_worker_thread_is_reported() {
+        let dir = std::env::temp_dir().join(format!("putia-spawn-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let err = std::io::Error::other("Resource temporarily unavailable (os error 11)");
+        let report = crate::crash::record_worker_start_failure_in(&dir, "toolpath", &err).expect("a report is written");
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(text.contains("toolpath"), "{text}");
+        assert!(text.contains("could not start the \"toolpath\" worker thread"), "{text}");
+        assert!(text.contains("Resource temporarily unavailable"), "{text}");
+        assert!(!dir.join("last-crash.txt").exists(), "a refused worker must not show the crash banner on the next start");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

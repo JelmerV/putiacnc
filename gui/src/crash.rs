@@ -60,8 +60,28 @@ pub fn record_panic(dir: &Path, thread: &str, main: bool, msg: &str, place: &str
     Some(path)
 }
 
+/// Where panic reports are written, captured by [`install_hook`] so that failures outside a panic (a worker
+/// thread the OS refused to start) land in the same folder.
+static REPORT_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Records that a background worker thread could not be started. The job then reports [`crate::jobs::Poll::Lost`],
+/// which the UI shows as an internal error; without this the reason would be lost, indistinguishable from a panic.
+pub fn record_worker_start_failure(name: &str, err: &std::io::Error) {
+    if let Some(dir) = REPORT_DIR.get() {
+        let _ = record_worker_start_failure_in(dir, name, err);
+    }
+    eprintln!("PutiaCNC: could not start the \"{name}\" worker thread: {err}");
+}
+
+/// The testable half of [`record_worker_start_failure`]: writes the report into `dir` and leaves no startup marker
+/// behind, so a refused worker never shows the "crashed on the previous run" banner.
+pub(crate) fn record_worker_start_failure_in(dir: &Path, name: &str, err: &std::io::Error) -> Option<PathBuf> {
+    record_panic(dir, name, false, &format!("could not start the \"{name}\" worker thread: {err}"), "jobs::Job::spawn", "")
+}
+
 /// Installs the panic hook once at startup. Always invokes the previous hook afterwards.
 pub fn install_hook(config_dir: Option<PathBuf>) {
+    if let Some(dir) = &config_dir { let _ = REPORT_DIR.set(dir.clone()); }
     let main_thread = std::thread::current().id();
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
