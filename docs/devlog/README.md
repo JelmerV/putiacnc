@@ -11,11 +11,13 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | [`intuitive-workflow/`](intuitive-workflow/README.md) | Twenty usability improvements following shared geometry: phase 1 (links, cues, presets, palette, export review), phase 2 (names and object list, named history, multi-operation editing, start points, disabled reasons, workspaces, preset state, delete warnings, updating toolpaths, comparison) | 2026-11-28 – 2026-11-29 | phases 1 and 2 implemented and checked | v0.8.0 | [`spec.md`](intuitive-workflow/spec.md) |
 | [`toolpath-pipeline/`](toolpath-pipeline/README.md) | The pipeline's front made pluggable: operation kinds as strategies, lead/entry/tabs/corner slowdown as shared dressups, a per-operation cache with cancellation; then corner relief (dogbone, T-bone) and a Bore operation | proposed 2026-11-29 | spec written, not started | | [`spec.md`](toolpath-pipeline/spec.md) |
 | [`app-architecture/`](app-architecture/README.md) | The answer to the scalability review: atomic writes and a crash report, background jobs that wake the window, shared big data, the 2D view at 5,000 shapes, then `App` split into parts | proposed 2026-11-29 | spec written, not started | | [`spec.md`](app-architecture/spec.md) |
+| [`three-step-workflow/`](three-step-workflow/README.md) | Three-step UI/UX (`Design` / `Operations` / `Export` in the header bar, paused sketching generation, pick-safe Operations) and linked Parts (`PartDef` + `PartInstance`, in-place edit, Mirror-copy) | proposed 2026-12-01 | spec written, not started | | [`spec.md`](three-step-workflow/spec.md) |
 
 The sprint on the architecture's pluggability is [`toolpath-pipeline/`](toolpath-pipeline/README.md): the toolpath stage's
 strategies and dressups. Plugin systems that run user code (Rhai post handlers, generator scripts) build on it and on the post sprint's
 phase 5. The app's own structure (safe writes, background jobs, drawing big projects, `App` in parts) is
-[`app-architecture/`](app-architecture/README.md); its spec gives the order of the two sprints.
+[`app-architecture/`](app-architecture/README.md); its spec gives the order of those two sprints. The staged workflow and linked parts
+sprint ([`three-step-workflow/`](three-step-workflow/README.md)) lands after both are finished.
 
 ## Writing an entry
 
