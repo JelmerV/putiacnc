@@ -21,7 +21,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [2a: jobs](phase-2a-jobs.md) | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | done |
 | [2b: no waiting](phase-2b-no-waiting.md) | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | done |
 | [3a: shared data](phase-3a-shared-data.md) | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | done |
-| 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |
+| [3b: drawing at scale](phase-3b-drawing-at-scale.md) | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | done |
 | 4: scenes | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | open |
 | 5a: document | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | open |
 | 5b–5e: parts | `Toolpaths`, `Libraries`, `ToolWindows`, `CanvasState` and `Chrome`, as decided after 5a | | no behaviour change; the `&mut App` allowlist shrinks | open |

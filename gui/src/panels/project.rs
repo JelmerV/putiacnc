@@ -253,14 +253,19 @@ pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if ops {crate::hoverlink::operation(ui.ctx(),None);}
     if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
-    let op_times:Vec<f64>=crate::timeui::total_timing(app).map_or_else(||vec![0.0;app.project.data.ops.len()],|t|t.ops.iter().map(|o|o.total()).collect());
+    let op_times: Vec<f64> = if ops {
+        crate::timeui::total_timing(app).map_or_else(|| vec![0.0; app.project.data.ops.len()], |t| t.ops.iter().map(|o| o.total()).collect())
+    } else {
+        Vec::new()
+    };
     let timings_ready=app.output.is_some() && !app.gen_stale();
     let dark = app.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
     // the operation whose preset is to take its settings ("Update preset"), done once the panel lets go of the project
     let mut preset_update: Option<putiacnc_core::model::Operation> = None;
-    let before = app.project.data.clone();
+    let before = app.edit_snapshot();
+    let edit_ver = app.edit_ver;
     let mut changed = false;
     let mut name_changed = false;
     let mut open_tools = false;
@@ -423,13 +428,28 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         // several operations selected: their shared settings, edited together
         crate::multiopui::card(ui, d, op_sel, &mut changed);
         let multi = op_sel.len() >= 2;
+        let op_counts: std::sync::Arc<Vec<(usize, usize)>> = {
+            let cid = egui::Id::new("op_shape_counts_memo");
+            match ui.data(|x| x.get_temp::<(u64, std::sync::Arc<Vec<(usize, usize)>>)>(cid)) {
+                Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
+                _ => {
+                    let counts: Vec<(usize, usize)> = d.ops.iter().map(|o| {
+                        let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
+                        let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
+                        (n, nh)
+                    }).collect();
+                    let arc = std::sync::Arc::new(counts);
+                    ui.data_mut(|x| x.insert_temp(cid, (edit_ver, std::sync::Arc::clone(&arc))));
+                    arc
+                }
+            }
+        };
         for i in 0..d.ops.len() {
             let o = &d.ops[i];
-            let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
+            let (n, nh) = op_counts[i];
             let tool = d.tools.iter().find(|t| t.id == o.p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("no tool").into());
             let text = format!("{}. {}", i + 1, operation_name(o));
             // shapes on a hidden layer are still cut: the subtitle says how many of them are hidden
-            let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
             let hid = if nh == 0 { String::new() } else if nh == n { tr(", hidden").to_string() } else { tr_f(", {n} hidden", &[("n", &nh)]) };
             let sub = if matches!(o.p.kind.as_str(), "relief" | "photo") { tool.clone() } else { tr_f("{tool} · {shapes}{hidden}", &[("tool", &tool), ("shapes", &tr_n(n as u64, "{n} shape", "{n} shapes")), ("hidden", &hid)]) };
             let timing=if timings_ready {op_times.get(i).copied().map(crate::app::fmt_time)} else {None}.unwrap_or_else(||"…".into());
@@ -1484,8 +1504,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
 
         }
         if !ops {
-        crate::layers::section(ui, d, &mut changed, &mut layer_pick);
-        crate::objlist::section(ui, d, sel, &mut changed);
+        crate::layers::section(ui, d, edit_ver, &mut changed, &mut layer_pick);
+        crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
         imports_section(ui, d, sel, &mut group_act, &mut changed);
         }
     });
@@ -1528,7 +1548,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
 
     if changed || name_changed {
         if !app.hist.open {
-            app.hist.push(before);
+            app.hist.push((*before).clone());
             app.hist.open = true;
         }
         app.touch();

@@ -21,7 +21,7 @@ impl crate::app::App {
 }
 
 /// The layer section. `pick` is set to a layer whose shapes the user asked to select.
-pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut Option<i64>) {
+pub fn section(ui: &mut Ui, d: &mut ProjectData, edit_ver: u64, changed: &mut bool, pick: &mut Option<i64>) {
     ui.separator();
     let mut open = true;
     ui.horizontal(|ui| {
@@ -37,9 +37,21 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool, pick: &mut 
     });
     if !open { return; }
     let all = d.all_layers();
+    let counts: std::sync::Arc<Vec<usize>> = {
+        let cid = egui::Id::new("layer_counts_memo");
+        match ui.data(|x| x.get_temp::<(u64, std::sync::Arc<Vec<usize>>)>(cid)) {
+            Some((v, c)) if v == edit_ver && c.len() == all.len() => c,
+            _ => {
+                let v: Vec<usize> = all.iter().map(|l| count(d, l.id)).collect();
+                let arc = std::sync::Arc::new(v);
+                ui.data_mut(|x| x.insert_temp(cid, (edit_ver, std::sync::Arc::clone(&arc))));
+                arc
+            }
+        }
+    };
     let mut remove: Option<i64> = None;
-    for l in &all {
-        let n = count(d, l.id);
+    for (li, l) in all.iter().enumerate() {
+        let n = counts[li];
         let active = d.active_layer == l.id;
         // the layer new shapes go on has a tinted row; clicking a name makes a layer the active one
         let fill = if active { ui.visuals().selection.bg_fill.gamma_multiply(0.5) } else { egui::Color32::TRANSPARENT };

@@ -123,10 +123,9 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
         ui.visuals_mut().override_text_color = None;
         ui.separator();
         {
-            use putiacnc_core::model::ProjectData;
-            let d = &app.project.data;
-            let n = ProjectData::object_count(&d.loops);
-            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &ProjectData::object_count(app.sel.iter().filter_map(|&i| d.loops.get(i))))]));
+            let n = app.total_object_count();
+            let sel_n = app.sel_info().obj_count;
+            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
         }
         if let Some(msg) = app.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
         let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::new("status_note")));

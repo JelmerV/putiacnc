@@ -224,7 +224,7 @@ pub(super) fn notes_panel(ui: &mut Ui, app: &mut App) {
     ui.label(tr("Project notes"));
     let row_h = ui.text_style_height(&egui::TextStyle::Body);
     let rows = (((ui.available_height() - 12.0) / row_h).floor() as usize).max(4);
-    let before = app.project.data.clone();
+    let before = app.edit_snapshot();
     let mut notes = std::mem::take(&mut app.project.data.notes);
     // the field fills the panel and grows with its text: a scroll area keeps the rest reachable when the text is longer than the panel (the
     // field scrolls to the text cursor by itself while typing)
@@ -234,8 +234,9 @@ pub(super) fn notes_panel(ui: &mut Ui, app: &mut App) {
     app.project.data.notes = notes;
     if r.changed() {
         // one undo step per editing session; while the field has focus, Ctrl+Z undoes the typing itself
-        if !app.hist.open { app.hist.push(before); app.hist.open = true; }
+        if !app.hist.open { app.hist.push((*before).clone()); app.hist.open = true; }
         app.modified = true;
+        app.bump_edit_ver();
     }
 }
 

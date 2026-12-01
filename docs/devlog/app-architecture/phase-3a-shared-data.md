@@ -1,6 +1,6 @@
 # Phase 3a: shared project data
 
-[Index](README.md) · previous: [Phase 2b](phase-2b-no-waiting.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 2b](phase-2b-no-waiting.md) · next: [Phase 3b](phase-3b-drawing-at-scale.md) · [Spec](spec.md)
 
 Relief height maps and generation snapshots are now shared behind `Arc` instead of being deep-copied on every undo snapshot, generation start, or export snapshot.
 

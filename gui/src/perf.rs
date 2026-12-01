@@ -222,7 +222,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let t0 = std::time::Instant::now();
         let _ = ctx.run(inp, |ctx| {
             egui::SidePanel::left("perf_obj").exact_width(394.0).show(ctx, |ui| {
-                crate::objlist::section(ui, &mut a.project.data, &mut a.sel, &mut changed);
+                crate::objlist::section(ui, &mut a.project.data, &mut a.sel, a.edit_ver, &mut changed);
             });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -239,6 +239,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     // updating state: toolpath on screen is stale while a new one is pending
     let saved_depth = a.project.data.ops[0].p.depth;
     a.project.data.ops[0].p.depth = saved_depth + 1.0;
+    a.bump_edit_ver();
     a.gen_pending = true;
     // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
     let (_tx, job) = crate::jobs::Job::pending();
@@ -247,6 +248,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     a.gen_job = None;
     a.gen_pending = false;
     a.project.data.ops[0].p.depth = saved_depth;
+    a.bump_edit_ver();
 
     // all shapes selected
     a.sel = (0..n).collect();
@@ -290,6 +292,15 @@ fn frame_times_2d_at_scale() {
     for n in [500, 2000, 5000] {
         let r = measure_2d(n, 20);
         report_2d(n, &r);
+        if !cfg!(debug_assertions) {
+            if n == 2000 {
+                assert!(r.rest.median <= 20.0, "2000 shapes at rest median {:.1} ms > 20 ms", r.rest.median);
+            } else if n == 5000 {
+                assert!(r.rest.median <= 33.0, "5000 shapes at rest median {:.1} ms > 33 ms", r.rest.median);
+                assert!(r.updating.median <= 40.0, "5000 shapes updating median {:.1} ms > 40 ms", r.updating.median);
+                assert!(r.all_sel.median <= 40.0, "5000 shapes all selected median {:.1} ms > 40 ms", r.all_sel.median);
+            }
+        }
     }
 }
 

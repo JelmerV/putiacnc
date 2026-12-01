@@ -77,6 +77,7 @@ impl App {
                 self.gen_pending = true;
                 self.fit_pending = true;
                 self.modified = true;
+                self.bump_edit_ver();
             }
             Err(e) => { self.new_project(); self.mach_msg = e; }
         }
@@ -99,6 +100,7 @@ impl App {
         let n = self.sync_tools();
         self.sync_machine();
         self.modified = n > 0;
+        self.bump_edit_ver();
     }
 
     /// Takes the remembered settings from disk (called once at start).

@@ -113,11 +113,44 @@ pub enum NoteUntil {
     NotText(i64),
 }
 
+/// Cached properties of the current selection, keyed by `(edit_ver, sel)`.
+#[derive(Clone, Default)]
+pub struct SelInfo {
+    pub bbox: Option<[f64; 4]>,
+    pub handles_apply: bool,
+    pub locked: bool,
+    pub hidden: Vec<usize>,
+    pub obj_count: usize,
+    /// When the selection is a single object, its shape indices and fallback display label.
+    pub single_unit: Option<(Vec<usize>, String)>,
+}
+
+/// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SelKey {
+    pub edit_ver: u64,
+    pub sel: BTreeSet<usize>,
+}
+
+impl PartialEq<(u64, &BTreeSet<usize>)> for SelKey {
+    fn eq(&self, other: &(u64, &BTreeSet<usize>)) -> bool {
+        self.edit_ver == other.0 && &self.sel == other.1
+    }
+}
+
 pub struct App {
     /// The egui context used to wake the window when background jobs finish (`main` sets the window's).
     pub ctx: eframe::egui::Context,
     pub path: String,
     pub project: ProjectFile,
+    /// Monotonic counter incremented whenever `project.data` changes (edits, undo/redo, open, new).
+    pub edit_ver: u64,
+    /// Lazily captured `Arc<ProjectData>` snapshot for the current `edit_ver` (avoids per-frame clones).
+    pub edit_snap: Option<(u64, std::sync::Arc<ProjectData>)>,
+    pub sel_memo: std::cell::RefCell<crate::memo::Memo<SelKey, std::sync::Arc<SelInfo>>>,
+    pub stale_memo: std::cell::RefCell<crate::memo::Memo<(u64, u64, bool), Option<BTreeSet<usize>>>>,
+    pub obj_count_memo: std::cell::RefCell<crate::memo::Memo<u64, usize>>,
+    pub timing_memo: std::cell::RefCell<crate::memo::Memo<(u64, usize), Option<putiacnc_core::toolpath::Timing>>>,
     pub output: Option<std::sync::Arc<Output>>,
     /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
     pub pieces: Vec<PiecePart>,
@@ -427,7 +460,7 @@ impl App {
         let ctx = eframe::egui::Context::default();
         let mut a = App {
             ctx,
-            path: String::new(), project: shapes::blank_project(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
+            path: String::new(), project: shapes::blank_project(), edit_ver: 0, edit_snap: None, sel_memo: Default::default(), stale_memo: Default::default(), obj_count_memo: Default::default(), timing_memo: Default::default(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
             imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: std::env::var("PUTIACNC_OP_SEL").map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: std::env::var_os("PUTIACNC_SHOW_HISTORY").is_some(), shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
             gen_pending: true, gen_job: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_job: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
@@ -1094,6 +1127,55 @@ impl App {
 
 
 impl App {
+    /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
+    pub fn sel_info(&self) -> std::sync::Arc<SelInfo> {
+        let mut memo = self.sel_memo.borrow_mut();
+        std::sync::Arc::clone(memo.get_by(
+            &(self.edit_ver, &self.sel),
+            |(v, s)| SelKey { edit_ver: *v, sel: (*s).clone() },
+            || {
+                let d = &self.project.data;
+                if self.sel.is_empty() {
+                    return std::sync::Arc::new(SelInfo::default());
+                }
+                let bbox = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i)));
+                let locked = self.sel.iter().any(|&i| {
+                    d.loops.get(i).is_some_and(|l| {
+                        d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+                    })
+                });
+                let handles_apply = !locked
+                    && self.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
+                let hidden: Vec<usize> = self.sel.iter().copied().filter(|&i| self.loop_hidden(i)).collect();
+                let obj_count = putiacnc_core::model::ProjectData::object_count(
+                    self.sel.iter().filter_map(|&i| d.loops.get(i)),
+                );
+                let single_unit = if obj_count == 1 {
+                    let sel_vec: Vec<usize> = self.sel.iter().copied().collect();
+                    let unit = putiacnc_core::selection::unit_of(d, &sel_vec);
+                    if unit.len() == self.sel.len() && putiacnc_core::selection::unit_count(d, &self.sel) == 1 {
+                        let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
+                        let fallback = row.as_ref().map_or_else(String::new, |r| {
+                            if r.named { String::new() } else { r.label.clone() }
+                        });
+                        Some((unit, fallback))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                std::sync::Arc::new(SelInfo { bbox, handles_apply, locked, hidden, obj_count, single_unit })
+            },
+        ))
+    }
+
+    /// Cached total number of objects in `project.data.loops`, keyed by `edit_ver`.
+    pub fn total_object_count(&self) -> usize {
+        let mut memo = self.obj_count_memo.borrow_mut();
+        *memo.get(self.edit_ver, || putiacnc_core::model::ProjectData::object_count(&self.project.data.loops))
+    }
+
     /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
     pub fn show_in_3d(&mut self) {
         if self.view_tab == crate::view3d::ViewTab::Design { self.view_tab = crate::view3d::ViewTab::Preview; }

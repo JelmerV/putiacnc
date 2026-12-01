@@ -104,6 +104,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
     let first = serde_json::to_string(&a.project.data).unwrap();
     let mut recorded = 0usize;
     let mut last_json = first.clone();
+    let mut last_ver = a.edit_ver;
     for step in 0..STEPS {
         // each step has a random stream of its own, so leaving a step out does not change the others (that is what makes shrinking work)
         let mut r = Rng((seed.wrapping_mul(0x9E3779B97F4A7C15) ^ (step as u64 + 1).wrapping_mul(0xD1B54A32D192ED03)) | 1);
@@ -208,8 +209,14 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
         let _ = undoing;
         if let Some(b) = broken(&a).first() { return Err(format!("{b}\n  after: {}", log.join(" | "))); }
         let json = serde_json::to_string(&a.project.data).unwrap();
-        if !undoing && json != last_json { recorded += 1; }
+        if json != last_json {
+            if a.edit_ver == last_ver {
+                return Err(format!("project.data changed without edit_ver advancing (still {last_ver})\n  after: {}", log.join(" | ")));
+            }
+            if !undoing { recorded += 1; }
+        }
         last_json = json;
+        last_ver = a.edit_ver;
         if frames && step % 3 == 2 {
             let clash = frame(&ctx, &mut a, &mut t);
             if !clash.is_empty() { return Err(format!("egui ID clash: {clash:?}\n  after: {}", log.join(" | "))); }

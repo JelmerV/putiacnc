@@ -5,8 +5,10 @@ use super::*;
 /// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
 /// While a corner is being dragged it shows the angle turned so far.
 pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    if !app.rotate_mode || app.mode != Mode::Select || app.sel.is_empty() || app.sel_locked() { return; }
-    let Some(b) = shapes::bbox_many(app.sel.iter().filter_map(|&i| app.project.data.loops.get(i))) else { return };
+    if !app.rotate_mode || app.mode != Mode::Select || app.sel.is_empty() { return; }
+    let info = app.sel_info();
+    if info.locked { return; }
+    let Some(b) = info.bbox else { return };
     let view = View { scale: app.scale, offset: app.offset, origin: rect.min };
     let top = view.w2s([(b[0] + b[2]) / 2.0, b[3]]);
     let live = if let Drag::Rotate { total, .. } = &app.drag { Some(*total) } else { None };
@@ -64,7 +66,7 @@ pub(super) fn handle_screen(view: &View, b: [f64; 4], h: usize) -> Pos2 {
 
 /// Resize handles are for real shapes and never for a locked drawing; a selection of only drill points has none (a point keeps its size).
 pub(super) fn handles_apply(app: &App) -> bool {
-    !app.sel_locked() && app.sel.iter().any(|&i| app.project.data.loops.get(i).is_some_and(|l| !shapes::is_point(l)))
+    app.sel_info().handles_apply
 }
 
 pub(super) fn hit_handle(view: &View, b: [f64; 4], pos: Pos2) -> Option<usize> {
@@ -122,10 +124,11 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let n = app.sel.len();
     app.sel.retain(|&i| i < app.project.data.loops.len());
     if app.sel.is_empty() || app.mode != Mode::Select { return; }
-    let before = app.project.data.clone();
-    let sel = app.sel.clone();
+    let info = app.sel_info();
+    let Some(b) = info.bbox else { return };
+    let before = app.edit_snapshot();
+    let locked = info.locked;
     let d = &mut app.project.data;
-    let Some(b) = shapes::bbox_many(sel.iter().map(|&i| &d.loops[i])) else { return };
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
     let (zx, zy) = (match d.stock.zr.as_str() { "lr" | "ur" => d.stock.w, "c" => d.stock.w / 2.0, _ => 0.0 }, match d.stock.zr.as_str() { "ul" | "ur" => d.stock.h, "c" => d.stock.h / 2.0, _ => 0.0 });
     let anchor = app.selection_anchor;
@@ -135,8 +138,6 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut geom = false;
     let mut navigate=None;
     let _ = n;
-    // shapes of a locked drawing cannot be moved, resized or aligned
-    let locked = sel.iter().any(|&i| d.shape_locked(&d.loops[i]) || d.loops[i].grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)));
     let _bar = egui::Area::new(egui::Id::new("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.palette_extra)).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
@@ -163,33 +164,31 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.weak(crate::widgets::len_unit(ui));
             });
             // one object selected: its name, typed here or in the object list
-            let unit = putiacnc_core::selection::unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
-            if unit.len() == sel.len() && putiacnc_core::selection::unit_count(d, &sel) == 1 {
+            if let Some((unit, fallback)) = &info.single_unit {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.weak(tr("Name"));
-                    let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
-                    let fallback = row.as_ref().map_or_else(String::new, |r| if r.named { String::new() } else { r.label.clone() });
                     let mut name = unit.first().and_then(|&i| d.loops.get(i)).map(|l| l.name.clone()).unwrap_or_default();
-                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback).desired_width(180.0))
+                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
-                    if r.changed() { changed |= putiacnc_core::objects::set_name(d, &unit, &name); }
+                    if r.changed() { changed |= putiacnc_core::objects::set_name(d, unit, &name); }
                 });
             }
-            let usage=crate::usedby::row(ui,d,&sel);changed|=usage.changed;navigate=usage.navigate;
+            let usage=crate::usedby::row(ui,d,&app.sel);changed|=usage.changed;navigate=usage.navigate;
         });
     });
     app.bars_bottom = app.bars_bottom.max(_bar.response.rect.bottom());
     if let Some(id)=navigate {app.show_right=true;app.tab=crate::app::RightTab::Ops;app.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
     if locked { geom = false; }
     if geom {
-        let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
+        let sel = &app.sel;
+        let mut refs: Vec<&mut putiacnc_core::model::LoopData> = app.project.data.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
         shapes::fit_to_bbox(&mut refs, b, putiacnc_core::selection::bbox_from_anchor([x+zx,y+zy],[w.max(0.01),h.max(0.01)],anchor));
         changed = true;
     }
     if changed {
         if !app.hist.open {
-            app.hist.push(before);
+            app.hist.push((*before).clone());
             app.hist.open = true;
         }
         app.touch();

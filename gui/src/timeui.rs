@@ -6,16 +6,20 @@ use putiacnc_core::toolpath::{OpTime, Timing};
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
 pub fn total_timing(app: &App) -> Option<Timing> {
-    let out = app.output.as_ref()?;
+    app.output.as_ref()?;
     let n = app.project.data.ops.len();
-    let mut t = out.timing(n);
-    for pp in &app.pieces {
-        let p = pp.output.timing(n);
-        if p.ops.len() > t.ops.len() { t.ops.resize(p.ops.len(), OpTime::default()); }
-        for (a, b) in t.ops.iter_mut().zip(&p.ops) { a.cut += b.cut; a.travel += b.travel; }
-        t.waits += p.waits;
-    }
-    Some(t)
+    let mut memo = app.timing_memo.borrow_mut();
+    memo.get((app.out_ver, n), || {
+        let out = app.output.as_ref()?;
+        let mut t = out.timing(n);
+        for pp in &app.pieces {
+            let p = pp.output.timing(n);
+            if p.ops.len() > t.ops.len() { t.ops.resize(p.ops.len(), OpTime::default()); }
+            for (a, b) in t.ops.iter_mut().zip(&p.ops) { a.cut += b.cut; a.travel += b.travel; }
+            t.waits += p.waits;
+        }
+        Some(t)
+    }).clone()
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {

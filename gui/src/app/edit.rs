@@ -3,8 +3,27 @@ use putiacnc_core::i18n::{tr, tr_f};
 use super::*;
 
 impl App {
+    /// Records that `project.data` changed (invalidating edit-keyed UI caches).
+    pub fn bump_edit_ver(&mut self) {
+        self.edit_ver = self.edit_ver.wrapping_add(1);
+        self.edit_snap = None;
+    }
+
+    /// Returns a shared snapshot of `project.data` for the current `edit_ver`, cloning at most once per edit.
+    pub fn edit_snapshot(&mut self) -> std::sync::Arc<ProjectData> {
+        if let Some((ver, snap)) = &self.edit_snap {
+            if *ver == self.edit_ver {
+                return std::sync::Arc::clone(snap);
+            }
+        }
+        let snap = std::sync::Arc::new(self.project.data.clone());
+        self.edit_snap = Some((self.edit_ver, std::sync::Arc::clone(&snap)));
+        snap
+    }
+
     /// Call after any change to the project.
     pub fn touch(&mut self) {
+        self.bump_edit_ver();
         self.clear_fixed_notes();
         self.note_empty_ops();
         self.modified = true;

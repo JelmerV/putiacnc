@@ -272,8 +272,9 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
         None => {}
         Some(Mode::Select) => {
             if resp.drag_started_by(prim) {
-                let sel_bb = shapes::bbox_many(app.sel.iter().filter_map(|&i| app.project.data.loops.get(i))).filter(|_| handles_apply(app));
-                let locked_sel = app.sel_locked();
+                let info = app.sel_info();
+                let sel_bb = info.bbox.filter(|_| info.handles_apply);
+                let locked_sel = info.locked;
                 if let (Some(ps), Some(b), false, true) = (ctx.input(|i| i.pointer.press_origin()), sel_bb, locked_sel, app.rotate_mode) {
                     let pivot = app.rot_pivot.unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
                     let w = view.s2w(ps);
@@ -622,7 +623,8 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             ctx.set_cursor_icon(egui::CursorIcon::Grab);
         }
         else if matches!(app.drag, Drag::None) {
-            let sel_bb = shapes::bbox_many(app.sel.iter().filter_map(|&i| app.project.data.loops.get(i))).filter(|_| handles_apply(app));
+            let info = app.sel_info();
+            let sel_bb = info.bbox.filter(|_| info.handles_apply);
             let mut on_handle = false;
             if let (Some(ps), Some(b)) = (ctx.input(|i| i.pointer.latest_pos()), sel_bb) {
                 if app.rotate_mode {
@@ -759,36 +761,18 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     let act_idx = d.ops.iter().position(|o| o.id == d.act);
     // the rows of the object list the pointer is over
     let listed = crate::hoverlink::hovered_loops(&ctx);
-    for (i, l) in d.loops.iter().enumerate() {
-        if d.shape_hidden(l) { continue; }
-        let preferred=app.solo_op.unwrap_or(d.act);
-        let opi = d.ops.iter().position(|o|o.id==preferred && l.uses_operation(o.id)).or_else(||d.ops.iter().position(|o|l.uses_operation(o.id)));
-        let selected = app.sel.contains(&i);
-        let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(l)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
-        let col = if selected { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
-        // a shape that a tool's preview replaces, or the text being edited while its preview shows, is drawn faded and thin: the preview stands out
-        let faded = app.dimmed_by_preview(i);
-        let solo_fade=if app.solo_op.is_some_and(|id|!l.uses_operation(id)) {0.12} else {1.0};
-        // a shape of a hovered operation is drawn in that operation's colour (the one its card and toolpath have); a row of the object list
-        // the pointer is over, in the accent colour
-        let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
-            .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
-        let hot = hot_op.is_some() || listed.contains(&i);
-        let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot {th.accent} else if faded { col.gamma_multiply(0.3*solo_fade) } else { col.gamma_multiply(solo_fade) };
-        if shapes::is_point(l) {
-            if let Some(b) = shapes::bbox(l) {
-                let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-                let st = Stroke::new(if selected { 2.5_f32 } else { 1.8_f32 }, col);
-                painter.circle_stroke(s, 4.0, st);
-                painter.line_segment([s - Vec2::new(8.0, 0.0), s + Vec2::new(8.0, 0.0)], st);
-                painter.line_segment([s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st);
-            }
-            continue;
-        }
-        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
-        painter.add(egui::Shape::line(pts, Stroke::new(if hot {3.0_f32} else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 }, if editing_nodes == Some(i) { th.accent } else { col })));
-    }
+    draw_shapes_mesh(
+        &painter,
+        &view,
+        app,
+        d,
+        &th,
+        dark,
+        hover_op,
+        &hover_ops,
+        &listed,
+        editing_nodes,
+    );
     // the History window's preview: where the shapes an undo touches would go back to, dashed
     for l in crate::hoverlink::hovered_ghosts(&ctx) {
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
@@ -867,24 +851,24 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             }
         }
     }
-    if let Some(b) = shapes::bbox_many(app.sel.iter().filter_map(|&i| d.loops.get(i))).filter(|_| editing_nodes.is_none()) {
+    let sel_info = app.sel_info();
+    if let Some(b) = sel_info.bbox.filter(|_| editing_nodes.is_none()) {
         let r = Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]])).expand(4.0);
         // a selected shape on a hidden layer is not drawn: its outline is only suggested, dashed, and the box says the same
-        let hidden_sel: Vec<usize> = app.sel.iter().copied().filter(|&i| app.loop_hidden(i)).collect();
-        if hidden_sel.is_empty() {
+        if sel_info.hidden.is_empty() {
             painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.3)));
         } else {
             let faint = Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.6));
             let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(egui::Shape::dashed_line(&corners, faint, 4.0, 4.0));
-            for i in hidden_sel {
+            for &i in &sel_info.hidden {
                 let l = &d.loops[i];
                 let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
                 if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
                 if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, faint, 4.0, 4.0)); }
             }
         }
-        if app.mode == Mode::Select && handles_apply(app) && app.rotate_mode {
+        if app.mode == Mode::Select && sel_info.handles_apply && app.rotate_mode {
             // rotate handles: a round handle with a turning arrow on each corner, and the centre of rotation
             let acc = Stroke::new(1.5_f32, th.accent);
             for h in [0usize, 2, 4, 6] {
@@ -1003,39 +987,41 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
                 if op.p.kind != "draw" { return None; }
                 app.project.data.tools.iter().find(|t| t.id == op.p.tool).map(|t| (t.dia, t.ink_rgb().map(|c| Color32::from_rgb(c[0], c[1], c[2]))))
             }).collect();
-            for m in &o.moves {
-                if !m.cut && !app.show_rapids { continue; }
-                if m.from[0] == m.to[0] && m.from[1] == m.to[1] { continue; }
-                if stale.contains(&m.op) {
-                    painter.line_segment([to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]])], Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6))));
+            let n_ops = made_ops.len().max(pens.len()).max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));
+            let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
+            let mut op_styles: Vec<(Stroke, Stroke, Option<(f32, Color32)>)> = Vec::with_capacity(n_ops);
+            for op in 0..n_ops {
+                if stale.contains(&op) {
+                    op_styles.push((stale_stroke, stale_stroke, None));
                     continue;
                 }
-                let op_fade=if app.solo_op.is_some_and(|id|made_ops.get(m.op).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
-                let hot=made_ops.get(m.op).is_some_and(|o|hover_ops.contains(&o.id));
-                let fade=if hot {1.0} else {fade*op_fade};
-                let (a, b) = (to_s([m.from[0], m.from[1]]), to_s([m.to[0], m.to[1]]));
-                if let (true, Some((dia, ink))) = (m.cut, pens.get(m.op).copied().flatten()) {
+                let op_fade = if app.solo_op.is_some_and(|id| made_ops.get(op).is_none_or(|o| o.id != id)) { 0.12 } else { 1.0 };
+                let hot = made_ops.get(op).is_some_and(|o| hover_ops.contains(&o.id));
+                let f = if hot { 1.0 } else { fade * op_fade };
+                let rapid = Stroke::new(if hot { 2.4_f32 } else { 1.0_f32 }, th.rapid().gamma_multiply(f));
+                if let Some((dia, ink)) = pens.get(op).copied().flatten() {
                     // opaque, so the joints of a long line do not show as darker beads; rounded ends make the corners meet
-                    let c = ink.unwrap_or_else(|| op_color(m.op, dark)).gamma_multiply(fade);
+                    let c = ink.unwrap_or_else(|| op_color(op, dark)).gamma_multiply(f);
                     let w = (dia as f32 * app.scale).max(1.0);
-                    painter.line_segment([a, b], Stroke::new(w, c));
-                    if w > 2.5 { painter.circle_filled(b, w / 2.0, c); }
-                    continue;
+                    let cap = (w > 2.5).then_some((w / 2.0, c));
+                    op_styles.push((Stroke::new(w, c), rapid, cap));
+                } else {
+                    let cut = Stroke::new(if hot { 2.4_f32 } else { 1.0_f32 }, op_color(op, dark).gamma_multiply(0.85 * f));
+                    op_styles.push((cut, rapid, None));
                 }
-                let col = if m.cut { op_color(m.op, dark).gamma_multiply(0.85 * fade) } else { th.rapid().gamma_multiply(fade) };
-                painter.line_segment([a, b], Stroke::new(if hot {2.4_f32} else {1.0_f32}, col));
             }
+            draw_toolpath_runs(&painter, &view, app.out_ver, 0, &o.moves, [0.0, 0.0], app.show_rapids, &op_styles);
         }
         // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
-        for pp in &app.pieces {
+        for (pi, pp) in app.pieces.iter().enumerate() {
             let Some(pc) = app.project.data.ops.get(pp.job.op_index).and_then(|o| o.p.piece.as_ref()) else { continue };
-            let fade=fade*if app.solo_op.is_some_and(|id|app.project.data.ops.get(pp.job.op_index).is_none_or(|o|o.id!=id)) {0.12} else {1.0};
-            for m in &pp.output.moves {
-                if !m.cut && !app.show_rapids { continue; }
-                if m.from[0] == m.to[0] && m.from[1] == m.to[1] { continue; }
-                let col = if m.cut { op_color(m.op, dark).gamma_multiply(0.85 * fade) } else { th.rapid().gamma_multiply(fade) };
-                painter.line_segment([to_s([m.from[0] + pc.x, m.from[1] + pc.y]), to_s([m.to[0] + pc.x, m.to[1] + pc.y])], Stroke::new(1.0_f32, col));
-            }
+            let f = fade * if app.solo_op.is_some_and(|id| app.project.data.ops.get(pp.job.op_index).is_none_or(|o| o.id != id)) { 0.12 } else { 1.0 };
+            let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
+            let rapid = Stroke::new(1.0_f32, th.rapid().gamma_multiply(f));
+            let op_styles: Vec<(Stroke, Stroke, Option<(f32, Color32)>)> = (0..n_ops)
+                .map(|op| (Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)), rapid, None))
+                .collect();
+            draw_toolpath_runs(&painter, &view, app.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.show_rapids, &op_styles);
         }
     }
 
@@ -1205,7 +1191,7 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
     if app.show_axes { draw_axes(&painter, &view, app.scale, (sw, sh), zero, th.dark, ui); }
     let mut orect = rect;
     if app.show_rulers {
-        let sel_bb = shapes::bbox_many(app.sel.iter().filter_map(|&i| app.project.data.loops.get(i)));
+        let sel_bb = app.sel_info().bbox;
         draw_rulers(&painter, rect, &view, app.scale, zero, hover_w, sel_bb, th.accent, ui);
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
     }
@@ -1221,6 +1207,352 @@ let (sw, sh) = (app.project.data.stock.w, app.project.data.stock.h);
             None => {}
         }
     }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ShapesMeshKey {
+    edit_ver: u64,
+    sel_hash: u64,
+    sel_len: usize,
+    solo_op: Option<i64>,
+    act_op: i64,
+    hover_op: Option<i64>,
+    hover_ops_hash: u64,
+    listed_hash: u64,
+    editing_nodes: Option<usize>,
+    scale_bits: u32,
+    ppp_bits: u32,
+    dark: bool,
+    accent: Color32,
+}
+
+#[derive(Clone)]
+struct CachedShapesMesh {
+    key: ShapesMeshKey,
+    base: Pos2,
+    mesh: egui::Mesh,
+}
+
+fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    items.len().hash(&mut h);
+    for x in items { x.hash(&mut h); }
+    h.finish()
+}
+
+fn hash_set(set: &std::collections::BTreeSet<usize>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    set.len().hash(&mut h);
+    for &x in set { x.hash(&mut h); }
+    h.finish()
+}
+
+fn draw_shapes_mesh(
+    painter: &egui::Painter,
+    view: &View,
+    app: &App,
+    d: &putiacnc_core::model::ProjectData,
+    th: &crate::theme::Theme,
+    dark: bool,
+    hover_op: Option<i64>,
+    hover_ops: &[i64],
+    listed: &[usize],
+    editing_nodes: Option<usize>,
+) {
+    if d.loops.is_empty() { return; }
+    let preview_dimming = !app.ghost.hide.is_empty() || (app.text.open && app.text.edit.is_some() && !app.text.preview.is_empty());
+    let ctx = painter.ctx();
+    let ppp = ctx.pixels_per_point();
+    let base = view.w2s([0.0, 0.0]);
+    let key = ShapesMeshKey {
+        edit_ver: app.edit_ver,
+        sel_hash: hash_set(&app.sel),
+        sel_len: app.sel.len(),
+        solo_op: app.solo_op,
+        act_op: d.act,
+        hover_op,
+        hover_ops_hash: hash_slice(hover_ops),
+        listed_hash: hash_slice(listed),
+        editing_nodes,
+        scale_bits: view.scale.to_bits(),
+        ppp_bits: ppp.to_bits(),
+        dark,
+        accent: th.accent,
+    };
+    let cache_id = egui::Id::new("shapes_mesh_cache");
+    let build = || {
+        let mut tess = egui::epaint::Tessellator::new(
+            ppp,
+            egui::epaint::TessellationOptions {
+                feathering: d.loops.len() <= 1000,
+                ..Default::default()
+            },
+            [1, 1],
+            vec![],
+        );
+        let mut mesh = egui::Mesh::default();
+        let preferred = app.solo_op.unwrap_or(d.act);
+        let to_s = |p: [f64; 2]| view.w2s(p);
+        for (i, l) in d.loops.iter().enumerate() {
+            if d.shape_hidden(l) { continue; }
+            let opi = d.ops.iter().position(|o| o.id == preferred && l.uses_operation(o.id))
+                .or_else(|| d.ops.iter().position(|o| l.uses_operation(o.id)));
+            let selected = app.sel.contains(&i);
+            let layer_col = if opi.is_none() {
+                d.layers.iter().find(|x| x.id == d.layer_of(l)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2]))
+            } else { None };
+            let col = if selected { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
+            let faded = preview_dimming && app.dimmed_by_preview(i);
+            let solo_fade = if app.solo_op.is_some_and(|id| !l.uses_operation(id)) { 0.12 } else { 1.0 };
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
+            let hot = hot_op.is_some() || listed.contains(&i);
+            let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot { th.accent } else if faded { col.gamma_multiply(0.3 * solo_fade) } else { col.gamma_multiply(solo_fade) };
+            if shapes::is_point(l) {
+                if let Some(b) = shapes::bbox(l) {
+                    let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+                    let st = Stroke::new(if selected { 2.5_f32 } else { 1.8_f32 }, col);
+                    tess.tessellate_circle(egui::epaint::CircleShape::stroke(s, 4.0, st), &mut mesh);
+                    tess.tessellate_path(&egui::epaint::PathShape::line(vec![s - Vec2::new(8.0, 0.0), s + Vec2::new(8.0, 0.0)], st), &mut mesh);
+                    tess.tessellate_path(&egui::epaint::PathShape::line(vec![s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st), &mut mesh);
+                }
+                continue;
+            }
+            let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            let stroke = Stroke::new(
+                if hot { 3.0_f32 } else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 },
+                if editing_nodes == Some(i) { th.accent } else { col },
+            );
+            tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), &mut mesh);
+        }
+        mesh
+    };
+    if preview_dimming {
+        let mesh = build();
+        if !mesh.is_empty() { painter.add(egui::Shape::mesh(mesh)); }
+        return;
+    }
+    let cached: std::sync::Arc<CachedShapesMesh> = match ctx.data(|x| x.get_temp::<std::sync::Arc<CachedShapesMesh>>(cache_id)) {
+        Some(c) if c.key == key => c,
+        _ => {
+            let arc = std::sync::Arc::new(CachedShapesMesh { key, base, mesh: build() });
+            ctx.data_mut(|x| x.insert_temp(cache_id, std::sync::Arc::clone(&arc)));
+            arc
+        }
+    };
+    if cached.mesh.is_empty() { return; }
+    let mut mesh = cached.mesh.clone();
+    let delta = base - cached.base;
+    if delta != Vec2::ZERO { mesh.translate(delta); }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ToolpathMeshKey {
+    out_ver: u64,
+    scale_bits: u32,
+    ppp_bits: u32,
+    show_rapids: bool,
+    styles_hash: u64,
+}
+
+#[derive(Clone)]
+struct CachedMesh {
+    key: ToolpathMeshKey,
+    base: Pos2,
+    mesh: egui::Mesh,
+}
+
+fn hash_styles(op_styles: &[(Stroke, Stroke, Option<(f32, Color32)>)]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for (c, r, cap) in op_styles {
+        c.width.to_bits().hash(&mut h);
+        c.color.hash(&mut h);
+        r.width.to_bits().hash(&mut h);
+        r.color.hash(&mut h);
+        cap.map(|(w, col)| (w.to_bits(), col)).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Simplifies a screen-space polyline by dropping intermediate vertices within `tol_px` perpendicular
+/// distance of the chord between their neighbours, keeping exact endpoints.
+fn simplify_screen_pts(pts: &mut Vec<Pos2>, tol_px: f32) {
+    if pts.len() <= 2 { return; }
+    let tol2 = tol_px * tol_px;
+    let mut write = 1usize;
+    for read in 1..pts.len() - 1 {
+        let a = pts[write - 1];
+        let b = pts[read];
+        let c = pts[read + 1];
+        let ac = c - a;
+        let len2 = ac.length_sq();
+        let keep = if len2 < 1e-6 {
+            false
+        } else {
+            let ab = b - a;
+            let t = ab.dot(ac) / len2;
+            if !(0.0..=1.0).contains(&t) {
+                true
+            } else {
+                let cross = ab.x * ac.y - ab.y * ac.x;
+                (cross * cross) > tol2 * len2
+            }
+        };
+        if keep {
+            pts[write] = b;
+            write += 1;
+        }
+    }
+    pts[write] = *pts.last().expect("non-empty polyline");
+    pts.truncate(write + 1);
+}
+
+/// Draws 2D toolpath moves using a cached, pre-tessellated `egui::Mesh` (Step 3 of Phase 3b):
+/// - Coalesces consecutive moves of one style into polylines (`PathShape`),
+/// - Merges screen points closer than 0.5 px and drops sub-pixel collinear points,
+/// - Tessellates once per `(out_ver, style, zoom, dpi)` and translates the cached mesh on pan.
+fn draw_toolpath_runs(
+    painter: &egui::Painter,
+    view: &View,
+    out_ver: u64,
+    part_idx: usize,
+    moves: &[putiacnc_core::toolpath::Move],
+    shift: [f64; 2],
+    show_rapids: bool,
+    op_styles: &[(Stroke, Stroke, Option<(f32, Color32)>)],
+) {
+    if moves.is_empty() || op_styles.is_empty() { return; }
+    let ctx = painter.ctx();
+    let ppp = ctx.pixels_per_point();
+    let key = ToolpathMeshKey {
+        out_ver,
+        scale_bits: view.scale.to_bits(),
+        ppp_bits: ppp.to_bits(),
+        show_rapids,
+        styles_hash: hash_styles(op_styles),
+    };
+    let base = view.w2s(shift);
+    let cache_id = egui::Id::new(("toolpath_mesh_cache", part_idx));
+    let cached: std::sync::Arc<CachedMesh> = match ctx.data(|d| d.get_temp::<std::sync::Arc<CachedMesh>>(cache_id)) {
+        Some(c) if c.key == key => c,
+        _ => {
+            let mut tess = egui::epaint::Tessellator::new(
+                ppp,
+                egui::epaint::TessellationOptions {
+                    feathering: moves.len() <= 20_000,
+                    ..Default::default()
+                },
+                [1, 1],
+                vec![],
+            );
+            let mut mesh = egui::Mesh::default();
+            let mut cur_stroke: Option<Stroke> = None;
+            let mut pts: Vec<Pos2> = Vec::new();
+            let mut last_world: Option<[f64; 2]> = None;
+            let mut last_pushed = Pos2::ZERO;
+            let mut pending_end: Option<Pos2> = None;
+            // On very dense multi-pass toolpaths (>20k moves), skip exact XY-duplicate polylines
+            // (e.g. repeated Z passes at identical screen coordinates) so cached meshes stay compact.
+            let dedup_passes = moves.len() > 20_000;
+            let mut seen_runs: std::collections::HashSet<u64> = Default::default();
+
+            let mut flush = |tess: &mut egui::epaint::Tessellator,
+                             mesh: &mut egui::Mesh,
+                             cur_stroke: &mut Option<Stroke>,
+                             pts: &mut Vec<Pos2>,
+                             pending_end: &mut Option<Pos2>,
+                             last_world: &mut Option<[f64; 2]>| {
+                if let Some(end) = pending_end.take() {
+                    if pts.len() == 1 || (pts.last().is_some_and(|p| p.distance_sq(end) > 1e-4)) {
+                        pts.push(end);
+                    }
+                }
+                if let Some(stroke) = cur_stroke.take() {
+                    if pts.len() >= 2 {
+                        simplify_screen_pts(pts, 0.25);
+                        let draw = if dedup_passes {
+                            use std::hash::{Hash, Hasher};
+                            let mut h = std::collections::hash_map::DefaultHasher::new();
+                            stroke.width.to_bits().hash(&mut h);
+                            stroke.color.hash(&mut h);
+                            pts.len().hash(&mut h);
+                            for p in pts.iter() {
+                                ((p.x * 4.0).round() as i32).hash(&mut h);
+                                ((p.y * 4.0).round() as i32).hash(&mut h);
+                            }
+                            seen_runs.insert(h.finish())
+                        } else {
+                            true
+                        };
+                        if draw {
+                            let path = egui::epaint::PathShape::line(std::mem::take(pts), stroke);
+                            tess.tessellate_path(&path, mesh);
+                        } else {
+                            pts.clear();
+                        }
+                    } else {
+                        pts.clear();
+                    }
+                } else {
+                    pts.clear();
+                }
+                *last_world = None;
+            };
+
+            for m in moves {
+                if !m.cut && !show_rapids {
+                    if cur_stroke.is_some() { flush(&mut tess, &mut mesh, &mut cur_stroke, &mut pts, &mut pending_end, &mut last_world); }
+                    continue;
+                }
+                if m.from[0] == m.to[0] && m.from[1] == m.to[1] {
+                    if dedup_passes && cur_stroke.is_some() {
+                        flush(&mut tess, &mut mesh, &mut cur_stroke, &mut pts, &mut pending_end, &mut last_world);
+                    }
+                    continue;
+                }
+                let Some(&(cut_stroke, rapid_stroke, pen_cap)) = op_styles.get(m.op) else { continue };
+                let stroke = if m.cut { cut_stroke } else { rapid_stroke };
+                let b = view.w2s([m.to[0] + shift[0], m.to[1] + shift[1]]);
+                let contiguous = cur_stroke == Some(stroke)
+                    && last_world.is_some_and(|w| (w[0] - m.from[0]).abs() <= 1e-6 && (w[1] - m.from[1]).abs() <= 1e-6);
+                if !contiguous {
+                    if cur_stroke.is_some() { flush(&mut tess, &mut mesh, &mut cur_stroke, &mut pts, &mut pending_end, &mut last_world); }
+                    let a = view.w2s([m.from[0] + shift[0], m.from[1] + shift[1]]);
+                    cur_stroke = Some(stroke);
+                    pts.push(a);
+                    last_pushed = a;
+                }
+                // Merge intermediate points closer than 0.5 px in screen space (`0.5^2 = 0.25`).
+                if last_pushed.distance_sq(b) >= 0.25 {
+                    pts.push(b);
+                    last_pushed = b;
+                    pending_end = None;
+                } else {
+                    pending_end = Some(b);
+                }
+                last_world = Some([m.to[0], m.to[1]]);
+                if m.cut {
+                    if let Some((r, c)) = pen_cap {
+                        tess.tessellate_circle(egui::epaint::CircleShape::filled(b, r, c), &mut mesh);
+                    }
+                }
+            }
+            if cur_stroke.is_some() { flush(&mut tess, &mut mesh, &mut cur_stroke, &mut pts, &mut pending_end, &mut last_world); }
+            let arc = std::sync::Arc::new(CachedMesh { key, base, mesh });
+            ctx.data_mut(|d| d.insert_temp(cache_id, std::sync::Arc::clone(&arc)));
+            arc
+        }
+    };
+    if cached.mesh.is_empty() { return; }
+    let mut mesh = cached.mesh.clone();
+    let delta = base - cached.base;
+    if delta != Vec2::ZERO { mesh.translate(delta); }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their

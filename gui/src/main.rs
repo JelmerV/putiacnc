@@ -31,6 +31,7 @@ mod jobs;
 mod layers;
 mod machmgr;
 mod machimport;
+mod memo;
 mod postask;
 mod posttab;
 mod racktab;

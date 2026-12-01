@@ -8,9 +8,13 @@ impl App {
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     pub fn stale_ops(&self) -> Option<std::collections::BTreeSet<usize>> {
-        if !self.gen_stale() || self.output.is_none() { return None; }
-        let from = self.out_from.as_ref()?;
-        Some(putiacnc_core::stale::stale_ops(from, &self.project.data))
+        let stale = self.gen_stale();
+        if !stale || self.output.is_none() { return None; }
+        let mut memo = self.stale_memo.borrow_mut();
+        memo.get((self.out_ver, self.edit_ver, stale), || {
+            let from = self.out_from.as_ref()?;
+            Some(putiacnc_core::stale::stale_ops(from, &self.project.data))
+        }).clone()
     }
 
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
