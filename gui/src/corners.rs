@@ -161,26 +161,26 @@ fn fillet_base(ctx: &egui::Context, app: &App, node: bool) -> egui::Pos2 {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.corners.open { app.ghost.clear_if("corners"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tool_note = None; } return; }
+    if !app.tools.corners.open { app.ghost.clear_if("corners"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tools.note = None; } return; }
     // while the points of a shape are being edited the window works on the selected points, not on whole shapes
     let node = app.node_edit.is_some_and(|i| i < app.doc.project.data.loops.len());
-    if node { app.corners.dog = false; }
+    if node { app.tools.corners.dog = false; }
     {
-        let kind = if app.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        let size = app.corners.size;
-        let (dog, outside, tbone, under) = (app.corners.dog, app.corners.outside, app.corners.tbone, app.corners.undercut);
-        let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
+        let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
+        let size = app.tools.corners.size;
+        let (dog, outside, tbone, under) = (app.tools.corners.dog, app.tools.corners.outside, app.tools.corners.tbone, app.tools.corners.undercut);
+        let dia = cutter_dia(app.tools.corners.auto, app.sel_cutter_dia(), app.tools.corners.dia);
         let pk = if node { crate::editpoints::points_key(app) } else { 0 };
-        app.preview("corners", &[app.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk, crate::preview::bits(under)],
+        app.preview("corners", &[app.tools.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk, crate::preview::bits(under)],
             move |a| if node { a.corner_points(kind, size) } else if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
     }
     let pnote = app.ghost.note_of("corners").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
     let has = if node {
-        let kind = if app.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        app.node_edit.and_then(|i| app.doc.project.data.loops.get(i)).is_some_and(|l| shapes::round_corners_at(l, kind, app.corners.size, Some(&app.node_sel)).is_some())
+        let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
+        app.node_edit.and_then(|i| app.doc.project.data.loops.get(i)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.node_sel)).is_some())
     } else {
-        app.selection_has_corners() || (app.corners.dog && app.doc.sel.iter().any(|&i| app.doc.project.data.loops.get(i).is_some_and(|l| l.closed())))
+        app.selection_has_corners() || (app.tools.corners.dog && app.doc.sel.iter().any(|&i| app.doc.project.data.loops.get(i).is_some_and(|l| l.closed())))
     };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Fillet and chamfer").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -204,44 +204,44 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("corner_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Corner"));
             ui.horizontal(|ui| {
-                let cur = if app.corners.dog { 2 } else { app.corners.chamfer as usize };
+                let cur = if app.tools.corners.dog { 2 } else { app.tools.corners.chamfer as usize };
                 if node {
-                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Fillet"), tr("Chamfer")], [tr("Round the corners"), tr("Cut the corners off with a straight bevel")], app.corners.chamfer as usize);
-                    if let Some(i) = c { app.corners.chamfer = i == 1; }
+                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Fillet"), tr("Chamfer")], [tr("Round the corners"), tr("Cut the corners off with a straight bevel")], app.tools.corners.chamfer as usize);
+                    if let Some(i) = c { app.tools.corners.chamfer = i == 1; }
                 } else {
                 let (c, _) = crate::zoomcard::seg3(ui, [tr("Fillet"), tr("Chamfer"), tr("Dogbone")], [tr("Round the corners"), tr("Cut the corners off with a straight bevel"), tr("Cut a small round relief into each inside corner so a square part fits a pocket the round cutter made")], cur);
-                if let Some(i) = c { app.corners.dog = i == 2; if i < 2 { app.corners.chamfer = i == 1; } }
+                if let Some(i) = c { app.tools.corners.dog = i == 2; if i < 2 { app.tools.corners.chamfer = i == 1; } }
                 }
             });
             ui.end_row();
-            if app.corners.dog {
+            if app.tools.corners.dog {
                 let (od, tools) = (app.sel_cutter_dia(), app.cutter_choices());
-                let c = &mut app.corners;
+                let c = &mut app.tools.corners;
                 cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
                 crate::toolmgr::rlabel(ui, lw, tr("Cut"));
                 ui.horizontal(|ui| {
-                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Inside"), tr("Around")], [tr("For pockets and cut-outs: the shape is the hole"), tr("For parts cut out around the outside, with a notch in them")], app.corners.outside as usize);
-                    if let Some(i) = c { app.corners.outside = i == 1; }
+                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Inside"), tr("Around")], [tr("For pockets and cut-outs: the shape is the hole"), tr("For parts cut out around the outside, with a notch in them")], app.tools.corners.outside as usize);
+                    if let Some(i) = c { app.tools.corners.outside = i == 1; }
                 });
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Relief"));
                 ui.horizontal(|ui| {
-                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Dogbone"), tr("T-bone")], [tr("Along the diagonal, into both walls"), tr("Straight into the longer wall only")], app.corners.tbone as usize);
-                    if let Some(i) = c { app.corners.tbone = i == 1; }
+                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Dogbone"), tr("T-bone")], [tr("Along the diagonal, into both walls"), tr("Straight into the longer wall only")], app.tools.corners.tbone as usize);
+                    if let Some(i) = c { app.tools.corners.tbone = i == 1; }
                 });
                 ui.end_row();
-                let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
-                undercut_row(ui, lw, &mut app.corners.undercut, dia);
+                let dia = cutter_dia(app.tools.corners.auto, app.sel_cutter_dia(), app.tools.corners.dia);
+                undercut_row(ui, lw, &mut app.tools.corners.undercut, dia);
             } else {
-                crate::toolmgr::rlabel(ui, lw, if app.corners.chamfer { tr("Distance") } else { tr("Radius") });
+                crate::toolmgr::rlabel(ui, lw, if app.tools.corners.chamfer { tr("Distance") } else { tr("Radius") });
                 ui.horizontal(|ui| {
-                    crate::widgets::len(ui, [70.0, 24.0], &mut app.corners.size, 0.01, 1000.0, 0.25, 2, "");
+                    crate::widgets::len(ui, [70.0, 24.0], &mut app.tools.corners.size, 0.01, 1000.0, 0.25, 2, "");
                     ui.weak(crate::widgets::len_unit(ui));
                 });
                 ui.end_row();
             }
         });
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "corners").map(|(_, m)| m);
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "corners").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -254,10 +254,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let kind = if app.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        let size = app.corners.size;
-        let (dog, outside, tbone, under) = (app.corners.dog, app.corners.outside, app.corners.tbone, app.corners.undercut);
-        let dia = cutter_dia(app.corners.auto, app.sel_cutter_dia(), app.corners.dia);
+        let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
+        let size = app.tools.corners.size;
+        let (dog, outside, tbone, under) = (app.tools.corners.dog, app.tools.corners.outside, app.tools.corners.tbone, app.tools.corners.undercut);
+        let dia = cutter_dia(app.tools.corners.auto, app.sel_cutter_dia(), app.tools.corners.dia);
         app.ghost.clear();
         if node {
             if app.run_tool("corners", move |a| a.corner_points(kind, size)) { app.node_sel.clear(); }
@@ -265,7 +265,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             app.run_tool("corners", |a| if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
         }
     }
-    if close { app.corners.open = false; }
+    if close { app.tools.corners.open = false; }
 }
 
 #[cfg(test)]

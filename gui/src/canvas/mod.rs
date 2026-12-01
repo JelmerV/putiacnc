@@ -91,7 +91,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         set_mode(app, Mode::Text);
         // the key that opened the window must not be typed into it
         ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
-        app.text.focus = true;
+        app.tools.text.focus = true;
         return;
     }
     if ctx.input(|i| i.key_pressed(Key::X) && !i.modifiers.command && !i.modifiers.alt) {
@@ -121,8 +121,8 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     }
     if esc {
         // an open tool dialog (fillet, offset, array, combine, clean up) is closed first; the selection stays for the next press
-        if app.corners.open || app.offset_open || app.combine_open || app.array.open || app.clean.open {
-            app.corners.open = false; app.offset_open = false; app.combine_open = false; app.array.open = false; app.clean.open = false;
+        if app.tools.corners.open || app.tools.offset.open || app.tools.combine.open || app.tools.array.open || app.tools.clean.open {
+            app.tools.corners.open = false; app.tools.offset.open = false; app.tools.combine.open = false; app.tools.array.open = false; app.tools.clean.open = false;
         }
         else if !app.poly.is_empty() { app.poly.clear(); }
         else if !app.measure.is_empty() { app.measure.clear(); }
@@ -251,9 +251,9 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let editing_nodes = app.node_edit.filter(|&i| i < app.doc.project.data.loops.len());
     if editing_nodes.is_none() { app.node_edit = None; app.node_drag = NodeDrag::None; }
     // the Array window is waiting for a click on the shape the copies should follow
-    let picking_path = app.array.open && app.array.picking;
+    let picking_path = app.tools.array.open && app.tools.array.picking;
     if picking_path && resp.clicked_by(prim) {
-        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.array.path = Some(h); app.array.picking = false; }
+        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h); app.tools.array.picking = false; }
     }
     let interaction_mode = if editing_tabs.is_some() || editing_nodes.is_some() || picking_path { None } else { Some(app.mode) };
     if let Some(op_id) = editing_tabs { tab_interaction(&ctx, app, &resp, &view, op_id, hover_w); }
@@ -498,13 +498,13 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             }
         }
         Some(Mode::Text) => {
-            if resp.clicked_by(prim) && app.text.open && app.text.flow == putiacnc_core::text::Flow::Shape {
+            if resp.clicked_by(prim) && app.tools.text.open && app.tools.text.flow == putiacnc_core::text::Flow::Shape {
                 // along a shape the click chooses the shape to follow (the place comes from the shape, not from the click)
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                    if let Some(p) = crate::text::shape_path(&app.doc.project.data, h) { app.doc.sel = [h].into_iter().collect(); app.text.path = p; }
+                    if let Some(p) = crate::text::shape_path(&app.doc.project.data, h) { app.doc.sel = [h].into_iter().collect(); app.tools.text.path = p; }
                 }
             } else if resp.clicked_by(prim) {
-                if let Some(w) = hover_w { app.text.pos = Some(app.snap(w)); app.text.open = true; app.text.focus = true; }
+                if let Some(w) = hover_w { app.tools.text.pos = Some(app.snap(w)); app.tools.text.open = true; app.tools.text.focus = true; }
             }
         }
         Some(Mode::Point) => {
@@ -1075,13 +1075,13 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         if circle { let s = to_s(a); let st = Stroke::new(1.0_f32, prev_col); painter.line_segment([s - Vec2::new(6.0, 0.0), s + Vec2::new(6.0, 0.0)], st); painter.line_segment([s - Vec2::new(0.0, 6.0), s + Vec2::new(0.0, 6.0)], st); }
         }
     }
-    if app.text.open {
-        for l in &app.text.preview {
+    if app.tools.text.open {
+        for l in &app.tools.text.preview {
             let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
             if let Some(f) = pts.first().copied() { pts.push(f); }
             painter.add(egui::Shape::line(pts, Stroke::new(2.2_f32, prev_col)));
         }
-        if let Some(p) = app.text.pos {
+        if let Some(p) = app.tools.text.pos {
             let c = to_s(p);
             painter.line_segment([c - Vec2::new(6.0, 0.0), c + Vec2::new(6.0, 0.0)], Stroke::new(1.0_f32, prev_col));
             painter.line_segment([c - Vec2::new(0.0, 6.0), c + Vec2::new(0.0, 6.0)], Stroke::new(1.0_f32, prev_col));
@@ -1114,20 +1114,20 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         for p in &app.poly { painter.circle_filled(to_s(*p), 3.0, prev_col); }
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance
-    if app.show_open_ends || app.clean.open {
-        let ends = putiacnc_core::cleanup::loose_ends(&app.doc.project.data.loops, app.clean.tol);
+    if app.show_open_ends || app.tools.clean.open {
+        let ends = putiacnc_core::cleanup::loose_ends(&app.doc.project.data.loops, app.tools.clean.tol);
         for (_, _, p, joinable) in ends.into_iter().take(4000) {
             let col = if joinable { Color32::from_rgb(235, 150, 20) } else { Color32::from_rgb(220, 50, 47) };
             painter.circle_stroke(to_s(p), 7.0, Stroke::new(2.0_f32, col));
         }
     }
     // Clean up's Simplify preview: red dots on the points that would go, green on the ones that stay
-    if app.clean.open && app.clean.simplify {
+    if app.tools.clean.open && app.tools.clean.simplify {
         let scope = app.simplify_scope();
         let total: usize = scope.iter().map(|&i| app.doc.project.data.loops[i].pts.len() / 2).sum();
         if total <= 60_000 {
             let mut after = app.doc.project.data.loops.clone();
-            putiacnc_core::cleanup::simplify(&mut after, &scope, app.clean.simp_tol.max(1e-4));
+            putiacnc_core::cleanup::simplify(&mut after, &scope, app.tools.clean.simp_tol.max(1e-4));
             for &i in &scope {
                 let kept: std::collections::HashSet<(i64, i64)> = after[i].pts.chunks(2).map(|c| (c[0], c[1])).collect();
                 for c in app.doc.project.data.loops[i].pts.chunks(2) {
@@ -1262,7 +1262,7 @@ fn draw_shapes_mesh(
     editing_nodes: Option<usize>,
 ) {
     if d.loops.is_empty() { return; }
-    let preview_dimming = !app.ghost.hide.is_empty() || (app.text.open && app.text.edit.is_some() && !app.text.preview.is_empty());
+    let preview_dimming = !app.ghost.hide.is_empty() || (app.tools.text.open && app.tools.text.edit.is_some() && !app.tools.text.preview.is_empty());
     let ctx = painter.ctx();
     let ppp = ctx.pixels_per_point();
     let base = view.w2s([0.0, 0.0]);

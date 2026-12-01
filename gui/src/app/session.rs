@@ -121,7 +121,7 @@ impl App {
         if let Some(v) = p.show_axes { self.show_axes = v; }
         if let Some(v) = p.show_badges { self.show_badges = v; }
         if let Some(v) = p.show_clamps { self.show_clamps = v; }
-        if let Some(v) = &p.text_sections { self.text.sections = v.iter().cloned().collect(); }
+        if let Some(v) = &p.text_sections { self.tools.text.sections = v.iter().cloned().collect(); }
         if let Some(v) = p.display_in { self.disp_in = v; }
         if let Some(v) = p.fractions_in { self.frac_in = v; }
         if let Some(v) = p.inch_decimals { self.inch_dec = v.clamp(2, 5); }
@@ -210,7 +210,7 @@ impl App {
         s.show_axes = Some(self.show_axes);
         s.show_badges = Some(self.show_badges);
         s.show_clamps = Some(self.show_clamps);
-        s.text_sections = Some(self.text.sections.iter().cloned().collect());
+        s.text_sections = Some(self.tools.text.sections.iter().cloned().collect());
         s.display_in = Some(self.disp_in);
         s.fractions_in = Some(self.frac_in);
         s.inch_decimals = Some(self.inch_dec);
@@ -223,9 +223,9 @@ impl App {
         s.tool_speed_idx_in = Some(self.tool_speed_in);
         s.export_split = Some(self.export_split.id().to_string());
         s.custom_colors = crate::colorpick::custom_hex();
-        if let Some(o) = self.trace.remember.clone() { s.trace = Some(o); }
-        if let Some(o) = self.model3d.remember_obj { s.model_orient_obj = Some(o); }
-        if let Some(o) = self.model3d.remember_stl { s.model_orient_stl = Some(o); }
+        if let Some(o) = self.tools.trace.remember.clone() { s.trace = Some(o); }
+        if let Some(o) = self.tools.model3d.remember_obj { s.model_orient_obj = Some(o); }
+        if let Some(o) = self.tools.model3d.remember_stl { s.model_orient_stl = Some(o); }
         let (inner, outer, maximized) = ctx.input(|i| { let v = i.viewport(); (v.inner_rect, v.outer_rect, v.maximized.unwrap_or(false)) });
         let mut settling = false;
         if let Some(r) = &mut self.win_restore {

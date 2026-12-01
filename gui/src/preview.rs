@@ -84,7 +84,7 @@ mod tests {
         a.doc.project.data.loops.clear();
         a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap());
         a.doc.sel = [0].into_iter().collect();
-        a.array.cols = 3.0;
+        a.tools.array.cols = 3.0;
         let (before, undo, modified) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.modified);
         a.preview("array", &[3], |x| x.array_selection());
         assert_eq!(a.ghost.loops.len(), 2, "two more copies are shown");

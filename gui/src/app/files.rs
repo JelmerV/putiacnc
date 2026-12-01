@@ -176,21 +176,21 @@ impl App {
     pub fn is_bitmap(path: &str) -> bool { let p = path.to_lowercase(); p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp") }
 
     /// A picture was chosen: ask what it is for (trace, backdrop or both).
-    pub fn import_bitmap(&mut self, path: &str) { self.pic.load(path); }
+    pub fn import_bitmap(&mut self, path: &str) { self.tools.pic.load(path); }
 
     /// Open the picture dialog of a Photo V-carve: the picture is the tone map of a Photo V-carve operation.
     pub fn import_picture_photo(&mut self, path: &str) {
         let st = &self.doc.project.data.stock;
         let stock = (st.w, st.h, st.t);
-        self.picrelief.load(path, stock);
+        self.tools.picrelief.load(path, stock);
     }
 
     /// Open the picture in the trace dialog; the shapes are placed when the user accepts.
     pub fn import_trace(&mut self, path: &str, link: Option<(f64, f64, f64)>) {
         let st = (self.doc.project.data.stock.w, self.doc.project.data.stock.h);
         let saved = self.prefs.trace.clone();
-        self.trace.load(path, st, saved);
-        self.trace.link = link;
+        self.tools.trace.load(path, st, saved);
+        self.tools.trace.link = link;
     }
 
     /// Put the picture behind the drawing, as large as fits on the stock and centred. Returns where it went (x, y, width).
@@ -217,7 +217,7 @@ impl App {
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
         let saved = if path.to_lowercase().ends_with(".obj") { self.prefs.model_orient_obj } else { self.prefs.model_orient_stl };
-        self.model3d.load(path, saved);
+        self.tools.model3d.load(path, saved);
     }
 
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
@@ -265,7 +265,7 @@ impl App {
         let Some(b) = shapes::bbox_many(imp.loops.iter()) else { return };
         let (bw, bh) = (b[2] - b[0], b[3] - b[1]);
         let st = &self.doc.project.data.stock;
-        let (ox, oy) = if let Some(o) = self.place_origin.take() { (o[0], o[1]) }
+        let (ox, oy) = if let Some(o) = self.tools.place_origin.take() { (o[0], o[1]) }
             else if bw <= st.w && bh <= st.h { ((st.w - bw) / 2.0 - b[0], (st.h - bh) / 2.0 - b[1]) } else { (-b[0], -b[1]) };
         let mut note = imp.warnings.clone();
         let mut sentences: Vec<(super::NoteUntil, String)> = Vec::new();

@@ -5,9 +5,9 @@ use eframe::egui;
 use putiacnc_core::shapes::BoolOp;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.combine_open { app.ghost.clear_if("combine"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "combine") { app.tool_note = None; } return; }
+    if !app.tools.combine.open { app.ghost.clear_if("combine"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "combine") { app.tools.note = None; } return; }
     {
-        let (op, keep, swap) = (app.combine_op, app.combine_keep, app.combine_swap);
+        let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
         let code = match op { BoolOp::Union => 0, BoolOp::Subtract => 1, BoolOp::Intersect => 2, BoolOp::Exclude => 3 };
         app.preview("combine", &[code, keep as u64, swap as u64], move |a| a.combine_selection(op, keep, swap));
     }
@@ -27,18 +27,18 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             (BoolOp::Intersect, tr("Intersect"), tr("Keep only the part all the shapes share")),
             (BoolOp::Exclude, tr("Exclude"), tr("Keep the parts that belong to only one shape (overlaps are removed)")),
         ] {
-            if ui.radio(app.combine_op == op, name).on_hover_text(tip).clicked() { app.combine_op = op; }
+            if ui.radio(app.tools.combine.op == op, name).on_hover_text(tip).clicked() { app.tools.combine.op = op; }
             // the choice of base belongs to Subtract, so it sits right under it (greyed out while another operation is chosen)
             if op == BoolOp::Subtract {
                 ui.indent("combine_sub", |ui| {
-                    crate::widgets::check_if(ui, app.combine_op == BoolOp::Subtract, &mut app.combine_swap, tr("Use the shape drawn last as the base"), tr("Only for Subtract: the other ways of combining give the same result in any order"))
+                    crate::widgets::check_if(ui, app.tools.combine.op == BoolOp::Subtract, &mut app.tools.combine.swap, tr("Use the shape drawn last as the base"), tr("Only for Subtract: the other ways of combining give the same result in any order"))
                         .on_hover_text(tr("By default the shape drawn first is the one that gets cut by the others"));
                 });
             }
         }
         ui.add_space(6.0);
-        crate::widgets::check(ui, &mut app.combine_keep, tr("Keep the original shapes"));
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "combine").map(|(_, m)| m);
+        crate::widgets::check(ui, &mut app.tools.combine.keep, tr("Keep the original shapes"));
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "combine").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -51,9 +51,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let (op, keep, swap) = (app.combine_op, app.combine_keep, app.combine_swap);
+        let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
         app.ghost.clear();
-        if app.run_tool("combine", |a| a.combine_selection(op, keep, swap)) { app.combine_open = false; }
+        if app.run_tool("combine", |a| a.combine_selection(op, keep, swap)) { app.tools.combine.open = false; }
     }
-    if close { app.combine_open = false; }
+    if close { app.tools.combine.open = false; }
 }

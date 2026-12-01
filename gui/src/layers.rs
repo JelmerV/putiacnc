@@ -168,7 +168,7 @@ mod tests {
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[0].lay = Some(b);
         a.doc.sel = [0].into_iter().collect();
-        a.array.cols = 2.0;
+        a.tools.array.cols = 2.0;
         a.array_selection();
         let on_b = a.doc.project.data.loops.iter().filter(|l| l.lay == Some(b)).count();
         assert_eq!(on_b, 2, "the copy stays on its source's layer");
@@ -188,7 +188,7 @@ mod tests {
         assert!(!a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)), "no fillet on a locked shape");
         assert!(!a.run_tool("offset", |a| a.offset_selection(2.0, false)));
         assert!(a.doc.project.data.loops == before);
-        assert!(a.tool_note.as_ref().is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
+        assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
         a.preview("corners", &[1], |x| x.corner_selection(CornerKind::Fillet, 2.0));
         assert!(a.ghost.loops.is_empty());
@@ -217,7 +217,7 @@ mod tests {
         a.doc.project.data.loops[2].lay = Some(b);
         a.doc.project.data.layer_mut(b).unwrap().locked = true;
         a.doc.sel.clear();
-        a.clean.dups = true;
+        a.tools.clean.dups = true;
         a.clean_drawing();
         assert_eq!(a.doc.project.data.loops.len(), 2, "one duplicate went, the locked copy stays");
         assert_eq!(a.doc.project.data.loops.iter().filter(|l| l.lay == Some(b)).count(), 1);
@@ -245,8 +245,8 @@ mod tests {
         let before = a.doc.project.data.loops.clone();
         a.doc.project.data.loops = vec![noisy, rect];
         a.doc.sel.clear();
-        a.clean.dups = false; a.clean.join = false; a.clean.tiny = false;
-        a.clean.simplify = true; a.clean.simp_tol = 0.02;
+        a.tools.clean.dups = false; a.tools.clean.join = false; a.tools.clean.tiny = false;
+        a.tools.clean.simplify = true; a.tools.clean.simp_tol = 0.02;
         let msg = a.clean_drawing();
         assert!(msg.to_lowercase().contains("simplified"), "{msg}");
         assert_eq!(a.doc.project.data.loops[0].pts.len() / 2, 4, "the noisy outline is down to its corners");

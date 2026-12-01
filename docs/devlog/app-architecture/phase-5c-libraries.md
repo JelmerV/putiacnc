@@ -1,6 +1,6 @@
 # Phase 5c: `Libraries`
 
-[Index](README.md) · previous: [Phase 5b](phase-5b-toolpaths.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 5b](phase-5b-toolpaths.md) · next: [Phase 5d](phase-5d-tool-windows.md) · [Spec](spec.md)
 
 Tool libraries, machines, machine store, post/rack editor state, and pending machine-import / post-choice prompts now live in `gui/src/app/libraries.rs` (`pub struct Libraries`, `App.libs`), and 11 more functions moved off `&mut App` (100 → 89).
 

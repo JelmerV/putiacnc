@@ -70,12 +70,12 @@ const LW: f32 = 100.0;
 fn lw_now() -> f32 { crate::csd::dialog_w(LW) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.boxgen.open { app.ghost.clear_if("box"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "box") { app.tool_note = None; } return; }
-    let spec = |a: &App| BoxSpec { w: a.boxgen.w, d: a.boxgen.d, h: a.boxgen.h, t: a.doc.project.data.stock.t, finger: a.boxgen.finger, clearance: a.boxgen.clearance, lid: a.boxgen.lid, div_w: a.boxgen.div_w, div_d: a.boxgen.div_d };
-    let dia = crate::corners::cutter_dia(app.boxgen.auto, app.inherited_cutter_dia(), app.boxgen.dia);
-    let relief = if app.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
-    let (s, dog, cut) = (spec(app), app.boxgen.dogbone.then_some((dia, relief)), app.boxgen.cut);
-    let key: Vec<u64> = [s.w, s.d, s.h, s.t, s.finger, s.clearance, dog.map_or(0.0, |d| d.0)].iter().map(|v| crate::preview::bits(*v)).chain([s.lid as u64, cut as u64, s.div_w as u64, s.div_d as u64, app.boxgen.tbone as u64]).collect();
+    if !app.tools.boxgen.open { app.ghost.clear_if("box"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "box") { app.tools.note = None; } return; }
+    let spec = |a: &App| BoxSpec { w: a.tools.boxgen.w, d: a.tools.boxgen.d, h: a.tools.boxgen.h, t: a.doc.project.data.stock.t, finger: a.tools.boxgen.finger, clearance: a.tools.boxgen.clearance, lid: a.tools.boxgen.lid, div_w: a.tools.boxgen.div_w, div_d: a.tools.boxgen.div_d };
+    let dia = crate::corners::cutter_dia(app.tools.boxgen.auto, app.inherited_cutter_dia(), app.tools.boxgen.dia);
+    let relief = if app.tools.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
+    let (s, dog, cut) = (spec(app), app.tools.boxgen.dogbone.then_some((dia, relief)), app.tools.boxgen.cut);
+    let key: Vec<u64> = [s.w, s.d, s.h, s.t, s.finger, s.clearance, dog.map_or(0.0, |d| d.0)].iter().map(|v| crate::preview::bits(*v)).chain([s.lid as u64, cut as u64, s.div_w as u64, s.div_d as u64, app.tools.boxgen.tbone as u64]).collect();
     app.preview("box", &key, move |a| a.add_box(s, dog, cut));
     let pnote = app.ghost.note_of("box").map(String::from);
     let thick = app.doc.project.data.stock.t;
@@ -100,7 +100,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         };
         crate::setup::section(ui, tr("Size"));
         egui::Grid::new("box_size").num_columns(7).spacing([sp, 8.0]).show(ui, |ui| {
-            let b = &mut app.boxgen;
+            let b = &mut app.tools.boxgen;
             num(ui, tr("Width"), &mut b.w, 1.0, 2000.0, 1.0, 1, tr("Outside size, left to right"));
             spacer(ui);
             num(ui, tr("Depth"), &mut b.d, 1.0, 2000.0, 1.0, 1, tr("Outside size, front to back"));
@@ -110,7 +110,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
         crate::setup::section(ui, tr("Joints"));
         egui::Grid::new("box_joints").num_columns(7).spacing([sp, 8.0]).show(ui, |ui| {
-            let b = &mut app.boxgen;
+            let b = &mut app.tools.boxgen;
             num(ui, tr("Finger width"), &mut b.finger, 0.5, 500.0, 0.05, 2, tr("Width of each finger; the count is rounded to fit the edge"));
             spacer(ui);
             num(ui, tr("Clearance"), &mut b.clearance, 0.0, 2.0, 0.05, 2, tr("Room added to each slot so the plates go together; 0 is a press fit"));
@@ -120,7 +120,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("box_parts").num_columns(7).spacing([sp, 8.0]).show(ui, |ui| {
             for (i, (label, tip)) in [(tr("Width dividers"), tr("How many plates parallel to the left and right plates, splitting the width")), (tr("Depth dividers"), tr("How many plates parallel to the front and back plates, splitting the depth; where they cross the others each is slotted halfway"))].into_iter().enumerate() {
                 crate::toolmgr::rlabel(ui, lw, label);
-                let cur = if i == 0 { &mut app.boxgen.div_w } else { &mut app.boxgen.div_d };
+                let cur = if i == 0 { &mut app.tools.boxgen.div_w } else { &mut app.tools.boxgen.div_d };
                 let mut n = *cur as f64;
                 crate::widgets::num(ui, [crate::widgets::FIELD_W, 22.0], &mut n, 0.0, 10.0, 0.2, 0, "").tip(tip);
                 *cur = n.round().max(0.0) as usize;
@@ -130,24 +130,24 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.end_row();
         });
         ui.add_space(8.0);
-        crate::widgets::check(ui, &mut app.boxgen.lid, tr("Lid (a top plate)")).tip(tr("Without it the box is open at the top"));
+        crate::widgets::check(ui, &mut app.tools.boxgen.lid, tr("Lid (a top plate)")).tip(tr("Without it the box is open at the top"));
         ui.add_space(2.0);
-        crate::widgets::check(ui, &mut app.boxgen.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each inside corner so a round cutter leaves room for the square corners"));
-        if app.boxgen.dogbone {
+        crate::widgets::check(ui, &mut app.tools.boxgen.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each inside corner so a round cutter leaves room for the square corners"));
+        if app.tools.boxgen.dogbone {
             ui.add_space(4.0);
             egui::Grid::new("box_dog").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Relief"));
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Dogbone"), tr("T-bone")], [tr("A relief along the diagonal into both walls"), tr("A relief straight into the longer wall only: a cleaner look on the short wall")], app.boxgen.tbone as usize);
-                if let Some(i) = c { app.boxgen.tbone = i == 1; }
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Dogbone"), tr("T-bone")], [tr("A relief along the diagonal into both walls"), tr("A relief straight into the longer wall only: a cleaner look on the short wall")], app.tools.boxgen.tbone as usize);
+                if let Some(i) = c { app.tools.boxgen.tbone = i == 1; }
                 ui.end_row();
                 let (od, tools) = (app.inherited_cutter_dia(), app.cutter_choices());
-                let c = &mut app.boxgen;
+                let c = &mut app.tools.boxgen;
                 crate::corners::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
             });
         }
         ui.add_space(2.0);
-        crate::widgets::check(ui, &mut app.boxgen.cut, tr("Create the outside cut")).tip(tr("Adds an operation that cuts round the outside of every plate, right through the material. Choose its tool and tabs in the project panel."));
-        if let Some(n) = pnote.as_ref().or(app.tool_note.as_ref().filter(|(k, _)| *k == "box").map(|(_, m)| m)) { crate::msg::line(ui, crate::app::Level::Warning, n); }
+        crate::widgets::check(ui, &mut app.tools.boxgen.cut, tr("Create the outside cut")).tip(tr("Adds an operation that cuts round the outside of every plate, right through the material. Choose its tool and tabs in the project panel."));
+        if let Some(n) = pnote.as_ref().or(app.tools.note.as_ref().filter(|(k, _)| *k == "box").map(|(_, m)| m)) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button(tr("OK")).on_hover_text(tr("Add the box to the drawing and close the window")).clicked() { apply = true; }
@@ -159,13 +159,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let dia = crate::corners::cutter_dia(app.boxgen.auto, app.inherited_cutter_dia(), app.boxgen.dia);
-        let relief = if app.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
-    let (s, dog, cut) = (spec(app), app.boxgen.dogbone.then_some((dia, relief)), app.boxgen.cut);
+        let dia = crate::corners::cutter_dia(app.tools.boxgen.auto, app.inherited_cutter_dia(), app.tools.boxgen.dia);
+        let relief = if app.tools.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
+    let (s, dog, cut) = (spec(app), app.tools.boxgen.dogbone.then_some((dia, relief)), app.tools.boxgen.cut);
         app.ghost.clear();
-        if app.run_tool("box", |a| a.add_box(s, dog, cut)) { app.boxgen.open = false; }
+        if app.run_tool("box", |a| a.add_box(s, dog, cut)) { app.tools.boxgen.open = false; }
     }
-    if close { app.boxgen.open = false; }
+    if close { app.tools.boxgen.open = false; }
 }
 
 #[cfg(test)]

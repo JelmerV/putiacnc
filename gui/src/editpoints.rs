@@ -36,7 +36,7 @@ impl App {
 pub fn points_key(app: &App) -> u64 { app.node_sel.iter().fold(1u64, |h, &i| h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(li) = app.node_edit.filter(|&i| i < app.doc.project.data.loops.len()) else { app.ghost.clear_if("simplify"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tool_note = None; } return };
+    let Some(li) = app.node_edit.filter(|&i| i < app.doc.project.data.loops.len()) else { app.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
     let tol = app.node_tol;
     app.preview("simplify", &[crate::preview::bits(tol)], move |a| a.simplify_points(tol));
     let pnote = app.ghost.note_of("simplify").map(String::from);
@@ -67,7 +67,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 });
                 ui.end_row();
             });
-            let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "simplify").map(|(_, m)| m);
+            let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "simplify").map(|(_, m)| m);
             if let Some(m) = pnote.as_ref().or(mine) { crate::msg::line(ui, Level::Info, m); }
             ui.add_space(8.0);
             ui.horizontal(|ui| {

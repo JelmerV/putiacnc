@@ -8,6 +8,8 @@ pub mod toolpaths;
 pub use toolpaths::Toolpaths;
 pub mod libraries;
 pub use libraries::Libraries;
+pub mod tool_windows;
+pub use tool_windows::ToolWindows;
 mod edit;
 mod files;
 mod generate;
@@ -150,42 +152,17 @@ pub struct App {
     pub node_sel: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
-    /// Offset dialog: open, distance (mm), direction and whether the original shapes stay.
-    pub offset_open: bool,
-    pub clean: crate::cleanup::CleanTool,
+    /// Floating tool windows (Offset, Combine, Align, Text, Trace, Array, Nest, Corners, Fingers, Clean, Surface, Relief, Box, 3D import, Picture).
+    pub tools: ToolWindows,
     /// Mark the loose ends of open contours on the drawing.
     pub show_open_ends: bool,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
-    /// What the last Apply of a selection tool had to say when it changed nothing: shown in the tool's own window, not in the banner.
-    pub tool_note: Option<(&'static str, String)>,
-    /// The selection tool windows that were open at the end of the last frame (see `one_tool_window`).
-    pub tool_wins_seen: Vec<ToolWin>,
-    pub offset_mm: f64,
-    pub offset_inward: bool,
-    pub offset_keep: bool,
-    pub text: crate::text::TextTool,
-    pub trace: crate::trace::TraceTool,
-    /// The question asked when a picture is imported: trace it, use it as a backdrop, or both.
-    pub pic: crate::imagechoice::ImageChoice,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
-    /// Where the shapes of the next trace go (the lower-left corner of the traced area), when it is traced on top of a backdrop.
-    pub place_origin: Option<[f64; 2]>,
     /// Setting the backdrop scale from two clicked points: the real distance typed so far (mm). Active while Some.
     pub bd_scale: Option<f64>,
-    pub model3d: crate::model3d::ModelTool,
-    pub picrelief: crate::picrelief::PicRelief,
-    /// Combine dialog: open, how, whether the originals stay and whether the last shape is the base.
-    pub combine_open: bool,
-    pub array: crate::array::ArrayTool,
-    pub nest: crate::nest::NestTool,
-    pub corners: crate::corners::CornerTool,
-    pub fingers: crate::fingers::FingerTool,
-    pub surface: crate::surface::SurfaceTool,
-    pub reliefgen: crate::reliefgen::ReliefTool,
-    pub boxgen: crate::boxgen::BoxTool,
     /// What is remembered between runs: the live values and what is on disk.
     pub prefs: crate::prefs::Settings,
     pub prefs_saved: crate::prefs::Settings,
@@ -218,9 +195,6 @@ pub struct App {
     /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
     pub empty_ops: Vec<i64>,
     pub about_icon: Option<eframe::egui::TextureHandle>,
-    pub combine_op: shapes::BoolOp,
-    pub combine_keep: bool,
-    pub combine_swap: bool,
     pub mode: Mode,
     pub checks_open: bool,
     /// The question before exporting while there are toolpath warnings, and the warnings the person already said "Export anyway" to (a hash, see `checks_key`).
@@ -249,8 +223,6 @@ pub struct App {
     pub snap_skip: Vec<usize>,
     /// Trim tool: false trims, true extends.
     pub trim_extend: bool,
-    /// The Align panel under its palette button.
-    pub align_open: bool,
     /// How much taller the tool palette is than one row (it wraps in a narrow canvas); the bars below move down by it.
     pub palette_extra: f32,
     /// The palette height the last Fit made room for, and whether the view was moved or zoomed by hand since.
@@ -264,7 +236,6 @@ pub struct App {
     pub preview_on: bool,
     /// Bottom edge of the palette and the option bar under it, on screen: tool dialogs open just below.
     pub bars_bottom: f32,
-    pub align_btn: Option<eframe::egui::Rect>,
     /// Where the right-click menu on the selection is open (screen position)
     pub ctx_menu: Option<eframe::egui::Pos2>,
     /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
@@ -375,9 +346,9 @@ impl App {
         let mut a = App {
             ctx,
             doc: Document::new(), tp: Toolpaths::new(), view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), note: None, esc_request: false,
-            imperial: false, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select,
+            imperial: false, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, tools: ToolWindows::default(), show_open_ends: false, notes: Vec::new(), banner_level: None, prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, mode: Mode::Select,
             checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
-            grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
+            grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, backdrop_tex: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
             desktop, theme, theme_checked: std::time::Instant::now(), theme_job: None, theme_mode: "system".into(), prefs_open: false,

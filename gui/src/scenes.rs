@@ -388,7 +388,7 @@ impl App {
         }
         if s.test_post { a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.test_post_open = true; }
         if let Some(p) = &s.import_machine { a.read_mach_import(std::path::PathBuf::from(p)); }
-        if s.show_nest { a.nest.open = true; }
+        if s.show_nest { a.tools.nest.open = true; }
         if s.show_update { a.updater.open = true; }
     }
 
@@ -400,7 +400,7 @@ impl App {
             else if App::is_model(p) { a.import_model(p); }
             else { a.import_file(p); }
         }
-        if s.trace_mode.as_deref() == Some("centre") { a.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline; }
+        if s.trace_mode.as_deref() == Some("centre") { a.tools.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline; }
         if s.relief && a.doc.project.data.relief.is_some() {
             let d = &mut a.doc.project.data;
             let mut p = shapes::default_op_params(&d.tools[0].id);
@@ -431,20 +431,20 @@ impl App {
         if s.delete_ask { a.request_delete(); }
         if s.rotate { a.rotate_mode = true; a.rot_sel = a.doc.sel.clone(); }
         if s.select_one && !a.doc.project.data.loops.is_empty() { a.doc.sel = [0].into(); }
-        if s.align { a.align_open = true; }
+        if s.align { a.tools.align.open = true; }
         if s.show_shortcuts { a.shortcuts_open = true; }
         if s.show_about { a.about_open = true; }
         if s.show_prefs { a.prefs_open = true; }
-        if s.show_array { a.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if let Some(i) = s.array_path { a.array.along = true; a.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
-        if s.show_corners { a.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if let Some(v) = &s.show_box { a.boxgen.open = true; a.boxgen.dogbone = v == "dogbone"; }
-        if s.show_fingers { a.fingers.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_combine { a.combine_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_clean { a.clean.open = true; }
-        if s.show_align { a.align_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_reliefgen { a.reliefgen.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_offset { a.offset_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_array { a.tools.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if let Some(i) = s.array_path { a.tools.array.along = true; a.tools.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
+        if s.show_corners { a.tools.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if let Some(v) = &s.show_box { a.tools.boxgen.open = true; a.tools.boxgen.dogbone = v == "dogbone"; }
+        if s.show_fingers { a.tools.fingers.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_combine { a.tools.combine.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_clean { a.tools.clean.open = true; }
+        if s.show_align { a.tools.align.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_reliefgen { a.tools.reliefgen.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_offset { a.tools.offset.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if s.deselect { a.doc.sel.clear(); }
         if let Some(which) = &s.apply_nothing {
             a.doc.project.data.loops.clear();
@@ -452,16 +452,16 @@ impl App {
                 "combine" => {
                     a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0));
                     a.doc.project.data.loops.push(shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0));
-                    a.combine_open = true; a.combine_op = shapes::BoolOp::Intersect;
+                    a.tools.combine.open = true; a.tools.combine.op = shapes::BoolOp::Intersect;
                 }
-                "corners" => { a.doc.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.corners.open = true; }
-                _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.array.open = true; a.array.cols = 1.0; a.array.rows = 1.0; }
+                "corners" => { a.doc.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.tools.corners.open = true; }
+                _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.tools.array.open = true; a.tools.array.cols = 1.0; a.tools.array.rows = 1.0; }
             }
             a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
             a.preview_on = false;
             match which.as_str() {
-                "combine" => { let (op, keep, swap) = (a.combine_op, a.combine_keep, a.combine_swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
-                "corners" => { let (kind, size) = (if a.corners.chamfer { putiacnc_core::shapes::CornerKind::Chamfer } else { putiacnc_core::shapes::CornerKind::Fillet }, a.corners.size); a.run_tool("corners", |a| a.corner_selection(kind, size)); }
+                "combine" => { let (op, keep, swap) = (a.tools.combine.op, a.tools.combine.keep, a.tools.combine.swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
+                "corners" => { let (kind, size) = (if a.tools.corners.chamfer { putiacnc_core::shapes::CornerKind::Chamfer } else { putiacnc_core::shapes::CornerKind::Fillet }, a.tools.corners.size); a.run_tool("corners", |a| a.corner_selection(kind, size)); }
                 _ => { a.run_tool("array", |a| a.array_selection()); }
             }
         }
@@ -478,22 +478,22 @@ impl App {
             a.doc.sel.clear();
         }
         if let Some(text) = &s.show_text {
-            a.mode = Mode::Text; a.text.open = true; a.text.pos = Some([10.0, 20.0]); a.text.content = text.replace("\\n", "\n");
-            if let Some(l) = &s.text_font { a.text.select_font(l); }
+            a.mode = Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = text.replace("\\n", "\n");
+            if let Some(l) = &s.text_font { a.tools.text.select_font(l); }
             if let Some(side) = &s.text_shape {
                 if let Some(p) = (0..a.doc.project.data.loops.len()).find_map(|i| crate::text::shape_path(&a.doc.project.data, i)) {
-                    a.text.flow = putiacnc_core::text::Flow::Shape; a.text.path = p; a.text.outside = side == "outside";
-                    a.text.sections.insert("layout".into());
-                    if let Some(v) = s.text_deg { a.text.arc_deg = v; }
-                    a.text.arc_in = s.text_in;
-                    a.text.align = putiacnc_core::text::Align::Center;
-                    if s.text_place { crate::text::place(a); a.text.open = false; a.mode = Mode::Select; }
+                    a.tools.text.flow = putiacnc_core::text::Flow::Shape; a.tools.text.path = p; a.tools.text.outside = side == "outside";
+                    a.tools.text.sections.insert("layout".into());
+                    if let Some(v) = s.text_deg { a.tools.text.arc_deg = v; }
+                    a.tools.text.arc_in = s.text_in;
+                    a.tools.text.align = putiacnc_core::text::Align::Center;
+                    if s.text_place { crate::text::place(a); a.tools.text.open = false; a.mode = Mode::Select; }
                 }
             }
         }
         if let Some(text) = &s.place_text {
-            a.text.content = text.clone(); a.text.sel = a.text.fonts.iter().position(|f| f.label == "Hack").unwrap_or(0); a.text.pos = Some([20.0, 30.0]); a.text.size = 15.0; a.text.angle = 20.0;
-            if let Some(pos) = s.place_at { a.text.pos = Some(pos); }
+            a.tools.text.content = text.clone(); a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap_or(0); a.tools.text.pos = Some([20.0, 30.0]); a.tools.text.size = 15.0; a.tools.text.angle = 20.0;
+            if let Some(pos) = s.place_at { a.tools.text.pos = Some(pos); }
             crate::text::place(a);
             if s.edit_text { if let Some(g) = a.doc.project.data.groups.last().map(|g| g.id) { a.edit_text(g); } }
         }
@@ -550,7 +550,7 @@ impl App {
             a.setup.step = s.setup_step.unwrap_or(0);
         }
         if let Some(p) = &s.show_photo { a.import_picture_photo(p); }
-        if let Some(p) = &s.show_picchoice { a.pic.load(p); }
+        if let Some(p) = &s.show_picchoice { a.tools.pic.load(p); }
         if s.no_paths { a.show_toolpath = false; }
         if let Some(step) = s.show_tour { a.tour.start(); a.tour.step = step; }
         if let Some(kind) = &s.show_sample {

@@ -98,12 +98,12 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         if icon_button(ui, icon, app.mode == m, true, tip).clicked() { set_mode(app, m); }
     }
     if g == 2 {
-        if crate::icons::icon_button_why(ui, Icon::Combine, app.combine_open, putiacnc_core::why::combine(&app.doc.project.data, &app.doc.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
-        crate::align::button(ui, app);
+        if crate::icons::icon_button_why(ui, Icon::Combine, app.tools.combine.open, putiacnc_core::why::combine(&app.doc.project.data, &app.doc.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
+        if crate::align::button(ui, &app.doc, &mut app.tools.align) { app.open_tool_window(crate::app::ToolWin::Align); }
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if crate::icons::icon_button_why(ui, Icon::Fillet, app.corners.open, putiacnc_core::why::corners(&app.doc.project.data, &app.doc.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if crate::icons::icon_button_why(ui, Icon::Offset, app.offset_open, putiacnc_core::why::offset(&app.doc.project.data, &app.doc.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
-        if crate::icons::icon_button_why(ui, Icon::Array, app.array.open, putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, putiacnc_core::why::corners(&app.doc.project.data, &app.doc.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Offset, app.tools.offset.open, putiacnc_core::why::offset(&app.doc.project.data, &app.doc.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
+        if crate::icons::icon_button_why(ui, Icon::Array, app.tools.array.open, putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
         let undo_tip = match app.doc.hist.next_label(&app.doc.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
@@ -171,11 +171,11 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Esc clears"),
         Mode::Trim => if app.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
     } };
-    if app.trace.open || app.clean.open { return; } // a dialog covers that part of the canvas
-    let hint = if app.array.open && app.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
+    if app.tools.trace.open || app.tools.clean.open { return; } // a dialog covers that part of the canvas
+    let hint = if app.tools.array.open && app.tools.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
     let hint = if app.dyn_in.is_some() { tr("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels") } else { hint };
     // the navigation hint (selecting, moving, panning) can be hidden in Preferences; a tool's instructions always show
-    let nav = matches!(app.mode, Mode::Select) && app.node_edit.is_none() && app.tab_edit.is_none() && !(app.array.open && app.array.picking) && app.dyn_in.is_none();
+    let nav = matches!(app.mode, Mode::Select) && app.node_edit.is_none() && app.tab_edit.is_none() && !(app.tools.array.open && app.tools.array.picking) && app.dyn_in.is_none();
     if nav && !app.show_hints { return; }
     egui::Area::new(egui::Id::new("hint")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + Vec2::new(12.0, -28.0)).interactable(false).show(ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));

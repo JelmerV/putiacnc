@@ -2,10 +2,14 @@
 //! does; it has the few settings that decide how the tones are read. Importing places the picture and adds a Photo V-carve operation.
 use putiacnc_core::i18n::{tr, tr_f};
 use crate::widgets::Tip;
-use crate::app::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
-use putiacnc_core::model::Relief;
+use putiacnc_core::model::{Relief, Tool};
 use putiacnc_core::relief::{shrink_picture, PicParams};
+
+pub enum Action {
+    Error(String),
+    Place(Relief),
+}
 
 #[derive(Default)]
 pub struct PicRelief {
@@ -48,39 +52,35 @@ impl PicRelief {
     fn close(&mut self) { self.open = false; self.bytes = Vec::new(); self.tex = None; }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if let Some(e) = app.picrelief.error.take() { app.say(crate::app::Level::Error, e); }
-    if !app.picrelief.open { return; }
+pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<Action> {
+    if let Some(e) = t.error.take() { return Some(Action::Error(e)); }
+    if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
-    let tools = app.doc.project.data.tools.clone();
-    let tool_name = putiacnc_core::shapes::photo_tool(&tools).map(|t| t.name.clone()).unwrap_or_else(|| tr("a 30° V-bit").to_string());
-    {
-        let t = &mut app.picrelief;
-        if t.dirty {
-            t.dirty = false;
-            match Relief::from_picture(&t.bytes, &t.name, &t.p, 600) {
-                Ok(r) => {
-                    // the etching as it will look, with the bit a new Photo V-carve starts with and its default depth and spacing
-                    let geo = putiacnc_core::shapes::photo_tool(&tools).map(putiacnc_core::toolpath::ToolGeo::new);
-                    let groove = move |d: f64| match geo { Some(g) => g.r_at(d), None => d * (15.0f64).to_radians().tan() };
-                    let depth = 1.5;
-                    let spacing = 2.0 * groove(depth);
-                    let (mw, mh) = r.size();
-                    let ppp = ctx.pixels_per_point() as f64;
-                    // drawn three times finer than shown and then reduced, so the lines blend into tones as they do on the wood
-                    let shown = (t.view.x as f64 * ppp / mw).min(t.view.y as f64 * ppp / mh).max(0.5);
-                    let ppm = (shown * 3.0).min((1.5e6 / (mw * mh)).sqrt());
-                    let (nx, ny, ink) = putiacnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
-                    let (dw, dh) = (((mw * shown).round() as u32).max(1), ((mh * shown).round() as u32).max(1));
-                    let small = putiacnc_core::photo::reduce(nx, ny, &ink, dw as usize, dh as usize);
-                    let (wood, dark) = ([222.0f32, 184.0, 135.0], [70.0f32, 42.0, 24.0]);
-                    let px: Vec<Color32> = small.iter().map(|&k| { let k = k.clamp(0.0, 1.0); let c = |i: usize| (wood[i] + (dark[i] - wood[i]) * k) as u8; Color32::from_rgb(c(0), c(1), c(2)) }).collect();
-                    t.tex = Some(ctx.load_texture("picrelief_preview", egui::ColorImage { size: [dw as usize, dh as usize], pixels: px }, egui::TextureOptions::LINEAR));
-                    t.info = Some((tool_name.clone(), spacing, depth));
-                    t.err = None;
-                }
-                Err(e) => { t.tex = None; t.err = Some(e); }
+    let tool_name = putiacnc_core::shapes::photo_tool(tools).map(|t| t.name.clone()).unwrap_or_else(|| tr("a 30° V-bit").to_string());
+    if t.dirty {
+        t.dirty = false;
+        match Relief::from_picture(&t.bytes, &t.name, &t.p, 600) {
+            Ok(r) => {
+                // the etching as it will look, with the bit a new Photo V-carve starts with and its default depth and spacing
+                let geo = putiacnc_core::shapes::photo_tool(tools).map(putiacnc_core::toolpath::ToolGeo::new);
+                let groove = move |d: f64| match geo { Some(g) => g.r_at(d), None => d * (15.0f64).to_radians().tan() };
+                let depth = 1.5;
+                let spacing = 2.0 * groove(depth);
+                let (mw, mh) = r.size();
+                let ppp = ctx.pixels_per_point() as f64;
+                // drawn three times finer than shown and then reduced, so the lines blend into tones as they do on the wood
+                let shown = (t.view.x as f64 * ppp / mw).min(t.view.y as f64 * ppp / mh).max(0.5);
+                let ppm = (shown * 3.0).min((1.5e6 / (mw * mh)).sqrt());
+                let (nx, ny, ink) = putiacnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
+                let (dw, dh) = (((mw * shown).round() as u32).max(1), ((mh * shown).round() as u32).max(1));
+                let small = putiacnc_core::photo::reduce(nx, ny, &ink, dw as usize, dh as usize);
+                let (wood, dark) = ([222.0f32, 184.0, 135.0], [70.0f32, 42.0, 24.0]);
+                let px: Vec<Color32> = small.iter().map(|&k| { let k = k.clamp(0.0, 1.0); let c = |i: usize| (wood[i] + (dark[i] - wood[i]) * k) as u8; Color32::from_rgb(c(0), c(1), c(2)) }).collect();
+                t.tex = Some(ctx.load_texture("picrelief_preview", egui::ColorImage { size: [dw as usize, dh as usize], pixels: px }, egui::TextureOptions::LINEAR));
+                t.info = Some((tool_name.clone(), spacing, depth));
+                t.err = None;
             }
+            Err(e) => { t.tex = None; t.err = Some(e); }
         }
     }
     egui::Window::new("V-carve picture as photo").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -89,7 +89,6 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(dw);
         if crate::csd::dialog_header_help(ui, tr("V-carve picture as photo"), true, |ui| { ui.label(tr("The darker a part of the picture, the wider and deeper the groove. The picture below shows how it will look etched in wood.")); }) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        let t = &mut app.picrelief;
         // the dialog is wider in a language with longer words: the picture and the slider take the width there is
         let cw = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(cw, 320.0), Sense::hover());
@@ -159,20 +158,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if place {
-        let t = &mut app.picrelief;
         let rel = Relief::from_picture(&t.bytes, &t.name, &t.p, 600);
         t.used = true;
         t.close();
-        match rel {
-            Ok(r) => {
-                app.place_relief(r);
-                let sel = Default::default();
-                app.doc.hist.record(&app.doc.project.data);
-                putiacnc_core::shapes::add_operation(&mut app.doc.project.data, &sel, "photo");
-                app.touch();
-            }
-            Err(e) => app.say(crate::app::Level::Error, tr_f("Could not import the picture: {e}", &[("e", &e)])),
-        }
+        return match rel {
+            Ok(r) => Some(Action::Place(r)),
+            Err(e) => Some(Action::Error(tr_f("Could not import the picture: {e}", &[("e", &e)]))),
+        };
     }
-    if cancel { app.picrelief.close(); }
+    if cancel { t.close(); }
+    None
 }

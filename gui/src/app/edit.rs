@@ -127,9 +127,7 @@ impl App {
     }
 
     /// Closes the windows of the tools that work on the selection.
-    pub fn close_tool_windows(&mut self) {
-        self.align_open = false; self.combine_open = false; self.array.open = false; self.nest.open = false; self.offset_open = false; self.corners.open = false; self.clean.open = false; self.fingers.open = false; self.boxgen.open = false; self.surface.open = false; self.reliefgen.open = false; self.surface.spec = None;
-    }
+    pub fn close_tool_windows(&mut self) { self.tools.close_selection(); }
 
     /// Shows `msg` in the banner at the given level.
     pub fn say(&mut self, level: Level, msg: String) {
@@ -150,26 +148,9 @@ impl App {
     }
 
     /// The Text window with whatever it was doing: a text being edited goes back as it was.
-    pub fn close_text_window(&mut self) {
-        if !self.text.open && self.text.edit.is_none() { return; }
-        self.text.open = false; self.text.edit = None; self.text.angle = 0.0; self.text.rest = [1.0, 0.0, 0.0, 1.0];
-    }
+    pub fn close_text_window(&mut self) { self.tools.close_text(); }
 
-    pub fn tool_window_open(&self, w: ToolWin) -> bool {
-        match w {
-            ToolWin::Align => self.align_open,
-            ToolWin::Offset => self.offset_open,
-            ToolWin::Array => self.array.open,
-            ToolWin::Nest => self.nest.open,
-            ToolWin::Corners => self.corners.open,
-            ToolWin::Combine => self.combine_open,
-            ToolWin::Clean => self.clean.open,
-            ToolWin::Fingers => self.fingers.open,
-            ToolWin::Box => self.boxgen.open,
-            ToolWin::Surface => self.surface.open,
-            ToolWin::Relief => self.reliefgen.open,
-        }
-    }
+    pub fn tool_window_open(&self, w: ToolWin) -> bool { self.tools.is_open(w) }
 
     /// The button of a tool: closes its window when it is open, opens it (and closes the others) when it is not.
     pub fn toggle_tool_window(&mut self, w: ToolWin) {
@@ -181,10 +162,10 @@ impl App {
         const ALL: [ToolWin; 11] = [ToolWin::Align, ToolWin::Offset, ToolWin::Array, ToolWin::Nest, ToolWin::Corners, ToolWin::Combine, ToolWin::Clean, ToolWin::Fingers, ToolWin::Box, ToolWin::Surface, ToolWin::Relief];
         let open: Vec<ToolWin> = ALL.into_iter().filter(|w| self.tool_window_open(*w)).collect();
         if open.len() > 1 {
-            let newest = open.iter().copied().find(|w| !self.tool_wins_seen.contains(w)).unwrap_or(open[open.len() - 1]);
+            let newest = open.iter().copied().find(|w| !self.tools.seen.contains(w)).unwrap_or(open[open.len() - 1]);
             self.open_tool_window(newest);
         }
-        self.tool_wins_seen = ALL.into_iter().filter(|w| self.tool_window_open(*w)).collect();
+        self.tools.seen = ALL.into_iter().filter(|w| self.tool_window_open(*w)).collect();
     }
 
     /// Opens the window of a selection tool. Only one tool is active at a time, so every other tool window closes, the Text tool too.
@@ -193,17 +174,17 @@ impl App {
         if self.mode == Mode::Text { self.mode = Mode::Select; }
         self.close_text_window();
         match w {
-            ToolWin::Align => self.align_open = true,
-            ToolWin::Offset => self.offset_open = true,
-            ToolWin::Array => self.array.open = true,
-            ToolWin::Nest => self.nest.open = true,
-            ToolWin::Corners => self.corners.open = true,
-            ToolWin::Combine => self.combine_open = true,
-            ToolWin::Clean => { self.clean.open = true; self.clean.msg.clear(); }
-            ToolWin::Fingers => self.fingers.open = true,
-            ToolWin::Box => self.boxgen.open = true,
-            ToolWin::Surface => self.surface.open = true,
-            ToolWin::Relief => self.reliefgen.open = true,
+            ToolWin::Align => self.tools.align.open = true,
+            ToolWin::Offset => self.tools.offset.open = true,
+            ToolWin::Array => self.tools.array.open = true,
+            ToolWin::Nest => self.tools.nest.open = true,
+            ToolWin::Corners => self.tools.corners.open = true,
+            ToolWin::Combine => self.tools.combine.open = true,
+            ToolWin::Clean => { self.tools.clean.open = true; self.tools.clean.msg.clear(); }
+            ToolWin::Fingers => self.tools.fingers.open = true,
+            ToolWin::Box => self.tools.boxgen.open = true,
+            ToolWin::Surface => self.tools.surface.open = true,
+            ToolWin::Relief => self.tools.reliefgen.open = true,
         }
     }
 
@@ -214,15 +195,15 @@ impl App {
 
     pub fn run_tool(&mut self, tool: &'static str, f: impl FnOnce(&mut App) -> Option<String>) -> bool {
         let before = self.doc.project.data.loops.clone();
-        self.tool_note = None;
+        self.tools.note = None;
         if Self::changes_selection(tool) && self.sel_locked() {
-            self.tool_note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
+            self.tools.note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
             return false;
         }
         let msg = f(self);
         let changed = self.doc.project.data.loops != before;
         // a result that only matters while the window is open stays in the window; a note about what was done goes to the banner
-        if let Some(m) = msg { if changed { self.say(Level::Info, m); } else { self.tool_note = Some((tool, m)); } }
+        if let Some(m) = msg { if changed { self.say(Level::Info, m); } else { self.tools.note = Some((tool, m)); } }
         changed
     }
 

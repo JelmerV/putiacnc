@@ -106,8 +106,8 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.fingers.open { app.ghost.clear_if("fingers"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tool_note = None; } return; }
-    let ft = &app.fingers;
+    if !app.tools.fingers.open { app.ghost.clear_if("fingers"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tools.note = None; } return; }
+    let ft = &app.tools.fingers;
     let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
     let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
     let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0)), crate::preview::bits(under)]).collect();
@@ -133,26 +133,26 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("finger_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             for (k, name) in NAMES.iter().enumerate() {
                 crate::toolmgr::rlabel(ui, lw, tr(name));
-                let (c, _) = crate::zoomcard::seg3(ui, [tr("Flat"), tr("Tabs"), tr("Slots")], [tr("Leave the edge straight"), tr("Fingers stand out of the edge"), tr("Notches go into the edge")], app.fingers.edges[k] as usize);
-                if let Some(i) = c { app.fingers.edges[k] = [Edge::Flat, Edge::Tabs, Edge::Slots][i]; }
+                let (c, _) = crate::zoomcard::seg3(ui, [tr("Flat"), tr("Tabs"), tr("Slots")], [tr("Leave the edge straight"), tr("Fingers stand out of the edge"), tr("Notches go into the edge")], app.tools.fingers.edges[k] as usize);
+                if let Some(i) = c { app.tools.fingers.edges[k] = [Edge::Flat, Edge::Tabs, Edge::Slots][i]; }
                 ui.end_row();
             }
             crate::toolmgr::rlabel(ui, lw, tr("Finger width"));
-            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut app.fingers.width, 0.5, 500.0, 0.5, 2, ""); ui.weak(crate::widgets::len_unit(ui)); });
+            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut app.tools.fingers.width, 0.5, 500.0, 0.5, 2, ""); ui.weak(crate::widgets::len_unit(ui)); });
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Clearance"));
-            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut app.fingers.clearance, 0.0, 2.0, 0.01, 2, "").tip(tr("How much wider a slot is than its tab, for the cutting kerf and a sliding fit")); ui.weak(crate::widgets::len_unit(ui)); });
+            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut app.tools.fingers.clearance, 0.0, 2.0, 0.01, 2, "").tip(tr("How much wider a slot is than its tab, for the cutting kerf and a sliding fit")); ui.weak(crate::widgets::len_unit(ui)); });
             ui.end_row();
-            if app.fingers.dogbone {
+            if app.tools.fingers.dogbone {
                 let (od, tools) = (app.sel_cutter_dia(), app.cutter_choices());
-                let c = &mut app.fingers;
+                let c = &mut app.tools.fingers;
                 crate::corners::cutter_row(ui, lw, &mut c.dia, &mut c.auto, od, &tools);
                 let dia = crate::corners::cutter_dia(c.auto, od, c.dia);
                 crate::corners::undercut_row(ui, lw, &mut c.undercut, dia);
             }
         });
-        crate::widgets::check(ui, &mut app.fingers.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each slot corner so a round cutter leaves room for the square tab"));
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "fingers").map(|(_, m)| m);
+        crate::widgets::check(ui, &mut app.tools.fingers.dogbone, tr("Dogbones in the slots")).tip(tr("A small round relief in each slot corner so a round cutter leaves room for the square tab"));
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "fingers").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -165,13 +165,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let ft = &app.fingers;
+        let ft = &app.tools.fingers;
         let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
         let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
         app.ghost.clear();
-        if app.run_tool("fingers", |a| a.finger_selection_with(edges, width, clearance, dog, under)) { app.fingers.open = false; }
+        if app.run_tool("fingers", |a| a.finger_selection_with(edges, width, clearance, dog, under)) { app.tools.fingers.open = false; }
     }
-    if close { app.fingers.open = false; }
+    if close { app.tools.fingers.open = false; }
 }
 
 #[cfg(test)]

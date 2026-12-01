@@ -277,7 +277,8 @@ impl App {
         update::window(ctx, self);
         self.one_tool_window();
         offset::dialog(ctx, self);
-        align::popover(ctx, self);
+        let anchor = csd::anchor(self);
+        if align::popover(ctx, &mut self.doc, &mut self.tools.align, anchor, self.canvas_right) { self.after_doc_edit(); }
         cleanup::dialog(ctx, self);
         shortcuts::window(ctx, &mut self.shortcuts_open);
         about::window(ctx, &mut self.about_open, &mut self.about_icon, &self.gl_info);
@@ -296,16 +297,55 @@ impl App {
         editpoints::dialog(ctx, self);
         corners::dialog(ctx, self);
         fingers::dialog(ctx, self);
-        surface::dialog(ctx, self);
-        reliefgen::dialog(ctx, self);
+        if let Some((spec, fill)) = surface::dialog(ctx, &mut self.tools, &self.doc, &mut self.tools_open, anchor) {
+            if self.run_tool("surface", |a| a.add_surface(&spec, fill)) { self.tools.surface.open = false; self.tools.surface.spec = None; }
+        }
+        if let Some(p) = reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {
+            match self.make_relief(&p) {
+                Ok(note) => { self.tools.note = None; self.say(app::Level::Info, note); self.tools.reliefgen.open = false; }
+                Err(e) => self.tools.note = Some(("relief", e)),
+            }
+        }
         boxgen::dialog(ctx, self);
         text::dialog(ctx, self);
-        trace::dialog(ctx, self);
-        imagechoice::dialog(ctx, self);
+        if let Some(act) = trace::dialog(ctx, &mut self.tools.trace) {
+            match act {
+                trace::Action::Error(e) => self.say(app::Level::Error, e),
+                trace::Action::Place { imp, name, origin } => {
+                    self.tools.place_origin = origin;
+                    self.place_import(imp, name);
+                    self.tools.place_origin = None;
+                }
+            }
+        }
+        if let Some(act) = imagechoice::dialog(ctx, &mut self.tools.pic) {
+            match act {
+                imagechoice::Action::Error(e) => self.say(app::Level::Error, e),
+                imagechoice::Action::Pick(imagechoice::Pick::Trace, path) => self.import_trace(&path, None),
+                imagechoice::Action::Pick(imagechoice::Pick::Backdrop, path) => { self.place_backdrop(&path); }
+                imagechoice::Action::Pick(imagechoice::Pick::Photo, path) => self.import_picture_photo(&path),
+            }
+        }
         prefwin::dialog(ctx, self);
         canvas::scale_dialog(ctx, self);
-        model3d::dialog(ctx, self);
-        picrelief::dialog(ctx, self);
+        if let Some(act) = model3d::dialog(ctx, &mut self.tools.model3d) {
+            match act {
+                model3d::Action::Error(e) => self.say(app::Level::Error, e),
+                model3d::Action::Place(r) => self.place_relief(r),
+            }
+        }
+        if let Some(act) = picrelief::dialog(ctx, &mut self.tools.picrelief, &self.doc.project.data.tools) {
+            match act {
+                picrelief::Action::Error(e) => self.say(app::Level::Error, e),
+                picrelief::Action::Place(r) => {
+                    self.place_relief(r);
+                    let sel = Default::default();
+                    self.doc.hist.record(&self.doc.project.data);
+                    putiacnc_core::shapes::add_operation(&mut self.doc.project.data, &sel, "photo");
+                    self.touch();
+                }
+            }
+        }
         recovery::dialog(ctx,self);
         commands::window(ctx,self);
         csd::tab_skip(ctx);

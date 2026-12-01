@@ -1,6 +1,5 @@
 //! The question asked when a picture is imported: trace its outlines into shapes, show it behind the drawing as a
 //! backdrop, or V-carve it as a photo.
-use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 use putiacnc_core::backdrop::Backdrop;
@@ -17,7 +16,12 @@ pub struct ImageChoice {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Pick { Trace, Backdrop, Photo }
+pub enum Pick { Trace, Backdrop, Photo }
+
+pub enum Action {
+    Error(String),
+    Pick(Pick, String),
+}
 
 impl ImageChoice {
     pub fn load(&mut self, path: &str) {
@@ -31,14 +35,14 @@ impl ImageChoice {
     fn close(&mut self) { self.open = false; self.tex = None; self.pixels = None; }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if let Some(e) = app.pic.take_error() { app.say(crate::app::Level::Error, e); }
-    if !app.pic.open { return; }
-    if app.pic.tex.is_none() {
-        if let Some(px) = &app.pic.pixels {
-            let (w, h) = app.pic.size;
+pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<Action> {
+    if let Some(e) = pic.take_error() { return Some(Action::Error(e)); }
+    if !pic.open { return None; }
+    if pic.tex.is_none() {
+        if let Some(px) = &pic.pixels {
+            let (w, h) = pic.size;
             let img = egui::ColorImage::from_rgba_unmultiplied([w, h], px);
-            app.pic.tex = Some(ctx.load_texture("pic_choice", img, egui::TextureOptions::LINEAR));
+            pic.tex = Some(ctx.load_texture("pic_choice", img, egui::TextureOptions::LINEAR));
         }
     }
     let mut pick: Option<Pick> = None;
@@ -48,14 +52,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         .current_pos(crate::csd::spot(ctx, "Import picture", egui::pos2(600.0, 150.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(dw);
         if crate::csd::dialog_header(ui, tr("Import picture"), true) { cancel = true; }
-        let (bw, bh) = (app.pic.size.0.max(1) as f32, app.pic.size.1.max(1) as f32);
+        let (bw, bh) = (pic.size.0.max(1) as f32, pic.size.1.max(1) as f32);
         let size = Vec2::new(dw, (dw * bh / bw).min(230.0));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
         let k = (size.x / bw).min(size.y / bh);
         let img = Rect::from_center_size(rect.center(), Vec2::new(bw * k, bh * k));
-        if let Some(t) = &app.pic.tex { painter.image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
+        if let Some(t) = &pic.tex { painter.image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
         ui.add_space(8.0);
         ui.label(tr("What is this picture for?"));
         ui.add_space(4.0);
@@ -80,12 +84,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if ui.button(tr("Cancel")).clicked() { cancel = true; }
     }));
     if let Some(p) = pick {
-        let path = app.pic.path.clone();
-        app.pic.close();
-        match p {
-            Pick::Trace => app.import_trace(&path, None),
-            Pick::Backdrop => { app.place_backdrop(&path); }
-            Pick::Photo => app.import_picture_photo(&path),
-        }
-    } else if cancel { app.pic.close(); }
+        let path = pic.path.clone();
+        pic.close();
+        Some(Action::Pick(p, path))
+    } else {
+        if cancel { pic.close(); }
+        None
+    }
 }

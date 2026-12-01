@@ -5,11 +5,11 @@ use crate::app::App;
 use eframe::egui;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.offset_open { app.ghost.clear_if("offset"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "offset") { app.tool_note = None; } return; }
+    if !app.tools.offset.open { app.ghost.clear_if("offset"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "offset") { app.tools.note = None; } return; }
     {
-        let d = if app.offset_inward { -app.offset_mm } else { app.offset_mm };
-        let keep = app.offset_keep;
-        app.preview("offset", &[app.offset_inward as u64, crate::preview::bits(app.offset_mm), keep as u64], move |a| a.offset_selection(d, keep));
+        let d = if app.tools.offset.inward { -app.tools.offset.mm } else { app.tools.offset.mm };
+        let keep = app.tools.offset.keep;
+        app.preview("offset", &[app.tools.offset.inward as u64, crate::preview::bits(app.tools.offset.mm), keep as u64], move |a| a.offset_selection(d, keep));
     }
     let pnote = app.ghost.note_of("offset").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
@@ -26,20 +26,20 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("offset_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Direction"));
             ui.horizontal(|ui| {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Outward"), tr("Inward")], [tr("Grow the shapes"), tr("Shrink the shapes")], app.offset_inward as usize);
-                if let Some(i) = c { app.offset_inward = i == 1; }
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Outward"), tr("Inward")], [tr("Grow the shapes"), tr("Shrink the shapes")], app.tools.offset.inward as usize);
+                if let Some(i) = c { app.tools.offset.inward = i == 1; }
             });
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Distance"));
             ui.horizontal(|ui| {
-                crate::widgets::len(ui, [70.0, 24.0], &mut app.offset_mm, 0.01, 500.0, 0.05, 2, "");
+                crate::widgets::len(ui, [70.0, 24.0], &mut app.tools.offset.mm, 0.01, 500.0, 0.05, 2, "");
                 ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
         });
         ui.add_space(4.0);
-        crate::widgets::check(ui, &mut app.offset_keep, tr("Keep the original shapes"));
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "offset").map(|(_, m)| m);
+        crate::widgets::check(ui, &mut app.tools.offset.keep, tr("Keep the original shapes"));
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "offset").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -52,10 +52,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let d = if app.offset_inward { -app.offset_mm } else { app.offset_mm };
-        let keep = app.offset_keep;
+        let d = if app.tools.offset.inward { -app.tools.offset.mm } else { app.tools.offset.mm };
+        let keep = app.tools.offset.keep;
         app.ghost.clear();
         app.run_tool("offset", |a| a.offset_selection(d, keep));
     }
-    if close { app.offset_open = false; }
+    if close { app.tools.offset.open = false; }
 }

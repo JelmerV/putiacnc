@@ -188,10 +188,10 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             23 => { undoing = true; if r.below(2) == 0 { a.do_undo_drawing() } else { a.do_redo_drawing() }; "undo or redo in the toolbar" }
             24 => { a.doc.sel = (0..nloops).collect(); "select all" }
             26 => {
-                a.array.circular = r.below(2) == 0;
-                a.array.cols = 1.0 + r.below(4) as f64; a.array.rows = 1.0 + r.below(3) as f64;
-                a.array.count = 2.0 + r.below(6) as f64; a.array.gap_x = r.f(-3.0, 20.0); a.array.gap_y = r.f(-3.0, 20.0);
-                a.array.angle = [360.0, 180.0, 90.0, -120.0][r.below(4)]; a.array.rotate = r.below(2) == 0;
+                a.tools.array.circular = r.below(2) == 0;
+                a.tools.array.cols = 1.0 + r.below(4) as f64; a.tools.array.rows = 1.0 + r.below(3) as f64;
+                a.tools.array.count = 2.0 + r.below(6) as f64; a.tools.array.gap_x = r.f(-3.0, 20.0); a.tools.array.gap_y = r.f(-3.0, 20.0);
+                a.tools.array.angle = [360.0, 180.0, 90.0, -120.0][r.below(4)]; a.tools.array.rotate = r.below(2) == 0;
                 let _ = a.array_selection();
                 "array"
             }

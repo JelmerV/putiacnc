@@ -42,7 +42,7 @@ impl App {
     /// Adds copies of the selected shapes, keeping the originals. Returns a message when nothing was made.
     pub fn array_selection(&mut self) -> Option<String> {
         if self.doc.sel.is_empty() { return Some(tr("Select one or more shapes first.").into()); }
-        let a = &self.array;
+        let a = &self.tools.array;
         let src: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| i < self.doc.project.data.loops.len()).collect();
         let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.project.data.loops[i])) else { return Some(tr("Nothing to copy.").into()) };
         // every copy as (shift or turn) of the whole selection
@@ -122,13 +122,13 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.array.open { app.ghost.clear_if("array"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tool_note = None; } return; }
-    if !app.array.centre_set {
+    if !app.tools.array.open { app.ghost.clear_if("array"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tools.note = None; } return; }
+    if !app.tools.array.centre_set {
         let s = &app.doc.project.data.stock;
-        (app.array.cx, app.array.cy, app.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
+        (app.tools.array.cx, app.tools.array.cy, app.tools.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
     }
     {
-        let a = &app.array;
+        let a = &app.tools.array;
         let params = [a.circular as u64, a.along as u64, a.path.map_or(u64::MAX, |i| i as u64), a.pcount.to_bits(), a.cols.to_bits(), a.rows.to_bits(), a.gap_x.to_bits(), a.gap_y.to_bits(), a.count.to_bits(), a.cx.to_bits(), a.cy.to_bits(), a.angle.to_bits(), a.rotate as u64];
         app.preview("array", &params, |x| x.array_selection());
     }
@@ -151,11 +151,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.array.along { 2 } else { app.array.circular as usize });
-            if let Some(i) = c { app.array.circular = i == 1; app.array.along = i == 2; if i != 2 { app.array.picking = false; } }
+            let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });
+            if let Some(i) = c { app.tools.array.circular = i == 1; app.tools.array.along = i == 2; if i != 2 { app.tools.array.picking = false; } }
         });
         ui.add_space(6.0);
-        let a = &mut app.array;
+        let a = &mut app.tools.array;
         let field = |ui: &mut egui::Ui, v: &mut f64, lo: f64, hi: f64, dec: usize, unit: &str| {
             if unit == "mm" { crate::widgets::len(ui, [70.0, 24.0], v, lo, hi, 0.25, dec, ""); ui.weak(crate::widgets::len_unit(ui)); }
             else {
@@ -188,7 +188,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             crate::widgets::check(ui, &mut a.rotate, tr("Turn the copies")).tip(if a.along { tr("Off: the copies keep their orientation. On: they turn to follow the direction of the path") } else { tr("Off: the copies keep their orientation and only move round the circle") });
         }
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "array").map(|(_, m)| m);
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "array").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -201,7 +201,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply { app.ghost.clear(); app.run_tool("array", |a| a.array_selection()); }
-    if close { app.array.open = false; app.array.picking = false; }
+    if close { app.tools.array.open = false; app.tools.array.picking = false; }
 }
 
 #[cfg(test)]
@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn grid_makes_rows_and_columns() {
         let mut a = app_with_rect();
-        a.array.cols = 3.0; a.array.rows = 2.0; a.array.gap_x = 5.0; a.array.gap_y = 2.0;
+        a.tools.array.cols = 3.0; a.tools.array.rows = 2.0; a.tools.array.gap_x = 5.0; a.tools.array.gap_y = 2.0;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.project.data.loops.len(), 6);
         assert_eq!(a.doc.sel.len(), 6);
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn circle_spaces_copies_evenly() {
         let mut a = app_with_rect();
-        a.array.circular = true; a.array.count = 4.0; a.array.angle = 360.0; a.array.cx = 5.0; a.array.cy = -20.0; a.array.centre_set = true;
+        a.tools.array.circular = true; a.tools.array.count = 4.0; a.tools.array.angle = 360.0; a.tools.array.cx = 5.0; a.tools.array.cy = -20.0; a.tools.array.centre_set = true;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.project.data.loops.len(), 4);
         // turned copies are polygons, not rectangles
@@ -246,7 +246,7 @@ mod tests {
         // an L-shaped open path: 100 along X, then 100 up
         let l = shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
         a.doc.project.data.loops.push(l);
-        a.array.along = true; a.array.path = Some(1); a.array.pcount = 3.0; a.array.rotate = true;
+        a.tools.array.along = true; a.tools.array.path = Some(1); a.tools.array.pcount = 3.0; a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.project.data.loops.len(), 5);
         // the last copy sits at the path's end and has turned a quarter turn
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn a_path_must_be_chosen() {
         let mut a = app_with_rect();
-        a.array.along = true;
+        a.tools.array.along = true;
         assert!(a.array_selection().unwrap().contains("Pick the path"));
     }
 
@@ -268,7 +268,7 @@ mod tests {
         a.doc.sel.clear();
         assert!(a.array_selection().is_some());
         a.doc.sel = [0].into_iter().collect();
-        a.array.cols = 100.0; a.array.rows = 100.0;
+        a.tools.array.cols = 100.0; a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));
         assert_eq!(a.doc.project.data.loops.len(), 1);
     }
@@ -276,14 +276,14 @@ mod tests {
     #[test]
     fn an_apply_that_changes_nothing_talks_in_the_window_not_the_banner() {
         let mut a = app_with_rect();
-        a.array.cols = 1.0; a.array.rows = 1.0;
+        a.tools.array.cols = 1.0; a.tools.array.rows = 1.0;
         let changed = a.run_tool("array", |a| a.array_selection());
         assert!(!changed);
         assert!(a.error.is_none(), "banner: {:?}", a.error);
-        assert!(a.tool_note.as_ref().is_some_and(|(k, m)| *k == "array" && m.contains("Nothing to copy")));
+        assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "array" && m.contains("Nothing to copy")));
         // a working apply clears the note and changes the drawing
-        a.array.cols = 2.0;
+        a.tools.array.cols = 2.0;
         assert!(a.run_tool("array", |a| a.array_selection()));
-        assert!(a.tool_note.is_none());
+        assert!(a.tools.note.is_none());
     }
 }

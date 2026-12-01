@@ -17,7 +17,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
     if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.doc.sel.clear(); }
     // the text window opens with the tool, so a position can be typed without clicking first
-    if m == Mode::Text { app.text.open = true; }
+    if m == Mode::Text { app.tools.text.open = true; }
     if m == Mode::Node && app.doc.sel.len() == 1 { let i = *app.doc.sel.iter().next().unwrap(); enter_node_edit(app, i); }
 }
 
@@ -151,7 +151,7 @@ mod tool_window_tests {
     use crate::app::ToolWin;
 
     fn open_count(a: &App) -> usize {
-        [a.align_open, a.combine_open, a.array.open, a.offset_open, a.corners.open, a.clean.open].iter().filter(|o| **o).count()
+        [a.tools.align.open, a.tools.combine.open, a.tools.array.open, a.tools.offset.open, a.tools.corners.open, a.tools.clean.open].iter().filter(|o| **o).count()
     }
 
     #[test]
@@ -159,9 +159,9 @@ mod tool_window_tests {
         let mut a = App::new(None);
         a.open_tool_window(ToolWin::Combine);
         a.open_tool_window(ToolWin::Array);
-        assert!(a.array.open && !a.combine_open && open_count(&a) == 1);
+        assert!(a.tools.array.open && !a.tools.combine.open && open_count(&a) == 1);
         a.open_tool_window(ToolWin::Clean);
-        assert!(a.clean.open && open_count(&a) == 1);
+        assert!(a.tools.clean.open && open_count(&a) == 1);
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tool_window_tests {
         let mut a = App::new(None);
         a.open_tool_window(ToolWin::Offset);
         set_mode(&mut a, Mode::Select);
-        assert!(a.offset_open, "Select is how the shapes are picked");
+        assert!(a.tools.offset.open, "Select is how the shapes are picked");
         set_mode(&mut a, Mode::Rect);
         assert_eq!(open_count(&a), 0);
         assert_eq!(a.mode, Mode::Rect);
@@ -179,17 +179,17 @@ mod tool_window_tests {
     fn text_and_the_selection_tools_exclude_each_other() {
         let mut a = App::new(None);
         set_mode(&mut a, Mode::Text);
-        assert!(a.text.open && a.mode == Mode::Text);
+        assert!(a.tools.text.open && a.mode == Mode::Text);
         a.open_tool_window(ToolWin::Combine);
-        assert!(!a.text.open && a.mode == Mode::Select && a.combine_open);
+        assert!(!a.tools.text.open && a.mode == Mode::Select && a.tools.combine.open);
         set_mode(&mut a, Mode::Text);
-        assert!(a.text.open && !a.combine_open);
+        assert!(a.tools.text.open && !a.tools.combine.open);
         set_mode(&mut a, Mode::Line);
-        assert!(!a.text.open);
+        assert!(!a.tools.text.open);
         // leaving Text for Select closes the Text window as well
         set_mode(&mut a, Mode::Text);
         set_mode(&mut a, Mode::Select);
-        assert!(!a.text.open);
+        assert!(!a.tools.text.open);
     }
 
     #[test]
@@ -197,7 +197,7 @@ mod tool_window_tests {
         let mut a = App::new(None);
         a.toggle_tool_window(ToolWin::Corners);
         a.toggle_tool_window(ToolWin::Offset);
-        assert!(a.offset_open && !a.corners.open && open_count(&a) == 1);
+        assert!(a.tools.offset.open && !a.tools.corners.open && open_count(&a) == 1);
         a.toggle_tool_window(ToolWin::Offset);
         assert_eq!(open_count(&a), 0);
     }
@@ -205,14 +205,14 @@ mod tool_window_tests {
     #[test]
     fn any_other_way_of_opening_a_second_window_leaves_only_the_newest() {
         let mut a = App::new(None);
-        a.offset_open = true;
+        a.tools.offset.open = true;
         a.one_tool_window();
         // a window opened by a path that does not know the rule
-        a.array.open = true;
+        a.tools.array.open = true;
         a.one_tool_window();
-        assert!(a.array.open && !a.offset_open && open_count(&a) == 1);
-        a.corners.open = true;
+        assert!(a.tools.array.open && !a.tools.offset.open && open_count(&a) == 1);
+        a.tools.corners.open = true;
         a.one_tool_window();
-        assert!(a.corners.open && open_count(&a) == 1);
+        assert!(a.tools.corners.open && open_count(&a) == 1);
     }
 }

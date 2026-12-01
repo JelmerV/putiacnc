@@ -71,21 +71,27 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
 }
 
 /// The palette button. Greyed out until something is selected (and for a locked drawing).
-pub fn button(ui: &mut egui::Ui, app: &mut App) {
-    let locked = app.sel_locked();
+/// Returns `true` when clicked to open the Align popover.
+pub fn button(ui: &mut egui::Ui, doc: &crate::app::Document, align: &mut crate::app::tool_windows::AlignTool) -> bool {
+    let locked = doc.sel_locked();
     let tip = if locked { tr("Align: this drawing is locked") } else { tr("Align the selection to the stock or to each other, or distribute shapes evenly") };
-    let why = putiacnc_core::why::editable(&app.doc.project.data, &app.doc.sel).map(tr);
-    let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, app.align_open, why, tip);
-    app.align_btn = Some(r.rect);
-    if r.clicked() { if app.align_open { app.align_open = false; } else { app.open_tool_window(crate::app::ToolWin::Align); } }
+    let why = putiacnc_core::why::editable(&doc.project.data, &doc.sel).map(tr);
+    let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, align.open, why, tip);
+    align.btn = Some(r.rect);
+    if r.clicked() {
+        if align.open { align.open = false; false } else { true }
+    } else {
+        false
+    }
 }
 
 /// The panel under the button. It stays open so several alignments can follow each other.
-pub fn popover(ctx: &egui::Context, app: &mut App) {
-    if app.doc.sel.is_empty() || app.sel_locked() { app.align_open = false; }
-    if !app.align_open { return; }
-    let Some(btn) = app.align_btn else { return };
-    let n = units(app).len();
+/// Returns `true` when an alignment edited the document.
+pub fn popover(ctx: &egui::Context, doc: &mut crate::app::Document, align: &mut crate::app::tool_windows::AlignTool, anchor: egui::Pos2, canvas_right: f32) -> bool {
+    if doc.sel.is_empty() || doc.sel_locked() { align.open = false; }
+    if !align.open { return false; }
+    let Some(btn) = align.btn else { return false };
+    let n = units_doc(doc).len();
     let mut pick: Option<(bool, u8)> = None;
     let (t_stock, t_each, t_dist) = (tr("To the stock"), if n >= 2 { tr("To each other") } else { tr("To each other (2+)") }, if n >= 3 { tr("Distribute") } else { tr("Distribute (3+)") });
     // the label column as wide as its longest label, so no label runs out of the panel (a fixed width did with "(2+)" at a larger scale)
@@ -93,7 +99,7 @@ pub fn popover(ctx: &egui::Context, app: &mut App) {
     let pop_id = egui::Id::new("align_pop");
     // kept inside the drawing area at its real width (from the last frame)
     let pop_w = ctx.memory(|m| m.area_rect(pop_id)).map_or(445.0, |r| r.width());
-    let resp = egui::Area::new(pop_id).order(egui::Order::Foreground).fixed_pos({ let a = crate::csd::anchor(app); egui::pos2(a.x.min(app.canvas_right - pop_w).max(4.0), a.y.max(btn.bottom() + 4.0)) }).show(ctx, |ui| {
+    let resp = egui::Area::new(pop_id).order(egui::Order::Foreground).fixed_pos(egui::pos2(anchor.x.min(canvas_right - pop_w).max(4.0), anchor.y.max(btn.bottom() + 4.0))).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::new(2.0, 4.0);
             let row = |ui: &mut egui::Ui, title: &str, items: &[(u8, Icon, &str, bool)], each: bool, pick: &mut Option<(bool, u8)>| {
@@ -123,11 +129,12 @@ pub fn popover(ctx: &egui::Context, app: &mut App) {
             ], true, &mut pick);
         });
     });
-    if let Some((each, k)) = pick { if align_selection(&mut app.doc, each, k) { app.after_doc_edit(); } }
+    let edited = pick.is_some_and(|(each, k)| align_selection(doc, each, k));
     // Esc, or a click outside the panel and its button, closes it
     let (esc, clicked, pos) = ctx.input(|i| (i.key_pressed(egui::Key::Escape), i.pointer.any_pressed(), i.pointer.interact_pos()));
     let outside = pos.is_some_and(|p| !resp.response.rect.contains(p) && !btn.contains(p));
-    if (clicked && outside) || (esc && !ctx.wants_keyboard_input()) { app.align_open = false; }
+    if (clicked && outside) || (esc && !ctx.wants_keyboard_input()) { align.open = false; }
+    edited
 }
 
 #[cfg(test)]

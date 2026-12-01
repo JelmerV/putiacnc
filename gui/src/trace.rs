@@ -2,7 +2,6 @@
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
 use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::widgets::Tip;
-use crate::app::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use putiacnc_core::bitmap::{Bitmap, Mode, Opts};
 use putiacnc_core::svg::Imported;
@@ -80,13 +79,17 @@ impl TraceTool {
     }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if let Some(e) = app.trace.take_error() { app.say(crate::app::Level::Error, e); }
-    if !app.trace.open { return; }
+pub enum Action {
+    Error(String),
+    Place { imp: Imported, name: String, origin: Option<[f64; 2]> },
+}
+
+pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
+    if let Some(e) = t.take_error() { return Some(Action::Error(e)); }
+    if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
     {
-        let t = &mut app.trace;
-        let Some(bm) = t.bm.clone() else { t.open = false; return };
+        let Some(bm) = t.bm.clone() else { t.open = false; return None };
         if t.tex.is_none() {
             let px = bm.luma.iter().map(|&v| Color32::from_gray(v)).collect();
             t.tex = Some(ctx.load_texture("trace_src", egui::ColorImage { size: [bm.w, bm.h], pixels: px }, egui::TextureOptions::LINEAR));
@@ -106,7 +109,6 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(dw);
         if crate::csd::dialog_header(ui, tr("Import bitmap"), true) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        let t = &mut app.trace;
         let (bw, bh) = t.bm.as_ref().map(|b| (b.w as f32, b.h as f32)).unwrap_or((1.0, 1.0));
         // the picture, dimmed, with the traced outlines on top
         let size = Vec2::new(dw, (dw * bh / bw).min(ph));
@@ -206,27 +208,31 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(count > 0 && !app.trace.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if app.trace.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
+            if ui.add_enabled(count > 0 && !t.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if t.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });
     }));
     if place {
-        if let Some(Ok(imp)) = app.trace.result.take() {
-            let name = app.trace.name.clone();
-            if let (Some((bx, by, bw)), Some(bm)) = (app.trace.link, app.trace.bm.clone()) {
+        let mut out = None;
+        if let Some(Ok(imp)) = t.result.take() {
+            let name = t.name.clone();
+            let origin = if let (Some((bx, by, bw)), Some(bm)) = (t.link, t.bm.clone()) {
                 // the lower-left corner of the traced area, on the backdrop
-                let (x0, _, _, y1) = bm.region(&app.trace.opts);
+                let (x0, _, _, y1) = bm.region(&t.opts);
                 let k = bw / bm.w as f64;
-                app.place_origin = Some([bx + x0 as f64 * k, by + (bm.h - y1) as f64 * k]);
-            }
-            app.place_import(imp, name);
-            app.place_origin = None;
+                Some([bx + x0 as f64 * k, by + (bm.h - y1) as f64 * k])
+            } else {
+                None
+            };
+            out = Some(Action::Place { imp, name, origin });
         }
-        app.trace.open = false;
-        app.trace.tex = None;
-        app.trace.bm = None;
-        app.trace.job = None;
+        t.open = false;
+        t.tex = None;
+        t.bm = None;
+        t.job = None;
+        return out;
     }
-    if cancel { app.trace.open = false; app.trace.tex = None; app.trace.bm = None; app.trace.job = None; }
+    if cancel { t.open = false; t.tex = None; t.bm = None; t.job = None; }
+    None
 }

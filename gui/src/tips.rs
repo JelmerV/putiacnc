@@ -404,10 +404,10 @@ fn every_tool_shape_in_the_tool_window() {
 #[test]
 fn the_small_dialogs_show_help_on_labels_and_fields() {
     for (name, setup) in [
-        ("array", (|a: &mut App| { a.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }) as fn(&mut App)),
-        ("corners", |a: &mut App| { a.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
-        ("clean", |a: &mut App| { a.clean.open = true; }),
-        ("offset", |a: &mut App| { a.offset_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
+        ("array", (|a: &mut App| { a.tools.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }) as fn(&mut App)),
+        ("corners", |a: &mut App| { a.tools.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
+        ("clean", |a: &mut App| { a.tools.clean.open = true; }),
+        ("offset", |a: &mut App| { a.tools.offset.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
     ] {
         let mut a = project();
         setup(&mut a);
@@ -449,12 +449,12 @@ fn the_operation_card_with_its_options_open() {
 fn the_text_and_trace_windows_show_help_on_labels_and_fields() {
     let mut a = project();
     a.mode = crate::app::Mode::Text;
-    a.text.open = true;
-    a.text.pos = Some([10.0, 20.0]);
-    a.text.content = "Hello".into();
+    a.tools.text.open = true;
+    a.tools.text.pos = Some([10.0, 20.0]);
+    a.tools.text.content = "Hello".into();
     check_scene("text", &mut a, true);
     let mut a = project();
-    a.trace.open = true;
+    a.tools.trace.open = true;
     check_scene("trace", &mut a, true);
 }
 

@@ -2,9 +2,14 @@
 //! seen from above and lets the user pick the axis that points up (and turn the model upside down).
 use putiacnc_core::i18n::{tr, tr_f};
 use crate::widgets::Tip;
-use crate::app::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
+use putiacnc_core::model::Relief;
 use putiacnc_core::relief::{Mesh, Orient, Up};
+
+pub enum Action {
+    Error(String),
+    Place(Relief),
+}
 
 #[derive(Default)]
 pub struct ModelTool {
@@ -39,28 +44,25 @@ impl ModelTool {
     }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if let Some(e) = app.model3d.error.take() { app.say(crate::app::Level::Error, e); }
-    if !app.model3d.open { return; }
+pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
+    if let Some(e) = t.error.take() { return Some(Action::Error(e)); }
+    if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
-    {
-        let t = &mut app.model3d;
-        if t.dirty {
-            t.dirty = false;
-            if let Some(m) = &t.mesh {
-                match m.relief(&t.name, 40_000, t.orient) {
-                    Ok(r) => {
-                        let h = r.heights();
-                        let mut px = vec![Color32::BLACK; r.nx * r.ny];
-                        for y in 0..r.ny { for x in 0..r.nx {
-                            let v = (55.0 + 185.0 * h[y * r.nx + x]) as u8;
-                            px[(r.ny - 1 - y) * r.nx + x] = Color32::from_gray(v);
-                        } }
-                        t.tex = Some(ctx.load_texture("model_preview", egui::ColorImage { size: [r.nx, r.ny], pixels: px }, egui::TextureOptions::LINEAR));
-                        t.err = None;
-                    }
-                    Err(e) => { t.tex = None; t.err = Some(e); }
+    if t.dirty {
+        t.dirty = false;
+        if let Some(m) = &t.mesh {
+            match m.relief(&t.name, 40_000, t.orient) {
+                Ok(r) => {
+                    let h = r.heights();
+                    let mut px = vec![Color32::BLACK; r.nx * r.ny];
+                    for y in 0..r.ny { for x in 0..r.nx {
+                        let v = (55.0 + 185.0 * h[y * r.nx + x]) as u8;
+                        px[(r.ny - 1 - y) * r.nx + x] = Color32::from_gray(v);
+                    } }
+                    t.tex = Some(ctx.load_texture("model_preview", egui::ColorImage { size: [r.nx, r.ny], pixels: px }, egui::TextureOptions::LINEAR));
+                    t.err = None;
                 }
+                Err(e) => { t.tex = None; t.err = Some(e); }
             }
         }
     }
@@ -69,7 +71,6 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(380.0));
         if crate::csd::dialog_header_help(ui, tr("Import 3D model"), true, |ui| { ui.label(tr("The picture of the model is a height map: light is high, dark is low.")); }) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        let t = &mut app.model3d;
         let (rect, _) = ui.allocate_exact_size(Vec2::new(360.0, 230.0), Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
@@ -111,16 +112,16 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if place {
-        let t = &mut app.model3d;
         let rel = t.mesh.as_ref().map(|m| m.relief(&t.name, 600_000, t.orient));
         t.open = false;
         t.mesh = None;
         t.tex = None;
-        match rel {
-            Some(Ok(r)) => app.place_relief(r),
-            Some(Err(e)) => app.say(crate::app::Level::Error, tr_f("Could not import the model: {e}", &[("e", &e)])),
-            None => {}
-        }
+        return match rel {
+            Some(Ok(r)) => Some(Action::Place(r)),
+            Some(Err(e)) => Some(Action::Error(tr_f("Could not import the model: {e}", &[("e", &e)]))),
+            None => None,
+        };
     }
-    if cancel { app.model3d.open = false; app.model3d.mesh = None; app.model3d.tex = None; }
+    if cancel { t.open = false; t.mesh = None; t.tex = None; }
+    None
 }

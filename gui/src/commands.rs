@@ -74,8 +74,8 @@ pub fn window(ctx:&egui::Context,app:&mut App){
   assert!(!app.commands.open);assert_eq!(app.doc.project.data.ops.len(),count+1);assert_eq!(app.doc.project.data.loops.len(),2);app.do_undo();assert_eq!(app.doc.project.data.ops.len(),count);
  }
  #[test]fn drawing_command_leaves_node_edit_and_selection_tools(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.node_edit=Some(0);app.doc.sel.insert(0);app.offset_open=true;
-  execute(&ctx,&mut app,Command::Rect);assert_eq!(app.mode,Mode::Rect);assert!(app.node_edit.is_none()&&app.doc.sel.is_empty());assert!(!app.offset_open);
+  let ctx=egui::Context::default();let mut app=App::new(None);app.node_edit=Some(0);app.doc.sel.insert(0);app.tools.offset.open=true;
+  execute(&ctx,&mut app,Command::Rect);assert_eq!(app.mode,Mode::Rect);assert!(app.node_edit.is_none()&&app.doc.sel.is_empty());assert!(!app.tools.offset.open);
  }
  #[test]fn search_aliases_and_selection_guards(){assert!(matches("flip x","Mirror horizontally","flip horizontal x"));assert!(matches("pocket","Add pocket operation","cut"));assert!(!matches("pocket drill","Add pocket operation","cut"));let app=App::new(None);assert!(!enabled(&app,Command::MirrorX));assert!(!enabled(&app,Command::Pocket));assert!(enabled(&app,Command::Stock));}
 }

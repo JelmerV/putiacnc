@@ -26,7 +26,7 @@ impl App {
 
     /// Cleans the selection (or the whole drawing when nothing is selected).
     pub fn clean_drawing(&mut self) -> String {
-        let t = &self.clean;
+        let t = &self.tools.clean;
         let o = Options { join: t.join, duplicates: t.dups, tiny: t.tiny, tol: t.tol.max(1e-4) };
         let scope = self.clean_scope();
         if scope.is_empty() { return tr("Nothing to clean up: the shapes are locked or hidden.").into(); }
@@ -59,11 +59,11 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.clean.open { return; }
+    if !app.tools.clean.open { return; }
     let scope: Vec<&putiacnc_core::model::LoopData> = app.clean_scope().into_iter().filter_map(|i| app.doc.project.data.loops.get(i)).collect();
     let owned: Vec<putiacnc_core::model::LoopData> = scope.into_iter().cloned().collect();
     let open = cleanup::open_count(&owned);
-    let ends = cleanup::loose_ends(&owned, app.clean.tol);
+    let ends = cleanup::loose_ends(&owned, app.tools.clean.tol);
     let joinable = ends.iter().filter(|e| e.3).count();
     let n = if app.doc.sel.is_empty() { None } else { Some(app.doc.sel.len()) };
     let (mut apply, mut close) = (false, false);
@@ -81,26 +81,26 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         egui::Grid::new("clean_grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             crate::toolmgr::rlabel(ui, lw, tr("Gap tolerance"));
             ui.horizontal(|ui| {
-                crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.tol, 0.001, 5.0, 0.005, 3, "");
+                crate::widgets::len(ui, [80.0, 24.0], &mut app.tools.clean.tol, 0.001, 5.0, 0.005, 3, "");
                 ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Simplify tolerance")).tip(tr("The most an outline may move when Simplify drops points"));
             ui.horizontal(|ui| {
-                crate::widgets::why_ui(ui.add_enabled_ui(app.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); }), (!app.clean.simplify).then(|| tr("Turn on Simplify to set its tolerance")));
+                crate::widgets::why_ui(ui.add_enabled_ui(app.tools.clean.simplify, |ui| { crate::widgets::len(ui, [80.0, 24.0], &mut app.tools.clean.simp_tol, 0.001, 2.0, 0.002, 3, ""); }), (!app.tools.clean.simplify).then(|| tr("Turn on Simplify to set its tolerance")));
                 ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();
         });
         ui.add_space(4.0);
-        crate::widgets::check(ui, &mut app.clean.join, tr("Join pieces whose ends meet")).tip(tr("Lines and curves drawn as separate pieces become one outline; a ring of pieces closes into a shape"));
-        crate::widgets::check(ui, &mut app.clean.dups, tr("Remove duplicate shapes")).tip(tr("The same outline drawn twice would be cut twice"));
-        crate::widgets::check(ui, &mut app.clean.tiny, tr("Remove empty and tiny shapes")).tip(tr("Shapes with no length, repeated points"));
-        crate::widgets::check(ui, &mut app.clean.simplify, tr("Simplify outlines")).tip(tr("Drops the points that do not change the outline by more than the tolerance: fewer points in imported or traced drawings, a shorter G-code. Corners stay; rectangles, circles and placed text are left alone"));
-        if app.clean.simplify {
+        crate::widgets::check(ui, &mut app.tools.clean.join, tr("Join pieces whose ends meet")).tip(tr("Lines and curves drawn as separate pieces become one outline; a ring of pieces closes into a shape"));
+        crate::widgets::check(ui, &mut app.tools.clean.dups, tr("Remove duplicate shapes")).tip(tr("The same outline drawn twice would be cut twice"));
+        crate::widgets::check(ui, &mut app.tools.clean.tiny, tr("Remove empty and tiny shapes")).tip(tr("Shapes with no length, repeated points"));
+        crate::widgets::check(ui, &mut app.tools.clean.simplify, tr("Simplify outlines")).tip(tr("Drops the points that do not change the outline by more than the tolerance: fewer points in imported or traced drawings, a shorter G-code. Corners stay; rectangles, circles and placed text are left alone"));
+        if app.tools.clean.simplify {
             let mut copy: Vec<putiacnc_core::model::LoopData> = app.doc.project.data.loops.clone();
             let total: usize = app.simplify_scope().iter().map(|&i| copy[i].pts.len() / 2).sum();
-            let gone = cleanup::simplify(&mut copy, &app.simplify_scope(), app.clean.simp_tol.max(1e-4));
+            let gone = cleanup::simplify(&mut copy, &app.simplify_scope(), app.tools.clean.simp_tol.max(1e-4));
             ui.indent("simp_note", |ui| { ui.weak(tr_f("{stay} of {total} points would stay (green on the drawing; red ones go).", &[("stay", &(total - gone)), ("total", &total)])); });
         }
         crate::widgets::check(ui, &mut app.show_open_ends, tr("Show loose ends on the drawing")).tip(tr("Red rings: nothing meets this end. Amber rings: another end is within the tolerance"));
@@ -109,9 +109,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             if ui.button(tr("Clean up")).clicked() { apply = true; }
             if ui.button(tr("Close")).clicked() { close = true; }
         });
-        if !app.clean.msg.is_empty() { ui.add_space(2.0); ui.weak(crate::widgets::localize(ui, app.clean.msg.as_str())); }
+        if !app.tools.clean.msg.is_empty() { ui.add_space(2.0); ui.weak(crate::widgets::localize(ui, app.tools.clean.msg.as_str())); }
         });
     }));
-    if apply { app.clean.msg = app.clean_drawing(); }
-    if close { app.clean.open = false; }
+    if apply { app.tools.clean.msg = app.clean_drawing(); }
+    if close { app.tools.clean.open = false; }
 }
