@@ -367,9 +367,9 @@ impl App {
             _ => {}
         }
         if let Some(n) = s.part { a.v3.part = n; }
-        if let Some(n) = s.gcode_part { a.gcode_part = n; }
+        if let Some(n) = s.gcode_part { a.tp.gcode_part = n; }
         if let Some(f) = s.play { a.v3.init_frac = Some(f); }
-        if let Some(n) = s.gcode_line { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.gcode_part; }
+        if let Some(n) = s.gcode_line { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.tp.gcode_part; }
         if let Some(i) = s.speed { a.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
         if s.show_tools { a.tools_open = true; }
         if let Some(q) = &s.tool_query { a.tool_query = q.clone(); }

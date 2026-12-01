@@ -1,31 +1,17 @@
 //! The estimated time, split up: where it goes, operation by operation. Opens from the time in the status bar.
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::{fmt_time, App};
+use crate::app::{fmt_time, App, Document, Toolpaths};
 use eframe::egui::{self, Color32, Sense, Vec2};
-use putiacnc_core::toolpath::{OpTime, Timing};
+use putiacnc_core::toolpath::Timing;
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
 pub fn total_timing(app: &App) -> Option<Timing> {
-    app.output.as_ref()?;
-    let n = app.doc.project.data.ops.len();
-    let mut memo = app.timing_memo.borrow_mut();
-    memo.get((app.out_ver, n), || {
-        let out = app.output.as_ref()?;
-        let mut t = out.timing(n);
-        for pp in &app.pieces {
-            let p = pp.output.timing(n);
-            if p.ops.len() > t.ops.len() { t.ops.resize(p.ops.len(), OpTime::default()); }
-            for (a, b) in t.ops.iter_mut().zip(&p.ops) { a.cut += b.cut; a.travel += b.travel; }
-            t.waits += p.waits;
-        }
-        Some(t)
-    }).clone()
+    app.tp.total_timing(app.doc.project.data.ops.len())
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.time_open { return; }
-    let Some(t) = total_timing(app) else { return };
-    let dark = app.theme.dark;
+pub fn window(ctx: &egui::Context, doc: &Document, tp: &Toolpaths, dark: bool, open: &mut bool) {
+    if !*open { return; }
+    let Some(t) = tp.total_timing(doc.project.data.ops.len()) else { return };
     let mut close = false;
     egui::Window::new("Estimated time").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Estimated time", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -60,7 +46,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     ui.end_row();
                 };
                 for (i, o) in t.ops.iter().enumerate() {
-                    let kind = app.doc.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
+                    let kind = doc.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
                     let tip = tr_f("cutting {cut} · moving between cuts {travel}", &[("cut", &fmt_time(o.cut)), ("travel", &fmt_time(o.travel))]);
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }
@@ -80,5 +66,5 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.add_space(6.0);
         });
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.time_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
 }

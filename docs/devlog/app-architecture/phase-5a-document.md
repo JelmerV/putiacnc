@@ -1,6 +1,6 @@
 # Phase 5a: `Document` (pilot)
 
-[Index](README.md) · previous: [Phase 4](phase-4-scenes.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 4](phase-4-scenes.md) · next: [Phase 5b](phase-5b-toolpaths.md) · [Spec](spec.md)
 
 The open project's state now lives in `gui/src/app/document.rs` (`pub struct Document`, `App.doc`), with zero `egui`/`eframe` types, scripted field renames, an explicit `&mut App` allowlist in `gui/src/app_lint.rs`, and the first 9 functions moved off `&mut App` (115 → 106).
 

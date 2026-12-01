@@ -237,7 +237,7 @@ impl App {
             egui::TopBottomPanel::top("msgbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::message_bar(ui, self));
         }
         // a clamp the toolpath runs into is the most serious warning: it has a bar of its own for as long as it is so
-        if !self.clamp_hits.is_empty() && self.output.is_some() {
+        if !self.tp.clamp_hits.is_empty() && self.tp.output.is_some() {
             egui::TopBottomPanel::top("clampbar").frame(bar_frame(ctx, self.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| panels::clamp_bar(ui, self));
         }
         if !checkui::bar_findings(self).is_empty() {
@@ -285,7 +285,7 @@ impl App {
         tour::window(ctx, self);
         checkui::window(ctx, self);
         checkui::export_gate(ctx, self);
-        timeui::window(ctx, self);
+        timeui::window(ctx, &self.doc, &self.tp, self.theme.dark, &mut self.time_open);
         histui::window(ctx, self);
         delask::window(ctx, self);
         compareui::window(ctx, self);
@@ -318,7 +318,7 @@ impl App {
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
-        if self.gen_pending && !busy && self.gen_job.is_none() {
+        if self.tp.gen_pending && !busy && self.tp.gen_job.is_none() {
             self.start_generation();
         }
 

@@ -58,11 +58,11 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if item(ui, tr("Save as…"), "Ctrl+Shift+S", true) { app.save_as_dialog(); }
             if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.compare_open = true; }
             ui.separator();
-            let can_export = app.output.is_some() || (!app.doc.project.data.ops.is_empty() && app.gen_stale());
-            let no_export = putiacnc_core::why::toolpath(can_export, false, app.gen_error.as_deref()).map(tr).unwrap_or("");
+            let can_export = app.tp.output.is_some() || (!app.doc.project.data.ops.is_empty() && app.gen_stale());
+            let no_export = putiacnc_core::why::toolpath(can_export, false, app.tp.gen_error.as_deref()).map(tr).unwrap_or("");
             if item_why(ui, tr("Export G-code…"), "Ctrl+E", can_export, no_export) { app.export_gcode_dialog(); }
-            let no_sheet = putiacnc_core::why::toolpath(app.output.is_some(), app.gen_stale(), app.gen_error.as_deref()).map(tr).unwrap_or("");
-            if item_why(ui, tr("Setup sheet…"), "", app.output.is_some() && !app.gen_stale(), no_sheet) { app.setup_sheet_dialog(); }
+            let no_sheet = putiacnc_core::why::toolpath(app.tp.output.is_some(), app.gen_stale(), app.tp.gen_error.as_deref()).map(tr).unwrap_or("");
+            if item_why(ui, tr("Setup sheet…"), "", app.tp.output.is_some() && !app.gen_stale(), no_sheet) { app.setup_sheet_dialog(); }
             ui.separator();
             if item(ui, tr("Tool library…"), "", true) { app.tools_open = true; }
             if item(ui, tr("Machines…"), "", true) { app.machines_open = true; }

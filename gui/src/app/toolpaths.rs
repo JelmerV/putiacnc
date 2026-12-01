@@ -1,0 +1,165 @@
+//! Toolpath generation, plug pieces, background check findings, timing memos, and export jobs.
+
+use super::{Document, ExportDone, ExportSnapshot, PiecePart};
+use crate::jobs::Job;
+use crate::memo::Memo;
+use putiacnc_core::model::ProjectData;
+use putiacnc_core::toolpath::{OpTime, Output, Timing};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Instant;
+
+/// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
+pub struct Toolpaths {
+    pub output: Option<Arc<Output>>,
+    /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
+    pub pieces: Vec<PiecePart>,
+    pub out_ver: u64,
+    /// The "What this will do" lines of the G-code tab, with the output version and piece they were made for.
+    pub summary: Option<((u64, usize), Vec<putiacnc_core::summary::Row>)>,
+    /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
+    pub gcode_seen: Option<usize>,
+    /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
+    pub gcode_part: usize,
+    pub gen_pending: bool,
+    /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
+    /// when it finishes), with the version it was started for and when.
+    pub gen_job: Option<Job<(Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64)>>,
+    pub gen_started: Option<Instant>,
+    pub gen_error: Option<String>,
+    pub gen_ms: f64,
+    /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
+    /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
+    pub gen_from: Option<Arc<ProjectData>>,
+    pub out_from: Option<Arc<ProjectData>>,
+    /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
+    pub checks: Vec<putiacnc_core::checks::Finding>,
+    pub checks_ver: u64,
+    /// Which part each warning belongs to (0 the main stock, 1.. a plug piece), parallel to `checks`.
+    pub check_parts: Vec<usize>,
+    /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
+    /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
+    pub clamp_hits: Vec<(usize, Vec<usize>)>,
+    pub checks_job: Option<Job<(u64, Vec<(usize, putiacnc_core::checks::Finding)>)>>,
+    pub stale_memo: RefCell<Memo<(u64, u64, bool), Option<BTreeSet<usize>>>>,
+    pub timing_memo: RefCell<Memo<(u64, usize), Option<Timing>>>,
+    /// Snapshots taken when starting Export or Setup sheet, and the active background export job.
+    pub export_snap: Option<ExportSnapshot>,
+    pub setup_snap: Option<ExportSnapshot>,
+    pub export_job: Option<Job<Result<ExportDone, String>>>,
+}
+
+impl Default for Toolpaths {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Toolpaths {
+    pub fn new() -> Self {
+        Self {
+            output: None,
+            pieces: vec![],
+            out_ver: 0,
+            summary: None,
+            gcode_seen: None,
+            gcode_part: 0,
+            gen_pending: true,
+            gen_job: None,
+            gen_started: None,
+            gen_error: None,
+            gen_ms: 0.0,
+            gen_from: None,
+            out_from: None,
+            checks: vec![],
+            checks_ver: 0,
+            check_parts: vec![],
+            clamp_hits: vec![],
+            checks_job: None,
+            stale_memo: Default::default(),
+            timing_memo: Default::default(),
+            export_snap: None,
+            setup_snap: None,
+            export_job: None,
+        }
+    }
+
+    /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
+    pub fn gen_stale(&self) -> bool {
+        self.gen_pending || self.gen_job.is_some()
+    }
+
+    /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
+    /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
+    pub fn stale_ops(&self, doc: &Document) -> Option<BTreeSet<usize>> {
+        let stale = self.gen_stale();
+        if !stale || self.output.is_none() {
+            return None;
+        }
+        let mut memo = self.stale_memo.borrow_mut();
+        memo.get((self.out_ver, doc.edit_ver, stale), || {
+            let from = self.out_from.as_ref()?;
+            Some(putiacnc_core::stale::stale_ops(from, &doc.project.data))
+        })
+        .clone()
+    }
+
+    /// Drops any in-flight toolpath and results when a new project is opened or created.
+    pub fn clear_on_load(&mut self) {
+        self.gen_pending = true;
+        self.gen_job = None;
+        self.gen_started = None;
+        self.output = None;
+        self.pieces.clear();
+        self.gen_error = None;
+        self.out_ver += 1;
+        self.gen_from = None;
+        self.out_from = None;
+        self.checks.clear();
+        self.check_parts.clear();
+        self.clamp_hits.clear();
+        self.checks_job = None;
+    }
+
+    /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.
+    pub fn add_setting_warnings(&mut self) {
+        let Some(out) = &self.output else { return };
+        let notes: Vec<String> = out.notes.iter().filter_map(|n| n.strip_prefix("⚠ ")).map(|n| n.to_string()).collect();
+        for n in notes {
+            // "Op 3: ..." names the operation
+            let op = n.strip_prefix("Op ").and_then(|r| r.split(':').next()).and_then(|k| k.trim().parse::<usize>().ok()).and_then(|k| k.checked_sub(1));
+            // the generator's own note for this, in the language in use (the text after the operation's name)
+            let deep = putiacnc_core::i18n::tr("⚠ {pre}depth exceeds stock thickness.");
+            let same_as_check = n.contains(deep.split_once("{pre}").map_or(deep, |(_, tail)| tail))
+                && self.checks.iter().zip(&self.check_parts).any(|(f, &p)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
+            if same_as_check { continue; }
+            let msg = match n.split_once(": ") { Some((a, rest)) if op.is_some() && a.starts_with("Op ") => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &a.trim_start_matches("Op ")), ("rest", &rest)]), _ => n.clone() };
+            self.checks.push(putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
+            self.check_parts.push(0);
+        }
+    }
+
+    /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
+    pub fn total_timing(&self, op_count: usize) -> Option<Timing> {
+        self.output.as_ref()?;
+        let mut memo = self.timing_memo.borrow_mut();
+        memo.get((self.out_ver, op_count), || {
+            let out = self.output.as_ref()?;
+            let mut t = out.timing(op_count);
+            for pp in &self.pieces {
+                let p = pp.output.timing(op_count);
+                if p.ops.len() > t.ops.len() {
+                    t.ops.resize(p.ops.len(), OpTime::default());
+                }
+                for (a, b) in t.ops.iter_mut().zip(&p.ops) {
+                    a.cut += b.cut;
+                    a.travel += b.travel;
+                }
+                t.waits += p.waits;
+            }
+            Some(t)
+        })
+        .clone()
+    }
+}

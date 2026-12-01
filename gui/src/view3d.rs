@@ -135,20 +135,20 @@ impl App {
     /// with this program.
     pub fn current_gcode_lines(&self) -> Option<std::ops::Range<usize>> {
         let st = &self.v3;
-        if st.ver != self.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
+        if st.ver != self.tp.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
         let i = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(st.rp.moves.len() - 1);
         putiacnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
     }
 
     /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
     pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
-        let o = match part.checked_sub(1) { Some(i) => self.pieces.get(i).map(|pp| &pp.output), None => self.output.as_ref() };
+        let o = match part.checked_sub(1) { Some(i) => self.tp.pieces.get(i).map(|pp| &pp.output), None => self.tp.output.as_ref() };
         o.map_or(&[][..], |o| o.source.as_slice())
     }
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
     pub fn v3_data(&self) -> &putiacnc_core::ProjectData {
-        match self.v3.part.checked_sub(1).and_then(|i| self.pieces.get(i)) { Some(pp) => &pp.job.data, None => &self.doc.project.data }
+        match self.v3.part.checked_sub(1).and_then(|i| self.tp.pieces.get(i)) { Some(pp) => &pp.job.data, None => &self.doc.project.data }
     }
 }
 
@@ -183,12 +183,12 @@ fn spawn_prep(ctx: &egui::Context, data: &putiacnc_core::ProjectData, out: &std:
 /// moment, its simulation is made on a worker thread (`sync` takes it when the view opens). Called every frame the 3D view is not shown.
 pub fn prepare(app: &mut App, ctx: &egui::Context) {
     if !BACKGROUND || app.gen_stale() || app.v3.part != 0 { return; }
-    let Some(out) = app.output.as_ref() else { return };
+    let Some(out) = app.tp.output.as_ref() else { return };
     let now = ctx.input(|i| i.time);
-    if app.v3.seen.0 != app.out_ver { app.v3.seen = (app.out_ver, now); }
+    if app.v3.seen.0 != app.tp.out_ver { app.v3.seen = (app.tp.out_ver, now); }
     // debounce: wait 0.6 s after the last toolpath update before spawning background 3D simulation
     if now - app.v3.seen.1 < 0.6 { ctx.request_repaint_after(std::time::Duration::from_millis(650)); return; }
-    let key: PrepKey = (app.out_ver, 0, hidden(app));
+    let key: PrepKey = (app.tp.out_ver, 0, hidden(app));
     let st = &app.v3;
     let built = st.sim.is_some() && st.ver == key.0 && st.built_part == 0 && st.hid == key.2;
     if built || st.prep.as_ref().is_some_and(|p| p.key == key) { return; }
@@ -208,18 +208,18 @@ fn loading_card(ctx: &egui::Context, rect: Rect, text: &str) {
 
 /// Keep the simulation in step with the toolpath and the playback position.
 fn sync(app: &mut App, ctx: &egui::Context) {
-    if app.v3.part > app.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
+    if app.v3.part > app.tp.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
     let hid = hidden(app);
-    let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.doc.project.data, app.output.as_ref()) };
+    let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.tp.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.doc.project.data, app.tp.output.as_ref()) };
     let st = &mut app.v3;
     st.loading = false;
-    let only_hid = st.sim.is_some() && st.ver == app.out_ver && st.built_part == st.part && st.hid != hid;
-    if st.sim.is_none() || st.ver != app.out_ver || st.built_part != st.part || only_hid {
+    let only_hid = st.sim.is_some() && st.ver == app.tp.out_ver && st.built_part == st.part && st.hid != hid;
+    if st.sim.is_none() || st.ver != app.tp.out_ver || st.built_part != st.part || only_hid {
         // made on a worker thread: take it when it is done, start it when it is not on its way; until then the view shows what it had
         let mut made: Option<(Sim, putiacnc_core::replay::Replay)> = None;
         if BACKGROUND {
             if let Some(o) = out {
-                let key: PrepKey = (app.out_ver, st.part, hid.clone());
+                let key: PrepKey = (app.tp.out_ver, st.part, hid.clone());
                 if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(ctx, data, o, key)); }
                 match st.prep.as_ref().map(|p| p.job.poll()) {
                     Some(crate::jobs::Poll::Ready(m)) => { made = Some(m); st.prep = None; }
@@ -255,7 +255,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.spindle = st.rp.info.iter().enumerate().filter_map(|(i, x)| match x.kind { putiacnc_core::replay::Kind::Spindle(on) => Some((i, on)), _ => None }).collect();
         st.total = acc;
         st.t = if was_end { st.total } else if only_hid { st.total * frac } else { st.t.min(st.total) };
-        st.ver = app.out_ver;
+        st.ver = app.tp.out_ver;
         if other_part { st.framed = false; st.playing = false; }
         st.built_part = st.part;
         if st.total > 0.0 { if let Some(f) = st.init_frac.take() { st.t = if f < 0.0 { st.stops.get((-f) as usize - 1).map_or(0.0, |s| s.0) } else { st.total * f }; } }
@@ -394,36 +394,36 @@ fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
 
 /// Restart, play, the progress slider and the time. It fills the width it is given; the speed box and the
 /// view toggles sit to its right, in the bottom bar (`panels::tool_bar`).
-pub fn play_bar(ui: &mut Ui, app: &mut App) {
-    let have = app.v3.total > 0.0;
+pub fn play_bar(ui: &mut Ui, v3: &mut State) {
+    let have = v3.total > 0.0;
     crate::widgets::why_ui(ui.add_enabled_ui(have, |ui| {
-        if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { app.v3.t = 0.0; app.v3.playing = true; }
-        let playing = app.v3.playing;
+        if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { v3.t = 0.0; v3.playing = true; }
+        let playing = v3.playing;
         if glyph_button(ui, if playing { 1 } else { 0 }, if playing { tr("Pause") } else { tr("Play") }).clicked() {
-            if playing { app.v3.playing = false; } else { if app.v3.t >= app.v3.total - 1e-9 { app.v3.t = 0.0; } app.v3.playing = true; }
+            if playing { v3.playing = false; } else { if v3.t >= v3.total - 1e-9 { v3.t = 0.0; } v3.playing = true; }
         }
     }), (!have).then(|| tr("No toolpath to play yet")));
-    let label = format!("{} / {}", fmt_time(app.v3.t), fmt_time(app.v3.total));
+    let label = format!("{} / {}", fmt_time(v3.t), fmt_time(v3.total));
     // room for the longest time this job can show (its total), at most 3 digits of minutes: no spare space either side
-    let digits = ((app.v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
+    let digits = ((v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
     let wide = "0".repeat(digits);
     let lw = crate::panels::tw(ui, &format!("{wide}:00 / {wide}:00")) + 2.0;
     // the slider takes everything the time label leaves
     ui.spacing_mut().slider_width = (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
-    let total = app.v3.total.max(1e-6);
-    let mut t = app.v3.t;
+    let total = v3.total.max(1e-6);
+    let mut t = v3.t;
     let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false)).on_disabled_hover_text(tr("No toolpath to play yet"));
-    if r.changed() { app.v3.t = t; app.v3.playing = false; }
+    if r.changed() { v3.t = t; v3.playing = false; }
     ui.allocate_ui_with_layout(Vec2::new(lw, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(label); });
 }
 
 /// The playback speed box, `width` wide (the width of the Guides button in the 2D bar, so the toggles next to it stay put).
-pub fn speed_box(ui: &mut Ui, app: &mut App, width: f32) {
-    crate::widgets::why_ui(ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
-        egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[app.v3.speed_idx].1).show_ui(ui, |ui| {
-            for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut app.v3.speed_idx, i, *n); }
+pub fn speed_box(ui: &mut Ui, v3: &mut State, width: f32) {
+    crate::widgets::why_ui(ui.add_enabled_ui(v3.total > 0.0, |ui| {
+        egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[v3.speed_idx].1).show_ui(ui, |ui| {
+            for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut v3.speed_idx, i, *n); }
         }).response.on_hover_text(tr("Playback speed relative to the machine's real time"));
-    }), (!(app.v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
+    }), (!(v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
 }
 
 pub fn preview(ui: &mut Ui, app: &mut App) {
@@ -633,7 +633,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
             }
         }
-        for (i, f) in app.checks.iter().enumerate().filter(|(i, _)| app.check_parts.get(*i).copied().unwrap_or(0) == app.v3.part) {
+        for (i, f) in app.tp.checks.iter().enumerate().filter(|(i, _)| app.tp.check_parts.get(*i).copied().unwrap_or(0) == app.v3.part) {
             if f.mv.is_none() || f.op.is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false)) { continue; }
             if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.check_sel == Some(i), f.kind.title()); }
         }
@@ -756,8 +756,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     }
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
-    if !app.pieces.is_empty() {
-        let names: Vec<String> = app.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
+    if !app.tp.pieces.is_empty() {
+        let names: Vec<String> = app.tp.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
         let mut part = app.v3.part;
         egui::Area::new(egui::Id::new("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
@@ -798,7 +798,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         painter.add(Shape::line(pts, Stroke::new(2.5_f32, Color32::WHITE)));
         painter.text(c + Vec2::new(24.0, 0.0), egui::Align2::LEFT_CENTER, tr_f("Preparing 3D preview… {pct}%", &[("pct", &pct)]), FontId::proportional(13.0), Color32::WHITE);
     }
-    if let Some(e) = &app.gen_error {
+    if let Some(e) = &app.tp.gen_error {
         // framed like the message bars: the panel colour, the error icon, and the same softer red (plain red on the dark canvas is hard to read)
         let col = crate::msg::colour(crate::app::Level::Error, dark);
         let g = painter.layout(e.clone(), FontId::proportional(13.0), col, (rect.width() - 24.0 - 44.0 - 150.0).max(100.0));
@@ -1104,12 +1104,12 @@ mod solo_tests {
         let ctx=egui::Context::default();
         let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
         for _ in 0..4 {frame(&mut app);}
-        let before=app.doc.project.data.clone();let program=app.output.as_ref().unwrap().lines.clone();
+        let before=app.doc.project.data.clone();let program=app.tp.output.as_ref().unwrap().lines.clone();
         app.solo_op=Some(id);
         for _ in 0..4 {frame(&mut app);}
         assert_eq!(app.v3.hid,vec![false,true]);
         assert_eq!(app.doc.project.data,before,"Solo is temporary view state, not project/operation membership");
-        assert_eq!(app.output.as_ref().unwrap().lines,program);
+        assert_eq!(app.tp.output.as_ref().unwrap().lines,program);
         app.solo_op=None;for _ in 0..4 {frame(&mut app);}
         assert_eq!(app.v3.hid,vec![true,false]);
     }
@@ -1129,7 +1129,7 @@ mod scrub_tests {
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };
-        for _ in 0..40 { frame(&mut app); if app.v3.sim.is_some() && !app.v3.catching_up && app.v3.ver == app.out_ver { break; } }
+        for _ in 0..40 { frame(&mut app); if app.v3.sim.is_some() && !app.v3.catching_up && app.v3.ver == app.tp.out_ver { break; } }
         let n = app.v3.rp.moves.len();
         assert!(n > 20 && app.v3.sim.as_ref().unwrap().done == n, "built to the end");
         let gen = app.v3.gen;

@@ -16,9 +16,9 @@ pub fn tool_bar(ui: &mut Ui, app: &mut App) {
             crate::widgets::check(ui, &mut app.show_toolpath, tr("Toolpaths"));
         };
         let playback = |ui: &mut Ui, app: &mut App| {
-            crate::view3d::speed_box(ui, app, 64.0);
+            crate::view3d::speed_box(ui, &mut app.v3, 64.0);
             let w = ui.available_width().max(0.0);
-            ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, app));
+            ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, &mut app.v3));
         };
         if !bar_two_rows(ui) {
             ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { toggles(ui, app); playback(ui, app); }); });
@@ -48,9 +48,9 @@ pub fn tool_bar(ui: &mut Ui, app: &mut App) {
             crate::widgets::check(ui, &mut app.show_rapids, tr("Rapids"));
             crate::widgets::check(ui, &mut app.show_toolpath, tr("Toolpaths"));
             if split && !two_rows {
-                crate::view3d::speed_box(ui, app, 64.0);
+                crate::view3d::speed_box(ui, &mut app.v3, 64.0);
                 let w = ui.available_width().max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, app));
+                ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, &mut app.v3));
             }
         });
     });
@@ -58,9 +58,9 @@ pub fn tool_bar(ui: &mut Ui, app: &mut App) {
         ui.horizontal(|ui| {
             let h = ui.spacing().interact_size.y;
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::view3d::speed_box(ui, app, 64.0);
+                crate::view3d::speed_box(ui, &mut app.v3, 64.0);
                 let w = ui.available_width().max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, app));
+                ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, &mut app.v3));
             });
         });
     }

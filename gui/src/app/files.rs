@@ -62,8 +62,8 @@ impl App {
                     Some(p) => self.finish_dialog(kind, p),
                     None => {
                         self.after_save = None;
-                        if kind == DlgKind::ExportGcode { self.export_snap = None; }
-                        if kind == DlgKind::SetupSheet { self.setup_snap = None; }
+                        if kind == DlgKind::ExportGcode { self.tp.export_snap = None; }
+                        if kind == DlgKind::SetupSheet { self.tp.setup_snap = None; }
                     }
                 }
             }
@@ -71,8 +71,8 @@ impl App {
             crate::jobs::Poll::Lost => {
                 self.dlg = None;
                 self.after_save = None;
-                self.export_snap = None;
-                self.setup_snap = None;
+                self.tp.export_snap = None;
+                self.tp.setup_snap = None;
             }
         }
     }
@@ -108,8 +108,8 @@ impl App {
             DlgKind::ExportGcode => {
                 // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
                 if p.extension().is_none() { p.set_extension(crate::exportui::post_extension(self)); }
-                let Some(snap) = self.export_snap.take().or_else(|| self.capture_export_snapshot()) else {
-                    self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))]));
+                let Some(snap) = self.tp.export_snap.take().or_else(|| self.capture_export_snapshot()) else {
+                    self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.tp.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))]));
                     return;
                 };
                 self.start_export_job(snap, p);
@@ -314,10 +314,10 @@ impl App {
     /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-        let Some(o) = &self.output else { return vec![] };
+        let Some(o) = &self.tp.output else { return vec![] };
         let mut v = vec![(path.to_path_buf(), o.program_text())];
-        for pp in &self.pieces {
-            let suffix = if self.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
+        for pp in &self.tp.pieces {
+            let suffix = if self.tp.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
             let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let name = match path.extension() { Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()), None => format!("{stem}{suffix}") };
             v.push((path.with_file_name(name), pp.output.program_text()));
@@ -335,13 +335,13 @@ impl App {
 
     /// Freezes the current toolpath, plug pieces and project snapshot for Export or Setup sheet.
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
-        let output = self.output.as_ref().map(std::sync::Arc::clone)?;
-        let data = self.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.project.data.clone()));
+        let output = self.tp.output.as_ref().map(std::sync::Arc::clone)?;
+        let data = self.tp.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.project.data.clone()));
         let split = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         Some(ExportSnapshot {
             output,
-            pieces: self.pieces.clone(),
+            pieces: self.tp.pieces.clone(),
             data,
             units,
             split,
@@ -359,7 +359,7 @@ impl App {
     }
 
     fn start_export_job(&mut self, snap: ExportSnapshot, path: std::path::PathBuf) {
-        self.export_job = Some(crate::jobs::Job::spawn(&self.ctx, "export", move || {
+        self.tp.export_job = Some(crate::jobs::Job::spawn(&self.ctx, "export", move || {
             let split = snap.split != putiacnc_core::split::Split::One;
             let mut out: Vec<(std::path::PathBuf, String)> = if split {
                 let files = putiacnc_core::split::generate_files(&snap.data, snap.units, snap.split)?;
@@ -378,13 +378,13 @@ impl App {
 
     /// Picks up a finished background export job and surfaces errors or multi-file notes.
     pub fn poll_export(&mut self) -> bool {
-        let Some(job) = &self.export_job else { return false };
+        let Some(job) = &self.tp.export_job else { return false };
         let res = match job.poll() {
             crate::jobs::Poll::Ready(r) => r,
             crate::jobs::Poll::Running => return true,
             crate::jobs::Poll::Lost => Err(tr("the export stopped without an answer.").to_string()),
         };
-        self.export_job = None;
+        self.tp.export_job = None;
         match res {
             Err(e) => self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
             Ok(done) if done.split => {
@@ -404,17 +404,17 @@ impl App {
     pub fn checks_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (i, f) in self.checks.iter().enumerate() { (f.kind, f.op, f.count, &f.msg, self.check_parts.get(i)).hash(&mut h); }
+        for (i, f) in self.tp.checks.iter().enumerate() { (f.kind, f.op, f.count, &f.msg, self.tp.check_parts.get(i)).hash(&mut h); }
         h.finish()
     }
 
     pub fn export_gcode_dialog(&mut self) {
-        if self.output.is_none() && (self.doc.project.data.ops.is_empty() || !self.gen_stale()) {
+        if self.tp.output.is_none() && (self.doc.project.data.ops.is_empty() || !self.gen_stale()) {
             self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into());
             return;
         }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if !self.gen_stale() && self.checks_ver == self.out_ver && !self.checks.is_empty() && self.checks_key() != self.export_ack {
+        if !self.gen_stale() && self.tp.checks_ver == self.tp.out_ver && !self.tp.checks.is_empty() && self.checks_key() != self.export_ack {
             self.export_warn_open = true;
             return;
         }
@@ -432,7 +432,7 @@ impl App {
             self.say(crate::app::Level::Warning, tr("There is no toolpath yet: add an operation first.").into());
             return;
         };
-        self.setup_snap = Some(snap);
+        self.tp.setup_snap = Some(snap);
         let name = if self.doc.project.name.trim().is_empty() { "job".to_string() } else { self.doc.project.name.trim().to_string() };
         let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
             .or_else(|| if self.doc.path.is_empty() { None } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) })
@@ -446,7 +446,7 @@ impl App {
 
     fn write_setup_sheet(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() { p.set_extension("html"); }
-        let Some(snap) = self.setup_snap.take().or_else(|| self.capture_export_snapshot()) else {
+        let Some(snap) = self.tp.setup_snap.take().or_else(|| self.capture_export_snapshot()) else {
             self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into());
             return;
         };
@@ -559,7 +559,7 @@ mod saved_project_tests {
         a.doc.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
         a.start_generation();
         a.finish_generation();
-        assert!(a.output.is_some());
+        assert!(a.tp.output.is_some());
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
         a.doc.path = path.display().to_string();
@@ -585,7 +585,7 @@ mod saved_project_tests {
         a.doc.path = path.display().to_string();
         // Attach a pending generation job that never completes; Save must not block on it.
         let (_tx, pending) = crate::jobs::Job::pending();
-        a.gen_job = Some(pending);
+        a.tp.gen_job = Some(pending);
         a.doc.project.data.stock.t += 3.0;
         a.touch();
         assert!(a.gen_stale());

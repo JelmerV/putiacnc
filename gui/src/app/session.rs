@@ -74,7 +74,7 @@ impl App {
                 self.view_tab = crate::view3d::ViewTab::Split;
                 self.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
                 self.doc.sel.clear();
-                self.gen_pending = true;
+                self.tp.gen_pending = true;
                 self.fit_pending = true;
                 self.doc.modified = true;
                 self.bump_edit_ver();
@@ -92,11 +92,9 @@ impl App {
         self.poly.clear();
         self.doc.modified = false;
         self.fit_pending = true;
-        self.gen_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
-        self.gen_job = None; self.gen_started = None;
-        self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.doc.saved_data = None; self.compare_open = false;
-        self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_job = None; self.check_sel = None;
+        self.tp.clear_on_load();
+        self.doc.saved_data = None; self.compare_open = false; self.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
         self.doc.modified = n > 0;

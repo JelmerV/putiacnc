@@ -50,13 +50,13 @@ impl App {
         }
         // run the tool on a scratch copy and put everything it touches back afterwards
         let before = self.doc.project.data.clone();
-        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.modified, self.gen_pending, self.note.clone(), (self.error.clone(), self.banner_level.clone()));
+        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.modified, self.tp.gen_pending, self.note.clone(), (self.error.clone(), self.banner_level.clone()));
         let hist = std::mem::take(&mut self.doc.hist);
         let msg = run(self);
         let after = std::mem::replace(&mut self.doc.project.data, before);
         self.doc.hist = hist;
         self.doc.sel = sel;
-        self.doc.modified = modified; self.gen_pending = gen_pending; self.note = note; (self.error, self.banner_level) = error;
+        self.doc.modified = modified; self.tp.gen_pending = gen_pending; self.note = note; (self.error, self.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let mut used = vec![false; after.loops.len()];
         let mut hide = BTreeSet::new();

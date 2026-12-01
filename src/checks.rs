@@ -316,10 +316,44 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     found
 }
 
+/// Aggregates clamp-hitting findings into `(clamp_index, operation_indices)` pairs.
+pub fn clamp_hits(findings: &[(usize, Finding)]) -> Vec<(usize, Vec<usize>)> {
+    let mut hits: Vec<(usize, Vec<usize>)> = vec![];
+    for x in findings.iter().filter(|(_, x)| x.kind.about_clamps()).map(|(_, x)| x) {
+        for &c in &x.clamps {
+            match hits.iter_mut().find(|h| h.0 == c) {
+                Some(h) => h.1.extend(x.op),
+                None => hits.push((c, x.op.into_iter().collect())),
+            }
+        }
+    }
+    hits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{generate, shapes, Units};
+
+    #[test]
+    fn clamp_hits_groups_by_clamp_and_skips_non_clamp_findings() {
+        let mk = |kind: Kind, op: Option<usize>, clamps: Vec<usize>| (0usize, Finding {
+            kind,
+            op,
+            mv: Some(0),
+            at: [0.0; 3],
+            count: 1,
+            msg: String::new(),
+            clamps,
+        });
+        let findings = vec![
+            mk(Kind::TooDeep, Some(0), vec![0]),
+            mk(Kind::Clamp, Some(0), vec![1, 2]),
+            mk(Kind::Holder, Some(1), vec![1]),
+            mk(Kind::Clamp, None, vec![3]),
+        ];
+        assert_eq!(clamp_hits(&findings), vec![(1, vec![0, 1]), (2, vec![0]), (3, vec![])]);
+    }
 
     fn proj(kind: &str, depth: f64) -> ProjectData {
         let mut f = shapes::blank_project();

@@ -96,7 +96,7 @@ impl App {
         self.apply_lib_tools();
         self.libs_dirty = true;
         self.machines_dirty = true;
-        self.gen_pending = true;
+        self.tp.gen_pending = true;
         if w.first { self.doc.modified = was_modified; }
     }
 

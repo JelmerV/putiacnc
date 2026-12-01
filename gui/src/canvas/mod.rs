@@ -710,7 +710,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     for (i, c) in d.clamps.iter().enumerate().filter(|_| app.show_clamps) {
         let r = Rect::from_two_pos(to_s([c.x, c.y]), to_s([c.x + c.w, c.y + c.h]));
         // a clamp the toolpath runs into (from the background checks; the last result stays up while a new one is worked out)
-        let hit_by: Vec<usize> = app.clamp_hits.iter().find(|h| h.0 == i).map(|h| h.1.clone()).unwrap_or_default();
+        let hit_by: Vec<usize> = app.tp.clamp_hits.iter().find(|h| h.0 == i).map(|h| h.1.clone()).unwrap_or_default();
         let hit = !hit_by.is_empty();
         painter.rect_filled(r, 2.0, Color32::from_rgba_unmultiplied(0xe0, 0x1b, 0x24, if hit { 130 } else { 55 }));
         painter.rect_stroke(r, 2.0, Stroke::new(if clamp_hot == Some(i) || hit { 3.0_f32 } else { 1.5_f32 }, Color32::from_rgb(0xe0, 0x1b, 0x24)));
@@ -939,7 +939,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                 Some(v) => v.iter().map(|t| shapes::tab_resolve(&d.loops, o.id, t)).collect(),
                 None => {
                     // where the generated toolpath really leaves the tabs; an estimate while it is being regenerated
-                    let spots: Vec<[f64; 2]> = match app.output.as_ref().filter(|_| !app.gen_stale()) {
+                    let spots: Vec<[f64; 2]> = match app.tp.output.as_ref().filter(|_| !app.gen_stale()) {
                         Some(out) => out.tab_marks.iter().filter(|m| m.op == k).map(|m| m.mid).collect(),
                         None => shapes::auto_tab_points(&d.loops, o.id, o.p.tab_n.unwrap_or(4.0).round().max(1.0) as usize),
                     };
@@ -980,8 +980,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         let opacity = app.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
         let fade = opacity;
         // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
-        let made_ops = app.out_from.as_ref().map_or(&app.doc.project.data.ops, |d| &d.ops);
-        if let Some(o) = &app.output {
+        let made_ops = app.tp.out_from.as_ref().map_or(&app.doc.project.data.ops, |d| &d.ops);
+        if let Some(o) = &app.tp.output {
             // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
             let pens: Vec<Option<(f64, Option<Color32>)>> = app.doc.project.data.ops.iter().map(|op| {
                 if op.p.kind != "draw" { return None; }
@@ -1010,10 +1010,10 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     op_styles.push((cut, rapid, None));
                 }
             }
-            draw_toolpath_runs(&painter, &view, app.out_ver, 0, &o.moves, [0.0, 0.0], app.show_rapids, &op_styles);
+            draw_toolpath_runs(&painter, &view, app.tp.out_ver, 0, &o.moves, [0.0, 0.0], app.show_rapids, &op_styles);
         }
         // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
-        for (pi, pp) in app.pieces.iter().enumerate() {
+        for (pi, pp) in app.tp.pieces.iter().enumerate() {
             let Some(pc) = app.doc.project.data.ops.get(pp.job.op_index).and_then(|o| o.p.piece.as_ref()) else { continue };
             let f = fade * if app.solo_op.is_some_and(|id| app.doc.project.data.ops.get(pp.job.op_index).is_none_or(|o| o.id != id)) { 0.12 } else { 1.0 };
             let n_ops = pp.output.moves.iter().map(|m| m.op + 1).max().unwrap_or(0);
@@ -1021,7 +1021,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             let op_styles: Vec<(Stroke, Stroke, Option<(f32, Color32)>)> = (0..n_ops)
                 .map(|op| (Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)), rapid, None))
                 .collect();
-            draw_toolpath_runs(&painter, &view, app.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.show_rapids, &op_styles);
+            draw_toolpath_runs(&painter, &view, app.tp.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.show_rapids, &op_styles);
         }
     }
 
@@ -1567,7 +1567,7 @@ fn updating_badge(painter: &egui::Painter, app: &App, rect: Rect, accent: Color3
     // On-screen updating badge spinner animation and 250 ms reveal delay.
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
     if now - since < 0.25 { return; }
-    let names: Vec<String> = stale.iter().filter_map(|&k| app.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
+    let names: Vec<String> = stale.iter().filter_map(|&k| app.tp.out_from.as_ref().and_then(|d| d.ops.get(k))).map(putiacnc_core::objects::operation_name).collect();
     let text = if names.len() == 1 { putiacnc_core::i18n::tr_f("Updating toolpath: {op} (grey until it is ready)", &[("op", &names[0])]) }
         else { putiacnc_core::i18n::tr_nf(names.len() as u64, "Updating toolpath: {n} operation (grey until it is ready)", "Updating toolpath: {n} operations (grey until they are ready)", &[]) };
     let dots = ["◐", "◓", "◑", "◒"][((now * 6.0) as usize) % 4];

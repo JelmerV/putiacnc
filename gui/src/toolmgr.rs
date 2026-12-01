@@ -48,7 +48,7 @@ impl App {
         let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         self.doc.project.data.tools = tools;
         if n > 0 { self.doc.modified = true; }
-        self.gen_pending = true;
+        self.tp.gen_pending = true;
         self.libs_dirty = true;
         n
     }
@@ -63,7 +63,7 @@ impl App {
     /// Call after editing tools in the current library.
     fn tools_edited(&mut self) {
         self.doc.project.data.tools = self.tool_libs.current().tools.clone();
-        self.gen_pending = true;
+        self.tp.gen_pending = true;
         self.libs_dirty = true;
     }
 
@@ -135,7 +135,7 @@ impl App {
         self.tool_msg = if n > 0 {
             putiacnc_core::i18n::tr_nf(n as u64, "{n} operation switched to \"{first}\" because its tool is not in this library.", "{n} operations switched to \"{first}\" because their tool is not in this library.", &[("first", &first)])
         } else { msg.unwrap_or_else(|| tr_f("Loaded \"{name}\".", &[("name", &self.tool_libs.current().name)])) };
-        self.gen_pending = true;
+        self.tp.gen_pending = true;
         self.libs_dirty = true;
     }
 }

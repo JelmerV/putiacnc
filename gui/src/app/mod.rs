@@ -4,6 +4,8 @@ use putiacnc_core::shapes;
 use putiacnc_core::{load_project, save_project, Output, ProjectData, Units};
 pub mod document;
 pub use document::{Document, SelInfo};
+pub mod toolpaths;
+pub use toolpaths::Toolpaths;
 mod edit;
 mod files;
 mod generate;
@@ -120,16 +122,8 @@ pub struct App {
     pub ctx: eframe::egui::Context,
     /// The open project document (path, project, history, selection, save state, edit version).
     pub doc: Document,
-    pub stale_memo: std::cell::RefCell<crate::memo::Memo<(u64, u64, bool), Option<BTreeSet<usize>>>>,
-    pub timing_memo: std::cell::RefCell<crate::memo::Memo<(u64, usize), Option<putiacnc_core::toolpath::Timing>>>,
-    pub output: Option<std::sync::Arc<Output>>,
-    /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
-    pub pieces: Vec<PiecePart>,
-    pub out_ver: u64,
-    /// The "What this will do" lines of the G-code tab, with the output version and piece they were made for.
-    pub summary: Option<((u64, usize), Vec<putiacnc_core::summary::Row>)>,
-    /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
-    pub gcode_seen: Option<usize>,
+    /// Toolpath outputs, plug pieces, background generation/check/export jobs, and check results.
+    pub tp: Toolpaths,
     pub view_tab: crate::view3d::ViewTab,
     pub v3: crate::view3d::State,
     pub error: Option<String>,
@@ -137,14 +131,11 @@ pub struct App {
     pub crash_report: Option<std::path::PathBuf>,
     /// The level of the banner message; it counts only while `error` still holds exactly that text, otherwise the message is an error.
     pub banner_level: Option<(Level, String)>,
-    pub gen_error: Option<String>,
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
     pub imperial: bool,
-    /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
-    pub gcode_part: usize,
     /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
     pub collapsed: BTreeSet<i64>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
@@ -203,10 +194,6 @@ pub struct App {
     pub workspaces: putiacnc_core::workspace::Store,
     pub ws_written: Option<putiacnc_core::workspace::Workspace>,
     pub ws_dirty: Option<std::time::Instant>,
-    /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
-    /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
-    pub gen_from: Option<std::sync::Arc<ProjectData>>,
-    pub out_from: Option<std::sync::Arc<ProjectData>>,
     /// The comparison with the saved version is open.
     pub compare_open: bool,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
@@ -233,20 +220,6 @@ pub struct App {
     pub combine_keep: bool,
     pub combine_swap: bool,
     pub mode: Mode,
-    pub gen_pending: bool,
-    /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
-    /// when it finishes), with the version it was started for and when.
-    pub gen_job: Option<crate::jobs::Job<(Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64)>>,
-    pub gen_started: Option<std::time::Instant>,
-    /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
-    pub checks: Vec<putiacnc_core::checks::Finding>,
-    pub checks_ver: u64,
-    /// Which part each warning belongs to (0 the main stock, 1.. a plug piece), parallel to `checks`.
-    pub check_parts: Vec<usize>,
-    /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
-    /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
-    pub clamp_hits: Vec<(usize, Vec<usize>)>,
-    pub checks_job: Option<crate::jobs::Job<(u64, Vec<(usize, putiacnc_core::checks::Finding)>)>>,
     pub checks_open: bool,
     /// The question before exporting while there are toolpath warnings, and the warnings the person already said "Export anyway" to (a hash, see `checks_key`).
     pub export_warn_open: bool,
@@ -255,7 +228,6 @@ pub struct App {
     pub time_open: bool,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
-    pub gen_ms: f64,
     pub show_toolpath: bool,
     pub show_rapids: bool,
     pub show_machine_area: bool,
@@ -393,12 +365,9 @@ pub struct App {
     pub updater: crate::update::Updater,
     pub mach_sel: String,
     pub mach_msg: String,
-    /// The export window (how to split the program), snapshots taken when starting Export or Setup sheet, and the active export job.
+    /// The export window (how to split the program).
     pub export_open: bool,
     pub export_split: putiacnc_core::split::Split,
-    pub export_snap: Option<ExportSnapshot>,
-    pub setup_snap: Option<ExportSnapshot>,
-    pub export_job: Option<crate::jobs::Job<Result<ExportDone, String>>>,
     pub confirm_mach_del: bool,
     /// The text box for pasting a Grbl `$$` dump into the machine manager (`None` = closed).
     pub grbl_paste: Option<String>,
@@ -435,9 +404,9 @@ impl App {
         let ctx = eframe::egui::Context::default();
         let mut a = App {
             ctx,
-            doc: Document::new(), stale_memo: Default::default(), timing_memo: Default::default(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
-            imperial: false, gcode_part: 0, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select,
-            gen_pending: true, gen_job: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_job: None, checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
+            doc: Document::new(), tp: Toolpaths::new(), view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), note: None, esc_request: false,
+            imperial: false, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select,
+            checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
@@ -445,7 +414,7 @@ impl App {
             tool_libs: crate::toolmgr::load_tool_libs(), tools_open: false, tool_query: String::new(), tool_sel: String::new(), tool_msg: String::new(),
             disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
             machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
-            export_open: false, export_split: Default::default(), export_snap: None, setup_snap: None, export_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
+            export_open: false, export_split: Default::default(), confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
             mach_tab: Default::default(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
             scenes: scenes.clone(),
         };
@@ -734,7 +703,7 @@ mod gen_tests {
     fn settle(a: &mut App) {
         for _ in 0..2000 {
             a.poll_generation();
-            if a.gen_pending && a.gen_job.is_none() { a.start_generation(); }
+            if a.tp.gen_pending && a.tp.gen_job.is_none() { a.start_generation(); }
             if !a.gen_stale() { return; }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -758,7 +727,7 @@ mod gen_tests {
         assert_eq!(a.stale_ops(), Some([1].into()), "only the pocket is updating");
         settle(&mut a);
         assert!(a.stale_ops().is_none());
-        assert_eq!(a.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.doc.project.data.ops[1].p.depth), "made from the project as it is");
+        assert_eq!(a.tp.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.doc.project.data.ops[1].p.depth), "made from the project as it is");
     }
 
     #[test]
@@ -779,7 +748,7 @@ mod gen_tests {
         assert_eq!(shapes::assign_to_op(&mut a.doc.project.data.loops, &[0].into_iter().collect(), id), 1);
         a.touch();
         settle(&mut a);
-        assert!(a.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
+        assert!(a.tp.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
         assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
         // and an operation emptied again is mentioned again
         a.doc.sel = [0].into_iter().collect();
@@ -793,14 +762,14 @@ mod gen_tests {
         shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
         a.touch();
         settle(&mut a);
-        assert!(a.pieces.is_empty());
+        assert!(a.tp.pieces.is_empty());
         assert_eq!(a.gcode_files(std::path::Path::new("/x/job.nc")).len(), 1, "no piece, one file");
         let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
-        assert_eq!(a.pieces.len(), 1);
+        assert_eq!(a.tp.pieces.len(), 1);
         let files = a.gcode_files(std::path::Path::new("/x/job.nc"));
         let names: Vec<String> = files.iter().map(|(p, _)| p.display().to_string()).collect();
         assert_eq!(names, ["/x/job.nc", "/x/job-plug.nc"]);
@@ -809,7 +778,7 @@ mod gen_tests {
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, None);
         a.touch();
         settle(&mut a);
-        assert!(a.pieces.is_empty());
+        assert!(a.tp.pieces.is_empty());
     }
 
     #[test]
@@ -824,9 +793,9 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        assert_eq!(a.checks.len(), a.check_parts.len());
-        assert!(a.checks.iter().zip(&a.check_parts).any(|(f, &p)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
-        assert!(a.check_parts.iter().all(|&p| p == 1), "the main stock has nothing to report");
+        assert_eq!(a.tp.checks.len(), a.tp.check_parts.len());
+        assert!(a.tp.checks.iter().zip(&a.tp.check_parts).any(|(f, &p)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.tp.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
+        assert!(a.tp.check_parts.iter().all(|&p| p == 1), "the main stock has nothing to report");
     }
 
     #[test]
@@ -838,10 +807,10 @@ mod gen_tests {
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
-        assert!(!a.pieces.is_empty(), "the plug has its own piece");
+        assert!(!a.tp.pieces.is_empty(), "the plug has its own piece");
         let t = crate::timeui::total_timing(&a).expect("there is an output");
-        let o = a.output.as_ref().unwrap();
-        let total = o.time_min + a.pieces.iter().map(|p| p.output.time_min).sum::<f64>();
+        let o = a.tp.output.as_ref().unwrap();
+        let total = o.time_min + a.tp.pieces.iter().map(|p| p.output.time_min).sum::<f64>();
         let sum = t.ops.iter().map(|x| x.total()).sum::<f64>() + t.waits;
         assert!((sum - total).abs() < 1e-9, "{sum} against {total}");
         // the plug is cut on the piece: its operation has time even though the main program has none of it
@@ -863,18 +832,18 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        let hits: Vec<usize> = a.checks.iter().zip(&a.check_parts).filter(|(f, _)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(_, &p)| p).collect();
-        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
-        assert!(!a.clamp_hits.is_empty());
+        let hits: Vec<usize> = a.tp.checks.iter().zip(&a.tp.check_parts).filter(|(f, _)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(_, &p)| p).collect();
+        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.tp.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
+        assert!(!a.tp.clamp_hits.is_empty());
     }
 
     #[test]
     fn the_worker_gives_the_same_toolpath_as_generating_here() {
         let mut a = app_with_job();
         settle(&mut a);
-        let bg = a.output.as_ref().unwrap().lines.clone();
+        let bg = a.tp.output.as_ref().unwrap().lines.clone();
         a.regenerate();
-        assert_eq!(bg, a.output.as_ref().unwrap().lines);
+        assert_eq!(bg, a.tp.output.as_ref().unwrap().lines);
         assert!(!bg.is_empty());
     }
 
@@ -882,14 +851,14 @@ mod gen_tests {
     fn only_one_generation_runs_and_the_latest_change_wins() {
         let mut a = app_with_job();
         a.start_generation();
-        assert!(a.gen_job.is_some());
+        assert!(a.tp.gen_job.is_some());
         // a change while it runs: no second worker, the change waits
         a.doc.project.data.ops[0].p.depth = 5.0;
         a.touch();
         a.start_generation();
-        assert!(a.gen_pending, "the change is still waiting while the first worker runs");
+        assert!(a.tp.gen_pending, "the change is still waiting while the first worker runs");
         settle(&mut a);
-        let deepest = a.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
+        let deepest = a.tp.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 5.0).abs() < 1e-6, "the toolpath is for the latest depth: {deepest}");
     }
 
@@ -905,7 +874,7 @@ mod gen_tests {
         a.touch();
         a.finish_generation();
         assert!(!a.gen_stale());
-        let deepest = a.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
+        let deepest = a.tp.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 8.0).abs() < 1e-6, "{deepest}");
     }
 
@@ -915,19 +884,19 @@ mod gen_tests {
         a.start_generation();
         a.doc.project = shapes::blank_project();
         a.reset_after_load();
-        assert!(a.gen_job.is_none() && a.output.is_none(), "nothing of the old project is kept or picked up later");
+        assert!(a.tp.gen_job.is_none() && a.tp.output.is_none(), "nothing of the old project is kept or picked up later");
         settle(&mut a);
-        assert!(a.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");
+        assert!(a.tp.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");
     }
 
     #[test]
     fn a_worker_that_dies_is_reported_not_waited_for() {
         let mut a = app_with_job();
-        a.gen_pending = false;
-        a.gen_job = Some(crate::jobs::Job::lost());
+        a.tp.gen_pending = false;
+        a.tp.gen_job = Some(crate::jobs::Job::lost());
         assert!(!a.poll_generation());
-        assert!(a.gen_job.is_none() && a.output.is_none());
-        assert!(a.gen_error.as_deref().is_some_and(|e| e.contains("internal error")));
+        assert!(a.tp.gen_job.is_none() && a.tp.output.is_none());
+        assert!(a.tp.gen_error.as_deref().is_some_and(|e| e.contains("internal error")));
     }
 }
 
