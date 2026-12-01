@@ -404,6 +404,13 @@ option for the non-destructive way.
 cell there is left uncut (the control). The same with a finishing pass and with tabs. `verify` passes. The golden option cases
 `opt-corners-dogbone` and `opt-corners-tbone` (a pocket and an inside profile with a 90° and a 60° corner), in every dialect.
 
+**As built (phase 5):** `dressup::corner_relief` finds inside corners on the cutter side (`5°..=140°`, walking past collinear nodes so
+T-bone compares full wall lengths) and matches `1..pts.len()` against wall-to-size jobs (`Job.relief_r` stamped by `prepare_jobs` /
+`emit_by_pass`). `MoveKind::Relief` out-and-back moves run in `emit_body`, `emit_ramp` (horizontally at each ramped corner's Z), and
+`tabs::emit_pass` (at `ztab` when inside a tab, including wrapped seam tabs), and `corner_slow` treats `Cut | Relief` together while
+preserving `MoveKind`. Verified by 4 unit tests, 6 `Sim` + `verify` tests in `tests/corner_relief.rs`, `opt-corners-dogbone` /
+`opt-corners-tbone` across all 5 dialects, and GUI `tips`/`audit`/`disabled_lint`/`i18n`. See [phase 5](phase-5-corner-relief.md).
+
 ## Bore (a new strategy through the registry)
 
 **For the user.** A new operation kind `bore`, *Bore (helical)*, for circles: cutter, depth, pass depth, helix angle. The Drill

@@ -1,6 +1,6 @@
 # Phase 4: Per-operation cache, parallel `prepare`, cancellation and GUI wiring (commits f75943f – aa4bdb9)
 
-[Index](README.md) · previous: [Phase 3](phase-3-dressups.md)
+[Index](README.md) · previous: [Phase 3](phase-3-dressups.md) · next: [Phase 5](phase-5-corner-relief.md)
 
 Adds [`src/toolpath/cache.rs`](../../../src/toolpath/cache.rs) (`OpKey`, `op_key`, bounded LRU `Cache`, `CacheStats`), runs `Strategy::prepare` in parallel across cache misses via `rayon`, memoises `Strategy::plan` by `(OpKey, [f64::to_bits; 3])`, rewrites `stale::stale_ops` on top of `op_key` so "updating" marks and recomputation share one definition, wires `generate_cached` / `generate_cached_with` and `pieces::generate_parts_cached` as the single code path, adds cancellation checkpoints across long loops (`vcarve`, `pocket`, `relief`, `photo`, `draw`, `inlay`), and equips the GUI's `App` with `gen_cache` (honouring `PUTIACNC_NO_CACHE=1`) and immediate cancellation + restart on newer edits. Gate: no golden file or snapshot changed (`git diff --stat 1ed42c5 -- tests/golden tests/data` is empty), no reader changed (`git diff --stat 1ed42c5 -- src/verify.rs src/replay.rs src/crosscheck.rs` is empty), cached matches uncached byte-for-byte over the matrix and 160 seeded random edits, `RAYON_NUM_THREADS=1` matches multi-threaded goldens byte-for-byte, cancelling a heavy V-carve returns in 25.2 ms (≤ 100 ms), and release timing stays within ≤ +5% of the Phase 0 baseline (with multi-op projects 15–22% faster even cold).
 
