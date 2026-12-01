@@ -30,72 +30,72 @@ enum LibAct { Switch(String), New, Duplicate, Delete, Export, Import, ReadyOpen,
 impl App {
     /// Write the libraries to disk (normalised copy; the live data keeps what the user is typing).
     pub fn save_tool_libs(&mut self) {
-        self.libs_dirty = false;
+        self.libs.libs_dirty = false;
         let Some(p) = libs_path() else { return };
-        let mut copy = self.tool_libs.clone();
+        let mut copy = self.libs.tool_libs.clone();
         copy.repair();
         if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
-        if let Err(e) = putiacnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) { self.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]); }
+        if let Err(e) = putiacnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) { self.libs.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]); }
     }
 
     /// Make the project's tools match the current library: tools the project brings along are
     /// added to the library, operations whose tool is missing are pointed at the first tool.
     /// Returns how many operations were re-pointed.
     pub fn sync_tools(&mut self) -> usize {
-        let lib = self.tool_libs.current_mut();
+        let lib = self.libs.tool_libs.current_mut();
         toollib::merge_project_tools(lib, &self.doc.project.data.tools);
         let tools = lib.tools.clone();
         let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         self.doc.project.data.tools = tools;
         if n > 0 { self.doc.modified = true; }
         self.tp.gen_pending = true;
-        self.libs_dirty = true;
+        self.libs.libs_dirty = true;
         n
     }
 
     /// Force the project's tool list to the library's (used after undo/redo so the library stays the master).
     pub fn apply_lib_tools(&mut self) {
-        let tools = self.tool_libs.current().tools.clone();
+        let tools = self.libs.tool_libs.current().tools.clone();
         toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         self.doc.project.data.tools = tools;
     }
 
     /// Call after editing tools in the current library.
     fn tools_edited(&mut self) {
-        self.doc.project.data.tools = self.tool_libs.current().tools.clone();
+        self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
         self.tp.gen_pending = true;
-        self.libs_dirty = true;
+        self.libs.libs_dirty = true;
     }
 
     fn lib_action(&mut self, act: LibAct) {
         match act {
             LibAct::Switch(id) => {
-                self.tool_libs.switch(&id);
+                self.libs.tool_libs.switch(&id);
                 self.after_lib_switch(None);
             }
-            LibAct::New => { self.tool_libs.new_library(); self.after_lib_switch(Some(tr("Created a library with the common hobby tools.").into())); }
-            LibAct::Duplicate => { self.tool_libs.duplicate(); self.after_lib_switch(Some(tr("Saved a copy. You are now editing the copy.").into())); }
-            LibAct::Delete => match self.tool_libs.delete_current() {
+            LibAct::New => { self.libs.tool_libs.new_library(); self.after_lib_switch(Some(tr("Created a library with the common hobby tools.").into())); }
+            LibAct::Duplicate => { self.libs.tool_libs.duplicate(); self.after_lib_switch(Some(tr("Saved a copy. You are now editing the copy.").into())); }
+            LibAct::Delete => match self.libs.tool_libs.delete_current() {
                 Ok(name) => self.after_lib_switch(Some(tr_f("Deleted \"{name}\".", &[("name", &name)]))),
-                Err(e) => self.tool_msg = e,
+                Err(e) => self.libs.tool_msg = e,
             },
-            LibAct::Rename(name) => { self.tool_libs.rename_current(&name); self.tool_msg = tr("Renamed.").into(); self.libs_dirty = true; }
+            LibAct::Rename(name) => { self.libs.tool_libs.rename_current(&name); self.libs.tool_msg = tr("Renamed.").into(); self.libs.libs_dirty = true; }
             LibAct::Export => {
-                let l = self.tool_libs.current();
+                let l = self.libs.tool_libs.current();
                 let fname = format!("{}-tools.json", l.name.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect::<String>());
                 self.spawn_dialog(crate::app::DlgKind::LibExport, move || rfd::FileDialog::new().add_filter(tr("Tool library"), &["json"]).set_file_name(fname).save_file());
             }
-            LibAct::ReadyOpen => self.ready_open = true,
+            LibAct::ReadyOpen => self.libs.ready_open = true,
             LibAct::Bundled(i) => {
                 let (name, json) = toollib::BUNDLED[i];
-                if let Some(l) = self.tool_libs.libs.iter().find(|l| l.name == name) {
+                if let Some(l) = self.libs.tool_libs.libs.iter().find(|l| l.name == name) {
                     let id = l.id.clone();
-                    self.tool_libs.switch(&id);
+                    self.libs.tool_libs.switch(&id);
                     self.after_lib_switch(Some(tr_f("\"{name}\" is already in your libraries.", &[("name", &name)])));
                 } else {
-                    match self.tool_libs.import(json) {
+                    match self.libs.tool_libs.import(json) {
                         Ok((name, n)) => self.after_lib_switch(Some(putiacnc_core::i18n::tr_nf(n as u64, "Added \"{name}\" ({n} tool).", "Added \"{name}\" ({n} tools).", &[("name", &name)]))),
-                        Err(e) => self.tool_msg = e,
+                        Err(e) => self.libs.tool_msg = e,
                     }
                 }
             }
@@ -106,25 +106,25 @@ impl App {
     }
 
     pub fn finish_lib_export(&mut self, p: std::path::PathBuf) {
-        self.tool_msg = match putiacnc_core::persist::write_atomic(&p, self.tool_libs.export_current().as_bytes()) {
-            Ok(()) => tr_f("Exported \"{name}\".", &[("name", &self.tool_libs.current().name)]),
+        self.libs.tool_msg = match putiacnc_core::persist::write_atomic(&p, self.libs.tool_libs.export_current().as_bytes()) {
+            Ok(()) => tr_f("Exported \"{name}\".", &[("name", &self.libs.tool_libs.current().name)]),
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };
     }
 
     pub fn finish_lib_import(&mut self, p: std::path::PathBuf) {
-        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.tool_libs.import(&s)) {
+        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| self.libs.tool_libs.import(&s)) {
             Ok((name, n)) => self.after_lib_switch(Some(putiacnc_core::i18n::tr_nf(n as u64, "Imported \"{name}\" ({n} tool).", "Imported \"{name}\" ({n} tools).", &[("name", &name)]))),
-            Err(e) => self.tool_msg = e,
+            Err(e) => self.libs.tool_msg = e,
         }
     }
 
     fn after_lib_switch(&mut self, msg: Option<String>) {
-        self.tool_sel = self.tool_libs.current().tools[0].id.clone();
-        self.confirm_tool_del = false;
-        self.confirm_lib_del = false;
+        self.libs.tool_sel = self.libs.tool_libs.current().tools[0].id.clone();
+        self.libs.confirm_tool_del = false;
+        self.libs.confirm_lib_del = false;
         let before = self.doc.project.data.clone();
-        self.doc.project.data.tools = self.tool_libs.current().tools.clone();
+        self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
         let tools = self.doc.project.data.tools.clone();
         let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
         if n > 0 {
@@ -132,18 +132,18 @@ impl App {
             self.doc.modified = true;
         }
         let first = tools[0].name.clone();
-        self.tool_msg = if n > 0 {
+        self.libs.tool_msg = if n > 0 {
             putiacnc_core::i18n::tr_nf(n as u64, "{n} operation switched to \"{first}\" because its tool is not in this library.", "{n} operations switched to \"{first}\" because their tool is not in this library.", &[("first", &first)])
-        } else { msg.unwrap_or_else(|| tr_f("Loaded \"{name}\".", &[("name", &self.tool_libs.current().name)])) };
+        } else { msg.unwrap_or_else(|| tr_f("Loaded \"{name}\".", &[("name", &self.libs.tool_libs.current().name)])) };
         self.tp.gen_pending = true;
-        self.libs_dirty = true;
+        self.libs.libs_dirty = true;
     }
 }
 
 /// The window. Call every frame; it draws nothing while closed.
 /// The list of the maker libraries built into the app; clicking one adds it (or switches to it if it is already there).
-fn ready_window(ctx: &egui::Context, app: &mut App) {
-    if !app.ready_open { return; }
+fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<usize> {
+    if !libs.ready_open { return None; }
     let mut close = false;
     let mut pick: Option<usize> = None;
     egui::Window::new("Add a ready-made library").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -153,7 +153,7 @@ fn ready_window(ctx: &egui::Context, app: &mut App) {
             ui.set_min_width(340.0);
             ui.add_space(4.0);
             for (i, (name, json)) in toollib::BUNDLED.iter().enumerate() {
-                let have = app.tool_libs.libs.iter().any(|l| l.name == *name);
+                let have = libs.tool_libs.libs.iter().any(|l| l.name == *name);
                 let txt = (if json.contains("\"shape\": \"pen\"") { tr_f("{name}  ({n} pens)", &[("name", &name), ("n", &toollib::bundled_count(json))]) } else { tr_f("{name}  ({n} bits)", &[("name", &name), ("n", &toollib::bundled_count(json))]) }) + if have { tr("  \u{b7} added") } else { "" };
                 if ui.add_sized([ui.available_width(), 26.0], egui::Button::new(txt)).clicked() { pick = Some(i); }
                 ui.add_space(2.0);
@@ -163,8 +163,9 @@ fn ready_window(ctx: &egui::Context, app: &mut App) {
             ui.add_space(4.0);
             ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PutiaCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
         }));
-    if let Some(i) = pick { app.lib_action(LibAct::Bundled(i)); close = true; }
-    if close { app.ready_open = false; }
+    if pick.is_some() { close = true; }
+    if close { libs.ready_open = false; }
+    pick
 }
 
 pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
@@ -176,15 +177,15 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Tool library", ctx.screen_rect().center()))
         .show(ctx, crate::csd::trapped(|ui| {
             if crate::csd::dialog_header(ui, tr("Tool library"), true) { close = true; }
-            let was = app.ready_open;
+            let was = app.libs.ready_open;
             body(ui, app);
-            if app.ready_open && !was { ctx.request_repaint(); }   // draw the new window right away, not on the next mouse move
+            if app.libs.ready_open && !was { ctx.request_repaint(); }   // draw the new window right away, not on the next mouse move
         }));
-    ready_window(ctx, app);
+    if let Some(i) = ready_window(ctx, &mut app.libs) { app.lib_action(LibAct::Bundled(i)); }
     if close { open = false; }
     if !open {
         app.tools_open = false;
-        app.tool_libs.repair();
+        app.libs.tool_libs.repair();
         app.tools_edited();
         app.save_tool_libs();
     }
@@ -195,8 +196,8 @@ fn unit_k(app: &App) -> f64 { if app.disp_in { 25.4 } else { 1.0 } }
 fn body(ui: &mut Ui, app: &mut App) {
 
     // make sure a valid tool is selected
-    if !app.tool_libs.current().tools.iter().any(|t| t.id == app.tool_sel) {
-        app.tool_sel = app.tool_libs.current().tools[0].id.clone();
+    if !app.libs.tool_libs.current().tools.iter().any(|t| t.id == app.libs.tool_sel) {
+        app.libs.tool_sel = app.libs.tool_libs.current().tools[0].id.clone();
     }
 
     // the list column is as tall as the form next to it (measured last frame), so its buttons stay at the bottom
@@ -222,9 +223,9 @@ fn body(ui: &mut Ui, app: &mut App) {
     let (ln, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().line_segment([ln.left_center(), ln.right_center()], ui.visuals().widgets.noninteractive.bg_stroke);
     ui.add_space(8.0);
-    lib_row(ui, app);
+    if let Some(a) = lib_row(ui, &mut app.libs) { app.lib_action(a); }
     ui.add_space(8.0);
-    ui.weak(if app.tool_msg.is_empty() { tr("Libraries are saved automatically.") } else { app.tool_msg.as_str() });
+    ui.weak(if app.libs.tool_msg.is_empty() { tr("Libraries are saved automatically.") } else { app.libs.tool_msg.as_str() });
     // everything below the nominal pane height: the footer, and any overshoot of the panes' own rows
     let foot = ui.min_rect().max.y - y_start - h;
     if (foot - footer).abs() > 0.5 { ui.ctx().data_mut(|d| d.insert_temp(fkey, foot)); ui.ctx().request_repaint(); }
@@ -233,19 +234,19 @@ fn body(ui: &mut Ui, app: &mut App) {
 fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
     let groups: [(&str, &str); 2] = if app.disp_in { [("in", tr("Imperial")), ("mm", tr("Metric"))] } else { [("mm", tr("Metric")), ("in", tr("Imperial"))] };
     let dark = app.theme.dark;
-    let lib = app.tool_libs.current().clone();
+    let lib = app.libs.tool_libs.current().clone();
     // each tool's slot in the tool rack of the project's machine (read only; the Tool rack tab of the machine edits it)
     let rack = rack_machine(app);
     let mut pick: Option<String> = None;
     let mut toggles: Vec<(String, bool)> = Vec::new();   // groups the user clicked: (key, now open)
     ui.horizontal(|ui| {
-        let clear_w = if app.tool_query.is_empty() { 0.0 } else { 56.0 };
-        let r = ui.add(egui::TextEdit::singleline(&mut app.tool_query).hint_text(tr("Search tools (name, type, size)")).desired_width(ui.available_width() - clear_w - 6.0));
-        if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.tool_query.clear(); }
-        if !app.tool_query.is_empty() && ui.button(tr("Clear")).clicked() { app.tool_query.clear(); }
+        let clear_w = if app.libs.tool_query.is_empty() { 0.0 } else { 56.0 };
+        let r = ui.add(egui::TextEdit::singleline(&mut app.libs.tool_query).hint_text(tr("Search tools (name, type, size)")).desired_width(ui.available_width() - clear_w - 6.0));
+        if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.libs.tool_query.clear(); }
+        if !app.libs.tool_query.is_empty() && ui.button(tr("Clear")).clicked() { app.libs.tool_query.clear(); }
     });
     ui.add_space(4.0);
-    let words: Vec<String> = app.tool_query.to_lowercase().replace('\u{2033}', "\"").split_whitespace().map(|s| s.to_string()).collect();
+    let words: Vec<String> = app.libs.tool_query.to_lowercase().replace('\u{2033}', "\"").split_whitespace().map(|s| s.to_string()).collect();
     let searching = !words.is_empty();
     let matches = |t: &putiacnc_core::model::Tool| -> bool {
         if !searching { return true; }
@@ -260,21 +261,21 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
             if g.is_empty() { continue; }
             // a group the user opened or closed stays that way (also after a restart); the others start open only around the selected tool
             let ukey = format!("{}|{}", lib.id, sys);
-            let unit_open = searching || app.prefs.tool_groups.get(&ukey).copied().unwrap_or_else(|| g.iter().any(|t| t.id == app.tool_sel));
+            let unit_open = searching || app.prefs.tool_groups.get(&ukey).copied().unwrap_or_else(|| g.iter().any(|t| t.id == app.libs.tool_sel));
             let ur = egui::CollapsingHeader::new(egui::RichText::new(format!("{label}  ({})", g.len())).strong())
                 .id_source(("tgrp", lib.id.clone(), sys)).open(Some(unit_open)).show(ui, |ui| {
             let mut kinds: Vec<(usize, &str)> = g.iter().map(|t| toollib::category(&t.shape)).collect();
             kinds.sort(); kinds.dedup();
             for (ko, kname) in kinds {
               let n = g.iter().filter(|t| toollib::category(&t.shape).0 == ko).count();
-              let has_sel = g.iter().any(|t| t.id == app.tool_sel && toollib::category(&t.shape).0 == ko);
+              let has_sel = g.iter().any(|t| t.id == app.libs.tool_sel && toollib::category(&t.shape).0 == ko);
               let tkey = format!("{}|{}|{}", lib.id, sys, ko);
               let type_open = searching || app.prefs.tool_groups.get(&tkey).copied().unwrap_or(has_sel);
               let tr = egui::CollapsingHeader::new(egui::RichText::new(format!("{kname}  ({n})")).small().weak())
                 .id_source(("tgrp", lib.id.clone(), sys, ko)).open(Some(type_open)).show(ui, |ui| {
                 for t in g.iter().filter(|t| toollib::category(&t.shape).0 == ko).copied() {
                   let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), Sense::click());
-                  let sel = t.id == app.tool_sel;
+                  let sel = t.id == app.libs.tool_sel;
                   let vis = ui.visuals().clone();
                   if sel { ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill); }
                   else if resp.hovered() { ui.painter().rect_filled(rect, 6.0, vis.widgets.hovered.bg_fill); }
@@ -320,77 +321,77 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
     ui.add_space(4.0);
     tool_buttons(ui, app);
     if let Some(id) = pick {
-        app.tool_sel = id; app.confirm_tool_del = false; app.tool_msg.clear(); }
+        app.libs.tool_sel = id; app.libs.confirm_tool_del = false; app.libs.tool_msg.clear(); }
 }
 
 
 fn tool_buttons(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
-        if app.confirm_tool_del {
+        if app.libs.confirm_tool_del {
             ui.colored_label(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode), tr("Delete this tool?"));
             if ui.button(tr("Delete")).clicked() {
-                if app.tool_libs.current().tools.len() < 2 {
-                    app.tool_msg = tr("Keep at least one tool in the library.").into();
+                if app.libs.tool_libs.current().tools.len() < 2 {
+                    app.libs.tool_msg = tr("Keep at least one tool in the library.").into();
                 } else {
-                    let id = app.tool_sel.clone();
+                    let id = app.libs.tool_sel.clone();
                     app.doc.hist.record(&app.doc.project.data);
-                    app.tool_libs.current_mut().tools.retain(|t| t.id != id);
-                    let tools = app.tool_libs.current().tools.clone();
+                    app.libs.tool_libs.current_mut().tools.retain(|t| t.id != id);
+                    let tools = app.libs.tool_libs.current().tools.clone();
                     let n = toollib::reassign_missing(&mut app.doc.project.data.ops, &tools);
-                    app.tool_sel = tools[0].id.clone();
+                    app.libs.tool_sel = tools[0].id.clone();
                     app.tools_edited();
-                    if n > 0 { app.doc.modified = true; app.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
+                    if n > 0 { app.doc.modified = true; app.libs.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
                 }
-                app.confirm_tool_del = false;
+                app.libs.confirm_tool_del = false;
                 return;
             }
-            if ui.button(tr("Cancel")).clicked() { app.confirm_tool_del = false; }
+            if ui.button(tr("Cancel")).clicked() { app.libs.confirm_tool_del = false; }
         } else {
             if icon_button(ui, Icon::Add, false, true, tr("New tool")).clicked() {
-                let sel = app.tool_libs.current().tools.iter().find(|t| t.id == app.tool_sel).cloned();
+                let sel = app.libs.tool_libs.current().tools.iter().find(|t| t.id == app.libs.tool_sel).cloned();
                 let sys = if app.disp_in { "in" } else { "mm" };
                 let mut t = toollib::new_tool_from(sel.as_ref(), false, sys);
                 t.sys = sys.into();
-                app.tool_sel = t.id.clone();
-                app.tool_libs.current_mut().tools.push(t);
+                app.libs.tool_sel = t.id.clone();
+                app.libs.tool_libs.current_mut().tools.push(t);
                 app.tools_edited();
-                app.tool_msg.clear();
+                app.libs.tool_msg.clear();
             }
             if icon_button(ui, Icon::Copy, false, true, tr("Duplicate tool")).clicked() {
-                let sel = app.tool_libs.current().tools.iter().find(|t| t.id == app.tool_sel).cloned();
+                let sel = app.libs.tool_libs.current().tools.iter().find(|t| t.id == app.libs.tool_sel).cloned();
                 let sys = if app.disp_in { "in" } else { "mm" };
                 let t = toollib::new_tool_from(sel.as_ref(), true, sys);
-                app.tool_sel = t.id.clone();
-                app.tool_libs.current_mut().tools.push(t);
+                app.libs.tool_sel = t.id.clone();
+                app.libs.tool_libs.current_mut().tools.push(t);
                 app.tools_edited();
-                app.tool_msg.clear();
+                app.libs.tool_msg.clear();
             }
             if icon_button(ui, Icon::Trash, false, true, tr("Delete tool")).clicked() {
-                if app.tool_libs.current().tools.len() < 2 { app.tool_msg = tr("Keep at least one tool in the library.").into(); } else { app.confirm_tool_del = true; }
+                if app.libs.tool_libs.current().tools.len() < 2 { app.libs.tool_msg = tr("Keep at least one tool in the library.").into(); } else { app.libs.confirm_tool_del = true; }
             }
         }
     });
 }
 
-fn units_row(ui: &mut Ui, app: &mut App) {
-    let sname = app.tool_speed().0;
+fn units_row(ui: &mut Ui, disp_in: &mut bool, tool_speed_mm: &mut usize, tool_speed_in: &mut usize) {
+    let slot = if *disp_in { tool_speed_in } else { tool_speed_mm };
+    let sname = SPEED_UNITS[(*slot).min(SPEED_UNITS.len() - 1)].0;
     ui.horizontal(|ui| {
         ui.set_max_width((ui.available_width() - 1.0).max(100.0));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             egui::ComboBox::from_id_source("tspd").width(crate::widgets::combo_fit(ui, &putiacnc_core::toollib::SPEED_UNITS.iter().map(|(n, _)| *n).collect::<Vec<_>>()).max(90.0)).selected_text(sname).show_ui(ui, |ui| {
-                let slot = app.tool_speed_slot();
                 for (i, (n, _)) in SPEED_UNITS.iter().enumerate() { ui.selectable_value(slot, i, *n); }
             });
             ui.label(tr("Speeds in"));
             ui.add_space(8.0);
-            let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], app.disp_in as usize);
-            if let Some(i) = c { app.disp_in = i == 1; }
+            let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], *disp_in as usize);
+            if let Some(i) = c { *disp_in = i == 1; }
             ui.label(tr("Show lengths in"));
         });
     });
 }
 
-fn lib_row(ui: &mut Ui, app: &mut App) {
+fn lib_row(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct> {
     // The row is laid out 8 px wider than the window content so the glyph of the last icon (which has
     // padding inside its button) lines up with the field edges; the parent only reserves its real width.
     let avail = ui.available_width();
@@ -398,22 +399,23 @@ fn lib_row(ui: &mut Ui, app: &mut App) {
     let r = egui::Rect::from_min_size(ui.available_rect_before_wrap().min, egui::vec2(avail + 8.0, h));
     let mut child = ui.child_ui(r, Layout::left_to_right(Align::Center));
     child.set_clip_rect(r.expand(1.0));
-    lib_row_inner(&mut child, app);
+    let act = lib_row_inner(&mut child, libs);
     ui.allocate_space(egui::vec2(avail, h));
+    act
 }
 
-fn lib_row_inner(ui: &mut Ui, app: &mut App) {
+fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct> {
     let mut act: Option<LibAct> = None;
     ui.horizontal(|ui| {
         ui.label(tr("Library"));
-        let cur = app.tool_libs.current().clone();
+        let cur = libs.tool_libs.current().clone();
         // a long library name is shortened, so the box keeps its width
         let shown = crate::widgets::combo_elide(ui, &putiacnc_core::i18n::tr_nf(cur.tools.len() as u64, "{name} ({n} tool)", "{name} ({n} tools)", &[("name", &cur.name)]), 212.0);
         egui::ComboBox::from_id_source("libsel").width(212.0)
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                for l in &app.tool_libs.libs {
+                for l in &libs.tool_libs.libs {
                     let txt = putiacnc_core::i18n::tr_nf(l.tools.len() as u64, "{name} ({n} tool)", "{name} ({n} tools)", &[("name", &l.name)]);
                     if ui.selectable_label(l.id == cur.id, txt).clicked() && l.id != cur.id { act = Some(LibAct::Switch(l.id.clone())); }
                 }
@@ -424,30 +426,30 @@ fn lib_row_inner(ui: &mut Ui, app: &mut App) {
             if icon_button(ui, Icon::Import, false, true, tr("Import library from a file")).clicked() { act = Some(LibAct::Import); }
             if icon_button(ui, Icon::Export, false, true, tr("Export library to a file")).clicked() { act = Some(LibAct::Export); }
             ui.add_space(6.0);
-            if app.confirm_lib_del {
-                if ui.button(tr("Cancel")).clicked() { app.confirm_lib_del = false; }
+            if libs.confirm_lib_del {
+                if ui.button(tr("Cancel")).clicked() { libs.confirm_lib_del = false; }
                 if ui.button(tr("Delete")).clicked() { act = Some(LibAct::Delete); }
                 ui.colored_label(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode), tr("Delete library?"));
             } else if icon_button(ui, Icon::Trash, false, true, tr("Delete library")).clicked() {
-                if app.tool_libs.libs.len() < 2 { app.tool_msg = tr("Keep at least one library.").into(); } else { app.confirm_lib_del = true; }
+                if libs.tool_libs.libs.len() < 2 { libs.tool_msg = tr("Keep at least one library.").into(); } else { libs.confirm_lib_del = true; }
             }
             if icon_button(ui, Icon::Copy, false, true, tr("Duplicate library (edit the copy)")).clicked() { act = Some(LibAct::Duplicate); }
             if icon_button(ui, Icon::Add, false, true, tr("New library with the common hobby tools")).clicked() { act = Some(LibAct::New); }
             ui.add_space(6.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut app.lib_name_buf).desired_width(180.0).hint_text(tr("Library name")));
-            if !r.has_focus() { app.lib_name_buf = cur.name.clone(); }
-            if r.lost_focus() && app.lib_name_buf.trim() != cur.name { act = Some(LibAct::Rename(app.lib_name_buf.clone())); }
+            let r = ui.add(egui::TextEdit::singleline(&mut libs.lib_name_buf).desired_width(180.0).hint_text(tr("Library name")));
+            if !r.has_focus() { libs.lib_name_buf = cur.name.clone(); }
+            if r.lost_focus() && libs.lib_name_buf.trim() != cur.name { act = Some(LibAct::Rename(libs.lib_name_buf.clone())); }
         });
     });
-    if let Some(a) = act { app.lib_action(a); }
+    act
 }
 
 fn tool_form(ui: &mut Ui, app: &mut App) {
     let uname = if app.disp_in { "in" } else { "mm" };
     let k = unit_k(app);
     let (sname, fspd) = app.tool_speed();
-    let Some(idx) = app.tool_libs.current().tools.iter().position(|t| t.id == app.tool_sel) else { return };
-    let mut t = app.tool_libs.current().tools[idx].clone();
+    let Some(idx) = app.libs.tool_libs.current().tools.iter().position(|t| t.id == app.libs.tool_sel) else { return };
+    let mut t = app.libs.tool_libs.current().tools[idx].clone();
     let mut changed = false;
 
     // display units
@@ -639,7 +641,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     });
                     ui.end_row();
                 });
-                if jump { app.mach_sel = m.id.clone(); app.mach_tab = crate::machmgr::MachTab::Rack; app.machines_open = true; }
+                if jump { app.libs.mach_sel = m.id.clone(); app.libs.mach_tab = crate::machmgr::MachTab::Rack; app.machines_open = true; }
                 ui.add_space(8.0);
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
@@ -650,21 +652,21 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
     });
 
     if changed {
-        app.tool_libs.current_mut().tools[idx] = t;
+        app.libs.tool_libs.current_mut().tools[idx] = t;
         app.tools_edited();
-        app.tool_msg.clear();
+        app.libs.tool_msg.clear();
     }
     ui.add_space((ui.available_height() - 56.0).max(0.0));
     // its own line, so it never runs into the unit selectors however narrow the window is
-    let used = app.doc.project.data.ops.iter().filter(|o| o.p.tool == app.tool_sel).count();
+    let used = app.doc.project.data.ops.iter().filter(|o| o.p.tool == app.libs.tool_sel).count();
     ui.weak(if used > 0 { tr_n(used as u64, "Used by {n} operation in this project.", "Used by {n} operations in this project.") } else { " ".to_string() });
-    units_row(ui, app);
+    units_row(ui, &mut app.disp_in, &mut app.tool_speed_mm, &mut app.tool_speed_in);
 }
 
 /// The machine whose tool rack the tool manager shows: the project's machine, as the list has it.
 fn rack_machine(app: &App) -> Option<putiacnc_core::model::Machine> {
     let id = app.doc.project.data.machine.as_ref().map(|m| m.id.clone())?;
-    app.machines.get(&id).cloned()
+    app.libs.machines.get(&id).cloned()
 }
 
 /// Label right-aligned in a column of width `w`, so it sits next to its field.

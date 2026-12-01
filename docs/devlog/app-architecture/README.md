@@ -25,7 +25,8 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [4: scenes](phase-4-scenes.md) | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | done |
 | [5a: document](phase-5a-document.md) | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | done |
 | [5b: toolpaths](phase-5b-toolpaths.md) | `Toolpaths` out of `App`, clamp hits computed in core | | no behaviour change; allowlist 106 → 100 | done |
-| 5c–5e: parts | `Libraries`, `ToolWindows`, `CanvasState` and `Chrome` | | no behaviour change; the `&mut App` allowlist shrinks | open |
+| [5c: libraries](phase-5c-libraries.md) | `Libraries` out of `App` | | no behaviour change; allowlist 100 → 89 | done |
+| 5d–5e: parts | `ToolWindows`, `CanvasState` and `Chrome` | | no behaviour change; the `&mut App` allowlist shrinks | open |
 | 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
 
 Next: confirm the spec's decisions, then phase 0. Start from the spec's "Background" (the measurements to make permanent).

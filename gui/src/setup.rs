@@ -80,22 +80,22 @@ impl App {
         let id = m.id.clone();
         let tools = setup::starter_tools(ToolChoice { inch_sizes: w.inches, ..w.tools });
         if w.first {
-            self.machines.list = vec![m];
-            self.tool_libs.current_mut().tools = tools;
+            self.libs.machines.list = vec![m];
+            self.libs.tool_libs.current_mut().tools = tools;
         } else {
-            self.machines.push_unique(m);
-            let name = self.tool_libs.unique_name("My tools", None);
-            self.tool_libs.new_library();
-            self.tool_libs.current_mut().tools = tools;
-            self.tool_libs.rename_current(&name);
+            self.libs.machines.push_unique(m);
+            let name = self.libs.tool_libs.unique_name("My tools", None);
+            self.libs.tool_libs.new_library();
+            self.libs.tool_libs.current_mut().tools = tools;
+            self.libs.tool_libs.rename_current(&name);
         }
-        self.machines.def = id.clone();
+        self.libs.machines.def = id.clone();
         self.disp_in = w.inches;
         self.imperial = w.inches;
         self.set_machine(&id);
         self.apply_lib_tools();
-        self.libs_dirty = true;
-        self.machines_dirty = true;
+        self.libs.libs_dirty = true;
+        self.libs.machines_dirty = true;
         self.tp.gen_pending = true;
         if w.first { self.doc.modified = was_modified; }
     }
@@ -642,11 +642,11 @@ mod tests {
         let mut a = App::new(None);
         a.doc.modified = false;
         a.apply_setup(wiz(true, false));
-        assert_eq!(a.machines.list.len(), 1);
-        assert_eq!(a.machines.resolve(&a.machines.def).name, "Shop router");
+        assert_eq!(a.libs.machines.list.len(), 1);
+        assert_eq!(a.libs.machines.resolve(&a.libs.machines.def).name, "Shop router");
         assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
-        assert!(!a.tool_libs.current().tools.is_empty());
-        assert_eq!(a.doc.project.data.tools.len(), a.tool_libs.current().tools.len());
+        assert!(!a.libs.tool_libs.current().tools.is_empty());
+        assert_eq!(a.doc.project.data.tools.len(), a.libs.tool_libs.current().tools.len());
         assert!(!a.doc.modified && !a.imperial);
     }
 
@@ -706,7 +706,7 @@ mod tests {
             w.pick_other();
             assert_eq!(w.machine.post, post);
             a.apply_setup(w);
-            assert_eq!(a.machines.resolve(&a.machines.def).post.as_deref(), Some(post.as_str()));
+            assert_eq!(a.libs.machines.resolve(&a.libs.machines.def).post.as_deref(), Some(post.as_str()));
             assert_eq!(a.doc.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
             assert_eq!(a.doc.project.data.post_name(), name);
         }
@@ -715,13 +715,13 @@ mod tests {
     #[test]
     fn running_it_again_only_adds() {
         let mut a = App::new(None);
-        let (m0, l0) = (a.machines.list.len(), a.tool_libs.libs.len());
-        let old_tools = a.tool_libs.current().tools.len();
+        let (m0, l0) = (a.libs.machines.list.len(), a.libs.tool_libs.libs.len());
+        let old_tools = a.libs.tool_libs.current().tools.len();
         a.apply_setup(wiz(false, true));
-        assert_eq!(a.machines.list.len(), m0 + 1);
-        assert_eq!(a.tool_libs.libs.len(), l0 + 1);
-        assert_eq!(a.tool_libs.libs[0].tools.len(), old_tools, "the old library is untouched");
-        assert!(a.imperial && a.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
+        assert_eq!(a.libs.machines.list.len(), m0 + 1);
+        assert_eq!(a.libs.tool_libs.libs.len(), l0 + 1);
+        assert_eq!(a.libs.tool_libs.libs[0].tools.len(), old_tools, "the old library is untouched");
+        assert!(a.imperial && a.libs.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
         assert!(a.doc.modified);
     }
 }

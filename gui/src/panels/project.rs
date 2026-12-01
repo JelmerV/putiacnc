@@ -272,7 +272,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the speed unit the tool library window shows (feeds in the custom feeds block follow it)
     let spd = app.tool_speed();
     // machine picker data (read before the panel borrows the project)
-    let mach_names: Vec<(String, String)> = app.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+    let mach_names: Vec<(String, String)> = app.libs.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
     let (mach_cur, mach_name, mach_area) = match &app.doc.project.data.machine {
         // a project of a version before 0.8.0: no machine is "current" until one is chosen, so any pick in the list applies
         Some(_) if putiacnc_core::machines::old_machine_note(&app.doc.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),

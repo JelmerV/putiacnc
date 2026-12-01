@@ -287,8 +287,8 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
     a.machines_open = true;
-    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
-    if let Some(m) = a.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
+    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
+    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
     let mut rig = Rig::new();
     rig.settle(&mut a);
@@ -315,8 +315,8 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
 fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     let mut a = project();
     a.machines_open = true;
-    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
-    if let Some(m) = a.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
+    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
+    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
     let r = check_scene("machines-holder", &mut a, true);
     assert!(r.0 >= 6, "only {} pairs found", r.0);
@@ -327,18 +327,18 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
 #[test]
 fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     let mut a = project();
-    a.mach_store = putiacnc_core::machines::Store::none();
+    a.libs.mach_store = putiacnc_core::machines::Store::none();
     a.machines_open = true;
-    a.mach_tab = crate::machmgr::MachTab::Post;
-    let id = a.machines.def.clone();
-    a.mach_sel = id.clone();
-    putiacnc_core::machines::set_post(a.machines.get_mut(&id).unwrap(), "builtin:grbl");
+    a.libs.mach_tab = crate::machmgr::MachTab::Post;
+    let id = a.libs.machines.def.clone();
+    a.libs.mach_sel = id.clone();
+    putiacnc_core::machines::set_post(a.libs.machines.get_mut(&id).unwrap(), "builtin:grbl");
     let r = check_scene("post-grbl", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     let mut a = project();
     crate::audit::with_tx35(&mut a);
     a.machines_open = true;
-    a.mach_tab = crate::machmgr::MachTab::Post;
+    a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let r = check_scene("post-tx35", &mut a, true);
     assert!(r.0 >= 2, "only {} pairs found", r.0);
 }
@@ -350,15 +350,15 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
     crate::audit::tx35_project(&mut a);
     // (the project's operation cards would sit under the windows, where the pointer cannot reach them)
     a.show_left = false; a.show_right = false;
-    a.mach_sel = "tx35".into();
+    a.libs.mach_sel = "tx35".into();
     a.machines_open = true;
-    a.mach_tab = crate::machmgr::MachTab::Rack;
+    a.libs.mach_tab = crate::machmgr::MachTab::Rack;
     check_scene("tool-rack", &mut a, true);
     let mut a = project();
     crate::audit::tx35_project(&mut a);
     a.show_left = false; a.show_right = false;
     a.tools_open = true;
-    a.tool_sel = a.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
+    a.libs.tool_sel = a.libs.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
     let r = check_scene("tools-slot", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     // the slot row's label shows the help of the slot beside it
@@ -396,7 +396,7 @@ fn every_tool_shape_in_the_tool_window() {
     for (i, id) in ids.iter().enumerate() {
         let mut a = project();
         a.tools_open = true;
-        a.tool_sel = id.clone();
+        a.libs.tool_sel = id.clone();
         check_scene(&format!("tool-{i}"), &mut a, true);
     }
 }

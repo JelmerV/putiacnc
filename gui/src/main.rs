@@ -269,9 +269,9 @@ impl App {
         panels::confirm_dialog(ctx, self);
         toolmgr::tool_manager(ctx, self);
         machmgr::machine_manager(ctx, self);
-        testpost::window(ctx, self);
-        machimport::window(ctx, self);
-        postask::window(ctx, self);
+        testpost::window(ctx, &self.libs, &mut self.test_post_open);
+        if let Some(replace) = machimport::window(ctx, &mut self.libs) { self.import_pending_machine(replace); }
+        if let Some(a) = postask::window(ctx, &self.libs) { self.answer_post_question(a); }
         self.updater.poll();
         self.sync_prefs(ctx);
         update::window(ctx, self);
@@ -309,8 +309,8 @@ impl App {
         recovery::dialog(ctx,self);
         commands::window(ctx,self);
         csd::tab_skip(ctx);
-        if self.machines_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_machines(); }
-        if self.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
+        if self.libs.machines_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_machines(); }
+        if self.libs.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
 
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy && !ctx.wants_keyboard_input() { self.doc.hist.open = false; }

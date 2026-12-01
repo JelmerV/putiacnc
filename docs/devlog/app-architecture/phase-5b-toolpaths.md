@@ -1,6 +1,6 @@
 # Phase 5b: `Toolpaths`
 
-[Index](README.md) · previous: [Phase 5a](phase-5a-document.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 5a](phase-5a-document.md) · next: [Phase 5c](phase-5c-libraries.md) · [Spec](spec.md)
 
 Toolpath outputs, plug pieces, background generation/check/export jobs, memos, and check findings now live in `gui/src/app/toolpaths.rs` (`pub struct Toolpaths`, `App.tp`), clamp-hit aggregation moved into `src/checks.rs`, and 6 more functions moved off `&mut App` (106 → 100).
 

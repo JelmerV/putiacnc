@@ -3,7 +3,7 @@
 //! what the check found: the capabilities, the settings with the machine's values, the post's notes and its errors. It is the report of
 //! `post::check::check_machine`, the function `putia-gcode --check-post <folder>` prints, so the two always agree.
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::App;
+use crate::app::Libraries;
 use eframe::egui::{self, Ui};
 use putiacnc_core::post::check::{check_machine, post_source};
 
@@ -26,13 +26,13 @@ fn code_view(ui: &mut Ui, id: &str, lines: &[String], h: f32) {
     });
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.test_post_open { return; }
-    let Some(m) = app.machines.get(&app.mach_sel).cloned() else { app.test_post_open = false; return };
+pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
+    if !*open { return; }
+    let Some(m) = libs.machines.get(&libs.mach_sel).cloned() else { *open = false; return };
     let imperial = m.inches == Some(true);
     let units = if imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
     // the folder as putia-gcode --check-post would be given it
-    let label = app.mach_store.folder_of(&m.id).map(|d| d.display().to_string()).or_else(|| m.post_package.as_ref().map(|p| p.folder.clone())).unwrap_or_else(|| m.name.clone());
+    let label = libs.mach_store.folder_of(&m.id).map(|d| d.display().to_string()).or_else(|| m.post_package.as_ref().map(|p| p.folder.clone())).unwrap_or_else(|| m.name.clone());
     let report = check_machine(&m, &label, units);
     let source = post_source(&m);
     let scr = ctx.screen_rect();
@@ -89,5 +89,5 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.test_post_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
 }

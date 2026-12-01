@@ -14,37 +14,37 @@ pub struct Pending { pub path: std::path::PathBuf, pub bytes: Vec<u8>, pub previ
 impl App {
     /// Reads a `.putiamachine` for the import window (nothing is imported yet).
     pub fn read_mach_import(&mut self, path: std::path::PathBuf) {
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| machs::preview_import(&b, &self.machines).map(|p| (b, p))) {
-            Ok((bytes, preview)) => self.mach_import = Some(Pending { path, bytes, preview }),
-            Err(e) => { self.mach_msg = e.clone(); self.say(crate::app::Level::Error, tr_f("Could not import {file}: {e}", &[("file", &path.display()), ("e", &e)])); }
+        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| machs::preview_import(&b, &self.libs.machines).map(|p| (b, p))) {
+            Ok((bytes, preview)) => self.libs.mach_import = Some(Pending { path, bytes, preview }),
+            Err(e) => { self.libs.mach_msg = e.clone(); self.say(crate::app::Level::Error, tr_f("Could not import {file}: {e}", &[("file", &path.display()), ("e", &e)])); }
         }
     }
 
     /// Imports the file of the import window: in place of the machine with the same id (`replace`), or as a machine of its own.
     pub fn import_pending_machine(&mut self, replace: bool) {
-        let Some(p) = self.mach_import.take() else { return };
+        let Some(p) = self.libs.mach_import.take() else { return };
         let stem = p.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let r = if replace { self.mach_store.import_replacing(&mut self.machines, &p.bytes, &stem) } else { self.mach_store.import(&mut self.machines, &p.bytes, &stem) };
+        let r = if replace { self.libs.mach_store.import_replacing(&mut self.libs.machines, &p.bytes, &stem) } else { self.libs.mach_store.import(&mut self.libs.machines, &p.bytes, &stem) };
         match r {
             Ok(i) => {
-                self.mach_sel = i.id.clone();
-                self.mach_msg = std::iter::once(tr_n(1, "Imported {n} machine.", "Imported {n} machines.")).chain(i.notes).collect::<Vec<_>>().join(" ");
-                self.machines_dirty = true;
+                self.libs.mach_sel = i.id.clone();
+                self.libs.mach_msg = std::iter::once(tr_n(1, "Imported {n} machine.", "Imported {n} machines.")).chain(i.notes).collect::<Vec<_>>().join(" ");
+                self.libs.machines_dirty = true;
                 // a machine replaced under the project: the project takes the imported one
-                if replace { self.kept_post = None; self.machine_edited(); }
+                if replace { self.libs.kept_post = None; self.machine_edited(); }
                 self.machines_open = true;
-                self.mach_tab = crate::machmgr::MachTab::Post;
+                self.libs.mach_tab = crate::machmgr::MachTab::Post;
             }
-            Err(e) => { self.mach_msg = e.clone(); self.say(crate::app::Level::Error, e); }
+            Err(e) => { self.libs.mach_msg = e.clone(); self.say(crate::app::Level::Error, e); }
         }
     }
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    let Some(p) = app.mach_import.clone() else { return };
+pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<bool> {
+    let p = libs.mach_import.clone()?;
     let v = &p.preview;
     let (mut cancel, mut go): (bool, Option<bool>) = (false, None);
-    let tools = app.tool_libs.current().tools.clone();
+    let tools = libs.tool_libs.current().tools.clone();
     egui::Window::new("Import machine").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Import machine", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         let w = crate::csd::dialog_w(520.0);
@@ -115,6 +115,6 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
-    if let Some(replace) = go { app.import_pending_machine(replace); }
-    else if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.mach_import = None; }
+    if go.is_none() && (cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape))) { libs.mach_import = None; }
+    go
 }

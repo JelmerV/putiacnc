@@ -353,7 +353,7 @@ impl App {
         else if s.tab_notes { a.tab = RightTab::Info; }
         if s.show_export { a.export_open = true; }
         if let Some(v) = &s.export_split { a.export_split = putiacnc_core::split::Split::from_id(v); }
-        if let Some(tab) = s.mach_tab { a.mach_tab = tab; }
+        if let Some(tab) = s.mach_tab { a.libs.mach_tab = tab; }
         if let Some(h) = &s.hide {
             a.show_left = !h.contains("left");
             a.show_right = !h.contains("right");
@@ -372,21 +372,21 @@ impl App {
         if let Some(n) = s.gcode_line { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.tp.gcode_part; }
         if let Some(i) = s.speed { a.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
         if s.show_tools { a.tools_open = true; }
-        if let Some(q) = &s.tool_query { a.tool_query = q.clone(); }
+        if let Some(q) = &s.tool_query { a.libs.tool_query = q.clone(); }
         if let Some(q) = &s.tool_sel {
             if let Some(id) = q.strip_prefix("id:") {
-                a.tool_sel = id.to_string();
-            } else if let Some(t) = a.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) {
-                a.tool_sel = t.id.clone();
+                a.libs.tool_sel = id.to_string();
+            } else if let Some(t) = a.libs.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) {
+                a.libs.tool_sel = t.id.clone();
             }
         }
         if s.show_machines { a.machines_open = true; }
         if let Some(q) = &s.mach_sel {
-            if let Some(m) = a.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) {
-                a.mach_sel = m.id.clone();
+            if let Some(m) = a.libs.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) {
+                a.libs.mach_sel = m.id.clone();
             }
         }
-        if s.test_post { a.machines_open = true; a.mach_tab = MachTab::Post; a.test_post_open = true; }
+        if s.test_post { a.machines_open = true; a.libs.mach_tab = MachTab::Post; a.test_post_open = true; }
         if let Some(p) = &s.import_machine { a.read_mach_import(std::path::PathBuf::from(p)); }
         if s.show_nest { a.nest.open = true; }
         if s.show_update { a.updater.open = true; }

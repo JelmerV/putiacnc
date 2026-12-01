@@ -3,7 +3,7 @@
 //! installed folder, what differs); the answer goes to `App::answer_post_question`. While the window is open, and when it is closed without
 //! an answer, the installed post is in use, and the banner says so.
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::App;
+use crate::app::Libraries;
 use eframe::egui;
 use putiacnc_core::machines::PostDifference;
 use putiacnc_core::model::Machine;
@@ -16,8 +16,8 @@ pub struct Question { pub diff: PostDifference, pub copy: Machine }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer { UseMachine, KeepProject, Dismissed }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    let Some(q) = app.post_question.clone() else { return };
+pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
+    let q = libs.post_question.clone()?;
     let d = &q.diff;
     let mut answer: Option<Answer> = None;
     egui::Window::new("Which post").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -54,5 +54,5 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(4.0);
     }));
     if answer.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { answer = Some(Answer::Dismissed); }
-    if let Some(a) = answer { app.answer_post_question(a); }
+    answer
 }

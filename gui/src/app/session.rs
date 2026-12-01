@@ -79,7 +79,7 @@ impl App {
                 self.doc.modified = true;
                 self.bump_edit_ver();
             }
-            Err(e) => { self.new_project(); self.mach_msg = e; }
+            Err(e) => { self.new_project(); self.libs.mach_msg = e; }
         }
     }
 

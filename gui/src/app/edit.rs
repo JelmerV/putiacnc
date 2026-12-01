@@ -100,8 +100,8 @@ impl App {
         let n = self.doc.project.data.loops.len();
         self.doc.sel.retain(|&i| i < n);
         self.apply_lib_tools();
-        let cur = self.machines.def.clone();
-        self.doc.project.data.machine = Some(self.machines.resolve(&self.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur)).clone());
+        let cur = self.libs.machines.def.clone();
+        self.doc.project.data.machine = Some(self.libs.machines.resolve(&self.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur)).clone());
         self.apply_machine_job();
         self.touch();
     }

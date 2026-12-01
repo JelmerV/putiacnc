@@ -6,6 +6,8 @@ pub mod document;
 pub use document::{Document, SelInfo};
 pub mod toolpaths;
 pub use toolpaths::Toolpaths;
+pub mod libraries;
+pub use libraries::Libraries;
 mod edit;
 mod files;
 mod generate;
@@ -324,13 +326,9 @@ pub struct App {
     pub theme_mode: String,
     /// The Preferences window is open.
     pub prefs_open: bool,
-    // tool manager
-    pub tool_libs: putiacnc_core::toollib::ToolLibs,
+    /// Tool libraries, machines, and their stores.
+    pub libs: Libraries,
     pub tools_open: bool,
-    /// Words typed in the tool manager's search box.
-    pub tool_query: String,
-    pub tool_sel: String,
-    pub tool_msg: String,
     /// Lengths are shown (and typed) in inches; stored values stay in mm.
     pub disp_in: bool,
     /// Inch fields show fractions of an inch (3/16) where the value is one to 1/64.
@@ -351,40 +349,13 @@ pub struct App {
     /// Speed unit (index into `SPEED_UNITS`) of the tool library window and the custom feeds block: one for each view of the lengths (mm, in).
     pub tool_speed_mm: usize,
     pub tool_speed_in: usize,
-    pub confirm_tool_del: bool,
-    pub confirm_lib_del: bool,
-    /// the "add a ready-made library" window of the tool manager is open
-    pub ready_open: bool,
-    pub lib_name_buf: String,
-    pub libs_dirty: bool,
-    // machine manager
-    pub machines: putiacnc_core::machines::Machines,
-    /// The machine folders on disk (`<config dir>/machines/`) the list is read from and saved to.
-    pub mach_store: putiacnc_core::machines::Store,
     pub machines_open: bool,
     pub updater: crate::update::Updater,
-    pub mach_sel: String,
-    pub mach_msg: String,
     /// The export window (how to split the program).
     pub export_open: bool,
     pub export_split: putiacnc_core::split::Split,
-    pub confirm_mach_del: bool,
-    /// The text box for pasting a Grbl `$$` dump into the machine manager (`None` = closed).
-    pub grbl_paste: Option<String>,
-    pub machines_dirty: bool,
-    /// The machine manager's tab: the machine, its post, its tool rack.
-    pub mach_tab: crate::machmgr::MachTab,
     /// The "Test post" window of the selected machine.
     pub test_post_open: bool,
-    /// "Customise" found a `post.toml` in the machine's folder: the Post tab asks whether to replace it or use it.
-    pub customise_ask: bool,
-    /// A project opened whose copy of its machine's own post differs from the installed machine's: the question, until it is answered.
-    pub post_question: Option<crate::postask::Question>,
-    /// "Keep the project's post": the project's machine copy whose post stays on the project, for as long as it has that machine and nobody
-    /// changes the machine's post.
-    pub kept_post: Option<putiacnc_core::model::Machine>,
-    /// A machine file read and waiting in the import window.
-    pub mach_import: Option<crate::machimport::Pending>,
     /// Start-up and screenshot scene hooks (`Scenes::default()` in `App::new`, `Scenes::from_env()` in `main`).
     pub scenes: crate::scenes::Scenes,
 }
@@ -398,7 +369,6 @@ impl App {
 
     /// Creates an `App` with explicit start-up scene hooks (`main` passes `Scenes::from_env()`; tests use `App::new`).
     pub fn with(arg: Option<String>, scenes: &crate::scenes::Scenes) -> Self {
-        let loaded = crate::machmgr::load_machines();
         let desktop = crate::theme::read_desktop();
         let theme = crate::theme::for_mode("system", &desktop);
         let ctx = eframe::egui::Context::default();
@@ -411,11 +381,10 @@ impl App {
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
             desktop, theme, theme_checked: std::time::Instant::now(), theme_job: None, theme_mode: "system".into(), prefs_open: false,
-            tool_libs: crate::toolmgr::load_tool_libs(), tools_open: false, tool_query: String::new(), tool_sel: String::new(), tool_msg: String::new(),
-            disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
-            machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
-            export_open: false, export_split: Default::default(), confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
-            mach_tab: Default::default(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
+            libs: Libraries::load(), tools_open: false,
+            disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3,
+            machines_open: false, updater: crate::update::Updater::new(),
+            export_open: false, export_split: Default::default(), test_post_open: false,
             scenes: scenes.clone(),
         };
         a.apply_prefs();
@@ -424,7 +393,7 @@ impl App {
         a.sync_machine();
         // what the machine list's load found (an old machine list not read, a folder left out) is also a banner, not only a line in the
         // machine manager
-        if !a.mach_msg.is_empty() { let m = a.mach_msg.clone(); a.say(Level::Warning, m); }
+        if !a.libs.mach_msg.is_empty() { let m = a.libs.mach_msg.clone(); a.say(Level::Warning, m); }
         a.doc.modified = false;
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
