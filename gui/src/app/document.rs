@@ -1,0 +1,194 @@
+//! The open project document: file path, project data, undo/redo history, selection, save state,
+//! and edit-keyed memos.
+//!
+//! `Document` intentionally depends only on `putiacnc_core` and `std` (no `eframe`/`egui` types)
+//! so project edits can be reasoned about and tested independently of UI state.
+
+use putiacnc_core::history::History;
+use putiacnc_core::model::{LoopData, ProjectData, ProjectFile};
+use putiacnc_core::shapes;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// Cached summary of the current selection, keyed by `(edit_ver, sel)`.
+#[derive(Default, Clone)]
+pub struct SelInfo {
+    pub bbox: Option<[f64; 4]>,
+    pub handles_apply: bool,
+    pub locked: bool,
+    pub hidden: Vec<usize>,
+    pub obj_count: usize,
+    /// When the selection is a single object, its shape indices and fallback display label.
+    pub single_unit: Option<(Vec<usize>, String)>,
+}
+
+/// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SelKey {
+    pub edit_ver: u64,
+    pub sel: BTreeSet<usize>,
+}
+
+impl PartialEq<(u64, &BTreeSet<usize>)> for SelKey {
+    fn eq(&self, other: &(u64, &BTreeSet<usize>)) -> bool {
+        self.edit_ver == other.0 && &self.sel == other.1
+    }
+}
+
+/// Pure document state owned by [`crate::app::App`].
+pub struct Document {
+    pub path: String,
+    pub project: ProjectFile,
+    pub hist: History,
+    pub sel: BTreeSet<usize>,
+    pub modified: bool,
+    /// The project as it was when it was last opened or saved, to compare the design with (`compareui.rs`); `None` for one never saved.
+    pub saved_data: Option<ProjectData>,
+    /// Monotonic counter incremented whenever `project.data` changes (edits, undo/redo, open, new).
+    pub edit_ver: u64,
+    /// Lazily captured `Arc<ProjectData>` snapshot for the current `edit_ver` (avoids per-frame clones).
+    pub edit_snap: Option<(u64, Arc<ProjectData>)>,
+    pub sel_memo: RefCell<crate::memo::Memo<SelKey, Arc<SelInfo>>>,
+    pub obj_count_memo: RefCell<crate::memo::Memo<u64, usize>>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Document {
+    pub fn new() -> Self {
+        Self {
+            path: String::new(),
+            project: shapes::blank_project(),
+            hist: History::default(),
+            sel: BTreeSet::new(),
+            modified: false,
+            saved_data: None,
+            edit_ver: 0,
+            edit_snap: None,
+            sel_memo: Default::default(),
+            obj_count_memo: Default::default(),
+        }
+    }
+
+    /// Records that `project.data` changed (invalidating edit-keyed UI caches).
+    pub fn bump_edit_ver(&mut self) {
+        self.edit_ver = self.edit_ver.wrapping_add(1);
+        self.edit_snap = None;
+    }
+
+    /// Marks the document edited (`edit_ver` incremented and `modified` set).
+    pub fn mark_edited(&mut self) {
+        self.bump_edit_ver();
+        self.modified = true;
+    }
+
+    /// Returns a shared snapshot of `project.data` for the current `edit_ver`, cloning at most once per edit.
+    pub fn edit_snapshot(&mut self) -> Arc<ProjectData> {
+        if let Some((ver, snap)) = &self.edit_snap {
+            if *ver == self.edit_ver {
+                return Arc::clone(snap);
+            }
+        }
+        let snap = Arc::new(self.project.data.clone());
+        self.edit_snap = Some((self.edit_ver, Arc::clone(&snap)));
+        snap
+    }
+
+    /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
+    pub fn sel_locked(&self) -> bool {
+        self.sel.iter().any(|&i| self.loop_locked(i))
+    }
+
+    /// True when this shape belongs to a locked imported drawing or is on a locked layer.
+    pub fn loop_locked(&self, i: usize) -> bool {
+        let d = &self.project.data;
+        d.loops.get(i).is_some_and(|l| {
+            d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+        })
+    }
+
+    /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
+    pub fn loop_hidden(&self, i: usize) -> bool {
+        let d = &self.project.data;
+        d.loops.get(i).is_some_and(|l| d.shape_hidden(l))
+    }
+
+    /// The layer a new shape goes on (none = the first layer).
+    pub fn new_shape_layer(&self) -> Option<i64> {
+        let d = &self.project.data;
+        (d.active_layer != 0 && d.layers.iter().any(|l| l.id == d.active_layer)).then_some(d.active_layer)
+    }
+
+    pub fn stamp_layer(&self, ls: &mut [LoopData]) {
+        let lay = self.new_shape_layer();
+        for l in ls {
+            l.lay = lay;
+        }
+    }
+
+    /// The shape under a point of the drawing, hidden layers left out.
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<usize> {
+        let d = &self.project.data;
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
+    }
+
+    /// Shape indices belonging to the same text or user group as `seed`.
+    pub fn unit_of(&self, seed: &[usize]) -> Vec<usize> {
+        putiacnc_core::selection::unit_of(&self.project.data, seed)
+    }
+
+    /// All shapes belonging to the same unit (text or group) as shape `i`.
+    pub fn text_siblings(&self, i: usize) -> Vec<usize> {
+        self.unit_of(&[i])
+    }
+
+    /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
+    pub fn sel_info(&self) -> Arc<SelInfo> {
+        let mut memo = self.sel_memo.borrow_mut();
+        Arc::clone(memo.get_by(
+            &(self.edit_ver, &self.sel),
+            |(v, s)| SelKey { edit_ver: *v, sel: (*s).clone() },
+            || {
+                let d = &self.project.data;
+                if self.sel.is_empty() {
+                    return Arc::new(SelInfo::default());
+                }
+                let bbox = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i)));
+                let locked = self.sel.iter().any(|&i| self.loop_locked(i));
+                let handles_apply = !locked
+                    && self.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
+                let hidden: Vec<usize> = self.sel.iter().copied().filter(|&i| self.loop_hidden(i)).collect();
+                let obj_count = ProjectData::object_count(
+                    self.sel.iter().filter_map(|&i| d.loops.get(i)),
+                );
+                let single_unit = if obj_count == 1 {
+                    let sel_vec: Vec<usize> = self.sel.iter().copied().collect();
+                    let unit = putiacnc_core::selection::unit_of(d, &sel_vec);
+                    if unit.len() == self.sel.len() && putiacnc_core::selection::unit_count(d, &self.sel) == 1 {
+                        let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
+                        let fallback = row.as_ref().map_or_else(String::new, |r| {
+                            if r.named { String::new() } else { r.label.clone() }
+                        });
+                        Some((unit, fallback))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                Arc::new(SelInfo { bbox, handles_apply, locked, hidden, obj_count, single_unit })
+            },
+        ))
+    }
+
+    /// Cached total number of objects in `project.data.loops`, keyed by `edit_ver`.
+    pub fn total_object_count(&self) -> usize {
+        let mut memo = self.obj_count_memo.borrow_mut();
+        *memo.get(self.edit_ver, || ProjectData::object_count(&self.project.data.loops))
+    }
+}

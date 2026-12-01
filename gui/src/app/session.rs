@@ -56,27 +56,27 @@ impl WinRestore {
 
 impl App {
     pub fn new_project(&mut self) {
-        self.project = shapes::blank_project();
-        self.project.data.tools.clear(); // a new project uses the current library
-        self.path.clear();
+        self.doc.project = shapes::blank_project();
+        self.doc.project.data.tools.clear(); // a new project uses the current library
+        self.doc.path.clear();
         self.reset_after_load();
-        self.modified = false;
-        self.saved_data = None;
+        self.doc.modified = false;
+        self.doc.saved_data = None;
     }
 
     /// "Sample projects": a new project made to fit the machine and tools in use (a name plate, or a finger-joint box).
     pub fn load_sample(&mut self, kind: putiacnc_core::sample::Kind) {
         self.new_project();
         let inches = self.disp_in;
-        match putiacnc_core::sample::fill_kind(&mut self.project.data, inches, kind) {
+        match putiacnc_core::sample::fill_kind(&mut self.doc.project.data, inches, kind) {
             Ok(()) => {
-                self.project.name = kind.title().into();
+                self.doc.project.name = kind.title().into();
                 self.view_tab = crate::view3d::ViewTab::Split;
                 self.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
-                self.sel.clear();
+                self.doc.sel.clear();
                 self.gen_pending = true;
                 self.fit_pending = true;
-                self.modified = true;
+                self.doc.modified = true;
                 self.bump_edit_ver();
             }
             Err(e) => { self.new_project(); self.mach_msg = e; }
@@ -85,21 +85,21 @@ impl App {
 
     pub(super) fn reset_after_load(&mut self) {
         self.recovery.clear();
-        self.sel.clear();
+        self.doc.sel.clear();
         self.pick_cycle = None; self.solo_op = None;
-        self.hist = History::default();
+        self.doc.hist = History::default();
         self.drag = Drag::None;
         self.poly.clear();
-        self.modified = false;
+        self.doc.modified = false;
         self.fit_pending = true;
         self.gen_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
         self.gen_job = None; self.gen_started = None;
-        self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.saved_data = None; self.compare_open = false;
+        self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.doc.saved_data = None; self.compare_open = false;
         self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_job = None; self.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
-        self.modified = n > 0;
+        self.doc.modified = n > 0;
         self.bump_edit_ver();
     }
 
@@ -179,9 +179,9 @@ impl App {
         if let Some(error) = self.recovery.error.take() { self.say(Level::Warning, error); }
         self.recovery.tick(
             ctx,
-            &self.project,
-            &self.path,
-            self.modified,
+            &self.doc.project,
+            &self.doc.path,
+            self.doc.modified,
             self.prefs.autosave_enabled.unwrap_or(true),
             self.prefs.autosave_seconds.unwrap_or(30),
             busy,

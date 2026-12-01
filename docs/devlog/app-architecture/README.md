@@ -23,7 +23,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [3a: shared data](phase-3a-shared-data.md) | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | done |
 | [3b: drawing at scale](phase-3b-drawing-at-scale.md) | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | done |
 | [4: scenes](phase-4-scenes.md) | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | done |
-| 5a: document | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | open |
+| [5a: document](phase-5a-document.md) | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | done |
 | 5b–5e: parts | `Toolpaths`, `Libraries`, `ToolWindows`, `CanvasState` and `Chrome`, as decided after 5a | | no behaviour change; the `&mut App` allowlist shrinks | open |
 | 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
 

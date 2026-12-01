@@ -28,11 +28,11 @@ pub fn project_for_tests() -> App { project() }
 fn project() -> App {
     let mut a = App::new(None);
     a.tab = crate::app::RightTab::Ops;
-    a.project.data.loops.clear();
-    a.project.data.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
-    a.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+    a.doc.project.data.loops.clear();
+    a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
+    a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
     let sel: std::collections::BTreeSet<usize> = (0..2).collect();
-    let _ = shapes::add_operation(&mut a.project.data, &sel, "outside");
+    let _ = shapes::add_operation(&mut a.doc.project.data, &sel, "outside");
     a.touch();
     let _ = crate::fuzz::settle(&mut a);
     a
@@ -187,7 +187,7 @@ pub fn tx35_file() -> std::path::PathBuf {
 }
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
-    fn all_sel(a: &mut App) { a.sel = (0..a.project.data.loops.len()).collect(); }
+    fn all_sel(a: &mut App) { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.about_open = true),
@@ -202,8 +202,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("combine", |a| { all_sel(a); a.combine_open = true; }),
         ("clean up", |a| a.clean.open = true),
         ("fillet", |a| { all_sel(a); a.corners.open = true; }),
-        ("edit points", |a| { a.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); }),
-        ("fillet on points", |a| { a.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); a.corners.open = true; }),
+        ("edit points", |a| { a.doc.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); }),
+        ("fillet on points", |a| { a.doc.sel = [0].into_iter().collect(); a.mode = crate::app::Mode::Node; a.node_edit = Some(0); a.node_sel = [0, 1].into_iter().collect(); a.corners.open = true; }),
         ("export", |a| a.export_open = true),
         ("fingers", |a| { all_sel(a); a.fingers.open = true; }),
         ("machines", |a| a.machines_open = true),
@@ -266,8 +266,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("updates downloading", |a| { a.updater.open = true; a.updater.status = Status::Downloading(release(true)); }),
         ("updates installed", |a| { a.updater.open = true; a.updater.status = Status::Installed(release(true)); }),
         ("updates failed", |a| { a.updater.open = true; a.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into()); }),
-        ("unsaved changes", |a| { a.modified = true; a.pending = Some(crate::app::Action::Quit); }),
-        ("unsaved changes, long name", |a| { a.modified = true; a.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.pending = Some(crate::app::Action::Quit); }),
+        ("unsaved changes", |a| { a.doc.modified = true; a.pending = Some(crate::app::Action::Quit); }),
+        ("unsaved changes, long name", |a| { a.doc.modified = true; a.doc.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.pending = Some(crate::app::Action::Quit); }),
         ("setup 1", |a| { a.setup.open = true; a.setup.step = 0; }),
         ("setup 2", |a| { a.setup.open = true; a.setup.step = 1; }),
         ("setup 2 machine picked", |a| { a.setup.open = true; a.setup.step = 1; a.setup.pick_machine(0); }),
@@ -306,10 +306,10 @@ fn long_names_do_not_run_out_of_the_panels() {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
             a.tab = tab;
-            a.project.name = long.clone();
-            a.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None });
-            for l in a.project.data.loops.iter_mut() { l.grp = Some(77); }
-            for t in a.project.data.tools.iter_mut() { t.name = long.clone(); }
+            a.doc.project.name = long.clone();
+            a.doc.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None });
+            for l in a.doc.project.data.loops.iter_mut() { l.grp = Some(77); }
+            for t in a.doc.project.data.tools.iter_mut() { t.name = long.clone(); }
             for m in a.machines.list.iter_mut() { m.name = long.clone(); }
             a.touch();
             let _ = crate::fuzz::settle(&mut a);
@@ -401,7 +401,7 @@ fn cards_in_one_language() {
                     a.disp_in = inches;
                     a.frac_in = inches;
                     {
-                        let d = &mut a.project.data;
+                        let d = &mut a.doc.project.data;
                         let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                         let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                         let o = &mut d.ops[0];
@@ -515,7 +515,7 @@ fn survey_of_number_fields() {
             for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
                 let mut a = project(); a.disp_in = inches; a.frac_in = inches;
                 {
-                    let d = &mut a.project.data;
+                    let d = &mut a.doc.project.data;
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                     let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                     let o = &mut d.ops[0];
@@ -530,7 +530,7 @@ fn survey_of_number_fields() {
                 a.touch(); let _ = crate::fuzz::settle(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            let mut a = project(); a.disp_in = inches; a.frac_in = inches; a.sel = (0..a.project.data.loops.len()).collect();
+            let mut a = project(); a.disp_in = inches; a.frac_in = inches; a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
             run(&mut a, egui::vec2(sw, sh));
         }
     }

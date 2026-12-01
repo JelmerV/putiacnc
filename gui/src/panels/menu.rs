@@ -58,7 +58,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if item(ui, tr("Save as…"), "Ctrl+Shift+S", true) { app.save_as_dialog(); }
             if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.compare_open = true; }
             ui.separator();
-            let can_export = app.output.is_some() || (!app.project.data.ops.is_empty() && app.gen_stale());
+            let can_export = app.output.is_some() || (!app.doc.project.data.ops.is_empty() && app.gen_stale());
             let no_export = putiacnc_core::why::toolpath(can_export, false, app.gen_error.as_deref()).map(tr).unwrap_or("");
             if item_why(ui, tr("Export G-code…"), "Ctrl+E", can_export, no_export) { app.export_gcode_dialog(); }
             let no_sheet = putiacnc_core::why::toolpath(app.output.is_some(), app.gen_stale(), app.gen_error.as_deref()).map(tr).unwrap_or("");
@@ -78,20 +78,20 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.set_min_width(200.0);
             use crate::app::Scope;
             // the step's name is on the item: "Undo Resize rectangle"
-            let undo = app.hist.next_label(&app.project.data, Scope::All, true).map_or_else(|| tr("Undo").to_string(), |l| putiacnc_core::i18n::tr_f("Undo {step}", &[("step", &l)]));
-            let redo = app.hist.next_label(&app.project.data, Scope::All, false).map_or_else(|| tr("Redo").to_string(), |l| putiacnc_core::i18n::tr_f("Redo {step}", &[("step", &l)]));
-            if item_why(ui, &undo, "Ctrl+Z", app.hist.can_undo(Scope::All), putiacnc_core::why::undo(false).map(tr).unwrap_or("")) { app.do_undo(); }
-            if item_why(ui, &redo, "Ctrl+Shift+Z", app.hist.can_redo(Scope::All), putiacnc_core::why::redo(false).map(tr).unwrap_or("")) { app.do_redo(); }
+            let undo = app.doc.hist.next_label(&app.doc.project.data, Scope::All, true).map_or_else(|| tr("Undo").to_string(), |l| putiacnc_core::i18n::tr_f("Undo {step}", &[("step", &l)]));
+            let redo = app.doc.hist.next_label(&app.doc.project.data, Scope::All, false).map_or_else(|| tr("Redo").to_string(), |l| putiacnc_core::i18n::tr_f("Redo {step}", &[("step", &l)]));
+            if item_why(ui, &undo, "Ctrl+Z", app.doc.hist.can_undo(Scope::All), putiacnc_core::why::undo(false).map(tr).unwrap_or("")) { app.do_undo(); }
+            if item_why(ui, &redo, "Ctrl+Shift+Z", app.doc.hist.can_redo(Scope::All), putiacnc_core::why::redo(false).map(tr).unwrap_or("")) { app.do_redo(); }
             if item(ui, tr("History…"), "Ctrl+H", true) { app.history_open = !app.history_open; }
             ui.separator();
-            if item(ui, tr("Select all"), "Ctrl+A", true) { app.sel = (0..app.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
-            let pick = putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr).unwrap_or("");
-            if item_why(ui, tr("Duplicate"), "Ctrl+D", !app.sel.is_empty(), pick) { app.duplicate_selection(); }
-            if item_why(ui, tr("Delete"), "Del", !app.sel.is_empty(), pick) { app.request_delete(); }
+            if item(ui, tr("Select all"), "Ctrl+A", true) { app.doc.sel = (0..app.doc.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
+            let pick = putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr).unwrap_or("");
+            if item_why(ui, tr("Duplicate"), "Ctrl+D", !app.doc.sel.is_empty(), pick) { app.duplicate_selection(); }
+            if item_why(ui, tr("Delete"), "Del", !app.doc.sel.is_empty(), pick) { app.request_delete(); }
             ui.separator();
-            let d = &app.project.data;
-            let (group_why, ungroup_why) = (putiacnc_core::why::group(d, &app.sel).map(tr).unwrap_or(""), putiacnc_core::why::ungroup(d, &app.sel).map(tr).unwrap_or(""));
-            let can_group = putiacnc_core::selection::can_group(d, &app.sel);
+            let d = &app.doc.project.data;
+            let (group_why, ungroup_why) = (putiacnc_core::why::group(d, &app.doc.sel).map(tr).unwrap_or(""), putiacnc_core::why::ungroup(d, &app.doc.sel).map(tr).unwrap_or(""));
+            let can_group = putiacnc_core::selection::can_group(d, &app.doc.sel);
             if item_why(ui, tr("Group"), "Ctrl+G", can_group, group_why) { app.group_selection(); }
             if item_why(ui, tr("Ungroup"), "Ctrl+Shift+G", app.sel_in_group(), ungroup_why) { app.ungroup_selection(); }
         });
@@ -113,7 +113,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
         ui.menu_button(tr("Modify"), |ui| {
             ui.style_mut().wrap = Some(false);
             ui.set_min_width(200.0);
-            let some = !app.sel.is_empty();
+            let some = !app.doc.sel.is_empty();
             let free = some && !app.sel_locked();
             let pick = tr("Select a shape first");
             // move and copy
@@ -134,11 +134,11 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             // reshape
             if item_why(ui, tr("Offset…"), "", some, pick) { app.open_tool_window(ToolWin::Offset); }
             if item_why(ui, tr("Fillet and chamfer…"), "", app.selection_has_corners(), tr("Select a shape with corners (not a circle or an ellipse)")) { app.open_tool_window(ToolWin::Corners); }
-            if item_why(ui, tr("Combine shapes…"), "", app.sel.len() >= 2, putiacnc_core::why::combine(&app.project.data, &app.sel).map(tr).unwrap_or("")) { app.open_tool_window(ToolWin::Combine); }
+            if item_why(ui, tr("Combine shapes…"), "", app.doc.sel.len() >= 2, putiacnc_core::why::combine(&app.doc.project.data, &app.doc.sel).map(tr).unwrap_or("")) { app.open_tool_window(ToolWin::Combine); }
             ui.separator();
             // joinery and tidy-up
             if item_why(ui, tr("Finger joint…"), "", app.selection_has_rect(), tr("Select a rectangle")) { app.open_tool_window(ToolWin::Fingers); }
-            if item_why(ui, tr("Clean up drawing…"), "", !app.project.data.loops.is_empty(), tr("The drawing is empty")) { app.open_tool_window(ToolWin::Clean); }
+            if item_why(ui, tr("Clean up drawing…"), "", !app.doc.project.data.loops.is_empty(), tr("The drawing is empty")) { app.open_tool_window(ToolWin::Clean); }
         });
         ui.menu_button(tr("Generate"), |ui| {
             ui.style_mut().wrap = Some(false);

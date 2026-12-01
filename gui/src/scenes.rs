@@ -360,7 +360,7 @@ impl App {
             a.show_machine_area = !h.contains("machine");
             if h.contains("toolpaths") { a.show_toolpath = false; }
         }
-        if s.show_confirm { a.modified = true; a.pending = Some(Action::Quit); }
+        if s.show_confirm { a.doc.modified = true; a.pending = Some(Action::Quit); }
         match s.view.as_deref() {
             Some("3d") => a.view_tab = ViewTab::Preview,
             Some("split") => a.view_tab = ViewTab::Split,
@@ -401,8 +401,8 @@ impl App {
             else { a.import_file(p); }
         }
         if s.trace_mode.as_deref() == Some("centre") { a.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline; }
-        if s.relief && a.project.data.relief.is_some() {
-            let d = &mut a.project.data;
+        if s.relief && a.doc.project.data.relief.is_some() {
+            let d = &mut a.doc.project.data;
             let mut p = shapes::default_op_params(&d.tools[0].id);
             p.kind = "relief".into();
             if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
@@ -413,51 +413,51 @@ impl App {
             d.ops.push(putiacnc_core::model::Operation { name: String::new(), id, p });
             d.act = id;
         }
-        if (s.show_history.as_deref() == Some("demo") || s.demo_edits) && !a.project.data.loops.is_empty() {
-            a.hist.record(&a.project.data);
-            putiacnc_core::objects::set_name(&mut a.project.data, &[0], "Outer edge");
-            a.hist.record(&a.project.data);
-            shapes::translate(&mut a.project.data.loops[0], 12.0, 0.0);
-            if let Some(&op) = a.project.data.loops[0].ops.first() {
-                a.hist.record(&a.project.data);
-                shapes::edit_operation_shapes(&mut a.project.data, &[0].into_iter().collect(), op, shapes::Membership::Remove);
+        if (s.show_history.as_deref() == Some("demo") || s.demo_edits) && !a.doc.project.data.loops.is_empty() {
+            a.doc.hist.record(&a.doc.project.data);
+            putiacnc_core::objects::set_name(&mut a.doc.project.data, &[0], "Outer edge");
+            a.doc.hist.record(&a.doc.project.data);
+            shapes::translate(&mut a.doc.project.data.loops[0], 12.0, 0.0);
+            if let Some(&op) = a.doc.project.data.loops[0].ops.first() {
+                a.doc.hist.record(&a.doc.project.data);
+                shapes::edit_operation_shapes(&mut a.doc.project.data, &[0].into_iter().collect(), op, shapes::Membership::Remove);
             }
             a.touch();
         }
         if s.show_compare { a.compare_open = true; }
-        if s.select_all { a.sel = (0..a.project.data.loops.len()).collect(); }
+        if s.select_all { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if let Some([x, y]) = s.ctx_menu { a.ctx_menu = Some(eframe::egui::pos2(x, y)); }
-        if let Some(ids) = &s.select { a.sel = ids.iter().copied().collect(); }
+        if let Some(ids) = &s.select { a.doc.sel = ids.iter().copied().collect(); }
         if s.delete_ask { a.request_delete(); }
-        if s.rotate { a.rotate_mode = true; a.rot_sel = a.sel.clone(); }
-        if s.select_one && !a.project.data.loops.is_empty() { a.sel = [0].into(); }
+        if s.rotate { a.rotate_mode = true; a.rot_sel = a.doc.sel.clone(); }
+        if s.select_one && !a.doc.project.data.loops.is_empty() { a.doc.sel = [0].into(); }
         if s.align { a.align_open = true; }
         if s.show_shortcuts { a.shortcuts_open = true; }
         if s.show_about { a.about_open = true; }
         if s.show_prefs { a.prefs_open = true; }
-        if s.show_array { a.array.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if let Some(i) = s.array_path { a.array.along = true; a.array.path = Some(i); a.sel = [0].into_iter().collect(); }
-        if s.show_corners { a.corners.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
+        if s.show_array { a.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if let Some(i) = s.array_path { a.array.along = true; a.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
+        if s.show_corners { a.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if let Some(v) = &s.show_box { a.boxgen.open = true; a.boxgen.dogbone = v == "dogbone"; }
-        if s.show_fingers { a.fingers.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if s.show_combine { a.combine_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
+        if s.show_fingers { a.fingers.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_combine { a.combine_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if s.show_clean { a.clean.open = true; }
-        if s.show_align { a.align_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if s.show_reliefgen { a.reliefgen.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if s.show_offset { a.offset_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if s.deselect { a.sel.clear(); }
+        if s.show_align { a.align_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_reliefgen { a.reliefgen.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_offset { a.offset_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.deselect { a.doc.sel.clear(); }
         if let Some(which) = &s.apply_nothing {
-            a.project.data.loops.clear();
+            a.doc.project.data.loops.clear();
             match which.as_str() {
                 "combine" => {
-                    a.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0));
-                    a.project.data.loops.push(shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0));
+                    a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0));
+                    a.doc.project.data.loops.push(shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0));
                     a.combine_open = true; a.combine_op = shapes::BoolOp::Intersect;
                 }
-                "corners" => { a.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.corners.open = true; }
-                _ => { a.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.array.open = true; a.array.cols = 1.0; a.array.rows = 1.0; }
+                "corners" => { a.doc.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.corners.open = true; }
+                _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.array.open = true; a.array.cols = 1.0; a.array.rows = 1.0; }
             }
-            a.sel = (0..a.project.data.loops.len()).collect();
+            a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
             a.preview_on = false;
             match which.as_str() {
                 "combine" => { let (op, keep, swap) = (a.combine_op, a.combine_keep, a.combine_swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
@@ -469,19 +469,19 @@ impl App {
             a.poly_star = true;
             for l in [shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0), shapes::new_polygon([130.0, 75.0], 30.0, std::f64::consts::FRAC_PI_2, 5, Some(0.5), 0)].into_iter().flatten() { a.add_loop(l); }
             if kind == "ring" {
-                a.project.data.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                a.mode = Mode::Point; a.point_grid = true; a.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
+                a.doc.project.data.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
+                a.mode = Mode::Point; a.point_grid = true; a.doc.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
             } else if kind == "point" {
-                for x in [30.0, 60.0, 90.0] { a.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
+                for x in [30.0, 60.0, 90.0] { a.doc.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
                 a.mode = Mode::Point;
             } else { a.mode = Mode::Polygon; }
-            a.sel.clear();
+            a.doc.sel.clear();
         }
         if let Some(text) = &s.show_text {
             a.mode = Mode::Text; a.text.open = true; a.text.pos = Some([10.0, 20.0]); a.text.content = text.replace("\\n", "\n");
             if let Some(l) = &s.text_font { a.text.select_font(l); }
             if let Some(side) = &s.text_shape {
-                if let Some(p) = (0..a.project.data.loops.len()).find_map(|i| crate::text::shape_path(&a.project.data, i)) {
+                if let Some(p) = (0..a.doc.project.data.loops.len()).find_map(|i| crate::text::shape_path(&a.doc.project.data, i)) {
                     a.text.flow = putiacnc_core::text::Flow::Shape; a.text.path = p; a.text.outside = side == "outside";
                     a.text.sections.insert("layout".into());
                     if let Some(v) = s.text_deg { a.text.arc_deg = v; }
@@ -495,7 +495,7 @@ impl App {
             a.text.content = text.clone(); a.text.sel = a.text.fonts.iter().position(|f| f.label == "Hack").unwrap_or(0); a.text.pos = Some([20.0, 30.0]); a.text.size = 15.0; a.text.angle = 20.0;
             if let Some(pos) = s.place_at { a.text.pos = Some(pos); }
             crate::text::place(a);
-            if s.edit_text { if let Some(g) = a.project.data.groups.last().map(|g| g.id) { a.edit_text(g); } }
+            if s.edit_text { if let Some(g) = a.doc.project.data.groups.last().map(|g| g.id) { a.edit_text(g); } }
         }
         if let Some([x, y]) = s.dyn_in {
             a.mode = Mode::Ellipse;
@@ -504,12 +504,12 @@ impl App {
         if let Some(i) = s.node_edit {
             a.mode = Mode::Node;
             a.node_edit = Some(i);
-            a.sel.insert(i);
+            a.doc.sel.insert(i);
             a.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
-            let loops = a.project.data.loops.clone();
-            if let Some(o) = a.project.data.ops.iter_mut().find(|o| o.p.tabs) {
+            let loops = a.doc.project.data.loops.clone();
+            if let Some(o) = a.doc.project.data.ops.iter_mut().find(|o| o.p.tabs) {
                 o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
                 a.tab_edit = Some(o.id);
             }
@@ -529,19 +529,19 @@ impl App {
             }
         }
         if s.tab_edit {
-            if let Some(o) = a.project.data.ops.first_mut() {
-                o.p.tabs = true; o.p.tab_pts = Some(vec![]); a.tab_edit = Some(o.id); a.project.data.act = o.id;
+            if let Some(o) = a.doc.project.data.ops.first_mut() {
+                o.p.tabs = true; o.p.tab_pts = Some(vec![]); a.tab_edit = Some(o.id); a.doc.project.data.act = o.id;
             }
         }
         if let Some(n) = s.op {
-            if let Some(id) = a.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
-                a.project.data.act = id;
-                a.sel = a.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
-                a.collapsed = a.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+            if let Some(id) = a.doc.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
+                a.doc.project.data.act = id;
+                a.doc.sel = a.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
+                a.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
             }
         }
         for &n in &s.collapse {
-            if let Some(o) = a.project.data.ops.get(n.saturating_sub(1)) { a.collapsed.insert(o.id); }
+            if let Some(o) = a.doc.project.data.ops.get(n.saturating_sub(1)) { a.collapsed.insert(o.id); }
         }
         if let Some(v) = &s.show_setup {
             a.setup.start(v != "again");
@@ -562,17 +562,17 @@ impl App {
                 _ => putiacnc_core::sample::Kind::NamePlate,
             });
             if s.view.as_deref() == Some("3d") { a.view_tab = ViewTab::Preview; }
-            if s.air { for o in &mut a.project.data.ops { o.p.air = true; } }
+            if s.air { for o in &mut a.doc.project.data.ops { o.p.air = true; } }
             if s.no_paths { a.show_toolpath = false; }
         }
         if let Some(kind) = &s.show_rest {
-            let by = |a: &App, n: &str| a.project.data.tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
+            let by = |a: &App, n: &str| a.doc.project.data.tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
             if let (Some(big), Some(small)) = (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill")) {
                 let mut p = shapes::default_op_params(&big);
                 p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(small);
                 let narrow = kind == "narrow";
                 if narrow { p.rest = None; }
-                let d = &mut a.project.data;
+                let d = &mut a.doc.project.data;
                 d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
                 d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
                 d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
@@ -582,8 +582,8 @@ impl App {
         }
         if let Some(v) = &s.show_surface {
             if v == "add" {
-                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.project.data.tools).cloned() {
-                    let _ = putiacnc_core::surface::add_surfacing(&mut a.project.data, &putiacnc_core::surface::defaults(&t, false));
+                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.project.data.tools).cloned() {
+                    let _ = putiacnc_core::surface::add_surfacing(&mut a.doc.project.data, &putiacnc_core::surface::defaults(&t, false));
                     a.bump_edit_ver();
                 }
                 if s.view.as_deref() == Some("3d") { a.view_tab = ViewTab::Preview; }

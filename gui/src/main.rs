@@ -175,7 +175,7 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, ctx: &egui::Context) {
-        self.solo_op=self.solo_op.filter(|id|self.project.data.ops.iter().any(|o|o.id==*id));
+        self.solo_op=self.solo_op.filter(|id|self.doc.project.data.ops.iter().any(|o|o.id==*id));
         widgets::set_inches(ctx, self.disp_in);
         widgets::set_fractions(ctx, self.frac_in);
         widgets::set_card_notes(ctx, self.show_card_notes);
@@ -200,7 +200,7 @@ impl App {
 
         // window close button: ask first when there are unsaved changes
         if ctx.input(|i| i.viewport().close_requested()) { self.remember_workspace(true); }
-        if ctx.input(|i| i.viewport().close_requested()) && self.modified && !self.quit_ok {
+        if ctx.input(|i| i.viewport().close_requested()) && self.doc.modified && !self.quit_ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(app::Action::Quit);
         }
@@ -279,8 +279,8 @@ impl App {
         offset::dialog(ctx, self);
         align::popover(ctx, self);
         cleanup::dialog(ctx, self);
-        shortcuts::window(ctx, self);
-        about::window(ctx, self);
+        shortcuts::window(ctx, &mut self.shortcuts_open);
+        about::window(ctx, &mut self.about_open, &mut self.about_icon, &self.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, self);
         checkui::window(ctx, self);
@@ -313,8 +313,8 @@ impl App {
         if self.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
 
         let busy = ctx.input(|i| i.pointer.any_down());
-        if !busy && !ctx.wants_keyboard_input() { self.hist.open = false; }
-        if !busy { self.hist.classify(&self.project.data); }
+        if !busy && !ctx.wants_keyboard_input() { self.doc.hist.open = false; }
+        if !busy { self.doc.hist.classify(&self.doc.project.data); }
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
@@ -322,7 +322,7 @@ impl App {
             self.start_generation();
         }
 
-        let title = format!("{}{} - PutiaCNC", self.project.name, if self.modified { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.doc.project.name, if self.doc.modified { " *" } else { "" });
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
@@ -454,7 +454,7 @@ mod layout_tests {
 
     /// A busy project: clamps, a backdrop, and every kind of operation.
     fn busy(app: &mut App) {
-        let d = &mut app.project.data;
+        let d = &mut app.doc.project.data;
         for i in 0..3 { d.clamps.push(Clamp { x: -30.0 - i as f64, y: 60.0, w: 30.0, h: 30.0, height: 20.0 }); }
         d.backdrop = Some(Backdrop { name: "a long picture name for a backdrop.jpg".into(), x: 0.0, y: 0.0, w: 150.0, aspect: 0.7, opacity: 0.4, visible: true, locked: false, img: "".into() });
         let tool = d.tools[0].id.clone();
@@ -481,13 +481,13 @@ mod layout_tests {
                     if busy_too { busy(&mut app); }
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
                     // every operation in turn, with all the shapes selected, on each tab of the right panel
-                    let ops: Vec<i64> = app.project.data.ops.iter().map(|o| o.id).collect();
-                    app.sel = (0..app.project.data.loops.len()).collect();
+                    let ops: Vec<i64> = app.doc.project.data.ops.iter().map(|o| o.id).collect();
+                    app.doc.sel = (0..app.doc.project.data.loops.len()).collect();
                     for tab in [app::RightTab::Ops, app::RightTab::Gcode, app::RightTab::Info] {
                         app.tab = tab;
                         check(&ctx, &mut app, &format!("{what}, no operation, tab {tab:?}"));
                         for id in &ops {
-                            app.project.data.act = *id;
+                            app.doc.project.data.act = *id;
                             check(&ctx, &mut app, &format!("{what}, operation {id}, tab {tab:?}"));
                         }
                     }

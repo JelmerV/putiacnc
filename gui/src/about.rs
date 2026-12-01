@@ -1,6 +1,5 @@
 //! Help → About: what the app is, its version, licence and links, and a few things that help when reporting a problem.
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::App;
 use eframe::egui;
 
 /// This fork's repository (there is no project page yet: the repository stands in for it).
@@ -119,9 +118,9 @@ pub fn gl_summary(gl: &eframe::glow::Context) -> String {
     unsafe { format!("{} (OpenGL {})", gl.get_parameter_string(eframe::glow::RENDERER), gl.get_parameter_string(eframe::glow::VERSION)) }
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.about_open { return; }
-    if app.about_icon.is_none() { app.about_icon = icon_texture(ctx); }
+pub fn window(ctx: &egui::Context, open: &mut bool, icon: &mut Option<egui::TextureHandle>, gl_info: &str) {
+    if !*open { return; }
+    if icon.is_none() { *icon = icon_texture(ctx); }
     let mut close = false;
     egui::Window::new("About PutiaCNC").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "About PutiaCNC", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -131,7 +130,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         let head = ui.horizontal(|ui| {
             ui.add_space(6.0);
-            if let Some(t) = &app.about_icon { ui.image((t.id(), egui::vec2(64.0, 64.0))); }
+            if let Some(t) = icon.as_ref() { ui.image((t.id(), egui::vec2(64.0, 64.0))); }
             ui.add_space(8.0);
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new("PutiaCNC").size(22.0).strong());
@@ -155,7 +154,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             let github = match &mark { Some(t) => egui::Button::image_and_text(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(16.0, 16.0))), format!(" {}", tr("Source code"))), None => egui::Button::new(tr("Source code")) };
             if ui.add(github).on_hover_text(tr("The source code, on GitHub")).clicked() { let _ = open::that_detached(REPO_URL); }
             if ui.button(tr("Report a problem")).on_hover_text(tr("Opens the problem form on GitHub (an account is needed to post)")).clicked() { let _ = open::that_detached(format!("{REPO_URL}/issues/new?template=bug_report.yml")); }
-            if ui.button(tr("Copy system info")).on_hover_text(tr("Version, system, display and graphics driver, and config folder, for a bug report (no user or computer name)")).clicked() { let t = version_info(ctx, &app.gl_info); ctx.output_mut(|o| o.copied_text = t); }
+            if ui.button(tr("Copy system info")).on_hover_text(tr("Version, system, display and graphics driver, and config folder, for a bug report (no user or computer name)")).clicked() { let t = version_info(ctx, gl_info); ctx.output_mut(|o| o.copied_text = t); }
         });
         ui.add_space(8.0);
         egui::CollapsingHeader::new(egui::RichText::new(tr("Notices")).small().weak()).default_open(false).show(ui, |ui| {
@@ -166,7 +165,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         });
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.about_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
 }
 
 #[cfg(test)]

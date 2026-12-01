@@ -11,9 +11,9 @@ impl App {
         let stale = self.gen_stale();
         if !stale || self.output.is_none() { return None; }
         let mut memo = self.stale_memo.borrow_mut();
-        memo.get((self.out_ver, self.edit_ver, stale), || {
+        memo.get((self.out_ver, self.doc.edit_ver, stale), || {
             let from = self.out_from.as_ref()?;
-            Some(putiacnc_core::stale::stale_ops(from, &self.project.data))
+            Some(putiacnc_core::stale::stale_ops(from, &self.doc.project.data))
         }).clone()
     }
 
@@ -25,7 +25,7 @@ impl App {
         if self.scenes.stale_demo.is_some() && self.output.is_some() { return; }
         self.gen_pending = false;
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
-        let data = std::sync::Arc::new(self.project.data.clone());
+        let data = std::sync::Arc::new(self.doc.project.data.clone());
         self.gen_from = Some(std::sync::Arc::clone(&data));
         self.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
@@ -66,11 +66,12 @@ impl App {
     /// Works out the toolpath synchronously on the calling thread (tests only).
     #[cfg(test)]
     pub fn regenerate(&mut self) {
+        self.bump_edit_ver();
         self.gen_pending = false;
-        self.gen_from = Some(std::sync::Arc::new(self.project.data.clone()));
+        self.gen_from = Some(std::sync::Arc::new(self.doc.project.data.clone()));
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let t = std::time::Instant::now();
-        let r = putiacnc_core::pieces::generate_parts(&self.project.data, units);
+        let r = putiacnc_core::pieces::generate_parts(&self.doc.project.data, units);
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -81,7 +82,7 @@ impl App {
             Ok(parts) => {
                 self.out_from = self.gen_from.take();
                 if let Some(k) = self.scenes.stale_demo {
-                    if let Some(o) = self.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; self.bump_edit_ver(); }
+                    if let Some(o) = self.doc.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; self.bump_edit_ver(); }
                 }
                 let mut parts = parts.into_iter();
                 self.output = parts.next().map(|p| std::sync::Arc::new(p.out));
@@ -97,7 +98,7 @@ impl App {
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.gen_pending { return; }
         if let Some(o) = self.output.as_ref().map(std::sync::Arc::clone) {
-            let (data, ver) = (putiacnc_core::pieces::split(&self.project.data).0, self.out_ver);
+            let (data, ver) = (putiacnc_core::pieces::split(&self.doc.project.data).0, self.out_ver);
             // each plug piece is checked on its own, in its own coordinates
             let pieces: Vec<(putiacnc_core::model::ProjectData, std::sync::Arc<putiacnc_core::toolpath::Output>)> = self.pieces.iter().map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output))).collect();
             let debug_checks = self.scenes.debug_checks;

@@ -28,7 +28,7 @@ const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
 impl App {
     /// True when the selection holds a rectangle the fingers can be cut into.
     pub fn selection_has_rect(&self) -> bool {
-        self.sel.iter().any(|&i| self.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed()))
+        self.doc.sel.iter().any(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed()))
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
@@ -39,15 +39,15 @@ impl App {
 
     /// [`Self::finger_selection`] with the dogbones stopping `undercut` mm short of the slot corners, for a press fit.
     pub fn finger_selection_with(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>, undercut: f64) -> Option<String> {
-        let depth = self.project.data.stock.t;
-        let idx: Vec<usize> = self.sel.iter().copied().filter(|&i| self.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed())).collect();
+        let depth = self.doc.project.data.stock.t;
+        let idx: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed())).collect();
         if idx.is_empty() { return Some(tr("Select a rectangle first.").into()); }
         if edges.iter().all(|e| *e == Edge::Flat) { return Some(tr("Choose Tabs or Slots for at least one edge.").into()); }
-        let mut next_id = self.project.data.loops.iter().filter_map(|l| l.fj.as_ref().map(|s| s.id)).max().unwrap_or(0);
+        let mut next_id = self.doc.project.data.loops.iter().filter_map(|l| l.fj.as_ref().map(|s| s.id)).max().unwrap_or(0);
         let mut made: Vec<(usize, Vec<putiacnc_core::model::LoopData>)> = Vec::new();
         let mut dogs = 0;
         for &i in &idx {
-            let l = &self.project.data.loops[i];
+            let l = &self.doc.project.data.loops[i];
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
             let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone, undercut: (dogbone.is_some() && undercut > 0.0).then_some(undercut) };
@@ -59,15 +59,15 @@ impl App {
             made.push((i, ls));
         }
         if made.is_empty() { return None; }
-        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Finger joints"));
-        let d = &mut self.project.data;
+        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Finger joints"));
+        let d = &mut self.doc.project.data;
         let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
         let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
         for &i in removed.iter().rev() { d.loops.remove(i); }
         shapes::tabs_after_delete(&mut d.ops, &removed);
         let start = d.loops.len();
         d.loops.extend(new);
-        self.sel = (start..self.project.data.loops.len()).collect();
+        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
         self.touch();
         Some(if dogs > 0 { tr_n(dogs as u64, "Fingers cut, with {n} dogbone.", "Fingers cut, with {n} dogbones.") } else { tr("Fingers cut.").into() })
     }
@@ -77,8 +77,8 @@ impl App {
     /// Cuts the fingers again for the stock's thickness, in every set of shapes made by the Fingers tool that was cut for another one.
     /// Shapes that were changed since (resized, turned, edited) stay as they are and forget their fingers.
     pub fn refit_fingers(&mut self) {
-        let t = self.project.data.stock.t;
-        let d = &self.project.data;
+        let t = self.doc.project.data.stock.t;
+        let d = &self.doc.project.data;
         let mut ids: Vec<i64> = d.loops.iter().filter_map(|l| l.fj.as_ref().filter(|s| (s.depth - t).abs() > 1e-9).map(|s| s.id)).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -86,18 +86,18 @@ impl App {
         let mut changed = false;
         let mut msg = None;
         for id in ids {
-            let d = &self.project.data;
+            let d = &self.doc.project.data;
             let idx: Vec<usize> = (0..d.loops.len()).filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id)).collect();
             let group: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
             match joints::refit(&group, t) {
                 joints::Refit::Done(ls) if ls.len() == idx.len() => {
-                    let d = &mut self.project.data;
+                    let d = &mut self.doc.project.data;
                     for (&i, l) in idx.iter().zip(ls) { let ops = d.loops[i].ops.clone(); d.loops[i] = putiacnc_core::model::LoopData { ops, ..l }; }
                     changed = true;
                 }
-                joints::Refit::Done(_) => { for &i in &idx { self.project.data.loops[i].fj = None; } }
+                joints::Refit::Done(_) => { for &i in &idx { self.doc.project.data.loops[i].fj = None; } }
                 joints::Refit::Unfit => { msg = Some(tr_f("The fingers do not fit a material {t} mm thick: they stay as they were.", &[("t", &t)])); }
-                joints::Refit::Stale => { for &i in &idx { self.project.data.loops[i].fj = None; } }
+                joints::Refit::Stale => { for &i in &idx { self.doc.project.data.loops[i].fj = None; } }
             }
         }
         if changed { self.touch(); }
@@ -112,9 +112,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
     let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0)), crate::preview::bits(under)]).collect();
     app.preview("fingers", &key, move |a| a.finger_selection_with(edges, width, clearance, dog, under));
-    let pnote = app.ghost.note_of("fingers").filter(|_| !app.sel.is_empty()).map(String::from);
+    let pnote = app.ghost.note_of("fingers").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let has = app.selection_has_rect();
-    let thick = app.project.data.stock.t;
+    let thick = app.doc.project.data.stock.t;
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Finger joint").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Finger joint", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -127,7 +127,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("Dogbones make room in the slot corners for a round cutter."));
         }) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        ui.label(if app.sel.is_empty() { tr("Select a rectangle first.").to_string() } else if has { tr_f("Depth {t}: the thickness of the stock.", &[("t", &crate::widgets::fmt_len(ui, thick))]) } else { tr("The selection has no rectangle.").to_string() });
+        ui.label(if app.doc.sel.is_empty() { tr("Select a rectangle first.").to_string() } else if has { tr_f("Depth {t}: the thickness of the stock.", &[("t", &crate::widgets::fmt_len(ui, thick))]) } else { tr("The selection has no rectangle.").to_string() });
         ui.add_space(6.0);
         let lw = [tr("Bottom"), tr("Finger width"), tr("Clearance"), tr("Cutter"), tr("Undercut")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         egui::Grid::new("finger_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
@@ -181,17 +181,17 @@ mod tests {
     #[test]
     fn fingers_replace_a_rectangle_and_undo_restores_it() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
-        a.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
-        a.sel = [0].into_iter().collect();
+        a.doc.project.data.stock.t = 3.0;
+        a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
+        a.doc.sel = [0].into_iter().collect();
         assert!(a.selection_has_rect());
-        let n0 = a.project.data.loops[0].pts.len();
+        let n0 = a.doc.project.data.loops[0].pts.len();
         let msg = a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.05, None).unwrap();
         assert!(msg.contains("Fingers cut"), "{msg}");
-        assert!(a.project.data.loops[0].pts.len() > n0);
-        assert_eq!(a.project.data.loops[0].first_operation(), 1);
+        assert!(a.doc.project.data.loops[0].pts.len() > n0);
+        assert_eq!(a.doc.project.data.loops[0].first_operation(), 1);
         a.do_undo();
-        assert_eq!(a.project.data.loops[0].pts.len(), n0);
+        assert_eq!(a.doc.project.data.loops[0].pts.len(), n0);
         // slots with dogbones add reliefs
         let msg = a.finger_selection([Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.05, Some(3.0)).unwrap();
         assert!(msg.contains("dogbone"), "{msg}");
@@ -200,53 +200,53 @@ mod tests {
     #[test]
     fn nothing_to_cut_or_no_room_says_so() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
-        a.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0), shapes::new_circle([5.0, 5.0], 3.0, 0)];
-        a.sel = [1].into_iter().collect();
+        a.doc.project.data.stock.t = 3.0;
+        a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0), shapes::new_circle([5.0, 5.0], 3.0, 0)];
+        a.doc.sel = [1].into_iter().collect();
         assert!(!a.selection_has_rect());
         assert!(a.finger_selection([Edge::Tabs; 4], 10.0, 0.0, None).unwrap().contains("Select a rectangle"));
-        a.sel = [0].into_iter().collect();
+        a.doc.sel = [0].into_iter().collect();
         assert!(a.finger_selection([Edge::Flat; 4], 10.0, 0.0, None).unwrap().contains("at least one edge"));
         assert!(a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.0, None).unwrap().contains("do not fit"));
     }
 
     fn depth_of(a: &App) -> f64 {
         // how far the tabs of the bottom edge stand out below the rectangle's lower edge
-        let b = shapes::bbox_many(a.project.data.loops.iter()).unwrap();
+        let b = shapes::bbox_many(a.doc.project.data.loops.iter()).unwrap();
         20.0 - b[1]
     }
 
     #[test]
     fn changing_the_stock_thickness_cuts_the_fingers_again() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
-        a.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
-        a.sel = [0].into_iter().collect();
+        a.doc.project.data.stock.t = 3.0;
+        a.doc.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+        a.doc.sel = [0].into_iter().collect();
         a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
         assert!((depth_of(&a) - 3.0).abs() < 1e-6);
-        a.project.data.stock.t = 6.0;
+        a.doc.project.data.stock.t = 6.0;
         a.refit_fingers();
         assert!((depth_of(&a) - 6.0).abs() < 1e-6, "{}", depth_of(&a));
         // the same as cutting them for 6 mm in the first place
         let mut b = App::new(None);
-        b.project.data.stock.t = 6.0;
-        b.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
-        b.sel = [0].into_iter().collect();
+        b.doc.project.data.stock.t = 6.0;
+        b.doc.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+        b.doc.sel = [0].into_iter().collect();
         b.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
-        let pts = |a: &App| a.project.data.loops.iter().map(|l| l.pts.clone()).collect::<Vec<_>>();
+        let pts = |a: &App| a.doc.project.data.loops.iter().map(|l| l.pts.clone()).collect::<Vec<_>>();
         assert_eq!(pts(&a), pts(&b));
         // a shape that was moved follows too; one that was resized is left alone
-        let d = &mut a.project.data;
+        let d = &mut a.doc.project.data;
         for l in d.loops.iter_mut() { for c in l.pts.chunks_exact_mut(2) { c[0] += 5000; } }
         d.stock.t = 4.0;
         a.refit_fingers();
         assert!((depth_of(&a) - 4.0).abs() < 1e-6);
-        let d = &mut a.project.data;
+        let d = &mut a.doc.project.data;
         for l in d.loops.iter_mut() { for c in l.pts.chunks_exact_mut(2) { c[0] = c[0] * 11 / 10; } }
-        let before = a.project.data.loops.clone();
-        a.project.data.stock.t = 5.0;
+        let before = a.doc.project.data.loops.clone();
+        a.doc.project.data.stock.t = 5.0;
         a.refit_fingers();
-        assert_eq!(a.project.data.loops.iter().map(|l| &l.pts).collect::<Vec<_>>(), before.iter().map(|l| &l.pts).collect::<Vec<_>>());
-        assert!(a.project.data.loops.iter().all(|l| l.fj.is_none()));
+        assert_eq!(a.doc.project.data.loops.iter().map(|l| &l.pts).collect::<Vec<_>>(), before.iter().map(|l| &l.pts).collect::<Vec<_>>());
+        assert!(a.doc.project.data.loops.iter().all(|l| l.fj.is_none()));
     }
 }

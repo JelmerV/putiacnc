@@ -14,13 +14,13 @@ const COMMANDS:&[(Command,&str,&str)]=&[
 fn matches(query:&str,label:&'static str,aliases:&str)->bool{let hay=format!("{} {label} {aliases}",tr(label)).to_lowercase();query.to_lowercase().split_whitespace().all(|word|hay.contains(word))}
 /// Why a command cannot run now, if it cannot (the reasons are the ones the menus give).
 fn why(app:&App,c:Command)->Option<&'static str>{
- let d=&app.project.data;
+ let d=&app.doc.project.data;
  match c{
-  Command::MirrorX|Command::MirrorY=>putiacnc_core::why::editable(d,&app.sel).map(tr),
-  Command::Duplicate=>putiacnc_core::why::selection(d,&app.sel).map(tr),
-  Command::Pocket=>putiacnc_core::why::add_operation(d,&app.sel,"pocket").map(tr),
-  Command::Profile=>putiacnc_core::why::add_operation(d,&app.sel,"outside").map(tr),
-  Command::Undo=>putiacnc_core::why::undo(app.hist.can_undo(crate::app::Scope::All)).map(tr),
+  Command::MirrorX|Command::MirrorY=>putiacnc_core::why::editable(d,&app.doc.sel).map(tr),
+  Command::Duplicate=>putiacnc_core::why::selection(d,&app.doc.sel).map(tr),
+  Command::Pocket=>putiacnc_core::why::add_operation(d,&app.doc.sel,"pocket").map(tr),
+  Command::Profile=>putiacnc_core::why::add_operation(d,&app.doc.sel,"outside").map(tr),
+  Command::Undo=>putiacnc_core::why::undo(app.doc.hist.can_undo(crate::app::Scope::All)).map(tr),
   Command::Export=>putiacnc_core::why::toolpath(app.output.is_some(),false,app.gen_error.as_deref()).map(tr),
   Command::Compare=>crate::compareui::why_not(app),
   _=>None,
@@ -32,7 +32,7 @@ pub fn keyboard(ctx:&egui::Context,app:&mut App){
 }
 fn execute(ctx:&egui::Context,app:&mut App,c:Command){match c{
  Command::MirrorX=>app.mirror_selection(true),Command::MirrorY=>app.mirror_selection(false),Command::Duplicate=>app.duplicate_selection(),Command::Undo=>app.do_undo(),
- Command::Pocket|Command::Profile=>{let kind=if c==Command::Pocket{"pocket"}else{"outside"};if let Some(why)=shapes::tool_missing(&app.project.data,kind){app.note=Some(why.to_string());return;}app.hist.record(&app.project.data);shapes::add_operation(&mut app.project.data,&app.sel,kind);app.touch();app.show_right=true;app.tab=RightTab::Ops;},
+ Command::Pocket|Command::Profile=>{let kind=if c==Command::Pocket{"pocket"}else{"outside"};if let Some(why)=shapes::tool_missing(&app.doc.project.data,kind){app.note=Some(why.to_string());return;}app.doc.hist.record(&app.doc.project.data);shapes::add_operation(&mut app.doc.project.data,&app.doc.sel,kind);app.touch();app.show_right=true;app.tab=RightTab::Ops;},
  Command::Stock=>{app.show_left=true;let mut folded=crate::widgets::sidebar_collapsed(ctx);folded.retain(|s|s!="stock");crate::widgets::set_sidebar_collapsed(ctx,folded);},Command::Fit=>{app.fit_pending=true;app.fit3d_pending=true;},
  Command::Save=>app.save(),Command::Open=>app.open_dialog(),Command::New=>app.request(Action::New),Command::Export=>app.export_gcode_dialog(),Command::Toolpaths=>app.show_toolpath= !app.show_toolpath,Command::History=>app.history_open=true,Command::Compare=>app.compare_open=true,
  Command::Select|Command::Rect|Command::Ellipse|Command::Measure=>{crate::canvas::choose_tool(app,match c{Command::Rect=>Mode::Rect,Command::Ellipse=>Mode::Ellipse,Command::Measure=>Mode::Measure,_=>Mode::Select});}
@@ -67,15 +67,15 @@ pub fn window(ctx:&egui::Context,app:&mut App){
 }
 #[cfg(test)]mod tests{use super::*;
  #[test]fn enter_runs_the_filtered_command_before_text_edit_consumes_it(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.commands.open=true;app.commands.query="add pocket".into();app.sel.insert(0);
-  app.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();let count=app.project.data.ops.len();
+  let ctx=egui::Context::default();let mut app=App::new(None);app.commands.open=true;app.commands.query="add pocket".into();app.doc.sel.insert(0);
+  app.doc.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();let count=app.doc.project.data.ops.len();
   for _ in 0..3{let _=ctx.run(Default::default(),|ctx|window(ctx,&mut app));}
   let _=ctx.run(egui::RawInput{events:vec![egui::Event::Key{key:Key::Enter,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE}],..Default::default()},|ctx|window(ctx,&mut app));
-  assert!(!app.commands.open);assert_eq!(app.project.data.ops.len(),count+1);assert_eq!(app.project.data.loops.len(),2);app.do_undo();assert_eq!(app.project.data.ops.len(),count);
+  assert!(!app.commands.open);assert_eq!(app.doc.project.data.ops.len(),count+1);assert_eq!(app.doc.project.data.loops.len(),2);app.do_undo();assert_eq!(app.doc.project.data.ops.len(),count);
  }
  #[test]fn drawing_command_leaves_node_edit_and_selection_tools(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.node_edit=Some(0);app.sel.insert(0);app.offset_open=true;
-  execute(&ctx,&mut app,Command::Rect);assert_eq!(app.mode,Mode::Rect);assert!(app.node_edit.is_none()&&app.sel.is_empty());assert!(!app.offset_open);
+  let ctx=egui::Context::default();let mut app=App::new(None);app.node_edit=Some(0);app.doc.sel.insert(0);app.offset_open=true;
+  execute(&ctx,&mut app,Command::Rect);assert_eq!(app.mode,Mode::Rect);assert!(app.node_edit.is_none()&&app.doc.sel.is_empty());assert!(!app.offset_open);
  }
  #[test]fn search_aliases_and_selection_guards(){assert!(matches("flip x","Mirror horizontally","flip horizontal x"));assert!(matches("pocket","Add pocket operation","cut"));assert!(!matches("pocket drill","Add pocket operation","cut"));let app=App::new(None);assert!(!enabled(&app,Command::MirrorX));assert!(!enabled(&app,Command::Pocket));assert!(enabled(&app,Command::Stock));}
 }

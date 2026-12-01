@@ -21,14 +21,14 @@ impl Default for SurfaceTool {
 impl App {
     /// Adds the surfacing operation, as the dialog set it. With `fill_area` the stock becomes the size of the machine's work area first.
     pub fn add_surface(&mut self, spec: &SurfaceSpec, fill_area: bool) -> Option<String> {
-        let mut d = self.project.data.clone();
+        let mut d = self.doc.project.data.clone();
         if fill_area {
             if let Some(m) = d.machine.clone() { d.stock.w = m.x; d.stock.h = m.y; }
         }
         match surface::add_surfacing(&mut d, spec) {
             Ok(_) => {
-                self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Surface the stock"));
-                self.project.data = d;
+                self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Surface the stock"));
+                self.doc.project.data = d;
                 self.touch();
                 Some(if spec.first { tr("Surfacing added: it runs first.").into() } else { tr("Surfacing added: it runs last.").into() })
             }
@@ -40,12 +40,12 @@ impl App {
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.surface.open { if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "surface") { app.tool_note = None; } return; }
     if app.surface.spec.is_none() {
-        let tool = surface::suggest_tool(&app.project.data.tools).cloned();
+        let tool = surface::suggest_tool(&app.doc.project.data.tools).cloned();
         app.surface.spec = tool.map(|t| surface::defaults(&t, false));
     }
-    let tools = app.project.data.tools.clone();
+    let tools = app.doc.project.data.tools.clone();
     // the tools in the machine's tool rack (with their slot): offered first in the cutter picker
-    let rack: Vec<(String, u16)> = app.project.data.machine.as_ref().map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)).collect()).unwrap_or_default();
+    let rack: Vec<(String, u16)> = app.doc.project.data.machine.as_ref().map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)).collect()).unwrap_or_default();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Surface").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Surface", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -61,8 +61,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         let lw = [tr("Cutter"), tr("Depth"), tr("Pass depth"), tr("Stepover")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         let spoil = app.surface.spoil;
-        let area = app.project.data.machine.as_ref().map(|m| (m.x, m.y));
-        let note = if spoil { tr_f("The stock is {w} × {h}: change it in Stock if the bed is bigger.", &[("w", &crate::widgets::fmt_len(ui, app.project.data.stock.w)), ("h", &crate::widgets::fmt_len(ui, app.project.data.stock.h))]) } else { String::new() };
+        let area = app.doc.project.data.machine.as_ref().map(|m| (m.x, m.y));
+        let note = if spoil { tr_f("The stock is {w} × {h}: change it in Stock if the bed is bigger.", &[("w", &crate::widgets::fmt_len(ui, app.doc.project.data.stock.w)), ("h", &crate::widgets::fmt_len(ui, app.doc.project.data.stock.h))]) } else { String::new() };
         match app.surface.spec.as_mut() {
             None => { ui.label(tr("Add a flat cutter in the tool library first.")); }
             Some(s) => {
@@ -118,23 +118,23 @@ mod tests {
     #[test]
     fn surfacing_is_added_and_undone() {
         let mut a = App::new(None);
-        a.project.data.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice { surfacing: true, ..Default::default() });
-        let t = surface::suggest_tool(&a.project.data.tools).unwrap().clone();
+        a.doc.project.data.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice { surfacing: true, ..Default::default() });
+        let t = surface::suggest_tool(&a.doc.project.data.tools).unwrap().clone();
         let spec = surface::defaults(&t, false);
-        let (n, o) = (a.project.data.loops.len(), a.project.data.ops.len());
+        let (n, o) = (a.doc.project.data.loops.len(), a.doc.project.data.ops.len());
         assert!(a.run_tool("surface", |a| a.add_surface(&spec, false)));
-        assert_eq!((a.project.data.loops.len(), a.project.data.ops.len()), (n + 1, o + 1));
+        assert_eq!((a.doc.project.data.loops.len(), a.doc.project.data.ops.len()), (n + 1, o + 1));
         a.do_undo();
-        assert_eq!((a.project.data.loops.len(), a.project.data.ops.len()), (n, o));
+        assert_eq!((a.doc.project.data.loops.len(), a.doc.project.data.ops.len()), (n, o));
     }
 
     #[test]
     fn a_missing_cutter_changes_nothing() {
         let mut a = App::new(None);
         let spec = SurfaceSpec { tool: "nope".into(), depth: 0.5, pass: 0.5, stepover: 60.0, first: true, air: false };
-        let n = a.project.data.loops.len();
+        let n = a.doc.project.data.loops.len();
         assert!(!a.run_tool("surface", |a| a.add_surface(&spec, false)));
-        assert_eq!(a.project.data.loops.len(), n);
+        assert_eq!(a.doc.project.data.loops.len(), n);
         assert!(a.tool_note.is_some());
     }
 }

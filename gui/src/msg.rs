@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn nothing_to_export_is_a_warning_not_an_error() {
         let mut a = crate::app::App::new(None);
-        a.project.data.ops.clear();
+        a.doc.project.data.ops.clear();
         a.export_gcode_dialog();
         assert!(a.error.is_some());
         assert_eq!(a.banner_level_now(), Level::Warning);

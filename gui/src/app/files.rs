@@ -9,19 +9,19 @@ impl App {
     pub fn open(&mut self, path: &str) {
         self.error = None;
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| load_project(&s)) {
-            Ok(p) => { self.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); self.restore_workspace(path); self.saved_data = Some(self.project.data.clone()); }
+            Ok(p) => { self.doc.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.prefs.recent, path); self.restore_workspace(path); self.doc.saved_data = Some(self.doc.project.data.clone()); }
             Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.prefs.recent.retain(|r| r != path); }
         }
     }
 
     pub fn file_name(&self) -> String {
-        if self.path.is_empty() { "Untitled".into() }
-        else { std::path::Path::new(&self.path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.path.clone()) }
+        if self.doc.path.is_empty() { "Untitled".into() }
+        else { std::path::Path::new(&self.doc.path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.doc.path.clone()) }
     }
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
-        if self.modified { self.pending = Some(a); } else { self.perform(a); }
+        if self.doc.modified { self.pending = Some(a); } else { self.perform(a); }
     }
 
     pub fn perform(&mut self, a: Action) {
@@ -30,12 +30,12 @@ impl App {
         self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
-            Action::Open(p) => { self.path = p.clone(); self.open(&p); }
+            Action::Open(p) => { self.doc.path = p.clone(); self.open(&p); }
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.recovery.restore(&path) {
                 Ok(project)=>{
                     let recovery=std::mem::take(&mut self.recovery);
-                    self.project=project;self.path.clear();self.reset_after_load();self.mode=Mode::Select;self.modified=true;
+                    self.doc.project=project;self.doc.path.clear();self.reset_after_load();self.mode=Mode::Select;self.doc.modified=true;
                     self.recovery=recovery;
                 }
                 Err(error)=>self.say(Level::Error,error),
@@ -94,12 +94,12 @@ impl App {
                 p = project_save_path(p);
                 // a project that has no name of its own yet takes the file's: the name stays the user's to change later, a name given
                 // before is kept
-                if project_unnamed(&self.project.name) {
-                    if let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty()) { self.project.name = stem; }
+                if project_unnamed(&self.doc.project.name) {
+                    if let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty()) { self.doc.project.name = stem; }
                 }
-                self.path = p.display().to_string();
+                self.doc.path = p.display().to_string();
                 self.write_project();
-                if !self.modified { if let Some(a) = self.after_save.take() { self.perform(a); } }
+                if !self.doc.modified { if let Some(a) = self.after_save.take() { self.perform(a); } }
                 self.after_save = None;
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
@@ -132,8 +132,8 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        let name = if self.project.name.trim().is_empty() { "project".to_string() } else { self.project.name.trim().to_string() };
-        let dir = if self.path.is_empty() { crate::prefs::existing_dir(&self.prefs.dir_project) } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) };
+        let name = if self.doc.project.name.trim().is_empty() { "project".to_string() } else { self.doc.project.name.trim().to_string() };
+        let dir = if self.doc.path.is_empty() { crate::prefs::existing_dir(&self.prefs.dir_project) } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION]).set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
@@ -143,7 +143,7 @@ impl App {
 
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
-        if self.path.trim().is_empty() { self.save_as_dialog(); } else { self.write_project(); }
+        if self.doc.path.trim().is_empty() { self.save_as_dialog(); } else { self.write_project(); }
     }
 
     pub fn import_dialog(&mut self) {
@@ -180,14 +180,14 @@ impl App {
 
     /// Open the picture dialog of a Photo V-carve: the picture is the tone map of a Photo V-carve operation.
     pub fn import_picture_photo(&mut self, path: &str) {
-        let st = &self.project.data.stock;
+        let st = &self.doc.project.data.stock;
         let stock = (st.w, st.h, st.t);
         self.picrelief.load(path, stock);
     }
 
     /// Open the picture in the trace dialog; the shapes are placed when the user accepts.
     pub fn import_trace(&mut self, path: &str, link: Option<(f64, f64, f64)>) {
-        let st = (self.project.data.stock.w, self.project.data.stock.h);
+        let st = (self.doc.project.data.stock.w, self.doc.project.data.stock.h);
         let saved = self.prefs.trace.clone();
         self.trace.load(path, st, saved);
         self.trace.link = link;
@@ -197,7 +197,7 @@ impl App {
     pub fn place_backdrop(&mut self, path: &str) -> Option<(f64, f64, f64)> {
         let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "picture".into());
         let bytes = match std::fs::read(path) { Ok(b) => b, Err(e) => { self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); return None } };
-        let st = &self.project.data.stock;
+        let st = &self.doc.project.data.stock;
         let probe = match putiacnc_core::backdrop::Backdrop::from_bytes(&name, &bytes, st.w, 0.0, 0.0) { Ok(b) => b, Err(e) => { self.say(Level::Error, e); return None } };
         let w = ((st.w).min(st.h / probe.aspect) * 10.0).floor() / 10.0;
         let mut bd = probe;
@@ -205,8 +205,8 @@ impl App {
         bd.x = ((st.w - w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
         let at = (bd.x, bd.y, bd.w);
-        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Place backdrop picture"));
-        self.project.data.backdrop = Some(bd);
+        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Place backdrop picture"));
+        self.doc.project.data.backdrop = Some(bd);
         self.touch();
         Some(at)
     }
@@ -223,10 +223,10 @@ impl App {
     /// Put a height map on the stock, centred, and scaled down (keeping its proportions) when it is bigger than the stock.
     pub fn place_relief(&mut self, rel: putiacnc_core::model::Relief) {
         let mut rel = rel;
-        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Import 3D model"));
+        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Import 3D model"));
         let (mw, mh) = rel.size();
         let mut note = vec![tr_f("Imported {name}: {w} × {h} × {z} mm.", &[("name", &rel.name), ("w", &format!("{:.1}", mw)), ("h", &format!("{:.1}", mh)), ("z", &format!("{:.1}", rel.zmax))])];
-        let st = &self.project.data.stock;
+        let st = &self.doc.project.data.stock;
         if mw > st.w || mh > st.h {
             rel.scale = (st.w / mw).min(st.h / mh);
             note.push(tr_f("Scaled down to {pct}% to fit the stock ({w} × {h} mm); change the size with Width in the Imported section.", &[("pct", &format!("{:.0}", rel.scale * 100.0)), ("w", &format!("{:.1}", rel.size().0)), ("h", &format!("{:.1}", rel.size().1))]));
@@ -234,7 +234,7 @@ impl App {
         let (mw, mh) = rel.size();
         rel.x = (st.w - mw) / 2.0;
         rel.y = (st.h - mh) / 2.0;
-        self.project.data.relief = Some(rel);
+        self.doc.project.data.relief = Some(rel);
         self.say(Level::Info, note.join(" "));
         self.touch();
     }
@@ -264,12 +264,12 @@ impl App {
         if imp.loops.is_empty() { self.say(crate::app::Level::Warning, imp.warnings.join(" ")); return; }
         let Some(b) = shapes::bbox_many(imp.loops.iter()) else { return };
         let (bw, bh) = (b[2] - b[0], b[3] - b[1]);
-        let st = &self.project.data.stock;
+        let st = &self.doc.project.data.stock;
         let (ox, oy) = if let Some(o) = self.place_origin.take() { (o[0], o[1]) }
             else if bw <= st.w && bh <= st.h { ((st.w - bw) / 2.0 - b[0], (st.h - bh) / 2.0 - b[1]) } else { (-b[0], -b[1]) };
         let mut note = imp.warnings.clone();
         let mut sentences: Vec<(super::NoteUntil, String)> = Vec::new();
-        let gid = self.project.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        let gid = self.doc.project.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
         let open = putiacnc_core::cleanup::open_count(&imp.loops);
         if open > 0 {
             note.push(putiacnc_core::i18n::tr_n(open as u64, "{n} open contour (loose ends are marked): Modify > Clean up drawing can join it.", "{n} open contours (loose ends are marked): Modify > Clean up drawing can join them."));
@@ -280,14 +280,14 @@ impl App {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
             sentences.push((super::NoteUntil::Fits(gid), note.last().cloned().unwrap_or_default()));
         }
-        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]));
+        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]));
         let op = 0;
-        let start = self.project.data.loops.len();
-        self.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name: gname, locked: false, text: None });
+        let start = self.doc.project.data.loops.len();
+        self.doc.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name: gname, locked: false, text: None });
         // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
         // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
         let ids: Vec<i64> = imp.layers.iter().map(|il| {
-            let d = &mut self.project.data;
+            let d = &mut self.doc.project.data;
             if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) { return l.id; }
             let id = d.add_layer(&il.name);
             if let Some(l) = d.layer_mut(id) {
@@ -302,9 +302,9 @@ impl App {
             l.set_operation(op);
             l.grp = Some(gid);
             l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) { Some(0) => None, Some(id) => Some(id), None => self.new_shape_layer() };
-            self.project.data.loops.push(l);
+            self.doc.project.data.loops.push(l);
         }
-        self.sel = (start..self.project.data.loops.len()).collect();
+        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
         self.mode = Mode::Select;
         if note.is_empty() { self.error = None; } else { self.say(Level::Warning, note.join(" ")); }
         self.notes = sentences;
@@ -336,7 +336,7 @@ impl App {
     /// Freezes the current toolpath, plug pieces and project snapshot for Export or Setup sheet.
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let output = self.output.as_ref().map(std::sync::Arc::clone)?;
-        let data = self.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.project.data.clone()));
+        let data = self.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.project.data.clone()));
         let split = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         Some(ExportSnapshot {
@@ -345,7 +345,7 @@ impl App {
             data,
             units,
             split,
-            name: self.project.name.clone(),
+            name: self.doc.project.name.clone(),
         })
     }
 
@@ -409,7 +409,7 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
-        if self.output.is_none() && (self.project.data.ops.is_empty() || !self.gen_stale()) {
+        if self.output.is_none() && (self.doc.project.data.ops.is_empty() || !self.gen_stale()) {
             self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into());
             return;
         }
@@ -433,9 +433,9 @@ impl App {
             return;
         };
         self.setup_snap = Some(snap);
-        let name = if self.project.name.trim().is_empty() { "job".to_string() } else { self.project.name.trim().to_string() };
+        let name = if self.doc.project.name.trim().is_empty() { "job".to_string() } else { self.doc.project.name.trim().to_string() };
         let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
-            .or_else(|| if self.path.is_empty() { None } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) })
+            .or_else(|| if self.doc.path.is_empty() { None } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) })
             .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
         self.spawn_dialog(DlgKind::SetupSheet, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("Web page"), &["html"]).set_file_name(format!("{name} setup sheet.html"));
@@ -463,14 +463,14 @@ impl App {
     }
 
     pub fn can_split(&self) -> bool {
-        putiacnc_core::split::groups(&self.project.data, putiacnc_core::split::Split::PerOperation).len() >= 2
+        putiacnc_core::split::groups(&self.doc.project.data, putiacnc_core::split::Split::PerOperation).len() >= 2
     }
 
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
-        let name = if self.project.name.trim().is_empty() { "output".to_string() } else { self.project.name.trim().to_string() };
+        let name = if self.doc.project.name.trim().is_empty() { "output".to_string() } else { self.doc.project.name.trim().to_string() };
         let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
-            .or_else(|| if self.path.is_empty() { None } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) })
+            .or_else(|| if self.doc.path.is_empty() { None } else { std::path::Path::new(&self.doc.path).parent().map(|d| d.to_path_buf()) })
             .or_else(|| crate::prefs::existing_dir(&self.prefs.dir_project));
         let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
@@ -483,12 +483,12 @@ impl App {
     }
 
     pub(crate) fn write_project(&mut self) {
-        let mut p = self.project.clone();
+        let mut p = self.doc.project.clone();
         // a project file only carries the tools its operations use (and no embedded G-code)
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
-        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.path), s.as_bytes()).map_err(|e| e.to_string())) {
-            Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.saved_data = Some(self.project.data.clone()); }
+        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.doc.path), s.as_bytes()).map_err(|e| e.to_string())) {
+            Ok(()) => { self.recovery.clear(); self.doc.modified = false; self.error = None; let p = self.doc.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.doc.saved_data = Some(self.doc.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
         }
     }
@@ -527,26 +527,26 @@ mod saved_project_tests {
     #[test]
     fn save_as_writes_putia_and_older_file_names_still_open() {
         let mut a = App::new(None);
-        a.project = load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        a.doc.project = load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap();
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("putia-save-{unique}"));
         a.finish_dialog(DlgKind::SaveAs, path.clone());
         let saved = path.with_extension("putia");
-        assert_eq!(std::path::Path::new(&a.path), saved);
-        assert_eq!(a.project.name, load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap().name, "a project that has a name keeps it");
-        assert!(!a.modified);
+        assert_eq!(std::path::Path::new(&a.doc.path), saved);
+        assert_eq!(a.doc.project.name, load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap().name, "a project that has a name keeps it");
+        assert!(!a.doc.modified);
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
-        assert_eq!(reopened.project.data.loops,a.project.data.loops);
-        assert_eq!(reopened.project.data.ops,a.project.data.ops);
+        assert_eq!(reopened.doc.project.data.loops,a.doc.project.data.loops);
+        assert_eq!(reopened.doc.project.data.ops,a.doc.project.data.ops);
         for extension in ["putiacnc", "json"] {
             let older = path.with_extension(extension);
             std::fs::copy(&saved, &older).unwrap();
             reopened.perform(Action::Open(older.to_str().unwrap().to_string()));
-            assert_eq!(reopened.project.data.loops, a.project.data.loops);
-            assert_eq!(reopened.project.data.ops, a.project.data.ops);
+            assert_eq!(reopened.doc.project.data.loops, a.doc.project.data.loops);
+            assert_eq!(reopened.doc.project.data.ops, a.doc.project.data.ops);
             reopened.save();
-            assert_eq!(std::path::Path::new(&reopened.path), older, "Save preserves the existing file name");
+            assert_eq!(std::path::Path::new(&reopened.doc.path), older, "Save preserves the existing file name");
             load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
             std::fs::remove_file(older).unwrap();
         }
@@ -556,13 +556,13 @@ mod saved_project_tests {
     #[test]
     fn saved_project_omits_gcode_and_older_files_with_gcode_still_open() {
         let mut a = App::new(None);
-        a.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
+        a.doc.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
         a.start_generation();
         a.finish_generation();
         assert!(a.output.is_some());
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
-        a.path = path.display().to_string();
+        a.doc.path = path.display().to_string();
         a.write_project();
         let json = std::fs::read_to_string(&path).unwrap();
         let val: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -571,29 +571,29 @@ mod saved_project_tests {
         let mut legacy = val;
         legacy["data"]["gcode"] = serde_json::Value::String("G0 X10 Y10\nM2".into());
         let loaded = load_project(&serde_json::to_string(&legacy).unwrap()).unwrap();
-        assert_eq!(loaded.data.loops, a.project.data.loops);
-        assert_eq!(loaded.data.ops, a.project.data.ops);
+        assert_eq!(loaded.data.loops, a.doc.project.data.loops);
+        assert_eq!(loaded.data.ops, a.doc.project.data.ops);
         std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn save_after_edit_returns_immediately_without_waiting_for_generation() {
         let mut a = App::new(None);
-        a.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
+        a.doc.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("putia-fast-save-{unique}.putia"));
-        a.path = path.display().to_string();
+        a.doc.path = path.display().to_string();
         // Attach a pending generation job that never completes; Save must not block on it.
         let (_tx, pending) = crate::jobs::Job::pending();
         a.gen_job = Some(pending);
-        a.project.data.stock.t += 3.0;
+        a.doc.project.data.stock.t += 3.0;
         a.touch();
         assert!(a.gen_stale());
         a.save();
-        assert!(!a.modified, "Save succeeded immediately");
+        assert!(!a.doc.modified, "Save succeeded immediately");
         assert!(a.gen_stale(), "Save did not wait for or consume the running generation");
         let reopened = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        assert_eq!(reopened.data.stock.t, a.project.data.stock.t);
+        assert_eq!(reopened.data.stock.t, a.doc.project.data.stock.t);
         std::fs::remove_file(path).unwrap();
     }
 }
@@ -607,17 +607,17 @@ mod project_name_tests {
         let dir = std::env::temp_dir();
         for start in ["", "Untitled"] {
             let mut a = App::new(None);
-            a.project.name = start.into();
+            a.doc.project.name = start.into();
             let path = dir.join(format!("Garden sign {unique}"));
             a.finish_dialog(DlgKind::SaveAs, path.clone());
-            assert_eq!(a.project.name, format!("Garden sign {unique}"));
+            assert_eq!(a.doc.project.name, format!("Garden sign {unique}"));
             let saved = path.with_extension("putia");
-            assert_eq!(load_project(&std::fs::read_to_string(&saved).unwrap()).unwrap().name, a.project.name, "the file carries the name");
+            assert_eq!(load_project(&std::fs::read_to_string(&saved).unwrap()).unwrap().name, a.doc.project.name, "the file carries the name");
             // renamed afterwards: Save As to another file keeps the name the user gave
-            a.project.name = "Sign for Anna".into();
+            a.doc.project.name = "Sign for Anna".into();
             let other = dir.join(format!("copy {unique}"));
             a.finish_dialog(DlgKind::SaveAs, other.clone());
-            assert_eq!(a.project.name, "Sign for Anna");
+            assert_eq!(a.doc.project.name, "Sign for Anna");
             std::fs::remove_file(saved).unwrap();
             std::fs::remove_file(other.with_extension("putia")).unwrap();
         }

@@ -13,7 +13,7 @@ use putiacnc_core::{model::Operation, shapes};
 /// A pocket of `n` circles on a grid, cut with a 1 mm tool at 20 % stepover in 0.5 mm passes: a lot of short moves.
 fn busy_project(n: usize) -> App {
     let mut a = App::new(None);
-    let d = &mut a.project.data;
+    let d = &mut a.doc.project.data;
     d.stock.w = 300.0; d.stock.h = 200.0; d.stock.t = 12.0;
     d.tools[0].dia = 1.0; d.tools[0].so = 20.0; d.tools[0].pd = 0.5;
     let tool = d.tools[0].id.clone();
@@ -152,7 +152,7 @@ fn grid_project(n: usize) -> App {
     let mut a = App::new(None);
     let cols = (n as f64).sqrt().ceil().max(1.0) as usize;
     let rows = n.div_ceil(cols);
-    let d = &mut a.project.data;
+    let d = &mut a.doc.project.data;
     d.stock.w = (cols as f64 * 12.0 + 20.0).max(100.0);
     d.stock.h = (rows as f64 * 12.0 + 20.0).max(100.0);
     d.stock.t = 12.0;
@@ -222,7 +222,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let t0 = std::time::Instant::now();
         let _ = ctx.run(inp, |ctx| {
             egui::SidePanel::left("perf_obj").exact_width(394.0).show(ctx, |ui| {
-                crate::objlist::section(ui, &mut a.project.data, &mut a.sel, a.edit_ver, &mut changed);
+                crate::objlist::section(ui, &mut a.doc.project.data, &mut a.doc.sel, a.doc.edit_ver, &mut changed);
             });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -237,8 +237,8 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     }
 
     // updating state: toolpath on screen is stale while a new one is pending
-    let saved_depth = a.project.data.ops[0].p.depth;
-    a.project.data.ops[0].p.depth = saved_depth + 1.0;
+    let saved_depth = a.doc.project.data.ops[0].p.depth;
+    a.doc.project.data.ops[0].p.depth = saved_depth + 1.0;
     a.bump_edit_ver();
     a.gen_pending = true;
     // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
@@ -247,11 +247,11 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     let updating: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
     a.gen_job = None;
     a.gen_pending = false;
-    a.project.data.ops[0].p.depth = saved_depth;
+    a.doc.project.data.ops[0].p.depth = saved_depth;
     a.bump_edit_ver();
 
     // all shapes selected
-    a.sel = (0..n).collect();
+    a.doc.sel = (0..n).collect();
     let all_sel: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
 
     Split2d {
@@ -317,7 +317,7 @@ fn export_wait_baseline() {
     a.checks.clear();
     a.checks_ver = a.out_ver;
     // Edit right before pressing Export: Export opens immediately without waiting for generation.
-    a.project.data.stock.t += 1.0;
+    a.doc.project.data.stock.t += 1.0;
     a.touch();
     let t0 = std::time::Instant::now();
     a.export_gcode_dialog();
@@ -351,7 +351,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
     // Capture the snapshot as pressing Export… does, then make an edit while the file dialog is open.
     let snap = a.capture_export_snapshot().expect("snapshot");
     a.export_snap = Some(snap);
-    a.project.data.ops[0].p.depth += 2.0;
+    a.doc.project.data.ops[0].p.depth += 2.0;
     a.touch();
     a.export_gcode_dialog();
     assert!(a.export_open);

@@ -66,19 +66,19 @@ fn text_of(s: &egui::Shape, out: &mut Vec<String>) {
 fn project() -> App {
     let mut a = App::new(None);
     a.tab = crate::app::RightTab::Ops;
-    a.project.data.loops.clear();
-    a.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
-    a.project.data.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
+    a.doc.project.data.loops.clear();
+    a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+    a.doc.project.data.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
     a
 }
 
 /// Makes the last operation the active one, with its shapes selected and the others folded: its card is open.
 fn open_last_op(a: &mut App) {
     a.touch();
-    if let Some(id) = a.project.data.ops.last().map(|o| o.id) {
-        a.project.data.act = id;
-        a.sel = a.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
-        a.collapsed = a.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+    if let Some(id) = a.doc.project.data.ops.last().map(|o| o.id) {
+        a.doc.project.data.act = id;
+        a.doc.sel = a.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
+        a.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
     }
 }
 
@@ -287,9 +287,9 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
     a.machines_open = true;
-    let id = a.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
+    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
     if let Some(m) = a.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
-    if let Some(m) = a.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
+    if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
     let mut rig = Rig::new();
     rig.settle(&mut a);
     rig.pointer = None;
@@ -315,9 +315,9 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
 fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     let mut a = project();
     a.machines_open = true;
-    let id = a.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
+    let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.machines.def.clone());
     if let Some(m) = a.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
-    if let Some(m) = a.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
+    if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
     let r = check_scene("machines-holder", &mut a, true);
     assert!(r.0 >= 6, "only {} pairs found", r.0);
 }
@@ -391,7 +391,7 @@ fn the_tool_window_shows_help_on_labels_and_fields() {
 
 #[test]
 fn every_tool_shape_in_the_tool_window() {
-    let ids: Vec<String> = project().project.data.tools.iter().map(|t| t.id.clone()).collect();
+    let ids: Vec<String> = project().doc.project.data.tools.iter().map(|t| t.id.clone()).collect();
     assert!(!ids.is_empty());
     for (i, id) in ids.iter().enumerate() {
         let mut a = project();
@@ -404,10 +404,10 @@ fn every_tool_shape_in_the_tool_window() {
 #[test]
 fn the_small_dialogs_show_help_on_labels_and_fields() {
     for (name, setup) in [
-        ("array", (|a: &mut App| { a.array.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }) as fn(&mut App)),
-        ("corners", |a: &mut App| { a.corners.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }),
+        ("array", (|a: &mut App| { a.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }) as fn(&mut App)),
+        ("corners", |a: &mut App| { a.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
         ("clean", |a: &mut App| { a.clean.open = true; }),
-        ("offset", |a: &mut App| { a.offset_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }),
+        ("offset", |a: &mut App| { a.offset_open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }),
     ] {
         let mut a = project();
         setup(&mut a);
@@ -419,9 +419,9 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
 fn every_operation_card_shows_help_on_labels_and_fields() {
     for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "draw"] {
         let mut a = project();
-        a.sel = (0..a.project.data.loops.len()).collect();
-        let sel = a.sel.clone();
-        let _ = shapes::add_operation(&mut a.project.data, &sel, kind);
+        a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+        let sel = a.doc.sel.clone();
+        let _ = shapes::add_operation(&mut a.doc.project.data, &sel, kind);
         open_last_op(&mut a);
         check_scene(&format!("op-{kind}"), &mut a, true);
     }
@@ -431,10 +431,10 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
 fn the_operation_card_with_its_options_open() {
     for kind in ["pocket", "outside", "plug"] {
         let mut a = project();
-        a.sel = (0..a.project.data.loops.len()).collect();
-        let sel = a.sel.clone();
-        let _ = shapes::add_operation(&mut a.project.data, &sel, kind);
-        if let Some(o) = a.project.data.ops.last_mut() {
+        a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+        let sel = a.doc.sel.clone();
+        let _ = shapes::add_operation(&mut a.doc.project.data, &sel, kind);
+        if let Some(o) = a.doc.project.data.ops.last_mut() {
             o.p.pause = Some("1".into());
             o.p.air = true;
             o.p.lead = Some(2.0);
@@ -467,9 +467,9 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
         ("drill", "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
     ] {
         let mut a = project();
-        a.sel = (0..a.project.data.loops.len()).collect();
-        let sel = a.sel.clone();
-        let _ = shapes::add_operation(&mut a.project.data, &sel, kind);
+        a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+        let sel = a.doc.sel.clone();
+        let _ = shapes::add_operation(&mut a.doc.project.data, &sel, kind);
         open_last_op(&mut a);
         let mut rig = Rig::new();
         rig.settle(&mut a);
@@ -513,9 +513,9 @@ fn a_long_name_is_cut_to_fit_its_row() {
 #[test]
 fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     let mut a = project();
-    a.sel = (0..a.project.data.loops.len()).collect();
-    let sel = a.sel.clone();
-    let _ = shapes::add_operation(&mut a.project.data, &sel, "pocket");
+    a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+    let sel = a.doc.sel.clone();
+    let _ = shapes::add_operation(&mut a.doc.project.data, &sel, "pocket");
     open_last_op(&mut a);
     let mut rig = Rig::new();
     let has = |t: &[String], s: &str| t.iter().any(|x| x == s);
@@ -525,7 +525,7 @@ fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     for s in ["Air cut (run without cutting)", "Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(!has(&t, s), "{s} is hidden at first"); }
     assert!(has(&t, "Holding tabs") || has(&t, "Finishing pass"), "the everyday options stay");
     // an option that is on shows while the others stay hidden, and the toggle counts it
-    a.project.data.ops.last_mut().unwrap().p.air = true;
+    a.doc.project.data.ops.last_mut().unwrap().p.air = true;
     rig.settle(&mut a);
     let t = rig.frame(&mut a, 0.1);
     assert!(has(&t, "Air cut (run without cutting)") && !has(&t, "Pause afterwards"));

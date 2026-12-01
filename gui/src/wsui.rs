@@ -33,7 +33,7 @@ impl App {
         }
         self.view_tab = match ws.view.as_str() { "split" => ViewTab::Split, "preview" => ViewTab::Preview, _ => ViewTab::Design };
         self.prefs.split_vertical = ws.split_vertical;
-        self.collapsed = ws.collapsed.iter().copied().filter(|id| self.project.data.ops.iter().any(|o| o.id == *id)).collect();
+        self.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.project.data.ops.iter().any(|o| o.id == *id)).collect();
         let s = &ws.shown;
         (self.show_toolpath, self.show_rapids, self.show_machine_area, self.show_rulers, self.show_axes, self.show_badges, self.show_clamps) = (s.toolpath, s.rapids, s.machine_area, s.rulers, s.axes, s.badges, s.clamps);
         self.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
@@ -49,12 +49,12 @@ impl App {
     /// Notes the open project's arrangement and writes it to the settings folder when it changed: at once with `now`, otherwise once it
     /// has stayed the same for two seconds (a pan or a zoom changes it every frame).
     pub fn remember_workspace(&mut self, now: bool) {
-        if self.path.trim().is_empty() { return; }
+        if self.doc.path.trim().is_empty() { return; }
         let ws = self.capture_workspace();
         if self.ws_written.as_ref() == Some(&ws) { self.ws_dirty = None; return; }
         let since = *self.ws_dirty.get_or_insert_with(std::time::Instant::now);
         if !now && since.elapsed().as_secs_f32() < 2.0 { return; }
-        self.workspaces.remember(&self.path, ws.clone(), putiacnc_core::workspace::now());
+        self.workspaces.remember(&self.doc.path, ws.clone(), putiacnc_core::workspace::now());
         if let Some(dir) = crate::toolmgr::config_dir() { let _ = self.workspaces.save(&dir); }
         self.ws_written = Some(ws);
         self.ws_dirty = None;
@@ -73,10 +73,10 @@ mod tests {
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
         let path = path.display().to_string();
         let mut a = App::new(None);
-        a.path = path.clone();
+        a.doc.path = path.clone();
         a.open(&path);
         assert!(a.fit_pending, "a project seen for the first time is fitted to the view");
-        let first = a.project.data.ops[0].id;
+        let first = a.doc.project.data.ops[0].id;
         a.scale = 4.25; a.offset = eframe::egui::vec2(-120.0, 33.0);
         a.view_tab = ViewTab::Split; a.prefs.split_vertical = true;
         a.collapsed = [first].into();
@@ -87,7 +87,7 @@ mod tests {
         // another project in between, then this one again in a fresh window
         a.perform(crate::app::Action::New);
         let mut b = App::new(None);
-        b.path = path.clone();
+        b.doc.path = path.clone();
         b.open(&path);
         assert!(!b.fit_pending && b.view_touched);
         assert_eq!((b.scale, b.offset), (4.25, eframe::egui::vec2(-120.0, 33.0)));

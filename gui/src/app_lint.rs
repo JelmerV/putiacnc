@@ -257,23 +257,144 @@ fn no_env_reads_in_app() {
 }
 
 #[test]
-fn baseline_mut_app_functions() {
+fn document_has_no_egui() {
+    let src = std::fs::read_to_string(gui_src().join("app/document.rs")).unwrap();
+    let clean = prod_code(&src);
+    for pat in ["egui", "eframe"] {
+        let lines = find_pattern(&clean, pat);
+        assert!(lines.is_empty(), "gui/src/app/document.rs must not reference `{pat}` (lines {lines:?})");
+    }
+}
+
+#[test]
+fn mut_app_functions_allowlist() {
+    const ALLOWED: &[(&str, &str)] = &[
+        ("align.rs", "button"),
+        ("align.rs", "popover"),
+        ("app/edit.rs", "run_tool"),
+        ("array.rs", "dialog"),
+        ("boxgen.rs", "dialog"),
+        ("canvas/backdrop.rs", "bd_press"),
+        ("canvas/backdrop.rs", "scale_dialog"),
+        ("canvas/handles.rs", "rotate_popup"),
+        ("canvas/handles.rs", "selection_bar"),
+        ("canvas/mod.rs", "canvas"),
+        ("canvas/mod.rs", "choose_tool"),
+        ("canvas/mod.rs", "finish_poly"),
+        ("canvas/mod.rs", "handle_keys"),
+        ("canvas/mod.rs", "zoom_centre"),
+        ("canvas/nodes.rs", "enter_node_edit"),
+        ("canvas/nodes.rs", "node_interaction"),
+        ("canvas/nodes.rs", "node_keys"),
+        ("canvas/nodes.rs", "set_mode"),
+        ("canvas/palette.rs", "overlays"),
+        ("canvas/palette.rs", "palette_group"),
+        ("canvas/palette.rs", "selection_menu"),
+        ("canvas/palette.rs", "tool_options_bar"),
+        ("canvas/tabs.rs", "tab_bar"),
+        ("canvas/tabs.rs", "tab_interaction"),
+        ("checkui.rs", "bar"),
+        ("checkui.rs", "chip"),
+        ("checkui.rs", "export_gate"),
+        ("checkui.rs", "show_in_3d"),
+        ("checkui.rs", "window"),
+        ("cleanup.rs", "dialog"),
+        ("combine.rs", "dialog"),
+        ("commands.rs", "execute"),
+        ("commands.rs", "keyboard"),
+        ("commands.rs", "window"),
+        ("compareui.rs", "window"),
+        ("corners.rs", "dialog"),
+        ("csd.rs", "header"),
+        ("delask.rs", "window"),
+        ("dynin.rs", "add_points"),
+        ("dynin.rs", "drive"),
+        ("editpoints.rs", "dialog"),
+        ("exportui.rs", "review"),
+        ("exportui.rs", "wcs_pick"),
+        ("exportui.rs", "window"),
+        ("fingers.rs", "dialog"),
+        ("histui.rs", "window"),
+        ("imagechoice.rs", "dialog"),
+        ("machimport.rs", "window"),
+        ("machmgr.rs", "body"),
+        ("machmgr.rs", "footer"),
+        ("machmgr.rs", "form"),
+        ("machmgr.rs", "list"),
+        ("machmgr.rs", "machine_manager"),
+        ("machmgr.rs", "paste_panel"),
+        ("model3d.rs", "dialog"),
+        ("nest.rs", "dialog"),
+        ("offset.rs", "dialog"),
+        ("panels/bottom.rs", "dropup"),
+        ("panels/bottom.rs", "guides_menu"),
+        ("panels/bottom.rs", "tool_bar"),
+        ("panels/dialogs.rs", "confirm_dialog"),
+        ("panels/dialogs.rs", "status_bar"),
+        ("panels/menu.rs", "menu_bar"),
+        ("panels/mod.rs", "clamp_bar"),
+        ("panels/mod.rs", "message_bar"),
+        ("panels/mod.rs", "right_panel"),
+        ("panels/project.rs", "left_panel"),
+        ("panels/project.rs", "ops_panel"),
+        ("panels/project.rs", "project_panel"),
+        ("picrelief.rs", "dialog"),
+        ("postask.rs", "window"),
+        ("posttab.rs", "act"),
+        ("posttab.rs", "post_tab"),
+        ("posttab.rs", "settings"),
+        ("prefwin.rs", "dialog"),
+        ("presetui.rs", "panel"),
+        ("preview.rs", "preview"),
+        ("racktab.rs", "rack_tab"),
+        ("recovery.rs", "dialog"),
+        ("reliefgen.rs", "dialog"),
+        ("setup.rs", "window"),
+        ("surface.rs", "dialog"),
+        ("testpost.rs", "window"),
+        ("text.rs", "begin_edit"),
+        ("text.rs", "dialog"),
+        ("text.rs", "place"),
+        ("timeui.rs", "window"),
+        ("toolmgr.rs", "body"),
+        ("toolmgr.rs", "lib_row"),
+        ("toolmgr.rs", "lib_row_inner"),
+        ("toolmgr.rs", "ready_window"),
+        ("toolmgr.rs", "tool_buttons"),
+        ("toolmgr.rs", "tool_form"),
+        ("toolmgr.rs", "tool_list"),
+        ("toolmgr.rs", "tool_manager"),
+        ("toolmgr.rs", "units_row"),
+        ("tour.rs", "window"),
+        ("trace.rs", "dialog"),
+        ("update.rs", "window"),
+        ("view3d.rs", "play_bar"),
+        ("view3d.rs", "prepare"),
+        ("view3d.rs", "preview"),
+        ("view3d.rs", "speed_box"),
+        ("view3d.rs", "sync"),
+        ("view3d.rs", "tab_strip"),
+        ("viewcube.rs", "show"),
+    ];
     let root = gui_src();
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
     files.sort();
-    let mut found = Vec::new();
+    let mut found: Vec<(String, String)> = Vec::new();
     for f in files {
         let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
-        for (line, name) in mut_app_fns(&clean) {
-            found.push(format!("gui/src/{rel}:{line}: {name}"));
+        for (_line, name) in mut_app_fns(&clean) {
+            found.push((rel.clone(), name));
         }
     }
-    eprintln!("app_lint &mut App functions: {} site(s)", found.len());
-    // Phase 0 baseline (115 sites); Phase 5a switches this to an explicit allowlist that shrinks through 5e.
-    assert!(found.len() <= 115, "&mut App functions grew to {}:\n{}", found.len(), found.join("\n"));
+    found.sort();
+    let allowed: Vec<(String, String)> = ALLOWED.iter().map(|(f, n)| ((*f).to_string(), (*n).to_string())).collect();
+    let unexpected: Vec<_> = found.iter().filter(|x| !allowed.contains(x)).map(|(f, n)| format!("gui/src/{f}: {n}")).collect();
+    let stale: Vec<_> = allowed.iter().filter(|x| !found.contains(x)).map(|(f, n)| format!("gui/src/{f}: {n}")).collect();
+    assert!(unexpected.is_empty(), "new &mut App functions not in allowlist:\n{}", unexpected.join("\n"));
+    assert!(stale.is_empty(), "stale entries in &mut App allowlist (remove them!):\n{}", stale.join("\n"));
 }
 
 #[test]

@@ -1,7 +1,9 @@
 //! Application state shared by the panels and the canvas.
 use eframe::egui::{Pos2, Vec2};
 use putiacnc_core::shapes;
-use putiacnc_core::{load_project, save_project, Output, ProjectData, ProjectFile, Units};
+use putiacnc_core::{load_project, save_project, Output, ProjectData, Units};
+pub mod document;
+pub use document::{Document, SelInfo};
 mod edit;
 mod files;
 mod generate;
@@ -113,43 +115,12 @@ pub enum NoteUntil {
     NotText(i64),
 }
 
-/// Cached properties of the current selection, keyed by `(edit_ver, sel)`.
-#[derive(Clone, Default)]
-pub struct SelInfo {
-    pub bbox: Option<[f64; 4]>,
-    pub handles_apply: bool,
-    pub locked: bool,
-    pub hidden: Vec<usize>,
-    pub obj_count: usize,
-    /// When the selection is a single object, its shape indices and fallback display label.
-    pub single_unit: Option<(Vec<usize>, String)>,
-}
-
-/// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SelKey {
-    pub edit_ver: u64,
-    pub sel: BTreeSet<usize>,
-}
-
-impl PartialEq<(u64, &BTreeSet<usize>)> for SelKey {
-    fn eq(&self, other: &(u64, &BTreeSet<usize>)) -> bool {
-        self.edit_ver == other.0 && &self.sel == other.1
-    }
-}
-
 pub struct App {
     /// The egui context used to wake the window when background jobs finish (`main` sets the window's).
     pub ctx: eframe::egui::Context,
-    pub path: String,
-    pub project: ProjectFile,
-    /// Monotonic counter incremented whenever `project.data` changes (edits, undo/redo, open, new).
-    pub edit_ver: u64,
-    /// Lazily captured `Arc<ProjectData>` snapshot for the current `edit_ver` (avoids per-frame clones).
-    pub edit_snap: Option<(u64, std::sync::Arc<ProjectData>)>,
-    pub sel_memo: std::cell::RefCell<crate::memo::Memo<SelKey, std::sync::Arc<SelInfo>>>,
+    /// The open project document (path, project, history, selection, save state, edit version).
+    pub doc: Document,
     pub stale_memo: std::cell::RefCell<crate::memo::Memo<(u64, u64, bool), Option<BTreeSet<usize>>>>,
-    pub obj_count_memo: std::cell::RefCell<crate::memo::Memo<u64, usize>>,
     pub timing_memo: std::cell::RefCell<crate::memo::Memo<(u64, usize), Option<putiacnc_core::toolpath::Timing>>>,
     pub output: Option<std::sync::Arc<Output>>,
     /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
@@ -174,7 +145,6 @@ pub struct App {
     pub imperial: bool,
     /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
     pub gcode_part: usize,
-    pub sel: BTreeSet<usize>,
     /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
     pub collapsed: BTreeSet<i64>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
@@ -237,8 +207,6 @@ pub struct App {
     /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
     pub gen_from: Option<std::sync::Arc<ProjectData>>,
     pub out_from: Option<std::sync::Arc<ProjectData>>,
-    /// The project as it was when it was last opened or saved, to compare the design with (`compareui.rs`); `None` for one never saved.
-    pub saved_data: Option<ProjectData>,
     /// The comparison with the saved version is open.
     pub compare_open: bool,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
@@ -265,8 +233,6 @@ pub struct App {
     pub combine_keep: bool,
     pub combine_swap: bool,
     pub mode: Mode,
-    pub hist: History,
-    pub modified: bool,
     pub gen_pending: bool,
     /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
     /// when it finishes), with the version it was started for and when.
@@ -469,8 +435,8 @@ impl App {
         let ctx = eframe::egui::Context::default();
         let mut a = App {
             ctx,
-            path: String::new(), project: shapes::blank_project(), edit_ver: 0, edit_snap: None, sel_memo: Default::default(), stale_memo: Default::default(), obj_count_memo: Default::default(), timing_memo: Default::default(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
-            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
+            doc: Document::new(), stale_memo: Default::default(), timing_memo: Default::default(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
+            imperial: false, gcode_part: 0, collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select,
             gen_pending: true, gen_job: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_job: None, checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
@@ -484,18 +450,18 @@ impl App {
             scenes: scenes.clone(),
         };
         a.apply_prefs();
-        a.project.data.tools.clear();
+        a.doc.project.data.tools.clear();
         a.sync_tools();
         a.sync_machine();
         // what the machine list's load found (an old machine list not read, a folder left out) is also a banner, not only a line in the
         // machine manager
         if !a.mach_msg.is_empty() { let m = a.mach_msg.clone(); a.say(Level::Warning, m); }
-        a.modified = false;
+        a.doc.modified = false;
         a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
             if App::is_drawing(&p) { a.import_file(&p); }
             else if App::is_model(&p) { a.import_model(&p); }
-            else { a.path = p.clone(); a.open(&p); }
+            else { a.doc.path = p.clone(); a.open(&p); }
         }
         a.apply_scenes_after_open(scenes);
         a
@@ -516,65 +482,65 @@ mod offset_tests {
 
     fn app_with_shapes() -> App {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        a.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
-        a.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
-        a.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
+        a.doc.project.data.loops.clear();
+        a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
+        a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+        a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
         a
     }
 
     #[test]
     fn an_operation_that_loses_its_last_shape_stays_empty_and_undo_brings_the_shape_back() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        a.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
-        a.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
-        a.project.data.ops.clear();
-        a.project.data.oid = 1;
-        a.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") });
+        a.doc.project.data.loops.clear();
+        a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
+        a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+        a.doc.project.data.ops.clear();
+        a.doc.project.data.oid = 1;
+        a.doc.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") });
         let id = 1;
-        a.project.data.loops.iter_mut().for_each(|l| l.set_operation(id));
-        a.sel = [0].into_iter().collect();
+        a.doc.project.data.loops.iter_mut().for_each(|l| l.set_operation(id));
+        a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
-        assert_eq!(a.project.data.ops.len(), 1, "one shape is left: the operation stays");
+        assert_eq!(a.doc.project.data.ops.len(), 1, "one shape is left: the operation stays");
         assert!(a.note.is_none());
-        a.sel = [0].into_iter().collect();
+        a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
-        assert_eq!(a.project.data.ops.len(), 1, "no shape is left: the operation stays, with its settings");
+        assert_eq!(a.doc.project.data.ops.len(), 1, "no shape is left: the operation stays, with its settings");
         assert!(a.note.as_deref().is_some_and(|n| n.contains("keeps its settings")));
         a.do_undo();
-        assert_eq!(a.project.data.ops.len(), 1);
-        assert_eq!(a.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.ops.len(), 1);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
         assert!(a.empty_ops.is_empty(), "it has a shape again");
     }
 
     #[test]
     fn keep_originals_adds_the_results_and_selects_them() {
         let mut a = app_with_shapes();
-        a.sel = [0, 1, 2].into_iter().collect();
+        a.doc.sel = [0, 1, 2].into_iter().collect();
         let note = a.offset_selection(2.0, true).unwrap();
         assert!(note.contains("open shape"));
-        assert_eq!(a.project.data.loops.len(), 5);
-        assert_eq!(a.sel.iter().copied().collect::<Vec<_>>(), vec![3, 4]);
+        assert_eq!(a.doc.project.data.loops.len(), 5);
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![3, 4]);
         a.do_undo();
-        assert_eq!(a.project.data.loops.len(), 3);
+        assert_eq!(a.doc.project.data.loops.len(), 3);
     }
 
     #[test]
     fn replacing_keeps_indices_and_leaves_vanishing_shapes_alone() {
         let mut a = app_with_shapes();
-        a.sel = [0, 1].into_iter().collect();
+        a.doc.sel = [0, 1].into_iter().collect();
         // neither the circle (r = 4) nor the rectangle (10 high) can shrink by 5.5: both stay as they were
         let note = a.offset_selection(-5.5, false).unwrap();
         assert!(note.contains("too small"), "{note}");
-        assert_eq!(a.project.data.loops.len(), 3);
-        assert!(a.project.data.loops[0].rc.is_some(), "untouched original");
+        assert_eq!(a.doc.project.data.loops.len(), 3);
+        assert!(a.doc.project.data.loops[0].rc.is_some(), "untouched original");
         // shrink the rectangle by 1: replaced in place
-        a.sel = [0].into_iter().collect();
+        a.doc.sel = [0].into_iter().collect();
         assert!(a.offset_selection(-1.0, false).is_none());
-        let b = shapes::bbox(&a.project.data.loops[0]).unwrap();
+        let b = shapes::bbox(&a.doc.project.data.loops[0]).unwrap();
         assert!((b[0] - 1.0).abs() < 0.02 && (b[2] - 19.0).abs() < 0.02);
-        assert_eq!(a.sel.iter().copied().collect::<Vec<_>>(), vec![0]);
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![0]);
     }
 }
 
@@ -585,27 +551,27 @@ mod combine_app_tests {
     #[test]
     fn combining_replaces_the_selection_undoes_and_remaps_tabs() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        a.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1));
-        a.project.data.loops.push(shapes::new_rect([5.0, 0.0], [15.0, 10.0], 0.0, 1));
-        a.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
-        a.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
-        a.sel = [0, 1, 3].into_iter().collect();
+        a.doc.project.data.loops.clear();
+        a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1));
+        a.doc.project.data.loops.push(shapes::new_rect([5.0, 0.0], [15.0, 10.0], 0.0, 1));
+        a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+        a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
+        a.doc.sel = [0, 1, 3].into_iter().collect();
         let note = a.combine_selection(shapes::BoolOp::Union, false, false).unwrap();
         assert!(note.contains("open shape"), "{note}");
         // the circle and the open path stay (indices 0, 1 after the removals), the union is last
-        assert_eq!(a.project.data.loops.len(), 3);
-        assert_eq!(a.sel.iter().copied().collect::<Vec<_>>(), vec![2]);
-        let b = shapes::bbox(&a.project.data.loops[2]).unwrap();
+        assert_eq!(a.doc.project.data.loops.len(), 3);
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![2]);
+        let b = shapes::bbox(&a.doc.project.data.loops[2]).unwrap();
         assert!((b[2] - b[0] - 15.0).abs() < 0.01);
         a.do_undo();
-        assert_eq!(a.project.data.loops.len(), 4);
+        assert_eq!(a.doc.project.data.loops.len(), 4);
         // a single closed shape or an empty result changes nothing
-        a.sel = [0].into_iter().collect();
+        a.doc.sel = [0].into_iter().collect();
         assert!(a.combine_selection(shapes::BoolOp::Union, false, false).is_some());
-        a.sel = [0, 2].into_iter().collect();
+        a.doc.sel = [0, 2].into_iter().collect();
         assert!(a.combine_selection(shapes::BoolOp::Intersect, false, false).unwrap().contains("overlap"));
-        assert_eq!(a.project.data.loops.len(), 4);
+        assert_eq!(a.doc.project.data.loops.len(), 4);
     }
 }
 
@@ -616,59 +582,59 @@ mod history_tests {
     #[test]
     fn clamps_are_undoable_project_changes() {
         let mut a = App::new(None);
-        a.hist.record(&a.project.data);
-        a.project.data.clamps.push(putiacnc_core::model::Clamp { x: 1.0, y: 2.0, w: 3.0, h: 4.0, height: 5.0 });
-        a.hist.classify(&a.project.data);
-        assert!(a.hist.can_undo(Scope::All));
-        assert!(!a.hist.can_undo(Scope::Drawing));
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.clamps.push(putiacnc_core::model::Clamp { x: 1.0, y: 2.0, w: 3.0, h: 4.0, height: 5.0 });
+        a.doc.hist.classify(&a.doc.project.data);
+        assert!(a.doc.hist.can_undo(Scope::All));
+        assert!(!a.doc.hist.can_undo(Scope::Drawing));
         a.do_undo();
-        assert!(a.project.data.clamps.is_empty());
+        assert!(a.doc.project.data.clamps.is_empty());
         a.do_redo();
-        assert_eq!(a.project.data.clamps.len(), 1);
+        assert_eq!(a.doc.project.data.clamps.len(), 1);
     }
 
     #[test]
     fn toolbar_undo_only_touches_the_drawing_and_the_menu_reaches_the_rest() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        let w0 = a.project.data.stock.w;
+        a.doc.project.data.loops.clear();
+        let w0 = a.doc.project.data.stock.w;
         // 1: draw a shape, 2: change the stock, 3: draw another shape
-        a.hist.record(&a.project.data);
-        a.project.data.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
-        a.hist.classify(&a.project.data);
-        a.hist.record(&a.project.data);
-        a.project.data.stock.w = w0 + 50.0;
-        a.hist.classify(&a.project.data);
-        a.hist.record(&a.project.data);
-        a.project.data.loops.push(shapes::new_circle([60.0, 20.0], 4.0, 1));
-        a.hist.classify(&a.project.data);
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
+        a.doc.hist.classify(&a.doc.project.data);
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.stock.w = w0 + 50.0;
+        a.doc.hist.classify(&a.doc.project.data);
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.loops.push(shapes::new_circle([60.0, 20.0], 4.0, 1));
+        a.doc.hist.classify(&a.doc.project.data);
 
-        assert!(a.hist.can_undo(Scope::Drawing) && a.hist.can_undo(Scope::All));
+        assert!(a.doc.hist.can_undo(Scope::Drawing) && a.doc.hist.can_undo(Scope::All));
         // the toolbar steps back over the stock change without touching it
         a.do_undo_drawing();
-        assert_eq!(a.project.data.loops.len(), 1);
-        assert_eq!(a.project.data.stock.w, w0 + 50.0);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.stock.w, w0 + 50.0);
         a.do_undo_drawing();
-        assert_eq!(a.project.data.loops.len(), 0);
-        assert_eq!(a.project.data.stock.w, w0 + 50.0);
-        assert!(!a.hist.can_undo(Scope::Drawing));
+        assert_eq!(a.doc.project.data.loops.len(), 0);
+        assert_eq!(a.doc.project.data.stock.w, w0 + 50.0);
+        assert!(!a.doc.hist.can_undo(Scope::Drawing));
         // the menu still has the stock change to undo; the drawing stays as it is now
-        assert!(a.hist.can_undo(Scope::All));
+        assert!(a.doc.hist.can_undo(Scope::All));
         a.do_undo();
-        assert_eq!(a.project.data.stock.w, w0);
-        assert_eq!(a.project.data.loops.len(), 0);
-        assert!(!a.hist.can_undo(Scope::All));
+        assert_eq!(a.doc.project.data.stock.w, w0);
+        assert_eq!(a.doc.project.data.loops.len(), 0);
+        assert!(!a.doc.hist.can_undo(Scope::All));
         // the menu redo goes forward through everything, in order
         a.do_redo();
-        assert_eq!(a.project.data.stock.w, w0 + 50.0);
+        assert_eq!(a.doc.project.data.stock.w, w0 + 50.0);
         a.do_redo();
         a.do_redo();
-        assert_eq!(a.project.data.loops.len(), 2);
-        assert!(!a.hist.can_redo(Scope::All));
+        assert_eq!(a.doc.project.data.loops.len(), 2);
+        assert!(!a.doc.hist.can_redo(Scope::All));
 
         // the menu undo alone walks back through all three edits
         a.do_undo(); a.do_undo(); a.do_undo();
-        assert_eq!((a.project.data.loops.len(), a.project.data.stock.w), (0, w0));
+        assert_eq!((a.doc.project.data.loops.len(), a.doc.project.data.stock.w), (0, w0));
     }
 
     /// Found by the random action sequences (fuzz.rs): the toolbar used to take back a whole mixed step, and the next menu undo then
@@ -676,25 +642,25 @@ mod history_tests {
     #[test]
     fn the_toolbar_takes_back_only_the_drawing_half_of_a_step_that_changed_both() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        let w0 = a.project.data.stock.w;
-        a.project.data.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0));
-        a.hist.record(&a.project.data);
-        a.sel = [0].into_iter().collect();
-        let sel = a.sel.clone();
-        shapes::add_operation(&mut a.project.data, &sel, "outside"); // the shape joins the operation: drawing and project change together
-        a.hist.classify(&a.project.data);
-        a.hist.record(&a.project.data);
-        a.project.data.stock.w = w0 + 20.0;
-        a.hist.classify(&a.project.data);
+        a.doc.project.data.loops.clear();
+        let w0 = a.doc.project.data.stock.w;
+        a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0));
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.sel = [0].into_iter().collect();
+        let sel = a.doc.sel.clone();
+        shapes::add_operation(&mut a.doc.project.data, &sel, "outside"); // the shape joins the operation: drawing and project change together
+        a.doc.hist.classify(&a.doc.project.data);
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.stock.w = w0 + 20.0;
+        a.doc.hist.classify(&a.doc.project.data);
         a.do_undo_drawing();
-        assert_eq!(a.project.data.stock.w, w0 + 20.0, "the toolbar leaves the stock alone");
-        assert_eq!(a.project.data.ops.len(), 1, "and the operation");
-        assert_eq!(a.project.data.loops[0].first_operation(), 0, "the drawing half is back: the shape is out of the operation");
+        assert_eq!(a.doc.project.data.stock.w, w0 + 20.0, "the toolbar leaves the stock alone");
+        assert_eq!(a.doc.project.data.ops.len(), 1, "and the operation");
+        assert_eq!(a.doc.project.data.loops[0].first_operation(), 0, "the drawing half is back: the shape is out of the operation");
         // everything from the menu: the stock, then the operation, and nothing comes back from a stale snapshot
         a.do_undo(); a.do_undo();
-        assert_eq!((a.project.data.stock.w, a.project.data.ops.len()), (w0, 0));
-        assert!(!a.hist.can_undo(Scope::All));
+        assert_eq!((a.doc.project.data.stock.w, a.doc.project.data.ops.len()), (w0, 0));
+        assert!(!a.doc.hist.can_undo(Scope::All));
     }
 
     #[test]
@@ -711,39 +677,39 @@ mod history_tests {
     #[test]
     fn notes_edits_can_be_undone_from_the_menu_but_not_the_toolbar() {
         let mut a = App::new(None);
-        a.hist.record(&a.project.data);
-        a.project.data.notes = "clamp at the left".into();
-        a.hist.classify(&a.project.data);
-        assert!(!a.hist.can_undo(Scope::Drawing));
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.notes = "clamp at the left".into();
+        a.doc.hist.classify(&a.doc.project.data);
+        assert!(!a.doc.hist.can_undo(Scope::Drawing));
         a.do_undo();
-        assert_eq!(a.project.data.notes, "");
+        assert_eq!(a.doc.project.data.notes, "");
         a.do_redo();
-        assert_eq!(a.project.data.notes, "clamp at the left");
+        assert_eq!(a.doc.project.data.notes, "clamp at the left");
     }
 
     #[test]
     fn a_new_drawing_edit_keeps_the_project_redo() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        let w0 = a.project.data.stock.w;
-        a.hist.record(&a.project.data);
-        a.project.data.stock.w = w0 + 10.0;
-        a.hist.classify(&a.project.data);
+        a.doc.project.data.loops.clear();
+        let w0 = a.doc.project.data.stock.w;
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.stock.w = w0 + 10.0;
+        a.doc.hist.classify(&a.doc.project.data);
         a.do_undo();
-        assert!(a.hist.can_redo(Scope::All));
-        a.hist.record(&a.project.data);
-        a.project.data.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
-        a.hist.classify(&a.project.data);
+        assert!(a.doc.hist.can_redo(Scope::All));
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.project.data.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
+        a.doc.hist.classify(&a.doc.project.data);
         // the stock redo survives for the menu; the toolbar redo has nothing
-        assert!(a.hist.can_redo(Scope::All) && !a.hist.can_redo(Scope::Drawing));
+        assert!(a.doc.hist.can_redo(Scope::All) && !a.doc.hist.can_redo(Scope::Drawing));
         a.do_redo();
-        assert_eq!(a.project.data.stock.w, w0 + 10.0);
-        assert_eq!(a.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.stock.w, w0 + 10.0);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
         // an edit that changes nothing leaves no step behind
-        let n = a.hist.undo.len();
-        a.hist.record(&a.project.data);
-        a.hist.classify(&a.project.data);
-        assert_eq!(a.hist.undo.len(), n);
+        let n = a.doc.hist.undo.len();
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.hist.classify(&a.doc.project.data);
+        assert_eq!(a.doc.hist.undo.len(), n);
     }
 }
 
@@ -754,7 +720,7 @@ mod gen_tests {
     /// A project with something to cut: a rectangle in a profile operation.
     fn app_with_job() -> App {
         let mut a = App::new(None);
-        let d = &mut a.project.data;
+        let d = &mut a.doc.project.data;
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
         p.kind = "outside".into(); p.depth = 3.0;
@@ -779,44 +745,44 @@ mod gen_tests {
     fn while_a_new_toolpath_is_on_its_way_only_the_edited_operations_are_out_of_date() {
         let mut a = app_with_job();
         // a second operation on a second shape
-        let tool = a.project.data.tools[0].id.clone();
+        let tool = a.doc.project.data.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
         p.kind = "pocket".into();
-        a.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p });
-        a.project.data.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
+        a.doc.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p });
+        a.doc.project.data.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
         a.touch();
         settle(&mut a);
         assert!(a.stale_ops().is_none(), "the toolpath on screen is current");
-        a.project.data.ops[1].p.depth += 1.0;
+        a.doc.project.data.ops[1].p.depth += 1.0;
         a.touch();
         assert_eq!(a.stale_ops(), Some([1].into()), "only the pocket is updating");
         settle(&mut a);
         assert!(a.stale_ops().is_none());
-        assert_eq!(a.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.project.data.ops[1].p.depth), "made from the project as it is");
+        assert_eq!(a.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.doc.project.data.ops[1].p.depth), "made from the project as it is");
     }
 
     #[test]
     fn an_operation_keeps_its_settings_when_its_last_shape_is_deleted() {
         let mut a = app_with_job();
-        a.project.data.ops[0].p.depth = 7.5;
-        a.sel = [0].into_iter().collect();
+        a.doc.project.data.ops[0].p.depth = 7.5;
+        a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
-        assert_eq!(a.project.data.ops.len(), 1, "the operation stays");
-        assert_eq!(a.project.data.ops[0].p.depth, 7.5);
+        assert_eq!(a.doc.project.data.ops.len(), 1, "the operation stays");
+        assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
         assert!(a.note.as_deref().is_some_and(|n| n.contains("keeps its settings")), "{:?}", a.note);
         a.note = None;
         a.touch();
         assert!(a.note.is_none(), "it is mentioned once, not on every change");
         // draw the shape again and put it back into the operation
-        a.project.data.loops.push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
-        let id = a.project.data.ops[0].id;
-        assert_eq!(shapes::assign_to_op(&mut a.project.data.loops, &[0].into_iter().collect(), id), 1);
+        a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
+        let id = a.doc.project.data.ops[0].id;
+        assert_eq!(shapes::assign_to_op(&mut a.doc.project.data.loops, &[0].into_iter().collect(), id), 1);
         a.touch();
         settle(&mut a);
         assert!(a.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
-        assert_eq!(a.project.data.ops[0].p.depth, 7.5);
+        assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
         // and an operation emptied again is mentioned again
-        a.sel = [0].into_iter().collect();
+        a.doc.sel = [0].into_iter().collect();
         a.delete_selection();
         assert!(a.note.is_some());
     }
@@ -824,14 +790,14 @@ mod gen_tests {
     #[test]
     fn a_plug_on_a_separate_piece_gives_two_files_and_old_projects_give_one() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.project.data, &[0].into_iter().collect());
+        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
         a.touch();
         settle(&mut a);
         assert!(a.pieces.is_empty());
         assert_eq!(a.gcode_files(std::path::Path::new("/x/job.nc")).len(), 1, "no piece, one file");
-        let (pocket, plug) = { let o = &a.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
-        let pc = putiacnc_core::pieces::default_piece(&a.project.data.stock);
-        shapes::put_plug_on_piece(&mut a.project.data, pocket, plug, Some(pc));
+        let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
+        let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
+        shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
         assert_eq!(a.pieces.len(), 1);
@@ -840,7 +806,7 @@ mod gen_tests {
         assert_eq!(names, ["/x/job.nc", "/x/job-plug.nc"]);
         assert!(files[1].1.contains("Plug piece"), "the piece's file says what it is");
         // and back onto the main stock: one file again
-        shapes::put_plug_on_piece(&mut a.project.data, pocket, plug, None);
+        shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, None);
         a.touch();
         settle(&mut a);
         assert!(a.pieces.is_empty());
@@ -849,12 +815,12 @@ mod gen_tests {
     #[test]
     fn a_plug_piece_is_checked_on_its_own() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.project.data, &[0].into_iter().collect());
-        let (pocket, plug) = { let o = &a.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
+        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         // a piece thinner than the plug is deep: the plug cuts into the table, the main stock is fine
-        let mut pc = putiacnc_core::pieces::default_piece(&a.project.data.stock);
+        let mut pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         pc.t = 1.0;
-        shapes::put_plug_on_piece(&mut a.project.data, pocket, plug, Some(pc));
+        shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
@@ -866,10 +832,10 @@ mod gen_tests {
     #[test]
     fn the_time_by_operation_adds_up_to_the_status_bar_total_with_a_plug_piece() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.project.data, &[0].into_iter().collect());
-        let (pocket, plug) = { let o = &a.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
-        let pc = putiacnc_core::pieces::default_piece(&a.project.data.stock);
-        shapes::put_plug_on_piece(&mut a.project.data, pocket, plug, Some(pc));
+        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
+        let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
+        shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
         assert!(!a.pieces.is_empty(), "the plug has its own piece");
@@ -879,21 +845,21 @@ mod gen_tests {
         let sum = t.ops.iter().map(|x| x.total()).sum::<f64>() + t.waits;
         assert!((sum - total).abs() < 1e-9, "{sum} against {total}");
         // the plug is cut on the piece: its operation has time even though the main program has none of it
-        let plug_idx = a.project.data.ops.iter().position(|op| op.id == plug).unwrap();
+        let plug_idx = a.doc.project.data.ops.iter().position(|op| op.id == plug).unwrap();
         assert!(t.ops[plug_idx].cut > 0.0, "{:?}", t.ops);
-        assert!(o.timing(a.project.data.ops.len()).ops.get(plug_idx).is_none_or(|x| x.cut == 0.0), "the main program does not cut the plug");
+        assert!(o.timing(a.doc.project.data.ops.len()).ops.get(plug_idx).is_none_or(|x| x.cut == 0.0), "the main program does not cut the plug");
     }
 
     #[test]
     fn a_clamp_under_a_plug_piece_beside_the_stock_is_hit_by_the_piece_only() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.project.data, &[0].into_iter().collect());
-        let (pocket, plug) = { let o = &a.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
-        let pc = putiacnc_core::pieces::default_piece(&a.project.data.stock);
+        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
+        let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         let x = pc.x;
-        shapes::put_plug_on_piece(&mut a.project.data, pocket, plug, Some(pc));
+        shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         // a clamp on the table where the piece is drawn, at the corner of the plug's outline (10, 10) on the piece
-        a.project.data.clamps.push(putiacnc_core::model::Clamp { x: x + 8.0, y: 8.0, w: 6.0, h: 6.0, height: 20.0 });
+        a.doc.project.data.clamps.push(putiacnc_core::model::Clamp { x: x + 8.0, y: 8.0, w: 6.0, h: 6.0, height: 20.0 });
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
@@ -918,7 +884,7 @@ mod gen_tests {
         a.start_generation();
         assert!(a.gen_job.is_some());
         // a change while it runs: no second worker, the change waits
-        a.project.data.ops[0].p.depth = 5.0;
+        a.doc.project.data.ops[0].p.depth = 5.0;
         a.touch();
         a.start_generation();
         assert!(a.gen_pending, "the change is still waiting while the first worker runs");
@@ -932,10 +898,10 @@ mod gen_tests {
         let mut a = app_with_job();
         settle(&mut a);
         // change the drawing and, before the main loop gets to it, ask for the current toolpath (what save and export do)
-        a.project.data.ops[0].p.depth = 7.0;
+        a.doc.project.data.ops[0].p.depth = 7.0;
         a.touch();
         a.start_generation();
-        a.project.data.ops[0].p.depth = 8.0;
+        a.doc.project.data.ops[0].p.depth = 8.0;
         a.touch();
         a.finish_generation();
         assert!(!a.gen_stale());
@@ -947,7 +913,7 @@ mod gen_tests {
     fn opening_another_project_drops_the_old_toolpath() {
         let mut a = app_with_job();
         a.start_generation();
-        a.project = shapes::blank_project();
+        a.doc.project = shapes::blank_project();
         a.reset_after_load();
         assert!(a.gen_job.is_none() && a.output.is_none(), "nothing of the old project is kept or picked up later");
         settle(&mut a);
@@ -978,53 +944,10 @@ impl App {
 
 impl App {
     /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
-    pub fn sel_info(&self) -> std::sync::Arc<SelInfo> {
-        let mut memo = self.sel_memo.borrow_mut();
-        std::sync::Arc::clone(memo.get_by(
-            &(self.edit_ver, &self.sel),
-            |(v, s)| SelKey { edit_ver: *v, sel: (*s).clone() },
-            || {
-                let d = &self.project.data;
-                if self.sel.is_empty() {
-                    return std::sync::Arc::new(SelInfo::default());
-                }
-                let bbox = shapes::bbox_many(self.sel.iter().filter_map(|&i| d.loops.get(i)));
-                let locked = self.sel.iter().any(|&i| {
-                    d.loops.get(i).is_some_and(|l| {
-                        d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-                    })
-                });
-                let handles_apply = !locked
-                    && self.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
-                let hidden: Vec<usize> = self.sel.iter().copied().filter(|&i| self.loop_hidden(i)).collect();
-                let obj_count = putiacnc_core::model::ProjectData::object_count(
-                    self.sel.iter().filter_map(|&i| d.loops.get(i)),
-                );
-                let single_unit = if obj_count == 1 {
-                    let sel_vec: Vec<usize> = self.sel.iter().copied().collect();
-                    let unit = putiacnc_core::selection::unit_of(d, &sel_vec);
-                    if unit.len() == self.sel.len() && putiacnc_core::selection::unit_count(d, &self.sel) == 1 {
-                        let row = putiacnc_core::objects::rows(d).into_iter().find(|r| r.shapes == unit);
-                        let fallback = row.as_ref().map_or_else(String::new, |r| {
-                            if r.named { String::new() } else { r.label.clone() }
-                        });
-                        Some((unit, fallback))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                std::sync::Arc::new(SelInfo { bbox, handles_apply, locked, hidden, obj_count, single_unit })
-            },
-        ))
-    }
+    pub fn sel_info(&self) -> std::sync::Arc<SelInfo> { self.doc.sel_info() }
 
     /// Cached total number of objects in `project.data.loops`, keyed by `edit_ver`.
-    pub fn total_object_count(&self) -> usize {
-        let mut memo = self.obj_count_memo.borrow_mut();
-        *memo.get(self.edit_ver, || putiacnc_core::model::ProjectData::object_count(&self.project.data.loops))
-    }
+    pub fn total_object_count(&self) -> usize { self.doc.total_object_count() }
 
     /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
     pub fn show_in_3d(&mut self) {

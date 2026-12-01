@@ -129,7 +129,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }));
     if let Some(i) = show { show_in_3d(app, i); }
     if let Some(i) = goto {
-        if let Some(op) = app.checks[i].op { if let Some(o) = app.project.data.ops.get(op) { app.project.data.act = o.id; app.tab = crate::app::RightTab::Ops; } }
+        if let Some(op) = app.checks[i].op { if let Some(o) = app.doc.project.data.ops.get(op) { app.doc.project.data.act = o.id; app.tab = crate::app::RightTab::Ops; } }
     }
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.checks_open = false; }
 }
@@ -239,8 +239,8 @@ mod tests {
     #[test]
     fn the_generators_warnings_join_the_list_and_a_repeat_of_a_check_is_left_out() {
         let mut a = app();
-        let stock_t = a.project.data.stock.t;
-        a.project.data.ops[0].p.depth = stock_t + 4.0;
+        let stock_t = a.doc.project.data.stock.t;
+        a.doc.project.data.ops[0].p.depth = stock_t + 4.0;
         settled(&mut a);
         let out = a.output.clone().unwrap();
         assert!(out.notes.iter().any(|n| n.starts_with("⚠ ") && n.contains("depth exceeds stock thickness")), "the generator says it: {:?}", out.notes);
@@ -248,8 +248,8 @@ mod tests {
         assert_eq!(deep.len(), 1, "the toolpath check says it once: {:?}", a.checks.iter().map(|f| (f.kind, &f.msg)).collect::<Vec<_>>());
         assert!(!a.checks.iter().any(|f| f.kind == Kind::Setting && f.msg.contains("depth exceeds")), "no second warning for the same thing");
         // a generator warning with no check of its own is in the list: shapes beyond the stock
-        a.project.data.ops[0].p.depth = 3.0;
-        a.project.data.stock.w = 20.0;
+        a.doc.project.data.ops[0].p.depth = 3.0;
+        a.doc.project.data.stock.w = 20.0;
         settled(&mut a);
         let s = a.checks.iter().find(|f| f.kind == Kind::Setting).expect("the shapes beyond the stock are in the list");
         assert!(s.msg.contains("beyond the stock"), "{}", s.msg);

@@ -15,14 +15,14 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     app.node_edit = None;
     app.node_drag = NodeDrag::None;
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
-    if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.sel.clear(); }
+    if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.doc.sel.clear(); }
     // the text window opens with the tool, so a position can be typed without clicking first
     if m == Mode::Text { app.text.open = true; }
-    if m == Mode::Node && app.sel.len() == 1 { let i = *app.sel.iter().next().unwrap(); enter_node_edit(app, i); }
+    if m == Mode::Node && app.doc.sel.len() == 1 { let i = *app.doc.sel.iter().next().unwrap(); enter_node_edit(app, i); }
 }
 
 pub(super) fn enter_node_edit(app: &mut App, li: usize) {
-    if li >= app.project.data.loops.len() || shapes::is_point(&app.project.data.loops[li]) { return; }
+    if li >= app.doc.project.data.loops.len() || shapes::is_point(&app.doc.project.data.loops[li]) { return; }
     if app.loop_locked(li) { app.mode = Mode::Select; app.node_edit = None; return; } // locked drawings can't be reshaped
     app.mode = Mode::Node;
     app.poly.clear();
@@ -30,8 +30,8 @@ pub(super) fn enter_node_edit(app: &mut App, li: usize) {
     app.node_sel.clear();
     app.node_drag = NodeDrag::None;
     app.tab_edit = None;
-    app.sel.clear();
-    app.sel.insert(li);
+    app.doc.sel.clear();
+    app.doc.sel.insert(li);
 }
 
 /// Index of the point under the pointer, if any (8 px reach).
@@ -62,10 +62,10 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     });
     if let Some(m) = tool { set_mode(app, m); return; }
     if del && !app.node_sel.is_empty() {
-        let mut probe = app.project.data.loops[li].clone();
+        let mut probe = app.doc.project.data.loops[li].clone();
         if shapes::delete_points(&mut probe, &app.node_sel) {
-            app.hist.record(&app.project.data);
-            app.project.data.loops[li] = probe;
+            app.doc.hist.record(&app.doc.project.data);
+            app.doc.project.data.loops[li] = probe;
             app.node_sel.clear();
             app.touch();
         }
@@ -73,8 +73,8 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     let step = if app.snap_on { app.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if (dx != 0.0 || dy != 0.0) && !app.node_sel.is_empty() {
-        app.hist.record(&app.project.data);
-        shapes::move_points(&mut app.project.data.loops[li], &app.node_sel, dx, dy);
+        app.doc.hist.record(&app.doc.project.data);
+        shapes::move_points(&mut app.doc.project.data.loops[li], &app.node_sel, dx, dy);
         app.touch();
     }
 }
@@ -82,7 +82,7 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
 pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, li: usize, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
     let prim = PointerButton::Primary;
     let shift = ctx.input(|i| i.modifiers.shift);
-    let pts = shapes::points(&app.project.data.loops[li]);
+    let pts = shapes::points(&app.doc.project.data.loops[li]);
     app.node_sel.retain(|&i| i < pts.len());
 
     if resp.drag_started_by(prim) {
@@ -103,8 +103,8 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             let desired = [t[0] - base[0], t[1] - base[1]];
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
-                app.hist.record_once(&app.project.data);
-                shapes::move_points(&mut app.project.data.loops[li], &app.node_sel, step[0], step[1]);
+                app.doc.hist.record_once(&app.doc.project.data);
+                shapes::move_points(&mut app.doc.project.data.loops[li], &app.node_sel, step[0], step[1]);
                 app.node_drag = NodeDrag::Move { start, base, applied: desired };
                 app.touch();
             }
@@ -124,10 +124,10 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             if let Some(k) = node_at(app, &pts, w) {
                 if shift { if !app.node_sel.remove(&k) { app.node_sel.insert(k); } } else { app.node_sel.clear(); app.node_sel.insert(k); }
             } else {
-                let mut l = app.project.data.loops[li].clone();
+                let mut l = app.doc.project.data.loops[li].clone();
                 if let Some(k) = shapes::insert_point(&mut l, w, tol) {
-                    app.hist.record(&app.project.data);
-                    app.project.data.loops[li] = l;
+                    app.doc.hist.record(&app.doc.project.data);
+                    app.doc.project.data.loops[li] = l;
                     app.node_sel.clear();
                     app.node_sel.insert(k);
                     app.touch();
@@ -140,7 +140,7 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
     if matches!(app.node_drag, NodeDrag::None) {
         if let Some(w) = hover_w {
             if node_at(app, &pts, w).is_some() { ctx.set_cursor_icon(egui::CursorIcon::Grab); }
-            else if app.project.data.loops[li].clone().pts.len() >= 4 && shapes::dist_to_loop(&app.project.data.loops[li], w) <= tol { ctx.set_cursor_icon(egui::CursorIcon::Crosshair); }
+            else if app.doc.project.data.loops[li].clone().pts.len() >= 4 && shapes::dist_to_loop(&app.doc.project.data.loops[li], w) <= tol { ctx.set_cursor_icon(egui::CursorIcon::Crosshair); }
         }
     }
 }

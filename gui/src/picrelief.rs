@@ -52,7 +52,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if let Some(e) = app.picrelief.error.take() { app.say(crate::app::Level::Error, e); }
     if !app.picrelief.open { return; }
     let (mut place, mut cancel) = (false, false);
-    let tools = app.project.data.tools.clone();
+    let tools = app.doc.project.data.tools.clone();
     let tool_name = putiacnc_core::shapes::photo_tool(&tools).map(|t| t.name.clone()).unwrap_or_else(|| tr("a 30° V-bit").to_string());
     {
         let t = &mut app.picrelief;
@@ -167,8 +167,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             Ok(r) => {
                 app.place_relief(r);
                 let sel = Default::default();
-                app.hist.record(&app.project.data);
-                putiacnc_core::shapes::add_operation(&mut app.project.data, &sel, "photo");
+                app.doc.hist.record(&app.doc.project.data);
+                putiacnc_core::shapes::add_operation(&mut app.doc.project.data, &sel, "photo");
                 app.touch();
             }
             Err(e) => app.say(crate::app::Level::Error, tr_f("Could not import the picture: {e}", &[("e", &e)])),

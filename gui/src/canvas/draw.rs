@@ -31,7 +31,7 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
     let delta = [cur[0] - start[0], cur[1] - start[1]];
     let mut best: Option<([f64; 2], f64, crate::osnap::Hit)> = None;
     if app.osnap_on {
-        if let Some(b) = shapes::bbox_many(app.sel.iter().filter_map(|&i| app.project.data.loops.get(i))) {
+        if let Some(b) = shapes::bbox_many(app.doc.sel.iter().filter_map(|&i| app.doc.project.data.loops.get(i))) {
             // the box is already at `applied`; this is where it would be with the full drag
             let (ox, oy) = (delta[0] - applied[0], delta[1] - applied[1]);
             let (mx, my) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
@@ -51,7 +51,7 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
         None => {
             let mut target=app.grid_snap([anchor[0]+delta[0],anchor[1]+delta[1]]);
             if app.osnap_on && app.prefs.alignment_guides.unwrap_or(true) {
-                if let Some(mut b)=shapes::bbox_many(app.sel.iter().filter_map(|i|app.project.data.loops.get(*i))) {
+                if let Some(mut b)=shapes::bbox_many(app.doc.sel.iter().filter_map(|i|app.doc.project.data.loops.get(*i))) {
                     let offset=[target[0]-anchor[0]-applied[0],target[1]-anchor[1]-applied[1]];
                     for axis in 0..2 { b[axis]+=offset[axis];b[axis+2]+=offset[axis]; }
                     let c=putiacnc_core::alignment::correction(b,&alignment_boxes(app),app.snap_tol_mm);
@@ -64,11 +64,11 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
 }
 
 pub(super) fn alignment_boxes(app:&App)->Vec<[f64;4]>{
-    app.project.data.loops.iter().enumerate().filter(|(i,l)|!app.sel.contains(i)&&!app.project.data.shape_hidden(l)).filter_map(|(_,l)|shapes::bbox(l)).collect()
+    app.doc.project.data.loops.iter().enumerate().filter(|(i,l)|!app.doc.sel.contains(i)&&!app.doc.project.data.shape_hidden(l)).filter_map(|(_,l)|shapes::bbox(l)).collect()
 }
 pub(super) fn paint_alignment(ui:&Ui,app:&App,painter:&egui::Painter,view:&View){
     if !matches!(app.drag,Drag::Move{..}) || !app.prefs.alignment_guides.unwrap_or(true){return;}
-    let Some(b)=shapes::bbox_many(app.sel.iter().filter_map(|i|app.project.data.loops.get(*i)))else{return};
+    let Some(b)=shapes::bbox_many(app.doc.sel.iter().filter_map(|i|app.doc.project.data.loops.get(*i)))else{return};
     let col=app.theme.shape_selected();
     for g in putiacnc_core::alignment::guides(b,&alignment_boxes(app),0.01){
         let a=view.w2s(g.from);let b=view.w2s(g.to);
@@ -80,7 +80,7 @@ pub(super) fn paint_alignment(ui:&Ui,app:&App,painter:&egui::Painter,view:&View)
 #[cfg(test)]mod guide_tests{
  use super::*;
  #[test]fn movement_displays_gaps_only_during_the_drag(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.project.data.loops=vec![shapes::new_rect([0.0,0.0],[10.0,10.0],0.0,0),shapes::new_rect([30.0,0.0],[40.0,10.0],0.0,0)];app.sel.insert(0);
+  let ctx=egui::Context::default();let mut app=App::new(None);app.doc.project.data.loops=vec![shapes::new_rect([0.0,0.0],[10.0,10.0],0.0,0),shapes::new_rect([30.0,0.0],[40.0,10.0],0.0,0)];app.doc.sel.insert(0);
   let view=View{scale:2.0,offset:Vec2::new(10.0,100.0),origin:Pos2::ZERO};
   for moving in [true,false]{app.drag=if moving{Drag::Move{start:[0.0;2],anchor:[0.0;2],applied:[0.0;2]}}else{Drag::None};
    let out=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|paint_alignment(ui,&app,ui.painter(),&view));});

@@ -10,18 +10,18 @@ use putiacnc_core::i18n::{tr, tr_f};
 
 /// Why the comparison cannot be opened, if it cannot.
 pub fn why_not(app: &App) -> Option<&'static str> {
-    if app.saved_data.is_none() { Some(tr("Save the project first: there is no saved version to compare with")) } else { None }
+    if app.doc.saved_data.is_none() { Some(tr("Save the project first: there is no saved version to compare with")) } else { None }
 }
 
 /// The changes since the last save, newest state on the right.
-pub fn changes(app: &App) -> Vec<changes::Change> {
-    app.saved_data.as_ref().map_or_else(Vec::new, |s| changes::diff(s, &app.project.data))
+pub fn changes(doc: &crate::app::Document) -> Vec<changes::Change> {
+    doc.saved_data.as_ref().map_or_else(Vec::new, |s| changes::diff(s, &doc.project.data))
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.compare_open { return; }
-    let Some(saved) = app.saved_data.clone() else { app.compare_open = false; return };
-    let all = changes::diff(&saved, &app.project.data);
+    let Some(saved) = app.doc.saved_data.clone() else { app.compare_open = false; return };
+    let all = changes::diff(&saved, &app.doc.project.data);
     let mut close = false;
     let mut pick: Option<usize> = None;
     let mut open_op: Option<i64> = None;
@@ -47,7 +47,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         let r = ui.add(egui::Button::new(format!("• {text}")).frame(false).wrap(true));
                         let r = if c.shape.is_some() { r.on_hover_text(tr("Click to select it")) } else if c.op.is_some() { r.on_hover_text(tr("Click to open the operation")) } else { r };
                         if r.hovered() && (c.shape.is_some() || c.was.is_some()) { hover = Some((c.shape, c.was)); }
-                        if r.clicked() { if let Some(i) = c.shape { pick = Some(i); } else if let Some(id) = c.op.filter(|id| app.project.data.ops.iter().any(|o| o.id == *id)) { open_op = Some(id); } }
+                        if r.clicked() { if let Some(i) = c.shape { pick = Some(i); } else if let Some(id) = c.op.filter(|id| app.doc.project.data.ops.iter().any(|o| o.id == *id)) { open_op = Some(id); } }
                     }
                 });
             }
@@ -57,18 +57,18 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         crate::hoverlink::loops(ctx, now.into_iter().collect());
         crate::hoverlink::ghosts(ctx, was.and_then(|k| saved.loops.get(k).cloned()).into_iter().collect());
     }
-    if let Some(i) = pick { if !app.loop_hidden(i) { app.sel = app.text_siblings(i).into_iter().collect(); } }
+    if let Some(i) = pick { if !app.loop_hidden(i) { app.doc.sel = app.text_siblings(i).into_iter().collect(); } }
     if let Some(id) = open_op { app.show_right = true; app.tab = RightTab::Ops; app.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
     if close { app.compare_open = false; }
 }
 
 /// The status bar's word for the save state, with the comparison one click away while there are changes.
-pub fn status_label(ui: &mut egui::Ui, app: &mut App, short: &str, status: &str) {
-    if app.modified && app.saved_data.is_some() {
+pub fn status_label(ui: &mut egui::Ui, doc: &crate::app::Document, compare_open: &mut bool, short: &str, status: &str) {
+    if doc.modified && doc.saved_data.is_some() {
         let r = ui.add(egui::Label::new(egui::RichText::new(short).weak()).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let n = changes(app).len();
+        let n = changes(doc).len();
         let r = r.on_hover_text(format!("{status}\n{}", tr_f("{n} changes since the last save: click to compare", &[("n", &n)])));
-        if r.clicked() { app.compare_open = true; }
+        if r.clicked() { *compare_open = true; }
     } else {
         ui.weak(short).on_hover_text(status);
     }
@@ -87,23 +87,23 @@ mod tests {
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
         let mut a = App::new(None);
         assert!(why_not(&a).is_some(), "a new project has no saved version");
-        a.path = path.clone();
+        a.doc.path = path.clone();
         a.open(&path);
         assert!(why_not(&a).is_none());
-        assert!(changes(&a).is_empty(), "nothing changed since opening: {:?}", changes(&a));
+        assert!(changes(&a.doc).is_empty(), "nothing changed since opening: {:?}", changes(&a.doc));
         // move a shape, deepen the first operation, swap the order
-        shapes::translate(&mut a.project.data.loops[0], 10.0, 0.0);
-        a.project.data.ops[0].p.depth += 2.0;
-        a.project.data.ops.swap(0, 1);
+        shapes::translate(&mut a.doc.project.data.loops[0], 10.0, 0.0);
+        a.doc.project.data.ops[0].p.depth += 2.0;
+        a.doc.project.data.ops.swap(0, 1);
         a.touch();
-        let c = changes(&a);
+        let c = changes(&a.doc);
         let texts: Vec<&str> = c.iter().map(|c| c.text.as_str()).collect();
         assert!(texts.iter().any(|t| t.contains("moved 10 mm right")), "{texts:?}");
         assert!(texts.iter().any(|t| t.contains("depth")), "{texts:?}");
         assert!(texts.iter().any(|t| t.starts_with("Operations reordered")), "{texts:?}");
         // saving makes it the new reference
         a.write_project();
-        assert!(changes(&a).is_empty());
+        assert!(changes(&a.doc).is_empty());
         let _ = std::fs::remove_file(&path);
     }
 }

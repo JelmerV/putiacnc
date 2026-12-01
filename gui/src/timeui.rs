@@ -7,7 +7,7 @@ use putiacnc_core::toolpath::{OpTime, Timing};
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
 pub fn total_timing(app: &App) -> Option<Timing> {
     app.output.as_ref()?;
-    let n = app.project.data.ops.len();
+    let n = app.doc.project.data.ops.len();
     let mut memo = app.timing_memo.borrow_mut();
     memo.get((app.out_ver, n), || {
         let out = app.output.as_ref()?;
@@ -60,7 +60,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     ui.end_row();
                 };
                 for (i, o) in t.ops.iter().enumerate() {
-                    let kind = app.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
+                    let kind = app.doc.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
                     let tip = tr_f("cutting {cut} · moving between cuts {travel}", &[("cut", &fmt_time(o.cut)), ("travel", &fmt_time(o.travel))]);
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }

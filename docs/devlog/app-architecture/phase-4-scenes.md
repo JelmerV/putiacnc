@@ -1,6 +1,6 @@
 # Phase 4: scenes out of start-up
 
-[Index](README.md) · previous: [Phase 3b](phase-3b-drawing-at-scale.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 3b](phase-3b-drawing-at-scale.md) · next: [Phase 5a](phase-5a-document.md) · [Spec](spec.md)
 
 All start-up and screenshot `PUTIACNC_*` hooks previously scattered across `gui/src/main.rs` and `gui/src/app/` now live in a single typed `Scenes` struct in `gui/src/scenes.rs`.
 

@@ -73,7 +73,7 @@ impl App {
     }
 
     fn apply_setup(&mut self, w: Wizard) {
-        let was_modified = self.modified;
+        let was_modified = self.doc.modified;
         let mut ms = w.machine.clone();
         ms.inches = w.inches;
         let m = ms.into_machine();
@@ -97,7 +97,7 @@ impl App {
         self.libs_dirty = true;
         self.machines_dirty = true;
         self.gen_pending = true;
-        if w.first { self.modified = was_modified; }
+        if w.first { self.doc.modified = was_modified; }
     }
 
     /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
@@ -640,14 +640,14 @@ mod tests {
     #[test]
     fn first_run_replaces_the_defaults_and_leaves_the_project_unmodified() {
         let mut a = App::new(None);
-        a.modified = false;
+        a.doc.modified = false;
         a.apply_setup(wiz(true, false));
         assert_eq!(a.machines.list.len(), 1);
         assert_eq!(a.machines.resolve(&a.machines.def).name, "Shop router");
-        assert_eq!(a.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
+        assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
         assert!(!a.tool_libs.current().tools.is_empty());
-        assert_eq!(a.project.data.tools.len(), a.tool_libs.current().tools.len());
-        assert!(!a.modified && !a.imperial);
+        assert_eq!(a.doc.project.data.tools.len(), a.tool_libs.current().tools.len());
+        assert!(!a.doc.modified && !a.imperial);
     }
 
     #[test]
@@ -657,7 +657,7 @@ mod tests {
         let i = putiacnc_core::setup::catalog().iter().position(|c| c.maker == "NymoLabs" && c.model == "NBS-6050 PRO").unwrap();
         w.pick_machine(i);
         a.apply_setup(w);
-        let m = a.project.data.machine.as_ref().unwrap();
+        let m = a.doc.project.data.machine.as_ref().unwrap();
         assert_eq!(m.name, "NymoLabs NBS-6050 PRO");
         assert_eq!((m.x, m.y, m.z, m.rapid, m.rpm_max), (615.0, 504.0, 117.0, 6221.0, Some(30000.0)));
         assert!(m.notes.contains("nymolabs.com"));
@@ -707,8 +707,8 @@ mod tests {
             assert_eq!(w.machine.post, post);
             a.apply_setup(w);
             assert_eq!(a.machines.resolve(&a.machines.def).post.as_deref(), Some(post.as_str()));
-            assert_eq!(a.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
-            assert_eq!(a.project.data.post_name(), name);
+            assert_eq!(a.doc.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
+            assert_eq!(a.doc.project.data.post_name(), name);
         }
     }
 
@@ -722,6 +722,6 @@ mod tests {
         assert_eq!(a.tool_libs.libs.len(), l0 + 1);
         assert_eq!(a.tool_libs.libs[0].tools.len(), old_tools, "the old library is untouched");
         assert!(a.imperial && a.tool_libs.current().tools.iter().any(|t| t.name.contains('″')));
-        assert!(a.modified);
+        assert!(a.doc.modified);
     }
 }

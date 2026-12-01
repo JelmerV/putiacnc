@@ -68,8 +68,8 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { choice = 3; }
     match choice {
         1 => {
-            if app.path.trim().is_empty() { app.after_save = Some(action); app.pending = None; app.save_as_dialog(); }
-            else { app.save(); if !app.modified { app.perform(action); } }
+            if app.doc.path.trim().is_empty() { app.after_save = Some(action); app.pending = None; app.save_as_dialog(); }
+            else { app.save(); if !app.doc.modified { app.perform(action); } }
         }
         2 => app.perform(action),
         3 => { app.pending = None; app.quit_ok = false; }
@@ -80,9 +80,9 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
-        let status=app.recovery.status(app.modified,&app.path,app.prefs.autosave_enabled.unwrap_or(true));
-        let short=if app.modified{tr("Unsaved changes")}else if app.path.is_empty(){tr("New project")}else{tr("Saved")};
-        crate::compareui::status_label(ui, app, short, &status);
+        let status=app.recovery.status(app.doc.modified,&app.doc.path,app.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.doc.modified{tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
+        crate::compareui::status_label(ui, &app.doc, &mut app.compare_open, short, &status);
         ui.separator();
         crate::checkui::chip(ui, app);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
@@ -117,7 +117,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             }
             // the first toolpath of a project is still being worked out: the spinner says so
             None if app.gen_stale() && app.gen_error.is_none() => {}
-            None if app.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
+            None if app.doc.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
             None => { ui.label(crate::widgets::localize(ui, &app.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
         }
         ui.visuals_mut().override_text_color = None;

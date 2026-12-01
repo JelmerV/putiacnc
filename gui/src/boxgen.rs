@@ -16,7 +16,7 @@ impl App {
     /// Adds the plates of a box to the drawing, to the right of what is there, in rows no wider than the stock.
     pub fn add_box(&mut self, b: BoxSpec, dogbone: Option<(f64, Relief)>, cut: bool) -> Option<String> {
         let panels = match joints::box_panels(b) { Ok(p) => p, Err(e) => return Some(e) };
-        let d = &self.project.data;
+        let d = &self.doc.project.data;
         let origin = shapes::bbox_many(d.loops.iter()).map(|bx| [bx[2] + 10.0, bx[1]]).unwrap_or([0.0, 0.0]);
         let max_w = if d.stock.w > 0.0 { d.stock.w.max(b.w.max(b.d) + 1.0) } else { 600.0 };
         // room for the cutter, the dogbone reliefs and a strip of stock between two plates: with the plates 6 mm apart two cuts side by side
@@ -41,19 +41,19 @@ impl App {
             }
         }
         if made.is_empty() { return Some(tr("Nothing to add.").into()); }
-        self.hist.record_named(&self.project.data, putiacnc_core::i18n::tr("Add box"));
-        let start = self.project.data.loops.len();
+        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Add box"));
+        let start = self.doc.project.data.loops.len();
         self.stamp_layer(&mut made);
-        self.project.data.loops.extend(made);
-        self.sel = (start..self.project.data.loops.len()).collect();
+        self.doc.project.data.loops.extend(made);
+        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
         let mut note = if dogs == 0 { tr_f("{n} plates added", &[("n", &panels.len())]) } else if matches!(dogbone, Some((_, Relief::TBone))) { tr_f("{n} plates added, with {dogs} T-bones", &[("n", &panels.len()), ("dogs", &dogs)]) } else { tr_f("{n} plates added, with {dogs} dogbones", &[("n", &panels.len()), ("dogs", &dogs)]) };
-        if cut && shapes::tool_missing(&self.project.data, "outside").is_some() {
+        if cut && shapes::tool_missing(&self.doc.project.data, "outside").is_some() {
             note.push_str(tr(", but no outside cut: the tool list has only pens"));
         } else if cut {
             // one operation round the outside of every plate, as deep as the material is thick and a little more so it cuts through
-            let sel = self.sel.clone();
-            shapes::add_operation(&mut self.project.data, &sel, "outside");
-            if let Some(o) = self.project.data.ops.last_mut() {
+            let sel = self.doc.sel.clone();
+            shapes::add_operation(&mut self.doc.project.data, &sel, "outside");
+            if let Some(o) = self.doc.project.data.ops.last_mut() {
                 o.p.kind = "outside".into();
                 o.p.depth = b.t + 0.2;
             }
@@ -71,14 +71,14 @@ fn lw_now() -> f32 { crate::csd::dialog_w(LW) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.boxgen.open { app.ghost.clear_if("box"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "box") { app.tool_note = None; } return; }
-    let spec = |a: &App| BoxSpec { w: a.boxgen.w, d: a.boxgen.d, h: a.boxgen.h, t: a.project.data.stock.t, finger: a.boxgen.finger, clearance: a.boxgen.clearance, lid: a.boxgen.lid, div_w: a.boxgen.div_w, div_d: a.boxgen.div_d };
+    let spec = |a: &App| BoxSpec { w: a.boxgen.w, d: a.boxgen.d, h: a.boxgen.h, t: a.doc.project.data.stock.t, finger: a.boxgen.finger, clearance: a.boxgen.clearance, lid: a.boxgen.lid, div_w: a.boxgen.div_w, div_d: a.boxgen.div_d };
     let dia = crate::corners::cutter_dia(app.boxgen.auto, app.inherited_cutter_dia(), app.boxgen.dia);
     let relief = if app.boxgen.tbone { Relief::TBone } else { Relief::Dogbone };
     let (s, dog, cut) = (spec(app), app.boxgen.dogbone.then_some((dia, relief)), app.boxgen.cut);
     let key: Vec<u64> = [s.w, s.d, s.h, s.t, s.finger, s.clearance, dog.map_or(0.0, |d| d.0)].iter().map(|v| crate::preview::bits(*v)).chain([s.lid as u64, cut as u64, s.div_w as u64, s.div_d as u64, app.boxgen.tbone as u64]).collect();
     app.preview("box", &key, move |a| a.add_box(s, dog, cut));
     let pnote = app.ghost.note_of("box").map(String::from);
-    let thick = app.project.data.stock.t;
+    let thick = app.doc.project.data.stock.t;
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Box").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Box", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -175,42 +175,42 @@ mod tests {
     #[test]
     fn a_box_adds_its_plates_beside_the_drawing_and_undo_removes_them() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
-        a.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0)];
+        a.doc.project.data.stock.t = 3.0;
+        a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0)];
         let b = BoxSpec { w: 90.0, d: 60.0, h: 40.0, t: 3.0, finger: 10.0, clearance: 0.05, lid: false, div_w: 0, div_d: 0 };
         let msg = a.add_box(b, None, false).unwrap();
         assert!(msg.starts_with("5 plates"), "{msg}");
-        assert_eq!(a.project.data.loops.len(), 6);
-        let bx = shapes::bbox_many(a.project.data.loops[1..].iter()).unwrap();
+        assert_eq!(a.doc.project.data.loops.len(), 6);
+        let bx = shapes::bbox_many(a.doc.project.data.loops[1..].iter()).unwrap();
         assert!(bx[0] >= 29.9, "to the right of the drawing: {bx:?}");
         a.do_undo();
-        assert_eq!(a.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
         let msg = a.add_box(BoxSpec { w: 8.0, ..b }, None, false).unwrap();
         assert!(msg.contains("at least"), "{msg}");
-        assert_eq!(a.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
         assert!(a.add_box(b, Some((3.0, Relief::Dogbone)), false).unwrap().contains("dogbones"));
     }
 
     #[test]
     fn dividers_and_tbones_come_with_the_box() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
+        a.doc.project.data.stock.t = 3.0;
         let b = BoxSpec { w: 120.0, d: 80.0, h: 40.0, t: 3.0, finger: 10.0, clearance: 0.05, lid: false, div_w: 2, div_d: 0 };
         let msg = a.add_box(b, Some((3.0, Relief::TBone)), false).unwrap();
         assert!(msg.starts_with("7 plates") && msg.contains("T-bones"), "{msg}");
         // the slots are holes inside the front and back plates: more shapes than plates
-        assert!(a.project.data.loops.len() > 7);
+        assert!(a.doc.project.data.loops.len() > 7);
         assert!(a.add_box(BoxSpec { div_w: 15, ..b }, None, false).unwrap().contains("too close"));
     }
 
     #[test]
     fn the_outside_cut_takes_every_plate_and_goes_through_the_material() {
         let mut a = App::new(None);
-        a.project.data.stock.t = 3.0;
-        let n_ops = a.project.data.ops.len();
+        a.doc.project.data.stock.t = 3.0;
+        let n_ops = a.doc.project.data.ops.len();
         let b = BoxSpec { w: 90.0, d: 60.0, h: 40.0, t: 3.0, finger: 10.0, clearance: 0.05, lid: true, div_w: 0, div_d: 0 };
         assert!(a.add_box(b, None, true).unwrap().contains("outside cut"));
-        let d = &a.project.data;
+        let d = &a.doc.project.data;
         assert_eq!(d.ops.len(), n_ops + 1);
         let o = d.ops.last().unwrap();
         assert_eq!(o.p.kind, "outside");
@@ -220,7 +220,7 @@ mod tests {
         // and it makes G-code
         assert!(putiacnc_core::generate(d, putiacnc_core::Units::Metric).unwrap().lines.iter().any(|l| l.starts_with("G1")));
         a.do_undo();
-        assert_eq!(a.project.data.ops.len(), n_ops);
-        assert!(a.project.data.loops.is_empty());
+        assert_eq!(a.doc.project.data.ops.len(), n_ops);
+        assert!(a.doc.project.data.loops.is_empty());
     }
 }

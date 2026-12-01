@@ -254,7 +254,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if ops {crate::hoverlink::operation(ui.ctx(),None);}
     if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
     let op_times: Vec<f64> = if ops {
-        crate::timeui::total_timing(app).map_or_else(|| vec![0.0; app.project.data.ops.len()], |t| t.ops.iter().map(|o| o.total()).collect())
+        crate::timeui::total_timing(app).map_or_else(|| vec![0.0; app.doc.project.data.ops.len()], |t| t.ops.iter().map(|o| o.total()).collect())
     } else {
         Vec::new()
     };
@@ -265,7 +265,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the operation whose preset is to take its settings ("Update preset"), done once the panel lets go of the project
     let mut preset_update: Option<putiacnc_core::model::Operation> = None;
     let before = app.edit_snapshot();
-    let edit_ver = app.edit_ver;
+    let edit_ver = app.doc.edit_ver;
     let mut changed = false;
     let mut name_changed = false;
     let mut open_tools = false;
@@ -273,9 +273,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let spd = app.tool_speed();
     // machine picker data (read before the panel borrows the project)
     let mach_names: Vec<(String, String)> = app.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
-    let (mach_cur, mach_name, mach_area) = match &app.project.data.machine {
+    let (mach_cur, mach_name, mach_area) = match &app.doc.project.data.machine {
         // a project of a version before 0.8.0: no machine is "current" until one is chosen, so any pick in the list applies
-        Some(_) if putiacnc_core::machines::old_machine_note(&app.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),
+        Some(_) if putiacnc_core::machines::old_machine_note(&app.doc.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),
         Some(m) => (m.id.clone(), m.name.clone(), tr_f("Work area {x} × {y} × {z}", &[("x", &crate::widgets::fmt_len(ui, m.x)), ("y", &crate::widgets::fmt_len(ui, m.y)), ("z", &crate::widgets::fmt_len(ui, m.z))])),
         None => (String::new(), String::new(), String::new()),
     };
@@ -290,8 +290,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the eye only changes the 3D preview, so it is only there while that tab is open
     let in3d = app.view_tab.has3d();
     if ops {
-        let d = &app.project.data;
-        let sel = &app.sel;
+        let d = &app.doc.project.data;
+        let sel = &app.doc.sel;
         let collapsed = &mut app.collapsed;
         // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
         // an operation is made for the shapes that are selected, so the buttons wait for a selection
@@ -350,7 +350,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, op_sel, prefs, .. } = app;
+        let App { doc: crate::app::Document { project, sel, .. }, collapsed, tab_edit, show_clamps, solo_op, op_sel, prefs, .. } = app;
         let presets = prefs.operation_presets.clone();
         if !ops {
         ui.horizontal(|ui| {
@@ -1513,32 +1513,32 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if let Some((id,p))=saved_preset{
         let name=p.name.clone();
         match app.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.prefs.operation_presets.push(p)}
-        if let Some(o)=app.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
+        if let Some(o)=app.doc.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
     }
-    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.prefs.operation_presets,&op,&app.project.data);}
+    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.prefs.operation_presets,&op,&app.doc.project.data);}
     if let Some((pocket, plug, pc)) = piece_act {
-        app.hist.record(&app.project.data);
-        putiacnc_core::shapes::put_plug_on_piece(&mut app.project.data, pocket, plug, pc);
-        app.sel.clear();
+        app.doc.hist.record(&app.doc.project.data);
+        putiacnc_core::shapes::put_plug_on_piece(&mut app.doc.project.data, pocket, plug, pc);
+        app.doc.sel.clear();
         app.touch();
     }
     if let Some(id) = layer_pick {
-        let d = &app.project.data;
-        app.sel = d.loops.iter().enumerate().filter(|(_, l)| d.layer_of(l) == id && !d.shape_hidden(l)).map(|(i, _)| i).collect();
+        let d = &app.doc.project.data;
+        app.doc.sel = d.loops.iter().enumerate().filter(|(_, l)| d.layer_of(l) == id && !d.shape_hidden(l)).map(|(i, _)| i).collect();
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
             (Some(-1), GroupAct::SetScale) => { app.measure.clear(); app.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
-            (Some(-1), GroupAct::Delete) => { app.hist.record(&app.project.data); app.project.data.backdrop = None; app.backdrop_tex = None; app.touch(); }
+            (Some(-1), GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.backdrop = None; app.backdrop_tex = None; app.touch(); }
             (Some(id), GroupAct::Delete) => {
-                app.sel = app.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
+                app.doc.sel = app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
                 app.delete_selection();
-                app.project.data.groups.retain(|x| x.id != id);
+                app.doc.project.data.groups.retain(|x| x.id != id);
             }
             (Some(id), GroupAct::EditText) => app.edit_text(id),
             (Some(id), GroupAct::ToOutlines) => app.text_to_outlines(id),
             (Some(_), GroupAct::SetScale) => {}
-            (None, GroupAct::Delete) => { app.hist.record(&app.project.data); app.project.data.relief = None; app.touch(); }
+            (None, GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.relief = None; app.touch(); }
             (None, _) => {}
         }
     }
@@ -1547,9 +1547,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if let Some(id) = mach_pick { app.set_machine(&id); }
 
     if changed || name_changed {
-        if !app.hist.open {
-            app.hist.push((*before).clone());
-            app.hist.open = true;
+        if !app.doc.hist.open {
+            app.doc.hist.push((*before).clone());
+            app.doc.hist.open = true;
         }
         app.touch();
     }

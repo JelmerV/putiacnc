@@ -63,7 +63,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     // 2. the comparison project: its machine is the installed TX-35 (the same post: no question)
     a.open(root().join("tests/data/tx35_two_tools.project.json").to_str().unwrap());
     assert!(a.post_question.is_none(), "{:?}", a.post_question.as_ref().map(|q| &q.diff));
-    assert_eq!(a.project.data.machine.as_ref().map(|m| m.id.as_str()), Some("tx35"));
+    assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.id.as_str()), Some("tx35"));
 
     // 3. the Tool rack tab: emptied, then two slots added and their tools picked from the library by name (the rack stores ids)
     a.mach_sel = "tx35".into();
@@ -73,7 +73,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     frames(&mut a, &ctx, 2);
     // the library may have several tools of one name: the picker offers the job's own first, and those are the ones picked
     let lib = a.tool_libs.current().tools.clone();
-    let used: Vec<String> = a.project.data.ops.iter().map(|o| o.p.tool.clone()).collect();
+    let used: Vec<String> = a.doc.project.data.ops.iter().map(|o| o.p.tool.clone()).collect();
     let id_of = |name: &str| lib.iter().find(|t| t.name == name && used.contains(&t.id)).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {name} of the job in the library"));
     for (name, slot) in [("6 mm flat end mill", 11u16), ("3 mm flat end mill", 10)] {
         let m = a.machines.get_mut("tx35").unwrap();
@@ -83,7 +83,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
         a.machine_edited();
     }
     assert!(putiacnc_core::toolnum::rack_problems(&a.machines.get("tx35").unwrap().tool_table, &lib).iter().all(|p| p.is_empty()));
-    assert_eq!(a.project.data.machine.as_ref().unwrap().tool_table.iter().map(|s| s.number).collect::<Vec<_>>(), vec![11, 10], "the project's copy has the rack");
+    assert_eq!(a.doc.project.data.machine.as_ref().unwrap().tool_table.iter().map(|s| s.number).collect::<Vec<_>>(), vec![11, 10], "the project's copy has the rack");
     frames(&mut a, &ctx, 2);
 
     // 4. the Post tab: park_z typed as 31.5 (the form reads the field and checks it as the export does)
@@ -96,7 +96,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
         machs::set_prop(a.machines.get_mut("tx35").unwrap(), "park_z", v);
     }
     a.machine_edited();
-    assert_eq!(a.project.data.machine.as_ref().unwrap().post_props.get("park_z"), Some(&PropValue::Number(31.5)));
+    assert_eq!(a.doc.project.data.machine.as_ref().unwrap().post_props.get("park_z"), Some(&PropValue::Number(31.5)));
     frames(&mut a, &ctx, 2);
 
     // 5. Test post: the window, and the report it shows (the --check-post report of the same machine)
