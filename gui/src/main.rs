@@ -383,6 +383,7 @@ impl App {
         if !busy { self.hist.classify(&self.project.data); }
         self.poll_checks();
         self.poll_generation();
+        self.poll_export();
         if self.gen_pending && !busy && self.gen_job.is_none() {
             self.start_generation();
         }

@@ -61,7 +61,6 @@ fn write_the_comparison_project() {
     d.ops[0].p.tool = "tx35-6mm-flat".into();
     d.ops[1].p.tool = "tx35-3mm-flat".into();
     d.job.safe = 14.28;
-    d.gcode = String::new();
     apply_to_project(d, &machine());
     std::fs::write(root().join(PROJECT), save_project(&f).unwrap()).unwrap();
 }

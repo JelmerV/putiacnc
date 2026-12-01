@@ -76,6 +76,24 @@ pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Option<std::path::Path
 #[derive(Clone)]
 pub struct PiecePart { pub job: putiacnc_core::pieces::PieceJob, pub output: std::sync::Arc<Output> }
 
+/// Frozen toolpath and project snapshot captured when pressing Export or Setup sheet so edits made
+/// while the file dialog is open never alter what gets written.
+#[derive(Clone)]
+pub struct ExportSnapshot {
+    pub output: std::sync::Arc<Output>,
+    pub pieces: Vec<PiecePart>,
+    pub data: putiacnc_core::model::ProjectData,
+    pub units: Units,
+    pub split: putiacnc_core::split::Split,
+    pub name: String,
+}
+
+/// Outcome of a completed background G-code export job.
+pub struct ExportDone {
+    pub names: Vec<String>,
+    pub split: bool,
+}
+
 /// How serious a banner message is: an error (something failed), a warning (something is wrong and can be fixed) or news.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Level { Error, Warning, Info }
@@ -376,10 +394,12 @@ pub struct App {
     pub updater: crate::update::Updater,
     pub mach_sel: String,
     pub mach_msg: String,
-    /// The export window (how to split the program) and the split files being made after the file name was chosen.
+    /// The export window (how to split the program), snapshots taken when starting Export or Setup sheet, and the active export job.
     pub export_open: bool,
     pub export_split: putiacnc_core::split::Split,
-    pub split_job: Option<(crate::jobs::Job<Result<Vec<putiacnc_core::split::SplitFile>, String>>, std::path::PathBuf)>,
+    pub export_snap: Option<ExportSnapshot>,
+    pub setup_snap: Option<ExportSnapshot>,
+    pub export_job: Option<crate::jobs::Job<Result<ExportDone, String>>>,
     pub confirm_mach_del: bool,
     /// The text box for pasting a Grbl `$$` dump into the machine manager (`None` = closed).
     pub grbl_paste: Option<String>,
@@ -417,7 +437,7 @@ impl App {
             tool_libs: crate::toolmgr::load_tool_libs(), tools_open: false, tool_query: String::new(), tool_sel: String::new(), tool_msg: String::new(),
             disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
             machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
-            export_open: std::env::var_os("PUTIACNC_SHOW_EXPORT").is_some(), export_split: std::env::var("PUTIACNC_EXPORT_SPLIT").map(|v| putiacnc_core::split::Split::from_id(&v)).unwrap_or_default(), split_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
+            export_open: std::env::var_os("PUTIACNC_SHOW_EXPORT").is_some(), export_split: std::env::var("PUTIACNC_EXPORT_SPLIT").map(|v| putiacnc_core::split::Split::from_id(&v)).unwrap_or_default(), export_snap: None, setup_snap: None, export_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
             mach_tab: crate::machmgr::MachTab::from_env(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
         };
         a.apply_prefs();

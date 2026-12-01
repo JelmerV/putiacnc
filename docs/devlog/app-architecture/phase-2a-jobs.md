@@ -1,6 +1,6 @@
 # Phase 2a: jobs, shared toolpath, idle tick and async theme
 
-[Index](README.md) · previous: [Phase 1](phase-1-safe-writes.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 1](phase-1-safe-writes.md) · next: [Phase 2b](phase-2b-no-waiting.md) · [Spec](spec.md)
 
 Every background worker in the GUI now runs through `Job<T>`, toolpaths are shared via `Arc<Output>`, timed polling loops are gone, `housekeeping()` owns the single idle tick, and desktop theme detection runs off the UI thread.
 

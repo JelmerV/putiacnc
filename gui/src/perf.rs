@@ -305,14 +305,71 @@ fn export_wait_baseline() {
     crate::fuzz::settle(&mut a).expect("initial toolpath settles");
     a.checks.clear();
     a.checks_ver = a.out_ver;
-    // Edit right before pressing Export: in phase 0 Export blocks inside finish_generation.
+    // Edit right before pressing Export: Export opens immediately without waiting for generation.
     a.project.data.stock.t += 1.0;
     a.touch();
     let t0 = std::time::Instant::now();
     a.export_gcode_dialog();
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("export_wait_baseline: {ms:.1} ms (export_open={})", a.export_open);
+    eprintln!("export_wait_baseline: {ms:.2} ms (export_open={}, gen_stale={})", a.export_open, a.gen_stale());
+    assert!(a.export_open, "Export window must open immediately while updating");
+    assert!(a.gen_stale(), "Export must not block inside finish_generation");
+    assert!(ms < 50.0, "opening Export took {ms:.1} ms (must be < 50 ms)");
+}
+
+#[test]
+fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.ctx = ctx.clone();
+    let path = if cfg!(debug_assertions) {
+        format!("{}/../tests/data/outside_holes.project.json", env!("CARGO_MANIFEST_DIR"))
+    } else {
+        format!("{}/../examples/projects/oval-sign.project.json", env!("CARGO_MANIFEST_DIR"))
+    };
+    a.open(&path);
+    crate::fuzz::settle(&mut a).expect("initial toolpath settles");
+    let before_gcode = a.output.as_ref().expect("initial output").program_text();
+
+    // Warm up the window (font atlas, initial layout, relief texture) before editing and exporting.
+    let mut clock = 1.0;
+    for _ in 0..2 {
+        let _ = frame(&ctx, &mut a, &mut clock);
+    }
+
+    // Capture the snapshot as pressing Export… does, then make an edit while the file dialog is open.
+    let snap = a.capture_export_snapshot().expect("snapshot");
+    a.export_snap = Some(snap);
+    a.project.data.ops[0].p.depth += 2.0;
+    a.touch();
+    a.export_gcode_dialog();
     assert!(a.export_open);
+
+    // Run frames while generation runs in the background; every frame must stay responsive.
+    a.start_generation();
+    let mut times = Vec::new();
+    for _ in 0..8 {
+        times.push(frame(&ctx, &mut a, &mut clock));
+    }
+    let max_ms = times.iter().copied().fold(0.0_f64, f64::max);
+    eprintln!("export_during_generation frames: {times:?} (max {max_ms:.1} ms)");
+    if !cfg!(debug_assertions) {
+        assert!(max_ms < 50.0, "frame during generation took {max_ms:.1} ms (>= 50 ms)");
+    }
+
+    // Finish the file dialog while the newer edit exists: the file must match the captured snapshot.
+    let out_path = std::env::temp_dir().join(format!(
+        "putia-snap-export-{}.nc",
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    a.finish_dialog(crate::app::DlgKind::ExportGcode, out_path.clone());
+    for _ in 0..400 {
+        if !a.poll_export() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let written = std::fs::read_to_string(&out_path).expect("snapshot written");
+    assert_eq!(written, before_gcode, "export must write the captured snapshot, not the later edit");
+    let _ = std::fs::remove_file(&out_path);
 }
 
 #[test]

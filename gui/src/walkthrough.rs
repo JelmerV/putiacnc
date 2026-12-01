@@ -118,6 +118,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     a.export_split = putiacnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
     a.finish_dialog(DlgKind::ExportGcode, gui.clone());
+    for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
     let got = std::fs::read(&gui).expect("the app wrote the file");
 
     // 7. putia-gcode with the installed folder: the same bytes

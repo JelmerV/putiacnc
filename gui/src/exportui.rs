@@ -95,8 +95,8 @@ fn review(ui:&mut egui::Ui,app:&mut App)->bool{
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    // a split being made: its Job wakes the window as soon as the files are ready
-    if app.split_job.is_some() { app.poll_split(); }
+    // an export being written: its Job wakes the window as soon as the files are written
+    if app.export_job.is_some() { app.poll_export(); }
     if !app.export_open { return; }
     let name = if app.project.name.trim().is_empty() { "output".to_string() } else { app.project.name.trim().to_string() };
     let (mut close, mut go) = (false, false);
@@ -159,15 +159,35 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
         }
         ui.add_space(10.0);
+        let checks_pending = app.checks_job.is_some() || app.checks_ver != app.out_ver;
+        let waiting = app.gen_stale() || (app.output.is_some() && checks_pending);
+        let ready = app.output.is_some() && !waiting;
+        let why_not = if app.gen_stale() {
+            tr("The toolpath is still being worked out")
+        } else if checks_pending {
+            tr("Toolpath checks are still running")
+        } else {
+            tr("There is no toolpath to export")
+        };
         ui.horizontal(|ui| {
+            if waiting {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.weak(why_not);
+                // On-screen spinner animation while Export waits for generation or checks.
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!app.gen_stale(),egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(tr("The toolpath is still being worked out")).clicked() { go = true; }
+                if ui.add_enabled(ready, egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(why_not).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });
         ui.add_space(4.0);
     }));
-    if go { app.export_open = false; app.choose_export_file(); }
+    if go {
+        app.export_snap = app.capture_export_snapshot();
+        app.export_open = false;
+        app.choose_export_file();
+    }
     else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.export_open = false; }
 }
 
@@ -227,7 +247,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("putia-split-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
-        for _ in 0..200 { if !a.poll_split() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         assert_eq!(names.len(), 3, "{names:?} {:?}", a.error);
@@ -242,6 +262,7 @@ mod tests {
         std::fs::create_dir_all(&dir2).unwrap();
         a.export_split = Split::One;
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir2.join("all.nc"));
+        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         assert!(dir2.join("all.nc").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -257,7 +278,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("putia-pen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("plot.nc"));
-        for _ in 0..200 { if !a.poll_split() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
         for n in ["plot-1-draw.nc", "plot-2-draw.nc"] {
             let t = std::fs::read_to_string(dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e} {:?}", a.error));
             assert!(!t.lines().any(|l| l.starts_with("M3") || l.starts_with("M5") || l.starts_with("G4")), "{n}");

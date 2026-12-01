@@ -50,7 +50,8 @@ impl<T: Send + 'static> Job<T> {
         }
     }
 
-    /// Blocks until the worker finishes. For tests and `finish_generation` only.
+    /// Blocks until the worker finishes (tests only; production UI never blocks on a background job).
+    #[cfg(test)]
     pub fn wait(self) -> Option<T> {
         self.rx.recv().ok()
     }

@@ -96,7 +96,7 @@ impl State {
     }
     fn queue(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str) {
         if self.dir.is_none(){return;}
-        let mut project=project.clone();project.data.gcode.clear(); // regenerate from restored geometry, never replay a stale cache
+        let project=project.clone();
         let snapshot=Snapshot {format:"putia-recovery-v1".into(),saved:now(),original:path.into(),project};
         let destination=self.own.clone();let guard=self.generation.clone();let previous=self.hash;
         let token={let mut g=guard.lock().unwrap_or_else(|e|e.into_inner());*g+=1;*g};
@@ -176,13 +176,13 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
     #[test] fn recovery_survives_a_crash_and_skips_active_windows() {
         let ctx=egui::Context::default();
         let directory=temp();let original=directory.join("job.putia");fs::write(&original,"saved original").unwrap();
-        let mut a=State::start(Some(directory.clone()),&ctx);let mut project=putiacnc_core::shapes::blank_project();project.name="Unsaved design".into();project.data.gcode="stale program".into();
+        let mut a=State::start(Some(directory.clone()),&ctx);let mut project=putiacnc_core::shapes::blank_project();project.name="Unsaved design".into();
         a.queue(&ctx,&project,original.to_str().unwrap());finish(&mut a);
         assert!(scan(&directory.join("recovery")).is_empty(),"active windows are not offered");
         let snapshot=a.own.clone();drop(a); // OS releases its lock after a crash
         let mut b=State::start(Some(directory.clone()),&ctx);finish(&mut b);
         assert_eq!(b.candidates.len(),1);assert!(b.prompt());
-        let restored=b.restore(&snapshot).unwrap();assert_eq!(restored.name,project.name);assert!(restored.data.gcode.is_empty());
+        let restored=b.restore(&snapshot).unwrap();assert_eq!(restored.name,project.name);
         assert_eq!(fs::read_to_string(&original).unwrap(),"saved original");
         b.clear();assert!(!snapshot.exists());drop(b);fs::remove_dir_all(directory).unwrap();
     }

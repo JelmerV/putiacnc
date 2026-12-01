@@ -58,10 +58,22 @@ impl App {
         match d.job.poll() {
             crate::jobs::Poll::Ready(res) => {
                 self.dlg = None;
-                match res { Some(p) => self.finish_dialog(kind, p), None => self.after_save = None }
+                match res {
+                    Some(p) => self.finish_dialog(kind, p),
+                    None => {
+                        self.after_save = None;
+                        if kind == DlgKind::ExportGcode { self.export_snap = None; }
+                        if kind == DlgKind::SetupSheet { self.setup_snap = None; }
+                    }
+                }
             }
             crate::jobs::Poll::Running => {}
-            crate::jobs::Poll::Lost => { self.dlg = None; self.after_save = None; }
+            crate::jobs::Poll::Lost => {
+                self.dlg = None;
+                self.after_save = None;
+                self.export_snap = None;
+                self.setup_snap = None;
+            }
         }
     }
 
@@ -96,31 +108,11 @@ impl App {
             DlgKind::ExportGcode => {
                 // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
                 if p.extension().is_none() { p.set_extension(crate::exportui::post_extension(self)); }
-                // the drawing may have changed while the dialog was open
-                self.finish_generation();
-                if self.output.is_none() { self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))])); }
-                let mode = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
-                if mode != putiacnc_core::split::Split::One {
-                    // the files are made on a worker, like the whole program is; the export window picks them up
-                    let data = self.project.data.clone();
-                    let units = if self.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
-                    let job = crate::jobs::Job::spawn(&self.ctx, "split-export", move || putiacnc_core::split::generate_files(&data, units, mode));
-                    self.split_job = Some((job, p));
+                let Some(snap) = self.export_snap.take().or_else(|| self.capture_export_snapshot()) else {
+                    self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))]));
                     return;
-                }
-                let files = self.gcode_files(&p);
-                if !files.is_empty() {
-                    let mut err = None;
-                    for (path, text) in &files { if let Err(e) = putiacnc_core::persist::write_atomic(path, text.as_bytes()) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
-                    match err {
-                        Some(e) => self.say(crate::app::Level::Error, e),
-                        None if files.len() > 1 => {
-                            let names: Vec<String> = files.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-                            self.say(Level::Info, tr_f("Saved {n} files: {names}. Each piece has its own work zero.", &[("n", &files.len()), ("names", &names.join(", "))]));
-                        }
-                        None => self.error = None,
-                    }
-                }
+                };
+                self.start_export_job(snap, p);
             }
             DlgKind::SetupSheet => self.write_setup_sheet(p),
             DlgKind::LibExport => self.finish_lib_export(p),
@@ -320,6 +312,7 @@ impl App {
     }
 
     /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
+    #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
         let Some(o) = &self.output else { return vec![] };
         let mut v = vec![(path.to_path_buf(), o.program_text())];
@@ -340,31 +333,69 @@ impl App {
         path.with_file_name(name)
     }
 
-    /// Picks up the split files when they are ready and writes them, with the plug pieces next to them.
-    pub fn poll_split(&mut self) -> bool {
-        let Some((job, _)) = &self.split_job else { return false };
+    /// Freezes the current toolpath, plug pieces and project snapshot for Export or Setup sheet.
+    pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
+        let output = self.output.as_ref().map(std::sync::Arc::clone)?;
+        let data = self.out_from.clone().unwrap_or_else(|| self.project.data.clone());
+        let split = if self.can_split() { self.export_split } else { putiacnc_core::split::Split::One };
+        let units = if self.imperial { Units::Imperial } else { Units::Metric };
+        Some(ExportSnapshot {
+            output,
+            pieces: self.pieces.clone(),
+            data,
+            units,
+            split,
+            name: self.project.name.clone(),
+        })
+    }
+
+    fn plug_files(pieces: &[PiecePart], path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
+        let mut v = Vec::with_capacity(pieces.len());
+        for pp in pieces {
+            let suffix = if pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
+            v.push((Self::split_path(path, &suffix), pp.output.program_text()));
+        }
+        v
+    }
+
+    fn start_export_job(&mut self, snap: ExportSnapshot, path: std::path::PathBuf) {
+        self.export_job = Some(crate::jobs::Job::spawn(&self.ctx, "export", move || {
+            let split = snap.split != putiacnc_core::split::Split::One;
+            let mut out: Vec<(std::path::PathBuf, String)> = if split {
+                let files = putiacnc_core::split::generate_files(&snap.data, snap.units, snap.split)?;
+                files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text())).collect()
+            } else {
+                vec![(path.clone(), snap.output.program_text())]
+            };
+            out.extend(Self::plug_files(&snap.pieces, &path));
+            for (p, t) in &out {
+                putiacnc_core::persist::write_atomic(p, t.as_bytes()).map_err(|e| e.to_string())?;
+            }
+            let names: Vec<String> = out.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+            Ok(ExportDone { names, split })
+        }));
+    }
+
+    /// Picks up a finished background export job and surfaces errors or multi-file notes.
+    pub fn poll_export(&mut self) -> bool {
+        let Some(job) = &self.export_job else { return false };
         let res = match job.poll() {
             crate::jobs::Poll::Ready(r) => r,
             crate::jobs::Poll::Running => return true,
-            crate::jobs::Poll::Lost => Err(tr("the split stopped without an answer.").to_string()),
+            crate::jobs::Poll::Lost => Err(tr("the export stopped without an answer.").to_string()),
         };
-        let (_, path) = self.split_job.take().expect("a job");
+        self.export_job = None;
         match res {
             Err(e) => self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
-            Ok(files) => {
-                let mut out: Vec<(std::path::PathBuf, String)> = files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text())).collect();
-                out.extend(self.gcode_files(&path).into_iter().skip(1));
-                let mut err = None;
-                for (p, t) in &out { if let Err(e) = putiacnc_core::persist::write_atomic(p, t.as_bytes()) { err = Some(tr_f("Export failed: {e}", &[("e", &e)])); break; } }
-                match err {
-                    Some(e) => self.say(crate::app::Level::Error, e),
-                    None => {
-                        let names: Vec<String> = out.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-                        self.error = None;
-                        self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &out.len()), ("names", &names.join(", "))]));
-                    }
-                }
+            Ok(done) if done.split => {
+                self.error = None;
+                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
             }
+            Ok(done) if done.names.len() > 1 => {
+                self.error = None;
+                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each piece has its own work zero.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
+            }
+            Ok(_) => self.error = None,
         }
         false
     }
@@ -378,19 +409,30 @@ impl App {
     }
 
     pub fn export_gcode_dialog(&mut self) {
-        self.finish_generation();
-        if self.output.is_none() { self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into()); return; }
+        if self.output.is_none() && (self.project.data.ops.is_empty() || !self.gen_stale()) {
+            self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into());
+            return;
+        }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if self.checks_ver == self.out_ver && !self.checks.is_empty() && self.checks_key() != self.export_ack { self.export_warn_open = true; return; }
+        if !self.gen_stale() && self.checks_ver == self.out_ver && !self.checks.is_empty() && self.checks_key() != self.export_ack {
+            self.export_warn_open = true;
+            return;
+        }
         self.export_open = true;
-        if !self.can_split(){self.export_split=putiacnc_core::split::Split::One;}
-
+        if !self.can_split() { self.export_split = putiacnc_core::split::Split::One; }
     }
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
     pub fn setup_sheet_dialog(&mut self) {
-        self.finish_generation();
-        if self.output.is_none() { self.say(crate::app::Level::Warning, tr("There is no toolpath yet: add an operation first.").into()); return; }
+        if self.gen_stale() {
+            self.say(crate::app::Level::Warning, tr("The toolpath is still being worked out").into());
+            return;
+        }
+        let Some(snap) = self.capture_export_snapshot() else {
+            self.say(crate::app::Level::Warning, tr("There is no toolpath yet: add an operation first.").into());
+            return;
+        };
+        self.setup_snap = Some(snap);
         let name = if self.project.name.trim().is_empty() { "job".to_string() } else { self.project.name.trim().to_string() };
         let dir = crate::prefs::existing_dir(&self.prefs.dir_gcode)
             .or_else(|| if self.path.is_empty() { None } else { std::path::Path::new(&self.path).parent().map(|d| d.to_path_buf()) })
@@ -404,12 +446,13 @@ impl App {
 
     fn write_setup_sheet(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() { p.set_extension("html"); }
-        self.finish_generation();
-        let Some(out) = self.output.as_deref().cloned() else { self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into()); return };
-        let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out }];
-        parts.extend(self.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: (*pp.output).clone() }));
-        let units = if self.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
-        let page = putiacnc_core::setupsheet::html(&self.project.data, &parts, units, &putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() }, &self.project.name);
+        let Some(snap) = self.setup_snap.take().or_else(|| self.capture_export_snapshot()) else {
+            self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into());
+            return;
+        };
+        let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out: (*snap.output).clone() }];
+        parts.extend(snap.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: (*pp.output).clone() }));
+        let page = putiacnc_core::setupsheet::html(&snap.data, &parts, snap.units, &putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() }, &snap.name);
         match putiacnc_core::persist::write_atomic(&p, page.as_bytes()) {
             Ok(()) => {
                 let _ = open::that_detached(&p);
@@ -440,12 +483,10 @@ impl App {
     }
 
     pub(crate) fn write_project(&mut self) {
-        self.finish_generation();
         let mut p = self.project.clone();
-        // like the browser app, a project file only carries the tools its operations use
+        // a project file only carries the tools its operations use (and no embedded G-code)
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
-        if let Some(o) = &self.output { p.data.gcode = o.gcode(); }
         match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(&self.path), s.as_bytes()).map_err(|e| e.to_string())) {
             Ok(()) => { self.recovery.clear(); self.modified = false; self.error = None; let p = self.path.clone(); crate::prefs::push_recent(&mut self.prefs.recent, &p); self.remember_workspace(true); self.saved_data = Some(self.project.data.clone()); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
@@ -510,6 +551,50 @@ mod saved_project_tests {
             std::fs::remove_file(older).unwrap();
         }
         std::fs::remove_file(saved).unwrap();
+    }
+
+    #[test]
+    fn saved_project_omits_gcode_and_older_files_with_gcode_still_open() {
+        let mut a = App::new(None);
+        a.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
+        a.start_generation();
+        a.finish_generation();
+        assert!(a.output.is_some());
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
+        a.path = path.display().to_string();
+        a.write_project();
+        let json = std::fs::read_to_string(&path).unwrap();
+        let val: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(val["data"].get("gcode").is_none(), "saved project must not embed a gcode key");
+        // An older project file that still carries a "gcode" key opens without error.
+        let mut legacy = val;
+        legacy["data"]["gcode"] = serde_json::Value::String("G0 X10 Y10\nM2".into());
+        let loaded = load_project(&serde_json::to_string(&legacy).unwrap()).unwrap();
+        assert_eq!(loaded.data.loops, a.project.data.loops);
+        assert_eq!(loaded.data.ops, a.project.data.ops);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn save_after_edit_returns_immediately_without_waiting_for_generation() {
+        let mut a = App::new(None);
+        a.project = load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap();
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("putia-fast-save-{unique}.putia"));
+        a.path = path.display().to_string();
+        // Attach a pending generation job that never completes; Save must not block on it.
+        let (_tx, pending) = crate::jobs::Job::pending();
+        a.gen_job = Some(pending);
+        a.project.data.stock.t += 3.0;
+        a.touch();
+        assert!(a.gen_stale());
+        a.save();
+        assert!(!a.modified, "Save succeeded immediately");
+        assert!(a.gen_stale(), "Save did not wait for or consume the running generation");
+        let reopened = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(reopened.data.stock.t, a.project.data.stock.t);
+        std::fs::remove_file(path).unwrap();
     }
 }
 

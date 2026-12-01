@@ -38,7 +38,6 @@ pub struct ProjectData {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub backdrop: Option<crate::backdrop::Backdrop>,
     /// A 3D model (height map) for relief operations.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub relief: Option<Relief>,
-    #[serde(default)] pub gcode: String,
     /// Free-form notes about the job.
     #[serde(default, skip_serializing_if = "String::is_empty")] pub notes: String,
     /// Active operation id and last-used operation id (browser app bookkeeping).

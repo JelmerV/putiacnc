@@ -47,8 +47,8 @@ impl App {
         }
     }
 
-    /// Makes sure the toolpath matches the drawing right now, waiting for or redoing the generation if needed. Saving and exporting call
-    /// it, so the file never carries a toolpath of an earlier version of the drawing.
+    /// Blocks until the toolpath matches the drawing right now (tests only; production Save/Export never wait).
+    #[cfg(test)]
     pub fn finish_generation(&mut self) {
         if let Some(job) = self.gen_job.take() {
             self.gen_started = None;
@@ -60,9 +60,11 @@ impl App {
         if self.gen_pending { self.regenerate(); }
     }
 
-    /// Works out the toolpath here and now (tests, and saving or exporting right after a change).
+    /// Works out the toolpath synchronously on the calling thread (tests only).
+    #[cfg(test)]
     pub fn regenerate(&mut self) {
         self.gen_pending = false;
+        self.gen_from = Some(self.project.data.clone());
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let t = std::time::Instant::now();
         let r = putiacnc_core::pieces::generate_parts(&self.project.data, units);
