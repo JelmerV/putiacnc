@@ -2,9 +2,10 @@
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::cut::{finish_pass, mk_jobs, no_toolpath_reason, run_jobs, Job, OpCtx};
+use super::super::dressup::corner_slow;
 use super::super::geom::narrowest_width;
 use super::super::oppath::{Cancel, GenError, PathBuilder};
+use super::super::plan::{finish_pass, mk_jobs, no_toolpath_reason, run_jobs, Job, OpCtx};
 use super::super::{num, to_fixed, tool_label, ToolGeo};
 use super::profile::{emit_by_pass, prepare_jobs};
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
@@ -186,11 +187,13 @@ impl Strategy for Pocket {
                 b.op_comment(op_header_comment(k, "pocket", &ready.tool, &ready.geo, input.units));
                 if ready.by_pass {
                     emit_by_pass(&mut b, &ready.ctx, &ready.geo, &ready.region, &ready.closed, &ready.open, &ready.zs);
+                    corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                 } else {
                     let mut jobs = ready.jobs.clone();
                     let mut fin = ready.fin.clone();
                     run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &[]);
                     finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
+                    corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                     if let Some(rp) = &ready.rest {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);
                     }

@@ -13,7 +13,6 @@ pub(in crate::toolpath) struct Lead {
 
 /// `guard` is the set of toolpath outlines of the operation: the tool centre is on the waste side of them
 /// where the even-odd test gives `waste_inside`. The radius shrinks until the arcs fit; None if even a small one does not.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn make_lead(pts: &[[f64; 2]], guard: &[Path], waste_inside: bool, r_max: f64) -> Option<Lead> {
     let n = pts.len();
     if n < 4 { return None; }
@@ -68,7 +67,6 @@ pub(in crate::toolpath) fn make_lead(pts: &[[f64; 2]], guard: &[Path], waste_ins
 }
 
 /// Emits the move back to the arc start (free air in the waste), plunge to `z`, and lead-in arc onto the path.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_in(b: &mut PathBuilder, l: &Lead, s: &DressupSettings, pz: f64, z: f64) {
     b.feed(Some(l.s[0]), Some(l.s[1]), Some(s.z0 + pz), s.feed, MoveKind::LeadIn);
     b.feed(None, None, Some(s.z0 + z), s.plunge, MoveKind::Plunge);
@@ -76,7 +74,6 @@ pub(in crate::toolpath) fn emit_in(b: &mut PathBuilder, l: &Lead, s: &DressupSet
 }
 
 /// Emits the tangent lead-out arc off the path into the waste at depth `z`.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_out(b: &mut PathBuilder, l: &Lead, s: &DressupSettings, z: f64) {
     for q in &l.arc_out { b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::LeadOut); }
 }

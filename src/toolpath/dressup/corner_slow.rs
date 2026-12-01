@@ -4,7 +4,6 @@ use super::super::oppath::{Item, MoveKind, OpPath, Seg};
 
 /// Transforms `path` in-place, slowing every flat cutting run near turns sharper than 35 degrees.
 /// No-op when `slow <= 0.0`.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn apply(path: &mut OpPath, reach: f64, slow: f64) {
     apply_items(&mut path.items, reach, slow);
 }

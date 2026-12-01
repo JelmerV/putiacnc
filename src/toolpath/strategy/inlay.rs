@@ -2,9 +2,9 @@
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::cut::{cut, mk_jobs, Job, OpCtx};
 use super::super::geom::{clean_paths, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::plan::{cut, mk_jobs, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ToolGeo};
 use super::{prepare_cut, OpInput, Planned, Prepared, Strategy};
 use std::sync::Arc;
@@ -228,7 +228,7 @@ impl Strategy for Inlay {
                 let mut jobs = ready.flat_jobs.clone();
                 b.tool(1, ready.sz);
                 b.op_comment(format!("Operation {}: {}, cut out through the stock, {}", k + 1, label, ftxt));
-                let guard: Vec<Path> = jobs.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
+                let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
                 for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard); }
             }
         }

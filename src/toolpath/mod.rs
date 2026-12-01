@@ -6,14 +6,14 @@ use crate::program::{CommentKind, Event, Meta, Program, ToolRef, Xyz};
 use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
 pub use crate::post::{number_lines, stop_message};
 
-mod cut;
 mod dressup;
 mod emit;
 mod geom;
 pub mod oppath;
+mod plan;
 mod strategy;
 
-pub use cut::finish_depths;
+pub use plan::finish_depths;
 pub use strategy::relief::relief_depth;
 pub use strategy::STRATEGIES;
 pub(crate) use emit::{zero_offsets, zero_text};
@@ -738,7 +738,7 @@ mod tests {
     #[test]
     fn strategies_and_dressups_do_not_import_post_events_or_emitter() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath");
-        let mut files: Vec<std::path::PathBuf> = vec![root.join("cut.rs")];
+        let mut files: Vec<std::path::PathBuf> = vec![root.join("plan.rs")];
         for dir in ["strategy", "dressup"] {
             let d = root.join(dir);
             if d.is_dir() {
@@ -767,6 +767,33 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "dependency boundary violations:\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn dressups_never_read_operation_kinds() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/dressup");
+        let mut bad = Vec::new();
+        let forbidden = [
+            "OpParams", ".p.kind",
+            "\"outside\"", "\"inside\"", "\"online\"", "\"pocket\"",
+            "\"vcarve\"", "\"drill\"", "\"inlay\"", "\"plug\"",
+            "\"relief\"", "\"photo\"", "\"draw\"",
+        ];
+        for ent in std::fs::read_dir(&dir).expect("read dressup dir") {
+            let p = ent.expect("dir entry").path();
+            if p.extension().and_then(|e| e.to_str()) != Some("rs") { continue; }
+            let src = std::fs::read_to_string(&p).expect("read source");
+            for (i, line) in src.lines().enumerate() {
+                let t = line.trim();
+                if t.starts_with("//") { continue; }
+                for &pat in &forbidden {
+                    if t.contains(pat) {
+                        bad.push(format!("{}:{}: dressup must read Role, not operation kind `{pat}`: `{t}`", p.display(), i + 1));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "dressup kind-coupling violations:\n{}", bad.join("\n"));
     }
 
     #[test]

@@ -46,7 +46,6 @@ fn make_helix(pts: &[[f64; 2]], guard: &[Path], waste_inside: bool, r_max: f64, 
 }
 
 /// Tries to place a helix at the start of `pts`, falling back to the middle of the longest edge (updating `pts` if that fits).
-#[allow(dead_code)]
 pub(in crate::toolpath) fn fit_helix(pts: &mut Vec<[f64; 2]>, guard: &[Path], waste_inside: bool, dia: f64, pct: f64) -> Option<Helix> {
     let (r_max, r_min) = (dia * pct / 200.0, (0.1 * dia).max(0.3));
     if let Some(h) = make_helix(pts, guard, waste_inside, r_max, r_min) {
@@ -65,7 +64,6 @@ fn helix_steps(r: f64) -> usize { ((std::f64::consts::TAU / (2.0 * (1.0 - 0.01 /
 
 /// Attempts to link at depth from the previous pocket ring directly into `pts` (rotating `pts` to the arrival point).
 /// Returns `true` when the link move was emitted.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn try_link(
     b: &mut PathBuilder,
     s: &DressupSettings,
@@ -95,7 +93,6 @@ pub(in crate::toolpath) fn try_link(
 }
 
 /// Depth of the pass above the first depth of a ramped pocket ring (`0.0` for all other cuts).
-#[allow(dead_code)]
 pub(in crate::toolpath) fn initial_prev_z(role: Role, ramp: bool, depths: &[f64], all_zs: &[f64]) -> f64 {
     if matches!(role, Role::PocketRing { .. }) && ramp {
         depths.first()
@@ -109,7 +106,6 @@ pub(in crate::toolpath) fn initial_prev_z(role: Role, ramp: bool, depths: &[f64]
 }
 
 /// Standard rapid-to-safe, move over `start`, rapid to 0.5 mm above stock, and plunge to stock top (and `pz` if below 0).
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_approach(b: &mut PathBuilder, s: &DressupSettings, start: [f64; 2], pz: f64) {
     b.rapid(None, None, Some(s.sz), MoveKind::Retract);
     b.rapid(Some(start[0]), Some(start[1]), None, MoveKind::Approach);
@@ -120,7 +116,6 @@ pub(in crate::toolpath) fn emit_approach(b: &mut PathBuilder, s: &DressupSetting
 }
 
 /// Emits the helical spiral down from `pz` to `z` and one flat turn at `z` to clear the floor of the entry hole.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_helix(b: &mut PathBuilder, s: &DressupSettings, h: &Helix, ang: f64, p0: [f64; 2], pz: f64, z: f64) {
     let per_turn = std::f64::consts::TAU * h.r * ang.to_radians().tan();
     let turns = ((pz - z) / per_turn).ceil().max(1.0);
@@ -139,7 +134,6 @@ pub(in crate::toolpath) fn emit_helix(b: &mut PathBuilder, s: &DressupSettings, 
 }
 
 /// Emits one ramped pass around `pts` from `pz` down to `z`.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_ramp(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], pz: f64, z: f64) {
     let mut lc = vec![0.0];
     let mut t = 0.0;

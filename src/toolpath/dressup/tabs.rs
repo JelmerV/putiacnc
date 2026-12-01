@@ -6,7 +6,6 @@ use super::super::TabMark;
 use super::DressupSettings;
 
 /// Computes (and caches in `iv_slot`) evenly spaced holding tab intervals along `pts`, pushing `TabMark`s for the preview.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn resolve_intervals(
     b: &mut PathBuilder,
     s: &DressupSettings,
@@ -27,7 +26,6 @@ pub(in crate::toolpath) fn resolve_intervals(
 }
 
 /// Emits one depth pass at `z` that lifts over each holding tab interval in `iv` (`MoveKind::TabUp` / `TabDown`).
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_pass(b: &mut PathBuilder, s: &DressupSettings, pts: &[[f64; 2]], z: f64, iv: &[[f64; 2]]) {
     let mut cum = vec![0.0];
     for i in 1..pts.len() { let l = cum[i - 1] + (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); cum.push(l); }
@@ -51,7 +49,6 @@ pub(in crate::toolpath) fn emit_pass(b: &mut PathBuilder, s: &DressupSettings, p
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
-#[allow(dead_code)]
 pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     dia: f64,
     tab_w: f64,

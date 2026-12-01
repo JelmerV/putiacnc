@@ -2,8 +2,8 @@
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::{LoopData, Machine, Operation, ProjectData, Tool, Units};
-use super::cut::{finish_depths, OpCtx};
 use super::oppath::{Cancel, GenError, OpPath};
+use super::plan::{finish_depths, OpCtx};
 use super::{air_lift, custom_tool, no_shapes_note, num, to_fixed, TabMark, ToolGeo};
 use std::any::Any;
 use std::sync::Arc;

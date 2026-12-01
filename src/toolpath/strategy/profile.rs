@@ -2,9 +2,10 @@
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::cut::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
+use super::super::dressup::{corner_slow, Role};
 use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
+use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
 use std::sync::Arc;
@@ -48,7 +49,11 @@ pub(super) fn prepare_jobs(
         if rough.is_empty() {
             notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
         } else {
-            fin = if kind == "pocket" { off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, pocket: false, gen: 0, iv: None, troch: false, skin: false, entry: false }).collect() } else { std::mem::take(&mut jobs) };
+            fin = if kind == "pocket" {
+                off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None }).collect()
+            } else {
+                std::mem::take(&mut jobs)
+            };
             jobs = rough;
             notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
             if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
@@ -61,7 +66,7 @@ pub(super) fn prepare_jobs(
 pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, region: &[Path], closed: &[Path], open: &[Path], zs: &[f64]) {
     for &z in zs {
         let mut jb = mk_jobs(ctx, region, closed, open, geo.r_at(-z));
-        let guard: Vec<Path> = jb.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
+        let guard: Vec<Path> = jb.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
         run_jobs(b, ctx, &mut jb, region, &[z], &guard);
     }
 }
@@ -153,12 +158,13 @@ impl Strategy for Profile {
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            let guard: Vec<Path> = jobs.iter().filter(|j| !j.pocket || j.gen == 0).map(|j| j.p.clone()).collect();
+            let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
             run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &guard);
             finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
         }
         b.pause(o, k, ready.ctx.sz);
-        let (path, marks, lead_skipped, helix_skipped) = b.finish();
+        let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
+        corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
         Ok(Planned {
             path,
             tools: [Some((ready.tool.clone(), None)), None, None],

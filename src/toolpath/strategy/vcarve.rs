@@ -2,9 +2,9 @@
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::cut::{mk_jobs, run_jobs, Job, OpCtx};
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::plan::{mk_jobs, run_jobs, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, ResolvedTools, Strategy};
 use std::sync::Arc;

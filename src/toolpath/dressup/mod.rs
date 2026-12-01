@@ -2,7 +2,6 @@
 //!
 //! Dressups read a cut's [`Role`] and their own [`DressupSettings`]; they never read operation kinds,
 //! `crate::post`, `crate::program::Event`, or `emit::Em`.
-#![allow(dead_code)]
 use super::oppath::{MoveKind, PathBuilder};
 
 pub(in crate::toolpath) mod corner_slow;
@@ -26,7 +25,7 @@ pub(in crate::toolpath) enum Role {
     Other,
 }
 
-/// Settings consumed by the cut and path dressup slots (all lengths mm, feeds mm/min, angles deg).
+/// Settings consumed by the cut dressup slots (all lengths mm, feeds mm/min, angles deg).
 #[derive(Debug, Clone, Copy)]
 pub(in crate::toolpath) struct DressupSettings {
     pub(in crate::toolpath) dia: f64,
@@ -44,8 +43,6 @@ pub(in crate::toolpath) struct DressupSettings {
     pub(in crate::toolpath) tab_n: f64,
     /// Lead-in / lead-out arc radius in mm (0 = none).
     pub(in crate::toolpath) lead: f64,
-    /// Feed in tight corners, as a fraction of the normal feed (0 = no slowing).
-    pub(in crate::toolpath) slow: f64,
     /// Trochoidal clearing: loop radius and advance per loop, mm.
     pub(in crate::toolpath) troch: Option<(f64, f64)>,
 }
@@ -166,7 +163,6 @@ pub(in crate::toolpath) fn choose_depth(
 
 /// Body cut: emits a flat cutting run along `pts` at depth `z`, or trochoidal loops when `role` asks for them.
 /// Corner slowdown is applied afterwards as an `OpPath -> OpPath` path dressup (`corner_slow::apply`).
-#[allow(dead_code)]
 pub(in crate::toolpath) fn emit_body(b: &mut PathBuilder, s: &DressupSettings, role: Role, pts: &[[f64; 2]], z: f64) {
     let loops = matches!(role, Role::PocketRing { loops: true, .. });
     if let (true, Some((rl, adv))) = (loops, s.troch) {
@@ -224,7 +220,7 @@ mod tests {
         DressupSettings {
             dia: 6.0, so: 40.0, plunge: 300.0, feed: 1000.0, ramp: false, helix: None,
             z0: 0.0, sz: 5.0, tabs_on: false, ztab: -4.0, tab_w: 5.0, tab_n: 4.0,
-            lead: 0.0, slow: 0.0, troch: None,
+            lead: 0.0, troch: None,
         }
     }
 
