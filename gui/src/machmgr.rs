@@ -29,13 +29,6 @@ pub fn load_machines() -> Loaded {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum MachTab { #[default] Machine, Post, Rack }
 
-impl MachTab {
-    /// `PUTIACNC_MACH_TAB=machine|post|rack` (for screenshots), else the machine.
-    pub fn from_env() -> MachTab {
-        match std::env::var("PUTIACNC_MACH_TAB").as_deref() { Ok("post") => MachTab::Post, Ok("rack") => MachTab::Rack, _ => MachTab::Machine }
-    }
-}
-
 impl App {
     pub fn save_machines(&mut self) {
         self.machines_dirty = false;
@@ -135,8 +128,7 @@ impl App {
         // the machine's units are the units of everything: the G-code, and the lengths and speeds the app shows (File > Preferences > Units can still
         // change the display afterwards)
         if let Some(i) = self.project.data.machine.as_ref().and_then(|m| m.inches) { self.imperial = i; self.disp_in = i; }
-        // test hook: the display units win (see `PUTIACNC_UNITS`)
-        if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
+        if let Some(in_units) = self.scenes.units { self.disp_in = in_units; }
     }
 
     /// Where the machine file dialogs open: the folder machines were last exported to or imported from, else the project's folder, else

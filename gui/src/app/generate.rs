@@ -21,9 +21,8 @@ impl App {
     /// Does nothing while one is already running: the change is picked up as soon as it finishes.
     pub fn start_generation(&mut self) {
         if self.gen_job.is_some() { return; }
-        // PUTIACNC_STALE_DEMO=k (screenshots): once the first toolpath is in, operation k is changed and the next toolpath never starts,
-        // so the picture shows the updating state
-        if std::env::var_os("PUTIACNC_STALE_DEMO").is_some() && self.output.is_some() { return; }
+        // Scene hook (`PUTIACNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
+        if self.scenes.stale_demo.is_some() && self.output.is_some() { return; }
         self.gen_pending = false;
         let units = if self.imperial { Units::Imperial } else { Units::Metric };
         let data = std::sync::Arc::new(self.project.data.clone());
@@ -81,8 +80,8 @@ impl App {
         match r {
             Ok(parts) => {
                 self.out_from = self.gen_from.take();
-                if let Some(k) = std::env::var("PUTIACNC_STALE_DEMO").ok().and_then(|v| v.parse::<usize>().ok()) {
-                    if let Some(o) = self.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; }
+                if let Some(k) = self.scenes.stale_demo {
+                    if let Some(o) = self.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.gen_pending = true; self.bump_edit_ver(); }
                 }
                 let mut parts = parts.into_iter();
                 self.output = parts.next().map(|p| std::sync::Arc::new(p.out));
@@ -101,9 +100,10 @@ impl App {
             let (data, ver) = (putiacnc_core::pieces::split(&self.project.data).0, self.out_ver);
             // each plug piece is checked on its own, in its own coordinates
             let pieces: Vec<(putiacnc_core::model::ProjectData, std::sync::Arc<putiacnc_core::toolpath::Output>)> = self.pieces.iter().map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output))).collect();
+            let debug_checks = self.scenes.debug_checks;
             self.checks_job = Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
                 let mut all: Vec<(usize, putiacnc_core::checks::Finding)> = putiacnc_core::checks::run(&data, &o).into_iter().map(|f| (0, f)).collect();
-                if std::env::var_os("PUTIACNC_DEBUG_CHECKS").is_some() { eprintln!("checks: {} findings, tool0 flute {:?}", all.len(), data.tools.first().map(|t| (t.flute, t.shank))); }
+                if debug_checks { eprintln!("checks: {} findings, tool0 flute {:?}", all.len(), data.tools.first().map(|t| (t.flute, t.shank))); }
                 for (i, (d, out)) in pieces.iter().enumerate() { all.extend(putiacnc_core::checks::run(d, out).into_iter().map(|f| (i + 1, f))); }
                 (ver, all)
             }));
@@ -146,8 +146,8 @@ impl App {
                     self.add_setting_warnings();
                 }
                 self.checks_job = None;
-                // testing aid: press "Show in 3D" on this warning
-                if let Some(i) = std::env::var("PUTIACNC_CHECK_SHOW").ok().and_then(|s| s.parse::<usize>().ok()) { if i < self.checks.len() { crate::checkui::show_in_3d(self, i); } }
+                // Scene hook (`PUTIACNC_CHECK_SHOW`): press "Show in 3D" on this warning.
+                if let Some(i) = self.scenes.check_show { if i < self.checks.len() { crate::checkui::show_in_3d(self, i); } }
                 false
             }
             crate::jobs::Poll::Running => true,

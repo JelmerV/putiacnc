@@ -237,7 +237,7 @@ fn threads_only_in_jobs() {
 }
 
 #[test]
-fn baseline_env_reads_in_app() {
+fn no_env_reads_in_app() {
     let root = gui_src().join("app");
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
@@ -253,9 +253,7 @@ fn baseline_env_reads_in_app() {
             }
         }
     }
-    eprintln!("app_lint env reads in gui/src/app/: {} site(s)", found.len());
-    // Phase 0 baseline (77 sites); Phase 4 moves all PUTIACNC_* hooks to gui/src/scenes.rs (target: 0).
-    assert!(found.len() <= 77, "env reads in gui/src/app/ grew to {}:\n{}", found.len(), found.join("\n"));
+    assert!(found.is_empty(), "env reads in gui/src/app/ (move to gui/src/scenes.rs):\n{}", found.join("\n"));
 }
 
 #[test]

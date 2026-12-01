@@ -450,10 +450,19 @@ pub struct App {
     pub kept_post: Option<putiacnc_core::model::Machine>,
     /// A machine file read and waiting in the import window.
     pub mach_import: Option<crate::machimport::Pending>,
+    /// Start-up and screenshot scene hooks (`Scenes::default()` in `App::new`, `Scenes::from_env()` in `main`).
+    pub scenes: crate::scenes::Scenes,
 }
 
 impl App {
+    /// Creates a clean `App` with no start-up scene hooks (`main` uses [`App::with`]).
+    #[cfg(test)]
     pub fn new(arg: Option<String>) -> Self {
+        Self::with(arg, &crate::scenes::Scenes::default())
+    }
+
+    /// Creates an `App` with explicit start-up scene hooks (`main` passes `Scenes::from_env()`; tests use `App::new`).
+    pub fn with(arg: Option<String>, scenes: &crate::scenes::Scenes) -> Self {
         let loaded = crate::machmgr::load_machines();
         let desktop = crate::theme::read_desktop();
         let theme = crate::theme::for_mode("system", &desktop);
@@ -461,8 +470,8 @@ impl App {
         let mut a = App {
             ctx,
             path: String::new(), project: shapes::blank_project(), edit_ver: 0, edit_snap: None, sel_memo: Default::default(), stale_memo: Default::default(), obj_count_memo: Default::default(), timing_memo: Default::default(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)), gen_error: None, note: None, esc_request: false,
-            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: std::env::var("PUTIACNC_OP_SEL").map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: std::env::var_os("PUTIACNC_SHOW_HISTORY").is_some(), shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
-            gen_pending: true, gen_job: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_job: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
+            imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: BTreeSet::new(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: false, shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
+            gen_pending: true, gen_job: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_job: None, checks_open: false, export_warn_open: false, export_ack: 0, time_open: false, check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: RightTab::Ops,
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
@@ -470,8 +479,9 @@ impl App {
             tool_libs: crate::toolmgr::load_tool_libs(), tools_open: false, tool_query: String::new(), tool_sel: String::new(), tool_msg: String::new(),
             disp_in: false, frac_in: false, inch_dec: 4, mm_dec: 2, show_hints: true, show_card_notes: true, show_op_advanced: false, frac_den: 64, grid_units_in: None, tool_speed_mm: 0, tool_speed_in: 3, confirm_tool_del: false, confirm_lib_del: false, ready_open: false, lib_name_buf: String::new(), libs_dirty: false,
             machines: loaded.machines, mach_store: loaded.store, machines_open: false, updater: crate::update::Updater::new(), mach_sel: String::new(), mach_msg: loaded.notes.join(" "),
-            export_open: std::env::var_os("PUTIACNC_SHOW_EXPORT").is_some(), export_split: std::env::var("PUTIACNC_EXPORT_SPLIT").map(|v| putiacnc_core::split::Split::from_id(&v)).unwrap_or_default(), export_snap: None, setup_snap: None, export_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
-            mach_tab: crate::machmgr::MachTab::from_env(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
+            export_open: false, export_split: Default::default(), export_snap: None, setup_snap: None, export_job: None, confirm_mach_del: false, grbl_paste: None, machines_dirty: false,
+            mach_tab: Default::default(), test_post_open: false, customise_ask: false, post_question: None, kept_post: None, mach_import: None,
+            scenes: scenes.clone(),
         };
         a.apply_prefs();
         a.project.data.tools.clear();
@@ -481,173 +491,13 @@ impl App {
         // machine manager
         if !a.mach_msg.is_empty() { let m = a.mach_msg.clone(); a.say(Level::Warning, m); }
         a.modified = false;
-        if let Ok(h) = std::env::var("PUTIACNC_HIDE") { a.show_left = !h.contains("left"); a.show_right = !h.contains("right"); a.show_machine_area = !h.contains("machine"); if h.contains("toolpaths") { a.show_toolpath = false; } }
-        if std::env::var_os("PUTIACNC_SHOW_CONFIRM").is_some() { a.modified = true; a.pending = Some(Action::Quit); }
-        match std::env::var("PUTIACNC_VIEW").as_deref() { Ok("3d") => a.view_tab = crate::view3d::ViewTab::Preview, Ok("split") => a.view_tab = crate::view3d::ViewTab::Split, _ => {} }
-        // PUTIACNC_PART=n: the 3D view shows a separate piece of stock (1 = the first), 0 = the main stock
-        if let Some(n) = std::env::var("PUTIACNC_PART").ok().and_then(|v| v.parse::<usize>().ok()) { a.v3.part = n; }
-        // PUTIACNC_GCODE_PART=n: the G-code tab shows that piece (1 = the first plug piece)
-        if let Some(n) = std::env::var("PUTIACNC_GCODE_PART").ok().and_then(|v| v.parse::<usize>().ok()) { a.gcode_part = n; }
-        if let Ok(f) = std::env::var("PUTIACNC_PLAY") { a.v3.init_frac = f.parse().ok(); }
-        // PUTIACNC_GCODE_LINE=n: line n (1 = the first) of the G-code tab clicked, once the program is there: the preview goes to its step
-        if let Some(n) = std::env::var("PUTIACNC_GCODE_LINE").ok().and_then(|v| v.parse::<usize>().ok()) { a.v3.goto_line = Some(n.saturating_sub(1)); a.v3.part = a.gcode_part; }
-        if let Some(i) = std::env::var("PUTIACNC_SPEED").ok().and_then(|v| v.parse::<usize>().ok()) { a.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
-        if std::env::var_os("PUTIACNC_SHOW_TOOLS").is_some() { a.tools_open = true; }
-        if let Ok(q) = std::env::var("PUTIACNC_TOOL_QUERY") { a.tool_query = q; }
-        // PUTIACNC_TOOL_SEL=text selects the first tool of the current library whose name contains it (for screenshots)
-        // (`id:<tool id>` selects that tool, also one the project opened below brings)
-        if let Ok(q) = std::env::var("PUTIACNC_TOOL_SEL") {
-            if let Some(id) = q.strip_prefix("id:") { a.tool_sel = id.to_string(); }
-            else if let Some(t) = a.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) { a.tool_sel = t.id.clone(); }
-        }
-        if std::env::var_os("PUTIACNC_SHOW_MACHINES").is_some() { a.machines_open = true; }
-        // PUTIACNC_MACH_SEL=text: the machine manager shows the first machine whose name contains it; PUTIACNC_TEST_POST: its Test post window
-        if let Ok(q) = std::env::var("PUTIACNC_MACH_SEL") { if let Some(m) = a.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) { a.mach_sel = m.id.clone(); } }
-        if std::env::var_os("PUTIACNC_TEST_POST").is_some() { a.machines_open = true; a.mach_tab = crate::machmgr::MachTab::Post; a.test_post_open = true; }
-        // PUTIACNC_IMPORT_MACHINE=file.putiamachine: the import window for that file
-        if let Ok(p) = std::env::var("PUTIACNC_IMPORT_MACHINE") { a.read_mach_import(std::path::PathBuf::from(p)); }
-        if std::env::var_os("PUTIACNC_SHOW_NEST").is_some() { a.nest.open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_UPDATE").is_some() { a.updater.open = true; }
+        a.apply_scenes_before_open(scenes);
         if let Some(p) = arg {
             if App::is_drawing(&p) { a.import_file(&p); }
             else if App::is_model(&p) { a.import_model(&p); }
             else { a.path = p.clone(); a.open(&p); }
         }
-        if let Ok(p) = std::env::var("PUTIACNC_IMPORT2") { if App::is_bitmap(&p) { a.import_bitmap(&p); } else if App::is_model(&p) { a.import_model(&p); } else { a.import_file(&p); } }
-        if std::env::var("PUTIACNC_TRACE_MODE").is_ok_and(|v| v == "centre") { a.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline; }
-        if std::env::var_os("PUTIACNC_RELIEF").is_some() && a.project.data.relief.is_some() {
-            let d = &mut a.project.data;
-            let mut p = shapes::default_op_params(&d.tools[0].id);
-            p.kind = "relief".into();
-            if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
-            p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|x, y| (x.dia - 6.0).abs().partial_cmp(&(y.dia - 6.0).abs()).unwrap()).map(|t| t.id.clone());
-            p.depth = d.relief.as_ref().map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
-            p.pass_depth = Some(2.0);
-            d.oid += 1; let id = d.oid;
-            d.ops.push(putiacnc_core::model::Operation { name: String::new(), id, p });
-            d.act = id;
-        }
-        // PUTIACNC_SHOW_HISTORY=demo (or PUTIACNC_DEMO_EDITS without the window): three named steps for screenshots of the History window
-        // and the comparison with the saved file: name the first shape, move it, and detach it from its first operation
-        if (std::env::var("PUTIACNC_SHOW_HISTORY").is_ok_and(|v| v == "demo") || std::env::var_os("PUTIACNC_DEMO_EDITS").is_some()) && !a.project.data.loops.is_empty() {
-            a.hist.record(&a.project.data);
-            putiacnc_core::objects::set_name(&mut a.project.data, &[0], "Outer edge");
-            a.hist.record(&a.project.data);
-            shapes::translate(&mut a.project.data.loops[0], 12.0, 0.0);
-            if let Some(&op) = a.project.data.loops[0].ops.first() {
-                a.hist.record(&a.project.data);
-                shapes::edit_operation_shapes(&mut a.project.data, &[0].into_iter().collect(), op, shapes::Membership::Remove);
-            }
-            a.touch();
-        }
-        // PUTIACNC_SHOW_COMPARE: the comparison with the saved file open (after the project above is loaded, which closes it)
-        if std::env::var_os("PUTIACNC_SHOW_COMPARE").is_some() { a.compare_open = true; }
-        if std::env::var_os("PUTIACNC_SELECT_ALL").is_some() { a.sel = (0..a.project.data.loops.len()).collect(); }
-        // PUTIACNC_CTX_MENU=x,y: the selection's right-click menu open at that point of the window (for screenshots; with PUTIACNC_SELECT_ALL)
-        if let Some((x, y)) = std::env::var("PUTIACNC_CTX_MENU").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)) }) {
-            a.ctx_menu = Some(eframe::egui::pos2(x, y));
-        }
-        if let Ok(v) = std::env::var("PUTIACNC_SELECT") { a.sel = v.split(',').filter_map(|s| s.parse().ok()).collect(); }
-        // PUTIACNC_DELETE_ASK: Delete pressed on the selection (with PUTIACNC_SELECT), for a picture of the question it asks
-        if std::env::var_os("PUTIACNC_DELETE_ASK").is_some() { a.request_delete(); }
-        if std::env::var_os("PUTIACNC_ROTATE").is_some() { a.rotate_mode = true; a.rot_sel = a.sel.clone(); }
-        // PUTIACNC_SELECT_ONE: only the first shape selected; PUTIACNC_ALIGN: the Align panel open (for screenshots)
-        if std::env::var_os("PUTIACNC_SELECT_ONE").is_some() && !a.project.data.loops.is_empty() { a.sel = [0].into(); }
-        if std::env::var_os("PUTIACNC_ALIGN").is_some() { a.align_open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_SHORTCUTS").is_some() { a.shortcuts_open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_ABOUT").is_some() { a.about_open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_PREFS").is_some() { a.prefs_open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_ARRAY").is_some() { a.array.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if let Ok(v) = std::env::var("PUTIACNC_ARRAY_PATH") { if let Ok(i) = v.parse() { a.array.along = true; a.array.path = Some(i); a.sel = [0].into_iter().collect(); } }
-        if std::env::var_os("PUTIACNC_SHOW_CORNERS").is_some() { a.corners.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if let Ok(v) = std::env::var("PUTIACNC_SHOW_BOX") { a.boxgen.open = true; a.boxgen.dogbone = v == "dogbone"; }
-        if std::env::var_os("PUTIACNC_SHOW_FINGERS").is_some() { a.fingers.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if std::env::var_os("PUTIACNC_SHOW_COMBINE").is_some() { a.combine_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if std::env::var_os("PUTIACNC_SHOW_CLEAN").is_some() { a.clean.open = true; }
-        if std::env::var_os("PUTIACNC_SHOW_ALIGN").is_some() { a.align_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if std::env::var_os("PUTIACNC_SHOW_RELIEFGEN").is_some() { a.reliefgen.open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        if std::env::var_os("PUTIACNC_SHOW_OFFSET").is_some() { a.offset_open = true; a.sel = (0..a.project.data.loops.len()).collect(); }
-        // PUTIACNC_DESELECT: nothing is selected, whichever tool window the lines above opened
-        if std::env::var_os("PUTIACNC_DESELECT").is_some() { a.sel.clear(); }
-        // an Apply that changes nothing, to see where its message goes: array | combine | corners
-        if let Ok(which) = std::env::var("PUTIACNC_APPLY_NOTHING") {
-            a.project.data.loops.clear();
-            match which.as_str() {
-                "combine" => {
-                    a.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0));
-                    a.project.data.loops.push(shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0));
-                    a.combine_open = true; a.combine_op = shapes::BoolOp::Intersect;
-                }
-                "corners" => { a.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.corners.open = true; }
-                _ => { a.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.array.open = true; a.array.cols = 1.0; a.array.rows = 1.0; }
-            }
-            a.sel = (0..a.project.data.loops.len()).collect();
-            a.preview_on = false;
-            match which.as_str() {
-                "combine" => { let (op, keep, swap) = (a.combine_op, a.combine_keep, a.combine_swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
-                "corners" => { let (kind, size) = (if a.corners.chamfer { putiacnc_core::shapes::CornerKind::Chamfer } else { putiacnc_core::shapes::CornerKind::Fillet }, a.corners.size); a.run_tool("corners", |a| a.corner_selection(kind, size)); }
-                _ => { a.run_tool("array", |a| a.array_selection()); }
-            }
-        }
-        if std::env::var_os("PUTIACNC_POLYGON").is_some() {
-            a.poly_star = true;
-            for l in [shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0), shapes::new_polygon([130.0, 75.0], 30.0, std::f64::consts::FRAC_PI_2, 5, Some(0.5), 0)].into_iter().flatten() { a.add_loop(l); }
-            if std::env::var("PUTIACNC_POLYGON").is_ok_and(|v| v == "ring") {
-                a.project.data.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                a.mode = Mode::Point; a.point_grid = true; a.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
-            } else if std::env::var("PUTIACNC_POLYGON").is_ok_and(|v| v == "point") {
-                for x in [30.0, 60.0, 90.0] { a.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
-                a.mode = Mode::Point;
-            } else { a.mode = Mode::Polygon; }
-            a.sel.clear();
-        }
-        if let Ok(s) = std::env::var("PUTIACNC_SHOW_TEXT") {
-            a.mode = Mode::Text; a.text.open = true; a.text.pos = Some([10.0, 20.0]); a.text.content = s.replace("\\n", "\n");
-            // PUTIACNC_TEXT_FONT picks a font of the list by its label (for screenshots)
-            if let Ok(l) = std::env::var("PUTIACNC_TEXT_FONT") { a.text.select_font(&l); }
-            // PUTIACNC_TEXT_SHAPE=inside|outside: the text follows the first closed shape of the drawing, on that side (for screenshots)
-            if let Ok(side) = std::env::var("PUTIACNC_TEXT_SHAPE") {
-                if let Some(p) = (0..a.project.data.loops.len()).find_map(|i| crate::text::shape_path(&a.project.data, i)) {
-                    a.text.flow = putiacnc_core::text::Flow::Shape; a.text.path = p; a.text.outside = side == "outside";
-                    a.text.sections.insert("layout".into());
-                    // PUTIACNC_TEXT_DEG / PUTIACNC_TEXT_IN: where the text sits and which way the letters face; PUTIACNC_TEXT_PLACE: place it at once
-                    if let Some(v) = std::env::var("PUTIACNC_TEXT_DEG").ok().and_then(|v| v.parse().ok()) { a.text.arc_deg = v; }
-                    a.text.arc_in = std::env::var_os("PUTIACNC_TEXT_IN").is_some();
-                    a.text.align = putiacnc_core::text::Align::Center;
-                    if std::env::var_os("PUTIACNC_TEXT_PLACE").is_some() { crate::text::place(&mut a); a.text.open = false; a.mode = Mode::Select; }
-                }
-            }
-        }
-        if let Ok(s) = std::env::var("PUTIACNC_PLACE_TEXT") {
-            // places a text, turned a little, and optionally opens it for editing (for screenshots)
-            a.text.content = s; a.text.sel = a.text.fonts.iter().position(|f| f.label == "Hack").unwrap_or(0); a.text.pos = Some([20.0, 30.0]); a.text.size = 15.0; a.text.angle = 20.0;
-            // PUTIACNC_PLACE_AT=x,y moves the placed text (mm)
-            if let Some(v) = std::env::var("PUTIACNC_PLACE_AT").ok().map(|s| s.split(',').filter_map(|t| t.parse::<f64>().ok()).collect::<Vec<_>>()).filter(|v| v.len() == 2) { a.text.pos = Some([v[0], v[1]]); }
-            crate::text::place(&mut a);
-            if std::env::var_os("PUTIACNC_EDIT_TEXT").is_some() { if let Some(g) = a.project.data.groups.last().map(|g| g.id) { a.edit_text(g); } }
-        }
-        if let Ok(s) = std::env::var("PUTIACNC_DYN") {
-            // "x,y" screen position of the pointer when typing started (for screenshots)
-            let v: Vec<f32> = s.split(',').filter_map(|t| t.parse().ok()).collect();
-            if v.len() == 2 {
-                a.mode = Mode::Ellipse;
-                a.dyn_in = Some(crate::dynin::DynIn { kind: crate::dynin::Kind::Box, vals: vec!["2".into(), String::new(), String::new(), String::new()], active: 0, focus: true, diam: false, pos: eframe::egui::pos2(v[0], v[1]) });
-            }
-        }
-        if let Some(i) = std::env::var("PUTIACNC_NODE_EDIT").ok().and_then(|v| v.parse::<usize>().ok()) {
-            a.mode = Mode::Node;
-            a.node_edit = Some(i);
-            a.sel.insert(i);
-            a.node_sel.extend([0usize, 1]);
-        }
-        if std::env::var_os("PUTIACNC_TAB_EDIT").is_some() {
-            let loops = a.project.data.loops.clone();
-            if let Some(o) = a.project.data.ops.iter_mut().find(|o| o.p.tabs) {
-                o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
-                a.tab_edit = Some(o.id);
-            }
-            a.touch();
-        }
+        a.apply_scenes_after_open(scenes);
         a
     }
 

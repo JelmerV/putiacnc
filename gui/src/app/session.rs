@@ -72,7 +72,7 @@ impl App {
             Ok(()) => {
                 self.project.name = kind.title().into();
                 self.view_tab = crate::view3d::ViewTab::Split;
-                self.tab = if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
+                self.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
                 self.sel.clear();
                 self.gen_pending = true;
                 self.fit_pending = true;
@@ -106,7 +106,7 @@ impl App {
     /// Takes the remembered settings from disk (called once at start).
     pub(super) fn apply_prefs(&mut self) {
         let p = crate::prefs::load();
-        putiacnc_core::i18n::set_language(&std::env::var("PUTIACNC_LANG").ok().or(p.language.clone()).unwrap_or_else(|| "auto".into()));
+        putiacnc_core::i18n::set_language(self.scenes.lang.as_deref().or(p.language.as_deref()).unwrap_or("auto"));
         if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.theme_mode = m.to_string(); self.theme = crate::theme::for_mode(m, &self.desktop); }
         self.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
         if let Some(v) = p.show_left { self.show_left = v; }
@@ -132,13 +132,11 @@ impl App {
         self.show_card_notes = !p.hide_card_notes;
         self.show_op_advanced = p.op_advanced;
         if let Some(v) = p.fraction_denom { if crate::widgets::FRACTION_DENOMS.contains(&v) { self.frac_den = v; } }
-        if let Ok(u) = std::env::var("PUTIACNC_FRACTIONS") { self.frac_in = u == "1"; }
-        // test hook: the display units ("in" or "mm")
-        if let Ok(u) = std::env::var("PUTIACNC_UNITS") { self.disp_in = u == "in"; }
+        if let Some(v) = self.scenes.fractions { self.frac_in = v; }
+        if let Some(v) = self.scenes.units { self.disp_in = v; }
         if let Some(v) = p.tool_speed_idx.filter(|v| *v < 3) { self.tool_speed_mm = v; }
         if let Some(v) = p.tool_speed_idx_in { self.tool_speed_in = v; }
-        // test hook: the unit n (and the lengths view it belongs to)
-        if let Some(i) = std::env::var("PUTIACNC_SPEED_UNIT").ok().and_then(|v| v.parse::<usize>().ok()) {
+        if let Some(i) = self.scenes.speed_unit {
             self.disp_in = i >= 3;
             *self.tool_speed_slot() = i;
         }

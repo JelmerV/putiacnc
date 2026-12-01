@@ -42,6 +42,7 @@ mod panels;
 mod preview;
 mod prefs;
 mod text;
+mod scenes;
 mod shortcuts;
 mod theme;
 mod model3d;
@@ -107,12 +108,13 @@ pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
 fn main() -> eframe::Result<()> {
     crash::install_hook(toolmgr::config_dir());
     let arg = std::env::args().nth(1);
+    let scenes = scenes::Scenes::from_env();
     let saved = prefs::load().window;
     let saved_restore = saved.clone();
-    let mut viewport = egui::ViewportBuilder::default().with_inner_size(start_size(&saved)).with_min_inner_size([MIN_W, MIN_H]).with_title("PutiaCNC")
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size(start_size(&saved, scenes.win)).with_min_inner_size([MIN_W, MIN_H]).with_title("PutiaCNC")
         // the app id is the desktop file's name (packaging/), so Wayland desktops find its icon; it differs from upstream PutiaCNC's
         .with_app_id(APP_ID).with_decorations(false).with_transparent(true);
-    if std::env::var_os("PUTIACNC_WIN").is_none() {
+    if scenes.win.is_none() {
         if let Some(w) = &saved {
             if w.maximized { viewport = viewport.with_maximized(true); }
             // the place is only restored when it is clearly on a screen (a monitor may have been unplugged)
@@ -129,81 +131,12 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
-        let mut app = App::new(arg);
+        let mut app = App::with(arg, &scenes);
         app.ctx = cc.egui_ctx.clone();
-        if std::env::var_os("PUTIACNC_WIN").is_none() { app.win_restore = saved_restore.map(app::session::WinRestore::new); }
-        // PUTIACNC_SHOW_CRASH: a sample crash banner with an Open folder button (for screenshots)
-        if std::env::var_os("PUTIACNC_SHOW_CRASH").is_some() {
-            let dir = toolmgr::config_dir().unwrap_or_else(std::env::temp_dir);
-            app.crash_report = Some(dir.join("crash-demo.txt"));
-        }
-        // PUTIACNC_SHOW_ERR[=warning|info]: a sample message in the banner (an error unless said otherwise)
-        if let Ok(v) = std::env::var("PUTIACNC_SHOW_ERR") {
-            match v.as_str() {
-                "warning" => app.say(app::Level::Warning, "The drawing (190.5 × 202.4 mm) is larger than the stock; resize it with Width/Height in the Selection panel.".into()),
-                "info" => app.say(app::Level::Info, "Imported hill.stl: 120.0 × 80.0 × 25.0 mm. Scaled down to 80% to fit the stock (96.0 × 64.0 mm); change the size with Width in the Imported section.".into()),
-                _ => app.say(crate::app::Level::Error, "Save failed: permission denied (os error 13).".into()),
-            }
-        }
-        // PUTIACNC_TAB_EDIT=1: the first operation has manual tabs and is in tab placement (for screenshots)
-        if std::env::var_os("PUTIACNC_TAB_EDIT").is_some() {
-            if let Some(o) = app.project.data.ops.first_mut() { o.p.tabs = true; o.p.tab_pts = Some(vec![]); app.tab_edit = Some(o.id); app.project.data.act = o.id; }
-        }
-        // PUTIACNC_OP=n: operation n (by position) is the active one with its shapes selected, and every other operation is folded
-        if let Some(n) = std::env::var("PUTIACNC_OP").ok().and_then(|v| v.parse::<usize>().ok()) {
-            if let Some(id) = app.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
-                app.project.data.act = id;
-                app.sel = app.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
-                app.collapsed = app.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
-            }
-        }
-        if let Ok(v) = std::env::var("PUTIACNC_COLLAPSE") { for n in v.split(',').filter_map(|s| s.parse::<usize>().ok()) { if let Some(o) = app.project.data.ops.get(n.saturating_sub(1)) { app.collapsed.insert(o.id); } } }
+        if scenes.win.is_none() { app.win_restore = saved_restore.map(app::session::WinRestore::new); }
         // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean
         let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
-        if let Ok(v) = std::env::var("PUTIACNC_SHOW_SETUP") {
-            // =again: as run from the Help menu; PUTIACNC_SETUP_STEP / _INCHES / _PICK choose what the picture shows
-            app.setup.start(v != "again");
-            if std::env::var_os("PUTIACNC_SETUP_INCHES").is_some() { app.setup.inches = true; app.setup.machine.inches = true; }
-            if let Some(i) = std::env::var("PUTIACNC_SETUP_PICK").ok().and_then(|v| v.parse().ok()) { app.setup.pick_machine(i); }
-            app.setup.step = std::env::var("PUTIACNC_SETUP_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        }
-        else if first_run && std::env::var_os("PUTIACNC_SKIP_SETUP").is_none() { app.setup.start(true); }
-        // PUTIACNC_SHOW_PHOTO=picture: the same dialog for a Photo V-carve; PUTIACNC_SHOW_PICCHOICE=picture: the question asked on import
-        if let Ok(p) = std::env::var("PUTIACNC_SHOW_PHOTO") { app.import_picture_photo(&p); }
-        if let Ok(p) = std::env::var("PUTIACNC_SHOW_PICCHOICE") { app.pic.load(&p); }
-        // PUTIACNC_NO_PATHS: the 3D preview without the toolpath lines (the sample projects do the same with PUTIACNC_SHOW_SAMPLE)
-        if std::env::var_os("PUTIACNC_NO_PATHS").is_some() { app.show_toolpath = false; }
-        // PUTIACNC_SHOW_TOUR=n: the quick tour at step n
-        if let Ok(v) = std::env::var("PUTIACNC_SHOW_TOUR") { app.tour.start(); app.tour.step = v.parse().unwrap_or(0); }
-        // PUTIACNC_SHOW_SAMPLE: the sample project
-        if std::env::var_os("PUTIACNC_SHOW_SAMPLE").is_some() {
-            app.load_sample(match std::env::var("PUTIACNC_SHOW_SAMPLE").as_deref() { Ok("box") => putiacnc_core::sample::Kind::Box, Ok("relief") => putiacnc_core::sample::Kind::Relief, Ok("shaped") => putiacnc_core::sample::Kind::ShapedRelief, Ok("oval") => putiacnc_core::sample::Kind::Oval, _ => putiacnc_core::sample::Kind::NamePlate });
-            if std::env::var("PUTIACNC_VIEW").as_deref() == Ok("3d") { app.view_tab = view3d::ViewTab::Preview; }
-            if std::env::var_os("PUTIACNC_AIR").is_some() { for o in &mut app.project.data.ops { o.p.air = true; } }
-            if std::env::var_os("PUTIACNC_NO_PATHS").is_some() { app.show_toolpath = false; }
-        }
-        // PUTIACNC_SHOW_REST: a pocket with a 6 mm cutter and a 2 mm one for the corners (3D preview when PUTIACNC_VIEW=3d)
-        if std::env::var_os("PUTIACNC_SHOW_REST").is_some() {
-            let by = |a: &app::App, n: &str| a.project.data.tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
-            if let (Some(big), Some(small)) = (by(&app, "6 mm flat end mill"), by(&app, "2 mm flat end mill")) {
-                let mut p = putiacnc_core::shapes::default_op_params(&big);
-                p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(small);
-                let narrow = std::env::var("PUTIACNC_SHOW_REST").as_deref() == Ok("narrow");
-                if narrow { p.rest = None; }
-                let d = &mut app.project.data;
-                d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
-                d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
-                d.loops.push(putiacnc_core::shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
-                if std::env::var("PUTIACNC_VIEW").as_deref() == Ok("3d") { app.view_tab = view3d::ViewTab::Preview; }
-            }
-        }
-        // PUTIACNC_SHOW_SURFACE[=add]: the Surface window (and with =add, the operation already added)
-        if let Ok(v) = std::env::var("PUTIACNC_SHOW_SURFACE") {
-            if v == "add" {
-                if let Some(t) = putiacnc_core::surface::suggest_tool(&app.project.data.tools).cloned() { let _ = putiacnc_core::surface::add_surfacing(&mut app.project.data, &putiacnc_core::surface::defaults(&t, false)); }
-                if std::env::var("PUTIACNC_VIEW").as_deref() == Ok("3d") { app.view_tab = view3d::ViewTab::Preview; }
-            } else { app.open_tool_window(app::ToolWin::Surface); }
-        }
+        if scenes.show_setup.is_none() && first_run && !scenes.skip_setup { app.setup.start(true); }
         if app.updater.open { app.updater.check(&app.ctx, false); }
         else if app.updater.auto { app.updater.check(&app.ctx, true); }
         theme::apply_fonts(&cc.egui_ctx);
@@ -230,7 +163,7 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) { wmstate::apply(raw_input); csd::tab_hook(ctx, raw_input); }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        if self.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.gl_info = about::gl_summary(gl); if std::env::var_os("PUTIACNC_PRINT_VERSION_INFO").is_some() { eprintln!("{}", about::version_info(ctx, &self.gl_info)); } } }
+        if self.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.gl_info = about::gl_summary(gl); if self.scenes.print_version_info { eprintln!("{}", about::version_info(ctx, &self.gl_info)); } } }
         display_dpi::update(ctx, frame);
         self.recovery.poll();
         self.ui_frame(ctx);
@@ -422,13 +355,8 @@ const MIN_CANVAS_W: f32 = 520.0;
 const MIN_W: f32 = 680.0;
 const MIN_H: f32 = 360.0;
 
-fn start_size(saved: &Option<prefs::Win>) -> [f32; 2] {
-    // PUTIACNC_WIN=1354x620 lets us test the smallest layout
-    if let Ok(v) = std::env::var("PUTIACNC_WIN") {
-        if let Some((w, h)) = v.split_once('x') {
-            if let (Ok(w), Ok(h)) = (w.parse::<f32>(), h.parse::<f32>()) { return [w, h]; }
-        }
-    }
+fn start_size(saved: &Option<prefs::Win>, win_override: Option<[f32; 2]>) -> [f32; 2] {
+    if let Some(size) = win_override { return size; }
     // the size of the last session, kept within sensible limits
     if let Some(w) = saved { if w.w >= MIN_W && w.h >= MIN_H && w.w <= 8000.0 && w.h <= 6000.0 { return [w.w, w.h]; } }
     [1440.0, 860.0]

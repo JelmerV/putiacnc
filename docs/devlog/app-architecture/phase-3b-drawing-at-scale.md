@@ -1,6 +1,6 @@
 # Phase 3b: drawing at scale
 
-[Index](README.md) · previous: [Phase 3a](phase-3a-shared-data.md) · [Spec](spec.md)
+[Index](README.md) · previous: [Phase 3a](phase-3a-shared-data.md) · next: [Phase 4](phase-4-scenes.md) · [Spec](spec.md)
 
 The 2D editor now meets all Goal 6 frame-time targets up to 5,000 shapes (505,000 moves) through `edit_ver`-keyed caches, lazy `edit_snapshot`, and cached pre-tessellated `egui::Mesh` rendering for both 2D toolpaths and 2D shape outlines.
 
