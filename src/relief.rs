@@ -489,6 +489,13 @@ pub(crate) fn simplify(pts: &[(f64, f32)], tol: f32) -> Vec<usize> {
 /// Finishing passes: straight lines along X, `step_cells` rows apart, the tool tip following the surface.
 /// Each line is a list of (x, y, z) from left to right over the model and a margin of `margin` cells.
 pub fn finish_lines(f: &Field, fp: &Footprint, margin: usize, step_cells: usize, tol: f32) -> Vec<Vec<[f64; 3]>> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    finish_lines_cancel(f, fp, margin, step_cells, tol, &never).unwrap_or_default()
+}
+
+/// Cancellable variant of [`finish_lines`]; returns `None` when `cancel` is set.
+pub(crate) fn finish_lines_cancel(f: &Field, fp: &Footprint, margin: usize, step_cells: usize, tol: f32, cancel: &std::sync::atomic::AtomicBool) -> Option<Vec<Vec<[f64; 3]>>> {
+    use std::sync::atomic::Ordering;
     let (i0, i1) = (f.pad as i64 - margin as i64, (f.nx - f.pad + margin) as i64 - 1);
     let (j0, j1) = (f.pad as i64 - margin as i64, (f.ny - f.pad + margin) as i64 - 1);
     // the rows first (always ending exactly on the last one), then each row's line on whichever core is free; the lines come back in order
@@ -500,28 +507,40 @@ pub fn finish_lines(f: &Field, fp: &Footprint, margin: usize, step_cells: usize,
         j = (j + step_cells.max(1) as i64).min(j1);
     }
     use rayon::prelude::*;
-    rows.par_iter().map(|&j| {
+    let out: Vec<Vec<[f64; 3]>> = rows.par_iter().map(|&j| {
+        if cancel.load(Ordering::Relaxed) { return Vec::new(); }
         let prof: Vec<(f64, f32)> = (i0..=i1).map(|i| (f.x(i), f.tip(i, j, fp, 0.0))).collect();
         let keep = simplify(&prof, tol);
         keep.iter().map(|&k| [prof[k].0, f.y(j), prof[k].1 as f64]).collect()
-    }).collect()
+    }).collect();
+    if cancel.load(Ordering::Relaxed) { None } else { Some(out) }
 }
 
 /// Where a finishing ball leaves material it could not reach (a groove narrower than the ball, the tip of a needle, an inside corner):
 /// for each cell of the model, whether more than `tol` mm of material stays above the surface. The ball runs with its tip at the lowest
 /// height `tip` allows everywhere, so what is left at a point is the lowest of the ball's surfaces over it.
 pub fn leftover_mask(f: &Field, big: &Footprint, margin: usize, tol: f32) -> Vec<bool> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    leftover_mask_cancel(f, big, margin, tol, &never).unwrap_or_default()
+}
+
+/// Cancellable variant of [`leftover_mask`]; returns `None` when `cancel` is set.
+pub(crate) fn leftover_mask_cancel(f: &Field, big: &Footprint, margin: usize, tol: f32, cancel: &std::sync::atomic::AtomicBool) -> Option<Vec<bool>> {
     use rayon::prelude::*;
+    use std::sync::atomic::Ordering;
     let (i0, i1) = (f.pad.saturating_sub(margin), (f.nx - f.pad + margin).min(f.nx));
     let (j0, j1) = (f.pad.saturating_sub(margin), (f.ny - f.pad + margin).min(f.ny));
     let (w, h) = (i1 - i0, j1 - j0);
     let mut tb = vec![0f32; w * h];
     tb.par_chunks_mut(w).enumerate().for_each(|(j, row)| {
+        if cancel.load(Ordering::Relaxed) { return; }
         for (i, out) in row.iter_mut().enumerate() { *out = f.tip((i0 + i) as i64, (j0 + j) as i64, big, 0.0); }
     });
+    if cancel.load(Ordering::Relaxed) { return None; }
     let mut m = vec![false; f.nx * f.ny];
     let rows: Vec<usize> = (f.pad..f.ny - f.pad).collect();
     let res: Vec<Vec<bool>> = rows.par_iter().map(|&j| {
+        if cancel.load(Ordering::Relaxed) { return Vec::new(); }
         (f.pad..f.nx - f.pad).map(|i| {
             let mut env = f32::MAX;
             for &(di, dj, rise) in &big.0 {
@@ -532,10 +551,11 @@ pub fn leftover_mask(f: &Field, big: &Footprint, margin: usize, tol: f32) -> Vec
             env < f32::MAX && env - f.z[j * f.nx + i] > tol
         }).collect()
     }).collect();
+    if cancel.load(Ordering::Relaxed) { return None; }
     for (r, &j) in rows.iter().enumerate() {
         for (c, &v) in res[r].iter().enumerate() { m[j * f.nx + f.pad + c] = v; }
     }
-    m
+    Some(m)
 }
 
 /// `mask` grown by `r` cells in every direction (a square, which is a little generous).
@@ -560,7 +580,14 @@ pub fn dilate(mask: &[bool], nx: usize, ny: usize, r: usize) -> Vec<bool> {
 /// The detail pass: lines along X, `step_cells` rows apart, only over the stretches of `need` (cells to finish), nearby stretches
 /// joined. Each row gives its stretches left to right, each a list of (x, y, z) with the small ball's tip on the surface.
 pub fn detail_lines(f: &Field, small: &Footprint, need: &[bool], step_cells: usize, join: usize, tol: f32) -> Vec<Vec<Vec<[f64; 3]>>> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    detail_lines_cancel(f, small, need, step_cells, join, tol, &never).unwrap_or_default()
+}
+
+/// Cancellable variant of [`detail_lines`]; returns `None` when `cancel` is set.
+pub(crate) fn detail_lines_cancel(f: &Field, small: &Footprint, need: &[bool], step_cells: usize, join: usize, tol: f32, cancel: &std::sync::atomic::AtomicBool) -> Option<Vec<Vec<Vec<[f64; 3]>>>> {
     use rayon::prelude::*;
+    use std::sync::atomic::Ordering;
     let (j0, j1) = (f.pad, f.ny - f.pad - 1);
     let mut rows = Vec::new();
     let mut j = j0;
@@ -569,7 +596,8 @@ pub fn detail_lines(f: &Field, small: &Footprint, need: &[bool], step_cells: usi
         if j == j1 { break; }
         j = (j + step_cells.max(1)).min(j1);
     }
-    rows.par_iter().map(|&j| {
+    let out: Vec<Vec<Vec<[f64; 3]>>> = rows.par_iter().map(|&j| {
+        if cancel.load(Ordering::Relaxed) { return Vec::new(); }
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for i in f.pad..f.nx - f.pad {
             if !need[j * f.nx + i] { continue; }
@@ -583,7 +611,8 @@ pub fn detail_lines(f: &Field, small: &Footprint, need: &[bool], step_cells: usi
             let keep = simplify(&prof, tol);
             keep.iter().map(|&k| [prof[k].0, f.y(j as i64), prof[k].1 as f64]).collect()
         }).collect()
-    }).collect()
+    }).collect();
+    if cancel.load(Ordering::Relaxed) { None } else { Some(out) }
 }
 
 /// Roughing plan: the lowest height the roughing tool may reach at each cell of a coarser grid.
@@ -597,19 +626,29 @@ pub struct Rough {
 impl Rough {
     /// `k`: fine cells per coarse cell. The surface is max-pooled first, so the coarse grid never lets the tool cut too deep.
     pub fn new(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize) -> Rough {
+        let never = std::sync::atomic::AtomicBool::new(false);
+        Self::new_cancel(f, k, r, allow, rise, margin, &never).expect("never cancelled")
+    }
+
+    /// Cancellable variant of [`Rough::new`]; returns `None` when `cancel` is set.
+    pub(crate) fn new_cancel(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize, cancel: &std::sync::atomic::AtomicBool) -> Option<Rough> {
+        use std::sync::atomic::Ordering;
         let k = k.max(1);
         let (i0, i1) = (f.pad - margin, f.nx - f.pad + margin);
         let (j0, j1) = (f.pad - margin, f.ny - f.pad + margin);
         let (nx, ny) = ((i1 - i0).div_ceil(k), (j1 - j0).div_ceil(k));
         let gc = f.g * k as f64;
         let mut s = vec![f32::MIN; nx * ny];
-        for cj in 0..ny { for ci in 0..nx {
-            let mut m = f32::MIN;
-            for dj in 0..k { for di in 0..k {
-                m = m.max(f.at((i0 + ci * k + di) as i64, (j0 + cj * k + dj) as i64));
-            } }
-            s[cj * nx + ci] = m + allow;
-        } }
+        for cj in 0..ny {
+            if cj % 32 == 0 && cancel.load(Ordering::Relaxed) { return None; }
+            for ci in 0..nx {
+                let mut m = f32::MIN;
+                for dj in 0..k { for di in 0..k {
+                    m = m.max(f.at((i0 + ci * k + di) as i64, (j0 + cj * k + dj) as i64));
+                } }
+                s[cj * nx + ci] = m + allow;
+            }
+        }
         // the coarse footprint, a little wider to cover the rounding of the grid
         let rc = ((r + 0.7 * gc) / gc).floor() as i32;
         let mut fp: Vec<(i32, i32, f32)> = Vec::new();
@@ -622,6 +661,7 @@ impl Rough {
         let floor = f.base + allow - rise(0.0) as f32;
         let mut t = vec![f32::MIN; nx * ny];
         t.par_chunks_mut(nx).enumerate().for_each(|(cj, row)| {
+            if cancel.load(Ordering::Relaxed) { return; }
             let cj = cj as i32;
             for (ci, out) in row.iter_mut().enumerate() {
                 let ci = ci as i32;
@@ -634,8 +674,9 @@ impl Rough {
                 *out = m;
             }
         });
+        if cancel.load(Ordering::Relaxed) { return None; }
         let min_t = t.iter().copied().fold(f32::MAX, f32::min);
-        Rough { ox: f.x((i0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, oy: f.y((j0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, gc, nx, ny, t, min_t }
+        Some(Rough { ox: f.x((i0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, oy: f.y((j0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, gc, nx, ny, t, min_t })
     }
     pub fn x(&self, ci: usize) -> f64 { self.ox + ci as f64 * self.gc }
     pub fn y(&self, cj: usize) -> f64 { self.oy + cj as f64 * self.gc }

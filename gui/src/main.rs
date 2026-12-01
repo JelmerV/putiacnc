@@ -378,7 +378,7 @@ impl App {
         if !busy { self.hist.classify(&self.project.data); }
         if self.poll_checks() { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
         if self.poll_generation() { ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
-        if self.gen_pending && !busy && self.gen_rx.is_none() {
+        if self.gen_pending && !busy {
             self.start_generation();
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }

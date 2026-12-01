@@ -65,6 +65,20 @@ than one tool.
 | `rack-first-use/` | the same project without its rack, the 6 mm end mill numbered 1 on the tool itself. **Mach3 / LinuxCNC only** | The 1/8" end mill, used first, is numbered by first use and skips the taken 1 (`T2 M6`, then `T1 M6`); in its own per-tool file it is `T1` (each file is numbered on its own) |
 | `arc-start-after-stop/` | two profiles round the same 16 mm circle (3 mm cutter, 1 mm deep, one pass, no ramp), a pause after the first with the message "move X10 Y2 away". **Arcs on only** | The second profile starts where the first ended, so no XY move stands between the stop line (`M0 ; move X10 Y2 away`, Mach3 `M0 (…)`) and its cuts; the arc fitter's position comes from the program, not from the X/Y words of the stop's text |
 | `tx35/` | `tests/data/tx35_two_tools.project.json` on the machine folder `examples/machines/tx35` (its own post, not a built-in): `tx35-stop-on` (the post's `stop_spindle_before_tool_change` on, its default) and `tx35-stop-off`. **Not the matrix's form**: the file exactly as `putia-gcode --machine examples/machines/tx35 -o` writes it (`Output::program_text`, CR LF after every line, no summary because the post writes no comments) | The TX-35 package. No work Z before the first `G43`, X/Y then Z alone after every `M06`, one `M5` per change (none with the property off), one spindle start per tool, the lift to the park height before the second tool and at the end (`park_z` 29.52); the two files differ by that one `M5` |
+| `opt-lead/` | outside & inside profiles with 2 mm lead-in/out arcs, plus a tight inside circle | `make_lead` on both sides (`waste_inside` false/true) and `lead_skipped` note |
+| `opt-helix/` | outside profile (rectangle + circle), pocket with island, tight inside circle, all with helical entry | `make_helix`, `start_mid_edge` fallback on a corner start, pocket outer helix + inner ring linking, and `helix_skipped` note |
+| `opt-corner-slow/` | `pocket_island` with 50% corner slowdown | `slow_moves` splitting flat runs near sharp corners |
+| `opt-finish-pass/` | outside profile (`f_pass = None`) and pocket (`f_pass = Some(0.0)`) leaving 0.3 mm on walls | multi-step and full-depth wall finishing passes (`w_leave`, `finish_depths`, `finish_pass`) |
+| `opt-adaptive/` | 55 × 38 mm pocket with a 14 × 12 mm island, 6 mm cutter, 18% adaptive clearing | light stepover and rounded inner rings (`adapt`) |
+| `opt-manual-tabs/` | `outside_holes` with two anchored manual tabs | `assign_manual_tabs` and `tab_pass` |
+| `opt-start-points/` | outside (`climb`) and inside (`conv`) rectangles with shape start points | `start_points`, `apply_starts`, `path_from` in both directions |
+| `opt-open-line/` | open L-shaped polyline on the line, 3 depths | `at_end` back-and-forth cutting over multiple depths |
+| `opt-drill-peck/` | 3 circles, a drill point, a wide circle and a square, 6 mm in 2 mm pecks | nearest-first hole order, peck retracts, drill points, and the wide/non-circle notes |
+| `opt-vcarve-flat/` | 90° 12 mm V-bit + 3 mm flat end mill on a 60 × 40 mm rectangle, 2 mm flat depth | V-carve flat floor clearing, `floor_left` + `floor_rings` corner cleanup |
+| `opt-tabs-lead/` | outside rectangle with both auto tabs and 2 mm lead-in/out | precedence: lead-in/out arcs wrapping both plain and tabbed depth passes |
+| `opt-tabs-helix/` | outside rectangle with both auto tabs and helical entry | precedence: helical entry above the tab top, straight plunge + tabs below it |
+| `opt-ramp-so-45/` | `pocket_island` ramped at 45% stepover | `inner_plunge` (≤ 45%): outer rings ramp and level every depth, inner rings link at depth |
+| `opt-ramp-so-50/` | `pocket_island` ramped at 50% stepover | stepover > 45%: inner rings ramp too, levelling lap on the last depth only |
 
 The small two-tool job is made in code (`small_job`): a 60 x 40 x 6 mm stock, a 3 mm cutter round a 15 x 10 mm
 rectangle, then a 6 mm cutter inside a 16 mm circle, 1 mm deep in one pass, no ramp. The relief detail pass (the

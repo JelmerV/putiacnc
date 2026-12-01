@@ -1,0 +1,219 @@
+//! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
+use crate::clip::Path;
+use crate::i18n::tr_f;
+use crate::model::*;
+use super::super::dressup::{corner_relief, corner_slow, Role};
+use super::super::geom::{off, S};
+use super::super::oppath::{Cancel, GenError, PathBuilder};
+use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
+use super::super::{num, to_fixed, ShapeKind, ToolGeo};
+use super::{jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
+
+pub(in crate::toolpath) struct Profile;
+
+struct ProfileReady {
+    kind: &'static str,
+    tool: Tool,
+    geo: ToolGeo,
+    ctx: OpCtx,
+    by_pass: bool,
+    jobs: Vec<Job>,
+    fin: Vec<Job>,
+    region: Vec<Path>,
+    closed: Vec<Path>,
+    open: Vec<Path>,
+    zs: Vec<f64>,
+    fz: Vec<f64>,
+}
+
+struct NoToolpathInfo {
+    kind: &'static str,
+    tool: Tool,
+    region: Vec<Path>,
+    closed: Vec<Path>,
+}
+
+enum ProfilePrep {
+    Empty,
+    NoToolpath(Box<NoToolpathInfo>),
+    Ready(Box<ProfileReady>),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn prepare_jobs(
+    o: &Operation, kind: &str, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
+    region: &[Path], closed: &[Path], open: &[Path],
+    rr: f64, depth: f64, fz_limited: bool, ku: f64, un: &str, imp: bool, pre: &str, notes: &mut Vec<String>,
+    cancel: &Cancel,
+) -> Result<(Vec<Job>, Vec<Job>), GenError> {
+    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
+    let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full { geo.r_at(depth) } else { rr };
+    if rm < rr - 1e-6 && kind != "online" { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
+    let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
+    let mut fin: Vec<Job> = Vec::new();
+    // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
+    if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, "outside" | "inside" | "pocket")).map(|v| v.min(2.0)) {
+        let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
+        if rough.is_empty() {
+            notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
+        } else {
+            fin = if kind == "pocket" {
+                off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None, relief_r: 0.0 }).collect()
+            } else {
+                std::mem::take(&mut jobs)
+            };
+            jobs = rough;
+            notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
+            if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
+        }
+    }
+    if ctx.corners.is_some() {
+        let wall_jobs = if !fin.is_empty() { &mut fin } else { &mut jobs };
+        for j in wall_jobs.iter_mut() {
+            if corner_relief::cut_side(j.role).is_some() {
+                j.relief_r = rm;
+            }
+        }
+    }
+    Ok((jobs, fin))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, region: &[Path], closed: &[Path], open: &[Path], zs: &[f64]) {
+    for &z in zs {
+        let r = geo.r_at(-z);
+        let mut jb = mk_jobs(ctx, region, closed, open, r);
+        if ctx.corners.is_some() {
+            for j in &mut jb {
+                if corner_relief::cut_side(j.role).is_some() {
+                    j.relief_r = r;
+                }
+            }
+        }
+        let guard: Vec<Path> = jb.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
+        run_jobs(b, ctx, &mut jb, region, &[z], &guard);
+    }
+}
+
+impl Strategy for Profile {
+    fn kinds(&self) -> &'static [&'static str] { &["outside", "inside", "online"] }
+
+    fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
+        let (data, o, k) = (input.data, input.op, input.k);
+        let kind = match o.p.kind.as_str() {
+            "outside" => "outside",
+            "inside" => "inside",
+            _ => "online",
+        };
+        let pre = format!("Op {}: ", k + 1);
+        let ku = input.units.factor();
+        let un = input.units.name();
+        let imp = input.units == Units::Imperial;
+        let mut notes = Vec::new();
+        let Some(setup) = prepare_cut(input, kind, "", &mut notes)? else {
+            return Ok(Prepared::new(notes, ProfilePrep::Empty, 0));
+        };
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+
+        let mut by_pass = false;
+        let (mut jobs, mut fin) = if setup.geo.cone && kind != "online" {
+            by_pass = true;
+            notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(setup.geo.shape.label()))]));
+            (Vec::new(), Vec::new())
+        } else {
+            prepare_jobs(o, kind, &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes, cancel)?
+        };
+
+        // start points the user placed on the shapes: each profile ring begins at the one nearest to it
+        let starts = start_points(data, o.id);
+        let reach = setup.rr * 1.5 + o.p.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
+        apply_starts(&mut jobs, &starts, reach, setup.ctx.rev);
+        apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
+
+        if !by_pass && jobs.is_empty() {
+            let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
+            return Ok(Prepared::new(notes, ProfilePrep::NoToolpath(Box::new(NoToolpathInfo {
+                kind,
+                tool: setup.tool,
+                region: setup.region,
+                closed: setup.closed,
+            })), bytes));
+        }
+
+        if setup.tabs_req && !setup.tabs_on {
+            notes.push(tr_f("{pre}tabs skipped: the tab height must be smaller than the cut depth.", &[("pre", &pre)]));
+        }
+        if setup.tabs_on {
+            if let Some(tp) = &o.p.tab_pts {
+                let pts: Vec<[f64; 2]> = tp.iter().filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0)).collect();
+                assign_manual_tabs(&setup.ctx, &mut jobs, &pts, &mut notes, &pre);
+                assign_manual_tabs(&setup.ctx, &mut fin, &pts, &mut Vec::new(), &pre);
+            }
+        }
+
+        let bytes = jobs_bytes(&jobs) + jobs_bytes(&fin)
+            + paths_bytes(&setup.region) + paths_bytes(&setup.closed) + paths_bytes(&setup.open);
+        Ok(Prepared::new(
+            notes,
+            ProfilePrep::Ready(Box::new(ProfileReady {
+                kind,
+                tool: setup.tool,
+                geo: setup.geo,
+                ctx: setup.ctx,
+                by_pass,
+                jobs,
+                fin,
+                region: setup.region,
+                closed: setup.closed,
+                open: setup.open,
+                zs: setup.zs,
+                fz: setup.fz,
+            })),
+            bytes,
+        ))
+    }
+
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+        let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
+            return Err(GenError::Failed("internal: wrong prepared state for Profile".into()));
+        };
+        let (o, k) = (input.op, input.k);
+        let ready = match pp {
+            ProfilePrep::Empty => return Ok(Planned::empty(from)),
+            ProfilePrep::NoToolpath(info) => {
+                let pre = format!("Op {}: ", k + 1);
+                let mut planned = Planned::empty(from);
+                planned.notes.push(
+                    no_toolpath_reason(input.data, k, info.kind, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
+                        .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
+                );
+                return Ok(planned);
+            }
+            ProfilePrep::Ready(ready) => ready,
+        };
+        let mut b = PathBuilder::new(k, from);
+        b.tool(0, ready.ctx.sz);
+        b.op_comment(op_header_comment(k, ready.kind, &ready.tool, &ready.geo, input.units));
+        if ready.by_pass {
+            emit_by_pass(&mut b, &ready.ctx, &ready.geo, &ready.region, &ready.closed, &ready.open, &ready.zs);
+        } else {
+            let mut jobs = ready.jobs.clone();
+            let mut fin = ready.fin.clone();
+            let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
+            run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &guard);
+            finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
+        }
+        b.pause(o, k, ready.ctx.sz);
+        let (mut path, marks, lead_skipped, helix_skipped) = b.finish();
+        corner_slow::apply(&mut path, ready.ctx.dia * 0.75, ready.ctx.slow);
+        Ok(Planned {
+            path,
+            tools: [Some((ready.tool.clone(), None)), None, None],
+            notes: vec![],
+            marks,
+            lead_skipped,
+            helix_skipped,
+            produced: true,
+        })
+    }
+}

@@ -92,7 +92,8 @@ impl App {
         self.modified = false;
         self.fit_pending = true;
         self.gen_pending = true;
-        // a toolpath still being worked out belongs to the project that was open before: forget it, and its results
+        // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
+        if let Some(cancel) = self.gen_cancel.take() { cancel.cancel(); }
         self.gen_rx = None; self.gen_started = None;
         self.output = None; self.pieces.clear(); self.gen_error = None; self.out_ver += 1; self.gen_from = None; self.out_from = None; self.saved_data = None; self.compare_open = false;
         self.checks.clear(); self.check_parts.clear(); self.clamp_hits.clear(); self.checks_rx = None; self.check_sel = None;

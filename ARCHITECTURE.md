@@ -72,7 +72,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
 | `svg`, `dxf`, `bitmap`, `text` | Importers and the font-to-outline code. |
 | `backdrop` | A picture shown behind the drawing, to trace by hand or to place the drawing on a photo of the work. It is kept in the project file (JPEG or PNG in base64, at most 2048 pixels on the long side), so the project can be moved or sent without the picture file. |
-| `toolpath` | `generate(&ProjectData, Units) -> Output`: profile, pocket, V-carve, drill, inlay, tabs, lead-in; the emitter pushes the program as events, with the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect branches. |
+| `toolpath` | `generate(&ProjectData, Units) -> Output` and `generate_cached(&ProjectData, Units, &Cache, &Cancel)` (`src/toolpath/`: `mod.rs`, `cache.rs`, `oppath.rs`, `emit.rs`, `geom.rs`, `plan.rs`, `dressup/`, `strategy/`): each operation kind is a `Strategy` registered in `STRATEGIES` (profile, pocket, V-carve, drill, inlay, relief, photo, draw) that prepares position-free geometry in parallel (cached by `OpKey` in a bounded LRU) and plans an `OpPath` (memoised by `(OpKey, from)`) through fixed dressup slots (lead, entry, tabs, trochoids, corner relief, corner slowdown) driven by a `Role` precedence table; `Em::emit_op` alone turns `OpPath` into program `Event`s, the move list and a time estimate. It writes with the post of the project's machine copy (`post::for_machine`) and its property values, reads the post's capabilities (manual or automatic tool change, who runs the spindle, work offsets) and holds no dialect or kind branches. |
 | `moves` | The move record (`Move`: from, to, cut, time, pass, operation, which tool): built by the generator and by the replay, used by the timing (`motion`), the simulation and the 3D preview. Plain data in a module of its own so the replay need not reach into `toolpath`. |
 | `program` | The intermediate representation between the generator and the text (`Program`, `Meta`, `Event`; the design: `docs/devlog/post-processors-and-machines/spec.md`). |
 | `toolnum` | Tool numbers (`T#`) and length offsets (`H#`): from the machine's tool rack, else the tool's own number, else the order of first use when the post allows it (`Caps.tool_numbers`). Two tools on one number, or a tool without one for a post that requires it, stop the export; `rack_problems` says what is wrong with a rack row for the Tool rack tab. |
@@ -108,7 +108,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `number` | Arithmetic in number fields: numbers, `+ - * /` and brackets (`2*(25+3)`), bounded in length and depth. No variables, no code, and never a result that is not finite. |
 | `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
 | `deps` | What deleting shapes takes from each operation, and detaching them from one operation instead. |
-| `stale` | Which operations of the toolpath on screen an edit has made out of date. |
+| `stale` | Which operations of the toolpath on screen an edit has made out of date, built on the same `toolpath::op_key` as the cache. |
 | `toollib` | The tool library store and the bundled libraries (`libraries/*.json`). |
 | `i18n` | Translation of the text the program shows. The English text is the key (`tr`; `tr_f` puts values in by name, `tr_n` picks the form for a count); the translations are `locales/<code>.json`, embedded in the program, and a text without one is shown in English. G-code comments and the summary written into a file stay in English: the 3D replay reads them. |
 | `i18n_tools` | Finds the texts that go through `tr`, writes the template for translators and checks a translation against the code. Used by `putia-i18n` and the tests. |
@@ -163,8 +163,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 ## How a change reaches the machine
 
 1. An edit records a snapshot in `App.hist`, changes `project.data`, and calls `App::touch()`.
-2. `touch()` marks the toolpath stale. `generate.rs` starts a worker thread that runs `toolpath::generate`
-   on a copy of the project; only the latest request wins, and a result for an old project is dropped.
+2. `touch()` marks the toolpath stale. `generate.rs` cancels any running worker (`Cancel`), shares `App.gen_cache` (`Cache`, disabled with `PUTIACNC_NO_CACHE=1`), and starts a worker thread running `pieces::generate_parts_cached` on a copy of the project at once so only edited operations are prepared again.
 3. When the result arrives, `checks::run` is started in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.
 
