@@ -213,9 +213,13 @@ pub struct App {
     pub hist: History,
     pub modified: bool,
     pub gen_pending: bool,
-    /// The toolpath being worked out on a worker thread (at most one at a time; changes made meanwhile set `gen_pending` and are picked up
-    /// when it finishes), with the version it was started for and when.
-    pub gen_rx: Option<std::sync::mpsc::Receiver<(Result<Vec<putiacnc_core::pieces::PartOutput>, String>, f64)>>,
+    /// Per-operation toolpath cache shared with background workers (honours `PUTIACNC_NO_CACHE=1`).
+    pub gen_cache: putiacnc_core::toolpath::Cache,
+    /// Cancellation flag for the currently running background worker, if any.
+    pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
+    /// The toolpath being worked out on a worker thread (a newer change cancels the running job and starts at once),
+    /// with the version it was started for and when.
+    pub gen_rx: Option<std::sync::mpsc::Receiver<(Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>, f64)>>,
     pub gen_started: Option<std::time::Instant>,
     /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
     pub checks: Vec<putiacnc_core::checks::Finding>,
@@ -399,7 +403,7 @@ impl App {
         let mut a = App {
             path: String::new(), project: shapes::blank_project(), output: None, pieces: vec![], out_ver: 0, summary: None, gcode_seen: None, view_tab: crate::view3d::ViewTab::Design, v3: Default::default(), error: None, gen_error: None, note: None, esc_request: false,
             imperial: false, gcode_part: 0, sel: BTreeSet::new(), collapsed: BTreeSet::new(), op_sel: std::env::var("PUTIACNC_OP_SEL").map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default(), tab_edit: None, tab_drag: None, node_edit: None, node_sel: BTreeSet::new(), node_drag: NodeDrag::None, node_tol: 0.05, offset_open: false, clean: Default::default(), show_open_ends: false, notes: Vec::new(), tool_note: None, banner_level: None, tool_wins_seen: Vec::new(), offset_mm: 1.0, offset_inward: false, offset_keep: true, text: Default::default(), trace: Default::default(), model3d: Default::default(), picrelief: Default::default(), combine_open: false, array: Default::default(), nest: Default::default(), corners: Default::default(), fingers: Default::default(), surface: Default::default(), reliefgen: Default::default(), boxgen: Default::default(), prefs: Default::default(), prefs_saved: Default::default(), win_restore: None, commands: Default::default(), workspaces: crate::wsui::load(), ws_written: None, ws_dirty: None, gen_from: None, out_from: None, saved_data: None, compare_open: false, delete_ask: None, history_open: std::env::var_os("PUTIACNC_SHOW_HISTORY").is_some(), shortcuts_open: false, about_open: false, setup: Default::default(), tour: Default::default(), gl_info: String::new(), selection_aspect_lock: false, selection_anchor: 6, pick_cycle: None, solo_op: None, recovery: Default::default(), zoom_act: None, empty_ops: vec![], about_icon: None, combine_op: shapes::BoolOp::Union, combine_keep: false, combine_swap: false, mode: Mode::Select, hist: History::default(), modified: false,
-            gen_pending: true, gen_rx: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_rx: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
+            gen_pending: true, gen_cache: putiacnc_core::toolpath::Cache::new(), gen_cancel: None, gen_rx: None, gen_started: None, checks: vec![], checks_ver: 0, check_parts: vec![], clamp_hits: vec![], checks_rx: None, checks_open: std::env::var_os("PUTIACNC_SHOW_CHECKS").is_some(), export_warn_open: false, export_ack: 0, time_open: std::env::var_os("PUTIACNC_SHOW_TIME").is_some(), check_sel: None, gen_ms: 0.0, show_toolpath: true, show_rapids: false, show_machine_area: true, show_rulers: true, show_axes: false, show_badges: true, show_clamps: true, tab: if std::env::var_os("PUTIACNC_TAB_GCODE").is_some() { RightTab::Gcode } else if std::env::var_os("PUTIACNC_TAB_NOTES").is_some() { RightTab::Info } else { RightTab::Ops },
             grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, snap_tol_mm: 0.5, snap_skip: Vec::new(), trim_extend: false, align_open: false, palette_extra: 0.0, fit_extra: 0.0, view_touched: false, canvas_right: 0.0, canvas_left: 0.0, ghost: Default::default(), preview_on: true, bars_bottom: 0.0, align_btn: None, ctx_menu: None, circle_mode: false, circle_diam: false, dyn_in: None, snap_hit: std::cell::Cell::new(None), rect_radius: 0.0, relief_tex: None, pic: Default::default(), backdrop_tex: None, place_origin: None, bd_scale: None, poly_sides: 6.0, poly_star: false, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, poly_inner: 50.0,
             scale: 2.0, offset: Vec2::ZERO, fit_pending: true, fit3d_pending: false, split_rect: None, drag: Drag::None, rotate_mode: false, rot_pivot: None, rot_sel: Default::default(), poly: vec![], measure: vec![], last_title: String::new(),
             show_left: true, show_right: true, squeezed: (false, false), pending: None, dlg: None, after_save: None, quit_ok: false, want_quit: false,
@@ -856,7 +860,7 @@ mod gen_tests {
     fn settle(a: &mut App) {
         for _ in 0..2000 {
             a.poll_generation();
-            if a.gen_pending && a.gen_rx.is_none() { a.start_generation(); }
+            if a.gen_pending { a.start_generation(); }
             if !a.gen_stale() { return; }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -1001,15 +1005,20 @@ mod gen_tests {
     }
 
     #[test]
-    fn only_one_generation_runs_and_the_latest_change_wins() {
+    fn a_newer_change_cancels_the_running_generation_and_starts_at_once() {
         let mut a = app_with_job();
         a.start_generation();
         assert!(a.gen_rx.is_some());
-        // a change while it runs: no second worker, the change waits
+        let first_cancel = a.gen_cancel.clone().expect("running worker has a cancel flag");
+        assert!(!first_cancel.is_cancelled());
+        // a change while it runs: cancel the old worker and start the newer request at once
         a.project.data.ops[0].p.depth = 5.0;
         a.touch();
         a.start_generation();
-        assert!(a.gen_pending, "the change is still waiting while the first worker runs");
+        assert!(first_cancel.is_cancelled(), "the outdated worker's cancel flag was set");
+        assert!(!a.gen_pending, "the newer request started at once instead of waiting");
+        assert!(a.gen_rx.is_some());
+        assert!(a.gen_cancel.as_ref().is_some_and(|c| !c.is_cancelled()), "the new worker has a fresh cancel flag");
         settle(&mut a);
         let deepest = a.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 5.0).abs() < 1e-6, "the toolpath is for the latest depth: {deepest}");
@@ -1035,8 +1044,10 @@ mod gen_tests {
     fn opening_another_project_drops_the_old_toolpath() {
         let mut a = app_with_job();
         a.start_generation();
+        let old_cancel = a.gen_cancel.clone().expect("running worker has a cancel flag");
         a.project = shapes::blank_project();
         a.reset_after_load();
+        assert!(old_cancel.is_cancelled(), "opening another project cancels the old worker");
         assert!(a.gen_rx.is_none() && a.output.is_none(), "nothing of the old project is kept or picked up later");
         settle(&mut a);
         assert!(a.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");
