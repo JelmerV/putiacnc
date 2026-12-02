@@ -322,8 +322,8 @@ fn export_wait_baseline() {
     let t0 = std::time::Instant::now();
     a.export_gcode_dialog();
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("export_wait_baseline: {ms:.2} ms (export_open={}, gen_stale={})", a.ui.export_open, a.gen_stale());
-    assert!(a.ui.export_open, "Export window must open immediately while updating");
+    eprintln!("export_wait_baseline: {ms:.2} ms (export_open={}, gen_stale={})", a.ui.win.export, a.gen_stale());
+    assert!(a.ui.win.export, "Export window must open immediately while updating");
     assert!(a.gen_stale(), "Export must not block inside finish_generation");
     assert!(ms < 50.0, "opening Export took {ms:.1} ms (must be < 50 ms)");
 }
@@ -354,7 +354,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
     a.doc.project.data.ops[0].p.depth += 2.0;
     a.touch();
     a.export_gcode_dialog();
-    assert!(a.ui.export_open);
+    assert!(a.ui.win.export);
 
     // Run frames while generation runs in the background; every frame must stay responsive.
     a.start_generation();

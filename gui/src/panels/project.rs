@@ -1573,8 +1573,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             (None, _) => {}
         }
     }
-    if open_tools { app.ui.tools_open = true; }
-    if open_machines { app.ui.machines_open = true; }
+    if open_tools { app.ui.win.tools = true; }
+    if open_machines { app.ui.win.machines = true; }
     if let Some(id) = mach_pick { app.set_machine(&id); }
 
     if changed || name_changed {

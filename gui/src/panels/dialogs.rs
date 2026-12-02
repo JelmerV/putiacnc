@@ -82,7 +82,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
         let status=app.ui.recovery.status(app.doc.dirty(),&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
         let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
-        crate::compareui::status_label(ui, &app.doc, &mut app.ui.compare_open, short, &status);
+        crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status);
         ui.separator();
         crate::checkui::chip(ui, &app.tp);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
@@ -139,5 +139,5 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             }
         }
     });
-    if toggle_time { app.ui.time_open = !app.ui.time_open; }
+    if toggle_time { app.ui.win.time = !app.ui.win.time; }
 }

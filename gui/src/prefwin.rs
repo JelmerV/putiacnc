@@ -15,7 +15,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.prefs_open { return; }
+    if !app.ui.win.prefs { return; }
     let mut close = false;
     let mut theme: Option<&str> = None;
     let mut lang: Option<String> = None;
@@ -206,5 +206,5 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::prefs::modify(|s| s.language = Some(code.clone()));
         app.ui.prefs.language = Some(code);
     }
-    if close { app.ui.prefs_open = false; }
+    if close { app.ui.win.prefs = false; }
 }

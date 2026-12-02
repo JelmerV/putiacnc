@@ -56,7 +56,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.separator();
             if item(ui, tr("Save"), "Ctrl+S", true) { app.save(); }
             if item(ui, tr("Save as…"), "Ctrl+Shift+S", true) { app.save_as_dialog(); }
-            if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.ui.compare_open = true; }
+            if item_why(ui, tr("Compare with saved…"), "", crate::compareui::why_not(app).is_none(), crate::compareui::why_not(app).unwrap_or("")) { app.ui.win.compare = true; }
             ui.separator();
             let can_export = app.tp.output.is_some() || (!app.doc.project.data.ops.is_empty() && app.gen_stale());
             let no_export = putiacnc_core::why::toolpath(can_export, false, app.tp.gen_error.as_deref()).map(tr).unwrap_or("");
@@ -64,12 +64,12 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             let no_sheet = putiacnc_core::why::toolpath(app.tp.output.is_some(), app.gen_stale(), app.tp.gen_error.as_deref()).map(tr).unwrap_or("");
             if item_why(ui, tr("Setup sheet…"), "", app.tp.output.is_some() && !app.gen_stale(), no_sheet) { app.setup_sheet_dialog(); }
             ui.separator();
-            if item(ui, tr("Tool library…"), "", true) { app.ui.tools_open = true; }
-            if item(ui, tr("Machines…"), "", true) { app.ui.machines_open = true; }
+            if item(ui, tr("Tool library…"), "", true) { app.ui.win.tools = true; }
+            if item(ui, tr("Machines…"), "", true) { app.ui.win.machines = true; }
             if item_why(ui, tr("Recover autosave…"), "", !app.ui.recovery.candidates.is_empty(), tr("No recovery copy: nothing was left unsaved by an earlier session")) { app.ui.recovery.open = true; }
             if item(ui, tr("Import machine…"), "", true) { app.import_machine_dialog(); }
             if item(ui, tr("Export machine…"), "", true) { app.export_machine_dialog(); }
-            if item(ui, tr("Preferences…"), "", true) { app.ui.prefs_open = true; }
+            if item(ui, tr("Preferences…"), "", true) { app.ui.win.prefs = true; }
             ui.separator();
             if item(ui, tr("Quit"), "Ctrl+Q", true) { app.request(Action::Quit); }
         });
@@ -82,7 +82,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             let redo = app.doc.hist.next_label(&app.doc.project.data, Scope::All, false).map_or_else(|| tr("Redo").to_string(), |l| putiacnc_core::i18n::tr_f("Redo {step}", &[("step", &l)]));
             if item_why(ui, &undo, "Ctrl+Z", app.doc.hist.can_undo(Scope::All), putiacnc_core::why::undo(false).map(tr).unwrap_or("")) { app.do_undo(); }
             if item_why(ui, &redo, "Ctrl+Shift+Z", app.doc.hist.can_redo(Scope::All), putiacnc_core::why::redo(false).map(tr).unwrap_or("")) { app.do_redo(); }
-            if item(ui, tr("History…"), "Ctrl+H", true) { app.ui.history_open = !app.ui.history_open; }
+            if item(ui, tr("History…"), "Ctrl+H", true) { app.ui.win.history = !app.ui.win.history; }
             ui.separator();
             if item(ui, tr("Select all"), "Ctrl+A", true) { app.doc.sel = (0..app.doc.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
             let pick = putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr).unwrap_or("");
@@ -186,11 +186,11 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if ui.button(tr("Quick tour")).on_hover_text(tr("A two-minute look at where things are")).clicked() { app.ui.tour.start(); ui.close_menu(); }
             if ui.button(tr("Setup assistant…")).on_hover_text(tr("Set up a machine and a starter set of tools; nothing you have is deleted")).clicked() { app.ui.setup.start(false); ui.close_menu(); }
             ui.separator();
-            if ui.add(egui::Button::new(tr("Keyboard shortcuts")).shortcut_text("F1")).clicked() { app.ui.shortcuts_open = true; ui.close_menu(); }
+            if ui.add(egui::Button::new(tr("Keyboard shortcuts")).shortcut_text("F1")).clicked() { app.ui.win.shortcuts = true; ui.close_menu(); }
             ui.separator();
             if ui.button(tr("Check for updates…")).on_hover_text(tr("Asks GitHub for the latest release; nothing is contacted unless you ask")).clicked() { app.ui.updater.open = true; app.ui.updater.check(ui.ctx(), false); ui.close_menu(); }
             ui.separator();
-            if ui.button(tr("About PutiaCNC…")).clicked() { app.ui.about_open = true; ui.close_menu(); }
+            if ui.button(tr("About PutiaCNC…")).clicked() { app.ui.win.about = true; ui.close_menu(); }
         });
         // where the last menu ends (the bar itself takes the whole width)
         help.response.rect.right()

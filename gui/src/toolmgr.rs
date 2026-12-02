@@ -173,7 +173,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
 }
 
 pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.tools_open { return; }
+    if !app.ui.win.tools { return; }
     let mut open = true;
     let mut close = false;
     crate::csd::tall_dialog(ctx, "Tool library", egui::Window::new("Tool library").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(true)
@@ -188,7 +188,7 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
     if let Some(i) = ready_window(ctx, &mut app.libs) { app.lib_action(LibAct::Bundled(i)); }
     if close { open = false; }
     if !open {
-        app.ui.tools_open = false;
+        app.ui.win.tools = false;
         app.libs.tool_libs.repair();
         app.tools_edited();
         app.save_tool_libs();
@@ -645,7 +645,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     });
                     ui.end_row();
                 });
-                if jump { app.libs.mach_sel = m.id.clone(); app.libs.mach_tab = crate::machmgr::MachTab::Rack; app.ui.machines_open = true; }
+                if jump { app.libs.mach_sel = m.id.clone(); app.libs.mach_tab = crate::machmgr::MachTab::Rack; app.ui.win.machines = true; }
                 ui.add_space(8.0);
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {

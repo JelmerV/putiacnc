@@ -183,7 +183,7 @@ impl App {
             Err(e) => tr_f("Could not export: {e}", &[("e", &e)]),
         };
         // from the File menu the machine manager is closed: the banner says it
-        if !self.ui.machines_open { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.libs.mach_msg.clone()); }
+        if !self.ui.win.machines { self.say(if ok { crate::app::Level::Info } else { crate::app::Level::Error }, self.libs.mach_msg.clone()); }
     }
 
     /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine).
@@ -217,7 +217,7 @@ impl App {
 }
 
 pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.machines_open { return; }
+    if !app.ui.win.machines { return; }
     let mut open = true;
     let mut close = false;
     crate::csd::tall_dialog(ctx, "Machines", egui::Window::new("Machines").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(true)
@@ -229,7 +229,7 @@ pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
         }));
     if close { open = false; }
     if !open {
-        app.ui.machines_open = false;
+        app.ui.win.machines = false;
         app.libs.machines.repair();
         app.sync_machine();
         app.save_machines();
@@ -260,7 +260,7 @@ fn body(ui: &mut Ui, app: &mut App) {
             egui::ScrollArea::vertical().id_source(("machform", tab as usize)).max_height(hh).min_scrolled_height(hh).auto_shrink([false, false]).show_following(ui, |ui| match tab {
                 MachTab::Machine => form(ui, app),
                 MachTab::Post => crate::posttab::post_tab(ui, app),
-                MachTab::Rack => if crate::racktab::rack_tab(ui, &mut app.libs, &app.doc, &mut app.ui.tools_open) { app.machine_edited(); },
+                MachTab::Rack => if crate::racktab::rack_tab(ui, &mut app.libs, &app.doc, &mut app.ui.win.tools) { app.machine_edited(); },
             });
         });
     });

@@ -3,6 +3,35 @@
 use crate::app::{session, Action, Dlg, Level, NoteUntil, RightTab};
 use std::collections::BTreeSet;
 
+/// Which of the app's own windows are open. Every field is a window (or the confirmation before one), and they are
+/// grouped because they are opened, closed and tested by the same kind of code — the menu, the shortcuts, the window
+/// itself — and because a flat list of twelve `*_open` flags in `Chrome` reads as noise between the preferences and the
+/// job state.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Windows {
+    /// The export window (how to split the program).
+    pub export: bool,
+    /// The question before exporting while there are toolpath warnings, and the warnings the person already said
+    /// "Export anyway" to (a hash, see `checks_key`).
+    pub export_warn: bool,
+    /// The warnings list.
+    pub checks: bool,
+    /// The window with the estimated time split by operation.
+    pub time: bool,
+    /// The History window (Edit → History…).
+    pub history: bool,
+    /// The comparison with the saved version is open.
+    pub compare: bool,
+    pub shortcuts: bool,
+    pub about: bool,
+    /// The Preferences window is open.
+    pub prefs: bool,
+    pub tools: bool,
+    pub machines: bool,
+    /// The "Test post" window of the selected machine.
+    pub test_post: bool,
+}
+
 pub struct Chrome {
     // Preferences & workspaces
     /// What is remembered between runs: the live values and what is on disk.
@@ -87,31 +116,16 @@ pub struct Chrome {
     pub after_save: Option<Action>,
     pub quit_ok: bool,
     pub want_quit: bool,
-    /// The export window (how to split the program).
-    pub export_open: bool,
+    /// Which of the app's windows are open.
+    pub win: Windows,
+    /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
+    /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: putiacnc_core::split::Split,
-    /// The question before exporting while there are toolpath warnings, and the warnings the person already said "Export anyway" to (a hash, see `checks_key`).
-    pub export_warn_open: bool,
     pub export_ack: u64,
-    pub checks_open: bool,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
-    /// The window with the estimated time split by operation.
-    pub time_open: bool,
-    /// The History window (Edit → History…).
-    pub history_open: bool,
-    /// The comparison with the saved version is open.
-    pub compare_open: bool,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
     pub delete_ask: Option<BTreeSet<usize>>,
-    pub shortcuts_open: bool,
-    pub about_open: bool,
-    /// The Preferences window is open.
-    pub prefs_open: bool,
-    pub tools_open: bool,
-    pub machines_open: bool,
-    /// The "Test post" window of the selected machine.
-    pub test_post_open: bool,
     pub commands: crate::commands::State,
     pub setup: crate::setup::Wizard,
     pub tour: crate::tour::Tour,
@@ -175,22 +189,11 @@ impl Chrome {
             after_save: None,
             quit_ok: false,
             want_quit: false,
-            export_open: false,
+            win: Default::default(),
             export_split: Default::default(),
-            export_warn_open: false,
             export_ack: 0,
-            checks_open: false,
             check_sel: None,
-            time_open: false,
-            history_open: false,
-            compare_open: false,
             delete_ask: None,
-            shortcuts_open: false,
-            about_open: false,
-            prefs_open: false,
-            tools_open: false,
-            machines_open: false,
-            test_post_open: false,
             commands: Default::default(),
             setup: Default::default(),
             tour: Default::default(),

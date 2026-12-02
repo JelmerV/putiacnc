@@ -270,7 +270,7 @@ impl App {
         panels::confirm_dialog(ctx, self);
         toolmgr::tool_manager(ctx, self);
         machmgr::machine_manager(ctx, self);
-        testpost::window(ctx, &self.libs, &mut self.ui.test_post_open);
+        testpost::window(ctx, &self.libs, &mut self.ui.win.test_post);
         if let Some(replace) = machimport::window(ctx, &mut self.libs) { self.import_pending_machine(replace); }
         if let Some(a) = postask::window(ctx, &self.libs) { self.answer_post_question(a); }
         self.ui.updater.poll();
@@ -281,13 +281,13 @@ impl App {
         let anchor = csd::anchor(self);
         if align::popover(ctx, &mut self.doc, &mut self.tools.align, anchor, self.canvas.canvas_right) { self.after_doc_edit(); }
         cleanup::dialog(ctx, self);
-        shortcuts::window(ctx, &mut self.ui.shortcuts_open);
-        about::window(ctx, &mut self.ui.about_open, &mut self.ui.about_icon, &self.ui.gl_info);
+        shortcuts::window(ctx, &mut self.ui.win.shortcuts);
+        about::window(ctx, &mut self.ui.win.about, &mut self.ui.about_icon, &self.ui.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
-        timeui::window(ctx, &self.doc, &mut self.tp, self.ui.theme.dark, &mut self.ui.time_open);
+        timeui::window(ctx, &self.doc, &mut self.tp, self.ui.theme.dark, &mut self.ui.win.time);
         histui::window(ctx, self);
         if let Some(act) = delask::window(ctx, &mut self.doc, &mut self.ui.delete_ask) {
             match act {
@@ -303,7 +303,7 @@ impl App {
         editpoints::dialog(ctx, self);
         corners::dialog(ctx, self);
         fingers::dialog(ctx, self);
-        if let Some((spec, fill)) = surface::dialog(ctx, &mut self.tools, &self.doc, &mut self.ui.tools_open, anchor) {
+        if let Some((spec, fill)) = surface::dialog(ctx, &mut self.tools, &self.doc, &mut self.ui.win.tools, anchor) {
             if self.run_tool("surface", |a| a.add_surface(&spec, fill)) { self.tools.surface.open = false; self.tools.surface.spec = None; }
         }
         if let Some(p) = reliefgen::dialog(ctx, &mut self.tools, &self.doc, anchor) {

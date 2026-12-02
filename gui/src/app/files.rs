@@ -415,10 +415,10 @@ impl App {
         }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
         if !self.gen_stale() && self.tp.checks_ver == self.tp.out_ver && !self.tp.checks.is_empty() && self.checks_key() != self.ui.export_ack {
-            self.ui.export_warn_open = true;
+            self.ui.win.export_warn = true;
             return;
         }
-        self.ui.export_open = true;
+        self.ui.win.export = true;
         if !self.can_split() { self.ui.export_split = putiacnc_core::split::Split::One; }
     }
 

@@ -19,8 +19,8 @@ pub fn changes(doc: &crate::app::Document) -> Vec<changes::Change> {
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.compare_open { return; }
-    let Some(saved) = app.doc.saved_data.clone() else { app.ui.compare_open = false; return };
+    if !app.ui.win.compare { return; }
+    let Some(saved) = app.doc.saved_data.clone() else { app.ui.win.compare = false; return };
     let all = changes::diff(&saved, &app.doc.project.data);
     let mut close = false;
     let mut pick: Option<usize> = None;
@@ -59,7 +59,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }
     if let Some(i) = pick { if !app.loop_hidden(i) { app.doc.sel = app.text_siblings(i).into_iter().collect(); } }
     if let Some(id) = open_op { app.ui.show_right = true; app.ui.tab = RightTab::Ops; app.ui.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
-    if close { app.ui.compare_open = false; }
+    if close { app.ui.win.compare = false; }
 }
 
 /// The status bar's word for the save state, with the comparison one click away while there are changes.

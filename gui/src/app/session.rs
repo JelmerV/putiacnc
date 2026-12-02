@@ -94,7 +94,7 @@ impl App {
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
-        self.doc.saved_data = None; self.ui.compare_open = false; self.ui.check_sel = None;
+        self.doc.saved_data = None; self.ui.win.compare = false; self.ui.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
         // `sync_tools`/`sync_machine` may have changed the project; the bump below covers them either way

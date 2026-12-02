@@ -99,7 +99,7 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpat
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
     if app.tp.export_job.is_some() { app.poll_export(); }
-    if !app.ui.export_open { return; }
+    if !app.ui.win.export { return; }
     let name = if app.doc.project.name.trim().is_empty() { "output".to_string() } else { app.doc.project.name.trim().to_string() };
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -107,7 +107,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         ui.add_space(8.0);
-        if review(ui,&app.doc,&mut app.tp){app.ui.checks_open=true;close=true;}
+        if review(ui,&app.doc,&mut app.tp){app.ui.win.checks=true;close=true;}
         // the post that writes the file, and what to know about it before saving
         let can_split = app.can_split();
         let split = can_split && app.ui.export_split != Split::One;
@@ -187,10 +187,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }));
     if go {
         app.tp.export_snap = app.capture_export_snapshot();
-        app.ui.export_open = false;
+        app.ui.win.export = false;
         app.choose_export_file();
     }
-    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.export_open = false; }
+    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.win.export = false; }
 }
 
 #[cfg(test)]
@@ -209,9 +209,9 @@ mod tests {
     #[test]
     fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
-        a.tp.checks.clear();a.tp.checks_ver=a.tp.out_ver;a.export_gcode_dialog();assert!(a.ui.export_open);
+        a.tp.checks.clear();a.tp.checks_ver=a.tp.out_ver;a.export_gcode_dialog();assert!(a.ui.win.export);
         let n = a.doc.project.data.ops.len();
-        if n == 1 { assert!(!a.can_split()); a.ui.export_open = false; }
+        if n == 1 { assert!(!a.can_split()); a.ui.win.export = false; }
         // two operations on the same tool: still two files in the per-operation mode
         let a2 = app("two_ops_toolchange.project.json");
         assert!(a2.can_split());

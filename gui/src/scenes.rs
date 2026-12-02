@@ -346,12 +346,12 @@ impl App {
     pub(crate) fn apply_scenes_before_open(&mut self, s: &Scenes) {
         let a = self;
         if !s.op_sel.is_empty() { a.ui.op_sel = s.op_sel.iter().copied().collect(); }
-        if s.show_history.is_some() { a.ui.history_open = true; }
-        if s.show_checks { a.ui.checks_open = true; }
-        if s.show_time { a.ui.time_open = true; }
+        if s.show_history.is_some() { a.ui.win.history = true; }
+        if s.show_checks { a.ui.win.checks = true; }
+        if s.show_time { a.ui.win.time = true; }
         if s.tab_gcode { a.ui.tab = RightTab::Gcode; }
         else if s.tab_notes { a.ui.tab = RightTab::Info; }
-        if s.show_export { a.ui.export_open = true; }
+        if s.show_export { a.ui.win.export = true; }
         if let Some(v) = &s.export_split { a.ui.export_split = putiacnc_core::split::Split::from_id(v); }
         if let Some(tab) = s.mach_tab { a.libs.mach_tab = tab; }
         if let Some(h) = &s.hide {
@@ -371,7 +371,7 @@ impl App {
         if let Some(f) = s.play { a.ui.v3.init_frac = Some(f); }
         if let Some(n) = s.gcode_line { a.ui.v3.goto_line = Some(n.saturating_sub(1)); a.ui.v3.part = a.tp.gcode_part; }
         if let Some(i) = s.speed { a.ui.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
-        if s.show_tools { a.ui.tools_open = true; }
+        if s.show_tools { a.ui.win.tools = true; }
         if let Some(q) = &s.tool_query { a.libs.tool_query = q.clone(); }
         if let Some(q) = &s.tool_sel {
             if let Some(id) = q.strip_prefix("id:") {
@@ -380,13 +380,13 @@ impl App {
                 a.libs.tool_sel = t.id.clone();
             }
         }
-        if s.show_machines { a.ui.machines_open = true; }
+        if s.show_machines { a.ui.win.machines = true; }
         if let Some(q) = &s.mach_sel {
             if let Some(m) = a.libs.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) {
                 a.libs.mach_sel = m.id.clone();
             }
         }
-        if s.test_post { a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }
+        if s.test_post { a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; a.ui.win.test_post = true; }
         if let Some(p) = &s.import_machine { a.read_mach_import(std::path::PathBuf::from(p)); }
         if s.show_nest { a.tools.nest.open = true; }
         if s.show_update { a.ui.updater.open = true; }
@@ -424,7 +424,7 @@ impl App {
             }
             a.touch();
         }
-        if s.show_compare { a.ui.compare_open = true; }
+        if s.show_compare { a.ui.win.compare = true; }
         if s.select_all { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if let Some([x, y]) = s.ctx_menu { a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y)); }
         if let Some(ids) = &s.select { a.doc.sel = ids.iter().copied().collect(); }
@@ -432,9 +432,9 @@ impl App {
         if s.rotate { a.canvas.rotate_mode = true; a.canvas.rot_sel = a.doc.sel.clone(); }
         if s.select_one && !a.doc.project.data.loops.is_empty() { a.doc.sel = [0].into(); }
         if s.align { a.tools.align.open = true; }
-        if s.show_shortcuts { a.ui.shortcuts_open = true; }
-        if s.show_about { a.ui.about_open = true; }
-        if s.show_prefs { a.ui.prefs_open = true; }
+        if s.show_shortcuts { a.ui.win.shortcuts = true; }
+        if s.show_about { a.ui.win.about = true; }
+        if s.show_prefs { a.ui.win.prefs = true; }
         if s.show_array { a.tools.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
         if let Some(i) = s.array_path { a.tools.array.along = true; a.tools.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
         if s.show_corners { a.tools.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
@@ -622,13 +622,13 @@ mod tests {
     #[test]
     fn default_scenes_is_inert_and_with_applies_fields() {
         let plain = App::new(None);
-        assert!(!plain.ui.about_open);
-        assert!(!plain.ui.shortcuts_open);
+        assert!(!plain.ui.win.about);
+        assert!(!plain.ui.win.shortcuts);
 
         let scenes = Scenes { show_about: true, show_shortcuts: true, ..Default::default() };
         let with = App::with(None, &scenes);
-        assert!(with.ui.about_open);
-        assert!(with.ui.shortcuts_open);
+        assert!(with.ui.win.about);
+        assert!(with.ui.win.shortcuts);
     }
 
     #[test]

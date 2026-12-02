@@ -276,7 +276,7 @@ fn a_label_in_an_earlier_frame_or_on_another_row_is_never_paired() {
 #[test]
 fn the_machines_window_shows_help_on_labels_and_fields() {
     let mut a = project();
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     let r = check_scene("machines", &mut a, true);
     assert!(r.0 >= 5, "only {} pairs found", r.0);
 }
@@ -286,7 +286,7 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 #[test]
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
     if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
@@ -314,7 +314,7 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
 #[test]
 fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     let mut a = project();
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     let id = a.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
     if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
     if let Some(m) = a.doc.project.data.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); }
@@ -328,7 +328,7 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
 fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     let mut a = project();
     a.libs.mach_store = putiacnc_core::machines::Store::none();
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let id = a.libs.machines.def.clone();
     a.libs.mach_sel = id.clone();
@@ -337,7 +337,7 @@ fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     let mut a = project();
     crate::audit::with_tx35(&mut a);
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let r = check_scene("post-tx35", &mut a, true);
     assert!(r.0 >= 2, "only {} pairs found", r.0);
@@ -351,13 +351,13 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
     // (the project's operation cards would sit under the windows, where the pointer cannot reach them)
     a.ui.show_left = false; a.ui.show_right = false;
     a.libs.mach_sel = "tx35".into();
-    a.ui.machines_open = true;
+    a.ui.win.machines = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Rack;
     check_scene("tool-rack", &mut a, true);
     let mut a = project();
     crate::audit::tx35_project(&mut a);
     a.ui.show_left = false; a.ui.show_right = false;
-    a.ui.tools_open = true;
+    a.ui.win.tools = true;
     a.libs.tool_sel = a.libs.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
     let r = check_scene("tools-slot", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
@@ -384,7 +384,7 @@ fn the_gcode_tab_shows_help_on_the_work_coordinates_label_and_drop_down() {
 #[test]
 fn the_tool_window_shows_help_on_labels_and_fields() {
     let mut a = project();
-    a.ui.tools_open = true;
+    a.ui.win.tools = true;
     let r = check_scene("tools", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
 }
@@ -395,7 +395,7 @@ fn every_tool_shape_in_the_tool_window() {
     assert!(!ids.is_empty());
     for (i, id) in ids.iter().enumerate() {
         let mut a = project();
-        a.ui.tools_open = true;
+        a.ui.win.tools = true;
         a.libs.tool_sel = id.clone();
         check_scene(&format!("tool-{i}"), &mut a, true);
     }

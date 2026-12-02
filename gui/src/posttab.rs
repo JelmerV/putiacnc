@@ -96,7 +96,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.end_row();
     });
     ui.add_space(4.0);
-    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.ui.test_post_open = true; }
+    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.ui.win.test_post = true; }
 
     // Customise found a post.toml in the folder: replace it, or use it
     if app.libs.customise_ask {

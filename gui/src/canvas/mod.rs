@@ -66,8 +66,8 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if save { app.save(); }
     if undo { app.do_undo(); }
     if redo || redo2 { app.do_redo(); }
-    if ctx.input(|i| i.key_pressed(Key::F1)) { app.ui.shortcuts_open = !app.ui.shortcuts_open; }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.history_open = !app.ui.history_open; }
+    if ctx.input(|i| i.key_pressed(Key::F1)) { app.ui.win.shortcuts = !app.ui.win.shortcuts; }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.win.history = !app.ui.win.history; }
     // F2 renames the selected object in the object list
     if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 {
         if let Some(&i) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
@@ -1226,7 +1226,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         draw_rulers(&painter, rect, &view, app.canvas.scale, zero, hover_w, sel_bb, th.accent, ui);
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
     }
-    if !app.ui.tools_open && !app.ui.machines_open {
+    if !app.ui.win.tools && !app.ui.win.machines {
         let frac = app.canvas.scale / crate::zoomcard::actual_scale(crate::zoomcard::display_dpi(&ctx, app.ui.prefs.display_dpi), ctx.pixels_per_point());
         overlays(&ctx, app, orect, frac);
         rotate_popup(&ctx, app, rect);

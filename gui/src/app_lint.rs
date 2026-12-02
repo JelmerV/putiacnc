@@ -519,6 +519,7 @@ fn every_part_constructor_sets_the_fields_it_names() {
         "setup",        // the setup wizard, not started
         "tour",         // the first-run tour, not started
         "recovery",     // no recovery scan yet
+        "win",          // every window starts closed
     ];
     let unexpected: Vec<&&str> = silent.iter().filter(|n| !ALLOWED_DEFAULT.contains(n)).collect();
     assert!(

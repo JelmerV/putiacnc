@@ -32,7 +32,7 @@ impl App {
                 self.libs.machines_dirty = true;
                 // a machine replaced under the project: the project takes the imported one
                 if replace { self.libs.kept_post = None; self.machine_edited(); }
-                self.ui.machines_open = true;
+                self.ui.win.machines = true;
                 self.libs.mach_tab = crate::machmgr::MachTab::Post;
             }
             Err(e) => { self.libs.mach_msg = e.clone(); self.say(crate::app::Level::Error, e); }

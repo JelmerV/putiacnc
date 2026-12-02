@@ -190,8 +190,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
     use crate::machmgr::MachTab;
     vec![
-        ("about", |a| a.ui.about_open = true),
-        ("preferences", |a| a.ui.prefs_open = true),
+        ("about", |a| a.ui.win.about = true),
+        ("preferences", |a| a.ui.win.prefs = true),
         ("array", |a| { all_sel(a); a.tools.array.open = true; }),
         ("array circle", |a| { all_sel(a); a.tools.array.open = true; a.tools.array.circular = true; }),
         ("box", |a| a.tools.boxgen.open = true),
@@ -204,29 +204,29 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("fillet", |a| { all_sel(a); a.tools.corners.open = true; }),
         ("edit points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); }),
         ("fillet on points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); a.tools.corners.open = true; }),
-        ("export", |a| a.ui.export_open = true),
+        ("export", |a| a.ui.win.export = true),
         ("fingers", |a| { all_sel(a); a.tools.fingers.open = true; }),
-        ("machines", |a| a.ui.machines_open = true),
+        ("machines", |a| a.ui.win.machines = true),
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
         // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
-        ("post tab GRBL", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post;
+        ("post tab GRBL", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post;
             let id = a.libs.machines.def.clone(); a.libs.mach_sel = id.clone();
             let m = a.libs.machines.get_mut(&id).unwrap(); putiacnc_core::machines::set_post(m, "builtin:grbl");
             putiacnc_core::machines::set_prop(m, putiacnc_core::post::LINE_NUMBERS, putiacnc_core::post::PropValue::Bool(true));
             putiacnc_core::machines::set_prop(m, putiacnc_core::post::START_CODE, putiacnc_core::post::PropValue::Text("M8\nG4 P1".into())); }),
-        ("post tab TX-35", |a| { with_tx35(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
-        ("post tab broken post", |a| { with_broken_post(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; }),
-        ("post tab customise asks", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.libs.customise_ask = true; }),
-        ("test post TX-35", |a| { with_tx35(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }),
-        ("test post broken", |a| { with_broken_post(a); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Post; a.ui.test_post_open = true; }),
-        ("tool rack empty", |a| { with_tx35(a); a.libs.machines.get_mut("tx35").unwrap().tool_table.clear(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
-        ("tool rack TX-35", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into(); a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
+        ("post tab TX-35", |a| { with_tx35(a); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; }),
+        ("post tab broken post", |a| { with_broken_post(a); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; }),
+        ("post tab customise asks", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; a.libs.customise_ask = true; }),
+        ("test post TX-35", |a| { with_tx35(a); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; a.ui.win.test_post = true; }),
+        ("test post broken", |a| { with_broken_post(a); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; a.ui.win.test_post = true; }),
+        ("tool rack empty", |a| { with_tx35(a); a.libs.machines.get_mut("tx35").unwrap().tool_table.clear(); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Rack; }),
+        ("tool rack TX-35", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into(); a.ui.win.machines = true; a.libs.mach_tab = MachTab::Rack; }),
         ("tool rack with a slot twice", |a| { tx35_project(a); a.libs.mach_sel = "tx35".into();
             let t = a.libs.tool_libs.current().tools[0].id.clone();
             let m = a.libs.machines.get_mut("tx35").unwrap();
             m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t.clone(), number: 11, length_offset: Some(21) });
             m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: t, number: 0, length_offset: None });
-            a.ui.machines_open = true; a.libs.mach_tab = MachTab::Rack; }),
+            a.ui.win.machines = true; a.libs.mach_tab = MachTab::Rack; }),
         ("installed post question", |a| { with_tx35(a);
             let mut copy = a.libs.machines.get("tx35").unwrap().clone();
             let src = copy.post_package.as_ref().unwrap().files["post.toml"].replace("name = \"TX-35 ATC\"", "name = \"TX-35 (an older copy)\"").replace("default = 29.52", "default = 40.0");
@@ -234,18 +234,18 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             copy.post_props.insert("park_z".into(), putiacnc_core::post::PropValue::Number(31.0));
             let diff = putiacnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
             a.libs.post_question = Some(crate::postask::Question { diff, copy }); }),
-        ("export tool changer", |a| { tx35_project(a); a.ui.export_open = true; }),
+        ("export tool changer", |a| { tx35_project(a); a.ui.win.export = true; }),
         ("import machine", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.read_mach_import(tx35_file()); }),
         ("import machine replacing", |a| { with_tx35(a); a.read_mach_import(tx35_file()); }),
         ("offset", |a| { all_sel(a); a.tools.offset.open = true; }),
-        ("shortcuts", |a| a.ui.shortcuts_open = true),
-        ("time", |a| a.ui.time_open = true),
-        ("tool library", |a| a.ui.tools_open = true),
+        ("shortcuts", |a| a.ui.win.shortcuts = true),
+        ("time", |a| a.ui.win.time = true),
+        ("tool library", |a| a.ui.win.tools = true),
         ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
-        ("warnings", |a| a.ui.checks_open = true),
+        ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
             a.tp.checks = vec![putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] }];
-            a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver; a.ui.export_warn_open = true;
+            a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver; a.ui.win.export_warn = true;
         }),
         ("import bitmap", |a| a.import_trace(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), None)),
         ("V-carve picture as photo", |a| a.import_picture_photo(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"))),
@@ -258,7 +258,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             std::fs::write(&p, s).unwrap();
             a.import_model(p.to_str().unwrap());
         }),
-        ("ready-made library", |a| { a.ui.tools_open = true; a.libs.ready_open = true; }),
+        ("ready-made library", |a| { a.ui.win.tools = true; a.libs.ready_open = true; }),
         ("updates", |a| a.ui.updater.open = true),
         ("updates up to date", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::UpToDate; }),
         ("updates available", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Available(release(true)); }),

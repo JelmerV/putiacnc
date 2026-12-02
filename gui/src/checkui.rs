@@ -41,7 +41,7 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         });
     });
     if show { show_in_3d(tp, chrome, first); }
-    if list { chrome.checks_open = !chrome.checks_open; if chrome.checks_open { chrome.check_sel = None; } }
+    if list { chrome.win.checks = !chrome.win.checks; if chrome.win.checks { chrome.check_sel = None; } }
 }
 
 /// A warning sign in the 3D preview: a small dot on the exact spot, and a red triangle with a "!" standing over it. The picked
@@ -83,7 +83,7 @@ pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i
 }
 
 pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
-    if !chrome.checks_open { return; }
+    if !chrome.win.checks { return; }
     let mut close = false;
     let mut show: Option<usize> = None;
     let mut goto: Option<usize> = None;
@@ -132,7 +132,7 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::a
     if let Some(i) = goto {
         if let Some(op) = tp.checks[i].op { if let Some(o) = doc.project.data.ops.get(op) { doc.project.data.act = o.id; chrome.tab = crate::app::RightTab::Ops; } }
     }
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chrome.checks_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chrome.win.checks = false; }
 }
 
 /// A warning line: the painted triangle, then the text wrapped beside it, both in `col`.
@@ -147,7 +147,7 @@ pub fn warn_line(ui: &mut egui::Ui, col: Color32, text: &str) -> egui::Response 
 /// "Before you export": the warnings about the toolpath, asked once (only while there are some). Export anyway goes on to the export
 /// window and remembers these warnings; Review opens the list; Cancel goes back.
 pub fn export_gate(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.export_warn_open { return; }
+    if !app.ui.win.export_warn { return; }
     let (mut close, mut review, mut go) = (false, false, false);
     egui::Window::new("Before you export").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Before you export", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -180,9 +180,9 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
-    if go { app.ui.export_ack = app.checks_key(); app.ui.export_warn_open = false; app.export_gcode_dialog(); }
-    else if review { app.ui.export_warn_open = false; app.ui.checks_open = true; app.ui.check_sel = None; }
-    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.export_warn_open = false; }
+    if go { app.ui.export_ack = app.checks_key(); app.ui.win.export_warn = false; app.export_gcode_dialog(); }
+    else if review { app.ui.win.export_warn = false; app.ui.win.checks = true; app.ui.check_sel = None; }
+    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.win.export_warn = false; }
 }
 
 #[cfg(test)]
@@ -209,26 +209,26 @@ mod tests {
         // nothing found: straight to the file chooser or the split window, never the question
         a.tp.checks.clear(); a.tp.checks_ver = a.tp.out_ver;
         a.export_gcode_dialog();
-        assert!(!a.ui.export_warn_open);
-        a.ui.export_open = false;
+        assert!(!a.ui.win.export_warn);
+        a.ui.win.export = false;
         // a warning: the question comes first and nothing is exported yet
         a.tp.checks = vec![finding(0, "Goes past the edge of the machine.")]; a.tp.check_parts = vec![0]; a.tp.checks_ver = a.tp.out_ver;
         a.export_gcode_dialog();
-        assert!(a.ui.export_warn_open && !a.ui.export_open);
+        assert!(a.ui.win.export_warn && !a.ui.win.export);
         // "Export anyway": remembered, and the same warning does not ask again
-        a.ui.export_ack = a.checks_key(); a.ui.export_warn_open = false;
+        a.ui.export_ack = a.checks_key(); a.ui.win.export_warn = false;
         a.export_gcode_dialog();
-        assert!(!a.ui.export_warn_open);
-        a.ui.export_open = false;
+        assert!(!a.ui.win.export_warn);
+        a.ui.win.export = false;
         // a different warning asks again
         a.tp.checks = vec![finding(0, "Goes past the edge of the machine."), finding(0, "Another one.")]; a.tp.check_parts = vec![0, 0];
         a.export_gcode_dialog();
-        assert!(a.ui.export_warn_open);
+        assert!(a.ui.win.export_warn);
         // warnings from an older toolpath do not count
-        a.ui.export_warn_open = false;
+        a.ui.win.export_warn = false;
         a.tp.checks_ver = a.tp.out_ver.wrapping_sub(1);
         a.export_gcode_dialog();
-        assert!(!a.ui.export_warn_open);
+        assert!(!a.ui.win.export_warn);
     }
 
     fn settled(a: &mut App) {
