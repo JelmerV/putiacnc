@@ -184,12 +184,15 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     // a broken package: the file, the line and the fix, exit 1, nothing on stdout
     let broken = t.join("broken");
     fs::create_dir_all(&broken).unwrap();
-    fs::write(broken.join("post.toml"), "[post]\nformat_version = 1\nname = \"B\"\n[templates]\non_dwell = \"G4 P{P}\"\n").unwrap();
-    let o = run(&["--check-post", broken.to_str().unwrap()], &t);
-    let e = stderr(&o);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(e.contains(&format!("{}/post.toml:5:", broken.display())) && e.contains("write {P}"), "{e}");
-    assert!(o.stdout.is_empty());
+    let manifest = broken.join("post.toml");
+    fs::write(&manifest, "[post]\nformat_version = 1\nname = \"B\"\n[templates]\non_dwell = \"G4 P{P}\"\n").unwrap();
+    for target in [&broken, &manifest] {
+        let o = run(&["--check-post", target.to_str().unwrap()], &t);
+        let e = stderr(&o);
+        assert_eq!(o.status.code(), Some(1));
+        assert!(e.contains(&format!("{}:5:", manifest.display())) && e.contains("write {P}"), "{e}");
+        assert!(o.stdout.is_empty());
+    }
     // a machine folder: its own post with the machine's property values (a mistyped one is named)
     let folder = t.join("machine");
     let mut m = Machine { name: "Shop".into(), post: Some("local".into()), ..Machine::default() };
