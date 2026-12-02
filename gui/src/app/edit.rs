@@ -13,7 +13,7 @@ impl App {
     pub fn after_doc_edit(&mut self) {
         self.clear_fixed_notes();
         self.note_empty_ops();
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
     }
 
     /// Call after any change to the project.

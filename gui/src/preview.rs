@@ -50,13 +50,13 @@ impl App {
         }
         // run the tool on a scratch copy and put everything it touches back afterwards
         let before = self.doc.project.data.clone();
-        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.dirty(), self.tp.gen_pending, self.ui.note.clone(), (self.ui.error.clone(), self.ui.banner_level.clone()));
+        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.dirty(), self.tp.state.gen_pending, self.ui.note.clone(), (self.ui.error.clone(), self.ui.banner_level.clone()));
         let hist = std::mem::take(&mut self.doc.hist);
         let msg = run(self);
         let after = std::mem::replace(&mut self.doc.project.data, before);
         self.doc.hist = hist;
         self.doc.sel = sel;
-        self.doc.set_dirty(modified); self.tp.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
+        self.doc.set_dirty(modified); self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.project.data.loops.len();
         let before_exp = putiacnc_core::arrays::expand(&self.doc.project.data);

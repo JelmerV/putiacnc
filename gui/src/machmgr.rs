@@ -49,7 +49,7 @@ impl App {
         if let Some(note) = machs::old_machine_note(&self.doc.project.data) {
             self.libs.kept_post = None;
             self.say(crate::app::Level::Warning, note);
-            self.tp.gen_pending = true;
+            self.tp.state.gen_pending = true;
             return;
         }
         let before = self.doc.project.data.machine.clone();
@@ -71,7 +71,7 @@ impl App {
             }
         }
         self.apply_machine_units();
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         self.libs.machines_dirty = true;
     }
 
@@ -85,7 +85,7 @@ impl App {
                 if let Some(m) = self.libs.machines.get(&q.copy.id).cloned() { machs::apply_keeping_post(&mut self.doc.project.data, &m, &q.copy); }
                 self.say(crate::app::Level::Info, tr_f("\"{name}\": this project keeps its own post ({post}). Choose the machine again in File → Machines to use the installed one.", &[("name", &q.diff.machine), ("post", &q.diff.project_post)]));
                 self.libs.kept_post = Some(q.copy);
-                self.tp.gen_pending = true;
+                self.tp.state.gen_pending = true;
             }
             crate::postask::Answer::Dismissed => {
                 self.libs.mach_msg = tr_f("This project had another version of the post of \"{name}\": the one in the machine's folder is used now.", &[("name", &q.diff.machine)]);
@@ -103,7 +103,7 @@ impl App {
         machs::apply_to_project(&mut self.doc.project.data, self.libs.machines.resolve(id));
         self.apply_machine_units();
         self.doc.mark_edited();
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         self.libs.machines_dirty = true;
     }
 
@@ -202,7 +202,7 @@ impl App {
                 self.doc.project.data.job.safe = d.job.safe;
                 if units_changed { self.apply_machine_units(); }
                 self.doc.mark_edited();
-                self.tp.gen_pending = true;
+                self.tp.state.gen_pending = true;
             }
         }
         self.libs.machines_dirty = true;
@@ -755,7 +755,7 @@ mod tests {
         assert_eq!((copy.post.as_deref(), copy.post_props.get(LINE_NUMBERS), copy.tool_table.len()), (Some("builtin:mach"), Some(&PropValue::Bool(true)), 1));
         a.start_generation();
         a.finish_generation();
-        let g = a.tp.output.as_ref().unwrap().gcode();
+        let g = a.tp.state.output.as_ref().unwrap().gcode();
         assert!(g.contains(" T9 M6 (Tool 9:") && g.starts_with("N10 "), "{}", g.lines().filter(|l| l.contains("M6")).collect::<Vec<_>>().join(" | "));
         assert_eq!(a.doc.project.data.post_name(), "Mach3 / LinuxCNC");
         // the machine's own post: the project carries its files; back on a built-in, it carries none
@@ -766,7 +766,7 @@ mod tests {
         assert!(a.doc.project.data.machine.as_ref().unwrap().post_package.is_some());
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.as_ref().unwrap().gcode().contains("(PutiaCNC - Own)"), "{:?}", a.tp.gen_error);
+        assert!(a.tp.state.output.as_ref().unwrap().gcode().contains("(PutiaCNC - Own)"), "{:?}", a.tp.state.gen_error);
         a.libs.machines.get_mut(&id).unwrap().post = Some("builtin:grbl".into());
         a.machine_edited();
         assert!(a.doc.project.data.machine.as_ref().unwrap().post_package.is_none());
@@ -786,14 +786,14 @@ mod tests {
         assert!(!a.doc.project.data.ops.is_empty() && !a.doc.project.data.loops.is_empty(), "the drawing and the operations are there");
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_none() && a.tp.gen_error.as_deref().is_some_and(|e| e.contains("\"mach\"")), "{:?}", a.tp.gen_error);
+        assert!(a.tp.state.output.is_none() && a.tp.state.gen_error.as_deref().is_some_and(|e| e.contains("\"mach\"")), "{:?}", a.tp.state.gen_error);
         // the machine chosen in File → Machines: it exports with that machine's post
         let id = a.libs.machines.def.clone();
         a.set_machine(&id);
         assert_eq!(machs::old_machine_note(&a.doc.project.data), None);
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.as_ref().is_some_and(|o| o.gcode().contains("(PutiaCNC - GRBL)")), "{:?}", a.tp.gen_error);
+        assert!(a.tp.state.output.as_ref().is_some_and(|o| o.gcode().contains("(PutiaCNC - GRBL)")), "{:?}", a.tp.state.gen_error);
     }
 }
 
@@ -827,6 +827,6 @@ mod edit_ver_tests {
         let n = a.sync_tools();
         assert!(!a.doc.project.data.tools.is_empty(), "the library's tools are on the project");
         assert!(a.doc.edit_ver > ver, "the tool list change is visible to the edit-keyed caches ({n} re-pointed)");
-        assert!(a.tp.gen_pending, "and the toolpath is marked stale");
+        assert!(a.tp.state.gen_pending, "and the toolpath is marked stale");
     }
 }

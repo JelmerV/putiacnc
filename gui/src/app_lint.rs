@@ -529,6 +529,53 @@ fn every_part_constructor_sets_the_fields_it_names() {
     );
 }
 
+/// The §4 split moved `Toolpaths`' fields into `ToolpathState` / `ToolpathJobs` / `ExportJobs`. `Toolpaths::new` used to
+/// name every field, so a new one showed up in `every_part_constructor_sets_the_fields_it_names`. It now delegates, and
+/// `ToolpathState::new` fills its two non-default fields with `..Self::default()` — which means a field added there is
+/// silently zero, and nothing fails. This asks the same question one level down: the struct's own `new` must name every
+/// field it means to differ from `Default`, and the test counts the fields in the struct so a new one is noticed even
+/// though the compiler would accept it.
+#[test]
+fn the_toolpath_groups_are_built_field_by_field() {
+    let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();
+    let clean = prod_code(&src);
+    for group in ["ToolpathState", "ToolpathJobs", "ExportJobs"] {
+        let body = clean
+            .split(&format!("pub struct {group} {{"))
+            .nth(1)
+            .unwrap_or_else(|| panic!("{group} is where the split put it"))
+            .split('}')
+            .next()
+            .unwrap();
+        let fields: Vec<&str> = body
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("pub "))
+            .filter_map(|l| l.split_once(':'))
+            .map(|(n, _)| n.trim())
+            .filter(|n| !n.is_empty() && !n.contains(' '))
+            .collect();
+        assert!(!fields.is_empty(), "{group} has fields");
+        // `Default` is only safe when the group's own `new` names the fields that are not zero, and nothing else. A group
+        // with no `new` is all-default, which is fine only while every field is genuinely zero in a fresh app.
+        let has_new = clean.contains(&format!("impl {group} {{"));
+        if group == "ToolpathState" {
+            assert!(has_new, "ToolpathState::new sets gen_pending and gen_cache; it cannot be all-default");
+            let new_body = clean
+                .split(&format!("impl {group} {{"))
+                .nth(1)
+                .unwrap()
+                .split('}')
+                .next()
+                .unwrap();
+            for named in ["gen_pending", "gen_cache"] {
+                assert!(new_body.contains(named), "{group}::new must name {named}, not inherit it from Default");
+            }
+        } else {
+            assert!(!has_new, "{group} is all-default; a `new` that only forwards to Default is a place to forget a field");
+        }
+    }
+}
+
 /// Finding 3d: the deny-attribute check used a hard-coded list of four paths. It now reads the manifests, so this
 /// pins the result: every declared binary plus the two crate roots, and nothing that does not exist.
 #[test]

@@ -26,7 +26,7 @@ pub fn position(app: &App, i: usize) -> Option<[f64; 2]> {
     let l = d.loops.get(i)?;
     if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(l, f)) { return Some(p); }
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
-    let plunge = app.tp.output.as_ref().and_then(|out| {
+    let plunge = app.tp.state.output.as_ref().and_then(|out| {
         out.moves.iter().filter(|m| ops.contains(&m.op) && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6)
             .map(|m| ([m.to[0], m.to[1]], shapes::dist_to_loop(l, [m.to[0], m.to[1]])))
             .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p)
@@ -83,7 +83,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
 
 /// The rapid into the plunge nearest to the start, and the first cutting moves after it, from the toolpath worked out last.
 fn entry_preview(painter: &egui::Painter, view: &View, app: &App, i: usize, p: [f64; 2], accent: Color32) {
-    let Some(out) = app.tp.output.as_ref().filter(|_| !app.gen_stale()) else { return };
+    let Some(out) = app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) else { return };
     let d = &app.doc.project.data;
     let l = &d.loops[i];
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();

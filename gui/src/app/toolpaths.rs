@@ -27,7 +27,6 @@ pub struct Findings {
 }
 
 impl Findings {
-    pub fn new() -> Self { Self::default() }
 
     pub fn clear(&mut self) { self.rows.clear(); }
 
@@ -62,7 +61,9 @@ impl Findings {
     }
 }
 
-pub struct Toolpaths {
+/// The toolpath that is on hand, and what it was made from.
+#[derive(Default)]
+pub struct ToolpathState {
     pub output: Option<Arc<Output>>,
     /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
     pub pieces: Vec<PiecePart>,
@@ -76,11 +77,6 @@ pub struct Toolpaths {
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.
     pub gen_cache: putiacnc_core::toolpath::Cache,
-    /// Cancellation flag for the currently running generation worker, if any.
-    pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
-    /// The toolpath being worked out on a worker thread (a newer edit cancels the old worker and starts at once), with when it started.
-    pub gen_job: Option<Job<GenResult>>,
-    pub gen_started: Option<Instant>,
     pub gen_error: Option<String>,
     pub gen_ms: f64,
     /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
@@ -93,13 +89,40 @@ pub struct Toolpaths {
     /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
     /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
     pub clamp_hits: Vec<(usize, Vec<usize>)>,
+}
+
+impl ToolpathState {
+    pub fn new() -> Self {
+        Self { gen_pending: true, gen_cache: putiacnc_core::toolpath::Cache::new(), ..Self::default() }
+    }
+}
+
+/// The workers working out the toolpath and its warnings.
+#[derive(Default)]
+pub struct ToolpathJobs {
+    /// Cancellation flag for the currently running generation worker, if any.
+    pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
+    /// The toolpath being worked out on a worker thread (a newer edit cancels the old worker and starts at once), with when it started.
+    pub gen_job: Option<Job<GenResult>>,
+    pub gen_started: Option<Instant>,
     pub checks_job: Option<Job<ChecksResult>>,
-    pub stale_memo: StaleMemo,
-    pub timing_memo: Memo<(u64, usize), Option<Timing>>,
+}
+
+/// What Export and Setup sheet took a picture of, and the export running from it.
+#[derive(Default)]
+pub struct ExportJobs {
     /// Snapshots taken when starting Export or Setup sheet, and the active background export job.
     pub export_snap: Option<ExportSnapshot>,
     pub setup_snap: Option<ExportSnapshot>,
     pub export_job: Option<Job<Result<ExportDone, String>>>,
+}
+
+pub struct Toolpaths {
+    pub state: ToolpathState,
+    pub jobs: ToolpathJobs,
+    pub stale_memo: StaleMemo,
+    pub timing_memo: Memo<(u64, usize), Option<Timing>>,
+    pub export: ExportJobs,
 }
 
 impl Default for Toolpaths {
@@ -111,36 +134,17 @@ impl Default for Toolpaths {
 impl Toolpaths {
     pub fn new() -> Self {
         Self {
-            output: None,
-            pieces: vec![],
-            out_ver: 0,
-            summary: None,
-            gcode_seen: None,
-            gcode_part: 0,
-            gen_pending: true,
-            gen_cache: putiacnc_core::toolpath::Cache::new(),
-            gen_cancel: None,
-            gen_job: None,
-            gen_started: None,
-            gen_error: None,
-            gen_ms: 0.0,
-            gen_from: None,
-            out_from: None,
-            checks: Findings::new(),
-            checks_ver: 0,
-            clamp_hits: vec![],
-            checks_job: None,
+            state: ToolpathState::new(),
+            jobs: ToolpathJobs::default(),
             stale_memo: Default::default(),
             timing_memo: Default::default(),
-            export_snap: None,
-            setup_snap: None,
-            export_job: None,
+            export: ExportJobs::default(),
         }
     }
 
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
     pub fn gen_stale(&self) -> bool {
-        self.gen_pending || self.gen_job.is_some()
+        self.state.gen_pending || self.jobs.gen_job.is_some()
     }
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
@@ -148,11 +152,11 @@ impl Toolpaths {
     pub fn stale_ops(&mut self, doc: &Document) -> Option<BTreeSet<usize>> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
-        if !self.gen_stale() || self.output.is_none() {
+        if !self.gen_stale() || self.state.output.is_none() {
             return None;
         }
-        self.stale_memo.get((self.out_ver, doc.edit_ver), || {
-            let from = self.out_from.as_ref()?;
+        self.stale_memo.get((self.state.out_ver, doc.edit_ver), || {
+            let from = self.state.out_from.as_ref()?;
             Some(putiacnc_core::stale::stale_ops(from, &doc.project.data))
         })
         .clone()
@@ -166,26 +170,26 @@ impl Toolpaths {
     /// without a full reset — "Open Recent" reusing the current window, say — would otherwise leave those caches
     /// answering for the previous project's data.
     pub fn clear_on_load(&mut self) {
-        self.gen_pending = true;
-        if let Some(cancel) = self.gen_cancel.take() {
+        self.state.gen_pending = true;
+        if let Some(cancel) = self.jobs.gen_cancel.take() {
             cancel.cancel();
         }
-        self.gen_job = None;
-        self.gen_started = None;
-        self.output = None;
-        self.pieces.clear();
-        self.gen_error = None;
-        self.out_ver += 1;
-        self.gen_from = None;
-        self.out_from = None;
-        self.checks.clear();
-        self.clamp_hits.clear();
-        self.checks_job = None;
+        self.jobs.gen_job = None;
+        self.jobs.gen_started = None;
+        self.state.output = None;
+        self.state.pieces.clear();
+        self.state.gen_error = None;
+        self.state.out_ver += 1;
+        self.state.gen_from = None;
+        self.state.out_from = None;
+        self.state.checks.clear();
+        self.state.clamp_hits.clear();
+        self.jobs.checks_job = None;
     }
 
     /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.
     pub fn add_setting_warnings(&mut self) {
-        let Some(out) = &self.output else { return };
+        let Some(out) = &self.state.output else { return };
         let notes: Vec<String> = out.notes.iter().filter_map(|n| n.strip_prefix("⚠ ")).map(|n| n.to_string()).collect();
         for n in notes {
             // "Op 3: ..." names the operation
@@ -193,20 +197,20 @@ impl Toolpaths {
             // the generator's own note for this, in the language in use (the text after the operation's name)
             let deep = putiacnc_core::i18n::tr("⚠ {pre}depth exceeds stock thickness.");
             let same_as_check = n.contains(deep.split_once("{pre}").map_or(deep, |(_, tail)| tail))
-                && self.checks.rows().any(|(p, f)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
+                && self.state.checks.rows().any(|(p, f)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
             if same_as_check { continue; }
             let msg = match n.split_once(": ") { Some((a, rest)) if op.is_some() && a.starts_with("Op ") => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &a.trim_start_matches("Op ")), ("rest", &rest)]), _ => n.clone() };
-            self.checks.push(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
+            self.state.checks.push(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
         }
     }
 
     /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
     pub fn total_timing(&mut self, op_count: usize) -> Option<Timing> {
-        self.output.as_ref()?;
-        self.timing_memo.get((self.out_ver, op_count), || {
-            let out = self.output.as_ref()?;
+        self.state.output.as_ref()?;
+        self.timing_memo.get((self.state.out_ver, op_count), || {
+            let out = self.state.output.as_ref()?;
             let mut t = out.timing(op_count);
-            for pp in &self.pieces {
+            for pp in &self.state.pieces {
                 let p = pp.output.timing(op_count);
                 if p.ops.len() > t.ops.len() {
                     t.ops.resize(p.ops.len(), OpTime::default());
@@ -237,7 +241,7 @@ mod memo_key_tests {
         a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_some(), "{:?}", a.tp.gen_error);
+        assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
         assert!(!a.tp.gen_stale(), "a finished toolpath is current");
         assert_eq!(a.tp.stale_ops(&a.doc), None, "nothing is stale while the toolpath matches the drawing");
 
@@ -260,11 +264,11 @@ mod memo_key_tests {
         a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        let (out_ver, edit_ver) = (a.tp.out_ver, a.doc.edit_ver);
+        let (out_ver, edit_ver) = (a.tp.state.out_ver, a.doc.edit_ver);
         a.tp.clear_on_load();
-        assert!(a.tp.out_ver > out_ver, "the toolpath-keyed caches are invalidated");
+        assert!(a.tp.state.out_ver > out_ver, "the toolpath-keyed caches are invalidated");
         assert_eq!(a.doc.edit_ver, edit_ver, "clear_on_load alone does not touch the document caches");
-        assert!(a.tp.output.is_none() && a.tp.gen_pending);
+        assert!(a.tp.state.output.is_none() && a.tp.state.gen_pending);
         // the full load path is the one that covers both
         a.reset_after_load();
         assert!(a.doc.edit_ver > edit_ver, "reset_after_load is what moves the document caches");
@@ -277,7 +281,7 @@ mod memo_key_tests {
     /// the argument lands on its own finding and not on a neighbour.
     #[test]
     fn a_finding_keeps_the_piece_it_was_pushed_with() {
-        let mut f = Findings::new();
+        let mut f = Findings::default();
         assert!(f.is_empty());
         for (i, part) in [0usize, 2, 0, 1].into_iter().enumerate() {
             f.push(part, putiacnc_core::checks::Finding {

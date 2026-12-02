@@ -50,7 +50,7 @@ impl App {
         self.doc.project.data.tools = tools;
         // the project's tool list changed too, not only the operations that were re-pointed
         if n > 0 || self.doc.project.data.tools != before { self.doc.set_dirty(true); }
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         self.libs.libs_dirty = true;
         n
     }
@@ -67,7 +67,7 @@ impl App {
     fn tools_edited(&mut self) {
         self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
         self.doc.note_data_changed();
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         self.libs.libs_dirty = true;
     }
 
@@ -139,7 +139,7 @@ impl App {
         self.libs.tool_msg = if n > 0 {
             putiacnc_core::i18n::tr_nf(n as u64, "{n} operation switched to \"{first}\" because its tool is not in this library.", "{n} operations switched to \"{first}\" because their tool is not in this library.", &[("first", &first)])
         } else { msg.unwrap_or_else(|| tr_f("Loaded \"{name}\".", &[("name", &self.libs.tool_libs.current().name)])) };
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         self.libs.libs_dirty = true;
     }
 }

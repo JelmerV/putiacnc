@@ -106,17 +106,17 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         if crate::exportui::wcs_pick(ui, &mut app.doc) { app.after_doc_edit(); }
         ui.add_space(4.0);
         // plug pieces have a file of their own: choose which one to read
-        if app.tp.gcode_part > app.tp.pieces.len() && !app.gen_stale() { app.tp.gcode_part = 0; }
-        if !app.tp.pieces.is_empty() {
-            if app.tp.pieces.len() == 1 {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Main piece"), tr("Plug piece")], [tr("The G-code for the main stock"), tr("The G-code for the separate piece the plug is cut from (its own file, its own work zero)")], app.tp.gcode_part.min(1));
-                if let Some(i) = c { app.tp.gcode_part = i; }
+        if app.tp.state.gcode_part > app.tp.state.pieces.len() && !app.gen_stale() { app.tp.state.gcode_part = 0; }
+        if !app.tp.state.pieces.is_empty() {
+            if app.tp.state.pieces.len() == 1 {
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Main piece"), tr("Plug piece")], [tr("The G-code for the main stock"), tr("The G-code for the separate piece the plug is cut from (its own file, its own work zero)")], app.tp.state.gcode_part.min(1));
+                if let Some(i) = c { app.tp.state.gcode_part = i; }
             } else {
-                let names: Vec<String> = app.tp.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
-                let cur = if app.tp.gcode_part == 0 { tr("Main piece").to_string() } else { names[app.tp.gcode_part - 1].clone() };
+                let names: Vec<String> = app.tp.state.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
+                let cur = if app.tp.state.gcode_part == 0 { tr("Main piece").to_string() } else { names[app.tp.state.gcode_part - 1].clone() };
                 egui::ComboBox::from_id_source("gcode_part_pick").selected_text(cur).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut app.tp.gcode_part, 0, tr("Main piece"));
-                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut app.tp.gcode_part, i + 1, n.as_str()); }
+                    ui.selectable_value(&mut app.tp.state.gcode_part, 0, tr("Main piece"));
+                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut app.tp.state.gcode_part, i + 1, n.as_str()); }
                 });
             }
             ui.add_space(4.0);
@@ -126,21 +126,21 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let mut copy: Option<String> = None;
     // the lines of the event the 3D preview is at are highlighted (the source map links them, `gcodelink`); a click on a line takes the
     // preview there
-    let cur = if app.ui.v3.part == app.tp.gcode_part { app.current_gcode_lines() } else { None };
+    let cur = if app.ui.v3.part == app.tp.state.gcode_part { app.current_gcode_lines() } else { None };
     let first = cur.as_ref().map(|r| r.start);
-    let scroll_to = if first != app.tp.gcode_seen { app.tp.gcode_seen = first; first } else { None };
+    let scroll_to = if first != app.tp.state.gcode_seen { app.tp.state.gcode_seen = first; first } else { None };
     let mut clicked = None;
-    match (&app.tp.output, app.ui.tab) {
+    match (&app.tp.state.output, app.ui.tab) {
         (Some(main), RightTab::Gcode) => {
-            let o = app.tp.gcode_part.checked_sub(1).and_then(|i| app.tp.pieces.get(i)).map_or(main, |pp| &pp.output);
-            let several = !app.tp.pieces.is_empty();
+            let o = app.tp.state.gcode_part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)).map_or(main, |pp| &pp.output);
+            let several = !app.tp.state.pieces.is_empty();
             // what the program will do, in plain words; made again only when the G-code was
-            let key = (app.tp.out_ver, app.tp.gcode_part);
-            if app.tp.summary.as_ref().map(|s| s.0) != Some(key) {
+            let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
+            if app.tp.state.summary.as_ref().map(|s| s.0) != Some(key) {
                 let units = if app.ui.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
-                app.tp.summary = Some((key, putiacnc_core::summary::describe(&app.doc.project.data, o, units, app.tp.gcode_part > 0)));
+                app.tp.state.summary = Some((key, putiacnc_core::summary::describe(&app.doc.project.data, o, units, app.tp.state.gcode_part > 0)));
             }
-            if let Some((_, rows)) = &app.tp.summary {
+            if let Some((_, rows)) = &app.tp.state.summary {
                 let warn_col = if ui.visuals().dark_mode { Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { Color32::from_rgb(0xb5, 0x83, 0x00) };
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 210.0).max(90.0);
@@ -207,12 +207,12 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         }
         (_, RightTab::Ops | RightTab::Info) => {}
         (None, _) if app.doc.project.data.ops.is_empty() => { ui.weak(tr("Add an operation to generate G-code.")); }
-        (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
+        (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
     if export { app.export_gcode_dialog(); }
     if let Some(i) = clicked {
-        app.ui.v3.part = app.tp.gcode_part;
+        app.ui.v3.part = app.tp.state.gcode_part;
         app.ui.v3.goto_line = Some(i);
         app.show_in_3d();
     }
@@ -315,9 +315,9 @@ pub fn message_bar(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
 /// while the toolpath hits a clamp. (The warnings bar's count and list still include these.)
 pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome) {
     let col = crate::msg::colour(Level::Error, chrome.theme.dark);
-    let mut ops: Vec<usize> = tp.clamp_hits.iter().flat_map(|h| h.1.iter().copied()).collect();
+    let mut ops: Vec<usize> = tp.state.clamp_hits.iter().flat_map(|h| h.1.iter().copied()).collect();
     ops.sort_unstable(); ops.dedup();
-    let mut clamps: Vec<usize> = tp.clamp_hits.iter().map(|h| h.0).collect();
+    let mut clamps: Vec<usize> = tp.state.clamp_hits.iter().map(|h| h.0).collect();
     clamps.sort_unstable(); clamps.dedup();
     let list = |v: &[usize]| -> String {
         let n: Vec<String> = v.iter().map(|x| (x + 1).to_string()).collect();
@@ -330,7 +330,7 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         (false, false) => tr_f("Operations {ops} run into clamps {clamps}. Move the clamp or change the drawing.", &[("ops", &list(&ops)), ("clamps", &list(&clamps))]),
     };
     // the first finding about a clamp, once the checks have listed them
-    let first = tp.checks.findings().position(|f| f.kind.about_clamps() && f.mv.is_some());
+    let first = tp.state.checks.findings().position(|f| f.kind.about_clamps() && f.mv.is_some());
     let mut show = false;
     // the button at the right, the sign and the text in what is left; everything centred on the row's middle
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

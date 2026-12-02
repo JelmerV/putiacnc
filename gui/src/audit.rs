@@ -244,8 +244,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
-            a.tp.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);
-            a.tp.checks_ver = a.tp.out_ver; a.ui.win.export_warn = true;
+            a.tp.state.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);
+            a.tp.state.checks_ver = a.tp.state.out_ver; a.ui.win.export_warn = true;
         }),
         ("import bitmap", |a| a.import_trace(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), None)),
         ("V-carve picture as photo", |a| a.import_picture_photo(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"))),

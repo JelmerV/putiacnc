@@ -32,7 +32,7 @@ fn edit_shapes_menu_reuses_one_outline_and_undo_redo_restore_its_links() {
     r.app.do_redo();assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1,2]);r.settle();
     r.click("Edit shapes…");r.click("Remove selected shapes");assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1]);
     r.app.do_undo();assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1,2]);
-    r.app.regenerate();assert!(r.app.tp.output.as_ref().unwrap().moves.iter().any(|m|m.cut && m.op==1));
+    r.app.regenerate();assert!(r.app.tp.state.output.as_ref().unwrap().moves.iter().any(|m|m.cut && m.op==1));
 }
 #[test]
 fn duplicate_delete_and_drawing_undo_preserve_shared_references() {

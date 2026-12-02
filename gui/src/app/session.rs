@@ -74,7 +74,7 @@ impl App {
                 self.ui.view_tab = crate::view3d::ViewTab::Split;
                 self.ui.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
                 self.doc.sel.clear();
-                self.tp.gen_pending = true;
+                self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
                 // the sample replaced the project data: one edit-version bump for the flag and for the caches
                 self.doc.set_dirty(true);

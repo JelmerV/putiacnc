@@ -3,12 +3,12 @@ use eframe::egui::{self,Color32,Stroke,Vec2};
 use putiacnc_core::i18n::{tr,tr_f};
 pub fn draw(painter:&egui::Painter,view:&View,app:&App){
     if !app.ui.prefs.show_cut_cues.unwrap_or(true) || app.gen_stale(){return;}
-    let Some(out)=&app.tp.output else{return};
+    let Some(out)=&app.tp.state.output else{return};
     let mut focus=crate::hoverlink::ids(painter.ctx());
     if focus.is_empty(){focus=app.doc.sel.iter().filter_map(|i|app.doc.project.data.loops.get(*i)).flat_map(|l|l.ops.iter().copied()).collect();}
     if focus.is_empty(){focus.push(app.canvas.solo_op.unwrap_or(app.doc.project.data.act));}
     let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
-    let key = (app.tp.out_ver, step_mm.to_bits());
+    let key = (app.tp.state.out_ver, step_mm.to_bits());
     let cid = egui::Id::new("cutcues_memo");
     let cues: std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>> = match painter.ctx().data(|d| d.get_temp::<((u64, u64), std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>>)>(cid)) {
         Some((k, v)) if k == key => v,

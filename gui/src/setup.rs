@@ -96,7 +96,7 @@ impl App {
         self.apply_lib_tools();
         self.libs.libs_dirty = true;
         self.libs.machines_dirty = true;
-        self.tp.gen_pending = true;
+        self.tp.state.gen_pending = true;
         // `set_machine` marked the document edited (and bumped `edit_ver`); the first run leaves the project as it was found
         if w.first { self.doc.set_dirty(was_dirty); }
     }

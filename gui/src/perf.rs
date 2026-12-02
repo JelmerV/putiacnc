@@ -70,7 +70,7 @@ fn measure(n_circles: usize) -> Run {
     let t0 = std::time::Instant::now();
     crate::fuzz::settle(&mut a).expect("the toolpath settles");
     let gen_s = t0.elapsed().as_secs_f64();
-    let moves = a.tp.output.as_ref().map_or(0, |o| o.moves.len());
+    let moves = a.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
     a.ui.view_tab = crate::view3d::ViewTab::Preview;
@@ -79,7 +79,7 @@ fn measure(n_circles: usize) -> Run {
     let c0 = std::time::Instant::now();
     for _ in 0..20000 {
         catch.push(frame(&ctx, &mut a, &mut clock));
-        if a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.out_ver { break; }
+        if a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.state.out_ver { break; }
     }
     let catch_s = c0.elapsed().as_secs_f64();
     assert!(!a.ui.v3.catching_up, "the simulation never caught up");
@@ -128,7 +128,7 @@ fn the_split_view_with_a_busy_toolpath_costs_about_the_two_views_together() {
         a.ui.view_tab = tab;
         for _ in 0..20000 {
             frame(&ctx, a, &mut clock);
-            if tab == crate::view3d::ViewTab::Design || (a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.out_ver) { break; }
+            if tab == crate::view3d::ViewTab::Design || (a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.state.out_ver) { break; }
         }
         stats((0..40).map(|_| frame(&ctx, a, &mut clock)).collect()).median
     };
@@ -188,7 +188,7 @@ struct Split2d {
 fn measure_2d(n: usize, frames: usize) -> Split2d {
     let mut a = grid_project(n);
     crate::fuzz::settle(&mut a).expect("the toolpath settles");
-    let moves = a.tp.output.as_ref().map_or(0, |o| o.moves.len());
+    let moves = a.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
     a.ui.view_tab = crate::view3d::ViewTab::Design;
@@ -240,13 +240,13 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     let saved_depth = a.doc.project.data.ops[0].p.depth;
     a.doc.project.data.ops[0].p.depth = saved_depth + 1.0;
     a.bump_edit_ver();
-    a.tp.gen_pending = true;
+    a.tp.state.gen_pending = true;
     // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
     let (_tx, job) = crate::jobs::Job::pending();
-    a.tp.gen_job = Some(job);
+    a.tp.jobs.gen_job = Some(job);
     let updating: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
-    a.tp.gen_job = None;
-    a.tp.gen_pending = false;
+    a.tp.jobs.gen_job = None;
+    a.tp.state.gen_pending = false;
     a.doc.project.data.ops[0].p.depth = saved_depth;
     a.bump_edit_ver();
 
@@ -314,8 +314,8 @@ fn export_wait_baseline() {
     };
     a.open(&path);
     crate::fuzz::settle(&mut a).expect("initial toolpath settles");
-    a.tp.checks.clear();
-    a.tp.checks_ver = a.tp.out_ver;
+    a.tp.state.checks.clear();
+    a.tp.state.checks_ver = a.tp.state.out_ver;
     // Edit right before pressing Export: Export opens immediately without waiting for generation.
     a.doc.project.data.stock.t += 1.0;
     a.touch();
@@ -340,7 +340,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
     };
     a.open(&path);
     crate::fuzz::settle(&mut a).expect("initial toolpath settles");
-    let before_gcode = a.tp.output.as_ref().expect("initial output").program_text();
+    let before_gcode = a.tp.state.output.as_ref().expect("initial output").program_text();
 
     // Warm up the window (font atlas, initial layout, relief texture) before editing and exporting.
     let mut clock = 1.0;
@@ -350,7 +350,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
 
     // Capture the snapshot as pressing Export… does, then make an edit while the file dialog is open.
     let snap = a.capture_export_snapshot().expect("snapshot");
-    a.tp.export_snap = Some(snap);
+    a.tp.export.export_snap = Some(snap);
     a.doc.project.data.ops[0].p.depth += 2.0;
     a.touch();
     a.export_gcode_dialog();
@@ -388,7 +388,7 @@ fn output_handoff_baseline() {
     let n = if cfg!(debug_assertions) { 4 } else { 12 };
     let mut a = busy_project(n);
     crate::fuzz::settle(&mut a).expect("toolpath settles");
-    let out = a.tp.output.as_ref().expect("output");
+    let out = a.tp.state.output.as_ref().expect("output");
     let t0 = std::time::Instant::now();
     let copy = std::sync::Arc::clone(out);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;

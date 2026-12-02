@@ -114,7 +114,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     // 6. Export G-code… as one file
     a.start_generation();
     a.finish_generation();
-    assert!(a.tp.output.is_some(), "{:?}", a.tp.gen_error);
+    assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
     a.ui.export_split = putiacnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
     a.finish_dialog(DlgKind::ExportGcode, gui.clone());

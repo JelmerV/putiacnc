@@ -86,23 +86,23 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
         ui.separator();
         crate::checkui::chip(ui, &app.tp);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
-        let slow = app.tp.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
+        let slow = app.tp.jobs.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
         if slow {
             ui.add(egui::Spinner::new().size(12.0));
             ui.label(tr("generating…")).on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
             ui.separator();
             // On-screen spinner animation while generation runs past the 200 ms threshold.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        } else if let Some(started) = app.tp.gen_started {
+        } else if let Some(started) = app.tp.jobs.gen_started {
             // Wake once at the 200 ms threshold to show the spinner if generation is still running.
             let left = std::time::Duration::from_millis(200).saturating_sub(started.elapsed());
             if !left.is_zero() { ui.ctx().request_repaint_after(left); }
         }
-        match &app.tp.output {
+        match &app.tp.state.output {
             Some(o) => {
                 // the plug pieces are cut too: they count towards the totals
                 let (mut tm, mut ct, mut cl, mut ln) = (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-                for pp in &app.tp.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
+                for pp in &app.tp.state.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
                 // figures of a toolpath being replaced are drawn faint
                 if slow { ui.visuals_mut().override_text_color = Some(ui.visuals().weak_text_color()); }
                 // the time opens its breakdown by operation
@@ -113,12 +113,12 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
                 ui.separator();
                 ui.label(tr_f("cut length {len}", &[("len", &crate::widgets::fmt_len(ui, cl))]));
                 ui.separator();
-                ui.label(tr_f("{n} lines, generated in {ms} ms", &[("n", &ln), ("ms", &format!("{:.0}", app.tp.gen_ms))]));
+                ui.label(tr_f("{n} lines, generated in {ms} ms", &[("n", &ln), ("ms", &format!("{:.0}", app.tp.state.gen_ms))]));
             }
             // the first toolpath of a project is still being worked out: the spinner says so
-            None if app.gen_stale() && app.tp.gen_error.is_none() => {}
+            None if app.gen_stale() && app.tp.state.gen_error.is_none() => {}
             None if app.doc.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
-            None => { ui.label(crate::widgets::localize(ui, &app.tp.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
+            None => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
         }
         ui.visuals_mut().override_text_color = None;
         ui.separator();

@@ -55,7 +55,7 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     for _ in 0..30000 {
         a.poll_generation();
-        if a.tp.gen_pending { a.start_generation(); }
+        if a.tp.state.gen_pending { a.start_generation(); }
         if !a.gen_stale() { break; }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
@@ -66,7 +66,7 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
         for t in &d.tools { eprintln!("  tool {} {} dia {} so {} pd {}", t.id, t.name, t.dia, t.so, t.pd); }
     }
     if a.gen_stale() { return Err("the toolpath never settled".into()); }
-    if let Some(o) = &a.tp.output {
+    if let Some(o) = &a.tp.state.output {
         if let Some(l) = o.lines.iter().find(|l| { let t = l.to_ascii_lowercase(); !t.starts_with('(') && (t.contains("nan") || t.contains("inf")) }) { return Err(format!("G-code with a non-number: {l}")); }
         if !o.time_min.is_finite() { return Err("the time is not finite".into()); }
     }

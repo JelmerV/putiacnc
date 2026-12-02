@@ -21,7 +21,7 @@ fn why(app:&App,c:Command)->Option<&'static str>{
   Command::Pocket=>putiacnc_core::why::add_operation(d,&app.doc.sel,"pocket").map(tr),
   Command::Profile=>putiacnc_core::why::add_operation(d,&app.doc.sel,"outside").map(tr),
   Command::Undo=>putiacnc_core::why::undo(app.doc.hist.can_undo(crate::app::Scope::All)).map(tr),
-  Command::Export=>putiacnc_core::why::toolpath(app.tp.output.is_some(),false,app.tp.gen_error.as_deref()).map(tr),
+  Command::Export=>putiacnc_core::why::toolpath(app.tp.state.output.is_some(),false,app.tp.state.gen_error.as_deref()).map(tr),
   Command::Compare=>crate::compareui::why_not(app),
   _=>None,
  }

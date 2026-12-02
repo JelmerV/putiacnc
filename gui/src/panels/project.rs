@@ -260,7 +260,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     } else {
         Vec::new()
     };
-    let timings_ready=app.tp.output.is_some() && !app.gen_stale();
+    let timings_ready=app.tp.state.output.is_some() && !app.gen_stale();
     let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;

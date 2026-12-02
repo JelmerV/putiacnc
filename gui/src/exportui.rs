@@ -18,10 +18,10 @@ pub fn post_extension(app: &App) -> String {
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
 pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
-    let key = egui::Id::new(("export_post_info", app.tp.out_ver, split, app.doc.project.data.machine.as_ref().map(|m| m.post_props.len())));
+    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, app.doc.project.data.machine.as_ref().map(|m| m.post_props.len())));
     if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
-    let mut outs: Vec<&putiacnc_core::Output> = app.tp.output.as_deref().into_iter().collect();
-    outs.extend(app.tp.pieces.iter().map(|pp| &*pp.output));
+    let mut outs: Vec<&putiacnc_core::Output> = app.tp.state.output.as_deref().into_iter().collect();
+    outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
     let v = putiacnc_core::post::describe::export_info(&app.doc.project.data, &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
     v
@@ -38,9 +38,9 @@ pub fn file_list(doc: &crate::app::Document, tp: &mut crate::app::Toolpaths, mod
     } else {
         for (ops, suffix, _) in split::plan(&doc.project.data, mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
     }
-    for pp in &tp.pieces {
+    for pp in &tp.state.pieces {
         let own = pp.output.timing(doc.project.data.ops.len());
-        let suffix = if tp.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
+        let suffix = if tp.state.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
         v.push((format!("{name}{suffix}.{ext}"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
     }
     v
@@ -87,18 +87,18 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpat
                 let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
                 ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,o.p.depth),t));
             }
-            if !tp.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
+            if !tp.state.pieces.is_empty(){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
             ui.separator();
-            if tp.checks_ver!=tp.out_ver || tp.checks_job.is_some(){ui.weak(tr("Toolpath checks pending…"));}
-            else if tp.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
-            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.checks.len())]));for f in tp.checks.findings(){ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
+            if tp.state.checks_ver!=tp.state.out_ver || tp.jobs.checks_job.is_some(){ui.weak(tr("Toolpath checks pending…"));}
+            else if tp.state.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
+            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.state.checks.len())]));for f in tp.state.checks.findings(){ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
         });
     });fix
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
-    if app.tp.export_job.is_some() { app.poll_export(); }
+    if app.tp.export.export_job.is_some() { app.poll_export(); }
     if !app.ui.win.export { return; }
     let name = if app.doc.project.name.trim().is_empty() { "output".to_string() } else { app.doc.project.name.trim().to_string() };
     let (mut close, mut go) = (false, false);
@@ -161,9 +161,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
         }
         ui.add_space(10.0);
-        let checks_pending = app.tp.checks_job.is_some() || app.tp.checks_ver != app.tp.out_ver;
-        let waiting = app.gen_stale() || (app.tp.output.is_some() && checks_pending);
-        let ready = app.tp.output.is_some() && !waiting;
+        let checks_pending = app.tp.jobs.checks_job.is_some() || app.tp.state.checks_ver != app.tp.state.out_ver;
+        let waiting = app.gen_stale() || (app.tp.state.output.is_some() && checks_pending);
+        let ready = app.tp.state.output.is_some() && !waiting;
         let why_not = if app.gen_stale() {
             tr("The toolpath is still being worked out")
         } else if checks_pending {
@@ -186,7 +186,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(4.0);
     }));
     if go {
-        app.tp.export_snap = app.capture_export_snapshot();
+        app.tp.export.export_snap = app.capture_export_snapshot();
         app.ui.win.export = false;
         app.choose_export_file();
     }
@@ -202,14 +202,14 @@ mod tests {
         a.open(&format!("{}/../tests/data/{file}", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_some(), "{:?}", a.ui.error);
+        assert!(a.tp.state.output.is_some(), "{:?}", a.ui.error);
         a
     }
 
     #[test]
     fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
-        a.tp.checks.clear();a.tp.checks_ver=a.tp.out_ver;a.export_gcode_dialog();assert!(a.ui.win.export);
+        a.tp.state.checks.clear();a.tp.state.checks_ver=a.tp.state.out_ver;a.export_gcode_dialog();assert!(a.ui.win.export);
         let n = a.doc.project.data.ops.len();
         if n == 1 { assert!(!a.can_split()); a.ui.win.export = false; }
         // two operations on the same tool: still two files in the per-operation mode
@@ -321,11 +321,11 @@ mod tests {
     #[test]
     fn the_work_coordinate_choice_reaches_the_gcode() {
         let mut a = app("outside_holes.project.json");
-        assert!(a.tp.output.as_ref().unwrap().gcode().contains("G54"));
+        assert!(a.tp.state.output.as_ref().unwrap().gcode().contains("G54"));
         a.doc.project.data.job.wcs = 1;
         a.start_generation();
         a.finish_generation();
-        let g = a.tp.output.as_ref().unwrap().gcode();
+        let g = a.tp.state.output.as_ref().unwrap().gcode();
         assert!(g.contains("G55") && !g.contains("G54"), "{}", g.lines().take(8).collect::<Vec<_>>().join(" | "));
     }
 }

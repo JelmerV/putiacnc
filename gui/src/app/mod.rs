@@ -447,7 +447,7 @@ mod gen_tests {
     fn settle(a: &mut App) {
         for _ in 0..2000 {
             a.poll_generation();
-            if a.tp.gen_pending { a.start_generation(); }
+            if a.tp.state.gen_pending { a.start_generation(); }
             if !a.gen_stale() { return; }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -471,7 +471,7 @@ mod gen_tests {
         assert_eq!(a.stale_ops(), Some([1].into()), "only the pocket is updating");
         settle(&mut a);
         assert!(a.stale_ops().is_none());
-        assert_eq!(a.tp.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.doc.project.data.ops[1].p.depth), "made from the project as it is");
+        assert_eq!(a.tp.state.out_from.as_ref().map(|d| d.ops[1].p.depth), Some(a.doc.project.data.ops[1].p.depth), "made from the project as it is");
     }
 
     #[test]
@@ -492,7 +492,7 @@ mod gen_tests {
         assert_eq!(shapes::assign_to_op(&mut a.doc.project.data.loops, &[0].into_iter().collect(), id), 1);
         a.touch();
         settle(&mut a);
-        assert!(a.tp.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
+        assert!(a.tp.state.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
         assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
         // and an operation emptied again is mentioned again
         a.doc.sel = [0].into_iter().collect();
@@ -506,14 +506,14 @@ mod gen_tests {
         shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
         a.touch();
         settle(&mut a);
-        assert!(a.tp.pieces.is_empty());
+        assert!(a.tp.state.pieces.is_empty());
         assert_eq!(a.gcode_files(std::path::Path::new("/x/job.nc")).len(), 1, "no piece, one file");
         let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
-        assert_eq!(a.tp.pieces.len(), 1);
+        assert_eq!(a.tp.state.pieces.len(), 1);
         let files = a.gcode_files(std::path::Path::new("/x/job.nc"));
         let names: Vec<String> = files.iter().map(|(p, _)| p.display().to_string()).collect();
         assert_eq!(names, ["/x/job.nc", "/x/job-plug.nc"]);
@@ -522,7 +522,7 @@ mod gen_tests {
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, None);
         a.touch();
         settle(&mut a);
-        assert!(a.tp.pieces.is_empty());
+        assert!(a.tp.state.pieces.is_empty());
     }
 
     #[test]
@@ -537,8 +537,8 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        assert!(a.tp.checks.rows().any(|(p, f)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.tp.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
-        assert!(a.tp.checks.rows().all(|(p, _)| p == 1), "the main stock has nothing to report");
+        assert!(a.tp.state.checks.rows().any(|(p, f)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.tp.state.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
+        assert!(a.tp.state.checks.rows().all(|(p, _)| p == 1), "the main stock has nothing to report");
     }
 
     #[test]
@@ -550,10 +550,10 @@ mod gen_tests {
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
         a.touch();
         settle(&mut a);
-        assert!(!a.tp.pieces.is_empty(), "the plug has its own piece");
+        assert!(!a.tp.state.pieces.is_empty(), "the plug has its own piece");
         let t = crate::timeui::total_timing(&mut a.tp, &a.doc).expect("there is an output");
-        let o = a.tp.output.as_ref().unwrap();
-        let total = o.time_min + a.tp.pieces.iter().map(|p| p.output.time_min).sum::<f64>();
+        let o = a.tp.state.output.as_ref().unwrap();
+        let total = o.time_min + a.tp.state.pieces.iter().map(|p| p.output.time_min).sum::<f64>();
         let sum = t.ops.iter().map(|x| x.total()).sum::<f64>() + t.waits;
         assert!((sum - total).abs() < 1e-9, "{sum} against {total}");
         // the plug is cut on the piece: its operation has time even though the main program has none of it
@@ -575,18 +575,18 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        let hits: Vec<usize> = a.tp.checks.rows().filter(|(_, f)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(p, _)| p).collect();
-        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.tp.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
-        assert!(!a.tp.clamp_hits.is_empty());
+        let hits: Vec<usize> = a.tp.state.checks.rows().filter(|(_, f)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(p, _)| p).collect();
+        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.tp.state.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
+        assert!(!a.tp.state.clamp_hits.is_empty());
     }
 
     #[test]
     fn the_worker_gives_the_same_toolpath_as_generating_here() {
         let mut a = app_with_job();
         settle(&mut a);
-        let bg = a.tp.output.as_ref().unwrap().lines.clone();
+        let bg = a.tp.state.output.as_ref().unwrap().lines.clone();
         a.regenerate();
-        assert_eq!(bg, a.tp.output.as_ref().unwrap().lines);
+        assert_eq!(bg, a.tp.state.output.as_ref().unwrap().lines);
         assert!(!bg.is_empty());
     }
 
@@ -594,19 +594,19 @@ mod gen_tests {
     fn a_newer_change_cancels_the_running_generation_and_starts_at_once() {
         let mut a = app_with_job();
         a.start_generation();
-        assert!(a.tp.gen_job.is_some());
-        let first_cancel = a.tp.gen_cancel.clone().expect("running worker has a cancel flag");
+        assert!(a.tp.jobs.gen_job.is_some());
+        let first_cancel = a.tp.jobs.gen_cancel.clone().expect("running worker has a cancel flag");
         assert!(!first_cancel.is_cancelled());
         // a change while it runs: cancel the old worker and start the newer request at once
         a.doc.project.data.ops[0].p.depth = 5.0;
         a.touch();
         a.start_generation();
         assert!(first_cancel.is_cancelled(), "the outdated worker's cancel flag was set");
-        assert!(!a.tp.gen_pending, "the newer request started at once instead of waiting");
-        assert!(a.tp.gen_job.is_some());
-        assert!(a.tp.gen_cancel.as_ref().is_some_and(|c| !c.is_cancelled()), "the new worker has a fresh cancel flag");
+        assert!(!a.tp.state.gen_pending, "the newer request started at once instead of waiting");
+        assert!(a.tp.jobs.gen_job.is_some());
+        assert!(a.tp.jobs.gen_cancel.as_ref().is_some_and(|c| !c.is_cancelled()), "the new worker has a fresh cancel flag");
         settle(&mut a);
-        let deepest = a.tp.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
+        let deepest = a.tp.state.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 5.0).abs() < 1e-6, "the toolpath is for the latest depth: {deepest}");
     }
 
@@ -622,7 +622,7 @@ mod gen_tests {
         a.touch();
         a.finish_generation();
         assert!(!a.gen_stale());
-        let deepest = a.tp.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
+        let deepest = a.tp.state.output.as_ref().unwrap().moves.iter().map(|m| m.to[2]).fold(0.0_f64, f64::min);
         assert!((deepest + 8.0).abs() < 1e-6, "{deepest}");
     }
 
@@ -630,23 +630,23 @@ mod gen_tests {
     fn opening_another_project_drops_the_old_toolpath() {
         let mut a = app_with_job();
         a.start_generation();
-        let old_cancel = a.tp.gen_cancel.clone().expect("running worker has a cancel flag");
+        let old_cancel = a.tp.jobs.gen_cancel.clone().expect("running worker has a cancel flag");
         a.doc.project = shapes::blank_project();
         a.reset_after_load();
         assert!(old_cancel.is_cancelled(), "opening another project cancels the old worker");
-        assert!(a.tp.gen_job.is_none() && a.tp.output.is_none(), "nothing of the old project is kept or picked up later");
+        assert!(a.tp.jobs.gen_job.is_none() && a.tp.state.output.is_none(), "nothing of the old project is kept or picked up later");
         settle(&mut a);
-        assert!(a.tp.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");
+        assert!(a.tp.state.output.as_ref().is_none_or(|o| o.moves.is_empty()), "the blank project has nothing to cut");
     }
 
     #[test]
     fn a_worker_that_dies_is_reported_not_waited_for() {
         let mut a = app_with_job();
-        a.tp.gen_pending = false;
-        a.tp.gen_job = Some(crate::jobs::Job::lost());
+        a.tp.state.gen_pending = false;
+        a.tp.jobs.gen_job = Some(crate::jobs::Job::lost());
         assert!(!a.poll_generation());
-        assert!(a.tp.gen_job.is_none() && a.tp.output.is_none());
-        assert!(a.tp.gen_error.as_deref().is_some_and(|e| e.contains("internal error")));
+        assert!(a.tp.jobs.gen_job.is_none() && a.tp.state.output.is_none());
+        assert!(a.tp.state.gen_error.as_deref().is_some_and(|e| e.contains("internal error")));
     }
 }
 

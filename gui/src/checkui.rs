@@ -9,15 +9,15 @@ pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
 
 /// "checking…" at the right of the status bar while the warnings are being worked out (the warnings themselves are in `bar`).
 pub fn chip(ui: &mut egui::Ui, tp: &crate::app::Toolpaths) {
-    if tp.output.is_some() && tp.checks_job.is_some() { ui.weak(tr("checking…")); ui.separator(); }
+    if tp.state.output.is_some() && tp.jobs.checks_job.is_some() { ui.weak(tr("checking…")); ui.separator(); }
 }
 
 /// The findings the bar under the view tabs speaks for: all but those about clamps, which have a bar of their own.
 pub fn bar_findings(app: &App) -> Vec<usize> { bar_findings_tp(&app.tp) }
 
 pub fn bar_findings_tp(tp: &crate::app::Toolpaths) -> Vec<usize> {
-    if tp.output.is_none() { return vec![]; }
-    (0..tp.checks.len()).filter(|&i| tp.checks.get(i).is_some_and(|f| !f.kind.about_clamps())).collect()
+    if tp.state.output.is_none() { return vec![]; }
+    (0..tp.state.checks.len()).filter(|&i| tp.state.checks.get(i).is_some_and(|f| !f.kind.about_clamps())).collect()
 }
 
 /// The bar under the view tabs for the toolpath warnings: the first one in words, how many more there are, and the way to the list
@@ -26,8 +26,8 @@ pub fn bar(ui: &mut egui::Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
     let col = crate::msg::colour(crate::app::Level::Warning, chrome.theme.dark);
     let ids = bar_findings_tp(tp);
     let Some(&first) = ids.first() else { return };
-    let n = tp.checks.len();
-    let Some(f) = tp.checks.get(first) else { return };
+    let n = tp.state.checks.len();
+    let Some(f) = tp.state.checks.get(first) else { return };
     let text = if ids.len() == 1 { f.msg.clone() } else { tr_f("{msg} (and {n} more)", &[("msg", &f.msg), ("n", &(ids.len() - 1))]) };
     let go = f.mv.is_some();
     let (mut show, mut list) = (false, false);
@@ -74,9 +74,9 @@ pub fn marker_sized(painter: &egui::Painter, at: Pos2, selected: bool, what: &st
 }
 
 pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i: usize) {
-    let Some(mv) = tp.checks.get(i).and_then(|f| f.mv) else { return };
+    let Some(mv) = tp.state.checks.get(i).and_then(|f| f.mv) else { return };
     chrome.check_sel = Some(i);
-    chrome.v3.part = tp.checks.part(i).unwrap_or(0);
+    chrome.v3.part = tp.state.checks.part(i).unwrap_or(0);
     chrome.v3.goto_mv = Some(mv);
     if chrome.view_tab == crate::view3d::ViewTab::Design { chrome.view_tab = crate::view3d::ViewTab::Preview; }
     chrome.v3.playing = false;
@@ -93,13 +93,13 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::a
         if crate::csd::dialog_header(ui, tr("Toolpath warnings"), true) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         ui.add_space(8.0);
-        if tp.checks.is_empty() {
+        if tp.state.checks.is_empty() {
             ui.label(tr("Nothing found: no move goes deeper than the cutting length, through the stock at rapid speed, outside the machine or into a clamp."));
         } else {
             ui.add(egui::Label::new(egui::RichText::new(tr("The G-code is still written. These are things to look at before cutting; the cutting length and shank of each tool are in the tool manager, clamps are under Stock.")).weak()).wrap(true));
             ui.add_space(6.0);
             egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, true]).show_following(ui, |ui| {
-                let list: Vec<(usize, Finding)> = tp.checks.rows().map(|(_, f)| f.clone()).enumerate().collect();
+                let list: Vec<(usize, Finding)> = tp.state.checks.rows().map(|(_, f)| f.clone()).enumerate().collect();
                 for (i, f) in list {
                     let sel = chrome.check_sel == Some(i);
                     egui::Frame::none().fill(if sel { ui.visuals().selection.bg_fill.gamma_multiply(0.4) } else { Color32::TRANSPARENT })
@@ -109,7 +109,7 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::a
                             // a collision with a clamp is an error, as in its bar; the other findings are warnings
                             crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                             ui.label(egui::RichText::new(f.kind.title()).strong().size(19.0));
-                            if tp.checks.part(i).is_some_and(|p| p > 0) { ui.weak(tr("plug piece")); }
+                            if tp.state.checks.part(i).is_some_and(|p| p > 0) { ui.weak(tr("plug piece")); }
                             if f.count > 1 { ui.weak(tr_f("({count} moves)", &[("count", &f.count)])); }
                         });
                         ui.add_space(2.0);
@@ -130,7 +130,7 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::a
     }));
     if let Some(i) = show { show_in_3d(tp, chrome, i); }
     if let Some(i) = goto {
-        if let Some(op) = tp.checks.get(i).and_then(|f| f.op) { if let Some(o) = doc.project.data.ops.get(op) { doc.project.data.act = o.id; chrome.tab = crate::app::RightTab::Ops; } }
+        if let Some(op) = tp.state.checks.get(i).and_then(|f| f.op) { if let Some(o) = doc.project.data.ops.get(op) { doc.project.data.act = o.id; chrome.tab = crate::app::RightTab::Ops; } }
     }
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chrome.win.checks = false; }
 }
@@ -154,10 +154,10 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Before you export"), true) { close = true; }
         ui.add_space(8.0);
-        let n = app.tp.checks.len();
+        let n = app.tp.state.checks.len();
         ui.add(egui::Label::new(if n == 1 { tr("The toolpath has a warning:").to_string() } else { tr_f("The toolpath has {n} warnings:", &[("n", &n)]) }).wrap(true));
         ui.add_space(6.0);
-        for f in app.tp.checks.findings().take(4) {
+        for f in app.tp.state.checks.findings().take(4) {
             ui.horizontal_top(|ui| {
                 crate::msg::sign(ui, if f.kind.about_clamps() { crate::app::Level::Error } else { crate::app::Level::Warning });
                 ui.vertical(|ui| {
@@ -195,7 +195,7 @@ mod tests {
         a.open(&format!("{}/../tests/data/outside_holes.project.json", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        assert!(a.tp.output.is_some(), "{:?}", a.ui.error);
+        assert!(a.tp.state.output.is_some(), "{:?}", a.ui.error);
         a
     }
 
@@ -207,12 +207,12 @@ mod tests {
     fn exporting_asks_only_while_there_are_warnings_and_only_once_for_the_same_ones() {
         let mut a = app();
         // nothing found: straight to the file chooser or the split window, never the question
-        a.tp.checks.clear(); a.tp.checks_ver = a.tp.out_ver;
+        a.tp.state.checks.clear(); a.tp.state.checks_ver = a.tp.state.out_ver;
         a.export_gcode_dialog();
         assert!(!a.ui.win.export_warn);
         a.ui.win.export = false;
         // a warning: the question comes first and nothing is exported yet
-        a.tp.checks.set(vec![(0, finding(0, "Goes past the edge of the machine."))]); a.tp.checks_ver = a.tp.out_ver;
+        a.tp.state.checks.set(vec![(0, finding(0, "Goes past the edge of the machine."))]); a.tp.state.checks_ver = a.tp.state.out_ver;
         a.export_gcode_dialog();
         assert!(a.ui.win.export_warn && !a.ui.win.export);
         // "Export anyway": remembered, and the same warning does not ask again
@@ -221,12 +221,12 @@ mod tests {
         assert!(!a.ui.win.export_warn);
         a.ui.win.export = false;
         // a different warning asks again
-        a.tp.checks.set(vec![(0, finding(0, "Goes past the edge of the machine.")), (0, finding(0, "Another one."))]);
+        a.tp.state.checks.set(vec![(0, finding(0, "Goes past the edge of the machine.")), (0, finding(0, "Another one."))]);
         a.export_gcode_dialog();
         assert!(a.ui.win.export_warn);
         // warnings from an older toolpath do not count
         a.ui.win.export_warn = false;
-        a.tp.checks_ver = a.tp.out_ver.wrapping_sub(1);
+        a.tp.state.checks_ver = a.tp.state.out_ver.wrapping_sub(1);
         a.export_gcode_dialog();
         assert!(!a.ui.win.export_warn);
     }
@@ -243,17 +243,17 @@ mod tests {
         let stock_t = a.doc.project.data.stock.t;
         a.doc.project.data.ops[0].p.depth = stock_t + 4.0;
         settled(&mut a);
-        let out = a.tp.output.clone().unwrap();
+        let out = a.tp.state.output.clone().unwrap();
         assert!(out.notes.iter().any(|n| n.starts_with("⚠ ") && n.contains("depth exceeds stock thickness")), "the generator says it: {:?}", out.notes);
-        let deep: Vec<_> = a.tp.checks.findings().filter(|f| f.op == Some(0) && matches!(f.kind, Kind::Spoilboard | Kind::TooDeep)).collect();
-        assert_eq!(deep.len(), 1, "the toolpath check says it once: {:?}", a.tp.checks.findings().map(|f| (f.kind, &f.msg)).collect::<Vec<_>>());
-        assert!(!a.tp.checks.findings().any(|f| f.kind == Kind::Setting && f.msg.contains("depth exceeds")), "no second warning for the same thing");
+        let deep: Vec<_> = a.tp.state.checks.findings().filter(|f| f.op == Some(0) && matches!(f.kind, Kind::Spoilboard | Kind::TooDeep)).collect();
+        assert_eq!(deep.len(), 1, "the toolpath check says it once: {:?}", a.tp.state.checks.findings().map(|f| (f.kind, &f.msg)).collect::<Vec<_>>());
+        assert!(!a.tp.state.checks.findings().any(|f| f.kind == Kind::Setting && f.msg.contains("depth exceeds")), "no second warning for the same thing");
         // a generator warning with no check of its own is in the list: shapes beyond the stock
         a.doc.project.data.ops[0].p.depth = 3.0;
         a.doc.project.data.stock.w = 20.0;
         settled(&mut a);
-        let Some(s) = a.tp.checks.findings().find(|f| f.kind == Kind::Setting) else { panic!("the shapes beyond the stock are in the list") };
+        let Some(s) = a.tp.state.checks.findings().find(|f| f.kind == Kind::Setting) else { panic!("the shapes beyond the stock are in the list") };
         assert!(s.msg.contains("beyond the stock"), "{}", s.msg);
-        assert!(a.tp.checks.rows().all(|(p, _)| p == 0));
+        assert!(a.tp.state.checks.rows().all(|(p, _)| p == 0));
     }
 }
