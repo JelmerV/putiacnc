@@ -101,19 +101,12 @@ pub fn load_package(pkg: &PostPackage) -> Result<Arc<Package>, PostError> {
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(r) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) { return r.clone(); }
     let script = pkg.files.get(SCRIPT).map(|src| (file_label(&pkg.folder, SCRIPT), src.as_str()));
-    let r = load_files(&file, src, script.as_ref().map(|(label, src)| (label.as_str(), *src))).map(Arc::new);
+    let r = Package::load_with_script(&file, src, script.as_ref().map(|(label, src)| (label.as_str(), *src))).map(Arc::new);
     let mut c = cache.lock().unwrap_or_else(|e| e.into_inner());
     // a long session editing a post loads many versions; the cache never holds more than a handful
     if c.len() >= 32 { c.clear(); }
     c.insert(key, r.clone());
     r
-}
-
-/// Load from file contents captured by the machine or the post checker.
-pub(super) fn load_files(manifest: &str, src: &str, script: Option<(&str, &str)>) -> Result<Package, PostError> {
-    let mut pkg = Package::load(manifest, src)?;
-    pkg.script = script.map(|(file, src)| super::script::Script::compile(file, src)).transpose()?;
-    Ok(pkg)
 }
 
 fn file_label(folder: &str, name: &str) -> String {

@@ -28,6 +28,9 @@ impl Handler {
         }
     }
     pub fn idx(self) -> usize { self as usize }
+    pub(super) fn flags(self) -> impl Iterator<Item = (&'static str, Flag)> {
+        FLAGS.into_iter().filter(move |&(_, _, handler)| handler == self).map(|(name, flag, _)| (name, flag))
+    }
 }
 
 /// A word the engine gives a value.

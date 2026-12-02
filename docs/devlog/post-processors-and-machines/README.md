@@ -23,6 +23,7 @@ The spec was `docs/post-processor-spec.md` until it moved here; `git log --follo
 | [4c: the machine manager](phase-4c-machine-manager.md) | The Post and Tool rack tabs, Test post, the installed-post question, machine import and export, the G-code tab linked to the preview. Screenshots in [`screenshots/phase-4c/`](screenshots/phase-4c/). At the end: the pre-release cleanup of v0.8.0 (no legacy readers). | [#10](https://github.com/JelmerV/putiacnc/pull/10) | no G-code changed | done |
 | [5: Rhai plan](phase-5-plan.md) | Reconcile the scripting spec and set gates for sandboxed loading, handlers and export. | | design fits the existing post and machine snapshot contracts | in progress |
 | [5a: sandboxed loading](phase-5a-rhai-sandbox.md) | Compile the snapshot's script and validate handler declarations in a restricted Rhai engine. | | loader and sandbox tests | done |
+| [5b: scripted handlers](phase-5b-rhai-handlers.md) | Dispatch Rhai functions through the post engine with typed context, formatted blocks and output limits. | | handler tests, existing goldens and verifier independence | done |
 | 6 | Scope to be filled in (see the spec's roadmap). | | | open, after v0.8.0 |
 
 Side pull requests: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin's dwell in milliseconds (logged at the end of

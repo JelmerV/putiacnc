@@ -1,6 +1,6 @@
 # Phase 5a: sandboxed script loading
 
-[Index](README.md) · previous [Phase 5 plan](phase-5-plan.md)
+[Index](README.md) · previous [Phase 5 plan](phase-5-plan.md) · next [Phase 5b](phase-5b-rhai-handlers.md)
 
 The local package loader compiles `post.rhai` from the machine snapshot. The existing cache key already
 includes the script contents and the package's location, so changing a script invalidates the cache and

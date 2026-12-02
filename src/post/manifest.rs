@@ -206,6 +206,10 @@ fn line_of(src: &str, at: usize) -> usize { src[..at.min(src.len())].matches('\n
 impl Package {
     /// Reads a package. `file` names it in errors ("builtin:grbl/post.toml", or the path of the manifest).
     pub fn load(file: &str, src: &str) -> Result<Package, PostError> {
+        Self::load_with_script(file, src, None)
+    }
+
+    pub(super) fn load_with_script(file: &str, src: &str, script: Option<(&str, &str)>) -> Result<Package, PostError> {
         let fail = |at: Option<usize>, message: String| PostError { file: file.to_string(), line: at.map(|a| line_of(src, a)), message };
         let toml_err = |e: toml::de::Error, what: &str| {
             let msg = e.message().trim().to_string();
@@ -366,7 +370,10 @@ impl Package {
             };
             templates.push(t);
         }
-        if caps.arcs != ArcSupport::None && templates[Handler::Circular.idx()].is_empty() {
+        let script = script.map(|(file, src)| super::script::Script::compile(file, src)).transpose()?;
+        if caps.arcs != ArcSupport::None && templates[Handler::Circular.idx()].is_empty()
+            && script.as_ref().is_none_or(|s| s.handlers[Handler::Circular.idx()].is_none())
+        {
             return Err(fail(m.templates.on_circular.as_ref().map(|s| s.span().start), "on_circular is empty, but caps.arcs says the controller does arcs: write the arc move, or set arcs = \"none\"".into()));
         }
 
@@ -381,7 +388,7 @@ impl Package {
 
         Ok(Package {
             file: file.to_string(), builtin: false, prop_in_line, prop_at, name: m.post.name.clone(), extension: extension.to_string(),
-            line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates, script: None,
+            line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates, script,
         })
     }
 
