@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Windows installer for PutiaCNC, WiX Toolset v3 (candle.exe + light.exe), built by packaging/build-msi.sh.
+     It installs the same programme the portable zip carries, plus a Start-menu entry and the icon.
+     Per-machine (Program Files), so every account on the computer gets the shortcut and the uninstaller entry. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+  <Product Id="*"
+           Name="PutiaCNC"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="PutiaCNC"
+           UpgradeCode="2C630866-39D9-489D-8B28-1DA6DA143448">
+    <!-- The UpgradeCode names the product line and must never change: a later version replaces an earlier one
+         only while both packages share it. The Product Id stays "*", so each build gets a fresh one. -->
+
+    <Package InstallerVersion="405"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="PutiaCNC $(var.ProductVersion), CNC toolpath studio"
+             Comments="GPL-3.0-or-later. This installer is not code-signed." />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PutiaCNC is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- InstallerVersion 405 + Compressed + perMachine: one cab in the msi, installed for all users.
+         No ALLUSERS property is written here on purpose: WiX sets ALLUSERS=1 from InstallScope="perMachine",
+         and no custom public property has to cross the elevation boundary (the folder the person picks is a
+         standard directory property, set by WixUI's SetTargetPath), so no Secure/PublicKey property is needed. -->
+
+    <Icon Id="appIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="appIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/putiacnc" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="APPLICATIONFOLDER" Name="PutiaCNC">
+          <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes" />
+            <RegistryValue Root="HKLM" Key="Software\PutiaCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
+            <!-- perMachine, so this shortcut lands in the all-users Start menu -->
+            <Shortcut Id="StartMenuShortcut"
+                      Directory="ProgramMenuShortcutFolder"
+                      Name="PutiaCNC"
+                      Description="CNC toolpath studio"
+                      Target="[#MainExecutable]"
+                      WorkingDirectory="APPLICATIONFOLDER"
+                      Icon="appIcon" />
+          </Component>
+          <Component Id="DocumentationComponent" Guid="*" Win64="yes">
+            <File Id="ReadmeFile" Source="$(var.SourceDir)\README.md" KeyPath="yes" />
+            <File Id="LicenseFile" Source="$(var.SourceDir)\LICENSE" />
+            <File Id="ThirdPartyFile" Source="$(var.SourceDir)\THIRD-PARTY-LICENSES.txt" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ProgramMenuShortcutFolder" Name="PutiaCNC" />
+      </Directory>
+    </Directory>
+
+    <Feature Id="Complete" Title="PutiaCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
+      <ComponentRef Id="MainExecutableComponent" />
+      <ComponentRef Id="DocumentationComponent" />
+    </Feature>
+
+    <!-- No desktop shortcut: the Start-menu entry plus the "Add or remove programs" entry are enough, and an
+         optional desktop icon would need a second feature only to be unticked. No PATH entry either: the
+         shortcut starts the app, and rewriting PATH for a GUI programme is not worth the reboot it can ask for. -->
+
+    <!-- The licence page shows a short GPL notice; the full licence is installed next to the programme. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+
+  </Product>
+</Wix>

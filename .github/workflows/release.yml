@@ -4,7 +4,8 @@ name: Release builds
 # release named after the version in gui/Cargo.toml, on the commit that was built, with that version's section of CHANGELOG.md as its
 # notes. Nothing is public until the draft is published on the releases page, which creates the tag on that commit. A failed build leaves
 # only a draft to delete. Untick "Make a draft release" to build without a release (the files are then kept as workflow artifacts).
-# The files: putiacnc-<version>-x86_64.AppImage (+ .zsync), PutiaCNC-<version>-macos.dmg, PutiaCNC-<version>-windows-x86_64.zip; the
+# The files: putiacnc-<version>-x86_64.AppImage (+ .zsync), PutiaCNC-<version>-macos.dmg, PutiaCNC-<version>-windows-x86_64.zip,
+# PutiaCNC-<version>-windows-x86_64.msi (the Windows installer, WiX v3; unsigned, so SmartScreen may warn: docs/windows.md); the
 # AppImage's desktop file, metainfo and icon, and the dmg's bundle id, are the app id io.github.jelmerv.putiacnc (packaging/).
 on:
   workflow_dispatch:
@@ -174,3 +175,49 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: |
             PutiaCNC-*-windows-x86_64.zip
+
+  windows-msi:
+    needs: draft
+    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release -p putiacnc-gui
+      - name: Install WiX Toolset v3 (pinned)
+        # windows-latest ships WiX 3.14.1; installing the same version keeps the build independent of the image.
+        # The Chocolatey id is "wixtoolset" (candle/light, i.e. v3), not "wix" (no such package; v4/v5 come from dotnet).
+        run: choco install wixtoolset --version=3.14.1 -y --no-progress --allow-downgrade
+      - name: Put candle/light on PATH
+        # a choco install changes the machine PATH but not this job's already-snapshotted environment, so the folder is
+        # looked up and added for the next steps instead of relying on a refreshed environment
+        shell: pwsh
+        run: |
+          $candle = Get-ChildItem -Path 'C:\Program Files (x86)\WiX Toolset*','C:\Program Files\WiX Toolset*' -Filter candle.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $candle) { throw 'candle.exe not found after installing wixtoolset' }
+          $candle.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          Write-Host "using $($candle.FullName)"
+      - name: Build the installer (msi)
+        run: bash ./packaging/build-msi.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-msi
+          path: PutiaCNC-*-windows-x86_64.msi
+      - name: Version
+        id: ver
+        if: ${{ inputs.draft }}
+        shell: bash
+        run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Attach to the draft release
+        if: ${{ inputs.draft }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          draft: true
+          target_commitish: ${{ github.sha }}
+          files: |
+            PutiaCNC-*-windows-x86_64.msi

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Builds PutiaCNC-<version>-windows-x86_64.msi. Run on Windows (the release workflow's windows-latest runner), from the
+# repository root, after `cargo build --release -p putiacnc-gui`. Needs WiX Toolset v3 on PATH (`candle`, `light`);
+# the runner has 3.14.1 preinstalled, and the workflow pins it with `choco install wix --version=3.14.1 -y`.
+# The installer is NOT code-signed: Windows SmartScreen may warn about it. See docs/windows.md.
+set -euo pipefail
+
+VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
+EXE=target/release/putiacnc.exe
+[ -f "$EXE" ] || { echo "error: $EXE not found; run 'cargo build --release -p putiacnc-gui' first" >&2; exit 1; }
+
+# WiX takes Windows paths; under Git Bash / MSYS the shell's paths are POSIX. cygpath -m gives C:/a/b, which both sides read.
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+# The .wxs names the files of the staging folder, so the exe is copied under the name the Start-menu shortcut starts
+STAGE=target/windows-msi/stage
+rm -rf "$STAGE" && mkdir -p "$STAGE"
+cp "$EXE" "$STAGE/PutiaCNC.exe"
+cp LICENSE THIRD-PARTY-LICENSES.txt README.md "$STAGE/"
+cp packaging/windows/license.rtf "$STAGE/license.rtf"
+
+# v3 has no `wix build` (that is v4): the source is compiled with candle and linked with light.
+CANDLE=${CANDLE:-candle}
+LIGHT=${LIGHT:-light}
+OBJ=target/windows-msi
+"$CANDLE" -nologo -arch x64 -ext WixUIExtension \
+  -dProductVersion="$VER" \
+  -dSourceDir="$(winpath "$PWD/$STAGE")" \
+  -dIconPath="$(winpath "$PWD/assets/putiacnc.ico")" \
+  -dLicenseRtf="$(winpath "$PWD/$STAGE/license.rtf")" \
+  -out "$(winpath "$PWD/$OBJ/putiacnc.wixobj")" \
+  packaging/windows/putiacnc.wxs
+
+OUT="PutiaCNC-$VER-windows-x86_64.msi"
+rm -f "$OUT"
+"$LIGHT" -nologo -ext WixUIExtension -cultures:en-us \
+  -out "$(winpath "$PWD/$OUT")" \
+  "$(winpath "$PWD/$OBJ/putiacnc.wixobj")"
+echo "Built $OUT"
