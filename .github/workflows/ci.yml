@@ -25,6 +25,10 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # Speed up compute-heavy tests while retaining the debug profile's assertions.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
     defaults:
       run:
         shell: bash

@@ -23,14 +23,16 @@ runs for the same PR or branch when a new one starts.
   the full list and line-by-line diff, including the matrix files marked
   binary by Git's default diff settings. A PR is compared with its event
   base, a push with the previous tip and a manual run with the first parent.
-  The golden assertions still run
-  normally. Explain every intentional golden change in the commit and review
-  its diff as described in [AGENTS.md](../../AGENTS.md).
+  The golden assertions still run normally. Explain every intentional
+  golden change in the commit and review its diff as described in
+  [AGENTS.md](../../AGENTS.md).
 
 Rust caches are isolated by runner, toolchain and profile. Linux screenshots
 and extended fuzz share the release dependency cache. The workspace and
 native jobs disable incremental compilation and use line-table debug info to
 reduce build and cache size while retaining source locations for backtraces.
+The Linux workspace uses optimization level 1 to speed up compute-heavy
+tests while retaining debug assertions and overflow checks.
 For a focused local loop, run `cargo test --locked -p putiacnc-core`,
 `cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
 
