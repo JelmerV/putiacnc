@@ -5,6 +5,10 @@
 //! - `env::var` / `env::var_os` under `gui/src/app/`: tightened in Phase 4 to 0.
 //! - `&mut App` function signatures outside `gui/src/app/`: converted to a shrinking allowlist in Phase 5a–5e.
 //! - `.unwrap()` outside tests: replaced by `#![deny(clippy::unwrap_used)]` in Phase 6.
+//!
+//! `.unwrap_or()`, `.unwrap_or_default()` and `.unwrap_or_else()` are deliberately *not* linted: they cannot panic,
+//! they are how `get`/`entry` results are consumed, and there are several hundred of them. The sanctioned way to
+//! turn a would-be panic into a crash is `.expect("reason describing the invariant")` — see `clippy.toml`.
 
 use std::path::{Path, PathBuf};
 
