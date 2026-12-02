@@ -21,6 +21,7 @@ mod engine;
 pub mod machine;
 mod manifest;
 pub mod props;
+mod script;
 mod template;
 pub mod text;
 #[cfg(test)]

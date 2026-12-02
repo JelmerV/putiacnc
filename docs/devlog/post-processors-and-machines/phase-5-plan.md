@@ -1,6 +1,6 @@
 # Phase 5 plan: Rhai post handlers
 
-[Index](README.md) · previous [Phase 4c](phase-4c-machine-manager.md)
+[Index](README.md) · previous [Phase 4c](phase-4c-machine-manager.md) · next [Phase 5a](phase-5a-rhai-sandbox.md)
 
 The phase uses the current `Program`, `Post` and `PostPackage` contracts. Machine folders and
 `.putiamachine` files already snapshot both post files and include them in the package hash.

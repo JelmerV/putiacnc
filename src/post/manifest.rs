@@ -51,6 +51,7 @@ pub struct Package {
     pub(crate) always: [bool; 4],
     /// By `Handler::idx`.
     pub(crate) templates: Vec<Template>,
+    pub(super) script: Option<super::script::Script>,
 }
 
 #[derive(Deserialize)]
@@ -380,7 +381,7 @@ impl Package {
 
         Ok(Package {
             file: file.to_string(), builtin: false, prop_in_line, prop_at, name: m.post.name.clone(), extension: extension.to_string(),
-            line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates,
+            line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates, script: None,
         })
     }
 

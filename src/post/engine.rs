@@ -100,6 +100,12 @@ impl Package {
         let m = &prog.meta;
         let inch = m.units == Units::Imperial;
         let props = self.prop_values(ctx)?;
+        if let Some(script) = &self.script {
+            if let Some(line) = script.handlers.iter().flatten().min() {
+                return Err(PostError { file: script.ast.source().unwrap_or(&script.file).into(), line: Some(*line),
+                                       message: "scripted post rendering is not available in this build".into() });
+            }
+        }
         let flag = |key: &str| self.props.iter().position(|p| p.key == key).is_some_and(|i| matches!(props[i], PropValue::Bool(true)));
         let style = self.caps.comments;
         // the machine's own lines, trimmed, without blank ones, whole-line (…) in the comment style
