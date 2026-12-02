@@ -1,0 +1,87 @@
+name: Extended fuzz
+
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 140
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: gui-release
+          cache-bin: false
+      - name: System libraries for the window
+        run: bash .github/ci/install-linux-deps.sh
+      - name: Prepare logs and repro directories
+        id: prepare
+        run: mkdir -p "$RUNNER_TEMP/fuzz-diagnostics/"{random-projects,gui-slow}
+      - name: Random core projects (5000)
+        id: random
+        env:
+          COUNT: "5000"
+        run: |
+          output="$RUNNER_TEMP/fuzz-diagnostics"
+          export TMPDIR="$output/random-projects"
+          timeout --kill-after=30s 40m cargo test --locked --release --test random_projects thousands_of_random_projects_are_clean -- --ignored --exact --nocapture 2>&1 | tee "$output/random-projects.log"
+      - name: Hostile project values (3000)
+        id: hostile
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          COUNT: "3000"
+          SEED: "1000"
+        run: |
+          timeout --kill-after=30s 40m cargo test --locked --release --test hostile thousands_of_hostile_projects -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/fuzz-diagnostics/hostile.log"
+      - name: Random GUI actions (500)
+        id: gui
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          COUNT: "500"
+          SEED: "1"
+        run: |
+          export FUZZ_DUMP="$RUNNER_TEMP/fuzz-diagnostics/gui-slow"
+          timeout --kill-after=30s 40m cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/fuzz-diagnostics/gui.log"
+      - name: Summarize fuzz results
+        if: ${{ !cancelled() }}
+        env:
+          RANDOM_OUTCOME: ${{ steps.random.outcome }}
+          HOSTILE_OUTCOME: ${{ steps.hostile.outcome }}
+          GUI_OUTCOME: ${{ steps.gui.outcome }}
+        run: |
+          {
+            printf '## Extended fuzz\n\n'
+            printf -- '- Random projects (5000, starting at seed 0) — **%s**\n' "$RANDOM_OUTCOME"
+            printf -- '- Hostile projects (3000, starting at seed 1000) — **%s**\n' "$HOSTILE_OUTCOME"
+            printf -- '- GUI sequences (500, starting at seed 1) — **%s**\n\n' "$GUI_OUTCOME"
+            printf 'See fuzz-diagnostics for logs, random-project repro files and any slow GUI projects.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload logs and repros
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-diagnostics
+          path: ${{ runner.temp }}/fuzz-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
