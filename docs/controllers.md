@@ -58,8 +58,9 @@ text, not on the dialect, so a new style is checked by the same tools as the exi
 ### What it is and where the documentation lives
 
 Smoothieware is an open-source G-code interpreter and motion controller, documented at
-<https://smoothieware.org/> with the manual under <https://smoothieware.org/docs/latest/>. Its supported-command
-list is <https://smoothieware.org/supported-g-codes>. The firmware is at
+<https://smoothieware.org/>. The documentation is a page per command at the site's top level, for example
+<https://smoothieware.org/g10> (work offsets) and <https://smoothieware.org/g28> (homing), with the whole list
+under "Using Smoothie → Supported G-Codes" at <https://smoothieware.org/supported-g-codes>. The firmware is at
 <https://github.com/Smoothieware/Smoothieware>; for the parser and the exact accepted words that repository is the
 real reference.
 
@@ -77,8 +78,8 @@ Paraphrased from <https://smoothieware.org/supported-g-codes> unless a quotation
 - **Distance mode.** `G90` absolute and `G91` relative (listed on the same page; the descriptions were not read in
   detail here).
 - **Coordinate systems.** `G54`–`G59.3` are listed. A work offset can be set with the LinuxCNC-style forms
-  `G10 L2` and `G10 L20`, which the page calls "Set workspace coordinates". `G10 L1` is a *tool* offset, one per
-  extruder, `P` being the extruder number plus one.
+  `G10 L2` and `G10 L20`, which the page calls "Set workspace coordinates" (see <https://smoothieware.org/g10>).
+  `G10 L1` is a *tool* offset, one per extruder, `P` being the extruder number plus one.
 - **Arcs.** `G2` clockwise and `G3` counter-clockwise, "rotating around point with relative coordinates IJ". The
   page's examples use `I`/`J` only; an `R` form is **not confirmed**. `G17`/`G18`/`G19` select the plane and are
   modal.
@@ -92,16 +93,18 @@ Paraphrased from <https://smoothieware.org/supported-g-codes> unless a quotation
 - **Dwell.** `G4 S` or `G4 P`; "in grbl mode P is float seconds to comply with gcode standards". In the default
   (non-GRBL) mode the unit of `P` is **not confirmed**.
 - **Home, probe and stop.** `G28` homes the given axes or all of them, but the page warns that "in CNC/grbl mode
-  this is move to park position, use `$H` to home". `G28.1`/`G28.2` set and return to a predefined position,
-  `G28.3` sets a home position by hand, `G28.5` clears the homed flag. `G38.2` is listed as a probing move; its
-  exact parameter set was **not confirmed**. `M112` is listed as the emergency stop; the firmware's own rule is
-  that after a halt the position is unknown and the machine must be homed, and the source comment in
-  `GcodeDispatch.cpp` says so ("After HALT you should HOME as position is currently unknown"). The M-codes allowed
-  while halted are listed in that file's `allowed_mcodes` array and include 2, 5, 9 and 30.
+  this is move to park position, use `$H` to home" (see <https://smoothieware.org/g28>). `G28.1`/`G28.2` set and
+  return to a predefined position, `G28.3` sets a home position by hand, `G28.5` clears the homed flag. `G38.2` is
+  listed as a probing move; its exact parameter set was **not confirmed**. `M112` is listed as the emergency stop;
+  the firmware's own rule is that after a halt the position is unknown and the machine must be homed, and the
+  source comment in `src/modules/communication/GcodeDispatch.cpp` says so ("After HALT you should HOME as position
+  is currently unknown"). The M-codes allowed while halted are listed in that file's `allowed_mcodes` array
+  (line 34) and include 2, 5, 9 and 30.
 - **Program end.** `M2` and `M30` both appear in that allowed-while-halted list, so both are known to the dispatcher.
   Their exact difference (whether `M30` deletes a file as it does on some other firmwares) is **not confirmed**.
 - **Comments and line numbers.** Not read here; **not confirmed**. `N` line numbers with an optional checksum are
-  parsed by `GcodeDispatch` (the `N`-first-line path in the source), and `M110` sets the current line number.
+  parsed by the dispatcher in `src/modules/communication/GcodeDispatch.cpp` (the `N`-first-line path in the source),
+  and `M110` sets the current line number.
 - **Unknown words.** The dispatcher parses strictly and answers with an error rather than ignoring an unknown
   command. The error prefix differs between GRBL mode and normal mode (`error:` versus `Error:` in the source);
   the exact list of tolerated words is **not confirmed**. A post should therefore emit only documented words.
@@ -248,15 +251,19 @@ existing dialects are tested, and each package's first comment must say it is un
 
 ## Sources
 
-- <https://smoothieware.org/> — the project's documentation home.
-- <https://smoothieware.org/docs/latest/> — the manual.
+- <https://smoothieware.org/> — the project's documentation home; its "Using Smoothie → Supported G-Codes"
+  section links the command list below.
 - <https://smoothieware.org/supported-g-codes> — the supported G-code list: `G0`/`G1` with `F` in mm/min, `G2`/`G3`
   with `I`/`J`, `G4 S`/`P`, `G10 L1`/`L2`/`L20`, `G17`–`G19`, `G20`/`G21`, `G28` and its variants, `G38.2`,
   `G54`–`G59.3`, `G90`/`G91`, and the CNC/GRBL-mode caveat on `G28`.
+- <https://smoothieware.org/g10> — the per-command page for the work-offset forms (`G10 L2`/`L20`) and the
+  extruder tool offset (`G10 L1`).
+- <https://smoothieware.org/g28> — the per-command page for homing and the park-position behaviour in CNC mode.
 - <https://smoothieware.org/spindle-module> — `M3 S`, `M5`, `M957`, `M958`, the CNC-build requirement and the
   `max_pwm`/`default_rpm` configuration.
-- <https://github.com/Smoothieware/Smoothieware> — the firmware source: `GcodeDispatch.cpp` for `N` line numbers,
-  `M110`, the `allowed_mcodes` list and the HALT/home warning; `Gcode.cpp` for the word parser.
+- <https://github.com/Smoothieware/Smoothieware> — the firmware source: `src/modules/communication/GcodeDispatch.cpp`
+  for `N` line numbers, `M110`, the `allowed_mcodes` list (line 34) and the HALT/home message (line 163);
+  `src/modules/communication/utils/Gcode.cpp` for the word parser.
 - <https://docs.duet3d.com/> — the Duet documentation home.
 - <https://docs.duet3d.com/User_manual/Reference/Gcodes> — the RRF G-code reference: comments, units, distance
   mode, `G10`, `G53`–`G59.3`, arcs and the radius-tolerance error, feed rate, `M0`/`M1`/`M2`, `M3`/`M5`, `M82`/`M83`,
