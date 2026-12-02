@@ -23,15 +23,17 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
 modules:
   # The egui app. The runtime already carries X11, Wayland, XKBcommon, OpenGL and fontconfig;
-  # OpenSSL comes from the openSSL sdk-extension plus vendored-openssl, because the build is
-  # sandboxed and offline.
+  # OpenSSL comes from the org.freedesktop.Sdk.openSSL sdk-extension and the build links
+  # against it. Vendoring is a later step, needed only for Flathub (see the note below).
   - name: putiacnc
     buildsystem: simple
     build-options:
       release: true
-      offline: true
     build-commands:
-      - cargo --offline build --release --locked -p putiacnc-gui
+      # Flathub requires vendored sources: add a cargo-sources.json (generated with
+      # flatpak-cargo-generator), restore `offline: true` and pass --offline here before
+      # submitting. That file is not in this repository yet, so this build uses the network.
+      - cargo build --release --locked -p putiacnc-gui
       - install -Dm755 target/release/putiacnc /app/bin/putiacnc
       - install -Dm644 LICENSE /app/share/licenses/putiacnc/LICENSE
       - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/putiacnc/THIRD-PARTY-LICENSES.txt
@@ -39,10 +41,13 @@ modules:
       - /share/cargo
       - /target
     sources:
-      # The git tag v0.8.0 must exist for the build to work; it is the release this manifest builds.
+      # Builds the current main: the repository has no tags yet (v0.8.0 is still a draft
+      # release). Once a release tag is published, change `branch: main` to `tag: v<version>`
+      # so the Flatpak matches a release. origin/main at the time of writing:
+      # 3c33a4dcdfada17c72bf2b4e08a997f1b0ac1c7d
       - type: git
         url: https://github.com/JelmerV/putiacnc.git
-        tag: v0.8.0
+        branch: main
 
   # Desktop entry, AppStream metadata, the MIME type for project files and the icons.
   - name: putiacnc-metadata
@@ -59,6 +64,7 @@ modules:
             "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.putiacnc.png";
         done
     sources:
+      # Same source as the module above; see the note there.
       - type: git
         url: https://github.com/JelmerV/putiacnc.git
-        tag: v0.8.0
+        branch: main

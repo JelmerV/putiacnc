@@ -41,11 +41,17 @@ sdk-extension.
 
     flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml
 
-That builds from the git tag `v0.8.0` (the tag must exist; the manifest pins it) and installs
-the result as the user's copy of `io.github.jelmerv.putiacnc`. To run the built tree without
-installing it:
+That builds the current `main` (the repository has no tags yet; once a release is tagged,
+change `branch: main` to `tag: v<version>` in the manifest) and installs the result as the
+user's copy of `io.github.jelmerv.putiacnc`. The build uses the network to fetch the crates.
+To run the built tree without installing it:
 
     flatpak-builder --run build-dir /app/bin/putiacnc
+
+Flathub requires vendored sources, so before the manifest can be submitted a
+`cargo-sources.json` must be generated with `flatpak-cargo-generator` and added as a source,
+with `offline: true` restored and `--offline` passed to cargo. That file is not in this
+repository yet; without it the build uses the network.
 
 `flatpak-builder-lint manifest packaging/io.github.jelmerv.putiacnc.yml` and
 `flatpak-builder-lint repo <repo>` are the checks Flathub runs on submission: they look at the
