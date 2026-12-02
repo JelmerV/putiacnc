@@ -404,7 +404,7 @@ impl App {
     pub fn checks_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (i, f) in self.tp.checks.iter().enumerate() { (f.kind, f.op, f.count, &f.msg, self.tp.check_parts.get(i)).hash(&mut h); }
+        for (p, f) in self.tp.checks.rows() { (f.kind, f.op, f.count, &f.msg, p).hash(&mut h); }
         h.finish()
     }
 

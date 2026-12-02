@@ -537,9 +537,8 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        assert_eq!(a.tp.checks.len(), a.tp.check_parts.len());
-        assert!(a.tp.checks.iter().zip(&a.tp.check_parts).any(|(f, &p)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.tp.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
-        assert!(a.tp.check_parts.iter().all(|&p| p == 1), "the main stock has nothing to report");
+        assert!(a.tp.checks.rows().any(|(p, f)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard), "{:?}", a.tp.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
+        assert!(a.tp.checks.rows().all(|(p, _)| p == 1), "the main stock has nothing to report");
     }
 
     #[test]
@@ -576,8 +575,8 @@ mod gen_tests {
         a.touch();
         settle(&mut a);
         for _ in 0..3000 { if !a.poll_checks() { break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
-        let hits: Vec<usize> = a.tp.checks.iter().zip(&a.tp.check_parts).filter(|(f, _)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(_, &p)| p).collect();
-        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.tp.checks.iter().map(|f| f.kind).collect::<Vec<_>>());
+        let hits: Vec<usize> = a.tp.checks.rows().filter(|(_, f)| f.kind == putiacnc_core::checks::Kind::Clamp).map(|(p, _)| p).collect();
+        assert_eq!(hits, [1], "only the piece runs into it: {:?}", a.tp.checks.findings().map(|f| f.kind).collect::<Vec<_>>());
         assert!(!a.tp.clamp_hits.is_empty());
     }
 

@@ -636,7 +636,8 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
             }
         }
-        for (i, f) in app.tp.checks.iter().enumerate().filter(|(i, _)| app.tp.check_parts.get(*i).copied().unwrap_or(0) == app.ui.v3.part) {
+        for i in (0..app.tp.checks.len()).filter(|&i| app.tp.checks.part(i) == Some(app.ui.v3.part)) {
+            let Some(f) = app.tp.checks.get(i) else { continue };
             if f.mv.is_none() || f.op.is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false)) { continue; }
             if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title()); }
         }

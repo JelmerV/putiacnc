@@ -330,7 +330,7 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
         (false, false) => tr_f("Operations {ops} run into clamps {clamps}. Move the clamp or change the drawing.", &[("ops", &list(&ops)), ("clamps", &list(&clamps))]),
     };
     // the first finding about a clamp, once the checks have listed them
-    let first = tp.checks.iter().position(|f| f.kind.about_clamps() && f.mv.is_some());
+    let first = tp.checks.findings().position(|f| f.kind.about_clamps() && f.mv.is_some());
     let mut show = false;
     // the button at the right, the sign and the text in what is left; everything centred on the row's middle
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

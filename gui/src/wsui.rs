@@ -124,4 +124,39 @@ mod tests {
         assert_eq!(back.shown(), shown);
         assert!(back.open_ends, "open_ends is not part of the workspace and must survive set_shown");
     }
+
+    /// `capture_workspace` and `apply_workspace` are hand-written mirrors of `Workspace`'s fields. Adding a field to the
+    /// struct and forgetting one of the two halves is silent: the new value is dropped on save, or left at whatever the
+    /// previous project had on restore, and nothing fails. A fixed point catches it without listing the fields — capture
+    /// a state, apply it to a fresh app, capture again, and the two must be equal. Any field that one direction forgets
+    /// shows up as a difference here, and it keeps working when someone adds a field.
+    #[test]
+    fn capturing_what_was_applied_gives_the_same_workspace() {
+        let dir = std::env::temp_dir().join(format!("putiacnc-wsui-fixed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fixed.project.json");
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
+        let path = path.display().to_string();
+        let mut a = App::new(None);
+        a.doc.path = path.clone();
+        a.open(&path);
+        // move every field off its default, so a forgotten one cannot match by coincidence
+        let first = a.doc.project.data.ops[0].id;
+        a.canvas.scale = 3.5; a.canvas.offset = eframe::egui::vec2(-77.0, 12.5);
+        a.ui.view_tab = ViewTab::Preview; a.ui.prefs.split_vertical = true;
+        a.ui.collapsed = [first].into();
+        a.ui.tab = RightTab::Info;
+        a.ui.prefs.sidebar_collapsed = vec!["stock".into(), "machine".into()];
+        a.canvas.overlays = crate::app::Overlays {
+            toolpath: false, rapids: true, machine_area: true, rulers: false,
+            axes: false, badges: true, clamps: false, open_ends: false,
+        };
+        let ws = a.capture_workspace();
+        let mut b = App::new(None);
+        b.doc.path = path.clone();
+        b.open(&path);
+        b.apply_workspace(&ws);
+        assert_eq!(b.capture_workspace(), ws, "applying a workspace and capturing it again changes nothing");
+        let _ = std::fs::remove_file(&path);
+    }
 }

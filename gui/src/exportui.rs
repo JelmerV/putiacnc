@@ -91,7 +91,7 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpat
             ui.separator();
             if tp.checks_ver!=tp.out_ver || tp.checks_job.is_some(){ui.weak(tr("Toolpath checks pending…"));}
             else if tp.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
-            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.checks.len())]));for f in &tp.checks{ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
+            else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.checks.len())]));for f in tp.checks.findings(){ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
         });
     });fix
 }

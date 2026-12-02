@@ -117,7 +117,7 @@ impl App {
         }
         self.tp.gen_ms = ms;
         // the warnings are worked out beside the UI: they replay the whole program
-        self.tp.checks.clear(); self.tp.check_parts.clear(); self.ui.check_sel = None;
+        self.tp.checks.clear(); self.ui.check_sel = None;
         self.tp.checks_job = None;
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.tp.gen_pending { return; }
@@ -142,8 +142,7 @@ impl App {
             crate::jobs::Poll::Ready((v, f)) => {
                 if v == self.tp.out_ver {
                     self.tp.clamp_hits = putiacnc_core::checks::clamp_hits(&f);
-                    self.tp.check_parts = f.iter().map(|(p, _)| *p).collect();
-                    self.tp.checks = f.into_iter().map(|(_, x)| x).collect();
+                    self.tp.checks.set(f);
                     self.tp.checks_ver = v;
                     self.tp.add_setting_warnings();
                 }

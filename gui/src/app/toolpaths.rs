@@ -14,6 +14,54 @@ pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
 /// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
+/// The warnings about the toolpath, each with the piece it belongs to (0 the main stock, 1.. a plug piece).
+///
+/// These were two parallel `Vec`s, `checks` and `check_parts`, with an invariant nothing enforced: every writer had to
+/// remember to push to both. Five of the six sites did, the sixth (`poll_checks`) built them from one list and got it
+/// right by luck of ordering; a seventh writer that pushed only to `checks` would have shifted every later warning onto
+/// the wrong piece, and the only symptom would be a highlight in the wrong preview. Keeping them in one `Vec` makes the
+/// pairing unrepresentable, so the invariant needs no comment to maintain.
+#[derive(Debug, Default, Clone)]
+pub struct Findings {
+    rows: Vec<(usize, putiacnc_core::checks::Finding)>,
+}
+
+impl Findings {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn clear(&mut self) { self.rows.clear(); }
+
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
+
+    pub fn len(&self) -> usize { self.rows.len() }
+
+    /// The warnings with the piece each belongs to.
+    pub fn rows(&self) -> impl Iterator<Item = (usize, &putiacnc_core::checks::Finding)> {
+        self.rows.iter().map(|(p, f)| (*p, f))
+    }
+
+    /// Just the warnings, in order.
+    pub fn findings(&self) -> impl Iterator<Item = &putiacnc_core::checks::Finding> {
+        self.rows.iter().map(|(_, f)| f)
+    }
+
+    /// The piece of the warning at `i`, if there is one.
+    pub fn part(&self, i: usize) -> Option<usize> { self.rows.get(i).map(|(p, _)| *p) }
+
+    /// The warning at `i`.
+    pub fn get(&self, i: usize) -> Option<&putiacnc_core::checks::Finding> { self.rows.get(i).map(|(_, f)| f) }
+
+
+    pub fn push(&mut self, part: usize, finding: putiacnc_core::checks::Finding) {
+        self.rows.push((part, finding));
+    }
+
+    /// Replaces every warning at once, from the list the check job produced.
+    pub fn set(&mut self, rows: Vec<(usize, putiacnc_core::checks::Finding)>) {
+        self.rows = rows;
+    }
+}
+
 pub struct Toolpaths {
     pub output: Option<Arc<Output>>,
     /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
@@ -40,10 +88,8 @@ pub struct Toolpaths {
     pub gen_from: Option<Arc<ProjectData>>,
     pub out_from: Option<Arc<ProjectData>>,
     /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
-    pub checks: Vec<putiacnc_core::checks::Finding>,
+    pub checks: Findings,
     pub checks_ver: u64,
-    /// Which part each warning belongs to (0 the main stock, 1.. a plug piece), parallel to `checks`.
-    pub check_parts: Vec<usize>,
     /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
     /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
     pub clamp_hits: Vec<(usize, Vec<usize>)>,
@@ -80,9 +126,8 @@ impl Toolpaths {
             gen_ms: 0.0,
             gen_from: None,
             out_from: None,
-            checks: vec![],
+            checks: Findings::new(),
             checks_ver: 0,
-            check_parts: vec![],
             clamp_hits: vec![],
             checks_job: None,
             stale_memo: Default::default(),
@@ -134,7 +179,6 @@ impl Toolpaths {
         self.gen_from = None;
         self.out_from = None;
         self.checks.clear();
-        self.check_parts.clear();
         self.clamp_hits.clear();
         self.checks_job = None;
     }
@@ -149,11 +193,10 @@ impl Toolpaths {
             // the generator's own note for this, in the language in use (the text after the operation's name)
             let deep = putiacnc_core::i18n::tr("⚠ {pre}depth exceeds stock thickness.");
             let same_as_check = n.contains(deep.split_once("{pre}").map_or(deep, |(_, tail)| tail))
-                && self.checks.iter().zip(&self.check_parts).any(|(f, &p)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
+                && self.checks.rows().any(|(p, f)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
             if same_as_check { continue; }
             let msg = match n.split_once(": ") { Some((a, rest)) if op.is_some() && a.starts_with("Op ") => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &a.trim_start_matches("Op ")), ("rest", &rest)]), _ => n.clone() };
-            self.checks.push(putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
-            self.check_parts.push(0);
+            self.checks.push(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
         }
     }
 
@@ -183,6 +226,7 @@ impl Toolpaths {
 #[cfg(test)]
 mod memo_key_tests {
     use crate::app::App;
+    use super::Findings;
 
     /// Finding 1e: `stale_ops` used to key its memo on `(out_ver, edit_ver, stale)` although `stale` was
     /// necessarily `true` by the time the memo was reached. The key is now `(out_ver, edit_ver)`; the answers
@@ -224,5 +268,43 @@ mod memo_key_tests {
         // the full load path is the one that covers both
         a.reset_after_load();
         assert!(a.doc.edit_ver > edit_ver, "reset_after_load is what moves the document caches");
+    }
+
+    /// `checks` and `check_parts` were parallel vectors, and the pairing was kept by hand: `add_setting_warnings` pushed
+    /// to both, `poll_checks` rebuilt both from one list. A writer that pushed only to `checks` would leave every later
+    /// warning pointing at the previous piece's number — a highlight in the wrong preview, with no test to notice.
+    /// `Findings` stores the pair together, so the only thing left to get wrong is the `push` argument; this pins that
+    /// the argument lands on its own finding and not on a neighbour.
+    #[test]
+    fn a_finding_keeps_the_piece_it_was_pushed_with() {
+        let mut f = Findings::new();
+        assert!(f.is_empty());
+        for (i, part) in [0usize, 2, 0, 1].into_iter().enumerate() {
+            f.push(part, putiacnc_core::checks::Finding {
+                kind: putiacnc_core::checks::Kind::Spoilboard, op: Some(i), mv: None, at: [0.0; 3], count: 1,
+                msg: format!("finding {i}"), clamps: vec![],
+            });
+        }
+        assert_eq!(f.len(), 4);
+        // the piece follows its own finding, not the order of pushes
+        assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [0, 2, 0, 1]);
+        assert_eq!(f.findings().map(|x| x.msg.as_str()).collect::<Vec<_>>(), ["finding 0", "finding 1", "finding 2", "finding 3"]);
+        // and the per-piece view keeps only that piece's findings, still in order
+        assert_eq!(f.rows().filter(|(p, _)| *p == 0).map(|(_, x)| x.msg.as_str()).collect::<Vec<_>>(), ["finding 0", "finding 2"]);
+        assert_eq!(f.rows().filter(|(p, _)| *p == 2).map(|(_, x)| x.msg.as_str()).collect::<Vec<_>>(), ["finding 1"]);
+        assert!(f.rows().all(|(p, _)| p != 3), "a piece with no findings has none");
+        // `part` and `get` agree on which finding is which
+        assert_eq!(f.part(1), Some(2));
+        assert_eq!(f.get(1).map(|x| x.op), Some(Some(1)));
+        assert_eq!(f.part(4), None);
+        assert!(f.get(4).is_none());
+        // `set` replaces the whole list, so the old pairing cannot survive it
+        f.set(vec![(1, putiacnc_core::checks::Finding {
+            kind: putiacnc_core::checks::Kind::Spoilboard, op: None, mv: None, at: [0.0; 3], count: 1,
+            msg: "only one".into(), clamps: vec![],
+        })]);
+        assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [1]);
+        f.clear();
+        assert!(f.is_empty() && f.part(0).is_none());
     }
 }
