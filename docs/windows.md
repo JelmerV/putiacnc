@@ -39,10 +39,11 @@ same programme without the Start-menu entry and the uninstaller.
 builds it. The release workflow's `windows-msi` job (in `.github/workflows/release.yml`, on `windows-latest`) runs that
 script after `cargo build --release -p putiacnc-gui` and attaches the result to the same draft release as the zip.
 
-- **WiX v3** (`candle.exe` and `light.exe`), not v4/v5 and not NSIS. v3 is already on the `windows-latest` image at
-  3.14.1 and installs from Chocolatey as `wixtoolset` with that exact version pinned, so the build is reproducible and
-  needs no paid service. v4/v5 arrive through `dotnet tool install --global wix`, which needs the .NET SDK tool path set
-  up and a move to a different source dialect for no gain here; NSIS is a fine tool but makes an `.exe`, not an `.msi`.
+- **WiX v3** (`candle.exe` and `light.exe`), not v4/v5 and not NSIS. The `windows-latest` image carries WiX Toolset
+  3.14.1.8722, and the workflow pins the Chocolatey package `wixtoolset` at 3.14.1 so the build does not depend on the
+  image, which keeps it reproducible and needs no paid service. v4/v5 arrive through `dotnet tool install --global wix`,
+  which needs the .NET SDK tool path set up and a move to a different source dialect for no gain here; NSIS is a fine
+  tool but makes an `.exe`, not an `.msi`.
 - WiX v3 has no `wix build` command; that is v4. The script therefore runs `candle` (compile) and then `light` (link),
   which is how a v3 build works.
 - The version comes from `gui/Cargo.toml`, the same place the zip and the other builds read it.

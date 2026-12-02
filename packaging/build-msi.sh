@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds PutiaCNC-<version>-windows-x86_64.msi. Run on Windows (the release workflow's windows-latest runner), from the
 # repository root, after `cargo build --release -p putiacnc-gui`. Needs WiX Toolset v3 on PATH (`candle`, `light`);
-# the runner has 3.14.1 preinstalled, and the workflow pins it with `choco install wix --version=3.14.1 -y`.
+# the runner image already carries WiX Toolset 3.14.1.8722, and the workflow pins the Chocolatey package `wixtoolset`
+# at 3.14.1 (`choco install wixtoolset --version=3.14.1 -y`) — a no-op on that image, so the build does not depend on
+# which WiX the image happens to ship and stays reproducible.
 # The installer is NOT code-signed: Windows SmartScreen may warn about it. See docs/windows.md.
 set -euo pipefail
 
