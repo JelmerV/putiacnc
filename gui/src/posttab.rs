@@ -30,7 +30,7 @@ pub fn help(key: &str, title: &str, default: &PropValue) -> String {
 }
 
 pub fn post_tab(ui: &mut Ui, app: &mut App) {
-    let Some(mut m) = app.machines.get(&app.mach_sel).cloned() else { return };
+    let Some(mut m) = app.libs.machines.get(&app.libs.mach_sel).cloned() else { return };
     let id = m.id.clone();
     let lw = 92.0_f32;
     let local = post::machine::choice(m.post.as_deref()) == post::machine::PostChoice::Local;
@@ -85,7 +85,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.end_row();
         crate::widgets::label_cell(ui, lw, tr("Folder"));
         ui.horizontal(|ui| {
-            let dir = app.mach_store.folder_of(&id);
+            let dir = app.libs.mach_store.folder_of(&id);
             let shown = dir.as_ref().map(|d| d.display().to_string()).unwrap_or_else(|| tr("not saved yet").to_string());
             let room = (ui.available_width() - 200.0).max(60.0);
             ui.add(egui::Label::new(egui::RichText::new(crate::widgets::elide_text(ui, &shown, room)).monospace().weak())).on_hover_text(shown.clone());
@@ -96,17 +96,17 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.end_row();
     });
     ui.add_space(4.0);
-    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.test_post_open = true; }
+    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.ui.win.test_post = true; }
 
     // Customise found a post.toml in the folder: replace it, or use it
-    if app.customise_ask {
+    if app.libs.customise_ask {
         ui.add_space(6.0);
         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
         ui.add(egui::Label::new(egui::RichText::new(tr("The machine's folder already has a post.toml. Replace it with a fresh copy of the built-in, or use the one that is there?")).color(col)).wrap(true));
         ui.horizontal(|ui| {
             if ui.button(tr("Replace it")).clicked() { post_action = Some("customise!".into()); }
             if ui.button(tr("Use the one in the folder")).clicked() { post_action = Some("use-own".into()); }
-            if ui.button(tr("Cancel")).clicked() { app.customise_ask = false; }
+            if ui.button(tr("Cancel")).clicked() { app.libs.customise_ask = false; }
         });
     }
 
@@ -135,14 +135,14 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
     ui.label(egui::RichText::new(tr("Settings of the post")).strong());
     ui.add_space(4.0);
     match post::for_machine(&m) {
-        Ok(p) => changed |= settings(ui, app, &mut m, &p),
+        Ok(p) => changed |= settings(ui, app.ui.disp_in, &mut app.libs.mach_msg, &mut m, &p),
         Err(_) => { ui.weak(tr("The settings show when the post loads.")); }
     }
 
     if let Some(a) = post_action { act(app, &id, &a); return; }
     if changed {
-        if let Some(slot) = app.machines.get_mut(&id) { *slot = m; }
-        app.mach_msg.clear();
+        if let Some(slot) = app.libs.machines.get_mut(&id) { *slot = m; }
+        app.libs.mach_msg.clear();
         app.machine_edited();
     }
 }
@@ -152,34 +152,34 @@ fn act(app: &mut App, id: &str, a: &str) {
     let removed = |d: &[String]| if d.is_empty() { String::new() } else { format!(" {}", tr_f("Settings the new post does not have were removed: {keys}.", &[("keys", &d.join(", "))])) };
     match a {
         "open" => {
-            if app.mach_store.folder_of(id).is_none() { app.save_machines(); }
-            match app.mach_store.folder_of(id) {
+            if app.libs.mach_store.folder_of(id).is_none() { app.save_machines(); }
+            match app.libs.mach_store.folder_of(id) {
                 Some(d) => { let _ = std::fs::create_dir_all(&d); let _ = open::that_detached(d); }
-                None => app.mach_msg = tr("PutiaCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into(),
+                None => app.libs.mach_msg = tr("PutiaCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into(),
             }
             return;
         }
-        "reload" => match app.mach_store.reload(&mut app.machines, id) {
-            Ok(n) if n.is_empty() => app.mach_msg = tr("Read post.toml again from the machine's folder.").into(),
-            Ok(n) => app.mach_msg = n.join(" "),
-            Err(e) => { app.mach_msg = e; return; }
+        "reload" => match app.libs.mach_store.reload(&mut app.libs.machines, id) {
+            Ok(n) if n.is_empty() => app.libs.mach_msg = tr("Read post.toml again from the machine's folder.").into(),
+            Ok(n) => app.libs.mach_msg = n.join(" "),
+            Err(e) => { app.libs.mach_msg = e; return; }
         },
         "customise" | "customise!" => {
-            let name = app.machines.get(id).and_then(|m| post::for_machine(m).ok()).map(|p| p.name().to_string()).unwrap_or_default();
-            match app.mach_store.customise(&mut app.machines, id, a == "customise!") {
-                Ok(Customised::Done { dropped }) => { app.customise_ask = false; app.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + &removed(&dropped); }
-                Ok(Customised::Exists) => { app.customise_ask = true; return; }
-                Err(e) => { app.mach_msg = e; return; }
+            let name = app.libs.machines.get(id).and_then(|m| post::for_machine(m).ok()).map(|p| p.name().to_string()).unwrap_or_default();
+            match app.libs.mach_store.customise(&mut app.libs.machines, id, a == "customise!") {
+                Ok(Customised::Done { dropped }) => { app.libs.customise_ask = false; app.libs.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + &removed(&dropped); }
+                Ok(Customised::Exists) => { app.libs.customise_ask = true; return; }
+                Err(e) => { app.libs.mach_msg = e; return; }
             }
         }
-        "use-own" => match app.mach_store.use_own_post(&mut app.machines, id) {
-            Ok(d) => { app.customise_ask = false; app.mach_msg = tr("The machine uses the post.toml in its folder.").to_string() + &removed(&d); }
-            Err(e) => { app.mach_msg = e; return; }
+        "use-own" => match app.libs.mach_store.use_own_post(&mut app.libs.machines, id) {
+            Ok(d) => { app.libs.customise_ask = false; app.libs.mach_msg = tr("The machine uses the post.toml in its folder.").to_string() + &removed(&d); }
+            Err(e) => { app.libs.mach_msg = e; return; }
         },
         p => {
-            let Some(m) = app.machines.get_mut(id) else { return };
+            let Some(m) = app.libs.machines.get_mut(id) else { return };
             let d = machs::set_post(m, p);
-            app.mach_msg = removed(&d).trim().to_string();
+            app.libs.mach_msg = removed(&d).trim().to_string();
         }
     }
     app.post_changed(id);
@@ -188,7 +188,7 @@ fn act(app: &mut App, id: &str, a: &str) {
 /// The form of the post's settings: a checkbox, a number field (in the app's length units for a length), a drop-down or a text box, each
 /// with its title and its help. A value is saved only when the post accepts it (the export's own check); a wrong one is shown at its
 /// field. Returns true when a value changed.
-fn settings(ui: &mut Ui, app: &mut App, m: &mut putiacnc_core::model::Machine, p: &post::machine::MachinePost) -> bool {
+fn settings(ui: &mut Ui, disp_in: bool, mach_msg: &mut String, m: &mut putiacnc_core::model::Machine, p: &post::machine::MachinePost) -> bool {
     let mut changed = false;
     if p.properties().is_empty() { ui.weak(tr("This post has no settings.")); }
     let width = ui.available_width() - 12.0;
@@ -203,14 +203,14 @@ fn settings(ui: &mut Ui, app: &mut App, m: &mut putiacnc_core::model::Machine, p
             }
             PropKind::Int | PropKind::Number => {
                 let length = props::is_length(&def.key);
-                let k = if length && app.disp_in { 25.4 } else { 1.0 };
-                let bid = egui::Id::new(("prop_text", &m.id, &def.key, length && app.disp_in));
+                let k = if length && disp_in { 25.4 } else { 1.0 };
+                let bid = egui::Id::new(("prop_text", &m.id, &def.key, length && disp_in));
                 let eid = bid.with("error");
                 let mut err: Option<String> = ui.data(|d| d.get_temp(eid));
                 let mut text: String = ui.data(|d| d.get_temp(bid)).unwrap_or_else(|| props::input_text(&cur, k));
                 ui.horizontal(|ui| {
                     let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0)).tip(tip.clone());
-                    if length { ui.weak(if app.disp_in { "in" } else { "mm" }); }
+                    if length { ui.weak(if disp_in { "in" } else { "mm" }); }
                     let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
                     crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                     if r.changed() {
@@ -263,7 +263,7 @@ fn settings(ui: &mut Ui, app: &mut App, m: &mut putiacnc_core::model::Machine, p
         ui.add_space(4.0);
         if ui.button(tr("Copy test lines")).on_hover_text(tr("A half circle to send with the spindle off and the tool well above the work. If the machine draws it, it supports arcs.")).clicked() {
             ui.ctx().output_mut(|o| o.copied_text = "G21 G90 G17\nG0 X0 Y0\nG2 X10 Y0 I5 J0 F300\n".into());
-            app.mach_msg = tr("Test lines copied. Send them with the spindle off and the tool well above the work: a half circle means arcs work, a straight move or an error means they don't.").into();
+            *mach_msg = tr("Test lines copied. Send them with the spindle off and the tool well above the work: a half circle means arcs work, a straight move or an error means they don't.").into();
         }
     }
     changed

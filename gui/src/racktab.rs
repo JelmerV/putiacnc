@@ -4,7 +4,7 @@
 //! have are shown at the row (`toolnum::rack_problems`, the rule `toolnum::resolve` refuses a program by). The rack is written to the list
 //! machine and, through `machine_edited` → `machines::apply_to_project`, to the project's copy.
 use putiacnc_core::i18n::tr;
-use crate::app::App;
+use crate::app::{Document, Libraries};
 use crate::widgets::Tip;
 use eframe::egui::{self, Sense, Ui};
 use putiacnc_core::model::ToolSlot;
@@ -18,12 +18,12 @@ fn tool_text(tools: &[putiacnc_core::model::Tool], id: &str) -> String {
     }
 }
 
-pub fn rack_tab(ui: &mut Ui, app: &mut App) {
-    let Some(mut m) = app.machines.get(&app.mach_sel).cloned() else { return };
-    let tools = app.tool_libs.current().tools.clone();
+pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &mut bool) -> bool {
+    let Some(mut m) = libs.machines.get(&libs.mach_sel).cloned() else { return false };
+    let tools = libs.tool_libs.current().tools.clone();
     // the tools the project's operations use: the picker offers them first
     let mut used: Vec<String> = Vec::new();
-    for o in &app.project.data.ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
+    for o in &doc.project.data.ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
     let mut changed = false;
     ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
     ui.add_space(6.0);
@@ -81,7 +81,7 @@ pub fn rack_tab(ui: &mut Ui, app: &mut App) {
             }
         });
     }
-    if manage { app.tools_open = true; }
+    if manage { *tools_open = true; }
     if let Some((i, id)) = pick { if let Some(s) = m.tool_table.get_mut(i) { s.tool_id = id; changed = true; } }
     if let Some(i) = remove { m.tool_table.remove(i); changed = true; }
     ui.add_space(6.0);
@@ -97,8 +97,8 @@ pub fn rack_tab(ui: &mut Ui, app: &mut App) {
         }
     });
     if changed {
-        if let Some(slot) = app.machines.get_mut(&app.mach_sel) { *slot = m; }
-        app.mach_msg.clear();
-        app.machine_edited();
+        if let Some(slot) = libs.machines.get_mut(&libs.mach_sel) { *slot = m; }
+        libs.mach_msg.clear();
     }
+    changed
 }

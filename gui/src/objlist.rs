@@ -10,6 +10,16 @@ use std::collections::BTreeSet;
 
 fn query_id() -> egui::Id { egui::Id::new("objects_query") }
 fn rename_id() -> egui::Id { egui::Id::new("objects_rename") }
+fn memo_id() -> egui::Id { egui::Id::new("objects_memo") }
+
+#[derive(Clone)]
+struct ObjListMemo {
+    edit_ver: u64,
+    query: String,
+    rows: Vec<objects::Row>,
+    shown: Vec<usize>,
+    hidden_count: usize,
+}
 
 /// Asks the Objects section to start renaming the row of this shape (Rename… in the selection menu).
 pub fn start_rename(ctx: &egui::Context, shape: usize) {
@@ -20,27 +30,65 @@ pub fn start_rename(ctx: &egui::Context, shape: usize) {
 }
 
 /// The section. Hiding, locking and renaming change the project (`changed`); clicks change the selection.
-pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, changed: &mut bool) {
+pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, edit_ver: u64, changed: &mut bool) {
     if d.loops.is_empty() { return; }
     ui.separator();
-    let rows = objects::rows(d);
-    let title = tr_f("Objects ({n})", &[("n", &rows.len())]);
-    if !crate::widgets::sidebar_header(ui, "objects", &title) { return; }
     let mut query: String = ui.data(|x| x.get_temp(query_id())).unwrap_or_default();
+    let cached: Option<std::sync::Arc<ObjListMemo>> = ui.data(|x| x.get_temp(memo_id()));
+    let memo = match cached {
+        Some(m) if m.edit_ver == edit_ver && m.query == query => m,
+        Some(m) if m.edit_ver == edit_ver => {
+            let shown: Vec<usize> = m.rows.iter().enumerate().filter(|(_, r)| objects::row_matches(d, r, &query)).map(|(i, _)| i).collect();
+            let next = std::sync::Arc::new(ObjListMemo {
+                edit_ver,
+                query: query.clone(),
+                rows: m.rows.clone(),
+                shown,
+                hidden_count: m.hidden_count,
+            });
+            ui.data_mut(|x| x.insert_temp(memo_id(), std::sync::Arc::clone(&next)));
+            next
+        }
+        _ => {
+            let rows = objects::rows(d);
+            let hidden_count = rows.iter().filter(|r| r.hidden).count();
+            let shown: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| objects::row_matches(d, r, &query)).map(|(i, _)| i).collect();
+            let next = std::sync::Arc::new(ObjListMemo { edit_ver, query: query.clone(), rows, shown, hidden_count });
+            ui.data_mut(|x| x.insert_temp(memo_id(), std::sync::Arc::clone(&next)));
+            next
+        }
+    };
+    let title = tr_f("Objects ({n})", &[("n", &memo.rows.len())]);
+    if !crate::widgets::sidebar_header(ui, "objects", &title) { return; }
     let search = ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr("Find by name, kind, operation or layer")).desired_width(f32::INFINITY));
-    if search.changed() { ui.data_mut(|x| x.insert_temp(query_id(), query.clone())); }
-    let shown: Vec<&objects::Row> = rows.iter().filter(|r| objects::row_matches(d, r, &query)).collect();
-    if shown.is_empty() { ui.weak(tr("No object matches the search.")); return; }
+    let memo = if search.changed() {
+        ui.data_mut(|x| x.insert_temp(query_id(), query.clone()));
+        let shown: Vec<usize> = memo.rows.iter().enumerate().filter(|(_, r)| objects::row_matches(d, r, &query)).map(|(i, _)| i).collect();
+        let next = std::sync::Arc::new(ObjListMemo {
+            edit_ver,
+            query: query.clone(),
+            rows: memo.rows.clone(),
+            shown,
+            hidden_count: memo.hidden_count,
+        });
+        ui.data_mut(|x| x.insert_temp(memo_id(), std::sync::Arc::clone(&next)));
+        next
+    } else {
+        memo
+    };
+    if memo.shown.is_empty() { ui.weak(tr("No object matches the search.")); return; }
     // Enter in the search box selects everything it found
     if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !query.trim().is_empty() {
-        *sel = shown.iter().filter(|r| !r.hidden && !r.layer_hidden).flat_map(|r| r.shapes.iter().copied()).collect();
+        *sel = memo.shown.iter().map(|&idx| &memo.rows[idx]).filter(|r| !r.hidden && !r.layer_hidden).flat_map(|r| r.shapes.iter().copied()).collect();
     }
     let mut hovered: Vec<usize> = Vec::new();
     let mut rename: Option<(usize, Option<String>)> = ui.data(|x| x.get_temp(rename_id()));
+    let mut local_changed = false;
     // long drawings scroll inside the section, so the panel below stays in reach
     let row_h = ui.spacing().interact_size.y + 4.0;
-    egui::ScrollArea::vertical().id_source("objects_scroll").max_height((row_h * 12.0).min(360.0)).auto_shrink([false, true]).show_rows(ui, row_h, shown.len(), |ui, range| {
-        for row in &shown[range] {
+    egui::ScrollArea::vertical().id_source("objects_scroll").max_height((row_h * 12.0).min(360.0)).auto_shrink([false, true]).show_rows(ui, row_h, memo.shown.len(), |ui, range| {
+        for &idx in &memo.shown[range] {
+            let row = &memo.rows[idx];
             let first = row.shapes[0];
             let selected = row.shapes.iter().all(|i| sel.contains(i));
             let fill = if selected { ui.visuals().selection.bg_fill.gamma_multiply(0.5) } else { egui::Color32::TRANSPARENT };
@@ -50,12 +98,12 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, chan
                         let lock_tip = if row.layer_locked && !row.locked { tr("Locked by its layer or its imported drawing; unlock it there") }
                             else if row.locked { tr("Unlock this object") } else { tr("Lock this object: it cannot be moved or changed") };
                         if small_toggle_button(ui, Icon::Lock, row.locked || row.layer_locked, lock_tip).clicked() && !(row.layer_locked && !row.locked) {
-                            *changed |= objects::set_locked(d, &row.shapes, !row.locked);
+                            local_changed |= objects::set_locked(d, &row.shapes, !row.locked);
                         }
                         let eye_tip = if row.layer_hidden && !row.hidden { tr("Hidden by its layer; show the layer to see it") }
                             else if row.hidden { tr("Show this object") } else { tr("Hide this object from the drawing. Operations still cut it.") };
                         if small_toggle_button(ui, if row.hidden || row.layer_hidden { Icon::EyeOff } else { Icon::Eye }, row.hidden || row.layer_hidden, eye_tip).clicked() && !(row.layer_hidden && !row.hidden) {
-                            *changed |= objects::set_hidden(d, &row.shapes, !row.hidden);
+                            local_changed |= objects::set_hidden(d, &row.shapes, !row.hidden);
                             // a hidden object cannot stay selected: it could be moved without being seen
                             if !row.hidden { for i in &row.shapes { sel.remove(i); } }
                         }
@@ -69,7 +117,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, chan
                                 let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.rect.contains(p)));
                                 if cancel { rename = None; }
                                 else if r.lost_focus() || away {
-                                    *changed |= objects::set_name(d, &row.shapes, text.trim());
+                                    local_changed |= objects::set_name(d, &row.shapes, text.trim());
                                     rename = None;
                                 }
                             }
@@ -108,15 +156,18 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, chan
     });
     ui.data_mut(|x| match rename { Some(r) => x.insert_temp(rename_id(), r), None => x.remove::<(usize, Option<String>)>(rename_id()) });
     crate::hoverlink::loops(ui.ctx(), hovered);
-    let hidden = rows.iter().filter(|r| r.hidden).count();
-    if hidden > 0 {
+    if memo.hidden_count > 0 {
         ui.horizontal(|ui| {
-            ui.weak(tr_n(hidden as u64, "{n} hidden object", "{n} hidden objects"));
+            ui.weak(tr_n(memo.hidden_count as u64, "{n} hidden object", "{n} hidden objects"));
             if ui.small_button(tr("Show all")).on_hover_text(tr("Show every object the object list hid (hidden layers stay hidden)")).clicked() {
                 let all: Vec<usize> = (0..d.loops.len()).collect();
-                *changed |= objects::set_hidden(d, &all, false);
+                local_changed |= objects::set_hidden(d, &all, false);
             }
         });
+    }
+    if local_changed {
+        *changed = true;
+        ui.data_mut(|x| x.remove::<std::sync::Arc<ObjListMemo>>(memo_id()));
     }
 }
 
@@ -128,7 +179,7 @@ mod tests {
     fn run(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<usize>, events: Vec<egui::Event>, time: f64) -> (bool, Vec<(String, egui::Pos2)>) {
         let mut changed = false;
         let out = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360.0, 700.0))), time: Some(time), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| section(ui, d, sel, &mut changed));
+            egui::CentralPanel::default().show(ctx, |ui| section(ui, d, sel, 0, &mut changed));
         });
         let mut text = Vec::new();
         for s in out.shapes { if let egui::Shape::Text(t) = s.shape { text.push((t.galley.text().to_string(), t.pos + egui::vec2(10.0, t.galley.size().y / 2.0))); } }

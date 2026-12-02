@@ -1,7 +1,6 @@
 //! Keyboard shortcuts and mouse actions, as a reference window (Help menu or F1).
 use putiacnc_core::i18n::{n_, tr};
 use crate::csd::ShowFollowing;
-use crate::app::App;
 use eframe::egui::{self, Ui};
 
 type Section = (&'static str, &'static [(&'static str, &'static str)]);
@@ -112,8 +111,8 @@ fn column(ui: &mut Ui, sections: &[Section], id: &str, kw: f32) {
     }
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.shortcuts_open { return; }
+pub fn window(ctx: &egui::Context, open: &mut bool) {
+    if !*open { return; }
     let mut close = false;
     egui::Window::new("Keyboard shortcuts").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Keyboard shortcuts", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -127,5 +126,5 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(6.0);
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.shortcuts_open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
 }

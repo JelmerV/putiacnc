@@ -118,13 +118,16 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
 | `PUTIACNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
 | `PUTIACNC_THEME=light\|dark` | Overrides the desktop theme. |
+| `PUTIACNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
+| `PUTIACNC_UNITS=in\|mm`, `PUTIACNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
 | `PUTIACNC_VIEW=3d` | Opens the 3D preview. `PUTIACNC_VIEW=split` opens the 2D + 3D split view. |
 | `PUTIACNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PUTIACNC_SPEED=n`, `PUTIACNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
 | `PUTIACNC_PART=n`, `PUTIACNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PUTIACNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PUTIACNC_HIDE=left,right,machine,toolpaths` | Hides the side panels, the machine area outline, or the toolpath lines (any mix). |
-| `PUTIACNC_SELECT=1,4,7` / `PUTIACNC_SELECT_ALL` | Selects shapes by index (no expansion to their group). |
-| `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `SHORTCUTS`, `TEXT`, `TOOLS`, `UPDATE`) | Opens that dialog or popover. |
+| `PUTIACNC_SELECT=1,4,7` / `PUTIACNC_SELECT_ALL` / `PUTIACNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
+| `PUTIACNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
+| `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PUTIACNC_ALIGN` opens Align without changing the selection; `PUTIACNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PUTIACNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
 | `PUTIACNC_TAB_GCODE`, `PUTIACNC_TAB_NOTES`, `PUTIACNC_COLLAPSE=1,2` | Right panel tab; folds operations by number. |
 | `PUTIACNC_IMPORT2=file`, `PUTIACNC_TRACE_MODE=centre` | Opens a bitmap in the Import bitmap dialog (centre line instead of outlines with the second). |
@@ -136,7 +139,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
 | `PUTIACNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
 | `PUTIACNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |
-| `PUTIACNC_TEXT_FONT=label` (with `PUTIACNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PUTIACNC_PLACE_TEXT=..` (with `PUTIACNC_PLACE_AT=x,y`), `PUTIACNC_EDIT_TEXT` (with `PUTIACNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PUTIACNC_FONT_LIST[=text]` (the font list stays open), `PUTIACNC_POLYGON=ring\|point`, `PUTIACNC_DYN=..`, `PUTIACNC_IMPORT2=file`, `PUTIACNC_RELIEF`, `PUTIACNC_TOOL_QUERY=..`, `PUTIACNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
+| `PUTIACNC_TEXT_FONT=label` (with `PUTIACNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PUTIACNC_TEXT_SHAPE=inside\|outside` (with `PUTIACNC_TEXT_DEG=deg`, `PUTIACNC_TEXT_IN`, `PUTIACNC_TEXT_PLACE`: text on a shape), `PUTIACNC_PLACE_TEXT=..` (with `PUTIACNC_PLACE_AT=x,y`), `PUTIACNC_EDIT_TEXT` (with `PUTIACNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PUTIACNC_FONT_LIST[=text]` (the font list stays open), `PUTIACNC_POLYGON=ring\|point`, `PUTIACNC_DYN=..`, `PUTIACNC_IMPORT2=file`, `PUTIACNC_RELIEF`, `PUTIACNC_TOOL_QUERY=..`, `PUTIACNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
 | `PUTIACNC_CHECK_SHOW=n`, `PUTIACNC_DEBUG_CHECKS` | Shows check result `n` in the 3D view; prints a summary of the checks. |
 | `PUTIACNC_MACH_TAB=machine\|post\|rack` | The machine manager's tab (with `PUTIACNC_SHOW_MACHINES`). |
 | `PUTIACNC_MACH_SEL=text` | The machine manager shows the first machine whose name contains it (e.g. `tx35`). |

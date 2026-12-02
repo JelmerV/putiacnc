@@ -15,7 +15,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.prefs_open { return; }
+    if !app.ui.win.prefs { return; }
     let mut close = false;
     let mut theme: Option<&str> = None;
     let mut lang: Option<String> = None;
@@ -30,12 +30,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             section(ui, tr("Appearance"));
             egui::Grid::new("pref_look").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Theme"));
-                let sel = match app.theme_mode.as_str() { "light" => 1, "dark" => 2, _ => 0 };
+                let sel = match app.ui.theme_mode.as_str() { "light" => 1, "dark" => 2, _ => 0 };
                 let (c, _) = seg3(ui, [tr("System"), tr("Light"), tr("Dark")], [tr("Follow the light or dark setting of the desktop"), tr("Always light, whatever the desktop uses"), tr("Always dark, whatever the desktop uses")], sel);
                 if let Some(i) = c { theme = Some(["system", "light", "dark"][i]); }
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Language"));
-                let saved = app.prefs.language.clone().unwrap_or_else(|| "auto".into());
+                let saved = app.ui.prefs.language.clone().unwrap_or_else(|| "auto".into());
                 let name_of = |code: &str| if code == "auto" { tr("Automatic") } else { putiacnc_core::i18n::LANGUAGES.iter().find(|(c, _, _)| *c == code).map(|(_, n, _)| *n).unwrap_or(tr("Automatic")) };
                 let w = field_w(ui).min(220.0);
                 egui::ComboBox::from_id_source("pref_lang").width(w).selected_text(name_of(&saved)).show_ui(ui, |ui| {
@@ -46,19 +46,19 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
                 // two switches, as asked for in issue #24: on a small screen with both views open the hints take room from the drawing
                 crate::toolmgr::rlabel(ui, lw, tr("Show"));
-                crate::widgets::check(ui, &mut app.show_hints, tr("Navigation hints")).tip(tr("The line of hints at the bottom of the 2D and 3D views (\"Drag: orbit · …\"). The instructions a tool shows while you use it stay."));
+                crate::widgets::check(ui, &mut app.ui.show_hints, tr("Navigation hints")).tip(tr("The line of hints at the bottom of the 2D and 3D views (\"Drag: orbit · …\"). The instructions a tool shows while you use it stay."));
                 ui.end_row();
                 ui.label("");
-                crate::widgets::check(ui, &mut app.show_card_notes, tr("Explanations in the cards")).tip(tr("Sentences that explain a setting, like the one under the Draw settings or in an empty Clamps card. Warnings, and the words that complete a setting, stay."));
+                crate::widgets::check(ui, &mut app.ui.show_card_notes, tr("Explanations in the cards")).tip(tr("Sentences that explain a setting, like the one under the Draw settings or in an empty Clamps card. Warnings, and the words that complete a setting, stay."));
                 ui.end_row();
             });
             ui.add_space(8.0);
             section(ui, tr("Drawing view"));
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Display DPI"));
-                let mut dpi = crate::zoomcard::display_dpi(ctx, app.prefs.display_dpi);
-                if crate::widgets::num(ui, [80.0, 24.0], &mut dpi, 30.0, 1000.0, 1.0, 1, "").changed() { app.prefs.display_dpi = Some(dpi); }
-                if ui.small_button(tr("Auto")).clicked() { app.prefs.display_dpi = None; }
+                let mut dpi = crate::zoomcard::display_dpi(ctx, app.ui.prefs.display_dpi);
+                if crate::widgets::num(ui, [80.0, 24.0], &mut dpi, 30.0, 1000.0, 1.0, 1, "").changed() { app.ui.prefs.display_dpi = Some(dpi); }
+                if ui.small_button(tr("Auto")).clicked() { app.ui.prefs.display_dpi = None; }
             });
             ui.weak(tr("Auto detects monitor DPI. Adjust only to calibrate actual size against a ruler."));
             if let Some(dpi) = crate::display_dpi::detected(ctx) {
@@ -68,16 +68,16 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             }
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Toolpath opacity"));
-                let mut opacity = app.prefs.toolpath_opacity.unwrap_or(0.4);
-                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.prefs.toolpath_opacity = Some(opacity); }
+                let mut opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4);
+                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
             });
             ui.add_space(8.0);
             section(ui, tr("Units"));
             for (label,unit,setting,default) in [
-                (tr("Length step"),"mm",&mut app.prefs.number_step,1.0),
-                (tr("Angle step"),"°",&mut app.prefs.angle_step,1.0),
-                (tr("Feed step"),"mm/min",&mut app.prefs.feed_step,50.0),
-                (tr("Spindle step"),"rpm",&mut app.prefs.rpm_step,100.0),
+                (tr("Length step"),"mm",&mut app.ui.prefs.number_step,1.0),
+                (tr("Angle step"),"°",&mut app.ui.prefs.angle_step,1.0),
+                (tr("Feed step"),"mm/min",&mut app.ui.prefs.feed_step,50.0),
+                (tr("Spindle step"),"rpm",&mut app.ui.prefs.rpm_step,100.0),
             ] {
                 ui.horizontal(|ui| {
                     crate::toolmgr::rlabel(ui,lw,label);
@@ -90,41 +90,41 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
 
             egui::Grid::new("pref_units").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Show lengths in"));
-                let (c, _) = seg2(ui, [tr("Millimetres"), tr("Inches")], [tr("Lengths are shown and typed in millimetres"), tr("Lengths are shown and typed in inches")], app.disp_in as usize);
-                if let Some(i) = c { app.disp_in = i == 1; }
+                let (c, _) = seg2(ui, [tr("Millimetres"), tr("Inches")], [tr("Lengths are shown and typed in millimetres"), tr("Lengths are shown and typed in inches")], app.ui.disp_in as usize);
+                if let Some(i) = c { app.ui.disp_in = i == 1; }
                 ui.end_row();
                 ui.label("");
-                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in, |ui| { crate::widgets::check(ui, &mut app.frac_in, tr("Fractions (3/16)")).tip(tr("Show inch values as fractions of an inch, where they are one")); }), (!app.disp_in).then(|| tr("Only for inches: choose inches above")));
+                crate::widgets::why_ui(ui.add_enabled_ui(app.ui.disp_in, |ui| { crate::widgets::check(ui, &mut app.ui.frac_in, tr("Fractions (3/16)")).tip(tr("Show inch values as fractions of an inch, where they are one")); }), (!app.ui.disp_in).then(|| tr("Only for inches: choose inches above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Decimals in millimetres"));
-                crate::widgets::why_ui(ui.add_enabled_ui(!app.disp_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(!app.ui.disp_in, |ui| {
                     let ex = |n: usize| format!("{n} ({:.*})", n, 12.3456789);
                     let names: Vec<String> = (0..=2).map(ex).collect();
                     let w = crate::widgets::combo_fit(ui, &names.iter().map(|s| s.as_str()).collect::<Vec<_>>()).max(90.0);
-                    egui::ComboBox::from_id_source("pref_mm_dec").width(w).selected_text(ex(app.mm_dec)).show_ui(ui, |ui| {
-                        for n in 0..=2 { ui.selectable_value(&mut app.mm_dec, n, ex(n)); }
+                    egui::ComboBox::from_id_source("pref_mm_dec").width(w).selected_text(ex(app.ui.mm_dec)).show_ui(ui, |ui| {
+                        for n in 0..=2 { ui.selectable_value(&mut app.ui.mm_dec, n, ex(n)); }
                     }).response.tip(tr("How many decimals a millimetre field shows, for a typical length (a field that needs more or fewer keeps the difference). Typed values are never rounded."));
-                }), app.disp_in.then(|| tr("Only for millimetres: choose millimetres above")));
+                }), app.ui.disp_in.then(|| tr("Only for millimetres: choose millimetres above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Decimals in inches"));
-                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(app.ui.disp_in, |ui| {
                     let ex = |n: usize| format!("{n} ({:.*})", n, 12.3456789);
                     let names: Vec<String> = (2..=5).map(ex).collect();
                     let w = crate::widgets::combo_fit(ui, &names.iter().map(|s| s.as_str()).collect::<Vec<_>>()).max(90.0);
-                    egui::ComboBox::from_id_source("pref_inch_dec").width(w).selected_text(ex(app.inch_dec)).show_ui(ui, |ui| {
-                        for n in 2..=5 { ui.selectable_value(&mut app.inch_dec, n, ex(n)); }
+                    egui::ComboBox::from_id_source("pref_inch_dec").width(w).selected_text(ex(app.ui.inch_dec)).show_ui(ui, |ui| {
+                        for n in 2..=5 { ui.selectable_value(&mut app.ui.inch_dec, n, ex(n)); }
                     }).response.tip(tr("How many decimals an inch field shows, for a typical length (a field that needs more or fewer keeps the difference). Typed values are never rounded."));
-                }), (!app.disp_in).then(|| tr("Only for inches: choose inches above")));
+                }), (!app.ui.disp_in).then(|| tr("Only for inches: choose inches above")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Smallest fraction"));
-                crate::widgets::why_ui(ui.add_enabled_ui(app.disp_in && app.frac_in, |ui| {
+                crate::widgets::why_ui(ui.add_enabled_ui(app.ui.disp_in && app.ui.frac_in, |ui| {
                     let nm = |d: u32| format!("1/{d}");
                     let names = crate::widgets::FRACTION_DENOMS.map(nm);
                     let w = crate::widgets::combo_fit(ui, &names.each_ref().map(|s| s.as_str())).max(70.0);
-                    egui::ComboBox::from_id_source("pref_frac_den").width(w).selected_text(nm(app.frac_den)).show_ui(ui, |ui| {
-                        for d in crate::widgets::FRACTION_DENOMS { ui.selectable_value(&mut app.frac_den, d, nm(d)); }
+                    egui::ComboBox::from_id_source("pref_frac_den").width(w).selected_text(nm(app.ui.frac_den)).show_ui(ui, |ui| {
+                        for d in crate::widgets::FRACTION_DENOMS { ui.selectable_value(&mut app.ui.frac_den, d, nm(d)); }
                     }).response.tip(tr("The smallest fraction of an inch that shown values are rounded to. Typed values are never rounded."));
-                }), (!(app.disp_in && app.frac_in)).then(|| tr("Only with inches shown as fractions")));
+                }), (!(app.ui.disp_in && app.ui.frac_in)).then(|| tr("Only with inches shown as fractions")));
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Speeds in"));
                 let sname = app.tool_speed().0;
@@ -140,23 +140,23 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("The G-code units are set by the machine, not here.")).weak());
             ui.add_space(8.0);
             section(ui, tr("Recovery"));
-            let mut autosave=app.prefs.autosave_enabled.unwrap_or(true);
-            if crate::widgets::check(ui,&mut autosave,tr("Save recovery copies automatically")).changed(){app.prefs.autosave_enabled=Some(autosave);}
+            let mut autosave=app.ui.prefs.autosave_enabled.unwrap_or(true);
+            if crate::widgets::check(ui,&mut autosave,tr("Save recovery copies automatically")).changed(){app.ui.prefs.autosave_enabled=Some(autosave);}
             ui.horizontal(|ui| {
                 ui.label(tr("Interval"));
-                let mut seconds=app.prefs.autosave_seconds.unwrap_or(30);
+                let mut seconds=app.ui.prefs.autosave_seconds.unwrap_or(30);
                 egui::ComboBox::from_id_source("recovery_interval").selected_text(format!("{seconds} s")).show_ui(ui,|ui|{
                     for n in [30,60,300]{ui.selectable_value(&mut seconds,n,format!("{n} s"));}
                 });
-                app.prefs.autosave_seconds=Some(seconds);
+                app.ui.prefs.autosave_seconds=Some(seconds);
             });
             ui.weak(tr("Recovery copies are separate from your saved project. After a crash, restore a copy at startup or from the File menu."));
             section(ui, tr("Data"));
             let btn_w = 96.0;
             let rows: [(&str, Option<String>, crate::app::DlgKind); 3] = [
-                (tr("Projects"), app.prefs.dir_project.clone(), crate::app::DlgKind::DirProject),
-                (tr("Imports"), app.prefs.dir_svg.clone(), crate::app::DlgKind::DirImport),
-                (tr("G-code"), app.prefs.dir_gcode.clone(), crate::app::DlgKind::DirGcode),
+                (tr("Projects"), app.ui.prefs.dir_project.clone(), crate::app::DlgKind::DirProject),
+                (tr("Imports"), app.ui.prefs.dir_svg.clone(), crate::app::DlgKind::DirImport),
+                (tr("G-code"), app.ui.prefs.dir_gcode.clone(), crate::app::DlgKind::DirGcode),
             ];
             for (name, dir, kind) in rows {
                 ui.horizontal(|ui| {
@@ -170,7 +170,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                         app.spawn_dialog(kind, move || { let mut dlg = rfd::FileDialog::new(); if let Some(d) = start { dlg = dlg.set_directory(d); } dlg.pick_folder() });
                     }
                     if crate::icons::small_icon_button_why(ui, crate::icons::Icon::Close, dir.is_none().then(|| tr("No folder remembered yet")), tr("Forget this folder")).clicked() {
-                        match kind { crate::app::DlgKind::DirProject => app.prefs.dir_project = None, crate::app::DlgKind::DirImport => app.prefs.dir_svg = None, _ => app.prefs.dir_gcode = None }
+                        match kind { crate::app::DlgKind::DirProject => app.ui.prefs.dir_project = None, crate::app::DlgKind::DirImport => app.ui.prefs.dir_svg = None, _ => app.ui.prefs.dir_gcode = None }
                     }
                 });
             }
@@ -186,25 +186,25 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             section(ui, tr("Updates"));
             egui::Grid::new("pref_updates").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("");
-                let mut auto = app.updater.auto;
+                let mut auto = app.ui.updater.auto;
                 crate::widgets::check(ui, &mut auto, tr("Check for updates when PutiaCNC starts")).tip(tr("Asks GitHub for the latest release once, when the program starts. Nothing else is sent."));
-                if auto != app.updater.auto { app.updater.auto = auto; crate::prefs::modify(|s| s.update_check = auto); }
+                if auto != app.ui.updater.auto { app.ui.updater.auto = auto; crate::prefs::modify(|s| s.update_check = auto); }
                 ui.end_row();
                 ui.label("");
-                if ui.button(tr("Check for updates…")).tip(tr("Asks GitHub for the latest release; nothing is contacted unless you ask")).clicked() { app.updater.open = true; app.updater.check(false); }
+                if ui.button(tr("Check for updates…")).tip(tr("Asks GitHub for the latest release; nothing is contacted unless you ask")).clicked() { app.ui.updater.open = true; app.ui.updater.check(ctx, false); }
                 ui.end_row();
             });
         });
     }));
     if let Some(m) = theme {
-        app.theme_mode = m.to_string();
-        app.theme = crate::theme::detect_mode(m);
-        crate::theme::apply_style(ctx, &app.theme);
+        app.ui.theme_mode = m.to_string();
+        app.ui.theme = crate::theme::for_mode(m, &app.ui.desktop);
+        crate::theme::apply_style(ctx, &app.ui.theme);
     }
     if let Some(code) = lang {
         putiacnc_core::i18n::set_language(&code);
         crate::prefs::modify(|s| s.language = Some(code.clone()));
-        app.prefs.language = Some(code);
+        app.ui.prefs.language = Some(code);
     }
-    if close { app.prefs_open = false; }
+    if close { app.ui.win.prefs = false; }
 }

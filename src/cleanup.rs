@@ -37,7 +37,7 @@ pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
         if !is_open_path(l) { continue; }
         let v = pts(l);
         ends.push((i, false, v[0]));
-        ends.push((i, true, *v.last().unwrap()));
+        ends.push((i, true, v[v.len() - 1]));
     }
     ends.iter().enumerate().map(|(k, &(i, last, p))| {
         let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| m != k && loops[i].ops==loops[j].ops && !(i == j && last == jl) && dist(p, q) <= tol);
@@ -111,7 +111,7 @@ fn key(l: &LoopData) -> Vec<i64> {
     if l.closed() && n > 0 {
         // the same outline whichever point it starts at and whichever way it runs
         let norm = |v: &[[i64; 2]]| {
-            let k = (0..v.len()).min_by_key(|&i| v[i]).unwrap();
+            let k = (0..v.len()).min_by_key(|&i| v[i]).unwrap_or(0);
             let r: Vec<[i64; 2]> = v[k..].iter().chain(v[..k].iter()).copied().collect();
             flat(&r)
         };
@@ -153,7 +153,7 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
                 let v = pts(l);
                 let mut keep: Vec<P> = Vec::with_capacity(v.len());
                 for q in v { if keep.last().is_none_or(|p| dist(*p, q) > 1e-6) { keep.push(q); } }
-                if l.closed() && keep.len() > 1 && dist(keep[0], *keep.last().unwrap()) <= 1e-6 { keep.pop(); }
+                if l.closed() && keep.len() > 1 && dist(keep[0], keep[keep.len() - 1]) <= 1e-6 { keep.pop(); }
                 if keep.len() * 2 != l.pts.len() { l.pts = keep.iter().flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64]).collect(); }
             }
             let degenerate = l.pts.len() < 4 || (l.closed() && l.pts.len() < 6) || outline_length(l) < o.tol.max(1e-6);
@@ -175,14 +175,14 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
     // join open paths whose ends meet
     if o.join {
         let ids: Vec<usize> = (0..n).filter(|&i| in_scope(i) && out[i].as_ref().is_some_and(|l| plain(l) && is_open_path(l))).collect();
-        let mut paths: Vec<Option<(Vec<P>, usize)>> = ids.iter().map(|&i| Some((pts(out[i].as_ref().unwrap()), i))).collect();
+        let mut paths: Vec<Option<(Vec<P>, usize)>> = ids.iter().map(|&i| out[i].as_ref().map(|l| (pts(l), i))).collect();
         let m = paths.len();
         let mut closed_set: Vec<usize> = Vec::new();
         for a in 0..m {
             loop {
                 let Some((pa, ia)) = paths[a].clone() else { break };
                 if closed_set.contains(&ia) { break; }
-                let tail = *pa.last().unwrap();
+                let tail = pa[pa.len() - 1];
                 // a path whose two ends meet is closed
                 if pa.len() >= 3 && dist(pa[0], tail) <= o.tol {
                     closed_set.push(ia);
@@ -194,13 +194,13 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
                     if b == a { continue; }
                     let Some((pb, jb)) = &paths[b] else { continue };
                     if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
-                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, *pb.last().unwrap()));
+                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
                     if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }
                 }
                 // or its own start continues it (the pieces are in the other order)
                 let Some((b, rev, _)) = best else { break };
-                let (mut pb, _) = paths[b].take().unwrap();
+                let Some((mut pb, _)) = paths[b].take() else { break };
                 if rev { pb.reverse(); }
                 let mut merged = pa;
                 // the shared point is kept once
@@ -221,19 +221,19 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
             loop {
                 let Some((pa, ia)) = paths[a].clone() else { break };
                 if closed_set.contains(&ia) { break; }
-                let tail = *pa.last().unwrap();
+                let tail = pa[pa.len() - 1];
                 if pa.len() >= 3 && dist(pa[0], tail) <= o.tol { closed_set.push(ia); break; }
                 let mut best: Option<(usize, bool, f64)> = None;
                 for b in 0..m {
                     if b == a { continue; }
                     let Some((pb, jb)) = &paths[b] else { continue };
                     if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
-                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, *pb.last().unwrap()));
+                    let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
                     if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }
                 }
                 let Some((b, rev, _)) = best else { break };
-                let (mut pb, _) = paths[b].take().unwrap();
+                let Some((mut pb, _)) = paths[b].take() else { break };
                 if rev { pb.reverse(); }
                 let mut merged = pa;
                 // the two ends are one point: the first piece's stays
@@ -247,8 +247,8 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
             match paths[k].take() {
                 None => { out[i] = None; }
                 Some((mut v, _)) => {
-                    let l = out[i].as_mut().unwrap();
-                    let close = v.len() >= 3 && dist(v[0], *v.last().unwrap()) <= o.tol;
+                    let Some(l) = out[i].as_mut() else { continue };
+                    let close = v.len() >= 3 && dist(v[0], v[v.len() - 1]) <= o.tol;
                     if close { v.pop(); l.c = 1; report.closed += 1; }
                     l.pts = v.iter().flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64]).collect();
                 }

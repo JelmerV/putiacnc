@@ -4,19 +4,19 @@ use putiacnc_core::i18n::tr;
 
 /// A length in the unit the app shows.
 fn len(app: &App, v: f64) -> String {
-    if app.disp_in { format!("{} in", crate::widgets::fmt_inch(v / 25.4, crate::widgets::inch_decimals(1), app.frac_in)) } else { format!("{} mm", trim_zeros(v)) }
+    if app.ui.disp_in { format!("{} in", crate::widgets::fmt_inch(v / 25.4, crate::widgets::inch_decimals(1), app.ui.frac_in)) } else { format!("{} mm", trim_zeros(v)) }
 }
 fn trim_zeros(v: f64) -> String { let t = format!("{:.2}", v); t.trim_end_matches('0').trim_end_matches('.').to_string() }
 
 pub(super) fn paint_measure(app: &App, painter: &egui::Painter, view: &View, hover_w: Option<[f64; 2]>, shift: bool) {
-    let a = match app.measure.first() { Some(a) => *a, None => return };
-    let b = if app.measure.len() >= 2 { app.measure[1] } else {
+    let a = match app.canvas.measure.first() { Some(a) => *a, None => return };
+    let b = if app.canvas.measure.len() >= 2 { app.canvas.measure[1] } else {
         let Some(h) = hover_w else { return };
         let mut q = app.snap(h);
         if shift { if (q[0] - a[0]).abs() >= (q[1] - a[1]).abs() { q[1] = a[1]; } else { q[0] = a[0]; } }
         q
     };
-    let th = app.theme;
+    let th = app.ui.theme;
     let col = if th.dark { Color32::from_rgb(255, 211, 74) } else { Color32::from_rgb(200, 110, 0) };
     let st = Stroke::new(2.0_f32, col);
     let faint = Stroke::new(1.0_f32, col.gamma_multiply(0.6));

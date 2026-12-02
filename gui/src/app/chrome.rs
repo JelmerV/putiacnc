@@ -1,0 +1,229 @@
+//! Window chrome state owned by `App.ui`: preferences, workspaces, theme, side panels, 3D view state,
+//! banners/notes, display units, open modal windows, and lifecycle flags.
+use crate::app::{session, Action, Dlg, Level, NoteUntil, RightTab};
+use std::collections::BTreeSet;
+
+/// Which of the app's own windows are open. Every field is a window (or the confirmation before one), and they are
+/// grouped because they are opened, closed and tested by the same kind of code — the menu, the shortcuts, the window
+/// itself — and because a flat list of twelve `*_open` flags in `Chrome` reads as noise between the preferences and the
+/// job state.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Windows {
+    /// The export window (how to split the program).
+    pub export: bool,
+    /// The question before exporting while there are toolpath warnings, and the warnings the person already said
+    /// "Export anyway" to (a hash, see `checks_key`).
+    pub export_warn: bool,
+    /// The warnings list.
+    pub checks: bool,
+    /// The window with the estimated time split by operation.
+    pub time: bool,
+    /// The History window (Edit → History…).
+    pub history: bool,
+    /// The comparison with the saved version is open.
+    pub compare: bool,
+    pub shortcuts: bool,
+    pub about: bool,
+    /// The Preferences window is open.
+    pub prefs: bool,
+    pub tools: bool,
+    pub machines: bool,
+    /// The "Test post" window of the selected machine.
+    pub test_post: bool,
+}
+
+pub struct Chrome {
+    // Preferences & workspaces
+    /// What is remembered between runs: the live values and what is on disk.
+    pub prefs: crate::prefs::Settings,
+    pub prefs_saved: crate::prefs::Settings,
+    /// The saved window state still being applied at start (see `sync_prefs`).
+    pub win_restore: Option<session::WinRestore>,
+    /// The window arrangement of each project (`putiacnc_core::workspace`), what was last written for the open one and since when it differs.
+    pub workspaces: putiacnc_core::workspace::Store,
+    pub ws_written: Option<putiacnc_core::workspace::Workspace>,
+    pub ws_dirty: Option<std::time::Instant>,
+
+    // Theme
+    pub desktop: crate::theme::Desktop,
+    pub theme: crate::theme::Theme,
+    pub theme_checked: std::time::Instant,
+    pub theme_job: Option<crate::jobs::Job<crate::theme::Desktop>>,
+    /// The Preferences choice of theme: "system", "light" or "dark".
+    pub theme_mode: String,
+
+    // Layout, panels & 3D view
+    pub show_left: bool,
+    pub show_right: bool,
+    /// Panels hidden for now because the window is too narrow for them (left, right); `show_left` / `show_right` keep what the user chose.
+    pub squeezed: (bool, bool),
+    pub tab: RightTab,
+    pub view_tab: crate::view3d::ViewTab,
+    pub v3: crate::view3d::State,
+    /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
+    pub collapsed: BTreeSet<i64>,
+    /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
+    pub op_sel: BTreeSet<i64>,
+
+    // Banners, status & system info
+    pub error: Option<String>,
+    /// Unread main-thread crash report from the previous run (`crash.rs`).
+    pub crash_report: Option<std::path::PathBuf>,
+    /// The level of the banner message; it counts only while `error` still holds exactly that text, otherwise the message is an error.
+    pub banner_level: Option<(Level, String)>,
+    /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
+    pub note: Option<String>,
+    /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
+    /// banner as soon as the problem is fixed.
+    pub notes: Vec<(NoteUntil, String)>,
+    /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
+    pub empty_ops: Vec<i64>,
+    /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
+    pub esc_request: bool,
+    pub last_title: String,
+    /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
+    pub gl_info: String,
+    pub about_icon: Option<eframe::egui::TextureHandle>,
+
+    // Units & display preferences
+    pub imperial: bool,
+    /// Lengths are shown (and typed) in inches; stored values stay in mm.
+    pub disp_in: bool,
+    /// Inch fields show fractions of an inch (3/16) where the value is one to 1/64.
+    pub frac_in: bool,
+    /// Decimals of a typical length field in inches, and the smallest fraction of an inch (see `widgets::set_inch_precision`).
+    pub inch_dec: usize,
+    /// Decimals shown by a typical length field in millimetres (Preferences).
+    pub mm_dec: usize,
+    pub frac_den: u32,
+    /// The display units the grid size was last set for (see `sync_grid_units`).
+    pub grid_units_in: Option<bool>,
+    /// Preferences: the navigation hints under the 2D and 3D views are shown.
+    pub show_hints: bool,
+    /// Preferences: the explanatory sentences in the operation cards are shown.
+    pub show_card_notes: bool,
+    /// The operation cards show their advanced options (Preferences file `op_advanced`; the toggle in any card switches it for all).
+    pub show_op_advanced: bool,
+    /// Speed unit (index into `SPEED_UNITS`) of the tool library window and the custom feeds block: one for each view of the lengths (mm, in).
+    pub tool_speed_mm: usize,
+    pub tool_speed_in: usize,
+
+    // Dialogs & app lifecycle
+    pub pending: Option<Action>,
+    /// A file dialog running on its own thread (so the window keeps answering the compositor).
+    pub dlg: Option<Dlg>,
+    /// Action to carry on with once a Save As dialog has saved the project.
+    pub after_save: Option<Action>,
+    pub quit_ok: bool,
+    pub want_quit: bool,
+    /// Which of the app's windows are open.
+    pub win: Windows,
+    /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
+    /// `checks_key`). These belong to the export window but outlive it, so they stay here.
+    pub export_split: putiacnc_core::split::Split,
+    pub export_ack: u64,
+    /// The warning picked in the list: drawn larger in the 3D preview.
+    pub check_sel: Option<usize>,
+    /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
+    pub delete_ask: Option<BTreeSet<usize>>,
+    pub commands: crate::commands::State,
+    pub setup: crate::setup::Wizard,
+    pub tour: crate::tour::Tour,
+    pub updater: crate::update::Updater,
+    pub recovery: crate::recovery::State,
+}
+
+impl Chrome {
+    pub fn new() -> Self {
+        let desktop = crate::theme::read_desktop();
+        let theme = crate::theme::for_mode("system", &desktop);
+        Self {
+            prefs: Default::default(),
+            prefs_saved: Default::default(),
+            win_restore: None,
+            workspaces: crate::wsui::load(),
+            ws_written: None,
+            ws_dirty: None,
+
+            desktop,
+            theme,
+            theme_checked: std::time::Instant::now(),
+            theme_job: None,
+            theme_mode: "system".into(),
+
+            show_left: true,
+            show_right: true,
+            squeezed: (false, false),
+            tab: RightTab::Ops,
+            view_tab: crate::view3d::ViewTab::Design,
+            v3: Default::default(),
+            collapsed: BTreeSet::new(),
+            op_sel: BTreeSet::new(),
+
+            error: None,
+            crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)),
+            banner_level: None,
+            note: None,
+            notes: Vec::new(),
+            empty_ops: Vec::new(),
+            esc_request: false,
+            last_title: String::new(),
+            gl_info: String::new(),
+            about_icon: None,
+
+            imperial: false,
+            disp_in: false,
+            frac_in: false,
+            inch_dec: 4,
+            mm_dec: 2,
+            frac_den: 64,
+            grid_units_in: None,
+            show_hints: true,
+            show_card_notes: true,
+            show_op_advanced: false,
+            tool_speed_mm: 0,
+            tool_speed_in: 3,
+
+            pending: None,
+            dlg: None,
+            after_save: None,
+            quit_ok: false,
+            want_quit: false,
+            win: Default::default(),
+            export_split: Default::default(),
+            export_ack: 0,
+            check_sel: None,
+            delete_ask: None,
+            commands: Default::default(),
+            setup: Default::default(),
+            tour: Default::default(),
+            updater: crate::update::Updater::new(),
+            recovery: Default::default(),
+        }
+    }
+
+    /// Shows `msg` in the banner at the given level.
+    pub fn say(&mut self, level: Level, msg: String) {
+        self.banner_level = Some((level, msg.clone()));
+        self.error = Some(msg);
+    }
+
+    /// The level of the message now in the banner.
+    pub fn banner_level_now(&self) -> Level {
+        match (&self.banner_level, &self.error) {
+            (Some((l, m)), Some(e)) if m == e => *l,
+            _ => Level::Error,
+        }
+    }
+
+    /// The speed unit shown for tools: the one chosen for the current view of the lengths (name, mm/min per unit).
+    pub fn tool_speed(&self) -> (&'static str, f64) {
+        let i = if self.disp_in { self.tool_speed_in } else { self.tool_speed_mm };
+        putiacnc_core::toollib::SPEED_UNITS[i.min(putiacnc_core::toollib::SPEED_UNITS.len() - 1)]
+    }
+
+    /// The setting `tool_speed` reads, for the "Speeds in" box to change.
+    pub fn tool_speed_slot(&mut self) -> &mut usize {
+        if self.disp_in { &mut self.tool_speed_in } else { &mut self.tool_speed_mm }
+    }
+}

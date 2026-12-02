@@ -2,12 +2,12 @@
 //! offers to download it. An AppImage can replace itself; other builds open the release page.
 //! Nothing is contacted unless the user chooses "Check for updates" (or turns on the startup check).
 use putiacnc_core::i18n::{tr, tr_f};
-use crate::app::App;
+use crate::app::Chrome;
 use crate::icons::Icon;
 use crate::panels::dlg_button;
+use crate::jobs::{Job, Poll};
 use eframe::egui;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,59 +64,53 @@ pub struct Updater {
     pub status: Status,
     pub open: bool,
     pub auto: bool,
-    rx: Option<Receiver<Msg>>,
+    job: Option<Job<Msg>>,
     /// Startup check: stay quiet unless there is something to show.
     silent: bool,
 }
 
 impl Updater {
     pub fn new() -> Self {
-        Updater { status: Status::Idle, open: false, auto: load_auto(), rx: None, silent: false }
+        Updater { status: Status::Idle, open: false, auto: load_auto(), job: None, silent: false }
     }
 
-    pub fn check(&mut self, silent: bool) {
+    pub fn check(&mut self, ctx: &egui::Context, silent: bool) {
         if matches!(self.status, Status::Checking | Status::Downloading(_)) { return; }
         self.status = Status::Checking;
         self.silent = silent;
-        let (tx, rx) = channel();
-        self.rx = Some(rx);
-        std::thread::spawn(move || { let _ = tx.send(Msg::Checked(fetch_latest())); });
+        self.job = Some(Job::spawn(ctx, "update-check", || Msg::Checked(fetch_latest())));
     }
 
-    fn download(&mut self, r: Release) {
+    fn download(&mut self, ctx: &egui::Context, r: Release) {
         let Some((_, url)) = r.asset.clone() else { return };
         let Some(target) = self_update_target() else { return };
         self.status = Status::Downloading(r);
-        let (tx, rx) = channel();
-        self.rx = Some(rx);
-        std::thread::spawn(move || { let _ = tx.send(Msg::Downloaded(install(&url, &target))); });
+        self.job = Some(Job::spawn(ctx, "update-download", move || Msg::Downloaded(install(&url, &target))));
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.rx else { return };
-        match rx.try_recv() {
-            Ok(Msg::Checked(res)) => {
-                self.rx = None;
+    pub fn poll(&mut self) {
+        let Some(job) = &self.job else { return };
+        match job.poll() {
+            Poll::Ready(Msg::Checked(res)) => {
+                self.job = None;
                 self.status = match res {
                     Ok(None) => Status::NoReleases,
                     Ok(Some(r)) if is_newer(&r.version, CURRENT) => { self.open = true; Status::Available(r) }
                     Ok(Some(_)) => Status::UpToDate,
                     Err(e) => { if !self.silent { self.open = true; } Status::Failed(e) }
                 };
-                ctx.request_repaint();
             }
-            Ok(Msg::Downloaded(res)) => {
-                self.rx = None;
+            Poll::Ready(Msg::Downloaded(res)) => {
+                self.job = None;
                 let rel = match std::mem::replace(&mut self.status, Status::Idle) { Status::Downloading(r) => Some(r), _ => None };
                 self.status = match (res, rel) {
                     (Ok(()), Some(r)) => Status::Installed(r),
                     (Err(e), _) => Status::Failed(e),
                     _ => Status::Idle,
                 };
-                ctx.request_repaint();
             }
-            Err(TryRecvError::Empty) => ctx.request_repaint_after(Duration::from_millis(150)),
-            Err(TryRecvError::Disconnected) => { self.rx = None; self.status = Status::Failed(tr("The update check stopped unexpectedly.").into()); }
+            Poll::Running => {}
+            Poll::Lost => { self.job = None; self.status = Status::Failed(tr("The update check stopped unexpectedly.").into()); }
         }
     }
 }
@@ -169,18 +163,24 @@ pub fn can_self_update(r: &Release) -> bool {
 fn install(url: &str, target: &std::path::Path) -> Result<(), String> {
     use std::io::Read;
     let resp = agent(120)?.get(url).call().map_err(|e| tr_f("Download failed: {e}", &[("e", &e)]))?;
-    let tmp = target.with_extension("AppImage.new");
-    let res = (|| -> Result<(), String> {
-        let mut f = std::fs::File::create(&tmp).map_err(|e| tr_f("Cannot write next to the AppImage: {e}", &[("e", &e)]))?;
-        let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), &mut f).map_err(|e| tr_f("Download failed: {e}", &[("e", &e)]))?;
-        if n < 1024 * 1024 { return Err(tr("The downloaded file is too small to be the app.").into()); }
-        drop(f);
+    enum ErrKind { Io(std::io::Error), Msg(String) }
+    impl From<std::io::Error> for ErrKind { fn from(e: std::io::Error) -> Self { Self::Io(e) } }
+    putiacnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
+        let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), f)
+            .map_err(|e| ErrKind::Msg(tr_f("Download failed: {e}", &[("e", &e)])))?;
+        if n < 1024 * 1024 {
+            return Err(ErrKind::Msg(tr("The downloaded file is too small to be the app.").into()));
+        }
         #[cfg(unix)]
-        { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?; }
-        std::fs::rename(&tmp, target).map_err(|e| tr_f("Could not replace the AppImage: {e}", &[("e", &e)]))
-    })();
-    if res.is_err() { let _ = std::fs::remove_file(&tmp); }
-    res
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }).map_err(|e| match e {
+        ErrKind::Msg(m) => m,
+        ErrKind::Io(e) => tr_f("Could not replace the AppImage: {e}", &[("e", &e)]),
+    })
 }
 
 // ---------------------------------------------------------------------------- pure helpers
@@ -218,9 +218,9 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 
 // ---------------------------------------------------------------------------- window
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    let accent = app.theme.accent;
-    let up = &mut app.updater;
+pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
+    let accent = chrome.theme.accent;
+    let up = &mut chrome.updater;
     if !up.open { return; }
     let (mut do_check, mut do_download, mut close) = (false, None::<Release>, false);
     let mut auto = up.auto;
@@ -274,8 +274,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if auto != up.auto { up.auto = auto; save_auto(auto); }
-    if do_check { up.check(false); }
-    if let Some(r) = do_download { up.download(r); }
+    if do_check { up.check(ctx, false); }
+    if let Some(r) = do_download { up.download(ctx, r); }
     if close { up.open = false; }
 }
 

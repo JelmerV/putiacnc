@@ -9,25 +9,28 @@ windows take as parameters, so features and phase sessions stop colliding in `ma
 or a file format, except one, decided by the maintainer: project files stop embedding a copy of the G-code that nothing reads. The spec's "The
 review, claim by claim" says, for each point of the review, whether it applies, and where.
 
-**Status: proposed (29 Nov 2026), not started.** The decisions at the end of the spec are to be confirmed by the maintainer first.
+**Status: done (phases 0–6 implemented on branch `app-architecture`).**
 The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint is in the spec's "Roadmap".
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: baseline | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | open |
-| 1: safe writes | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | open |
-| 2a: jobs | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | open |
-| 2b: no waiting | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | open |
-| 3a: shared data | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | open |
-| 3b: drawing at scale | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | open |
-| 4: scenes | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | open |
-| 5a: document | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | open |
-| 5b–5e: parts | `Toolpaths`, `Libraries`, `ToolWindows`, `CanvasState` and `Chrome`, as decided after 5a | | no behaviour change; the `&mut App` allowlist shrinks | open |
-| 6: lints | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | open |
+| [0: baseline](phase-0-baseline.md) | The spec's measurements as `perf.rs` cases, reference screenshots, lint tests with today's counts | | only new tests | done |
+| [1: safe writes](phase-1-safe-writes.md) | `persist::write_atomic` for every file, the write times measured with `fsync`; panic hook and crash banner | | persist and lint tests; goldens unchanged | done |
+| [2a: jobs](phase-2a-jobs.md) | `Job<T>` and every worker on it; `Arc<Output>`; no timed polling; the idle tick as `housekeeping`; the theme check as a job on it | | the `thread::spawn` lint; theme and repaint-delay tests | done |
+| [2b: no waiting](phase-2b-no-waiting.md) | Save without waiting (the embedded G-code dropped); Export and Setup sheet from a snapshot, buttons waiting with a reason | | frames under 50 ms while exporting during a generation | done |
+| [3a: shared data](phase-3a-shared-data.md) | `Relief.hm` behind `Arc`; shared generation input | | file format unchanged | done |
+| [3b: drawing at scale](phase-3b-drawing-at-scale.md) | `edit_ver`; cached object rows; the 2D toolpath step by step (runs, half-pixel merge, a cached mesh only if needed) | | 5,000 shapes ≤ 33 ms a frame | done |
+| [4: scenes](phase-4-scenes.md) | `PUTIACNC_*` hooks out of `gui/src/app/` into `scenes.rs`; `App::new` unchanged | | screenshot sweep identical | done |
+| [5a: document](phase-5a-document.md) | `Document` out of `App`, as a pilot for the split | | no behaviour change; a report for the decision on 5b–5e | done |
+| [5b: toolpaths](phase-5b-toolpaths.md) | `Toolpaths` out of `App`, clamp hits computed in core | | no behaviour change; allowlist 106 → 100 | done |
+| [5c: libraries](phase-5c-libraries.md) | `Libraries` out of `App` | | no behaviour change; allowlist 100 → 89 | done |
+| [5d: tool windows](phase-5d-tool-windows.md) | `ToolWindows` out of `App` (`OffsetTool`, `CombineTool`, `AlignTool` grouped) | | no behaviour change; allowlist 89 → 81 | done |
+| [5e: canvas & chrome](phase-5e-canvas-chrome.md) | `CanvasState` and `Chrome` out of `App` (`App` now 8 part fields) | | no behaviour change; allowlist 81 → 67 | done |
+| [6: lints](phase-6-lints.md) | `unwrap_used` and `expect_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | done |
 
-Next: confirm the spec's decisions, then phase 0. Start from the spec's "Background" (the measurements to make permanent).
+Next: none (all phases complete; `src/toolpath.rs` keeps its local `#[allow(clippy::unwrap_used)]` until the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint moves it).
 
 ## Decisions
 
@@ -44,8 +47,20 @@ Next: confirm the spec's decisions, then phase 0. Start from the spec's "Backgro
 
 ## Where the code lives
 
-Filled in as phases land; the target shape is in the spec ("Architecture", "The parts of `App`").
+- **Atomic persistence**: `src/persist.rs`, enforced by `tests/persist_lint.rs`.
+- **Crash reports & banner**: `gui/src/crash.rs`.
+- **Background jobs & housekeeping**: `gui/src/jobs.rs`, `gui/src/app/session.rs` (`housekeeping`), `gui/src/theme.rs`.
+- **Memos & cached 2D meshes**: `gui/src/memo.rs`, `gui/src/canvas/mod.rs`, `gui/src/objlist.rs`.
+- **Startup scene hooks**: `gui/src/scenes.rs` (`Scenes::from_env`, `App::with`).
+- **Parts of `App`**:
+  - `gui/src/app/document.rs` (`Document`, zero `egui`)
+  - `gui/src/app/toolpaths.rs` (`Toolpaths`, `ToolpathState`, `ToolpathJobs`, `ExportJobs`, `Findings`, clamp hits via `src/checks.rs::clamp_hits`)
+  - `gui/src/app/libraries.rs` (`Libraries`)
+  - `gui/src/app/tool_windows.rs` (`ToolWindows`, `OffsetTool`, `CombineTool`, `AlignTool`)
+  - `gui/src/app/canvas_state.rs` (`CanvasState`, `Overlays`, `SnapGrid`, `ShapeOptions`)
+  - `gui/src/app/chrome.rs` (`Chrome`, `Windows`)
+- **Clippy & architecture lints**: `clippy.toml`, `gui/src/app_lint.rs`.
 
 ## Open problems carried forward
 
-None yet. The spec's "Open questions" lists what the phases must decide.
+- `src/toolpath.rs` keeps a local `#[allow(clippy::unwrap_used)]` on `pub mod toolpath;` in `src/lib.rs` (and two local `too_many_arguments` allows) until the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint refactors it.

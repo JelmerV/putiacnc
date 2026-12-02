@@ -2,11 +2,11 @@
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
 use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::widgets::Tip;
-use crate::app::App;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use putiacnc_core::bitmap::{Bitmap, Mode, Opts};
 use putiacnc_core::svg::Imported;
-use std::sync::{mpsc, Arc};
+use crate::jobs::{Job, Poll};
+use std::sync::Arc;
 
 type Traced = Result<Imported, String>;
 
@@ -22,7 +22,7 @@ pub struct TraceTool {
     /// The settings changed since the running trace (or the shown one) was started.
     pub dirty: bool,
     /// The trace running on a worker thread (one at a time); its answer arrives here.
-    pub rx: Option<mpsc::Receiver<Traced>>,
+    pub job: Option<Job<Traced>>,
     /// When the running trace started: the busy sign over the preview only shows once the wait is long enough to notice.
     pub started: Option<std::time::Instant>,
     pub err: Option<String>,
@@ -45,7 +45,7 @@ impl TraceTool {
                 self.bm = Some(Arc::new(bm));
                 self.tex = None;
                 self.result = None;
-                self.rx = None; self.started = None; // an answer still on its way for the previous picture is dropped
+                self.job = None; self.started = None; // an answer still on its way for the previous picture is dropped
                 self.dirty = true;
                 self.err = None;
                 self.link = None;
@@ -57,38 +57,39 @@ impl TraceTool {
     pub fn take_error(&mut self) -> Option<String> { self.err.take() }
 
     /// A trace is running or waiting to start: what is shown does not match the settings yet.
-    pub fn working(&self) -> bool { self.dirty || self.rx.is_some() }
+    pub fn working(&self) -> bool { self.dirty || self.job.is_some() }
 
     /// Collect a finished trace and start the next one when the settings changed meanwhile. The window never waits for a trace.
     fn pump(&mut self, ctx: &egui::Context) {
-        if let Some(rx) = &self.rx {
-            match rx.try_recv() {
-                Ok(r) => { self.result = Some(r); self.rx = None; self.started = None; }
-                Err(mpsc::TryRecvError::Disconnected) => { self.rx = None; self.started = None; }
-                Err(mpsc::TryRecvError::Empty) => {}
+        if let Some(job) = &self.job {
+            match job.poll() {
+                Poll::Ready(r) => { self.result = Some(r); self.job = None; self.started = None; }
+                Poll::Lost => { self.job = None; self.started = None; }
+                Poll::Running => {}
             }
         }
-        if self.dirty && self.rx.is_none() {
+        if self.dirty && self.job.is_none() {
             if let Some(bm) = self.bm.clone() {
-                let (tx, rx) = mpsc::channel();
-                let (opts, ctx2) = (self.opts.clone(), ctx.clone());
-                self.rx = Some(rx);
+                let opts = self.opts.clone();
                 self.started = Some(std::time::Instant::now());
                 self.dirty = false;
-                std::thread::spawn(move || { let _ = tx.send(bm.trace(&opts)); ctx2.request_repaint(); });
+                self.job = Some(Job::spawn(ctx, "trace", move || bm.trace(&opts)));
             }
         }
-        if self.rx.is_some() { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
     }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if let Some(e) = app.trace.take_error() { app.say(crate::app::Level::Error, e); }
-    if !app.trace.open { return; }
+pub enum Action {
+    Error(String),
+    Place { imp: Imported, name: String, origin: Option<[f64; 2]> },
+}
+
+pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
+    if let Some(e) = t.take_error() { return Some(Action::Error(e)); }
+    if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
     {
-        let t = &mut app.trace;
-        let Some(bm) = t.bm.clone() else { t.open = false; return };
+        let Some(bm) = t.bm.clone() else { t.open = false; return None };
         if t.tex.is_none() {
             let px = bm.luma.iter().map(|&v| Color32::from_gray(v)).collect();
             t.tex = Some(ctx.load_texture("trace_src", egui::ColorImage { size: [bm.w, bm.h], pixels: px }, egui::TextureOptions::LINEAR));
@@ -108,7 +109,6 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(dw);
         if crate::csd::dialog_header(ui, tr("Import bitmap"), true) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-        let t = &mut app.trace;
         let (bw, bh) = t.bm.as_ref().map(|b| (b.w as f32, b.h as f32)).unwrap_or((1.0, 1.0));
         // the picture, dimmed, with the traced outlines on top
         let size = Vec2::new(dw, (dw * bh / bw).min(ph));
@@ -208,27 +208,31 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(count > 0 && !app.trace.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if app.trace.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
+            if ui.add_enabled(count > 0 && !t.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if t.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
             if ui.button(tr("Cancel")).clicked() { cancel = true; }
         });
         });
     }));
     if place {
-        if let Some(Ok(imp)) = app.trace.result.take() {
-            let name = app.trace.name.clone();
-            if let (Some((bx, by, bw)), Some(bm)) = (app.trace.link, app.trace.bm.clone()) {
+        let mut out = None;
+        if let Some(Ok(imp)) = t.result.take() {
+            let name = t.name.clone();
+            let origin = if let (Some((bx, by, bw)), Some(bm)) = (t.link, t.bm.clone()) {
                 // the lower-left corner of the traced area, on the backdrop
-                let (x0, _, _, y1) = bm.region(&app.trace.opts);
+                let (x0, _, _, y1) = bm.region(&t.opts);
                 let k = bw / bm.w as f64;
-                app.place_origin = Some([bx + x0 as f64 * k, by + (bm.h - y1) as f64 * k]);
-            }
-            app.place_import(imp, name);
-            app.place_origin = None;
+                Some([bx + x0 as f64 * k, by + (bm.h - y1) as f64 * k])
+            } else {
+                None
+            };
+            out = Some(Action::Place { imp, name, origin });
         }
-        app.trace.open = false;
-        app.trace.tex = None;
-        app.trace.bm = None;
-        app.trace.rx = None;
+        t.open = false;
+        t.tex = None;
+        t.bm = None;
+        t.job = None;
+        return out;
     }
-    if cancel { app.trace.open = false; app.trace.tex = None; app.trace.bm = None; app.trace.rx = None; }
+    if cancel { t.open = false; t.tex = None; t.bm = None; t.job = None; }
+    None
 }

@@ -110,29 +110,29 @@ impl ArrayTool {
 impl App {
     /// Turns a live grid array into independent shapes.
     pub fn flatten_array(&mut self, id: i64) {
-        if !self.project.data.arrays.iter().any(|g| g.id == id) { return; }
-        self.hist.record_named(&self.project.data, tr("Flatten grid array"));
-        let added = arrays::flatten(&mut self.project.data, id);
-        if self.array.editing == Some(id) { self.array.editing = None; }
-        self.sel.extend(added);
+        if !self.doc.project.data.arrays.iter().any(|g| g.id == id) { return; }
+        self.doc.hist.record_named(&self.doc.project.data, tr("Flatten grid array"));
+        let added = arrays::flatten(&mut self.doc.project.data, id);
+        if self.tools.array.editing == Some(id) { self.tools.array.editing = None; }
+        self.doc.sel.extend(added);
         self.touch();
     }
 
     /// Ends a live grid array, keeping only its originals.
     pub fn remove_array(&mut self, id: i64) {
-        if !self.project.data.arrays.iter().any(|g| g.id == id) { return; }
-        self.hist.record_named(&self.project.data, tr("Remove grid array"));
-        arrays::remove(&mut self.project.data, id);
-        if self.array.editing == Some(id) { self.array.editing = None; }
+        if !self.doc.project.data.arrays.iter().any(|g| g.id == id) { return; }
+        self.doc.hist.record_named(&self.doc.project.data, tr("Remove grid array"));
+        arrays::remove(&mut self.doc.project.data, id);
+        if self.tools.array.editing == Some(id) { self.tools.array.editing = None; }
         self.touch();
     }
 
     /// Adds copies of the selected shapes (or creates/updates a live grid array), keeping the originals. Returns a message when nothing was made.
     pub fn array_selection(&mut self) -> Option<String> {
-        if self.sel.is_empty() { return Some(tr("Select one or more shapes first.").into()); }
-        let a = &self.array;
-        let src: Vec<usize> = self.sel.iter().copied().filter(|&i| i < self.project.data.loops.len()).collect();
-        let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.project.data.loops[i])) else { return Some(tr("Nothing to copy.").into()) };
+        if self.doc.sel.is_empty() { return Some(tr("Select one or more shapes first.").into()); }
+        let a = &self.tools.array;
+        let src: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| i < self.doc.project.data.loops.len()).collect();
+        let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.project.data.loops[i])) else { return Some(tr("Nothing to copy.").into()) };
         if !a.along && !a.circular {
             let g = a.grid();
             let total = g.cell_count();
@@ -144,42 +144,42 @@ impl App {
                 return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &copies_n), ("max", &MAX_COPIES)]));
             }
             if a.virtual_array {
-                if let Some(id) = a.editing.filter(|id| self.project.data.arrays.iter().any(|x| x.id == *id)) {
+                if let Some(id) = a.editing.filter(|id| self.doc.project.data.arrays.iter().any(|x| x.id == *id)) {
                     if total <= 1 {
-                        self.hist.record_named(&self.project.data, tr("Remove grid array"));
-                        arrays::remove(&mut self.project.data, id);
+                        self.doc.hist.record_named(&self.doc.project.data, tr("Remove grid array"));
+                        arrays::remove(&mut self.doc.project.data, id);
                     } else {
-                        self.hist.record_named(&self.project.data, tr("Grid array"));
-                        if let Some(slot) = self.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
+                        self.doc.hist.record_named(&self.doc.project.data, tr("Grid array"));
+                        if let Some(slot) = self.doc.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
                     }
                 } else {
-                    self.hist.record_named(&self.project.data, tr("Grid array"));
-                    arrays::create(&mut self.project.data, &src, g);
+                    self.doc.hist.record_named(&self.doc.project.data, tr("Grid array"));
+                    arrays::create(&mut self.doc.project.data, &src, g);
                 }
                 self.touch();
                 return None;
             }
             // real (non-virtual) grid array: bake the copies directly into the drawing
-            if let Some(id) = a.editing.filter(|id| self.project.data.arrays.iter().any(|x| x.id == *id)) {
-                self.hist.record_named(&self.project.data, tr("Flatten grid array"));
-                if let Some(slot) = self.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
-                let added = arrays::flatten(&mut self.project.data, id);
-                self.sel.extend(added);
+            if let Some(id) = a.editing.filter(|id| self.doc.project.data.arrays.iter().any(|x| x.id == *id)) {
+                self.doc.hist.record_named(&self.doc.project.data, tr("Flatten grid array"));
+                if let Some(slot) = self.doc.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
+                let added = arrays::flatten(&mut self.doc.project.data, id);
+                self.doc.sel.extend(added);
                 self.touch();
                 return None;
             }
-            let mut cps = arrays::place(&self.project.data.loops, &src, &g);
-            self.hist.record_named(&self.project.data, tr("Array and copy"));
-            let mut gc = shapes::GroupCopies::new(&self.project.data.loops);
+            let mut cps = arrays::place(&self.doc.project.data.loops, &src, &g);
+            self.doc.hist.record_named(&self.doc.project.data, tr("Array and copy"));
+            let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
             let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
             let mut at = None;
             for cp in cps.iter_mut() {
                 if at != Some((cp.cell.col, cp.cell.row)) { gc.next_batch(); texts.clear(); at = Some((cp.cell.col, cp.cell.row)); }
                 gc.apply(&mut cp.shape);
-                cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(&mut self.project.data, k)));
+                cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(&mut self.doc.project.data, k)));
             }
-            let r = arrays::push_copies(&mut self.project.data, cps);
-            self.sel = src.iter().copied().chain(r).collect();
+            let r = arrays::push_copies(&mut self.doc.project.data, cps);
+            self.doc.sel = src.iter().copied().chain(r).collect();
             self.touch();
             return None;
         }
@@ -187,8 +187,8 @@ impl App {
         enum Step { Turn(f64), Shift(f64, f64), Place(f64, f64, f64) }
         let mut steps: Vec<Step> = Vec::new();
         if a.along {
-            let Some(pi) = a.path.filter(|&i| i < self.project.data.loops.len()) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
-            let pl = &self.project.data.loops[pi];
+            let Some(pi) = a.path.filter(|&i| i < self.doc.project.data.loops.len()) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
+            let pl = &self.doc.project.data.loops[pi];
             let mut v = shapes::points(pl);
             if pl.closed() && v.len() > 2 { v.push(v[0]); }
             let lens: Vec<f64> = v.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
@@ -234,41 +234,41 @@ impl App {
         if steps.len() * src.len() > MAX_COPIES { return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &(steps.len() * src.len())), ("max", &MAX_COPIES)])); }
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        self.hist.record_named(&self.project.data, tr("Array and copy"));
-        let first_new = self.project.data.loops.len();
-        let mut gc = shapes::GroupCopies::new(&self.project.data.loops);
+        self.doc.hist.record_named(&self.doc.project.data, tr("Array and copy"));
+        let first_new = self.doc.project.data.loops.len();
+        let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
         for st in &steps {
             gc.next_batch();
-            let start = self.project.data.loops.len();
+            let start = self.doc.project.data.loops.len();
             for &i in &src {
-                let mut l = self.project.data.loops[i].clone();
+                let mut l = self.doc.project.data.loops[i].clone();
                 gc.apply(&mut l);
                 match st {
                     Step::Shift(dx, dy) => shapes::translate(&mut l, *dx, *dy),
                     Step::Turn(th) => shapes::rotate_about(&mut l, cx, cy, *th),
                     Step::Place(dx, dy, th) => { if th.abs() > 1e-9 { shapes::rotate_about(&mut l, c0[0], c0[1], *th); } shapes::translate(&mut l, *dx, *dy) }
                 }
-                self.project.data.loops.push(l);
+                self.doc.project.data.loops.push(l);
             }
-            for (k, &i) in src.iter().enumerate() { shapes::tabs_copy(&mut self.project.data.ops, i, start + k); }
+            for (k, &i) in src.iter().enumerate() { shapes::tabs_copy(&mut self.doc.project.data.ops, i, start + k); }
         }
-        self.sel = src.iter().copied().chain(first_new..self.project.data.loops.len()).collect();
+        self.doc.sel = src.iter().copied().chain(first_new..self.doc.project.data.loops.len()).collect();
         self.touch();
         None
     }
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.array.open { app.ghost.clear_if("array"); if app.tool_note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tool_note = None; } return; }
-    if let Some(id) = app.array.editing {
-        if !app.project.data.arrays.iter().any(|g| g.id == id) { app.array.editing = None; }
+    if !app.tools.array.open { app.canvas.ghost.clear_if("array"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tools.note = None; } return; }
+    if let Some(id) = app.tools.array.editing {
+        if !app.doc.project.data.arrays.iter().any(|g| g.id == id) { app.tools.array.editing = None; }
     }
-    if !app.array.centre_set {
-        let s = &app.project.data.stock;
-        (app.array.cx, app.array.cy, app.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
+    if !app.tools.array.centre_set {
+        let s = &app.doc.project.data.stock;
+        (app.tools.array.cx, app.tools.array.cy, app.tools.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
     }
     {
-        let a = &app.array;
+        let a = &app.tools.array;
         let flags = (a.centres as u64)
             | ((a.mir_col_x as u64) << 1) | ((a.mir_col_y as u64) << 2)
             | ((a.mir_row_x as u64) << 3) | ((a.mir_row_y as u64) << 4)
@@ -283,9 +283,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.preview("array", &params, |x| x.array_selection());
     }
     // the window already says what to select; the preview's own message would repeat it
-    let pnote = app.ghost.note_of("array").filter(|_| !app.sel.is_empty()).map(String::from);
-    let n = app.sel.len();
-    let path_len = app.project.data.loops.len();
+    let pnote = app.canvas.ghost.note_of("array").filter(|_| !app.doc.sel.is_empty()).map(String::from);
+    let n = app.doc.sel.len();
+    let path_len = app.doc.project.data.loops.len();
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -303,11 +303,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else { tr_n(n as u64, "{n} shape selected.", "{n} shapes selected.") });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.array.along { 2 } else { app.array.circular as usize });
-            if let Some(i) = c { app.array.circular = i == 1; app.array.along = i == 2; if i != 2 { app.array.picking = false; } }
+            let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });
+            if let Some(i) = c { app.tools.array.circular = i == 1; app.tools.array.along = i == 2; if i != 2 { app.tools.array.picking = false; } }
         });
         ui.add_space(6.0);
-        let a = &mut app.array;
+        let a = &mut app.tools.array;
         let field = |ui: &mut egui::Ui, v: &mut f64, lo: f64, hi: f64, dec: usize, unit: &str| {
             if unit == "mm" { crate::widgets::len(ui, [70.0, 24.0], v, lo, hi, 0.25, dec, ""); ui.weak(crate::widgets::len_unit(ui)); }
             else {
@@ -381,7 +381,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             crate::widgets::check(ui, &mut a.rotate, tr("Turn the copies")).tip(if a.along { tr("Off: the copies keep their orientation. On: they turn to follow the direction of the path") } else { tr("Off: the copies keep their orientation and only move round the circle") });
         }
         let editing_id = a.editing.filter(|_| !a.circular && !a.along);
-        let mine = app.tool_note.as_ref().filter(|(k, _)| *k == "array").map(|(_, m)| m);
+        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "array").map(|(_, m)| m);
         if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -393,20 +393,20 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             }
             if ui.button(tr("Close")).clicked() { close = true; }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
+                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
             });
         });
         });
     }));
     if apply {
-        app.ghost.clear();
+        app.canvas.ghost.clear();
         if app.run_tool("array", |a| a.array_selection()) {
-            app.array.load_from(&app.project.data, &app.sel);
+            app.tools.array.load_from(&app.doc.project.data, &app.doc.sel);
         }
     }
-    if let Some(id) = flatten { app.ghost.clear(); app.flatten_array(id); }
-    if let Some(id) = remove_id { app.ghost.clear(); app.remove_array(id); }
-    if close { app.array.open = false; app.array.picking = false; }
+    if let Some(id) = flatten { app.canvas.ghost.clear(); app.flatten_array(id); }
+    if let Some(id) = remove_id { app.canvas.ghost.clear(); app.remove_array(id); }
+    if close { app.tools.array.open = false; app.tools.array.picking = false; }
 }
 
 #[cfg(test)]
@@ -415,53 +415,53 @@ mod tests {
 
     fn app_with_rect() -> App {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        a.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
-        a.sel = [0].into_iter().collect();
+        a.doc.project.data.loops.clear();
+        a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
+        a.doc.sel = [0].into_iter().collect();
         a
     }
 
     #[test]
     fn grid_makes_rows_and_columns() {
         let mut a = app_with_rect();
-        a.array.virtual_array = false;
-        a.array.cols = 3.0; a.array.rows = 2.0; a.array.gap_x = 5.0; a.array.gap_y = 2.0;
+        a.tools.array.virtual_array = false;
+        a.tools.array.cols = 3.0; a.tools.array.rows = 2.0; a.tools.array.gap_x = 5.0; a.tools.array.gap_y = 2.0;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.project.data.loops.len(), 6);
-        assert_eq!(a.sel.len(), 6);
-        let b = shapes::bbox_many(a.project.data.loops.iter()).unwrap();
+        assert_eq!(a.doc.project.data.loops.len(), 6);
+        assert_eq!(a.doc.sel.len(), 6);
+        let b = shapes::bbox_many(a.doc.project.data.loops.iter()).unwrap();
         assert!((b[2] - (3.0 * 10.0 + 2.0 * 5.0)).abs() < 1e-3 && (b[3] - (2.0 * 4.0 + 2.0)).abs() < 1e-3, "{b:?}");
     }
 
     #[test]
     fn live_grid_updates_and_flattens() {
         let mut a = app_with_rect();
-        a.array.cols = 2.0; a.array.rows = 2.0; a.array.gap_x = 5.0; a.array.gap_y = 2.0; a.array.row_shift = 3.0;
+        a.tools.array.cols = 2.0; a.tools.array.rows = 2.0; a.tools.array.gap_x = 5.0; a.tools.array.gap_y = 2.0; a.tools.array.row_shift = 3.0;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.project.data.arrays.len(), 1);
-        assert_eq!(a.project.data.loops.len(), 1);
-        let id = a.project.data.arrays[0].id;
-        assert_eq!(arrays::expand(&a.project.data).loops.len(), 4);
-        a.array.load_from(&a.project.data, &a.sel);
-        assert_eq!(a.array.editing, Some(id));
-        a.array.cols = 3.0;
+        assert_eq!(a.doc.project.data.arrays.len(), 1);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
+        let id = a.doc.project.data.arrays[0].id;
+        assert_eq!(arrays::expand(&a.doc.project.data).loops.len(), 4);
+        a.tools.array.load_from(&a.doc.project.data, &a.doc.sel);
+        assert_eq!(a.tools.array.editing, Some(id));
+        a.tools.array.cols = 3.0;
         assert!(a.run_tool("array", |x| x.array_selection()));
-        assert_eq!(arrays::expand(&a.project.data).loops.len(), 6);
+        assert_eq!(arrays::expand(&a.doc.project.data).loops.len(), 6);
         a.flatten_array(id);
-        assert!(a.project.data.arrays.is_empty());
-        assert_eq!(a.project.data.loops.len(), 6);
+        assert!(a.doc.project.data.arrays.is_empty());
+        assert_eq!(a.doc.project.data.loops.len(), 6);
     }
 
     #[test]
     fn circle_spaces_copies_evenly() {
         let mut a = app_with_rect();
-        a.array.circular = true; a.array.count = 4.0; a.array.angle = 360.0; a.array.cx = 5.0; a.array.cy = -20.0; a.array.centre_set = true;
+        a.tools.array.circular = true; a.tools.array.count = 4.0; a.tools.array.angle = 360.0; a.tools.array.cx = 5.0; a.tools.array.cy = -20.0; a.tools.array.centre_set = true;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.project.data.loops.len(), 4);
+        assert_eq!(a.doc.project.data.loops.len(), 4);
         // turned copies are polygons, not rectangles
-        assert!(a.project.data.loops[1].rc.is_none());
+        assert!(a.doc.project.data.loops[1].rc.is_none());
         // the copy 180 degrees round sits on the other side of the centre
-        let b = shapes::bbox(&a.project.data.loops[2]).unwrap();
+        let b = shapes::bbox(&a.doc.project.data.loops[2]).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 5.0).abs() < 1e-2 && ((b[1] + b[3]) / 2.0 - (-42.0)).abs() < 1e-2, "{b:?}");
     }
 
@@ -470,12 +470,12 @@ mod tests {
         let mut a = app_with_rect();
         // an L-shaped open path: 100 along X, then 100 up
         let l = shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
-        a.project.data.loops.push(l);
-        a.array.along = true; a.array.path = Some(1); a.array.pcount = 3.0; a.array.rotate = true;
+        a.doc.project.data.loops.push(l);
+        a.tools.array.along = true; a.tools.array.path = Some(1); a.tools.array.pcount = 3.0; a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.project.data.loops.len(), 5);
+        assert_eq!(a.doc.project.data.loops.len(), 5);
         // the last copy sits at the path's end and has turned a quarter turn
-        let b = shapes::bbox(&a.project.data.loops[4]).unwrap();
+        let b = shapes::bbox(&a.doc.project.data.loops[4]).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 100.0).abs() < 1e-2 && ((b[1] + b[3]) / 2.0 - 150.0).abs() < 1e-2, "{b:?}");
         assert!((b[2] - b[0] - 4.0).abs() < 1e-2 && (b[3] - b[1] - 10.0).abs() < 1e-2, "{b:?}");
     }
@@ -483,32 +483,32 @@ mod tests {
     #[test]
     fn a_path_must_be_chosen() {
         let mut a = app_with_rect();
-        a.array.along = true;
+        a.tools.array.along = true;
         assert!(a.array_selection().unwrap().contains("Pick the path"));
     }
 
     #[test]
     fn nothing_selected_or_too_many_is_refused() {
         let mut a = app_with_rect();
-        a.sel.clear();
+        a.doc.sel.clear();
         assert!(a.array_selection().is_some());
-        a.sel = [0].into_iter().collect();
-        a.array.cols = 100.0; a.array.rows = 100.0;
+        a.doc.sel = [0].into_iter().collect();
+        a.tools.array.cols = 100.0; a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));
-        assert_eq!(a.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.loops.len(), 1);
     }
 
     #[test]
     fn an_apply_that_changes_nothing_talks_in_the_window_not_the_banner() {
         let mut a = app_with_rect();
-        a.array.cols = 1.0; a.array.rows = 1.0;
+        a.tools.array.cols = 1.0; a.tools.array.rows = 1.0;
         let changed = a.run_tool("array", |a| a.array_selection());
         assert!(!changed);
-        assert!(a.error.is_none(), "banner: {:?}", a.error);
-        assert!(a.tool_note.as_ref().is_some_and(|(k, m)| *k == "array" && m.contains("Nothing to copy")));
+        assert!(a.ui.error.is_none(), "banner: {:?}", a.ui.error);
+        assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "array" && m.contains("Nothing to copy")));
         // a working apply clears the note and changes the drawing
-        a.array.cols = 2.0;
+        a.tools.array.cols = 2.0;
         assert!(a.run_tool("array", |a| a.array_selection()));
-        assert!(a.tool_note.is_none());
+        assert!(a.tools.note.is_none());
     }
 }

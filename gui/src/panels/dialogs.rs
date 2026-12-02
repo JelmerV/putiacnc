@@ -26,10 +26,10 @@ pub fn dlg_button(ui: &mut Ui, icon: Icon, text: &str, fill: Option<Color32>, fg
 }
 
 pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(action) = app.pending.clone() else { return };
+    let Some(action) = app.ui.pending.clone() else { return };
     let mut choice = 0; // 1 save, 2 discard, 3 cancel
-    let dark = app.theme.dark;
-    let accent = app.theme.accent;
+    let dark = app.ui.theme.dark;
+    let accent = app.ui.theme.accent;
     let red = crate::msg::colour(crate::app::Level::Error, dark);
     let amber = crate::msg::colour(crate::app::Level::Warning, dark);
     let name = app.file_name();
@@ -68,11 +68,11 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { choice = 3; }
     match choice {
         1 => {
-            if app.path.trim().is_empty() { app.after_save = Some(action); app.pending = None; app.save_as_dialog(); }
-            else { app.save(); if !app.modified { app.perform(action); } }
+            if app.doc.path.trim().is_empty() { app.ui.after_save = Some(action); app.ui.pending = None; app.save_as_dialog(); }
+            else { app.save(); if !app.doc.dirty() { app.perform(action); } }
         }
         2 => app.perform(action),
-        3 => { app.pending = None; app.quit_ok = false; }
+        3 => { app.ui.pending = None; app.ui.quit_ok = false; }
         _ => {}
     }
 }
@@ -80,24 +80,29 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
-        let status=app.recovery.status(app.modified,&app.path,app.prefs.autosave_enabled.unwrap_or(true));
-        let short=if app.modified{tr("Unsaved changes")}else if app.path.is_empty(){tr("New project")}else{tr("Saved")};
-        crate::compareui::status_label(ui, app, short, &status);
+        let status=app.ui.recovery.status(app.doc.dirty(),&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
+        crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status);
         ui.separator();
-        crate::checkui::chip(ui, app);
+        crate::checkui::chip(ui, &app.tp);
         // a generation that takes a moment shows itself; quick ones (most) do not, so the bar does not flicker
-        let slow = app.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
+        let slow = app.tp.jobs.gen_started.is_some_and(|t| t.elapsed().as_millis() > 200);
         if slow {
             ui.add(egui::Spinner::new().size(12.0));
             ui.label(tr("generating…")).on_hover_text(tr("The figures after this are from the toolpath before your last change; they are replaced when the new one is ready"));
             ui.separator();
+            // On-screen spinner animation while generation runs past the 200 ms threshold.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        } else if let Some(started) = app.tp.jobs.gen_started {
+            // Wake once at the 200 ms threshold to show the spinner if generation is still running.
+            let left = std::time::Duration::from_millis(200).saturating_sub(started.elapsed());
+            if !left.is_zero() { ui.ctx().request_repaint_after(left); }
         }
-        match &app.output {
+        match &app.tp.state.output {
             Some(o) => {
                 // the plug pieces are cut too: they count towards the totals
                 let (mut tm, mut ct, mut cl, mut ln) = (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-                for pp in &app.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
+                for pp in &app.tp.state.pieces { tm += pp.output.time_min; ct += pp.output.cut_time_min; cl += pp.output.cut_len_mm; ln += pp.output.lines.len(); }
                 // figures of a toolpath being replaced are drawn faint
                 if slow { ui.visuals_mut().override_text_color = Some(ui.visuals().weak_text_color()); }
                 // the time opens its breakdown by operation
@@ -108,31 +113,31 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
                 ui.separator();
                 ui.label(tr_f("cut length {len}", &[("len", &crate::widgets::fmt_len(ui, cl))]));
                 ui.separator();
-                ui.label(tr_f("{n} lines, generated in {ms} ms", &[("n", &ln), ("ms", &format!("{:.0}", app.gen_ms))]));
+                ui.label(tr_f("{n} lines, generated in {ms} ms", &[("n", &ln), ("ms", &format!("{:.0}", app.tp.state.gen_ms))]));
             }
             // the first toolpath of a project is still being worked out: the spinner says so
-            None if app.gen_stale() && app.gen_error.is_none() => {}
-            None if app.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
-            None => { ui.label(crate::widgets::localize(ui, &app.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
+            None if app.gen_stale() && app.tp.state.gen_error.is_none() => {}
+            None if app.doc.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
+            None => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
         }
         ui.visuals_mut().override_text_color = None;
         ui.separator();
         {
-            use putiacnc_core::model::ProjectData;
-            let d = &app.project.data;
-            let n = ProjectData::object_count(&d.loops);
-            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &ProjectData::object_count(app.sel.iter().filter_map(|&i| d.loops.get(i))))]));
+            let n = app.total_object_count();
+            let sel_n = app.sel_info().obj_count;
+            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
         }
-        if let Some(msg) = app.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
+        if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
         let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::new("status_note")));
         if let Some((msg, t0)) = note {
             let age = ui.input(|i| i.time) - t0;
             if age < 6.0 {
                 ui.separator();
                 ui.label(egui::RichText::new(msg).strong());
+                // On-screen status note expiry timer (clears after 6 s).
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
             }
         }
     });
-    if toggle_time { app.time_open = !app.time_open; }
+    if toggle_time { app.ui.win.time = !app.ui.win.time; }
 }

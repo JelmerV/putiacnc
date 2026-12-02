@@ -31,10 +31,10 @@ type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a 
 type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a Option<Backdrop>, &'a Option<Relief>, &'a String, &'a i64, &'a i64);
 
 /// The project taken apart into the two parts an edit can touch. Every field is named (no `..`), so a new field of `ProjectData` does
-/// not compile until it is placed here, and in `restore`. The G-code and the operations the 3D preview hides are in neither part:
+/// not compile until it is placed here, and in `restore`. The operations the 3D preview hides are in neither part:
 /// changing them is not an undo step of its own.
 fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, gcode: _, hidden_ops: _ } = d;
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, hidden_ops: _ } = d;
     ((loops, groups, layers, active_layer, arrays), (stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid))
 }
 
@@ -144,15 +144,15 @@ impl History {
 /// Put back the part of `snap` that an edit of this kind changed; the other part stays as it is in `cur`. The parts are the ones
 /// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed.
 pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, gcode, hidden_ops } = snap;
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act, oid, hidden_ops } = snap;
     if kind != Kind::Project {
         cur.loops = loops; cur.groups = groups; cur.layers = layers; cur.active_layer = active_layer; cur.arrays = arrays;
     }
     if kind != Kind::Drawing {
         cur.stock = stock; cur.job = job; cur.machine = machine; cur.ops = ops; cur.tools = tools; cur.clamps = clamps;
         cur.backdrop = backdrop; cur.relief = relief; cur.notes = notes; cur.act = act; cur.oid = oid;
-        // not compared, but they go back with the operations they belong to, as they always have
-        cur.gcode = gcode; cur.hidden_ops = hidden_ops;
+        // not compared, but it goes back with the operations it belongs to, as it always has
+        cur.hidden_ops = hidden_ops;
     }
 }
 
@@ -169,8 +169,10 @@ mod tests {
         d
     }
 
+    type FieldEdit = (&'static str, Kind, fn(&mut ProjectData));
+
     /// One edit for every field the history compares, each changing only that field, with the part of the project it belongs to.
-    fn one_field_edits() -> Vec<(&'static str, Kind, fn(&mut ProjectData))> {
+    fn one_field_edits() -> Vec<FieldEdit> {
         vec![
             ("loops", Kind::Drawing, |d| d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))),
             ("groups", Kind::Drawing, |d| d.groups.push(ShapeGroup { id: 1, name: "logo.svg".into(), locked: false, text: None })),
@@ -184,7 +186,7 @@ mod tests {
             ("tools", Kind::Project, |d| d.tools[0].dia += 1.0),
             ("clamps", Kind::Project, |d| d.clamps.push(Clamp { x: 0.0, y: 0.0, w: 10.0, h: 10.0, height: 20.0 })),
             ("backdrop", Kind::Project, |d| d.backdrop = Some(Backdrop { name: "photo.png".into(), x: 0.0, y: 0.0, w: 100.0, aspect: 0.5, opacity: 0.4, visible: true, locked: false, img: "".into() })),
-            ("relief", Kind::Project, |d| d.relief = Some(Relief { name: "model.stl".into(), nx: 1, ny: 1, res: 1.0, zmax: 1.0, hm: String::new(), x: 0.0, y: 0.0, scale: 1.0, edge: false })),
+            ("relief", Kind::Project, |d| d.relief = Some(Relief { name: "model.stl".into(), nx: 1, ny: 1, res: 1.0, zmax: 1.0, hm: std::sync::Arc::from(""), x: 0.0, y: 0.0, scale: 1.0, edge: false })),
             ("notes", Kind::Project, |d| d.notes = "Use the 6 mm cutter".into()),
             ("act", Kind::Project, |d| d.act = 7),
             ("oid", Kind::Project, |d| d.oid = 7),
@@ -219,13 +221,12 @@ mod tests {
         let cur = project_with_a_circle();
         let mut snap = cur.clone();
         for (_, _, edit) in &edits { edit(&mut snap); }
-        snap.gcode = "G0 X0\n".into();
         snap.hidden_ops = vec![1];
         for kind in [Kind::Drawing, Kind::Project, Kind::Both] {
             let mut want = cur.clone();
             for (_, part, edit) in &edits { if kind == Kind::Both || kind == *part { edit(&mut want); } }
-            // not compared, but they go back with the operations
-            if kind != Kind::Drawing { want.gcode = snap.gcode.clone(); want.hidden_ops = snap.hidden_ops.clone(); }
+            // not compared, but it goes back with the operations
+            if kind != Kind::Drawing { want.hidden_ops = snap.hidden_ops.clone(); }
             let mut d = cur.clone();
             restore(&mut d, snap.clone(), kind);
             assert_eq!(d, want, "{kind:?}");

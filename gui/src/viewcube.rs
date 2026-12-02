@@ -107,13 +107,13 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
 
 /// Draws the cube and its two small buttons in the top right corner of `rect`, and acts on clicks and drags.
 pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let accent = app.theme.accent;
-    let text = app.theme.text();
+    let accent = app.ui.theme.accent;
+    let text = app.ui.theme.text();
     // what the pointer is over, explained to the left of the cube (a tooltip would run over the right panel)
     let mut tip: Option<&'static str> = None;
     let stk = app.v3_data().stock.clone();
     let asp = rect.width() / rect.height().max(1.0);
-    let fit = fit_dist(app.v3.yaw, app.v3.pitch, &stk, asp, app.v3.ortho);
+    let fit = fit_dist(app.ui.v3.yaw, app.ui.v3.pitch, &stk, asp, app.ui.v3.ortho);
     let mut zact = None;
     let mut fit_click = false;
     let shown = egui::Area::new(egui::Id::new("viewcube")).order(egui::Order::Middle).pivot(egui::Align2::RIGHT_TOP).fixed_pos(rect.right_top() + Vec2::new(-10.0, 10.0)).show(ctx, |ui| {
@@ -121,7 +121,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
             ui.set_min_width(crate::zoomcard::ROW3_W);
             let (area, resp) = ui.horizontal(|ui| { ui.add_space((crate::zoomcard::ROW3_W - SIZE) / 2.0); ui.allocate_exact_size(Vec2::new(SIZE, SIZE), Sense::click_and_drag()) }).inner;
-            let (yaw, pitch) = (app.v3.yaw, app.v3.pitch);
+            let (yaw, pitch) = (app.ui.v3.yaw, app.ui.v3.pitch);
             let list = cells(area.center(), SIZE * 0.5 / 1.85, yaw, pitch);
             let hover = resp.hover_pos().and_then(|p| list.iter().filter(|c| c.dir[2] >= 0).find(|c| inside(&c.quad, p)).map(|c| c.dir));
             let dragging = resp.dragged_by(egui::PointerButton::Primary);
@@ -141,18 +141,18 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             if hover.is_some() || dragging { ui.ctx().set_cursor_icon(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand }); }
             if dragging {
                 let d = resp.drag_delta();
-                app.v3.anim = None;
-                app.v3.yaw -= d.x * 0.008;
-                app.v3.pitch = (app.v3.pitch + d.y * 0.008).clamp(0.0, 1.57);
+                app.ui.v3.anim = None;
+                app.ui.v3.yaw -= d.x * 0.008;
+                app.ui.v3.pitch = (app.ui.v3.pitch + d.y * 0.008).clamp(0.0, 1.57);
             } else if resp.clicked() {
                 if let Some(d) = hover {
                     let (ty, tp) = angles_for(d);
                     let stk = app.v3_data().stock.clone();
                     let asp = rect.width() / rect.height().max(1.0);
-                    let dist = fit_dist(ty, tp, &stk, asp, app.v3.ortho);
+                    let dist = fit_dist(ty, tp, &stk, asp, app.ui.v3.ortho);
                     let tgt = [stk.w as f32 / 2.0, stk.h as f32 / 2.0, -(stk.t as f32) / 2.0];
-                    app.v3.anim = Some(Anim { from: (app.v3.yaw, app.v3.pitch, app.v3.dist, app.v3.target), to: (ty, tp, dist, tgt), t: 0.0 });
-                    app.v3.back = (stk.w * stk.w + stk.h * stk.h + stk.t * stk.t).sqrt() as f32 * 3.0 + 100.0;
+                    app.ui.v3.anim = Some(Anim { from: (app.ui.v3.yaw, app.ui.v3.pitch, app.ui.v3.dist, app.ui.v3.target), to: (ty, tp, dist, tgt), t: 0.0 });
+                    app.ui.v3.back = (stk.w * stk.w + stk.h * stk.h + stk.t * stk.t).sqrt() as f32 * 3.0 + 100.0;
                     ctx.request_repaint();
                 }
             }
@@ -161,28 +161,28 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(2.0);
                 let w = crate::zoomcard::BW3;
-                let (clicked, hov) = crate::zoomcard::segmented(ui, Vec2::new(w, 30.0), app.v3.ortho as usize, [crate::icons::Icon::Persp, crate::icons::Icon::Ortho]);
+                let (clicked, hov) = crate::zoomcard::segmented(ui, Vec2::new(w, 30.0), app.ui.v3.ortho as usize, [crate::icons::Icon::Persp, crate::icons::Icon::Ortho]);
                 let what = [putiacnc_core::i18n::tr("Perspective view: things farther away look smaller."), putiacnc_core::i18n::tr("Orthographic view: parallel lines stay parallel and sizes do not shrink with distance.")];
                 if let Some(h) = hov { tip = Some(what[h]); }
-                if let Some(c) = clicked { app.v3.ortho = c == 1; }
+                if let Some(c) = clicked { app.ui.v3.ortho = c == 1; }
                 ui.add_space(10.0);
                 let r = crate::zoomcard::button(ui, Vec2::new(w, 30.0), false, putiacnc_core::i18n::tr("Fit the stock in view (F)"), |p, rc, fg| crate::icons::paint_icon(p, crate::icons::Icon::Fit, rc.center(), fg, 0.8));
                 if r.clicked() { fit_click = true; }
             });
             // zoom out and in, the zoom level and Fit, in the same card
             ui.add_space(2.0);
-            zact = crate::zoomcard::row(ui, "zoomcard3d", fit / app.v3.dist.max(1e-3), false, Vec2::new(30.0, 30.0), crate::zoomcard::ROW3_W - 2.0 * 30.0 - 2.0 * 4.0, 4.0);
+            zact = crate::zoomcard::row(ui, "zoomcard3d", fit / app.ui.v3.dist.max(1e-3), false, Vec2::new(30.0, 30.0), crate::zoomcard::ROW3_W - 2.0 * 30.0 - 2.0 * 4.0, 4.0);
         });
     });
-    let mine = app.view_tab != crate::view3d::ViewTab::Split || app.pointer_in_3d(ctx);
+    let mine = app.ui.view_tab != crate::view3d::ViewTab::Split || app.pointer_in_3d(ctx);
     let key_fit = mine && ctx.input(|i| i.key_pressed(egui::Key::F) && !i.modifiers.command && !i.modifiers.alt) && !ctx.wants_keyboard_input();
-    let act = zact.or_else(|| fit_click.then_some(crate::zoomcard::Act::Fit)).or_else(|| if mine { crate::zoomcard::keys(ctx) } else { None }).or_else(|| (std::mem::take(&mut app.fit3d_pending) || key_fit).then_some(crate::zoomcard::Act::Fit));
+    let act = zact.or_else(|| fit_click.then_some(crate::zoomcard::Act::Fit)).or_else(|| if mine { crate::zoomcard::keys(ctx) } else { None }).or_else(|| (std::mem::take(&mut app.canvas.fit3d_pending) || key_fit).then_some(crate::zoomcard::Act::Fit));
     match act {
-        Some(crate::zoomcard::Act::By(f)) => { app.v3.anim = None; app.v3.dist = (app.v3.dist / f).clamp(5.0, 20000.0); }
-        Some(crate::zoomcard::Act::To(t)) => { app.v3.anim = None; app.v3.dist = (fit / t.max(1e-3)).clamp(5.0, 20000.0); }
+        Some(crate::zoomcard::Act::By(f)) => { app.ui.v3.anim = None; app.ui.v3.dist = (app.ui.v3.dist / f).clamp(5.0, 20000.0); }
+        Some(crate::zoomcard::Act::To(t)) => { app.ui.v3.anim = None; app.ui.v3.dist = (fit / t.max(1e-3)).clamp(5.0, 20000.0); }
         Some(crate::zoomcard::Act::Fit) => {
             let tgt = [stk.w as f32 / 2.0, stk.h as f32 / 2.0, -(stk.t as f32) / 2.0];
-            app.v3.anim = Some(Anim { from: (app.v3.yaw, app.v3.pitch, app.v3.dist, app.v3.target), to: (app.v3.yaw, app.v3.pitch, fit, tgt), t: 0.0 });
+            app.ui.v3.anim = Some(Anim { from: (app.ui.v3.yaw, app.ui.v3.pitch, app.ui.v3.dist, app.ui.v3.target), to: (app.ui.v3.yaw, app.ui.v3.pitch, fit, tgt), t: 0.0 });
         }
         None => {}
     }

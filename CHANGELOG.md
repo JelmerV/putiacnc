@@ -38,9 +38,10 @@ designing is quicker: shared geometry, named objects, presets and a review befor
   value.
 - **Finding things and undoing them**: a command palette (Ctrl+K); named undo steps ("Resize rectangle") with a preview of what undo
   changes; every greyed-out control says why it cannot be used.
-- **Saving and exporting**: projects save as `.putia` (`.putiacnc` and `.json` projects still open); a quiet save state and the age
-  of the recovery copy; a comparison with the last saved version; each project reopens with the workspace it was left in; a review of
-  the stock, zero, operations, tools, time and warnings before exporting.
+- **Saving and exporting**: projects save as `.putia` (`.putiacnc` and `.json` projects still open) and no longer embed a copy of
+  the G-code (use Export G-code to write `.nc` files; older projects with an embedded `gcode` key still open); a quiet save state
+  and the age of the recovery copy; a comparison with the last saved version; each project reopens with the workspace it was left in;
+  a review of the stock, zero, operations, tools, time and warnings before exporting.
 
 ### Post processors per machine
 

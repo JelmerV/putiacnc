@@ -3,80 +3,80 @@ use putiacnc_core::i18n::{tr};
 use super::*;
 
 pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    if !matches!(app.mode, Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse | Mode::Trim) || app.tab_edit.is_some() || app.node_edit.is_some() { return; }
-    let _bar = egui::Area::new(egui::Id::new("tool_options")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.palette_extra)).show(ctx, |ui| {
+    if !matches!(app.canvas.mode, Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse | Mode::Trim) || app.canvas.tab_edit.is_some() || app.canvas.node_edit.is_some() { return; }
+    let _bar = egui::Area::new(egui::Id::new("tool_options")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.canvas.palette_extra)).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
           ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
-            if app.mode == Mode::Point {
-                if ui.selectable_label(!app.point_ring && !app.point_grid, tr("Point")).clicked() { app.point_ring = false; app.point_grid = false; }
-                if ui.selectable_label(app.point_ring, tr("Bolt circle")).clicked() { app.point_ring = true; app.point_grid = false; }
-                if ui.selectable_label(app.point_grid, tr("Grid")).clicked() { app.point_grid = true; app.point_ring = false; }
-                if app.point_grid {
+            if app.canvas.mode == Mode::Point {
+                if ui.selectable_label(!app.canvas.shapes.point_ring && !app.canvas.shapes.point_grid, tr("Point")).clicked() { app.canvas.shapes.point_ring = false; app.canvas.shapes.point_grid = false; }
+                if ui.selectable_label(app.canvas.shapes.point_ring, tr("Bolt circle")).clicked() { app.canvas.shapes.point_ring = true; app.canvas.shapes.point_grid = false; }
+                if ui.selectable_label(app.canvas.shapes.point_grid, tr("Grid")).clicked() { app.canvas.shapes.point_grid = true; app.canvas.shapes.point_ring = false; }
+                if app.canvas.shapes.point_grid {
                     ui.add_space(6.0);
                     ui.label(tr("Columns"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.grid_cols, 1.0, 100.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.grid_cols, 1.0, 100.0, 0.2, 0, "");
                     ui.add_space(8.0);
                     ui.label(tr("Rows"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.grid_rows, 1.0, 100.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.grid_rows, 1.0, 100.0, 0.2, 0, "");
                 }
-                if app.point_ring {
+                if app.canvas.shapes.point_ring {
                     ui.add_space(6.0);
                     ui.label(tr("Holes"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.point_count, 1.0, 200.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.point_count, 1.0, 200.0, 0.2, 0, "");
                     ui.add_space(8.0);
                     ui.label(tr("Sweep"));
                     ui.add_space(6.0);
-                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
+                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.canvas.shapes.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
                     ui.add_space(2.0);
                     ui.weak("°");
                 }
             }
-            if app.mode == Mode::Polygon {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Polygon"), tr("Star")], ["", ""], app.poly_star as usize);
+            if app.canvas.mode == Mode::Polygon {
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Polygon"), tr("Star")], ["", ""], app.canvas.shapes.poly_star as usize);
                 if let Some(i) = c {
-                    if i == 0 { app.poly_star = false; if app.poly_sides == 5.0 { app.poly_sides = 6.0; } } else { app.poly_star = true; if app.poly_sides == 6.0 { app.poly_sides = 5.0; } }
+                    if i == 0 { app.canvas.shapes.poly_star = false; if app.canvas.shapes.poly_sides == 5.0 { app.canvas.shapes.poly_sides = 6.0; } } else { app.canvas.shapes.poly_star = true; if app.canvas.shapes.poly_sides == 6.0 { app.canvas.shapes.poly_sides = 5.0; } }
                 }
                 ui.add_space(6.0);
-                ui.label(if app.poly_star { tr("Points") } else { tr("Sides") });
+                ui.label(if app.canvas.shapes.poly_star { tr("Points") } else { tr("Sides") });
                 ui.add_space(6.0);
-                crate::widgets::num(ui, [44.0, 24.0], &mut app.poly_sides, 3.0, 64.0, 0.2, 0, "");
-                if app.poly_star {
+                crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.poly_sides, 3.0, 64.0, 0.2, 0, "");
+                if app.canvas.shapes.poly_star {
                     ui.add_space(6.0);
                     ui.label(tr("Inner"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [48.0, 24.0], &mut app.poly_inner, 5.0, 95.0, 0.5, 0, "");
+                    crate::widgets::num(ui, [48.0, 24.0], &mut app.canvas.shapes.poly_inner, 5.0, 95.0, 0.5, 0, "");
                     ui.add_space(2.0);
                     ui.weak("%");
                 }
             }
-            if app.mode == Mode::Ellipse {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Ellipse"), tr("Circle")], [tr("Drag a bounding box"), tr("Drag from the centre, or type the centre and size")], app.circle_mode as usize);
-                if let Some(i) = c { app.circle_mode = i == 1; app.dyn_in = None; }
-                if app.circle_mode {
+            if app.canvas.mode == Mode::Ellipse {
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Ellipse"), tr("Circle")], [tr("Drag a bounding box"), tr("Drag from the centre, or type the centre and size")], app.canvas.shapes.circle_mode as usize);
+                if let Some(i) = c { app.canvas.shapes.circle_mode = i == 1; app.canvas.dyn_in = None; }
+                if app.canvas.shapes.circle_mode {
                     ui.add_space(8.0);
-                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Radius"), tr("Diameter")], ["", ""], app.circle_diam as usize);
-                    if let Some(i) = c { app.circle_diam = i == 1; app.dyn_in = None; }
+                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Radius"), tr("Diameter")], ["", ""], app.canvas.shapes.circle_diam as usize);
+                    if let Some(i) = c { app.canvas.shapes.circle_diam = i == 1; app.canvas.dyn_in = None; }
                 }
             }
-            if app.mode == Mode::Trim {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Trim"), tr("Extend")], [tr("Remove the part of a shape between the nearest crossings"), tr("Run the end of an open line on to the next shape")], app.trim_extend as usize);
-                if let Some(i) = c { app.trim_extend = i == 1; }
+            if app.canvas.mode == Mode::Trim {
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Trim"), tr("Extend")], [tr("Remove the part of a shape between the nearest crossings"), tr("Run the end of an open line on to the next shape")], app.canvas.shapes.trim_extend as usize);
+                if let Some(i) = c { app.canvas.shapes.trim_extend = i == 1; }
             }
-            if app.mode == Mode::Rect {
+            if app.canvas.mode == Mode::Rect {
                 ui.label(tr("Corner radius"));
                 ui.add_space(6.0);
-                crate::widgets::len(ui, [56.0, 24.0], &mut app.rect_radius, 0.0, 500.0, 0.1, 2, "");
+                crate::widgets::len(ui, [56.0, 24.0], &mut app.canvas.shapes.rect_radius, 0.0, 500.0, 0.1, 2, "");
                 ui.add_space(2.0);
                 ui.weak(crate::widgets::len_unit(ui));
             }
           });
         });
     });
-    app.bars_bottom = app.bars_bottom.max(_bar.response.rect.bottom());
+    app.canvas.bars_bottom = app.canvas.bars_bottom.max(_bar.response.rect.bottom());
 }
 
 // ------------------------------------------------------------------- overlays
@@ -95,27 +95,27 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         _ => &[],
     };
     for &(m, icon, tip) in tools {
-        if icon_button(ui, icon, app.mode == m, true, tip).clicked() { set_mode(app, m); }
+        if icon_button(ui, icon, app.canvas.mode == m, true, tip).clicked() { set_mode(app, m); }
     }
     if g == 2 {
-        if crate::icons::icon_button_why(ui, Icon::Combine, app.combine_open, putiacnc_core::why::combine(&app.project.data, &app.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
-        crate::align::button(ui, app);
+        if crate::icons::icon_button_why(ui, Icon::Combine, app.tools.combine.open, putiacnc_core::why::combine(&app.doc.project.data, &app.doc.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
+        if crate::align::button(ui, &app.doc, &mut app.tools.align) { app.open_tool_window(crate::app::ToolWin::Align); }
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if crate::icons::icon_button_why(ui, Icon::Fillet, app.corners.open, putiacnc_core::why::corners(&app.project.data, &app.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if crate::icons::icon_button_why(ui, Icon::Offset, app.offset_open, putiacnc_core::why::offset(&app.project.data, &app.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
-        if crate::icons::icon_button_why(ui, Icon::Array, app.array.open, putiacnc_core::why::selection(&app.project.data, &app.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, putiacnc_core::why::corners(&app.doc.project.data, &app.doc.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Offset, app.tools.offset.open, putiacnc_core::why::offset(&app.doc.project.data, &app.doc.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
+        if crate::icons::icon_button_why(ui, Icon::Array, app.tools.array.open, putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
-        let undo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
-        let redo_tip = match app.hist.next_label(&app.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
-        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.hist.can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
-        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.hist.can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
+        let undo_tip = match app.doc.hist.next_label(&app.doc.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
+        let redo_tip = match app.doc.hist.next_label(&app.doc.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
+        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.doc.hist.can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.doc.hist.can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 
 pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac: f32) {
-    app.canvas_right = rect.right();
-    app.canvas_left = rect.left();
+    app.canvas.canvas_right = rect.right();
+    app.canvas.canvas_left = rect.left();
     // tool palette
     let pal = egui::Area::new(egui::Id::new("palette")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 10.0)).show(ctx, |ui| {
         // a narrow canvas wraps the palette onto a second row instead of running under the side panel
@@ -148,35 +148,35 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
     });
     // the bars under the palette move down when it wraps (46 px is one row)
     crate::tour::note(ctx, "tools", pal.response.rect);
-    app.palette_extra = (pal.response.rect.height() - 46.0).max(0.0);
+    app.canvas.palette_extra = (pal.response.rect.height() - 46.0).max(0.0);
     // where the tool dialogs open: under the palette and whatever option bar is showing, at the same left edge
-    app.bars_bottom = pal.response.rect.bottom();
+    app.canvas.bars_bottom = pal.response.rect.bottom();
     // the zoom card never moves: top right, level with the first palette row (the palette leaves room for it)
     let card_y = rect.top() + 10.0;
     let (zact, _) = crate::zoomcard::show(ctx, "zoomcard2d", egui::Order::Middle, Pos2::new(rect.right() - 10.0, card_y), zoom_frac);
-    if zact.is_some() { app.zoom_act = zact; }
+    if zact.is_some() { app.canvas.zoom_act = zact; }
     tool_options_bar(ctx, app, rect);
-    if app.tab_edit.is_some() { tab_bar(ctx, app, rect); } else if app.node_edit.is_some() { /* the Edit points window */ } else { selection_bar(ctx, app, rect); }
+    if app.canvas.tab_edit.is_some() { tab_bar(ctx, app, rect); } else if app.canvas.node_edit.is_some() { /* the Edit points window */ } else { selection_bar(ctx, app, rect); }
     // hint line
-    let hint = if app.node_edit.is_some() { tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes") } else if app.tab_edit.is_some() { tr("Click an outline to add a tab \u{b7} right-click removes one") } else { match app.mode {
+    let hint = if app.canvas.node_edit.is_some() { tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes") } else if app.canvas.tab_edit.is_some() { tr("Click an outline to add a tab \u{b7} right-click removes one") } else { match app.canvas.mode {
         Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
         Mode::Select => tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan"),
         Mode::Node => tr("Click a shape to edit its points"),
         Mode::Line => tr("Click points \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
         Mode::Rect => tr("Drag to draw · Shift: square · Alt: from centre"),
-        Mode::Ellipse => if app.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
+        Mode::Ellipse => if app.canvas.shapes.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
         Mode::Point => tr("Click to place a drill point \u{b7} Grid and Bolt circle above"),
         Mode::Polygon => tr("Drag from the centre \u{b7} Shift points it up \u{b7} sides above"),
         Mode::Text => tr("Type the text, then click where it starts"),
         Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Esc clears"),
-        Mode::Trim => if app.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
+        Mode::Trim => if app.canvas.shapes.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
     } };
-    if app.trace.open || app.clean.open { return; } // a dialog covers that part of the canvas
-    let hint = if app.array.open && app.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
-    let hint = if app.dyn_in.is_some() { tr("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels") } else { hint };
+    if app.tools.trace.open || app.tools.clean.open { return; } // a dialog covers that part of the canvas
+    let hint = if app.tools.array.open && app.tools.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
+    let hint = if app.canvas.dyn_in.is_some() { tr("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels") } else { hint };
     // the navigation hint (selecting, moving, panning) can be hidden in Preferences; a tool's instructions always show
-    let nav = matches!(app.mode, Mode::Select) && app.node_edit.is_none() && app.tab_edit.is_none() && !(app.array.open && app.array.picking) && app.dyn_in.is_none();
-    if nav && !app.show_hints { return; }
+    let nav = matches!(app.canvas.mode, Mode::Select) && app.canvas.node_edit.is_none() && app.canvas.tab_edit.is_none() && !(app.tools.array.open && app.tools.array.picking) && app.canvas.dyn_in.is_none();
+    if nav && !app.ui.show_hints { return; }
     egui::Area::new(egui::Id::new("hint")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + Vec2::new(12.0, -28.0)).interactable(false).show(ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));
         // wrapped onto more lines in a narrow window, as in the 3D view (it grows upwards from the bottom of the drawing)
@@ -233,8 +233,8 @@ fn submenu(ctx: &egui::Context, ui: &mut Ui, key: &str, label: &str, items: &[&s
 }
 
 pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
-    let Some(pos) = app.ctx_menu else { return };
-    if app.sel.is_empty() || app.mode != Mode::Select { app.ctx_menu = None; return; }
+    let Some(pos) = app.canvas.ctx_menu else { return };
+    if app.doc.sel.is_empty() || app.canvas.mode != Mode::Select { app.canvas.ctx_menu = None; return; }
     use crate::app::ToolWin;
     let locked = app.sel_locked();
     let mut close = false;
@@ -252,11 +252,11 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
             if row(ui, tr("Delete"), "Del") { app.request_delete(); close = true; }
-            if putiacnc_core::selection::unit_count(&app.project.data, &app.sel) == 1 && row(ui, tr("Rename…"), "F2") {
-                if let Some(&i) = app.sel.iter().next() { app.show_left = true; crate::objlist::start_rename(ctx, i); }
+            if putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 && row(ui, tr("Rename…"), "F2") {
+                if let Some(&i) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
                 close = true;
             }
-            if putiacnc_core::selection::can_group(&app.project.data, &app.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
+            if putiacnc_core::selection::can_group(&app.doc.project.data, &app.doc.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
             if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();
             if !locked {
@@ -266,14 +266,14 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     _ => {}
                 }
                 // with more than one layer: move the selection to one of them
-                let layers: Vec<(i64, String)> = app.project.data.all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
+                let layers: Vec<(i64, String)> = app.doc.project.data.all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
                 if layers.len() > 1 {
                     let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
                     if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) { app.move_selection_to_layer(layers[k].0); close = true; }
                 }
                 if row(ui, tr("Align…"), "") { app.open_tool_window(ToolWin::Align); close = true; }
             }
-            if let Some(arr_id) = putiacnc_core::arrays::array_of(&app.project.data, &app.sel).map(|g| g.id) {
+            if let Some(arr_id) = putiacnc_core::arrays::array_of(&app.doc.project.data, &app.doc.sel).map(|g| g.id) {
                 if row(ui, tr("Edit grid array\u{2026}"), "") { app.open_tool_window(ToolWin::Array); close = true; }
                 if row(ui, tr("Flatten grid array"), "") { app.flatten_array(arr_id); close = true; }
                 if row(ui, tr("Remove grid array"), "") { app.remove_array(arr_id); close = true; }
@@ -283,9 +283,9 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             ui.separator();
             if row(ui, tr("Offset…"), "") { app.open_tool_window(ToolWin::Offset); close = true; }
             if app.selection_has_corners() && row(ui, tr("Fillet and chamfer…"), "") { app.open_tool_window(ToolWin::Corners); close = true; }
-            if app.sel.len() >= 2 && row(ui, tr("Combine shapes…"), "") { app.open_tool_window(ToolWin::Combine); close = true; }
-            if app.sel.len() == 1 || app.closed_selection() > 0 { ui.separator(); }
-            if app.sel.len() == 1 && row(ui, tr("Edit points"), "N") { app.choose_tool(Mode::Node); close = true; }
+            if app.doc.sel.len() >= 2 && row(ui, tr("Combine shapes…"), "") { app.open_tool_window(ToolWin::Combine); close = true; }
+            if app.doc.sel.len() == 1 || app.closed_selection() > 0 { ui.separator(); }
+            if app.doc.sel.len() == 1 && row(ui, tr("Edit points"), "N") { app.choose_tool(Mode::Node); close = true; }
             if app.closed_selection() > 0 && row(ui, tr("Relief from shapes…"), "") { app.open_tool_window(ToolWin::Relief); close = true; }
             });
         });
@@ -293,5 +293,5 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
     // a click anywhere else, or Esc, closes it
     let sub_rect = ["mirror", "layer"].iter().filter_map(|k| ctx.memory(|m| m.area_rect(egui::Id::new(("sub_area", *k))))).reduce(|a, b| a.union(b));
     let outside = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p) && !sub_rect.is_some_and(|r| r.contains(p)) && p != pos);
-    if close || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ctx_menu = None; }
+    if close || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.canvas.ctx_menu = None; }
 }

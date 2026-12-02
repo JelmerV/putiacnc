@@ -1,7 +1,9 @@
 //! The quick tour: a few steps that dim the window, outline one part of it and say what it is for. It runs from the end of the setup
 //! assistant and from Help → Quick tour. It changes nothing in the project: it only shows panels that are hidden and the drawing tab.
 use putiacnc_core::i18n::{n_, tr, tr_f};
+#[cfg(test)]
 use crate::app::App;
+use crate::app::Chrome;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use std::collections::HashMap;
 
@@ -54,17 +56,17 @@ fn place(screen: Rect, target: Option<Rect>, size: Vec2) -> Pos2 {
     clamp(Pos2::new(t.center().x - size.x / 2.0, t.min.y - gap - size.y))
 }
 
-pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.tour.open || app.setup.open { return; }
+pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
+    if !chrome.tour.open || chrome.setup.open { return; }
     let screen = ctx.screen_rect();
-    let step = app.tour.step.min(STEPS.len() - 1);
+    let step = chrome.tour.step.min(STEPS.len() - 1);
     let s = &STEPS[step];
     // what the step points at must be on screen
-    if step == 0 { app.show_left = true; app.show_right = true; app.tab = crate::app::RightTab::Ops; app.view_tab = crate::view3d::ViewTab::Design; }
-    if s.target == Some("tools") { app.view_tab = crate::view3d::ViewTab::Design; }
-    if s.target == Some("right") { app.tab = if step == 6 { crate::app::RightTab::Gcode } else { crate::app::RightTab::Ops }; }
+    if step == 0 { chrome.show_left = true; chrome.show_right = true; chrome.tab = crate::app::RightTab::Ops; chrome.view_tab = crate::view3d::ViewTab::Design; }
+    if s.target == Some("tools") { chrome.view_tab = crate::view3d::ViewTab::Design; }
+    if s.target == Some("right") { chrome.tab = if step == 6 { crate::app::RightTab::Gcode } else { crate::app::RightTab::Ops }; }
     let target = s.target.and_then(|n| rect_of(ctx, n)).map(|r| r.intersect(screen));
-    let acc = app.theme.accent;
+    let acc = chrome.theme.accent;
     // the dimming: one area over everything, taking the clicks, with the outlined part left clear
     egui::Area::new(egui::Id::new("tour_dim")).order(egui::Order::Foreground).fixed_pos(Pos2::ZERO).show(ctx, |ui| {
         ui.allocate_rect(screen, egui::Sense::click_and_drag());
@@ -110,9 +112,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if keys.0 { close = true; }
     if keys.1 { next = true; }
     if keys.2 { back = true; }
-    if next { if step + 1 >= STEPS.len() { close = true; } else { app.tour.step = step + 1; } }
-    if back { app.tour.step = step.saturating_sub(1); }
-    if close { app.tour.open = false; }
+    if next { if step + 1 >= STEPS.len() { close = true; } else { chrome.tour.step = step + 1; } }
+    if back { chrome.tour.step = step.saturating_sub(1); }
+    if close { chrome.tour.open = false; }
 }
 
 #[cfg(test)]
@@ -126,13 +128,13 @@ mod tests {
         for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
             for step in 0..STEPS.len() {
                 let mut a = crate::audit::project_for_tests();
-                a.tour.start();
-                a.tour.step = step;
+                a.ui.tour.start();
+                a.ui.tour.step = step;
                 let ctx = egui::Context::default();
                 for i in 0..10 {
                     let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(sw, sh))), time: Some(0.1 * (i + 1) as f64), ..Default::default() };
                     let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
-                    a.tour.step = step; // Enter / arrows are not pressed, but keep it fixed
+                    a.ui.tour.step = step; // Enter / arrows are not pressed, but keep it fixed
                 }
                 let scr = Rect::from_min_size(Pos2::ZERO, egui::vec2(sw, sh));
                 let card = ctx.memory(|m| m.area_rect(card_id()));
@@ -154,7 +156,7 @@ mod tests {
     fn card_buttons_can_be_clicked() {
         let scr = Rect::from_min_size(Pos2::ZERO, egui::vec2(1400.0, 860.0));
         let mut a = crate::audit::project_for_tests();
-        a.tour.start();
+        a.ui.tour.start();
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut frame = |a: &mut App, events: Vec<egui::Event>| {
@@ -171,7 +173,7 @@ mod tests {
             frame(&mut a, vec![click(true)]);
             frame(&mut a, vec![click(false)]);
             for _ in 0..4 { frame(&mut a, vec![]); }
-            assert_eq!(a.tour.step, want, "clicking Next did not advance the tour");
+            assert_eq!(a.ui.tour.step, want, "clicking Next did not advance the tour");
         }
     }
 }

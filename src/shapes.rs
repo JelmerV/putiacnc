@@ -167,8 +167,10 @@ fn pts_mm(l: &LoopData) -> Vec<[f64; 2]> {
     p
 }
 
+type CornerInfo = (f64, [f64; 2], [f64; 2], f64, f64);
+
 /// Interior angle at vertex `i` and the unit vectors towards its neighbours, if it is a corner.
-fn corner_at(p: &[[f64; 2]], i: usize, closed: bool) -> Option<(f64, [f64; 2], [f64; 2], f64, f64)> {
+fn corner_at(p: &[[f64; 2]], i: usize, closed: bool) -> Option<CornerInfo> {
     let n = p.len();
     if n < 3 || (!closed && (i == 0 || i + 1 == n)) { return None; }
     let (a, v, b) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
@@ -335,7 +337,7 @@ pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
     if v.len() == 1 { return (p[0] - v[0][0]).hypot(p[1] - v[0][1]); }
     let mut d = f64::INFINITY;
     for w in v.windows(2) { d = d.min(seg_dist(p, w[0], w[1])); }
-    if l.closed() { d = d.min(seg_dist(p, *v.last().unwrap(), v[0])); }
+    if l.closed() { d = d.min(seg_dist(p, v[v.len() - 1], v[0])); }
     d
 }
 
@@ -408,9 +410,10 @@ pub fn pick_where(loops: &[LoopData], p: [f64; 2], tol: f64, ok: impl Fn(&LoopDa
     let mut inner: Option<(usize, f64)> = None;
     for (i, l) in loops.iter().enumerate().filter(|(_, l)| ok(l)) {
         if point_in_loop(l, p) {
-            let b = bbox(l).unwrap();
-            let area = (b[2] - b[0]) * (b[3] - b[1]);
-            if inner.is_none_or(|(_, a)| area < a) { inner = Some((i, area)); }
+            if let Some(b) = bbox(l) {
+                let area = (b[2] - b[0]) * (b[3] - b[1]);
+                if inner.is_none_or(|(_, a)| area < a) { inner = Some((i, area)); }
+            }
         }
     }
     inner.map(|(i, _)| i)
@@ -536,14 +539,15 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
         // split the ring at the point farthest from point 0 and simplify both halves
         let far = (1..n).max_by(|&a, &b| {
             let d = |i: usize| (pts[i][0] - pts[0][0]).hypot(pts[i][1] - pts[0][1]);
-            d(a).partial_cmp(&d(b)).unwrap()
-        }).unwrap();
+            d(a).total_cmp(&d(b))
+        }).unwrap_or(1);
         keep[0] = true; keep[far] = true;
         dp_keep(&pts[..=far], tol, &mut keep[..=far]);
         let mut second: Vec<[f64; 2]> = pts[far..].to_vec();
         second.push(pts[0]);
         let mut k2 = vec![false; second.len()];
-        k2[0] = true; *k2.last_mut().unwrap() = true;
+        let last = k2.len() - 1;
+        k2[0] = true; k2[last] = true;
         dp_keep(&second, tol, &mut k2);
         for (j, &k) in k2.iter().enumerate().take(second.len() - 1) { if k { keep[far + j] = true; } }
     } else {
@@ -708,7 +712,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
         pts.push(pts[0]);
         let mut cum = vec![0.0];
         for i in 1..pts.len() { let d = (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]); cum.push(cum[i - 1] + d); }
-        let total = *cum.last().unwrap();
+        let total = cum[cum.len() - 1];
         if total <= 0.0 || n == 0 { continue; }
         for q in 0..n {
             let s = (q as f64 + 0.5) * total / n as f64;
@@ -733,7 +737,7 @@ pub fn blank_project() -> ProjectFile {
         data: ProjectData {
             stock: Stock { w: 200.0, h: 150.0, t: 12.0, mat: "wood".into(), cut: String::new(), zr: "ll".into(), zm: "top".into(), zh: 0.0 },
             job: Job { safe: 5.0, ..Job::default() },
-            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, gcode: String::new(), notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![],
+            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![],
         },
     }
 }
@@ -758,7 +762,7 @@ pub fn tool_missing(d: &ProjectData, kind: &str) -> Option<&'static str> {
 /// The tool a new Photo V-carve starts with: the V-bit or engraving bit with the narrowest angle (the finest lines).
 pub fn photo_tool(tools: &[Tool]) -> Option<&Tool> {
     let cone = |t: &&Tool| ["vbit", "engrave", "taper"].contains(&t.shape.as_str());
-    tools.iter().filter(cone).min_by(|a, b| a.angle.partial_cmp(&b.angle).unwrap_or(std::cmp::Ordering::Equal))
+    tools.iter().filter(cone).min_by(|a, b| a.angle.total_cmp(&b.angle))
 }
 
 pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>, kind: &str) -> Option<Vec<i64>> {
@@ -790,7 +794,7 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize
     if kind == "relief" {
         // a ball nose to finish, a flat end mill to rough, and the model's height as the depth
         if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
-        p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|a, b| (a.dia - 6.0).abs().partial_cmp(&(b.dia - 6.0).abs()).unwrap_or(std::cmp::Ordering::Equal)).map(|t| t.id.clone());
+        p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|a, b| (a.dia - 6.0).abs().total_cmp(&(b.dia - 6.0).abs())).map(|t| t.id.clone());
         p.pass_depth = Some(2.0);
         p.tabs = false; p.lead = None;
     }

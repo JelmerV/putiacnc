@@ -4,14 +4,14 @@ use putiacnc_core::{i18n::tr,op_presets::Preset};
 pub fn panel(ui:&mut egui::Ui,app:&mut App){
  let mut apply=None;let mut remove=None;
  ui.menu_button(tr("Operation presets"),|ui|{
-  if app.prefs.operation_presets.is_empty(){ui.weak(tr("Right-click an operation header to save a preset."));}
-  for (i,p) in app.prefs.operation_presets.iter().enumerate(){ui.push_id(i,|ui|{ui.horizontal(|ui|{
-   if ui.add_enabled(!app.sel.is_empty(),egui::Button::new(&p.name)).on_disabled_hover_text(tr("Select the shapes first")).clicked(){apply=Some(p.clone());ui.close_menu();}
+  if app.ui.prefs.operation_presets.is_empty(){ui.weak(tr("Right-click an operation header to save a preset."));}
+  for (i,p) in app.ui.prefs.operation_presets.iter().enumerate(){ui.push_id(i,|ui|{ui.horizontal(|ui|{
+   if ui.add_enabled(!app.doc.sel.is_empty(),egui::Button::new(&p.name)).on_disabled_hover_text(tr("Select the shapes first")).clicked(){apply=Some(p.clone());ui.close_menu();}
    if ui.small_button("×").on_hover_text(tr("Delete preset")).clicked(){remove=Some(i);}
   });});}
  });
- if let Some(i)=remove{app.prefs.operation_presets.remove(i);}
- if let Some(p)=apply{let before=app.project.data.clone();if let Some(id)=p.apply(&mut app.project.data,&app.sel){app.hist.push(before);app.touch();app.collapsed.remove(&id);ui.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}}
+ if let Some(i)=remove{app.ui.prefs.operation_presets.remove(i);}
+ if let Some(p)=apply{let before=app.doc.project.data.clone();if let Some(id)=p.apply(&mut app.doc.project.data,&app.doc.sel){app.doc.hist.push(before);app.touch();app.ui.collapsed.remove(&id);ui.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}}
 }
 pub fn save_menu(ui:&mut egui::Ui,op:&putiacnc_core::model::Operation,d:&putiacnc_core::ProjectData)->Option<Preset>{
  let mut saved=None;

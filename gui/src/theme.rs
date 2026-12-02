@@ -67,17 +67,31 @@ fn parse_font(s: &str) -> (String, f32) {
     (parts.join(" "), size.unwrap_or(11.0))
 }
 
-/// The theme the desktop asks for.
-pub fn detect() -> Theme { detect_mode("system") }
+/// Desktop appearance settings read from the OS (`gsettings` / portal). Reading this runs
+/// subprocesses and therefore belongs off the UI thread (once at startup, then on a `Job` from the
+/// idle tick).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Desktop {
+    pub dark: bool,
+    pub accent: Color32,
+    /// UI font size in logical pixels.
+    pub size: f32,
+}
 
-/// The theme for the Preferences choice: "light" or "dark" as chosen, anything else ("system") follows the desktop. The accent and
-/// the font size always come from the desktop. PUTIACNC_THEME=light|dark overrides everything (handy for testing).
-pub fn detect_mode(mode: &str) -> Theme {
-    let forced = std::env::var("PUTIACNC_THEME").ok().or_else(|| match mode { "light" | "dark" => Some(mode.to_string()), _ => None });
-    let dark = match forced.as_deref() {
-        Some(s) => s.contains("dark"),
-        None => desktop_dark(),
-    };
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            accent: Color32::from_rgb(0x35, 0x84, 0xe4),
+            size: 11.0 * 96.0 / 72.0,
+        }
+    }
+}
+
+/// Reads the desktop's dark/light preference, accent colour and UI font size from GNOME/portal.
+/// Runs external processes on Linux; call once at startup and thereafter on a background `Job`.
+pub fn read_desktop() -> Desktop {
+    let dark = desktop_dark();
     let accent = match gsetting("accent-color").as_deref().unwrap_or("blue") {
         "teal" => Color32::from_rgb(0x21, 0x90, 0xa4),
         "green" => Color32::from_rgb(0x3a, 0x94, 0x4a),
@@ -91,8 +105,31 @@ pub fn detect_mode(mode: &str) -> Theme {
     };
     let (_, pt) = parse_font(&gsetting("font-name").unwrap_or_default());
     let scale = gsetting("text-scaling-factor").and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
-    Theme { dark, accent, size: pt * scale * 96.0 / 72.0 }
+    Desktop { dark, accent, size: pt * scale * 96.0 / 72.0 }
 }
+
+/// Pure theme calculation for the Preferences choice ("light", "dark", or "system") given the last
+/// read [`Desktop`] settings. Runs no subprocesses. `PUTIACNC_THEME=light|dark` overrides `mode`.
+pub fn for_mode(mode: &str, desktop: &Desktop) -> Theme {
+    for_mode_with_override(mode, desktop, std::env::var("PUTIACNC_THEME").ok().as_deref())
+}
+
+fn for_mode_with_override(mode: &str, desktop: &Desktop, env_override: Option<&str>) -> Theme {
+    let forced = env_override.or(match mode { "light" | "dark" => Some(mode), _ => None });
+    let dark = match forced {
+        Some(s) => s.contains("dark"),
+        None => desktop.dark,
+    };
+    Theme { dark, accent: desktop.accent, size: desktop.size }
+}
+
+/// The theme the desktop asks for (convenience wrapper).
+#[allow(dead_code)]
+pub fn detect() -> Theme { for_mode("system", &read_desktop()) }
+
+/// The theme for the Preferences choice, reading the desktop synchronously (convenience wrapper).
+#[allow(dead_code)]
+pub fn detect_mode(mode: &str) -> Theme { for_mode(mode, &read_desktop()) }
 
 fn load_font(name: &str) -> Option<Vec<u8>> {
     let file = run("fc-match", &["-f", "%{file}", name])?;
@@ -250,6 +287,21 @@ mod tests {
         // nothing to go on
         assert_eq!(decide(Some("default"), None, &[]), None);
         assert_eq!(decide(None, Some("garbage"), &[]), None);
+    }
+
+    #[test]
+    fn for_mode_applies_mode_and_keeps_desktop_accent_and_size() {
+        let d_light = Desktop { dark: false, accent: Color32::from_rgb(0x21, 0x90, 0xa4), size: 16.0 };
+        let d_dark = Desktop { dark: true, accent: Color32::from_rgb(0x3a, 0x94, 0x4a), size: 13.5 };
+        assert!(!for_mode_with_override("system", &d_light, None).dark);
+        assert!(for_mode_with_override("dark", &d_light, None).dark);
+        assert_eq!(for_mode_with_override("dark", &d_light, None).accent, d_light.accent);
+        assert_eq!(for_mode_with_override("dark", &d_light, None).size, 16.0);
+        assert!(for_mode_with_override("system", &d_dark, None).dark);
+        assert!(!for_mode_with_override("light", &d_dark, None).dark);
+        assert_eq!(for_mode_with_override("light", &d_dark, None).accent, d_dark.accent);
+        assert!(for_mode_with_override("light", &d_dark, Some("dark")).dark);
+        assert!(!for_mode_with_override("dark", &d_dark, Some("light")).dark);
     }
 
     /// Every symbol the windows and menus write (arrows, triangles, quotes, the inch mark ...) can be drawn from the bundled fonts alone, so

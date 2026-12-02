@@ -58,9 +58,7 @@ impl Store {
     pub fn save(&self, dir: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let p = dir.join(FILE);
-        let tmp = dir.join(format!("{FILE}.tmp"));
-        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())?;
-        std::fs::rename(&tmp, &p)?;
+        crate::persist::write_atomic(&p, serde_json::to_string_pretty(self).unwrap_or_default().as_bytes())?;
         Ok(p)
     }
     /// Remembers `ws` for the project at `path` (at time `now`, seconds), forgetting the projects used longest ago beyond `KEEP`.

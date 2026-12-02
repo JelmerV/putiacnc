@@ -77,9 +77,9 @@ mod tests {
                 if p.is_dir() { walk(&p, bad); continue; }
                 let name = p.file_name().unwrap().to_string_lossy().into_owned();
                 // `say` itself, the preview that puts the banner back as it was, and the model and picture tools' own fields are the exceptions
-                if !name.ends_with(".rs") || ["msg.rs", "edit.rs", "preview.rs", "model3d.rs", "picrelief.rs"].contains(&name.as_str()) { continue; }
+                if !name.ends_with(".rs") || ["msg.rs", "edit.rs", "chrome.rs", "preview.rs", "model3d.rs", "picrelief.rs"].contains(&name.as_str()) { continue; }
                 for (n, l) in std::fs::read_to_string(&p).unwrap().lines().enumerate() {
-                    if l.contains("app.error = Some(") || l.contains("self.error = Some(") || l.contains("a.error = Some(") { bad.push(format!("{name}:{}", n + 1)); }
+                    if l.contains("ui.error = Some(") || l.contains("app.error = Some(") || l.contains("self.error = Some(") || l.contains("a.error = Some(") { bad.push(format!("{name}:{}", n + 1)); }
                 }
             }
         }
@@ -91,9 +91,9 @@ mod tests {
     #[test]
     fn nothing_to_export_is_a_warning_not_an_error() {
         let mut a = crate::app::App::new(None);
-        a.project.data.ops.clear();
+        a.doc.project.data.ops.clear();
         a.export_gcode_dialog();
-        assert!(a.error.is_some());
+        assert!(a.ui.error.is_some());
         assert_eq!(a.banner_level_now(), Level::Warning);
     }
 }

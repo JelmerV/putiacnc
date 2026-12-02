@@ -32,10 +32,10 @@ fn random_loop(r: &mut Rng, w: f64, h: f64, op: i64) -> Option<LoopData> {
 
 /// What must hold after any action.
 fn broken(a: &App) -> Vec<String> {
-    let d = &a.project.data;
+    let d = &a.doc.project.data;
     let mut bad = vec![];
     let n = d.loops.len();
-    if let Some(i) = a.sel.iter().find(|&&i| i >= n) { bad.push(format!("the selection holds shape {i} but there are {n}")); }
+    if let Some(i) = a.doc.sel.iter().find(|&&i| i >= n) { bad.push(format!("the selection holds shape {i} but there are {n}")); }
     let ids: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
     let mut uniq = ids.clone(); uniq.sort_unstable(); uniq.dedup();
     if uniq.len() != ids.len() { bad.push(format!("operation ids repeat: {ids:?}")); }
@@ -55,18 +55,18 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
     let t0 = std::time::Instant::now();
     for _ in 0..30000 {
         a.poll_generation();
-        if a.gen_pending { a.start_generation(); }
+        if a.tp.state.gen_pending { a.start_generation(); }
         if !a.gen_stale() { break; }
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     if t0.elapsed().as_secs() >= 5 {
-        let d = &a.project.data;
+        let d = &a.doc.project.data;
         eprintln!("SLOW {:?}: stock {}x{}, {} shapes, ops {:?}", t0.elapsed(), d.stock.w, d.stock.h, d.loops.len(), d.ops.iter().map(|o| (o.p.kind.clone(), o.p.depth, o.p.tool.clone())).collect::<Vec<_>>());
-        if let (Some(dir), Ok(j)) = (std::env::var_os("FUZZ_DUMP"), putiacnc_core::save_project(&a.project)) { let _ = std::fs::write(std::path::Path::new(&dir).join(format!("slow-{}.json", t0.elapsed().as_secs())), j); }
+        if let (Some(dir), Ok(j)) = (std::env::var_os("FUZZ_DUMP"), putiacnc_core::save_project(&a.doc.project)) { let _ = std::fs::write(std::path::Path::new(&dir).join(format!("slow-{}.json", t0.elapsed().as_secs())), j); }
         for t in &d.tools { eprintln!("  tool {} {} dia {} so {} pd {}", t.id, t.name, t.dia, t.so, t.pd); }
     }
     if a.gen_stale() { return Err("the toolpath never settled".into()); }
-    if let Some(o) = &a.output {
+    if let Some(o) = &a.tp.state.output {
         if let Some(l) = o.lines.iter().find(|l| { let t = l.to_ascii_lowercase(); !t.starts_with('(') && (t.contains("nan") || t.contains("inf")) }) { return Err(format!("G-code with a non-number: {l}")); }
         if !o.time_min.is_finite() { return Err("the time is not finite".into()); }
     }
@@ -96,31 +96,32 @@ const STEPS: usize = 40;
 /// One random sequence. Returns the problems and the actions that led to them.
 fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
     let mut a = App::new(None);
-    a.project.data.loops.clear();
+    a.doc.project.data.loops.clear();
     let ctx = egui::Context::default();
     ctx.options_mut(|o| o.warn_on_id_clash = true);
     let mut t = 0.0;
     let mut log: Vec<String> = vec![];
-    let first = serde_json::to_string(&a.project.data).unwrap();
+    let first = serde_json::to_string(&a.doc.project.data).unwrap();
     let mut recorded = 0usize;
     let mut last_json = first.clone();
+    let mut last_ver = a.doc.edit_ver;
     for step in 0..STEPS {
         // each step has a random stream of its own, so leaving a step out does not change the others (that is what makes shrinking work)
         let mut r = Rng((seed.wrapping_mul(0x9E3779B97F4A7C15) ^ (step as u64 + 1).wrapping_mul(0xD1B54A32D192ED03)) | 1);
         for _ in 0..4 { r.next(); }
         if skip.contains(&step) { continue; }
-        let (w, h) = (a.project.data.stock.w.max(10.0), a.project.data.stock.h.max(10.0));
-        let nloops = a.project.data.loops.len();
+        let (w, h) = (a.doc.project.data.stock.w.max(10.0), a.doc.project.data.stock.h.max(10.0));
+        let nloops = a.doc.project.data.loops.len();
         let act = r.below(30);
         let mut undoing = false;
         let desc = match act {
             0..=3 => {
-                let op = if r.below(2) == 0 { a.project.data.ops.get(r.below(a.project.data.ops.len().max(1))).map_or(0, |o| o.id) } else { 0 };
+                let op = if r.below(2) == 0 { a.doc.project.data.ops.get(r.below(a.doc.project.data.ops.len().max(1))).map_or(0, |o| o.id) } else { 0 };
                 match random_loop(&mut r, w, h, op) { Some(l) => { a.add_loop(l); "draw a shape" } None => "draw (nothing)" }
             }
             4 | 5 => {
                 let k = 1 + r.below(4);
-                a.sel = (0..k).map(|_| r.below(nloops.max(1))).filter(|&i| i < nloops).collect();
+                a.doc.sel = (0..k).map(|_| r.below(nloops.max(1))).filter(|&i| i < nloops).collect();
                 "select some shapes"
             }
             6 => { a.delete_selection(); "delete the selection" }
@@ -133,18 +134,18 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             13 | 14 => {
                 let kinds: Vec<&str> = KINDS.iter().map(|k| k.0).filter(|k| *k != "relief" && *k != "photo").collect(); // not the 3D relief: it needs a model
                 let kind = kinds[r.below(kinds.len())];
-                a.hist.record(&a.project.data);
-                let sel = a.sel.clone();
-                let _ = shapes::add_operation(&mut a.project.data, &sel, kind);
+                a.doc.hist.record(&a.doc.project.data);
+                let sel = a.doc.sel.clone();
+                let _ = shapes::add_operation(&mut a.doc.project.data, &sel, kind);
                 a.touch();
                 "add an operation"
             }
             15 => {
-                let d = &mut a.project.data;
+                let d = &mut a.doc.project.data;
                 if d.ops.is_empty() { "remove an operation (none)" } else {
                     let i = r.below(d.ops.len());
-                    a.hist.record(&a.project.data);
-                    let d = &mut a.project.data;
+                    a.doc.hist.record(&a.doc.project.data);
+                    let d = &mut a.doc.project.data;
                     let id = d.ops[i].id;
                     d.hidden_ops.retain(|&x| x != id);
                     for l in &mut d.loops {l.remove_operation(id);}
@@ -155,9 +156,9 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 }
             }
             16 => {
-                if a.project.data.ops.is_empty() { "hide (none)" } else {
-                    a.hist.record(&a.project.data);
-                    let d = &mut a.project.data;
+                if a.doc.project.data.ops.is_empty() { "hide (none)" } else {
+                    a.doc.hist.record(&a.doc.project.data);
+                    let d = &mut a.doc.project.data;
                     let id = d.ops[r.below(d.ops.len())].id;
                     if let Some(k) = d.hidden_ops.iter().position(|&x| x == id) { d.hidden_ops.remove(k); } else { d.hidden_ops.push(id); }
                     a.touch();
@@ -165,51 +166,57 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 }
             }
             17 => {
-                a.hist.record(&a.project.data);
+                a.doc.hist.record(&a.doc.project.data);
                 let (nw, nh) = (r.f(20.0, 400.0), r.f(20.0, 300.0));
-                a.project.data.stock.w = nw; a.project.data.stock.h = nh;
+                a.doc.project.data.stock.w = nw; a.doc.project.data.stock.h = nh;
                 a.touch();
                 "change the stock size"
             }
             18 => {
-                if a.project.data.ops.is_empty() { "use selected shapes (none)" } else {
-                    a.hist.record(&a.project.data);
-                    let id = a.project.data.ops[r.below(a.project.data.ops.len())].id;
-                    let sel = a.sel.clone();
-                    shapes::assign_to_op(&mut a.project.data.loops, &sel, id);
+                if a.doc.project.data.ops.is_empty() { "use selected shapes (none)" } else {
+                    a.doc.hist.record(&a.doc.project.data);
+                    let id = a.doc.project.data.ops[r.below(a.doc.project.data.ops.len())].id;
+                    let sel = a.doc.sel.clone();
+                    shapes::assign_to_op(&mut a.doc.project.data.loops, &sel, id);
                     a.touch();
                     "use selected shapes in an operation"
                 }
             }
-            19 => { a.hist.record(&a.project.data); let sel = a.sel.clone(); shapes::add_inlay(&mut a.project.data, &sel); a.touch(); "inlay" }
+            19 => { a.doc.hist.record(&a.doc.project.data); let sel = a.doc.sel.clone(); shapes::add_inlay(&mut a.doc.project.data, &sel); a.touch(); "inlay" }
             20 | 21 => { undoing = true; a.do_undo(); "undo" }
             22 => { undoing = true; a.do_redo(); "redo" }
             23 => { undoing = true; if r.below(2) == 0 { a.do_undo_drawing() } else { a.do_redo_drawing() }; "undo or redo in the toolbar" }
-            24 => { a.sel = (0..nloops).collect(); "select all" }
+            24 => { a.doc.sel = (0..nloops).collect(); "select all" }
             26 => {
-                a.array.circular = r.below(2) == 0;
-                a.array.cols = 1.0 + r.below(4) as f64; a.array.rows = 1.0 + r.below(3) as f64;
-                a.array.count = 2.0 + r.below(6) as f64; a.array.gap_x = r.f(-3.0, 20.0); a.array.gap_y = r.f(-3.0, 20.0);
-                a.array.angle = [360.0, 180.0, 90.0, -120.0][r.below(4)]; a.array.rotate = r.below(2) == 0;
+                a.tools.array.circular = r.below(2) == 0;
+                a.tools.array.cols = 1.0 + r.below(4) as f64; a.tools.array.rows = 1.0 + r.below(3) as f64;
+                a.tools.array.count = 2.0 + r.below(6) as f64; a.tools.array.gap_x = r.f(-3.0, 20.0); a.tools.array.gap_y = r.f(-3.0, 20.0);
+                a.tools.array.angle = [360.0, 180.0, 90.0, -120.0][r.below(4)]; a.tools.array.rotate = r.below(2) == 0;
                 let _ = a.array_selection();
                 "array"
             }
             27 => { let k = if r.below(2) == 0 { shapes::CornerKind::Fillet } else { shapes::CornerKind::Chamfer }; let size = r.f(0.2, 12.0); let _ = a.corner_selection(k, size); "round or bevel corners" }
             28 => { let _ = a.clean_drawing(); "clean up the drawing" }
-            29 => { let (each, k) = (r.below(2) == 0, r.below(9) as u8); crate::align::align_selection(&mut a, each, k); "align" }
+            29 => { let (each, k) = (r.below(2) == 0, r.below(9) as u8); if crate::align::align_selection(&mut a.doc, each, k) { a.after_doc_edit(); } "align" }
             _ => {
-                a.tab = [RightTab::Ops, RightTab::Gcode, RightTab::Info][r.below(3)];
+                a.ui.tab = [RightTab::Ops, RightTab::Gcode, RightTab::Info][r.below(3)];
                 if r.below(2) == 0 { a.toggle_tool_window([ToolWin::Align, ToolWin::Offset, ToolWin::Array, ToolWin::Corners, ToolWin::Combine, ToolWin::Clean][r.below(6)]); }
                 "change tab or open a tool window"
             }
         };
-        a.hist.classify(&a.project.data);
-        log.push(format!("{step}: {desc} [undo {:?} redo {:?}]", a.hist.undo.iter().map(|e| e.kind.map_or('?', |k| match k { Kind::Drawing => 'D', Kind::Project => 'P', Kind::Both => 'B' })).collect::<String>(), a.hist.redo.iter().map(|e| e.kind.map_or('?', |k| match k { Kind::Drawing => 'D', Kind::Project => 'P', Kind::Both => 'B' })).collect::<String>()));
+        a.doc.hist.classify(&a.doc.project.data);
+        log.push(format!("{step}: {desc} [undo {:?} redo {:?}]", a.doc.hist.undo.iter().map(|e| e.kind.map_or('?', |k| match k { Kind::Drawing => 'D', Kind::Project => 'P', Kind::Both => 'B' })).collect::<String>(), a.doc.hist.redo.iter().map(|e| e.kind.map_or('?', |k| match k { Kind::Drawing => 'D', Kind::Project => 'P', Kind::Both => 'B' })).collect::<String>()));
         let _ = undoing;
         if let Some(b) = broken(&a).first() { return Err(format!("{b}\n  after: {}", log.join(" | "))); }
-        let json = serde_json::to_string(&a.project.data).unwrap();
-        if !undoing && json != last_json { recorded += 1; }
+        let json = serde_json::to_string(&a.doc.project.data).unwrap();
+        if json != last_json {
+            if a.doc.edit_ver == last_ver {
+                return Err(format!("project.data changed without edit_ver advancing (still {last_ver})\n  after: {}", log.join(" | ")));
+            }
+            if !undoing { recorded += 1; }
+        }
         last_json = json;
+        last_ver = a.doc.edit_ver;
         if frames && step % 3 == 2 {
             let clash = frame(&ctx, &mut a, &mut t);
             if !clash.is_empty() { return Err(format!("egui ID clash: {clash:?}\n  after: {}", log.join(" | "))); }
@@ -218,18 +225,18 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
     }
     settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
     // undo everything, then redo everything
-    let last = serde_json::to_string(&a.project.data).unwrap();
+    let last = serde_json::to_string(&a.doc.project.data).unwrap();
     let mut n = 0;
-    while a.hist.can_undo(Scope::All) && n < 1000 { a.do_undo(); n += 1; }
-    let mut back: serde_json::Value = serde_json::from_str(&serde_json::to_string(&a.project.data).unwrap()).unwrap();
+    while a.doc.hist.can_undo(Scope::All) && n < 1000 { a.do_undo(); n += 1; }
+    let mut back: serde_json::Value = serde_json::from_str(&serde_json::to_string(&a.doc.project.data).unwrap()).unwrap();
     let mut start: serde_json::Value = serde_json::from_str(&first).unwrap();
     // the machine is re-read from the machine list when history moves; it is not what is being compared
     for v in [&mut back, &mut start] { if let Some(o) = v.as_object_mut() { o.remove("machine"); o.remove("job"); } }
     if back != start { return Err(format!("undoing all {n} steps does not give the first project back (differs in: {})\n  after: {}", differs(&back, &start), log.join(" | "))); }
     let mut m = 0;
     // exactly as many as were undone: steps that were already waiting to be redone before are not part of this
-    while a.hist.can_redo(Scope::All) && m < n { a.do_redo(); m += 1; }
-    let mut again: serde_json::Value = serde_json::from_str(&serde_json::to_string(&a.project.data).unwrap()).unwrap();
+    while a.doc.hist.can_redo(Scope::All) && m < n { a.do_redo(); m += 1; }
+    let mut again: serde_json::Value = serde_json::from_str(&serde_json::to_string(&a.doc.project.data).unwrap()).unwrap();
     let mut end: serde_json::Value = serde_json::from_str(&last).unwrap();
     for v in [&mut again, &mut end] { if let Some(o) = v.as_object_mut() { o.remove("machine"); o.remove("job"); } }
     if again != end { return Err(format!("undo {n} times then redo {m} times does not give the last project back (differs in: {})\n  after: {}", differs(&again, &end), log.join(" | "))); }

@@ -37,8 +37,8 @@ pub fn header(ui: &mut Ui, app: &mut App) {
     // window buttons
     let bw = 30.0;
     // in a window too narrow for either panel (half a screen, tiled) the panel toggles could not show one, so they make room for the menus
-    let (sq_l, sq_r) = app.squeezed;
-    let toggles = !((sq_l || !app.show_left) && (sq_r || !app.show_right) && (sq_l || sq_r));
+    let (sq_l, sq_r) = app.ui.squeezed;
+    let toggles = !((sq_l || !app.ui.show_left) && (sq_r || !app.ui.show_right) && (sq_l || sq_r));
     let ctl_w = 3.0 * bw + 8.0 + if toggles { 2.0 * 30.0 + 14.0 } else { 0.0 };
     let ctl = Rect::from_min_max(Pos2::new(rect.max.x - ctl_w, rect.min.y), Pos2::new(rect.max.x, rect.min.y + HEADER_H));
     ui.allocate_ui_at_rect(ctl, |ui| {
@@ -52,11 +52,11 @@ pub fn header(ui: &mut Ui, app: &mut App) {
             ui.add_space(10.0);
             // panel toggles (listed right-to-left: they read left panel, right panel)
             // a panel hidden because the window is too narrow shows as off; clicking it shows it in place of the other one
-            if panel_toggle(ui, false, app.show_right && !sq_r, if sq_r { tr("Hidden: the window is too narrow. Click to show it instead of the project panel") } else { tr("Show / hide the operations panel") }) {
-                if sq_r { app.show_left = false; } else { app.show_right = !app.show_right; }
+            if panel_toggle(ui, false, app.ui.show_right && !sq_r, if sq_r { tr("Hidden: the window is too narrow. Click to show it instead of the project panel") } else { tr("Show / hide the operations panel") }) {
+                if sq_r { app.ui.show_left = false; } else { app.ui.show_right = !app.ui.show_right; }
             }
-            if panel_toggle(ui, true, app.show_left && !sq_l, if sq_l { tr("Hidden: the window is too narrow. Click to show it instead of the operations panel") } else { tr("Show / hide the project panel") }) {
-                if sq_l { app.show_right = false; } else { app.show_left = !app.show_left; }
+            if panel_toggle(ui, true, app.ui.show_left && !sq_l, if sq_l { tr("Hidden: the window is too narrow. Click to show it instead of the operations panel") } else { tr("Show / hide the project panel") }) {
+                if sq_l { app.ui.show_right = false; } else { app.ui.show_left = !app.ui.show_left; }
             }
         });
     });
@@ -70,8 +70,8 @@ pub fn header(ui: &mut Ui, app: &mut App) {
 
     // title, centred on the window; moved right of the menus when they reach it, and cut short with "…" (or left out) when the window
     // is too narrow for all of it between the menus and the window buttons
-    let name = if app.project.name.trim().is_empty() { tr("Untitled") } else { app.project.name.trim() };
-    let title = format!("{}{} - PutiaCNC", name, if app.modified { " •" } else { "" });
+    let name = if app.doc.project.name.trim().is_empty() { tr("Untitled") } else { app.doc.project.name.trim() };
+    let title = format!("{}{} - PutiaCNC", name, if app.doc.dirty() { " •" } else { "" });
     let font = egui::TextStyle::Body.resolve(ui.style());
     let (lo, hi) = (menus_right + 16.0, ctl.min.x - 16.0);
     if hi - lo >= 60.0 {
@@ -280,8 +280,8 @@ fn shown_key(layer: egui::LayerId) -> egui::Id { egui::Id::new(("dialog_shown_of
 /// Where the tool dialogs (array, combine, text, fillet, offset, clean up) open: at the top left of the drawing, under the palette and
 /// the option bar that is showing, where the tools' own options appear.
 pub fn anchor(app: &crate::app::App) -> Pos2 {
-    if app.bars_bottom <= 0.0 { return Pos2::new(650.0, 300.0); }
-    Pos2::new(app.canvas_left + 10.0, app.bars_bottom + 8.0)
+    if app.canvas.bars_bottom <= 0.0 { return Pos2::new(650.0, 300.0); }
+    Pos2::new(app.canvas.canvas_left + 10.0, app.canvas.bars_bottom + 8.0)
 }
 
 /// A dialog's width: the same in every language. The side panels are widened for a language with longer words (`i18n::width_factor`) because

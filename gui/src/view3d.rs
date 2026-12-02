@@ -71,7 +71,7 @@ pub struct State {
     pub catching_up: bool,
     pub last_upload: Option<std::time::Instant>,
     pub glres: std::sync::Arc<std::sync::Mutex<GlRes>>,
-    pub pending: std::sync::Arc<std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>>,
+    pub pending: std::sync::Arc<PendingHeightmap>,
     /// The simulation being made on a worker thread (`prepare`): ahead of the view being opened, or while it waits for it.
     pub prep: Option<Prep>,
     /// The view is waiting for `prep`: it shows that it is getting ready.
@@ -83,11 +83,14 @@ pub struct State {
     pub seen: (u64, f64),
 }
 
+/// Pending heightmap upload `(nx, ny, heights)` handed from the UI thread to the GL paint callback.
+pub type PendingHeightmap = std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>;
+
 /// What a simulation is made for: the program version, the part and the operations left out.
 type PrepKey = (u64, usize, Vec<bool>);
 
 /// A simulation made on a worker thread: the stock cut by the whole program, and the program read back as steps.
-pub struct Prep { key: PrepKey, rx: std::sync::mpsc::Receiver<(Sim, putiacnc_core::replay::Replay)> }
+pub struct Prep { key: PrepKey, job: crate::jobs::Job<(Sim, putiacnc_core::replay::Replay)> }
 
 /// Whether the simulation is made on a worker thread. The tests build it in the frame, so that a few frames give a finished view.
 const BACKGROUND: bool = !cfg!(test);
@@ -134,21 +137,21 @@ impl App {
     /// in progress (through the source map, `gcodelink::lines_for_step`, whatever the post writes); `None` while the preview is not in step
     /// with this program.
     pub fn current_gcode_lines(&self) -> Option<std::ops::Range<usize>> {
-        let st = &self.v3;
-        if st.ver != self.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
+        let st = &self.ui.v3;
+        if st.ver != self.tp.state.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
         let i = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(st.rp.moves.len() - 1);
         putiacnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
     }
 
     /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
     pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
-        let o = match part.checked_sub(1) { Some(i) => self.pieces.get(i).map(|pp| &pp.output), None => self.output.as_ref() };
+        let o = match part.checked_sub(1) { Some(i) => self.tp.state.pieces.get(i).map(|pp| &pp.output), None => self.tp.state.output.as_ref() };
         o.map_or(&[][..], |o| o.source.as_slice())
     }
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
     pub fn v3_data(&self) -> &putiacnc_core::ProjectData {
-        match self.v3.part.checked_sub(1).and_then(|i| self.pieces.get(i)) { Some(pp) => &pp.job.data, None => &self.project.data }
+        match self.ui.v3.part.checked_sub(1).and_then(|i| self.tp.state.pieces.get(i)) { Some(pp) => &pp.job.data, None => &self.doc.project.data }
     }
 }
 
@@ -159,7 +162,7 @@ fn fmt_time(min: f64) -> String {
 
 /// The operations the 3D view leaves out: the hidden ones, or all but the one shown alone.
 fn hidden(app: &App) -> Vec<bool> {
-    app.project.data.ops.iter().map(|o| match app.solo_op {Some(id)=>id!=o.id,None=>app.project.data.hidden_ops.contains(&o.id)}).collect()
+    app.doc.project.data.ops.iter().map(|o| match app.canvas.solo_op {Some(id)=>id!=o.id,None=>app.doc.project.data.hidden_ops.contains(&o.id)}).collect()
 }
 
 /// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
@@ -167,33 +170,32 @@ fn cells(stk: &putiacnc_core::model::Stock) -> usize { (stk.w * stk.h / (stk.w.m
 
 /// Makes the simulation for `key` on a worker thread: the stock, the program read back as steps, and the stock cut by all of it (the
 /// view opens at the end of the program). Stopped work is simply dropped: a newer program makes a newer `Prep`.
-fn spawn_prep(data: &putiacnc_core::ProjectData, out: &putiacnc_core::toolpath::Output, key: PrepKey) -> Prep {
-    let (data, lines, hid) = (data.clone(), out.lines.clone(), key.2.clone());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("3d-preview".into()).spawn(move || {
+fn spawn_prep(ctx: &egui::Context, data: &putiacnc_core::ProjectData, out: &std::sync::Arc<putiacnc_core::toolpath::Output>, key: PrepKey) -> Prep {
+    let (data, out, hid) = (data.clone(), std::sync::Arc::clone(out), key.2.clone());
+    let job = crate::jobs::Job::spawn(ctx, "3d-preview", move || {
         let mut sim = Sim::new(&data, cells(&data.stock));
         sim.skip = hid;
-        let rp = putiacnc_core::replay::replay(&lines, &data);
+        let rp = putiacnc_core::replay::replay(&out.lines, &data);
         sim.advance_for(&rp.moves, rp.moves.len(), None);
-        let _ = tx.send((sim, rp));
+        (sim, rp)
     });
-    Prep { key, rx }
+    Prep { key, job }
 }
 
 /// Gets the 3D view ready while the drawing is on screen, so that opening it is quick: once the program has stayed the same for a
 /// moment, its simulation is made on a worker thread (`sync` takes it when the view opens). Called every frame the 3D view is not shown.
 pub fn prepare(app: &mut App, ctx: &egui::Context) {
-    if !BACKGROUND || app.gen_stale() || app.v3.part != 0 { return; }
-    let Some(out) = app.output.as_ref() else { return };
+    if !BACKGROUND || app.gen_stale() || app.ui.v3.part != 0 { return; }
+    let Some(out) = app.tp.state.output.as_ref() else { return };
     let now = ctx.input(|i| i.time);
-    if app.v3.seen.0 != app.out_ver { app.v3.seen = (app.out_ver, now); }
-    // a program that is still being edited would be simulated for nothing
-    if now - app.v3.seen.1 < 0.6 { ctx.request_repaint_after(std::time::Duration::from_millis(650)); return; }
-    let key: PrepKey = (app.out_ver, 0, hidden(app));
-    let st = &app.v3;
+    if app.ui.v3.seen.0 != app.tp.state.out_ver { app.ui.v3.seen = (app.tp.state.out_ver, now); }
+    // debounce: wait 0.6 s after the last toolpath update before spawning background 3D simulation
+    if now - app.ui.v3.seen.1 < 0.6 { ctx.request_repaint_after(std::time::Duration::from_millis(650)); return; }
+    let key: PrepKey = (app.tp.state.out_ver, 0, hidden(app));
+    let st = &app.ui.v3;
     let built = st.sim.is_some() && st.ver == key.0 && st.built_part == 0 && st.hid == key.2;
     if built || st.prep.as_ref().is_some_and(|p| p.key == key) { return; }
-    app.v3.prep = Some(spawn_prep(&app.project.data, out, key));
+    app.ui.v3.prep = Some(spawn_prep(ctx, &app.doc.project.data, out, key));
 }
 
 /// Draws a small "getting ready" card in the middle of the 3D view.
@@ -203,27 +205,28 @@ fn loading_card(ctx: &egui::Context, rect: Rect, text: &str) {
             ui.horizontal(|ui| { ui.add(egui::Spinner::new().size(18.0)); ui.label(text); });
         });
     });
+    // animation: spinner on the 3D loading card
     ctx.request_repaint_after(std::time::Duration::from_millis(50));
 }
 
 /// Keep the simulation in step with the toolpath and the playback position.
 fn sync(app: &mut App, ctx: &egui::Context) {
-    if app.v3.part > app.pieces.len() && !app.gen_stale() { app.v3.part = 0; }
+    if app.ui.v3.part > app.tp.state.pieces.len() && !app.gen_stale() { app.ui.v3.part = 0; }
     let hid = hidden(app);
-    let (data, out) = match app.v3.part.checked_sub(1).and_then(|i| app.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.project.data, app.output.as_ref()) };
-    let st = &mut app.v3;
+    let (data, out) = match app.ui.v3.part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.doc.project.data, app.tp.state.output.as_ref()) };
+    let st = &mut app.ui.v3;
     st.loading = false;
-    let only_hid = st.sim.is_some() && st.ver == app.out_ver && st.built_part == st.part && st.hid != hid;
-    if st.sim.is_none() || st.ver != app.out_ver || st.built_part != st.part || only_hid {
+    let only_hid = st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part && st.hid != hid;
+    if st.sim.is_none() || st.ver != app.tp.state.out_ver || st.built_part != st.part || only_hid {
         // made on a worker thread: take it when it is done, start it when it is not on its way; until then the view shows what it had
         let mut made: Option<(Sim, putiacnc_core::replay::Replay)> = None;
         if BACKGROUND {
             if let Some(o) = out {
-                let key: PrepKey = (app.out_ver, st.part, hid.clone());
-                if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(data, o, key)); }
-                match st.prep.as_ref().map(|p| p.rx.try_recv()) {
-                    Some(Ok(m)) => { made = Some(m); st.prep = None; }
-                    Some(Err(std::sync::mpsc::TryRecvError::Empty)) => { st.loading = true; ctx.request_repaint_after(std::time::Duration::from_millis(30)); return; }
+                let key: PrepKey = (app.tp.state.out_ver, st.part, hid.clone());
+                if st.prep.as_ref().is_none_or(|p| p.key != key) { st.prep = Some(spawn_prep(ctx, data, o, key)); }
+                match st.prep.as_ref().map(|p| p.job.poll()) {
+                    Some(crate::jobs::Poll::Ready(m)) => { made = Some(m); st.prep = None; }
+                    Some(crate::jobs::Poll::Running) => { st.loading = true; return; }
                     // the worker failed: make it here instead
                     _ => { st.prep = None; }
                 }
@@ -255,7 +258,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.spindle = st.rp.info.iter().enumerate().filter_map(|(i, x)| match x.kind { putiacnc_core::replay::Kind::Spindle(on) => Some((i, on)), _ => None }).collect();
         st.total = acc;
         st.t = if was_end { st.total } else if only_hid { st.total * frac } else { st.t.min(st.total) };
-        st.ver = app.out_ver;
+        st.ver = app.tp.state.out_ver;
         if other_part { st.framed = false; st.playing = false; }
         st.built_part = st.part;
         if st.total > 0.0 { if let Some(f) = st.init_frac.take() { st.t = if f < 0.0 { st.stops.get((-f) as usize - 1).map_or(0.0, |s| s.0) } else { st.total * f }; } }
@@ -286,6 +289,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if let Some(v) = std::env::var_os("PUTIACNC_T_FILE").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| t.trim().parse::<f64>().ok()) {
         st.t = v.clamp(0.0, st.total);
         st.playing = true; // only so the play button shows as playing; the time is set from the file every frame
+        // Demo recording mode: re-read replay timestamp file while active.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     if st.playing && std::env::var_os("PUTIACNC_T_FILE").is_none() {
@@ -361,14 +365,14 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
     });
 }
 
-pub fn tab_strip(ui: &mut Ui, app: &mut App) {
-    let theme = app.theme;
+pub fn tab_strip(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    let theme = chrome.theme;
     ui.horizontal(|ui| {
-    tabs(ui, &theme, &mut app.view_tab, &[(ViewTab::Design, tr("2D design")), (ViewTab::Split, tr("2D + 3D")), (ViewTab::Preview, tr("3D preview"))]);
-        if app.view_tab == ViewTab::Split {
-            egui::ComboBox::from_id_source("split_orientation").selected_text(if app.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut app.prefs.split_vertical, false, tr("Side by side"));
-                ui.selectable_value(&mut app.prefs.split_vertical, true, tr("Stacked"));
+    tabs(ui, &theme, &mut chrome.view_tab, &[(ViewTab::Design, tr("2D design")), (ViewTab::Split, tr("2D + 3D")), (ViewTab::Preview, tr("3D preview"))]);
+        if chrome.view_tab == ViewTab::Split {
+            egui::ComboBox::from_id_source("split_orientation").selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
+                ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
             }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
         }
     });
@@ -393,36 +397,36 @@ fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
 
 /// Restart, play, the progress slider and the time. It fills the width it is given; the speed box and the
 /// view toggles sit to its right, in the bottom bar (`panels::tool_bar`).
-pub fn play_bar(ui: &mut Ui, app: &mut App) {
-    let have = app.v3.total > 0.0;
+pub fn play_bar(ui: &mut Ui, v3: &mut State) {
+    let have = v3.total > 0.0;
     crate::widgets::why_ui(ui.add_enabled_ui(have, |ui| {
-        if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { app.v3.t = 0.0; app.v3.playing = true; }
-        let playing = app.v3.playing;
+        if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { v3.t = 0.0; v3.playing = true; }
+        let playing = v3.playing;
         if glyph_button(ui, if playing { 1 } else { 0 }, if playing { tr("Pause") } else { tr("Play") }).clicked() {
-            if playing { app.v3.playing = false; } else { if app.v3.t >= app.v3.total - 1e-9 { app.v3.t = 0.0; } app.v3.playing = true; }
+            if playing { v3.playing = false; } else { if v3.t >= v3.total - 1e-9 { v3.t = 0.0; } v3.playing = true; }
         }
     }), (!have).then(|| tr("No toolpath to play yet")));
-    let label = format!("{} / {}", fmt_time(app.v3.t), fmt_time(app.v3.total));
+    let label = format!("{} / {}", fmt_time(v3.t), fmt_time(v3.total));
     // room for the longest time this job can show (its total), at most 3 digits of minutes: no spare space either side
-    let digits = ((app.v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
+    let digits = ((v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
     let wide = "0".repeat(digits);
     let lw = crate::panels::tw(ui, &format!("{wide}:00 / {wide}:00")) + 2.0;
     // the slider takes everything the time label leaves
     ui.spacing_mut().slider_width = (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
-    let total = app.v3.total.max(1e-6);
-    let mut t = app.v3.t;
+    let total = v3.total.max(1e-6);
+    let mut t = v3.t;
     let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false)).on_disabled_hover_text(tr("No toolpath to play yet"));
-    if r.changed() { app.v3.t = t; app.v3.playing = false; }
+    if r.changed() { v3.t = t; v3.playing = false; }
     ui.allocate_ui_with_layout(Vec2::new(lw, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(label); });
 }
 
 /// The playback speed box, `width` wide (the width of the Guides button in the 2D bar, so the toggles next to it stay put).
-pub fn speed_box(ui: &mut Ui, app: &mut App, width: f32) {
-    crate::widgets::why_ui(ui.add_enabled_ui(app.v3.total > 0.0, |ui| {
-        egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[app.v3.speed_idx].1).show_ui(ui, |ui| {
-            for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut app.v3.speed_idx, i, *n); }
+pub fn speed_box(ui: &mut Ui, v3: &mut State, width: f32) {
+    crate::widgets::why_ui(ui.add_enabled_ui(v3.total > 0.0, |ui| {
+        egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[v3.speed_idx].1).show_ui(ui, |ui| {
+            for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut v3.speed_idx, i, *n); }
         }).response.on_hover_text(tr("Playback speed relative to the machine's real time"));
-    }), (!(app.v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
+    }), (!(v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
 }
 
 pub fn preview(ui: &mut Ui, app: &mut App) {
@@ -431,9 +435,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let painter = painter.with_clip_rect(rect);
-    let dark = app.theme.dark;
+    let dark = app.ui.theme.dark;
     // hint line, as wide as the view (it can be hidden in Preferences)
-    let show_hint = app.show_hints;
+    let show_hint = app.ui.show_hints;
     let hint = show_hint.then(|| egui::Area::new(egui::Id::new("hint3d")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + egui::Vec2::new(12.0, -10.0)).interactable(false).show(&ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));
         ui.label(egui::RichText::new(tr("Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset")).weak());
@@ -443,10 +447,10 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let above_hint = hint.map_or(rect.bottom() - 10.0, |h| h.response.rect.top().min(rect.bottom() - 34.0));
 
     // camera controls
-    crate::viewcube::step(&mut app.v3, &ctx);
+    crate::viewcube::step(&mut app.ui.v3, &ctx);
     {
         let stock = app.v3_data().stock.clone();
-        let st = &mut app.v3;
+        let st = &mut app.ui.v3;
         if resp.dragged() || (resp.hovered() && ctx.input(|i| i.smooth_scroll_delta.y != 0.0)) { st.anim = None; }
         let pan = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary)
             || (resp.dragged_by(egui::PointerButton::Primary) && ctx.input(|i| i.modifiers.shift));
@@ -473,48 +477,48 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // the view cube, top right
     crate::viewcube::show(&ctx, app, rect);
     // the simulation is still being made, or still cutting its way to the play position
-    if app.v3.loading { loading_card(&ctx, rect, tr("Preparing the 3D preview…")); }
-    else if app.v3.catching_up {
+    if app.ui.v3.loading { loading_card(&ctx, rect, tr("Preparing the 3D preview…")); }
+    else if app.ui.v3.catching_up {
         let now = ctx.input(|i| i.time);
-        let since = *app.v3.catch_since.get_or_insert(now);
+        let since = *app.ui.v3.catch_since.get_or_insert(now);
         if now - since > 0.5 { loading_card(&ctx, rect, tr("Cutting the stock…")); }
-    } else { app.v3.catch_since = None; }
+    } else { app.ui.v3.catch_since = None; }
 
-    let cam = Cam::new(&app.v3, rect);
-    let Some(sim) = app.v3.sim.as_ref() else { return };
+    let cam = Cam::new(&app.ui.v3, rect);
+    let Some(sim) = app.ui.v3.sim.as_ref() else { return };
     let (w, h, t) = (sim.w as f32, sim.h as f32, sim.t as f32);
     let cell = sim.cell as f32;
     // hand the new heights to the GPU only when the simulation changed
-    let stamp = (app.v3.gen, sim.rev as usize);
+    let stamp = (app.ui.v3.gen, sim.rev as usize);
     // while catching up the copy for the GPU is made a few times a second only
-    let due = !app.v3.catching_up || app.v3.last_upload.is_none_or(|t| t.elapsed().as_millis() > 150);
-    if app.v3.uploaded != Some(stamp) && due {
-        *app.v3.pending.lock().unwrap() = Some((sim.nx, sim.ny, sim.z.clone()));
-        app.v3.uploaded = Some(stamp);
-        app.v3.last_upload = Some(std::time::Instant::now());
+    let due = !app.ui.v3.catching_up || app.ui.v3.last_upload.is_none_or(|t| t.elapsed().as_millis() > 150);
+    if app.ui.v3.uploaded != Some(stamp) && due {
+        *app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some((sim.nx, sim.ny, sim.z.clone()));
+        app.ui.v3.uploaded = Some(stamp);
+        app.ui.v3.last_upload = Some(std::time::Instant::now());
     }
     let col = |c: Color32| [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0];
     let u = Uniforms {
         eye: cam.eye, f: cam.f, r: cam.r, u: cam.u, tanh: (35.0_f32.to_radians() * 0.5).tan(), ortho: if cam.ortho { cam.half } else { 0.0 },
         bx: [w, h, t], cell, n: [sim.nx as i32, sim.ny as i32],
-        wood: col(app.theme.material(&app.v3_data().stock.mat).top),
+        wood: col(app.ui.theme.material(&app.v3_data().stock.mat).top),
         floor: col(if dark { Color32::from_rgb(70, 70, 76) } else { Color32::from_rgb(120, 120, 128) }),
-        side: col(app.theme.material(&app.v3_data().stock.mat).side),
-        grain: app.theme.material(&app.v3_data().stock.mat).grain,
-        rings: app.theme.material(&app.v3_data().stock.mat).rings,
-        brush: app.theme.material(&app.v3_data().stock.mat).brush,
+        side: col(app.ui.theme.material(&app.v3_data().stock.mat).side),
+        grain: app.ui.theme.material(&app.v3_data().stock.mat).grain,
+        rings: app.ui.theme.material(&app.v3_data().stock.mat).rings,
+        brush: app.ui.theme.material(&app.v3_data().stock.mat).brush,
     };
-    let (glres, pending) = (app.v3.glres.clone(), app.v3.pending.clone());
+    let (glres, pending) = (app.ui.v3.glres.clone(), app.ui.v3.pending.clone());
     painter.add(egui::PaintCallback {
         rect,
         callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |info, p| draw_gl(&glres, &pending, &u, &info, p))),
     });
-    let sim = app.v3.sim.as_ref().unwrap();
+    let Some(sim) = app.ui.v3.sim.as_ref() else { return };
 
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
     let now = tool_now(app);
     let contacts: Vec<(usize, putiacnc_core::checks::Part)> = match &now {
-        Some(n) if app.show_clamps => {
+        Some(n) if app.canvas.overlays.clamps => {
             let d = app.v3_data();
             let r = putiacnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
             let h = putiacnc_core::checks::holder_of(d, n.op, n.which);
@@ -524,7 +528,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     };
 
     // clamps: translucent red boxes from the table to their top; one the tool is in the way of turns solid
-    for (ci, c) in app.v3_data().clamps.iter().enumerate().filter(|_| app.show_clamps) {
+    for (ci, c) in app.v3_data().clamps.iter().enumerate().filter(|_| app.canvas.overlays.clamps) {
         let hit = contacts.iter().any(|(i, _)| *i == ci);
         let (z0, z1) = (-(app.v3_data().stock.t as f32), c.height as f32);
         let (x0, y0, x1, y1) = (c.x as f32, c.y as f32, (c.x + c.w) as f32, (c.y + c.h) as f32);
@@ -546,7 +550,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     }
 
     // toolpath
-    let rp_arc = app.v3.rp.clone();
+    let rp_arc = app.ui.v3.rp.clone();
     {
         let o = &*rp_arc;
         let done = sim.done;
@@ -576,7 +580,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             match (cam.p(at), cam.p([at[0] + dia as f32, at[1], at[2]])) { (Some(a), Some(b)) => a.distance(b).clamp(2.0, 40.0), _ => 1.6 }
         };
         let progress = {
-            let st = &app.v3;
+            let st = &app.ui.v3;
             if (done > 0 || st.t > 0.0) && done < o.moves.len() {
                 let m = &o.moves[done];
                 let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
@@ -589,7 +593,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             if let Some((dia, ink_col)) = pen_dia.get(m.op).copied().flatten() {
                 // only the moves along the paper draw (not the pen going down or up), and only those the replay has reached
                 let sideways = (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9;
-                if m.cut && sideways && (executed || i == done && (done > 0 || app.v3.t > 0.0)) {
+                if m.cut && sideways && (executed || i == done && (done > 0 || app.ui.v3.t > 0.0)) {
                     let f = if executed { 1.0 } else { progress };
                     let end = [0, 1, 2].map(|k| (m.from[k] + (m.to[k] - m.from[k]) * f) as f32);
                     let beg = [m.from[0] as f32, m.from[1] as f32, m.from[2] as f32];
@@ -604,14 +608,14 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             }
             if !m.cut {
                 flush(&mut run, run_key); run_key = None;
-                if app.show_rapids {
+                if app.canvas.overlays.rapids {
                     if let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) {
                         painter.line_segment([a, b], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 })));
                     }
                 }
                 continue;
             }
-            if !app.show_toolpath { flush(&mut run, run_key); run_key = None; continue; }
+            if !app.canvas.overlays.toolpath { flush(&mut run, run_key); run_key = None; continue; }
             let key = (m.op, executed);
             if run_key != Some(key) { flush(&mut run, run_key); run_key = Some(key); }
             let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) else { flush(&mut run, run_key); continue };
@@ -621,7 +625,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         flush(&mut run, run_key);
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
         if let Some(r) = app.current_gcode_lines() {
-            let st = &app.v3;
+            let st = &app.ui.v3;
             let (a, b) = (st.step_lines.partition_point(|&l| l < r.start), st.step_lines.partition_point(|&l| l < r.end));
             // amber with a dark edge: it stands out from every operation's colour, the wood and the cut
             let amber = Color32::from_rgb(0xff, 0xb3, 0x00);
@@ -632,12 +636,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
             }
         }
-        for (i, f) in app.checks.iter().enumerate().filter(|(i, _)| app.check_parts.get(*i).copied().unwrap_or(0) == app.v3.part) {
+        for i in (0..app.tp.state.checks.len()).filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part)) {
+            let Some(f) = app.tp.state.checks.get(i) else { continue };
             if f.mv.is_none() || f.op.is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false)) { continue; }
-            if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.check_sel == Some(i), f.kind.title()); }
+            if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title()); }
         }
         // the cutter: it glides along the move in progress, so rapids and plunges are not shown as jumps
-        let st = &app.v3;
+        let st = &app.ui.v3;
         if (done > 0 || st.t > 0.0) && done < o.moves.len() {
             let m = &o.moves[done];
             let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
@@ -672,18 +677,18 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let mut label_bottom = rect.top();
     // which operation and pass the replay is on. Retracts and rapids carry no pass, so the last real pass is kept; and at high
     // speed the label changes at most a few times a second and its box keeps one width, so it does not flicker
-    if let (o, Some(sim)) = (&*rp_arc, app.v3.sim.as_ref()) {
+    if let (o, Some(sim)) = (&*rp_arc, app.ui.v3.sim.as_ref()) {
         let mut cur = sim.done.saturating_sub(1).min(o.moves.len().saturating_sub(1));
         while cur > 0 && sim.skip.get(o.moves[cur].op).copied().unwrap_or(false) { cur -= 1; }
         if let Some(m) = o.moves.get(cur) {
             let pass = o.moves[..=cur].iter().rev().take_while(|x| x.op == m.op).find(|x| x.pass > 0).map_or(0, |x| x.pass);
             let passes = o.moves.iter().filter(|x| x.op == m.op).map(|x| x.pass).max().unwrap_or(0);
-            let name = app.project.data.ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
+            let name = app.doc.project.data.ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
-            let imp = app.imperial;
+            let imp = app.ui.imperial;
             let zfmt = |z: f64| if imp { format!("{:.4} in", z / 25.4) } else { format!("{:.3} mm", z) };
             // lowest Z of each pass of this operation, worked out once per output
-            let cid = egui::Id::new(("v3_pass_z", m.op, app.v3.gen));
+            let cid = egui::Id::new(("v3_pass_z", m.op, app.ui.v3.gen));
             let lows: std::sync::Arc<Vec<f64>> = ui.data(|d| d.get_temp(cid)).unwrap_or_else(|| {
                 let mut v = vec![f64::INFINITY; passes + 1];
                 for x in o.moves.iter().filter(|x| x.op == m.op && x.cut && x.pass > 0 && x.pass <= passes) { v[x.pass] = v[x.pass].min(x.from[2]).min(x.to[2]); }
@@ -703,6 +708,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let mut since = since;
             if shown != (m.op, pass, lap) {
                 if now - since > 0.3 || shown.0 != m.op && now - since > 0.1 { shown = (m.op, pass, lap); since = now; }
+                // HUD label debounce: wait briefly before swapping pass/op text during fast playback.
                 else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
             }
             ui.data_mut(|d| d.insert_temp(hid, (shown, since)));
@@ -726,7 +732,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // what the program is doing when it is not cutting: a stop for the operator, or the wait for the spindle
     {
-        let st = &app.v3;
+        let st = &app.ui.v3;
         let step = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(rp_arc.moves.len().saturating_sub(1));
         let stop = st.stops.iter().find(|s| (s.0 - st.t).abs() < 1e-9 && !st.playing).map(|s| s.1.clone());
         let touch = contacts.first().map(|(ci, p)| {
@@ -754,9 +760,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     }
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
-    if !app.pieces.is_empty() {
-        let names: Vec<String> = app.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
-        let mut part = app.v3.part;
+    if !app.tp.state.pieces.is_empty() {
+        let names: Vec<String> = app.tp.state.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
+        let mut part = app.ui.v3.part;
         egui::Area::new(egui::Id::new("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
             let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
@@ -771,23 +777,23 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 });
             }
         });
-        app.v3.part = part;
+        app.ui.v3.part = part;
     }
     // a reminder that part of the job is left out of the picture, with a way back
     // (under the playback line, which can take two lines in a narrow view)
-    let n_hid = app.v3.hid.iter().filter(|&&h| h).count();
+    let n_hid = app.ui.v3.hid.iter().filter(|&&h| h).count();
     if n_hid > 0 {
-        let text = if app.solo_op.is_some() {tr("Exit Solo").to_string()} else {putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all")};
+        let text = if app.canvas.solo_op.is_some() {tr("Exit Solo").to_string()} else {putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all")};
         let g = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
         let r = Rect::from_min_size(Pos2::new(rect.left() + 10.0, (rect.top() + 50.0).max(label_bottom + 8.0)), g.size() + Vec2::new(18.0, 8.0));
         let resp = ui.interact(r, ui.id().with("v3_show_all"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         painter.rect_filled(r, 6.0, Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }));
         painter.galley(r.min + Vec2::new(9.0, 4.0), g, Color32::WHITE);
-        if resp.clicked() { if app.solo_op.is_some() {app.solo_op=None;} else {app.project.data.hidden_ops.clear();app.touch();} }
+        if resp.clicked() { if app.canvas.solo_op.is_some() {app.canvas.solo_op=None;} else {app.doc.project.data.hidden_ops.clear();app.touch();} }
     }
-    if app.v3.catching_up {
+    if app.ui.v3.catching_up {
         let total = rp_arc.moves.len().max(1);
-        let pct = (app.v3.sim.as_ref().map_or(0, |s| s.done) * 100 / total).min(99);
+        let pct = (app.ui.v3.sim.as_ref().map_or(0, |s| s.done) * 100 / total).min(99);
         let r = Rect::from_center_size(rect.center(), Vec2::new(240.0, 44.0));
         painter.rect_filled(r, 8.0, Color32::from_black_alpha(170));
         let c = r.left_center() + Vec2::new(26.0, 0.0);
@@ -796,12 +802,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         painter.add(Shape::line(pts, Stroke::new(2.5_f32, Color32::WHITE)));
         painter.text(c + Vec2::new(24.0, 0.0), egui::Align2::LEFT_CENTER, tr_f("Preparing 3D preview… {pct}%", &[("pct", &pct)]), FontId::proportional(13.0), Color32::WHITE);
     }
-    if let Some(e) = &app.gen_error {
+    if let Some(e) = &app.tp.state.gen_error {
         // framed like the message bars: the panel colour, the error icon, and the same softer red (plain red on the dark canvas is hard to read)
         let col = crate::msg::colour(crate::app::Level::Error, dark);
         let g = painter.layout(e.clone(), FontId::proportional(13.0), col, (rect.width() - 24.0 - 44.0 - 150.0).max(100.0));
         let r = Rect::from_min_size(rect.left_top() + Vec2::new(12.0, 10.0), g.size() + Vec2::new(44.0, 20.0));
-        painter.rect_filled(r, 8.0, app.theme.header());
+        painter.rect_filled(r, 8.0, app.ui.theme.header());
         painter.rect_stroke(r, 8.0, Stroke::new(1.0_f32, col.gamma_multiply(0.55)));
         let c = Pos2::new(r.left() + 20.0, r.top() + 10.0 + 9.0);
         painter.circle_filled(c, 8.0, col);
@@ -967,10 +973,10 @@ fn build(gl: &glow::Context, sv: eframe::egui_glow::ShaderVersion) -> Result<(gl
 /// Compiles the 3D view's shaders while the drawing is on screen (a one-pixel paint that draws nothing), so that the first opening of the
 /// view does not wait for the graphics driver.
 pub fn warm_gl(ui: &Ui, app: &App) {
-    if app.v3.glres.lock().is_ok_and(|r| r.tried) { return; }
+    if app.ui.v3.glres.lock().is_ok_and(|r| r.tried) { return; }
     let rect = Rect::from_min_size(ui.max_rect().min, Vec2::splat(1.0));
-    let glres = app.v3.glres.clone();
-    ui.painter().add(egui::PaintCallback { rect, callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |_info, p| { let mut r = glres.lock().unwrap(); compile(&mut r, p.gl()); })) });
+    let glres = app.ui.v3.glres.clone();
+    ui.painter().add(egui::PaintCallback { rect, callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |_info, p| { let mut r = glres.lock().unwrap_or_else(|e| e.into_inner()); compile(&mut r, p.gl()); })) });
 }
 
 fn compile(r: &mut GlRes, gl: &glow::Context) {
@@ -986,16 +992,16 @@ fn compile(r: &mut GlRes, gl: &glow::Context) {
     }
 }
 
-fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
+fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &PendingHeightmap, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
     let gl: &glow::Context = painter.gl();
-    let mut r = res.lock().unwrap();
+    let mut r = res.lock().unwrap_or_else(|e| e.into_inner());
     compile(&mut r, gl);
     if !r.ok { return; }
     unsafe {
         gl.active_texture(glow::TEXTURE1);
         if r.tex.is_none() { r.tex = gl.create_texture().ok(); }
         gl.bind_texture(glow::TEXTURE_2D, r.tex);
-        if let Some((nx, ny, z)) = pending.lock().unwrap().take() {
+        if let Some((nx, ny, z)) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let bytes = std::slice::from_raw_parts(z.as_ptr() as *const u8, z.len() * 4);
             if r.dims != (nx, ny) {
                 gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R32F as i32, nx as i32, ny as i32, 0, glow::RED, glow::FLOAT, Some(bytes));
@@ -1010,7 +1016,7 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usi
         }
         if r.dims == (0, 0) { gl.active_texture(glow::TEXTURE0); return; }
         let vp = info.viewport_in_pixels();
-        let prog = r.prog.unwrap();
+        let Some(prog) = r.prog else { gl.active_texture(glow::TEXTURE0); return; };
         gl.use_program(Some(prog));
         let loc = |n: &str| gl.get_uniform_location(prog, n);
         gl.uniform_1_i32(loc("u_h").as_ref(), 1);
@@ -1044,7 +1050,7 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &std::sync::Mutex<Option<(usi
 struct ToolNow { op: usize, which: usize, tip: [f64; 3] }
 
 fn tool_now(app: &App) -> Option<ToolNow> {
-    let (st, o) = (&app.v3, &*app.v3.rp);
+    let (st, o) = (&app.ui.v3, &*app.ui.v3.rp);
     let done = st.sim.as_ref()?.done;
     if !(done > 0 || st.t > 0.0) || done >= o.moves.len() { return None; }
     let m = &o.moves[done];
@@ -1078,12 +1084,12 @@ mod split_layout_tests {
     #[test]
     fn both_split_orientations_render_and_keep_their_preference() {
         for vertical in [false,true] {
-            let mut a = App::new(None); a.view_tab = ViewTab::Split; a.prefs.split_vertical = vertical;
+            let mut a = App::new(None); a.ui.view_tab = ViewTab::Split; a.ui.prefs.split_vertical = vertical;
             let ctx = egui::Context::default();
             for n in 0..4 { let _ = ctx.run(egui::RawInput { screen_rect:Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0,1000.0))), time:Some(n as f64 * 0.1), ..Default::default() }, |ctx| a.ui_frame(ctx)); }
-            let r = a.split_rect.expect("3D has a separate panel");
+            let r = a.canvas.split_rect.expect("3D has a separate panel");
             if vertical { assert!(r.width()>r.height(),"{r:?}"); } else { assert!(r.height()>r.width(),"{r:?}"); }
-            assert_eq!(a.prefs.split_vertical,vertical);
+            assert_eq!(a.ui.prefs.split_vertical,vertical);
         }
     }
 }
@@ -1094,22 +1100,22 @@ mod solo_tests {
     #[test]
     fn solo_changes_only_the_views_and_restores_previous_visibility() {
         let mut app=App::new(None);
-        app.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.doc.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
         app.regenerate();
-        let id=app.project.data.ops[0].id;
-        app.project.data.hidden_ops=vec![id];
-        app.view_tab=ViewTab::Split;
+        let id=app.doc.project.data.ops[0].id;
+        app.doc.project.data.hidden_ops=vec![id];
+        app.ui.view_tab=ViewTab::Split;
         let ctx=egui::Context::default();
         let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
         for _ in 0..4 {frame(&mut app);}
-        let before=app.project.data.clone();let program=app.output.as_ref().unwrap().lines.clone();
-        app.solo_op=Some(id);
+        let before=app.doc.project.data.clone();let program=app.tp.state.output.as_ref().unwrap().lines.clone();
+        app.canvas.solo_op=Some(id);
         for _ in 0..4 {frame(&mut app);}
-        assert_eq!(app.v3.hid,vec![false,true]);
-        assert_eq!(app.project.data,before,"Solo is temporary view state, not project/operation membership");
-        assert_eq!(app.output.as_ref().unwrap().lines,program);
-        app.solo_op=None;for _ in 0..4 {frame(&mut app);}
-        assert_eq!(app.v3.hid,vec![true,false]);
+        assert_eq!(app.ui.v3.hid,vec![false,true]);
+        assert_eq!(app.doc.project.data,before,"Solo is temporary view state, not project/operation membership");
+        assert_eq!(app.tp.state.output.as_ref().unwrap().lines,program);
+        app.canvas.solo_op=None;for _ in 0..4 {frame(&mut app);}
+        assert_eq!(app.ui.v3.hid,vec![true,false]);
     }
 }
 
@@ -1121,23 +1127,23 @@ mod scrub_tests {
     #[test]
     fn scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock() {
         let mut app = App::new(None);
-        app.project = putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.doc.project = putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
         app.regenerate();
-        app.view_tab = ViewTab::Preview;
+        app.ui.view_tab = ViewTab::Preview;
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };
-        for _ in 0..40 { frame(&mut app); if app.v3.sim.is_some() && !app.v3.catching_up && app.v3.ver == app.out_ver { break; } }
-        let n = app.v3.rp.moves.len();
-        assert!(n > 20 && app.v3.sim.as_ref().unwrap().done == n, "built to the end");
-        let gen = app.v3.gen;
+        for _ in 0..40 { frame(&mut app); if app.ui.v3.sim.is_some() && !app.ui.v3.catching_up && app.ui.v3.ver == app.tp.state.out_ver { break; } }
+        let n = app.ui.v3.rp.moves.len();
+        assert!(n > 20 && app.ui.v3.sim.as_ref().unwrap().done == n, "built to the end");
+        let gen = app.ui.v3.gen;
         for frac in [0.6, 0.3, 0.55, 0.35] {
-            let before = app.v3.sim.as_ref().unwrap().replayed;
-            app.v3.t = app.v3.total * frac;
+            let before = app.ui.v3.sim.as_ref().unwrap().replayed;
+            app.ui.v3.t = app.ui.v3.total * frac;
             for _ in 0..5 { frame(&mut app); }
-            let idx = app.v3.cum.partition_point(|&c| c <= app.v3.t + 1e-12);
-            let sim = app.v3.sim.as_ref().unwrap();
-            assert_eq!(app.v3.gen, gen, "the simulation is not made again");
+            let idx = app.ui.v3.cum.partition_point(|&c| c <= app.ui.v3.t + 1e-12);
+            let sim = app.ui.v3.sim.as_ref().unwrap();
+            assert_eq!(app.ui.v3.gen, gen, "the simulation is not made again");
             assert_eq!(sim.done, idx, "at {frac}");
             // from the uncut stock it would cut all `idx` moves again; from the nearest kept copy only the few after it
             let work = (sim.replayed - before) as usize;

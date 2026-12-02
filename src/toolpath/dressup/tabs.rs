@@ -73,6 +73,7 @@ pub(in crate::toolpath) fn emit_pass(
 }
 
 /// Manual tabs: put each tab on the closest closed toolpath and turn it into a length interval along that path.
+#[allow(clippy::too_many_arguments)] // Generic manual tab placement over strategy job slices
 pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FSetIv>(
     dia: f64,
     tab_w: f64,

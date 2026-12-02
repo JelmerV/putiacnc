@@ -271,8 +271,8 @@ fn simplify(p: &[[f64; 2]], tol: f64, closed: bool) -> Vec<[f64; 2]> {
     if closed {
         let far = (1..p.len()).max_by(|&i, &j| {
             let d = |k: usize| (p[k][0] - p[0][0]).hypot(p[k][1] - p[0][1]);
-            d(i).partial_cmp(&d(j)).unwrap()
-        }).unwrap();
+            d(i).total_cmp(&d(j))
+        }).unwrap_or(1);
         let mut a = vec![]; dp(&p[..=far], tol, &mut a);
         let mut rest = p[far..].to_vec(); rest.push(p[0]);
         let mut b = vec![]; dp(&rest, tol, &mut b);

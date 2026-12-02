@@ -161,7 +161,8 @@ impl Strategy for VCarve {
         // parts of the shape that die out between a ring and the next (a thin stroke, a narrow arm) would be left with a ridge up to the
         // step wide along their middle: carve their middle with finer steps. Each ring's check only needs that ring and the next, so the
         // checks are collected here and run side by side afterwards; their results go in front of the ring they belong to, as before.
-        let mut checks: Vec<(usize, Vec<Path>, Vec<Path>, f64, f64)> = Vec::new();
+        type RingCheck = (usize, Vec<Path>, Vec<Path>, f64, f64);
+        let mut checks: Vec<RingCheck> = Vec::new();
         for _ in 1..3000 {
             if cancel.is_cancelled() { return Err(GenError::Cancelled); }
             let step = sv.min(dmax - d);

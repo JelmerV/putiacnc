@@ -59,7 +59,7 @@ pub fn system_language() -> String {
 
 fn pseudo(s: &'static str) -> &'static str {
     static CACHE: OnceLock<Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
-    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap();
+    let mut cache = CACHE.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = cache.get(s) { return p; }
     let out = pseudo_text(s);
     let leaked: &'static str = Box::leak(out.into_boxed_str());

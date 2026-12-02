@@ -114,7 +114,7 @@ impl Output {
     /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
     pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
         let p = self.file_path(path);
-        std::fs::write(&p, self.program_text())?;
+        crate::persist::write_atomic(&p, self.program_text().as_bytes())?;
         Ok(p)
     }
 
@@ -477,7 +477,10 @@ pub fn generate_cached_with(
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
         let strat = strats[k].as_ref().copied().map_err(|s| GenError::Failed(s.clone()))?;
-        let prep = preps[k].take().expect("prepared slot filled")?;
+        // every slot is filled above (a cache hit, a miss, or the strategy's own error), so an empty one means the
+        // caller asked for an operation that was never resolved; report that instead of panicking on it
+        let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
+        let prep = prep?;
         let key = keys[k];
         let from = e.cur;
         let planned = if let Some(hit) = cache.get_plan(key, from) {

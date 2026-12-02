@@ -31,35 +31,44 @@ impl App {
     /// Shows what `run` (a tool's real apply) would do. `params` are the tool's settings: the preview is redone when they, the
     /// selection or the selected shapes change, and left alone otherwise.
     pub fn preview(&mut self, owner: &'static str, params: &[u64], run: impl FnOnce(&mut App) -> Option<String>) {
-        if !self.preview_on { self.ghost.clear_if(owner); return; }
+        if !self.canvas.preview_on { self.canvas.ghost.clear_if(owner); return; }
         // locked shapes are not changed, so there is nothing to show
-        if App::changes_selection(owner) && self.sel_locked() { self.ghost.clear_if(owner); return; }
+        if App::changes_selection(owner) && self.sel_locked() { self.canvas.ghost.clear_if(owner); return; }
         let mut h = std::collections::hash_map::DefaultHasher::new();
         owner.hash(&mut h);
         params.hash(&mut h);
-        self.project.data.loops.len().hash(&mut h);
-        for &i in &self.sel {
+        self.doc.project.data.loops.len().hash(&mut h);
+        for &i in &self.doc.sel {
             i.hash(&mut h);
-            if let Some(l) = self.project.data.loops.get(i) { l.pts.hash(&mut h); l.c.hash(&mut h); }
+            if let Some(l) = self.doc.project.data.loops.get(i) { l.pts.hash(&mut h); l.c.hash(&mut h); }
         }
         let key = h.finish();
-        if self.ghost.owner == owner && self.ghost.key == key { return; }
-        if self.project.data.loops.len() > MAX_SHAPES {
-            self.ghost = Ghost { owner, key, note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()), ..Default::default() };
+        if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key { return; }
+        if self.doc.project.data.loops.len() > MAX_SHAPES {
+            self.canvas.ghost = Ghost { owner, key, note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()), ..Default::default() };
             return;
         }
         // run the tool on a scratch copy and put everything it touches back afterwards
-        let before = self.project.data.clone();
-        let (sel, modified, gen_pending, note, error) = (self.sel.clone(), self.modified, self.gen_pending, self.note.clone(), (self.error.clone(), self.banner_level.clone()));
-        let hist = std::mem::take(&mut self.hist);
+        let before = self.doc.project.data.clone();
+        let (sel, modified, edit_ver, edit_snap, gen_pending, note, error) = (
+            self.doc.sel.clone(),
+            self.doc.dirty(),
+            self.doc.edit_ver,
+            self.doc.edit_snap.clone(),
+            self.tp.state.gen_pending,
+            self.ui.note.clone(),
+            (self.ui.error.clone(), self.ui.banner_level.clone()),
+        );
+        let hist = std::mem::take(&mut self.doc.hist);
         let msg = run(self);
-        let after = std::mem::replace(&mut self.project.data, before);
-        self.hist = hist;
-        self.sel = sel;
-        self.modified = modified; self.gen_pending = gen_pending; self.note = note; (self.error, self.banner_level) = error;
+        let after = std::mem::replace(&mut self.doc.project.data, before);
+        self.doc.hist = hist;
+        self.doc.sel = sel;
+        self.doc.restore_dirty_state(modified, edit_ver, edit_snap);
+        self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
-        let orig_len = self.project.data.loops.len();
-        let before_exp = putiacnc_core::arrays::expand(&self.project.data);
+        let orig_len = self.doc.project.data.loops.len();
+        let before_exp = putiacnc_core::arrays::expand(&self.doc.project.data);
         let after_exp = putiacnc_core::arrays::expand(&after);
         let mut used = vec![false; after_exp.loops.len()];
         let mut hide = BTreeSet::new();
@@ -71,7 +80,7 @@ impl App {
             }
         }
         let loops: Vec<LoopData> = after_exp.into_owned().loops.into_iter().zip(used).filter(|(_, u)| !*u).map(|(l, _)| l).collect();
-        self.ghost = Ghost { owner, key, loops, hide, note: msg };
+        self.canvas.ghost = Ghost { owner, key, loops, hide, note: msg };
     }
 }
 
@@ -85,25 +94,27 @@ mod tests {
     #[test]
     fn a_preview_shows_the_result_and_leaves_the_project_alone() {
         let mut a = App::new(None);
-        a.project.data.loops.clear();
-        a.project.data.loops.push(shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap());
-        a.sel = [0].into_iter().collect();
-        a.array.cols = 3.0;
-        let (before, undo, modified) = (a.project.data.clone(), a.hist.undo.len(), a.modified);
+        a.doc.project.data.loops.clear();
+        a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap());
+        a.doc.sel = [0].into_iter().collect();
+        a.tools.array.cols = 3.0;
+        let (before, undo, modified, edit_ver) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.dirty(), a.doc.edit_ver);
         a.preview("array", &[3], |x| x.array_selection());
-        assert_eq!(a.ghost.loops.len(), 2, "two more copies are shown");
-        assert!(a.ghost.hide.is_empty(), "an array keeps its originals");
-        assert!(a.project.data == before, "the drawing is untouched");
-        assert_eq!(a.hist.undo.len(), undo, "nothing to undo");
-        assert_eq!(a.modified, modified);
-        assert_eq!(a.sel.len(), 1);
+        assert_eq!(a.canvas.ghost.loops.len(), 2, "two more copies are shown");
+        assert!(a.canvas.ghost.hide.is_empty(), "an array keeps its originals");
+        assert!(a.doc.project.data == before, "the drawing is untouched");
+        assert_eq!(a.doc.hist.undo.len(), undo, "nothing to undo");
+        assert_eq!(a.doc.dirty(), modified);
+        assert_eq!(a.doc.edit_ver, edit_ver, "a preview must not invalidate edit-keyed caches");
+        assert_eq!(a.doc.sel.len(), 1);
         // a tool that replaces the shape fades the original
         a.preview("corners", &[1], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
-        assert_eq!(a.ghost.hide.len(), 1);
-        assert_eq!(a.ghost.loops.len(), 1);
+        assert_eq!(a.canvas.ghost.hide.len(), 1);
+        assert_eq!(a.canvas.ghost.loops.len(), 1);
+        assert_eq!(a.doc.edit_ver, edit_ver, "a replacing preview must also keep edit_ver unchanged");
         // switched off: no ghost
-        a.preview_on = false;
+        a.canvas.preview_on = false;
         a.preview("corners", &[2], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
-        assert!(a.ghost.loops.is_empty());
+        assert!(a.canvas.ghost.loops.is_empty());
     }
 }

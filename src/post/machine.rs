@@ -90,7 +90,8 @@ pub fn manifest_label(folder: &str) -> String { if folder.is_empty() { MANIFEST.
 
 /// Loads a package from its files (no file access), once per content: the same files give the same shared package.
 pub fn load_package(pkg: &PostPackage) -> Result<Arc<Package>, PostError> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Result<Arc<Package>, PostError>>>> = OnceLock::new();
+    type PackageCache = HashMap<String, Result<Arc<Package>, PostError>>;
+    static CACHE: OnceLock<Mutex<PackageCache>> = OnceLock::new();
     let file = manifest_label(&pkg.folder);
     let Some(src) = pkg.files.get(MANIFEST) else {
         return Err(PostError { file, line: None, message: format!("the package has no {MANIFEST} (its files: {})", if pkg.files.is_empty() { "none".to_string() } else { pkg.files.keys().cloned().collect::<Vec<_>>().join(", ") }) });

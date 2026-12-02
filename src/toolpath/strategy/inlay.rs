@@ -30,6 +30,7 @@ enum InlayPrep {
 }
 
 /// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
+#[allow(clippy::too_many_arguments)] // Ring emitter taking depth and feed parameters for V-bit inlay
 fn emit_rings(b: &mut PathBuilder, rings: &[(Path, f64)], rev: bool, z0: f64, sz: f64, hop: f64, plunge: f64, feed: f64) {
     for (idx, (p, z)) in rings.iter().enumerate() {
         let pts = path_f(p, rev, true);

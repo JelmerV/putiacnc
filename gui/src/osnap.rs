@@ -110,7 +110,7 @@ pub fn find(loops: &[LoopData], skip: &[usize], stock: (f64, f64), p: [f64; 2], 
     cand.into_iter().filter(|h| near(h.p) <= tol)
         .min_by(|a, b| {
             let (da, db) = (near(a.p), near(b.p));
-            if (da - db).abs() < tol * 0.05 { rank(a.kind).cmp(&rank(b.kind)) } else { da.partial_cmp(&db).unwrap() }
+            if (da - db).abs() < tol * 0.05 { rank(a.kind).cmp(&rank(b.kind)) } else { da.total_cmp(&db) }
         })
 }
 

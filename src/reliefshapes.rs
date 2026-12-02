@@ -54,7 +54,7 @@ fn toggle_fill(mask: &mut [bool], nx: usize, ny: usize, ox: f64, oy: f64, res: f
             let (a, b) = (v[i], v[(i + 1) % n]);
             if (a[1] > y) != (b[1] > y) { xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); }
         }
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        xs.sort_by(f64::total_cmp);
         for pair in xs.chunks_exact(2) {
             let i0 = ((pair[0] - ox) / res - 0.5).ceil().max(0.0) as usize;
             let i1 = ((pair[1] - ox) / res - 0.5).floor();
@@ -151,7 +151,7 @@ pub fn from_shapes(loops: &[&LoopData], p: &Params, name: &str) -> Result<Relief
         }
     }
     let bytes: Vec<u8> = z.iter().flat_map(|&v| ((v as f64 / p.height * 65535.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes()).collect();
-    Ok(Relief { name: name.into(), nx, ny, res, zmax: p.height, hm: crate::relief::b64_encode(&bytes), x: x0, y: y0, scale: 1.0, edge: false })
+    Ok(Relief { name: name.into(), nx, ny, res, zmax: p.height, hm: crate::relief::b64_encode(&bytes).into(), x: x0, y: y0, scale: 1.0, edge: false })
 }
 
 #[cfg(test)]

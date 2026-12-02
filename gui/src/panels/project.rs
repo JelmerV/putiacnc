@@ -57,6 +57,7 @@ pub(super) fn placement_fields(ui: &mut Ui, key: egui::Id, b: [f64; 4], zero: (f
 /// The Spindle / Feed / Plunge / Stepover rows of a custom feeds block. A value that differs from the tool's turns blue (a lighter blue in
 /// the dark theme) and shows the tool's value and a reset button; the others keep following the tool. Feeds are shown in the speed unit
 /// `spd` (name, mm/min per unit) of the tool library window and stored in mm/min. Returns true when something changed.
+#[allow(clippy::too_many_arguments)] // Shared grid layout helper for custom feed/speed overrides
 fn custom_rows(ui: &mut Ui, id: impl std::hash::Hash, cf: &mut putiacnc_core::model::CustomFeeds, t0: &putiacnc_core::model::Tool, l1: f32, sp: f32, accent: Color32, spd: (&str, f64), so_row: bool) -> bool {
     let mut changed = false;
     let (sname, fk) = (spd.0, spd.1.max(1e-9));
@@ -252,25 +253,31 @@ pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 /// Name / Stock / Selection / Tools sections (left panel), so editing and undo logic is shared.
 pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     if ops {crate::hoverlink::operation(ui.ctx(),None);}
-    if ops && app.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.solo_op=None; }
-    let op_times:Vec<f64>=crate::timeui::total_timing(app).map_or_else(||vec![0.0;app.project.data.ops.len()],|t|t.ops.iter().map(|o|o.total()).collect());
-    let timings_ready=app.output.is_some() && !app.gen_stale();
-    let dark = app.theme.dark;
+    if ops && app.canvas.solo_op.is_some() && ui.button(tr("Exit Solo")).clicked() { app.canvas.solo_op=None; }
+    let op_times: Vec<f64> = if ops {
+        let n = app.doc.project.data.ops.len();
+        crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(|| vec![0.0; n], |t| t.ops.iter().map(|o| o.total()).collect())
+    } else {
+        Vec::new()
+    };
+    let timings_ready=app.tp.state.output.is_some() && !app.gen_stale();
+    let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
     // the operation whose preset is to take its settings ("Update preset"), done once the panel lets go of the project
     let mut preset_update: Option<putiacnc_core::model::Operation> = None;
-    let before = app.project.data.clone();
+    let before = app.edit_snapshot();
+    let edit_ver = app.doc.edit_ver;
     let mut changed = false;
     let mut name_changed = false;
     let mut open_tools = false;
     // the speed unit the tool library window shows (feeds in the custom feeds block follow it)
     let spd = app.tool_speed();
     // machine picker data (read before the panel borrows the project)
-    let mach_names: Vec<(String, String)> = app.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
-    let (mach_cur, mach_name, mach_area) = match &app.project.data.machine {
+    let mach_names: Vec<(String, String)> = app.libs.machines.list.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
+    let (mach_cur, mach_name, mach_area) = match &app.doc.project.data.machine {
         // a project of a version before 0.8.0: no machine is "current" until one is chosen, so any pick in the list applies
-        Some(_) if putiacnc_core::machines::old_machine_note(&app.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),
+        Some(_) if putiacnc_core::machines::old_machine_note(&app.doc.project.data).is_some() => (String::new(), tr("Choose a machine").to_string(), String::new()),
         Some(m) => (m.id.clone(), m.name.clone(), tr_f("Work area {x} × {y} × {z}", &[("x", &crate::widgets::fmt_len(ui, m.x)), ("y", &crate::widgets::fmt_len(ui, m.y)), ("z", &crate::widgets::fmt_len(ui, m.z))])),
         None => (String::new(), String::new(), String::new()),
     };
@@ -283,11 +290,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the buttons that add operations stay put above the list; only the list scrolls
     let mut add_kind: Option<&str> = None;
     // the eye only changes the 3D preview, so it is only there while that tab is open
-    let in3d = app.view_tab.has3d();
+    let in3d = app.ui.view_tab.has3d();
     if ops {
-        let d = &app.project.data;
-        let sel = &app.sel;
-        let collapsed = &mut app.collapsed;
+        let d = &app.doc.project.data;
+        let sel = &app.doc.sel;
+        let collapsed = &mut app.ui.collapsed;
         // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
         // an operation is made for the shapes that are selected, so the buttons wait for a selection
         let has_sel = sel.iter().any(|&k| k < d.loops.len());
@@ -331,9 +338,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let mut used = reserve;
             for i in group {
                 let w = widths[i] + sp;
-                if used + w > avail + 6.0 && !lines.last().unwrap().is_empty() { lines.push(vec![]); used = 0.0; }
+                let last = lines.len() - 1;
+                if used + w > avail + 6.0 && !lines[last].is_empty() { lines.push(vec![]); used = 0.0; }
                 used += w;
-                lines.last_mut().unwrap().push(i);
+                let last = lines.len() - 1;
+                lines[last].push(i);
             }
             for (n, line) in lines.iter().enumerate() {
                 ui.horizontal(|ui| {
@@ -345,7 +354,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { project, sel, collapsed, tab_edit, show_clamps, solo_op, op_sel, prefs, .. } = app;
+        let App { doc: crate::app::Document { project, sel, .. }, canvas: crate::app::CanvasState { tab_edit, overlays: crate::app::Overlays { clamps: show_clamps, .. }, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
         if !ops {
         ui.horizontal(|ui| {
@@ -423,13 +432,28 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         // several operations selected: their shared settings, edited together
         crate::multiopui::card(ui, d, op_sel, &mut changed);
         let multi = op_sel.len() >= 2;
+        let op_counts: std::sync::Arc<Vec<(usize, usize)>> = {
+            let cid = egui::Id::new("op_shape_counts_memo");
+            match ui.data(|x| x.get_temp::<(u64, std::sync::Arc<Vec<(usize, usize)>>)>(cid)) {
+                Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
+                _ => {
+                    let counts: Vec<(usize, usize)> = d.ops.iter().map(|o| {
+                        let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
+                        let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
+                        (n, nh)
+                    }).collect();
+                    let arc = std::sync::Arc::new(counts);
+                    ui.data_mut(|x| x.insert_temp(cid, (edit_ver, std::sync::Arc::clone(&arc))));
+                    arc
+                }
+            }
+        };
         for i in 0..d.ops.len() {
             let o = &d.ops[i];
-            let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
+            let (n, nh) = op_counts[i];
             let tool = d.tools.iter().find(|t| t.id == o.p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("no tool").into());
             let text = format!("{}. {}", i + 1, operation_name(o));
             // shapes on a hidden layer are still cut: the subtitle says how many of them are hidden
-            let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
             let hid = if nh == 0 { String::new() } else if nh == n { tr(", hidden").to_string() } else { tr_f(", {n} hidden", &[("n", &nh)]) };
             let sub = if matches!(o.p.kind.as_str(), "relief" | "photo") { tool.clone() } else { tr_f("{tool} · {shapes}{hidden}", &[("tool", &tool), ("shapes", &tr_n(n as u64, "{n} shape", "{n} shapes")), ("hidden", &hid)]) };
             let timing=if timings_ready {op_times.get(i).copied().map(crate::app::fmt_time)} else {None}.unwrap_or_else(||"…".into());
@@ -1511,52 +1535,52 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
 
         }
         if !ops {
-        crate::layers::section(ui, d, &mut changed, &mut layer_pick);
-        crate::objlist::section(ui, d, sel, &mut changed);
+        crate::layers::section(ui, d, edit_ver, &mut changed, &mut layer_pick);
+        crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
         imports_section(ui, d, sel, &mut group_act, &mut changed);
         }
     });
     // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
     if let Some((id,p))=saved_preset{
         let name=p.name.clone();
-        match app.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.prefs.operation_presets.push(p)}
-        if let Some(o)=app.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
+        match app.ui.prefs.operation_presets.iter_mut().find(|x|x.name==name){Some(x)=>*x=p,None=>app.ui.prefs.operation_presets.push(p)}
+        if let Some(o)=app.doc.project.data.ops.iter_mut().find(|o|o.id==id){if o.p.preset.as_ref()!=Some(&name){o.p.preset=Some(name);changed=true;}}
     }
-    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.prefs.operation_presets,&op,&app.project.data);}
+    if let Some(op)=preset_update{putiacnc_core::op_presets::update_from(&mut app.ui.prefs.operation_presets,&op,&app.doc.project.data);}
     if let Some((pocket, plug, pc)) = piece_act {
-        app.hist.record(&app.project.data);
-        putiacnc_core::shapes::put_plug_on_piece(&mut app.project.data, pocket, plug, pc);
-        app.sel.clear();
+        app.doc.hist.record(&app.doc.project.data);
+        putiacnc_core::shapes::put_plug_on_piece(&mut app.doc.project.data, pocket, plug, pc);
+        app.doc.sel.clear();
         app.touch();
     }
     if let Some(id) = layer_pick {
-        let d = &app.project.data;
-        app.sel = d.loops.iter().enumerate().filter(|(_, l)| d.layer_of(l) == id && !d.shape_hidden(l)).map(|(i, _)| i).collect();
+        let d = &app.doc.project.data;
+        app.doc.sel = d.loops.iter().enumerate().filter(|(_, l)| d.layer_of(l) == id && !d.shape_hidden(l)).map(|(i, _)| i).collect();
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
-            (Some(-1), GroupAct::SetScale) => { app.measure.clear(); app.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
-            (Some(-1), GroupAct::Delete) => { app.hist.record(&app.project.data); app.project.data.backdrop = None; app.backdrop_tex = None; app.touch(); }
+            (Some(-1), GroupAct::SetScale) => { app.canvas.measure.clear(); app.canvas.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
+            (Some(-1), GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.backdrop = None; app.canvas.backdrop_tex = None; app.touch(); }
             (Some(id), GroupAct::Delete) => {
-                app.sel = app.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
+                app.doc.sel = app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
                 app.delete_selection();
-                app.project.data.groups.retain(|x| x.id != id);
+                app.doc.project.data.groups.retain(|x| x.id != id);
             }
             (Some(id), GroupAct::EditText) => app.edit_text(id),
             (Some(id), GroupAct::ToOutlines) => app.text_to_outlines(id),
             (Some(_), GroupAct::SetScale) => {}
-            (None, GroupAct::Delete) => { app.hist.record(&app.project.data); app.project.data.relief = None; app.touch(); }
+            (None, GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.relief = None; app.touch(); }
             (None, _) => {}
         }
     }
-    if open_tools { app.tools_open = true; }
-    if open_machines { app.machines_open = true; }
+    if open_tools { app.ui.win.tools = true; }
+    if open_machines { app.ui.win.machines = true; }
     if let Some(id) = mach_pick { app.set_machine(&id); }
 
     if changed || name_changed {
-        if !app.hist.open {
-            app.hist.push(before);
-            app.hist.open = true;
+        if !app.doc.hist.open {
+            app.doc.hist.push((*before).clone());
+            app.doc.hist.open = true;
         }
         app.touch();
     }

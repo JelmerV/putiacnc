@@ -350,7 +350,7 @@ pub fn apply_affine(ls: &mut [LoopData], a: &Affine) {
 
 fn solve3(mut a: [[f64; 4]; 3]) -> Option<[f64; 3]> {
     for c in 0..3 {
-        let p = (c..3).max_by(|&i, &j| a[i][c].abs().partial_cmp(&a[j][c].abs()).unwrap())?;
+        let p = (c..3).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
         if a[p][c].abs() < 1e-9 { return None; }
         a.swap(c, p);
         for r in 0..3 { if r != c { let f = a[r][c] / a[c][c]; for k in c..4 { a[r][k] -= f * a[c][k]; } } }
@@ -589,7 +589,7 @@ pub fn along_shape(flat: &[LoopData], path: &[[f64; 2]], size: f64, gap: f64, de
     let off = gap.max(0.0) + if face_in != outside { 0.0 } else { size };
     let inner = clip::offset(&[ring], if outside { off } else { -off } * S, S * 0.01);
     // the biggest piece, if the shape fell into several
-    let Some(best) = inner.into_iter().max_by(|a, b| area2(a).abs().partial_cmp(&area2(b).abs()).unwrap_or(std::cmp::Ordering::Equal)) else {
+    let Some(best) = inner.into_iter().max_by(|a, b| area2(a).abs().total_cmp(&area2(b).abs())) else {
         return Err("The shape is too small for the letters at this distance from its edge.".into());
     };
     let mut pts: Vec<[f64; 2]> = best.iter().map(|p| [p[0] as f64 / S, p[1] as f64 / S]).collect();
@@ -605,7 +605,7 @@ pub fn along_shape(flat: &[LoopData], path: &[[f64; 2]], size: f64, gap: f64, de
     if total < 1e-6 { return Err("The shape is too small for the letters at this distance from its edge.".into()); }
     let at = |s: f64| -> ([f64; 2], [f64; 2]) {
         let s = s.rem_euclid(total);
-        let k = match cum.binary_search_by(|c| c.partial_cmp(&s).unwrap_or(std::cmp::Ordering::Equal)) { Ok(k) => k.min(n - 1), Err(k) => (k - 1).min(n - 1) };
+        let k = match cum.binary_search_by(|c| c.total_cmp(&s)) { Ok(k) => k.min(n - 1), Err(k) => (k - 1).min(n - 1) };
         let (a, b) = (pts[k], pts[(k + 1) % n]);
         let seg = (cum[k + 1] - cum[k]).max(1e-12);
         let t = (s - cum[k]) / seg;

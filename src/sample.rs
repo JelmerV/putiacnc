@@ -188,7 +188,7 @@ pub fn fill_relief(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     let zmax = floor_to((d.stock.t * 0.5).clamp(small * 2.0, if inches { 6.35 } else { 6.0 }), small).max(small);
     let mut bytes = Vec::with_capacity(n * n * 2);
     for v in rosette(n) { bytes.extend(v.to_le_bytes()); }
-    d.relief = Some(crate::model::Relief { name: "Rosette".into(), nx: n, ny: n, res: s / n as f64, zmax, hm: crate::relief::b64_encode(&bytes), x: (d.stock.w - s) / 2.0, y: (d.stock.h - s) / 2.0, scale: 1.0, edge: false });
+    d.relief = Some(crate::model::Relief { name: "Rosette".into(), nx: n, ny: n, res: s / n as f64, zmax, hm: crate::relief::b64_encode(&bytes).into(), x: (d.stock.w - s) / 2.0, y: (d.stock.h - s) / 2.0, scale: 1.0, edge: false });
     let u = |mm: f64| if inches { format!("{} in", (mm / 25.4 * 1000.0).round() / 1000.0) } else { format!("{} mm", (mm * 100.0).round() / 100.0) };
     d.ops.clear(); d.loops.clear(); d.groups.clear();
     let mut p = shapes::default_op_params(&ball.id);
@@ -562,5 +562,27 @@ mod tests {
             assert!(sim.at(ix + 7, iy) < -5.5, "at y {y:.1} the strip beside the wall is only {:.2} deep", sim.at(ix + 7, iy));
         }
         assert!(hi - lo < 0.1 + sim.cell, "the wall wanders by {:.2} mm", hi - lo);
+    }
+
+    #[test]
+    fn sample_projects_json_round_trip_and_share_relief_hm() {
+        for kind in [Kind::NamePlate, Kind::Box, Kind::Relief, Kind::ShapedRelief, Kind::Oval] {
+            let mut pf = crate::shapes::blank_project();
+            pf.data = project(300.0, 200.0, 60.0, false);
+            fill_kind(&mut pf.data, false, kind).unwrap();
+            let json1 = crate::save_project(&pf).unwrap();
+            let parsed = crate::load_project(&json1).unwrap();
+            assert_eq!(parsed.data.relief, pf.data.relief, "{kind:?} relief round-trip mismatch");
+            let json2 = crate::save_project(&parsed).unwrap();
+            let v1: serde_json::Value = serde_json::from_str(&json1).unwrap();
+            let v2: serde_json::Value = serde_json::from_str(&json2).unwrap();
+            assert_eq!(v1["data"]["relief"], v2["data"]["relief"], "{kind:?} relief JSON changed on round-trip");
+            if let Some(rel) = &pf.data.relief {
+                // JSON stores hm as a plain string (identical to String before Arc<str>), and clones share the buffer.
+                assert_eq!(v1["data"]["relief"]["hm"].as_str(), Some(&*rel.hm));
+                let cloned = pf.data.clone();
+                assert!(std::sync::Arc::ptr_eq(&rel.hm, &cloned.relief.as_ref().unwrap().hm));
+            }
+        }
     }
 }
