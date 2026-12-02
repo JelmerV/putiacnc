@@ -6,22 +6,22 @@ pub(super) fn poly_from_drag(app: &App, centre: [f64; 2], to: [f64; 2], shift: b
     let (dx, dy) = (to[0] - centre[0], to[1] - centre[1]);
     let r = (dx * dx + dy * dy).sqrt();
     let angle = if shift { std::f64::consts::FRAC_PI_2 } else { dy.atan2(dx) };
-    let inner = if app.canvas.poly_star { Some(app.canvas.poly_inner / 100.0) } else { None };
-    shapes::new_polygon(centre, r, angle, app.canvas.poly_sides.round() as usize, inner, op)
+    let inner = if app.canvas.shapes.poly_star { Some(app.canvas.shapes.poly_inner / 100.0) } else { None };
+    shapes::new_polygon(centre, r, angle, app.canvas.shapes.poly_sides.round() as usize, inner, op)
 }
 
 /// The ring of drill points dragged out from its centre (first hole at the pointer, Shift = straight up).
 pub(super) fn ring_from_drag(app: &App, centre: [f64; 2], to: [f64; 2], shift: bool, op: i64) -> Vec<putiacnc_core::model::LoopData> {
-    if app.canvas.point_grid { return shapes::point_grid(centre, to, app.canvas.grid_cols.round() as usize, app.canvas.grid_rows.round() as usize, op); }
+    if app.canvas.shapes.point_grid { return shapes::point_grid(centre, to, app.canvas.shapes.grid_cols.round() as usize, app.canvas.shapes.grid_rows.round() as usize, op); }
     let (dx, dy) = (to[0] - centre[0], to[1] - centre[1]);
     let r = (dx * dx + dy * dy).sqrt();
     let angle = if shift { std::f64::consts::FRAC_PI_2 } else { dy.atan2(dx) };
-    shapes::bolt_circle(centre, r, angle, app.canvas.point_count.round() as usize, app.canvas.point_sweep, op)
+    shapes::bolt_circle(centre, r, angle, app.canvas.shapes.point_count.round() as usize, app.canvas.shapes.point_sweep, op)
 }
 
 /// Matching corners for both the live preview and the committed shape.
 pub(super) fn draw_corners(app: &App, a: [f64; 2], b: [f64; 2], shift: bool, alt: bool) -> ([f64; 2], [f64; 2]) {
-    shapes::drag_corners(a, b, shift && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse), alt && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse) && !(app.canvas.mode == Mode::Ellipse && app.canvas.circle_mode))
+    shapes::drag_corners(a, b, shift && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse), alt && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse) && !(app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode))
 }
 
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.
@@ -30,7 +30,7 @@ pub(super) fn draw_corners(app: &App, a: [f64; 2], b: [f64; 2], shift: bool, alt
 pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied: [f64; 2], cur: [f64; 2]) -> [f64; 2] {
     let delta = [cur[0] - start[0], cur[1] - start[1]];
     let mut best: Option<([f64; 2], f64, crate::osnap::Hit)> = None;
-    if app.canvas.osnap_on {
+    if app.canvas.snap.osnap_on {
         if let Some(b) = shapes::bbox_many(app.doc.sel.iter().filter_map(|&i| app.doc.project.data.loops.get(i))) {
             // the box is already at `applied`; this is where it would be with the full drag
             let (ox, oy) = (delta[0] - applied[0], delta[1] - applied[1]);
@@ -50,11 +50,11 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
         Some((c, _, _)) => [anchor[0] + delta[0] + c[0], anchor[1] + delta[1] + c[1]],
         None => {
             let mut target=app.grid_snap([anchor[0]+delta[0],anchor[1]+delta[1]]);
-            if app.canvas.osnap_on && app.ui.prefs.alignment_guides.unwrap_or(true) {
+            if app.canvas.snap.osnap_on && app.ui.prefs.alignment_guides.unwrap_or(true) {
                 if let Some(mut b)=shapes::bbox_many(app.doc.sel.iter().filter_map(|i|app.doc.project.data.loops.get(*i))) {
                     let offset=[target[0]-anchor[0]-applied[0],target[1]-anchor[1]-applied[1]];
                     for axis in 0..2 { b[axis]+=offset[axis];b[axis+2]+=offset[axis]; }
-                    let c=putiacnc_core::alignment::correction(b,&alignment_boxes(app),app.canvas.snap_tol_mm);
+                    let c=putiacnc_core::alignment::correction(b,&alignment_boxes(app),app.canvas.snap.tol_mm);
                     target[0]+=c[0];target[1]+=c[1];
                 }
             }

@@ -9,67 +9,67 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
           ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(2.0, 0.0);
             if app.canvas.mode == Mode::Point {
-                if ui.selectable_label(!app.canvas.point_ring && !app.canvas.point_grid, tr("Point")).clicked() { app.canvas.point_ring = false; app.canvas.point_grid = false; }
-                if ui.selectable_label(app.canvas.point_ring, tr("Bolt circle")).clicked() { app.canvas.point_ring = true; app.canvas.point_grid = false; }
-                if ui.selectable_label(app.canvas.point_grid, tr("Grid")).clicked() { app.canvas.point_grid = true; app.canvas.point_ring = false; }
-                if app.canvas.point_grid {
+                if ui.selectable_label(!app.canvas.shapes.point_ring && !app.canvas.shapes.point_grid, tr("Point")).clicked() { app.canvas.shapes.point_ring = false; app.canvas.shapes.point_grid = false; }
+                if ui.selectable_label(app.canvas.shapes.point_ring, tr("Bolt circle")).clicked() { app.canvas.shapes.point_ring = true; app.canvas.shapes.point_grid = false; }
+                if ui.selectable_label(app.canvas.shapes.point_grid, tr("Grid")).clicked() { app.canvas.shapes.point_grid = true; app.canvas.shapes.point_ring = false; }
+                if app.canvas.shapes.point_grid {
                     ui.add_space(6.0);
                     ui.label(tr("Columns"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.grid_cols, 1.0, 100.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.grid_cols, 1.0, 100.0, 0.2, 0, "");
                     ui.add_space(8.0);
                     ui.label(tr("Rows"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.grid_rows, 1.0, 100.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.grid_rows, 1.0, 100.0, 0.2, 0, "");
                 }
-                if app.canvas.point_ring {
+                if app.canvas.shapes.point_ring {
                     ui.add_space(6.0);
                     ui.label(tr("Holes"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.point_count, 1.0, 200.0, 0.2, 0, "");
+                    crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.point_count, 1.0, 200.0, 0.2, 0, "");
                     ui.add_space(8.0);
                     ui.label(tr("Sweep"));
                     ui.add_space(6.0);
-                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.canvas.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
+                    crate::widgets::num_kind(ui, [56.0, 24.0], &mut app.canvas.shapes.point_sweep, -360.0, 360.0, 1.0, 0, "", crate::widgets::NumberKind::Angle);
                     ui.add_space(2.0);
                     ui.weak("°");
                 }
             }
             if app.canvas.mode == Mode::Polygon {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Polygon"), tr("Star")], ["", ""], app.canvas.poly_star as usize);
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Polygon"), tr("Star")], ["", ""], app.canvas.shapes.poly_star as usize);
                 if let Some(i) = c {
-                    if i == 0 { app.canvas.poly_star = false; if app.canvas.poly_sides == 5.0 { app.canvas.poly_sides = 6.0; } } else { app.canvas.poly_star = true; if app.canvas.poly_sides == 6.0 { app.canvas.poly_sides = 5.0; } }
+                    if i == 0 { app.canvas.shapes.poly_star = false; if app.canvas.shapes.poly_sides == 5.0 { app.canvas.shapes.poly_sides = 6.0; } } else { app.canvas.shapes.poly_star = true; if app.canvas.shapes.poly_sides == 6.0 { app.canvas.shapes.poly_sides = 5.0; } }
                 }
                 ui.add_space(6.0);
-                ui.label(if app.canvas.poly_star { tr("Points") } else { tr("Sides") });
+                ui.label(if app.canvas.shapes.poly_star { tr("Points") } else { tr("Sides") });
                 ui.add_space(6.0);
-                crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.poly_sides, 3.0, 64.0, 0.2, 0, "");
-                if app.canvas.poly_star {
+                crate::widgets::num(ui, [44.0, 24.0], &mut app.canvas.shapes.poly_sides, 3.0, 64.0, 0.2, 0, "");
+                if app.canvas.shapes.poly_star {
                     ui.add_space(6.0);
                     ui.label(tr("Inner"));
                     ui.add_space(6.0);
-                    crate::widgets::num(ui, [48.0, 24.0], &mut app.canvas.poly_inner, 5.0, 95.0, 0.5, 0, "");
+                    crate::widgets::num(ui, [48.0, 24.0], &mut app.canvas.shapes.poly_inner, 5.0, 95.0, 0.5, 0, "");
                     ui.add_space(2.0);
                     ui.weak("%");
                 }
             }
             if app.canvas.mode == Mode::Ellipse {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Ellipse"), tr("Circle")], [tr("Drag a bounding box"), tr("Drag from the centre, or type the centre and size")], app.canvas.circle_mode as usize);
-                if let Some(i) = c { app.canvas.circle_mode = i == 1; app.canvas.dyn_in = None; }
-                if app.canvas.circle_mode {
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Ellipse"), tr("Circle")], [tr("Drag a bounding box"), tr("Drag from the centre, or type the centre and size")], app.canvas.shapes.circle_mode as usize);
+                if let Some(i) = c { app.canvas.shapes.circle_mode = i == 1; app.canvas.dyn_in = None; }
+                if app.canvas.shapes.circle_mode {
                     ui.add_space(8.0);
-                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Radius"), tr("Diameter")], ["", ""], app.canvas.circle_diam as usize);
-                    if let Some(i) = c { app.canvas.circle_diam = i == 1; app.canvas.dyn_in = None; }
+                    let (c, _) = crate::zoomcard::seg2(ui, [tr("Radius"), tr("Diameter")], ["", ""], app.canvas.shapes.circle_diam as usize);
+                    if let Some(i) = c { app.canvas.shapes.circle_diam = i == 1; app.canvas.dyn_in = None; }
                 }
             }
             if app.canvas.mode == Mode::Trim {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Trim"), tr("Extend")], [tr("Remove the part of a shape between the nearest crossings"), tr("Run the end of an open line on to the next shape")], app.canvas.trim_extend as usize);
-                if let Some(i) = c { app.canvas.trim_extend = i == 1; }
+                let (c, _) = crate::zoomcard::seg2(ui, [tr("Trim"), tr("Extend")], [tr("Remove the part of a shape between the nearest crossings"), tr("Run the end of an open line on to the next shape")], app.canvas.shapes.trim_extend as usize);
+                if let Some(i) = c { app.canvas.shapes.trim_extend = i == 1; }
             }
             if app.canvas.mode == Mode::Rect {
                 ui.label(tr("Corner radius"));
                 ui.add_space(6.0);
-                crate::widgets::len(ui, [56.0, 24.0], &mut app.canvas.rect_radius, 0.0, 500.0, 0.1, 2, "");
+                crate::widgets::len(ui, [56.0, 24.0], &mut app.canvas.shapes.rect_radius, 0.0, 500.0, 0.1, 2, "");
                 ui.add_space(2.0);
                 ui.weak(crate::widgets::len_unit(ui));
             }
@@ -164,12 +164,12 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Node => tr("Click a shape to edit its points"),
         Mode::Line => tr("Click points \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
         Mode::Rect => tr("Drag to draw · Shift: square · Alt: from centre"),
-        Mode::Ellipse => if app.canvas.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
+        Mode::Ellipse => if app.canvas.shapes.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
         Mode::Point => tr("Click to place a drill point \u{b7} Grid and Bolt circle above"),
         Mode::Polygon => tr("Drag from the centre \u{b7} Shift points it up \u{b7} sides above"),
         Mode::Text => tr("Type the text, then click where it starts"),
         Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Esc clears"),
-        Mode::Trim => if app.canvas.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
+        Mode::Trim => if app.canvas.shapes.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
     } };
     if app.tools.trace.open || app.tools.clean.open { return; } // a dialog covers that part of the canvas
     let hint = if app.tools.array.open && app.tools.array.picking { tr("Click the line or curve the copies should follow") } else { hint };

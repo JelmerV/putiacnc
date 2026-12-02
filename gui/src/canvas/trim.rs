@@ -5,7 +5,7 @@ pub(super) enum TrimHover { Trim(usize, putiacnc_core::trim::TrimPlan), Extend(u
 
 /// What a click at `w` would trim or extend: the shape nearest the pointer (open ones only when extending).
 pub(super) fn trim_hover(app: &App, w: [f64; 2], tol: f64) -> Option<TrimHover> {
-    trim_hover_doc(&app.doc, app.canvas.trim_extend, w, tol)
+    trim_hover_doc(&app.doc, app.canvas.shapes.trim_extend, w, tol)
 }
 
 fn trim_hover_doc(doc: &crate::app::Document, trim_extend: bool, w: [f64; 2], tol: f64) -> Option<TrimHover> {

@@ -70,7 +70,7 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
             app.touch();
         }
     }
-    let step = if app.canvas.snap_on { app.canvas.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
+    let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if (dx != 0.0 || dy != 0.0) && !app.canvas.node_sel.is_empty() {
         app.doc.hist.record(&app.doc.project.data);

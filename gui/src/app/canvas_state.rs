@@ -4,6 +4,100 @@ use crate::app::{Drag, Mode, NodeDrag};
 use eframe::egui::Vec2;
 use std::collections::BTreeSet;
 
+/// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
+/// as one value (`Shown` in `putiacnc_core::workspace`) instead of seven parallel `bool`s, where a transposed tuple is
+/// a silent bug the compiler cannot see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Overlays {
+    pub toolpath: bool,
+    pub rapids: bool,
+    pub machine_area: bool,
+    pub rulers: bool,
+    pub axes: bool,
+    pub badges: bool,
+    pub clamps: bool,
+    /// Mark the loose ends of open contours on the drawing. Not saved with the workspace.
+    pub open_ends: bool,
+}
+
+impl Default for Overlays {
+    fn default() -> Self {
+        // the same defaults as `putiacnc_core::workspace::Shown`, plus the open-end marks the workspace does not carry
+        Self { toolpath: true, rapids: false, machine_area: true, rulers: true, axes: false, badges: true, clamps: true, open_ends: false }
+    }
+}
+
+impl Overlays {
+    /// The saved subset, for the workspace round-trip.
+    pub fn shown(self) -> putiacnc_core::workspace::Shown {
+        putiacnc_core::workspace::Shown { toolpath: self.toolpath, rapids: self.rapids, machine_area: self.machine_area, rulers: self.rulers, axes: self.axes, badges: self.badges, clamps: self.clamps }
+    }
+
+    /// Takes the saved subset back; `open_ends` is not part of it and is left alone.
+    pub fn set_shown(&mut self, s: &putiacnc_core::workspace::Shown) {
+        self.toolpath = s.toolpath;
+        self.rapids = s.rapids;
+        self.machine_area = s.machine_area;
+        self.rulers = s.rulers;
+        self.axes = s.axes;
+        self.badges = s.badges;
+        self.clamps = s.clamps;
+    }
+}
+
+/// Grid and snapping for the 2D view: the grid spacing, whether it and object snap are on, and how close the pointer
+/// must be to a snap point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SnapGrid {
+    pub grid_on: bool,
+    pub snap_on: bool,
+    /// Grid spacing in mm.
+    pub snap_mm: f64,
+    /// Object snap: corners, midpoints, centres and crossings of the drawing (and the stock).
+    pub osnap_on: bool,
+    /// How close the pointer must be to a snap point, in mm (set from the zoom every frame).
+    pub tol_mm: f64,
+    /// Shapes the pointer must not snap to (the ones being moved or edited).
+    pub skip: Vec<usize>,
+}
+
+impl Default for SnapGrid {
+    fn default() -> Self {
+        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new() }
+    }
+}
+
+/// The options of the drawing tools on the canvas (not the shapes they make): how a circle, a rectangle, a polygon and
+/// a point pattern are laid out. These are what the option bar under the palette edits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeOptions {
+    /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
+    pub circle_mode: bool,
+    pub circle_diam: bool,
+    /// Corner radius of the rectangle tool, in mm.
+    pub rect_radius: f64,
+    /// Polygon tool: number of sides (points for a star), star or plain polygon, and the star's inner radius in percent.
+    pub poly_sides: f64,
+    pub poly_star: bool,
+    pub poly_inner: f64,
+    /// Point tool: place a ring of holes (bolt circle) instead of single points, and how many.
+    pub point_ring: bool,
+    /// Point tool: a rectangular grid of points (columns x rows) dragged out as a box.
+    pub point_grid: bool,
+    pub grid_cols: f64,
+    pub grid_rows: f64,
+    pub point_count: f64,
+    pub point_sweep: f64,
+    /// Trim tool: false trims, true extends.
+    pub trim_extend: bool,
+}
+
+impl Default for ShapeOptions {
+    fn default() -> Self {
+        Self { circle_mode: false, circle_diam: false, rect_radius: 0.0, poly_sides: 6.0, poly_star: false, poly_inner: 50.0, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, trim_extend: false }
+    }
+}
+
 pub struct CanvasState {
     // View & layout
     pub scale: f32,
@@ -62,43 +156,10 @@ pub struct CanvasState {
     pub selection_aspect_lock: bool,
     pub selection_anchor: usize,
 
-    // Drawing options & display toggles
-    /// Ellipse tool: draw circles from the centre (size by radius or diameter) instead of ellipses by their box.
-    pub circle_mode: bool,
-    pub circle_diam: bool,
-    pub rect_radius: f64,
-    /// Polygon tool: number of sides (points for a star), star or plain polygon, and the star's inner radius in percent.
-    pub poly_sides: f64,
-    pub poly_star: bool,
-    pub poly_inner: f64,
-    /// Point tool: place a ring of holes (bolt circle) instead of single points, and how many.
-    pub point_ring: bool,
-    /// Point tool: a rectangular grid of points (columns x rows) dragged out as a box.
-    pub point_grid: bool,
-    pub grid_cols: f64,
-    pub grid_rows: f64,
-    pub point_count: f64,
-    pub point_sweep: f64,
-    pub grid_on: bool,
-    pub snap_on: bool,
-    pub snap_mm: f64,
-    /// Object snap: corners, midpoints, centres and crossings of the drawing (and the stock).
-    pub osnap_on: bool,
-    /// How close the pointer must be to a snap point, in mm (set from the zoom every frame).
-    pub snap_tol_mm: f64,
-    /// Shapes the pointer must not snap to (the ones being moved or edited).
-    pub snap_skip: Vec<usize>,
-    /// Trim tool: false trims, true extends.
-    pub trim_extend: bool,
-    pub show_toolpath: bool,
-    pub show_rapids: bool,
-    pub show_machine_area: bool,
-    pub show_rulers: bool,
-    pub show_axes: bool,
-    pub show_badges: bool,
-    pub show_clamps: bool,
-    /// Mark the loose ends of open contours on the drawing.
-    pub show_open_ends: bool,
+    // Drawing options, snapping and display toggles
+    pub shapes: ShapeOptions,
+    pub snap: SnapGrid,
+    pub overlays: Overlays,
     /// Picture of the 3D model for the 2D view, and which model it is for.
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
@@ -145,33 +206,9 @@ impl Default for CanvasState {
             selection_aspect_lock: false,
             selection_anchor: 6,
 
-            circle_mode: false,
-            circle_diam: false,
-            rect_radius: 0.0,
-            poly_sides: 6.0,
-            poly_star: false,
-            poly_inner: 50.0,
-            point_ring: false,
-            point_grid: false,
-            grid_cols: 4.0,
-            grid_rows: 3.0,
-            point_count: 6.0,
-            point_sweep: 360.0,
-            grid_on: true,
-            snap_on: true,
-            snap_mm: 1.0,
-            osnap_on: true,
-            snap_tol_mm: 0.5,
-            snap_skip: Vec::new(),
-            trim_extend: false,
-            show_toolpath: true,
-            show_rapids: false,
-            show_machine_area: true,
-            show_rulers: true,
-            show_axes: false,
-            show_badges: true,
-            show_clamps: true,
-            show_open_ends: false,
+            shapes: ShapeOptions::default(),
+            snap: SnapGrid::default(),
+            overlays: Overlays::default(),
             relief_tex: None,
             backdrop_tex: None,
         }

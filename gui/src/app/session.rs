@@ -111,17 +111,17 @@ impl App {
         if let Some(v) = p.show_left { self.ui.show_left = v; }
         if let Some(v) = p.show_right { self.ui.show_right = v; }
         match p.right_tab.as_deref() { Some("gcode") => self.ui.tab = RightTab::Gcode, Some("notes") => self.ui.tab = RightTab::Info, Some("ops") => self.ui.tab = RightTab::Ops, _ => {} }
-        if let Some(v) = p.grid_on { self.canvas.grid_on = v; }
-        if let Some(v) = p.snap_on { self.canvas.snap_on = v; }
-        if let Some(v) = p.osnap_on { self.canvas.osnap_on = v; }
-        if let Some(v) = p.snap_mm.filter(|v| *v > 0.0 && *v <= 1000.0) { self.canvas.snap_mm = v; }
-        if let Some(v) = p.show_toolpath { self.canvas.show_toolpath = v; }
-        if let Some(v) = p.show_rapids { self.canvas.show_rapids = v; }
-        if let Some(v) = p.show_machine_area { self.canvas.show_machine_area = v; }
-        if let Some(v) = p.show_rulers { self.canvas.show_rulers = v; }
-        if let Some(v) = p.show_axes { self.canvas.show_axes = v; }
-        if let Some(v) = p.show_badges { self.canvas.show_badges = v; }
-        if let Some(v) = p.show_clamps { self.canvas.show_clamps = v; }
+        if let Some(v) = p.grid_on { self.canvas.snap.grid_on = v; }
+        if let Some(v) = p.snap_on { self.canvas.snap.snap_on = v; }
+        if let Some(v) = p.osnap_on { self.canvas.snap.osnap_on = v; }
+        if let Some(v) = p.snap_mm.filter(|v| *v > 0.0 && *v <= 1000.0) { self.canvas.snap.snap_mm = v; }
+        if let Some(v) = p.show_toolpath { self.canvas.overlays.toolpath = v; }
+        if let Some(v) = p.show_rapids { self.canvas.overlays.rapids = v; }
+        if let Some(v) = p.show_machine_area { self.canvas.overlays.machine_area = v; }
+        if let Some(v) = p.show_rulers { self.canvas.overlays.rulers = v; }
+        if let Some(v) = p.show_axes { self.canvas.overlays.axes = v; }
+        if let Some(v) = p.show_badges { self.canvas.overlays.badges = v; }
+        if let Some(v) = p.show_clamps { self.canvas.overlays.clamps = v; }
         if let Some(v) = &p.text_sections { self.tools.text.sections = v.iter().cloned().collect(); }
         if let Some(v) = p.display_in { self.ui.disp_in = v; }
         if let Some(v) = p.fractions_in { self.ui.frac_in = v; }
@@ -201,17 +201,17 @@ impl App {
         s.show_left = Some(self.ui.show_left);
         s.show_right = Some(self.ui.show_right);
         s.right_tab = Some(match self.ui.tab { RightTab::Ops => "ops", RightTab::Gcode => "gcode", RightTab::Info => "notes" }.to_string());
-        s.grid_on = Some(self.canvas.grid_on);
-        s.snap_on = Some(self.canvas.snap_on);
-        s.osnap_on = Some(self.canvas.osnap_on);
-        s.snap_mm = Some(self.canvas.snap_mm);
-        s.show_toolpath = Some(self.canvas.show_toolpath);
-        s.show_rapids = Some(self.canvas.show_rapids);
-        s.show_machine_area = Some(self.canvas.show_machine_area);
-        s.show_rulers = Some(self.canvas.show_rulers);
-        s.show_axes = Some(self.canvas.show_axes);
-        s.show_badges = Some(self.canvas.show_badges);
-        s.show_clamps = Some(self.canvas.show_clamps);
+        s.grid_on = Some(self.canvas.snap.grid_on);
+        s.snap_on = Some(self.canvas.snap.snap_on);
+        s.osnap_on = Some(self.canvas.snap.osnap_on);
+        s.snap_mm = Some(self.canvas.snap.snap_mm);
+        s.show_toolpath = Some(self.canvas.overlays.toolpath);
+        s.show_rapids = Some(self.canvas.overlays.rapids);
+        s.show_machine_area = Some(self.canvas.overlays.machine_area);
+        s.show_rulers = Some(self.canvas.overlays.rulers);
+        s.show_axes = Some(self.canvas.overlays.axes);
+        s.show_badges = Some(self.canvas.overlays.badges);
+        s.show_clamps = Some(self.canvas.overlays.clamps);
         s.text_sections = Some(self.tools.text.sections.iter().cloned().collect());
         s.display_in = Some(self.ui.disp_in);
         s.fractions_in = Some(self.ui.frac_in);

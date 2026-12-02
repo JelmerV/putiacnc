@@ -162,19 +162,19 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             ui.set_min_width(236.0);
             if item(ui, tr("Fit to stock"), "F", true) { match app.ui.view_tab { crate::view3d::ViewTab::Preview => app.canvas.fit3d_pending = true, crate::view3d::ViewTab::Split => { app.canvas.fit3d_pending = true; app.canvas.fit_pending = true; } _ => app.canvas.fit_pending = true } }
             ui.separator();
-            crate::widgets::check(ui, &mut app.canvas.show_toolpath, tr("Toolpaths"));
-            crate::widgets::check(ui, &mut app.canvas.show_rapids, tr("Rapid moves"));
-            crate::widgets::check(ui, &mut app.canvas.show_badges, tr("Operation badges on shapes"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.toolpath, tr("Toolpaths"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.rapids, tr("Rapid moves"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.badges, tr("Operation badges on shapes"));
             let mut guides=app.ui.prefs.alignment_guides.unwrap_or(true);if crate::widgets::check(ui,&mut guides,tr("Alignment guides and spacing")).changed(){app.ui.prefs.alignment_guides=Some(guides);}
             let mut cues=app.ui.prefs.show_cut_cues.unwrap_or(true);if crate::widgets::check(ui,&mut cues,tr("Cut direction and start markers")).changed(){app.ui.prefs.show_cut_cues=Some(cues);}
             ui.separator();
-            crate::widgets::check(ui, &mut app.canvas.show_machine_area, tr("Machine work area"));
-            crate::widgets::check(ui, &mut app.canvas.show_clamps, tr("Clamps"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.machine_area, tr("Machine work area"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.clamps, tr("Clamps"));
             ui.separator();
-            crate::widgets::check(ui, &mut app.canvas.grid_on, tr("Grid"));
-            crate::widgets::check(ui, &mut app.canvas.show_rulers, tr("Rulers"));
-            crate::widgets::check(ui, &mut app.canvas.show_axes, tr("Axes"));
-            crate::widgets::check(ui, &mut app.canvas.show_open_ends, tr("Loose ends of open contours"));
+            crate::widgets::check(ui, &mut app.canvas.snap.grid_on, tr("Grid"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.rulers, tr("Rulers"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.axes, tr("Axes"));
+            crate::widgets::check(ui, &mut app.canvas.overlays.open_ends, tr("Loose ends of open contours"));
             ui.separator();
             crate::widgets::check(ui, &mut app.ui.show_left, tr("Project panel"));
             crate::widgets::check(ui, &mut app.ui.show_right, tr("Operations / G-code panel"));

@@ -347,9 +347,9 @@ impl App {
 
     /// The object snap point near `p`, if object snap is on and one is close.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
-        if !self.canvas.osnap_on { return None; }
+        if !self.canvas.snap.osnap_on { return None; }
         let st = &self.doc.project.data.stock;
-        crate::osnap::find(&self.doc.project.data.loops, &self.canvas.snap_skip, (st.w, st.h), p, self.canvas.snap_tol_mm)
+        crate::osnap::find(&self.doc.project.data.loops, &self.canvas.snap.skip, (st.w, st.h), p, self.canvas.snap.tol_mm)
     }
 
     pub fn snap(&self, p: [f64; 2]) -> [f64; 2] {
@@ -358,8 +358,8 @@ impl App {
     }
 
     pub fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
-        if self.canvas.snap_on && self.canvas.snap_mm > 1e-6 {
-            [(p[0] / self.canvas.snap_mm).round() * self.canvas.snap_mm, (p[1] / self.canvas.snap_mm).round() * self.canvas.snap_mm]
+        if self.canvas.snap.snap_on && self.canvas.snap.snap_mm > 1e-6 {
+            [(p[0] / self.canvas.snap.snap_mm).round() * self.canvas.snap.snap_mm, (p[1] / self.canvas.snap.snap_mm).round() * self.canvas.snap.snap_mm]
         } else { p }
     }
 }
@@ -375,8 +375,8 @@ impl App {
         let was_in = self.ui.grid_units_in.unwrap_or(false);
         self.ui.grid_units_in = Some(self.ui.disp_in);
         let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-        if self.ui.disp_in && near(self.canvas.snap_mm, GRID_MM) { self.canvas.snap_mm = GRID_IN_MM; }
-        else if !self.ui.disp_in && was_in && near(self.canvas.snap_mm, GRID_IN_MM) { self.canvas.snap_mm = GRID_MM; }
+        if self.ui.disp_in && near(self.canvas.snap.snap_mm, GRID_MM) { self.canvas.snap.snap_mm = GRID_IN_MM; }
+        else if !self.ui.disp_in && was_in && near(self.canvas.snap.snap_mm, GRID_IN_MM) { self.canvas.snap.snap_mm = GRID_MM; }
     }
 }
 
@@ -389,20 +389,20 @@ mod grid_unit_tests {
         let mut a = App::new(None);
         a.ui.disp_in = false;
         a.ui.grid_units_in = None;
-        a.canvas.snap_mm = 1.0;
+        a.canvas.snap.snap_mm = 1.0;
         a.sync_grid_units();
-        assert_eq!(a.canvas.snap_mm, 1.0);
+        assert_eq!(a.canvas.snap.snap_mm, 1.0);
         a.ui.disp_in = true;
         a.sync_grid_units();
-        assert!((a.canvas.snap_mm - 25.4 / 32.0).abs() < 1e-9);
+        assert!((a.canvas.snap.snap_mm - 25.4 / 32.0).abs() < 1e-9);
         a.ui.disp_in = false;
         a.sync_grid_units();
-        assert_eq!(a.canvas.snap_mm, 1.0);
+        assert_eq!(a.canvas.snap.snap_mm, 1.0);
         // a size the user chose stays
-        a.canvas.snap_mm = 5.0;
+        a.canvas.snap.snap_mm = 5.0;
         a.ui.disp_in = true;
         a.sync_grid_units();
-        assert_eq!(a.canvas.snap_mm, 5.0);
+        assert_eq!(a.canvas.snap.snap_mm, 5.0);
     }
 }
 

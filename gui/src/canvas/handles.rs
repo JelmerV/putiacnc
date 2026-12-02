@@ -195,20 +195,20 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
 mod tests {
     use super::*;
 
-    fn app() -> App { let mut a = App::new(None); a.canvas.snap_on = true; a.canvas.snap_mm = 1.0; a }
+    fn app() -> App { let mut a = App::new(None); a.canvas.snap.snap_on = true; a.canvas.snap.snap_mm = 1.0; a }
     fn close(a: [f64; 4], b: [f64; 4]) -> bool { a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6) }
 
     #[test]
     fn a_dragged_selection_snaps_its_key_points_to_other_shapes() {
         let mut a = app();
-        a.canvas.snap_on = false;
-        a.canvas.snap_tol_mm = 1.0;
+        a.canvas.snap.snap_on = false;
+        a.canvas.snap.tol_mm = 1.0;
         a.doc.project.data.loops = vec![
             shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
             shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0), // the one being moved
         ];
         a.doc.sel = [1usize].into_iter().collect();
-        a.canvas.snap_skip = vec![1];
+        a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
         let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4]);
         // the box (20 x 10) must end with its upper right on (100,100): lower left at (80,90)

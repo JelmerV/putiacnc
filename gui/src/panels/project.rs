@@ -354,7 +354,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         ui.separator();
     }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show_following(ui, |ui| {
-        let App { doc: crate::app::Document { project, sel, .. }, canvas: crate::app::CanvasState { tab_edit, show_clamps, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
+        let App { doc: crate::app::Document { project, sel, .. }, canvas: crate::app::CanvasState { tab_edit, overlays: crate::app::Overlays { clamps: show_clamps, .. }, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
         if !ops {
         ui.horizontal(|ui| {

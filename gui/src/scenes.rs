@@ -357,8 +357,8 @@ impl App {
         if let Some(h) = &s.hide {
             a.ui.show_left = !h.contains("left");
             a.ui.show_right = !h.contains("right");
-            a.canvas.show_machine_area = !h.contains("machine");
-            if h.contains("toolpaths") { a.canvas.show_toolpath = false; }
+            a.canvas.overlays.machine_area = !h.contains("machine");
+            if h.contains("toolpaths") { a.canvas.overlays.toolpath = false; }
         }
         if s.show_confirm { a.doc.set_dirty(true); a.ui.pending = Some(Action::Quit); }
         match s.view.as_deref() {
@@ -466,11 +466,11 @@ impl App {
             }
         }
         if let Some(kind) = &s.polygon {
-            a.canvas.poly_star = true;
+            a.canvas.shapes.poly_star = true;
             for l in [shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0), shapes::new_polygon([130.0, 75.0], 30.0, std::f64::consts::FRAC_PI_2, 5, Some(0.5), 0)].into_iter().flatten() { a.add_loop(l); }
             if kind == "ring" {
                 a.doc.project.data.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                a.canvas.mode = Mode::Point; a.canvas.point_grid = true; a.doc.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
+                a.canvas.mode = Mode::Point; a.canvas.shapes.point_grid = true; a.doc.project.data.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
             } else if kind == "point" {
                 for x in [30.0, 60.0, 90.0] { a.doc.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
                 a.canvas.mode = Mode::Point;
@@ -551,7 +551,7 @@ impl App {
         }
         if let Some(p) = &s.show_photo { a.import_picture_photo(p); }
         if let Some(p) = &s.show_picchoice { a.tools.pic.load(p); }
-        if s.no_paths { a.canvas.show_toolpath = false; }
+        if s.no_paths { a.canvas.overlays.toolpath = false; }
         if let Some(step) = s.show_tour { a.ui.tour.start(); a.ui.tour.step = step; }
         if let Some(kind) = &s.show_sample {
             a.load_sample(match kind.as_str() {
@@ -563,7 +563,7 @@ impl App {
             });
             if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
             if s.air { for o in &mut a.doc.project.data.ops { o.p.air = true; } }
-            if s.no_paths { a.canvas.show_toolpath = false; }
+            if s.no_paths { a.canvas.overlays.toolpath = false; }
         }
         if let Some(kind) = &s.show_rest {
             let by = |a: &App, n: &str| a.doc.project.data.tools.iter().find(|t| t.name == n).map(|t| t.id.clone());

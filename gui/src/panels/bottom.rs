@@ -12,8 +12,8 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
         let h = ui.spacing().interact_size.y;
         let toggles = |ui: &mut Ui, canvas: &mut crate::app::CanvasState| {
             ui.allocate_exact_size(egui::vec2(slot, h), egui::Sense::hover());
-            crate::widgets::check(ui, &mut canvas.show_rapids, tr("Rapids"));
-            crate::widgets::check(ui, &mut canvas.show_toolpath, tr("Toolpaths"));
+            crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
+            crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
         };
         let playback = |ui: &mut Ui, v3: &mut crate::view3d::State| {
             crate::view3d::speed_box(ui, v3, 64.0);
@@ -34,19 +34,19 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
     // (when the window is too narrow for that, playback gets a row of its own under them)
     let two_rows = split && bar_two_rows(ui);
     ui.horizontal(|ui| {
-        crate::widgets::check(ui, &mut canvas.grid_on, tr("Grid"));
-        { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
+        crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
+        { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
         dropup(ui, "snap_menu", tr("Snap"), |ui| {
             ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
-            crate::widgets::check(ui, &mut canvas.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
-            crate::widgets::check(ui, &mut canvas.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
+            crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
+            crate::widgets::check(ui, &mut canvas.snap.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
         });
         // view toggles on the right (right-to-left, so listed in reverse)
         let h = ui.spacing().interact_size.y;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             guides_menu(ui, canvas);
-            crate::widgets::check(ui, &mut canvas.show_rapids, tr("Rapids"));
-            crate::widgets::check(ui, &mut canvas.show_toolpath, tr("Toolpaths"));
+            crate::widgets::check(ui, &mut canvas.overlays.rapids, tr("Rapids"));
+            crate::widgets::check(ui, &mut canvas.overlays.toolpath, tr("Toolpaths"));
             if split && !two_rows {
                 crate::view3d::speed_box(ui, &mut chrome.v3, 64.0);
                 let w = ui.available_width().max(0.0);
@@ -91,9 +91,9 @@ fn bar_two_rows(ui: &Ui) -> bool {
 pub(super) fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
     dropup(ui, "guides_menu", tr("Guides"), |ui| {
         ui.set_width(checks_width(ui, &[tr("Rulers"), tr("Axes"), tr("Machine area")])); // a set width: a separator would otherwise stretch the menu across the screen
-        crate::widgets::check(ui, &mut canvas.show_rulers, tr("Rulers")).on_hover_text(tr("Rulers in mm along the top and left of the drawing area; they mark the pointer and the selection"));
-        crate::widgets::check(ui, &mut canvas.show_axes, tr("Axes")).on_hover_text(tr("Graduated X and Y axes along the stock's lower and left edges"));
-        crate::widgets::check(ui, &mut canvas.show_machine_area, tr("Machine area")).on_hover_text(tr("Outline of the machine work area, from the stock's lower-left corner"));
+        crate::widgets::check(ui, &mut canvas.overlays.rulers, tr("Rulers")).on_hover_text(tr("Rulers in mm along the top and left of the drawing area; they mark the pointer and the selection"));
+        crate::widgets::check(ui, &mut canvas.overlays.axes, tr("Axes")).on_hover_text(tr("Graduated X and Y axes along the stock's lower and left edges"));
+        crate::widgets::check(ui, &mut canvas.overlays.machine_area, tr("Machine area")).on_hover_text(tr("Outline of the machine work area, from the stock's lower-left corner"));
     });
 }
 

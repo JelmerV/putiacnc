@@ -274,7 +274,7 @@ impl App {
         if open > 0 {
             note.push(putiacnc_core::i18n::tr_n(open as u64, "{n} open contour (loose ends are marked): Modify > Clean up drawing can join it.", "{n} open contours (loose ends are marked): Modify > Clean up drawing can join them."));
             sentences.push((super::NoteUntil::Closed(gid), note.last().cloned().unwrap_or_default()));
-            self.canvas.show_open_ends = true;
+            self.canvas.overlays.open_ends = true;
         }
         if bw > st.w || bh > st.h {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));

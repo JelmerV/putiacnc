@@ -34,7 +34,7 @@ fn execute(ctx:&egui::Context,app:&mut App,c:Command){match c{
  Command::MirrorX=>app.mirror_selection(true),Command::MirrorY=>app.mirror_selection(false),Command::Duplicate=>app.duplicate_selection(),Command::Undo=>app.do_undo(),
  Command::Pocket|Command::Profile=>{let kind=if c==Command::Pocket{"pocket"}else{"outside"};if let Some(why)=shapes::tool_missing(&app.doc.project.data,kind){app.ui.note=Some(why.to_string());return;}app.doc.hist.record(&app.doc.project.data);shapes::add_operation(&mut app.doc.project.data,&app.doc.sel,kind);app.touch();app.ui.show_right=true;app.ui.tab=RightTab::Ops;},
  Command::Stock=>{app.ui.show_left=true;let mut folded=crate::widgets::sidebar_collapsed(ctx);folded.retain(|s|s!="stock");crate::widgets::set_sidebar_collapsed(ctx,folded);},Command::Fit=>{app.canvas.fit_pending=true;app.canvas.fit3d_pending=true;},
- Command::Save=>app.save(),Command::Open=>app.open_dialog(),Command::New=>app.request(Action::New),Command::Export=>app.export_gcode_dialog(),Command::Toolpaths=>app.canvas.show_toolpath= !app.canvas.show_toolpath,Command::History=>app.ui.history_open=true,Command::Compare=>app.ui.compare_open=true,
+ Command::Save=>app.save(),Command::Open=>app.open_dialog(),Command::New=>app.request(Action::New),Command::Export=>app.export_gcode_dialog(),Command::Toolpaths=>app.canvas.overlays.toolpath= !app.canvas.overlays.toolpath,Command::History=>app.ui.history_open=true,Command::Compare=>app.ui.compare_open=true,
  Command::Select|Command::Rect|Command::Ellipse|Command::Measure=>{crate::canvas::choose_tool(app,match c{Command::Rect=>Mode::Rect,Command::Ellipse=>Mode::Ellipse,Command::Measure=>Mode::Measure,_=>Mode::Select});}
 }}
 pub fn window(ctx:&egui::Context,app:&mut App){

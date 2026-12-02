@@ -518,7 +518,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
     let now = tool_now(app);
     let contacts: Vec<(usize, putiacnc_core::checks::Part)> = match &now {
-        Some(n) if app.canvas.show_clamps => {
+        Some(n) if app.canvas.overlays.clamps => {
             let d = app.v3_data();
             let r = putiacnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
             let h = putiacnc_core::checks::holder_of(d, n.op, n.which);
@@ -528,7 +528,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     };
 
     // clamps: translucent red boxes from the table to their top; one the tool is in the way of turns solid
-    for (ci, c) in app.v3_data().clamps.iter().enumerate().filter(|_| app.canvas.show_clamps) {
+    for (ci, c) in app.v3_data().clamps.iter().enumerate().filter(|_| app.canvas.overlays.clamps) {
         let hit = contacts.iter().any(|(i, _)| *i == ci);
         let (z0, z1) = (-(app.v3_data().stock.t as f32), c.height as f32);
         let (x0, y0, x1, y1) = (c.x as f32, c.y as f32, (c.x + c.w) as f32, (c.y + c.h) as f32);
@@ -608,14 +608,14 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             }
             if !m.cut {
                 flush(&mut run, run_key); run_key = None;
-                if app.canvas.show_rapids {
+                if app.canvas.overlays.rapids {
                     if let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) {
                         painter.line_segment([a, b], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 })));
                     }
                 }
                 continue;
             }
-            if !app.canvas.show_toolpath { flush(&mut run, run_key); run_key = None; continue; }
+            if !app.canvas.overlays.toolpath { flush(&mut run, run_key); run_key = None; continue; }
             let key = (m.op, executed);
             if run_key != Some(key) { flush(&mut run, run_key); run_key = Some(key); }
             let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) else { flush(&mut run, run_key); continue };

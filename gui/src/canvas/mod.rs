@@ -132,7 +132,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else { app.canvas.mode = Mode::Select; }
     }
     if del && app.canvas.poly.is_empty() { app.request_delete(); }
-    let step = if app.canvas.snap_on { app.canvas.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
+    let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }
 }
@@ -142,7 +142,7 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     let d = &app.doc.project.data;
     let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol) || app.doc.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| shapes::point_in_loop(l, w)));
     if on_shape { return None; }
-    if !app.canvas.show_clamps { return None; }
+    if !app.canvas.overlays.clamps { return None; }
     d.clamps.iter().rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
 }
 
@@ -151,7 +151,7 @@ pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
 pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
     let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let (mut bw, mut bh) = (sw, sh);
-    if app.canvas.show_machine_area { if let Some(m) = &app.doc.project.data.machine { bw = bw.max(m.x); bh = bh.max(m.y); } }
+    if app.canvas.overlays.machine_area { if let Some(m) = &app.doc.project.data.machine { bw = bw.max(m.x); bh = bh.max(m.y); } }
     // the palette floats over the top of the canvas and the hint over the bottom: frame the stock in the free band between them
     let (top, bottom) = (62.0 + app.canvas.palette_extra, 50.0);
     let avail = rect.height() - top - bottom;
@@ -235,9 +235,9 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let mut clamp_hot: Option<usize> = None;
     let prim = PointerButton::Primary;
     // object snap: ten pixels of reach, never to the shapes that are being moved or edited
-    app.canvas.snap_tol_mm = 10.0 / app.canvas.scale as f64;
+    app.canvas.snap.tol_mm = 10.0 / app.canvas.scale as f64;
     app.canvas.snap_hit.set(None);
-    app.canvas.snap_skip = match (&app.canvas.drag, app.canvas.node_edit) {
+    app.canvas.snap.skip = match (&app.canvas.drag, app.canvas.node_edit) {
         (Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }, _) => app.doc.sel.iter().copied().collect(),
         (_, Some(li)) => vec![li],
         _ => Vec::new(),
@@ -498,7 +498,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         }
         Some(Mode::Trim) => {
             if resp.clicked_by(prim) {
-                if let Some(w) = hover_w { if trim_click(&mut app.doc, app.canvas.trim_extend, w, 8.0 / app.canvas.scale as f64) { app.after_doc_edit(); } }
+                if let Some(w) = hover_w { if trim_click(&mut app.doc, app.canvas.shapes.trim_extend, w, 8.0 / app.canvas.scale as f64) { app.after_doc_edit(); } }
             }
         }
         Some(Mode::Text) => {
@@ -512,7 +512,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             }
         }
         Some(Mode::Point) => {
-            if app.canvas.point_ring || app.canvas.point_grid {
+            if app.canvas.shapes.point_ring || app.canvas.shapes.point_grid {
                 // bolt circle: drag from the centre; the first hole follows the pointer. Grid: drag a box.
                 if resp.drag_started_by(prim) {
                     if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) {
@@ -576,14 +576,14 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                         egui::Event::PointerButton { button: PointerButton::Primary, pressed: false, modifiers, .. } => Some(*modifiers), _ => None,
                     }).unwrap_or(i.modifiers));
                     let (a, b) = draw_corners(app, *start, app.snap(cur), mods.shift, mods.alt);
-                    if app.canvas.mode == Mode::Ellipse && app.canvas.circle_mode {
+                    if app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode {
                         // a circle: the drag starts at its centre
                         let c = app.snap(cur);
                         let r = (c[0] - a[0]).hypot(c[1] - a[1]);
                         if r > 0.01 { let op = 0; app.add_loop(shapes::new_circle(a, r, op)); }
                     } else if (b[0] - a[0]).abs() > 0.01 && (b[1] - a[1]).abs() > 0.01 {
                         let op = 0;
-                        let l = if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.rect_radius, op) } else { shapes::new_ellipse(a, b, op) };
+                        let l = if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, op) } else { shapes::new_ellipse(a, b, op) };
                         app.add_loop(l);
                     }
                 }
@@ -657,7 +657,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let sel_info = app.sel_info();
     let d = &app.doc.project.data;
     let to_s = |p: [f64; 2]| view.w2s(p);
-    if app.canvas.grid_on {
+    if app.canvas.snap.grid_on {
         let step_mm = if app.ui.disp_in {
             // inch mode: sixteenths-and-thirty-seconds first, then round inches
             [1.0 / 32.0, 1.0 / 8.0, 0.5, 1.0, 5.0, 20.0].into_iter().map(|s| s * 25.4).find(|s| s * app.canvas.scale as f64 >= 14.0).unwrap_or(25.4 * 100.0)
@@ -672,7 +672,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         while gy <= y1 { painter.line_segment([to_s([x0, gy]), to_s([x1, gy])], gs); gy += step_mm; }
     }
     // machine work area, anchored at the stock's lower-left corner
-    if app.canvas.show_machine_area {
+    if app.canvas.overlays.machine_area {
         if let Some(m) = &d.machine {
             let (a, b) = (to_s([0.0, 0.0]), to_s([m.x, m.y]));
             let col = if dark { Color32::from_rgb(240, 170, 80) } else { Color32::from_rgb(200, 110, 20) };
@@ -713,7 +713,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         painter.text(r.left_top() + egui::vec2(0.0, -3.0), egui::Align2::LEFT_BOTTOM, format!("Plug piece, operation {}: {} × {} × {}{}", k + 1, crate::widgets::fmt_len(ui, pc.w), crate::widgets::fmt_len(ui, pc.h), crate::widgets::fmt_len(ui, pc.t), if pc.same { ", takes the place of the main stock" } else { "" }), egui::TextStyle::Small.resolve(ui.style()), th.shape_idle());
     }
     // clamps: keep-out rectangles on the table
-    for (i, c) in d.clamps.iter().enumerate().filter(|_| app.canvas.show_clamps) {
+    for (i, c) in d.clamps.iter().enumerate().filter(|_| app.canvas.overlays.clamps) {
         let r = Rect::from_two_pos(to_s([c.x, c.y]), to_s([c.x + c.w, c.y + c.h]));
         // a clamp the toolpath runs into (from the background checks; the last result stays up while a new one is worked out)
         let hit_by: Vec<usize> = app.tp.clamp_hits.iter().find(|h| h.0 == i).map(|h| h.1.clone()).unwrap_or_default();
@@ -795,7 +795,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     }
     // the number of the operation on the shapes that belong to one, so the link does not rest on colour alone. Shapes of one operation
     // that lie close together (the letters of a text, a hole in its outline) share a single badge; huge drawings get none
-    if app.canvas.show_badges && d.loops.len() <= 600 {
+    if app.canvas.overlays.badges && d.loops.len() <= 600 {
         let boxes: Vec<Option<(Vec<usize>, Rect)>> = d.loops.iter().map(|l| {
             if d.shape_hidden(l) { return None; }
             let k:Vec<usize>=d.ops.iter().enumerate().filter(|(_,o)|l.uses_operation(o.id)).map(|(k,_)|k).collect();
@@ -1005,7 +1005,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         }
     }
 
-    if app.canvas.show_toolpath {
+    if app.canvas.overlays.toolpath {
         // the toolpath on hand stays drawn while a new one is worked out, so it does not blink off with every change; the operations the
         // changes since have made out of date are drawn grey and thin, so they are never taken for the result (the others are still exact)
         let stale = app.stale_ops().unwrap_or_default();
@@ -1042,7 +1042,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     op_styles.push((cut, rapid, None));
                 }
             }
-            draw_toolpath_runs(&painter, &view, app.tp.out_ver, 0, &o.moves, [0.0, 0.0], app.canvas.show_rapids, &op_styles);
+            draw_toolpath_runs(&painter, &view, app.tp.out_ver, 0, &o.moves, [0.0, 0.0], app.canvas.overlays.rapids, &op_styles);
         }
         // the toolpath of each separate piece, in the piece's own frame: drawn where the piece sits in the drawing
         for (pi, pp) in app.tp.pieces.iter().enumerate() {
@@ -1053,12 +1053,12 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             let op_styles: Vec<OpStyle> = (0..n_ops)
                 .map(|op| (Stroke::new(1.0_f32, op_color(op, dark).gamma_multiply(0.85 * f)), rapid, None))
                 .collect();
-            draw_toolpath_runs(&painter, &view, app.tp.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.canvas.show_rapids, &op_styles);
+            draw_toolpath_runs(&painter, &view, app.tp.out_ver, pi + 1, &pp.output.moves, [pc.x, pc.y], app.canvas.overlays.rapids, &op_styles);
         }
     }
 
-    if app.canvas.show_toolpath {crate::cutcues::draw(&painter,&view,app);}
-    if app.canvas.show_toolpath { updating_badge(&painter, &mut app.tp, &app.doc, rect, th.accent); }
+    if app.canvas.overlays.toolpath {crate::cutcues::draw(&painter,&view,app);}
+    if app.canvas.overlays.toolpath { updating_badge(&painter, &mut app.tp, &app.doc, rect, th.accent); }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
     crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
@@ -1079,7 +1079,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     painter.line_segment([s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st);
                 }
             }
-            if app.canvas.point_grid {
+            if app.canvas.shapes.point_grid {
                 painter.rect_stroke(Rect::from_two_pos(to_s(a), to_s(app.snap(cur))), 0.0, Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4)));
                 let to = app.snap(cur);
                 hud = Some(format!("{} holes, {} × {}", v.len(), crate::widgets::fmt_len(ui, (to[0] - a[0]).abs()), crate::widgets::fmt_len(ui, (to[1] - a[1]).abs())));
@@ -1095,14 +1095,14 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                 hud = Some(format!("radius {}", crate::widgets::fmt_len(ui, ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt())));
             }
         } else {
-        let circle = app.canvas.mode == Mode::Ellipse && app.canvas.circle_mode;
+        let circle = app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode;
         let cr = { let e = app.snap(cur); (e[0] - a[0]).hypot(e[1] - a[1]) };
-        let l = if circle { shapes::new_circle(a, cr.max(1e-6), 0) } else if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.rect_radius, 0) } else { shapes::new_ellipse(a, b, 0) };
+        let l = if circle { shapes::new_circle(a, cr.max(1e-6), 0) } else if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, 0) } else { shapes::new_ellipse(a, b, 0) };
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
         if let Some(f) = pts.first().copied() { pts.push(f); }
         painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col)));
         hud = Some(if circle {
-            if app.canvas.circle_diam { format!("diameter {}", crate::widgets::fmt_len(ui, cr * 2.0)) } else { format!("radius {}", crate::widgets::fmt_len(ui, cr)) }
+            if app.canvas.shapes.circle_diam { format!("diameter {}", crate::widgets::fmt_len(ui, cr * 2.0)) } else { format!("radius {}", crate::widgets::fmt_len(ui, cr)) }
         } else { format!("{} × {}", crate::widgets::fmt_len(ui, (b[0] - a[0]).abs()), crate::widgets::fmt_len(ui, (b[1] - a[1]).abs())) });
         if circle { let s = to_s(a); let st = Stroke::new(1.0_f32, prev_col); painter.line_segment([s - Vec2::new(6.0, 0.0), s + Vec2::new(6.0, 0.0)], st); painter.line_segment([s - Vec2::new(0.0, 6.0), s + Vec2::new(0.0, 6.0)], st); }
         }
@@ -1145,7 +1145,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         for p in &app.canvas.poly { painter.circle_filled(to_s(*p), 3.0, prev_col); }
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance
-    if app.canvas.show_open_ends || app.tools.clean.open {
+    if app.canvas.overlays.open_ends || app.tools.clean.open {
         let ends = putiacnc_core::cleanup::loose_ends(&app.doc.project.data.loops, app.tools.clean.tol);
         for (_, _, p, joinable) in ends.into_iter().take(4000) {
             let col = if joinable { Color32::from_rgb(235, 150, 20) } else { Color32::from_rgb(220, 50, 47) };
@@ -1203,7 +1203,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     painter.circle_filled(to_s(plan.to), 4.0, Color32::from_rgb(40, 160, 90));
                 }
                 Some(TrimHover::Nothing) => {
-                    let m = if app.canvas.trim_extend { "nothing to run on to" } else { "nothing crosses here" };
+                    let m = if app.canvas.shapes.trim_extend { "nothing to run on to" } else { "nothing crosses here" };
                     painter.text(to_s(w) + Vec2::new(12.0, 14.0), egui::Align2::LEFT_TOP, m, egui::FontId::proportional(12.0), th.hud());
                 }
                 None => {}
@@ -1219,9 +1219,9 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         painter.text(rect.right_bottom() + Vec2::new(-10.0, -6.0), egui::Align2::RIGHT_BOTTOM,
             { let (k, d) = (crate::widgets::len_k(ui), if crate::widgets::inches(ui) { 4 } else { 2 }); format!("X {:.*}  Y {:.*} {}", d, (c[0] - zero.0) / k, d, (c[1] - zero.1) / k, crate::widgets::len_unit(ui)) }, egui::FontId::monospace(12.0), th.hud().gamma_multiply(0.6));
     }
-    if app.canvas.show_axes { draw_axes(&painter, &view, app.canvas.scale, (sw, sh), zero, th.dark, ui); }
+    if app.canvas.overlays.axes { draw_axes(&painter, &view, app.canvas.scale, (sw, sh), zero, th.dark, ui); }
     let mut orect = rect;
-    if app.canvas.show_rulers {
+    if app.canvas.overlays.rulers {
         let sel_bb = app.sel_info().bbox;
         draw_rulers(&painter, rect, &view, app.canvas.scale, zero, hover_w, sel_bb, th.accent, ui);
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
@@ -1625,7 +1625,7 @@ mod interaction_tests {
     impl Rig {
         fn new() -> Self {
             let mut app = App::new(None);
-            app.doc.project.data.loops.clear(); app.canvas.snap_on = false; app.canvas.osnap_on = false;
+            app.doc.project.data.loops.clear(); app.canvas.snap.snap_on = false; app.canvas.snap.osnap_on = false;
             app.canvas.fit_pending = false; app.canvas.view_touched = true; app.canvas.scale = 2.0; app.canvas.offset = Vec2::new(0.0,700.0);
             Self { app, ctx:egui::Context::default(), t:0.0 }
         }
@@ -1646,7 +1646,7 @@ mod interaction_tests {
     }
     #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
-        let mut r = Rig::new(); r.app.canvas.mode = Mode::Ellipse; r.app.canvas.circle_mode = false;
+        let mut r = Rig::new(); r.app.canvas.mode = Mode::Ellipse; r.app.canvas.shapes.circle_mode = false;
         r.drag(Pos2::new(400.0,400.0),Pos2::new(460.0,440.0),Modifiers::ALT | Modifiers::SHIFT);
         assert_eq!(r.app.doc.project.data.loops.len(),1);
         let b = shapes::bbox(&r.app.doc.project.data.loops[0]).unwrap();

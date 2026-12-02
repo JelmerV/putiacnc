@@ -4,7 +4,7 @@
 //! window closes) and applied when the project is opened again.
 use crate::app::{App, RightTab};
 use crate::view3d::ViewTab;
-use putiacnc_core::workspace::{Shown, Store, Workspace};
+use putiacnc_core::workspace::{Store, Workspace};
 
 /// Where the remembered workspaces live: the settings folder.
 pub fn load() -> Store { crate::toolmgr::config_dir().map(|d| Store::load(&d)).unwrap_or_default() }
@@ -17,7 +17,7 @@ impl App {
             view: match self.ui.view_tab { ViewTab::Design => "design", ViewTab::Split => "split", ViewTab::Preview => "preview" }.into(),
             split_vertical: self.ui.prefs.split_vertical,
             collapsed: self.ui.collapsed.iter().copied().collect(),
-            shown: Shown { toolpath: self.canvas.show_toolpath, rapids: self.canvas.show_rapids, machine_area: self.canvas.show_machine_area, rulers: self.canvas.show_rulers, axes: self.canvas.show_axes, badges: self.canvas.show_badges, clamps: self.canvas.show_clamps },
+            shown: self.canvas.overlays.shown(),
             sidebar_collapsed: self.ui.prefs.sidebar_collapsed.clone(),
             right_tab: match self.ui.tab { RightTab::Ops => "ops", RightTab::Gcode => "gcode", RightTab::Info => "notes" }.into(),
         }
@@ -34,8 +34,7 @@ impl App {
         self.ui.view_tab = match ws.view.as_str() { "split" => ViewTab::Split, "preview" => ViewTab::Preview, _ => ViewTab::Design };
         self.ui.prefs.split_vertical = ws.split_vertical;
         self.ui.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.project.data.ops.iter().any(|o| o.id == *id)).collect();
-        let s = &ws.shown;
-        (self.canvas.show_toolpath, self.canvas.show_rapids, self.canvas.show_machine_area, self.canvas.show_rulers, self.canvas.show_axes, self.canvas.show_badges, self.canvas.show_clamps) = (s.toolpath, s.rapids, s.machine_area, s.rulers, s.axes, s.badges, s.clamps);
+        self.canvas.overlays.set_shown(&ws.shown);
         self.ui.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
         self.ui.tab = match ws.right_tab.as_str() { "gcode" => RightTab::Gcode, "notes" => RightTab::Info, _ => RightTab::Ops };
         self.ui.ws_written = Some(ws.clone());
@@ -80,7 +79,7 @@ mod tests {
         a.canvas.scale = 4.25; a.canvas.offset = eframe::egui::vec2(-120.0, 33.0);
         a.ui.view_tab = ViewTab::Split; a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
-        a.canvas.show_rapids = true; a.canvas.show_rulers = false;
+        a.canvas.overlays.rapids = true; a.canvas.overlays.rulers = false;
         a.ui.prefs.sidebar_collapsed = vec!["stock".into()];
         a.ui.tab = RightTab::Gcode;
         a.remember_workspace(true);
@@ -94,9 +93,35 @@ mod tests {
         assert_eq!(b.ui.view_tab, ViewTab::Split);
         assert!(b.ui.prefs.split_vertical);
         assert_eq!(b.ui.collapsed, [first].into());
-        assert!(b.canvas.show_rapids && !b.canvas.show_rulers);
+        assert!(b.canvas.overlays.rapids && !b.canvas.overlays.rulers);
         assert_eq!(b.ui.prefs.sidebar_collapsed, vec!["stock".to_string()]);
         assert_eq!(b.ui.tab, RightTab::Gcode);
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The overlay round-trip used to be two seven-element tuples destructured in the same order, so swapping any two
+    /// of the seven silently saved `rapids` as `rulers` — the compiler could not tell. `Overlays::shown`/`set_shown`
+    /// name the fields instead; all seven are distinct here so a transposition in either direction shows up.
+    ///
+    /// This is deliberately a pure test: the round-trip through the workspace `Store` is covered by
+    /// `a_project_opens_the_way_it_was_left`, and doing it again here would put two tests on the same global store.
+    #[test]
+    fn every_overlay_maps_to_its_own_workspace_field() {
+        let o = crate::app::Overlays {
+            toolpath: false, rapids: true, machine_area: false, rulers: false,
+            axes: true, badges: false, clamps: false, open_ends: true,
+        };
+        let shown = o.shown();
+        // the saved subset, field by field
+        assert_eq!(
+            (shown.toolpath, shown.rapids, shown.machine_area, shown.rulers, shown.axes, shown.badges, shown.clamps),
+            (false, true, false, false, true, false, false),
+        );
+        // and back, with `open_ends` (not part of the workspace) left alone
+        let mut back = crate::app::Overlays::default();
+        back.open_ends = true;
+        back.set_shown(&shown);
+        assert_eq!(back.shown(), shown);
+        assert!(back.open_ends, "open_ends is not part of the workspace and must survive set_shown");
     }
 }

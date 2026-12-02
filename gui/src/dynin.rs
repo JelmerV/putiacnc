@@ -104,13 +104,13 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
         }
         Out::Circle(c, r) => Some(vec![closed(shapes::new_circle(c, r, 0))]),
         Out::Radial(c, r, ang) if app.canvas.mode == Mode::Polygon => {
-            let inner = if app.canvas.poly_star { Some(app.canvas.poly_inner / 100.0) } else { None };
-            shapes::new_polygon(c, r, ang, app.canvas.poly_sides.round() as usize, inner, 0).map(|l| vec![closed(l)])
+            let inner = if app.canvas.shapes.poly_star { Some(app.canvas.shapes.poly_inner / 100.0) } else { None };
+            shapes::new_polygon(c, r, ang, app.canvas.shapes.poly_sides.round() as usize, inner, 0).map(|l| vec![closed(l)])
         }
-        Out::Radial(c, r, ang) => Some(marks(shapes::bolt_circle(c, r, ang, app.canvas.point_count.round() as usize, app.canvas.point_sweep, 0))),
-        Out::Box(a, b) if app.canvas.mode == Mode::Point => Some(marks(shapes::point_grid(a, b, app.canvas.grid_cols.round() as usize, app.canvas.grid_rows.round() as usize, 0))),
+        Out::Radial(c, r, ang) => Some(marks(shapes::bolt_circle(c, r, ang, app.canvas.shapes.point_count.round() as usize, app.canvas.shapes.point_sweep, 0))),
+        Out::Box(a, b) if app.canvas.mode == Mode::Point => Some(marks(shapes::point_grid(a, b, app.canvas.shapes.grid_cols.round() as usize, app.canvas.shapes.grid_rows.round() as usize, 0))),
         Out::Box(a, b) => {
-            let l = if app.canvas.mode == Mode::Ellipse { shapes::new_ellipse(a, b, 0) } else { shapes::new_rect(a, b, app.canvas.rect_radius, 0) };
+            let l = if app.canvas.mode == Mode::Ellipse { shapes::new_ellipse(a, b, 0) } else { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, 0) };
             Some(vec![closed(l)])
         }
     }
@@ -133,7 +133,7 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
     let usable = matches!(app.canvas.mode, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point) && app.canvas.tab_edit.is_none() && app.canvas.node_edit.is_none() && matches!(app.canvas.drag, crate::app::Drag::None);
     if !usable { app.canvas.dyn_in = None; return; }
     // the kind follows the tool, and for lines whether a point has been placed
-    let want = match app.canvas.mode { Mode::Line if app.canvas.poly.is_empty() => Kind::Start, Mode::Line => Kind::Segment, Mode::Ellipse if app.canvas.circle_mode => Kind::Circle, Mode::Polygon => Kind::Radial, Mode::Point if app.canvas.point_ring => Kind::Radial, Mode::Point if app.canvas.point_grid => Kind::Box, Mode::Point => Kind::Start, _ => Kind::Box };
+    let want = match app.canvas.mode { Mode::Line if app.canvas.poly.is_empty() => Kind::Start, Mode::Line => Kind::Segment, Mode::Ellipse if app.canvas.shapes.circle_mode => Kind::Circle, Mode::Polygon => Kind::Radial, Mode::Point if app.canvas.shapes.point_ring => Kind::Radial, Mode::Point if app.canvas.shapes.point_grid => Kind::Box, Mode::Point => Kind::Start, _ => Kind::Box };
     if let Some(d) = &app.canvas.dyn_in { if d.kind != want { app.canvas.dyn_in = None; } }
 
     if app.canvas.dyn_in.is_none() {
@@ -146,7 +146,7 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
         // typing starts in the first field (X), then Tab goes on to Y, the size and so on
         vals[0] = t;
         let at = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(canvas.center()) + Vec2::new(18.0, 18.0);
-        app.canvas.dyn_in = Some(DynIn { kind: want, vals, active: 0, focus: true, diam: app.canvas.circle_diam, pos: at });
+        app.canvas.dyn_in = Some(DynIn { kind: want, vals, active: 0, focus: true, diam: app.canvas.shapes.circle_diam, pos: at });
     }
 
     // keys first, so Tab does not move the focus out of the panel
@@ -155,7 +155,7 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
     if esc { app.canvas.dyn_in = None; return; }
     let Some(mut d) = app.canvas.dyn_in.clone() else { return };
     if tab { d.active = (d.active + 1) % d.vals.len(); d.focus = true; }
-    let title = match d.kind { Kind::Start if app.canvas.mode == Mode::Point => tr("Drill point"), Kind::Radial if app.canvas.mode == Mode::Point => tr("Bolt circle"), Kind::Radial => if app.canvas.poly_star { tr("Star") } else { tr("Polygon") }, Kind::Box if app.canvas.mode == Mode::Point => tr("Point grid"), Kind::Start => tr("Start point"), Kind::Segment => tr("Next point"), Kind::Circle => tr("Circle"), Kind::Box => if app.canvas.mode == Mode::Ellipse { tr("Ellipse") } else { tr("Rectangle") } };
+    let title = match d.kind { Kind::Start if app.canvas.mode == Mode::Point => tr("Drill point"), Kind::Radial if app.canvas.mode == Mode::Point => tr("Bolt circle"), Kind::Radial => if app.canvas.shapes.poly_star { tr("Star") } else { tr("Polygon") }, Kind::Box if app.canvas.mode == Mode::Point => tr("Point grid"), Kind::Start => tr("Start point"), Kind::Segment => tr("Next point"), Kind::Circle => tr("Circle"), Kind::Box => if app.canvas.mode == Mode::Ellipse { tr("Ellipse") } else { tr("Rectangle") } };
     let labels = d.labels();
     // near where the pointer was, but wholly inside the drawing area
     let (pw, ph) = (330.0, 80.0 + 32.0 * labels.len().div_ceil(2) as f32);
@@ -196,16 +196,16 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
             Some(Out::Radial(c, r, ang)) => {
                 let op = 0;
                 if app.canvas.mode == Mode::Polygon {
-                    let inner = if app.canvas.poly_star { Some(app.canvas.poly_inner / 100.0) } else { None };
-                    if let Some(l) = shapes::new_polygon(c, r, ang, app.canvas.poly_sides.round() as usize, inner, op) { app.add_loop(l); }
+                    let inner = if app.canvas.shapes.poly_star { Some(app.canvas.shapes.poly_inner / 100.0) } else { None };
+                    if let Some(l) = shapes::new_polygon(c, r, ang, app.canvas.shapes.poly_sides.round() as usize, inner, op) { app.add_loop(l); }
                 } else {
-                    add_points(app, shapes::bolt_circle(c, r, ang, app.canvas.point_count.round() as usize, app.canvas.point_sweep, op));
+                    add_points(app, shapes::bolt_circle(c, r, ang, app.canvas.shapes.point_count.round() as usize, app.canvas.shapes.point_sweep, op));
                 }
                 app.canvas.dyn_in = None;
             }
             Some(Out::Box(a, b)) if app.canvas.mode == Mode::Point => {
                 let op = 0;
-                add_points(app, shapes::point_grid(a, b, app.canvas.grid_cols.round() as usize, app.canvas.grid_rows.round() as usize, op));
+                add_points(app, shapes::point_grid(a, b, app.canvas.shapes.grid_cols.round() as usize, app.canvas.shapes.grid_rows.round() as usize, op));
                 app.canvas.dyn_in = None;
             }
             Some(Out::Circle(c, r)) => {
@@ -215,7 +215,7 @@ pub fn drive(ctx: &egui::Context, app: &mut App, pointer_over: bool, hover: Opti
             }
             Some(Out::Box(a, b)) => {
                 let op = 0;
-                let l = if app.canvas.mode == Mode::Ellipse { shapes::new_ellipse(a, b, op) } else { shapes::new_rect(a, b, app.canvas.rect_radius, op) };
+                let l = if app.canvas.mode == Mode::Ellipse { shapes::new_ellipse(a, b, op) } else { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, op) };
                 app.add_loop(l);
                 app.canvas.dyn_in = None;
             }
