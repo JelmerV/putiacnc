@@ -15,9 +15,10 @@ need a sounder document underneath first, so the sprint has three parts, in this
 
 - **A. The document underneath** (phases 0–2, no change to the G-code). Shapes get stable ids. The project's `Document` (made by
   [app-architecture](../app-architecture/spec.md) phase 5a) moves into the core and becomes the only way to change a project:
-  - every user edit goes through `Document::edit` / `edit_continuous`, which records the undo step and says which part changed;
-  - view state (`act`, `hidden_ops`), library/machine syncs, and scratch previews use explicit methods, with no `&mut ProjectData`
-    accessor anywhere;
+  - every user edit goes through `Document::edit` / `edit_continuous`, which records one atomic undo step (including compound
+    edits that touch both shapes and operation data under both undo scopes) and says which part changed;
+  - view state (`act`, `hidden_ops`), automatic tool/machine library synchronization (`sync_tools`, `sync_machine`), and scratch
+    previews use narrowly scoped non-closure methods, with no `&mut ProjectData` accessor or unrestricted mutation closure anywhere;
   - the compiler makes sure no field of the project is forgotten.
 - **B. Three steps** (phases 3–5). The step switcher moves into the centre of the window header bar (`csd::header`), with compact
   project-wide Undo/Redo buttons beside the menus, and the old `2D design | 2D + 3D | 3D preview` strip goes. Each step shows only
@@ -73,12 +74,14 @@ The first draft (76270d6) was written on a base from before #19 merged. Checked 
 
 Three of the four items landed on main/this branch before the sprint; phase 0 finishes the remaining two pieces:
 
-1. **Undo of layers, live arrays, relief and backdrop — partially landed (`a20fd9d`).** `src/history.rs` now uses exhaustive
-   destructuring in `parts()` and `restore()`, with a per-field test. However, `a20fd9d` left `backdrop`, `relief` and `act` in
-   `Rest` and still restores `cur.hidden_ops` on project undo. Phase 0 aligns `src/history.rs` with the decided table in
+1. **Undo of layers, live arrays, relief, backdrop and atomic compound steps — partially landed (`a20fd9d`).** `src/history.rs` now
+   uses exhaustive destructuring in `parts()` and `restore()`, with a per-field test. However, `a20fd9d` left `backdrop`, `relief`
+   and `act` in `Rest`, still restores `cur.hidden_ops` on project undo, and `History::step` still splits `Kind::Both` entries
+   under `Scope::Drawing` (which separates drawing geometry from coupled manual-tab edits). Phase 0 aligns `src/history.rs` with
    "Drawing, rest and view":
    - `layers`, `active_layer`, `arrays`, `relief` and `backdrop` belong to `Drawing`;
-   - `act` and `hidden_ops` are `View` (neither compared nor restored).
+   - `act` and `hidden_ops` are `View` (neither compared nor restored);
+   - `Kind::Both` entries are undone and redone atomically under both `Scope::All` and `Scope::Drawing` (no splitting).
 2. **`replay` independence — done (`7342081`).** `src/replay.rs` is independent of `toolpath` and `post`, enforced by
    `tests/independence.rs` (Phase 7 extends `tests/independence.rs` for strategies/posts/readers vs. `parts`/`arrays`/`expand`).
 3. **`AGENTS.md` and `ARCHITECTURE.md` — done (`5bce35e`).** Updated to reflect pure-Rust `i_overlay` and the current module tables.
@@ -87,8 +90,9 @@ Three of the four items landed on main/this branch before the sprint; phase 0 fi
    - after mirroring and reversing a closed shape's points, set `start = fraction_at(mirrored, mirrored point)`.
 
    This fixes Mirror, `mirror_selection` and mirrored live-array copies (`arrays::place`). Unit tests on a square, a rounded rectangle
-   and an irregular polygon in both directions. A golden changes only if it holds a mirrored shape with a start point; each such file
-   is explained in the commit message. A golden case `opt-mirror-start` pins the fix.
+   and an irregular polygon in both directions. No existing golden in `tests/golden.rs` or `tests/data/` currently combines a mirrored
+   shape with a `start` point, so existing goldens are expected to stay byte-identical; any unexpected golden diff requires line-by-line
+   inspection and an explicit justification per `AGENTS.md`. A new golden case `opt-mirror-start` pins the fix.
 
 ## Background
 
@@ -118,11 +122,14 @@ At `d3f08bd` (`toolpath-pipeline` phases 0–5 and `app-architecture` phases 0�
    indices in step after an edit. Manual tabs that an older project anchored by position are not read; the project opens with a note
    naming the operations whose tabs must be placed again (decided).
 2. **One way to change a project.** `putiacnc_core::document::Document` holds the project privately with no `&mut ProjectData`
-   accessor. Every user edit goes through `Document::edit` / `edit_continuous` (with narrow explicit methods for view state,
-   library/machine syncs, and scratch previews):
-   - it records one undo step (merged within a drag or a typed value), bumps `edit_ver` and repairs references;
+   accessor and no unrestricted mutation closure. Every user edit goes through `Document::edit` / `edit_continuous` (with narrow
+   non-closure methods for view state, automatic tool/machine library syncs, and scratch previews):
+   - it records one atomic undo step (merged within a drag or a typed value, never split across dependent drawing+operation edits
+     under `Scope::Drawing`), bumps `edit_ver` monotonically on per-frame effective changes, and repairs references on edit, undo
+     and redo;
    - it returns which part changed (`Changed { drawing, rest }`);
-   - an edit that changes nothing records nothing.
+   - an edit (or a continuous drag moved away and back to its origin) whose net change is zero leaves no undo step and restores
+     `modified`.
 
    Every field of `ProjectData` is drawing, rest or view, checked by the compiler.
 3. **Header step switcher and topbar Undo/Redo.** `Design | Operations | Export` sits centred in `csd::header`, and the `viewtabs`
@@ -169,8 +176,11 @@ At `d3f08bd` (`toolpath-pipeline` phases 0–5 and `app-architecture` phases 0�
       (`src/opkind.rs`) live in `putiacnc-core` with unit tests.
     - Strategies, dressups, posts, `verify`, `replay` and `crosscheck` see expanded shapes and never a Part or an array.
 13. **Zero change for existing projects.** A project without Parts, layer operations or an inlay on a live array generates
-    byte-identical G-code across the golden matrix (`tests/golden/` and `tests/data/`) in every phase. New behaviour gets new golden
-    cases.
+    byte-identical G-code across the golden matrix (`tests/golden/` and `tests/data/`) in every phase — including the existing
+    programmatic manual-tab case (`opt-manual-tabs` in `tests/golden.rs`, updated to id-based anchors in phase 1). New behaviour
+    adds new golden cases only (`opt-mirror-start`, `live-array`, `parts`, `opt-layer-op`); no existing golden is expected to
+    change, and any unexpected modification requires line-by-line review and an explicit exception in the phase log and commit
+    message (`AGENTS.md`).
 14. **Quality gates hold in all three steps.** `layout_tests` (all languages, mm/in), `disabled_lint`, `tips`, `audit`, `fuzz`,
     `docs_links` and `scripts/shot-sweep.py` pass for every step.
 
@@ -201,21 +211,21 @@ At `d3f08bd` (`toolpath-pipeline` phases 0–5 and `app-architecture` phases 0�
   menu · Ctrl+K · right-click · keys · topbar        Design: paused generation, draw/edit, Part edit mode
             │                                        Operations: live (cached), pick-safe, Arrange toggle
             ▼                                        Export: live, 3D, checks, export from a snapshot
-  Document::edit(label, |d| …) ── the only writer ──► History (drawing / rest / view, exhaustive), edit_ver, ids, repair_refs
-            │ returns Changed { drawing, rest }
+  Document::edit / edit_continuous ── the only writer ──► History (drawing / rest / view, atomic Kind::Both), edit_ver, ids, repair_refs
+            │ returns Changed { drawing, rest }           (view mutators + narrow sync_tools / sync_machine only)
             ▼
   stale marks (lazy Toolpaths::stale_ops) · step badges · generation (paused in Design) · drawing checks
 
   ProjectData { loops (ids), arrays, parts, instances, ops, … }
-        │ expand::project  (borrowed, unchanged, when there are no Parts, no live arrays and no layer operations)
+        │ shared transform & array-composition core (src/expand.rs)
         │   0. layer operations (phase 11): an operation joins the shapes on its layers
         │   1. live arrays: copies of their originals (shapes and instances), cell by cell
         │   2. Part instances (real and from arrays): mirror → rotate → translate, winding, start points, tabs
-        ▼
-  Expanded { data: Cow<ProjectData>, provenance: one ShapeRef per shape }
-        ├──► toolpath::generate_cached (strategies, dressups, OpKey cache)
-        ├──► stale::stale_ops, checks::run, pieces::split, setupsheet::html
-        └──► canvas: copies and instances drawn from it; a click maps back through provenance
+        ├──► expand::for_cutting (manufacturing: skips `skip`, keeps `hide`; borrowed when unchanged)
+        │      ├──► toolpath::generate_cached (strategies, dressups, OpKey cache)
+        │      └──► stale::stale_ops, checks::run, pieces::split, setupsheet::html, add_inlay / put_plug_on_piece
+        └──► expand::for_display (2D canvas & picking: keeps `skip` tagged, hides `hide`; provenance ShapeRef)
+               └──► canvas: copies and instances drawn and picked from it; clicks map back through provenance
                                                Program ──► post ──► G-code ──► verify / crosscheck / replay (text only)
 ```
 
@@ -228,13 +238,15 @@ Rules that keep the boundaries clean:
   - what deleting an instance or a Part takes from operations;
   - which settings an operation kind has;
   - what an undo step holds and what it is called.
-- **Only `Document` writes, with no `&mut ProjectData` accessor.** `Document`'s `file: ProjectFile` is private. User edits go
-  through `edit` / `edit_continuous`; view-only fields (`act`, `hidden_ops`), non-undoable library/machine syncs, and scratch
-  previews have narrow, explicit methods on `Document`. The GUI gets `&ProjectData` and edits a copy of what a widget shows,
-  committing it when it differs. App-architecture's `edit_ver` fuzz check stays.
-- **Strategies, posts and readers never know about Parts or arrays.** `expand::project` hands them flat shapes and tabs. Moving,
-  mirroring or skipping one instance changes the expanded shapes only of the operations that use the Part, so the pipeline's cache
-  skips every other operation.
+- **Only `Document` writes, with no `&mut ProjectData` accessor or unrestricted mutation closure.** `Document`'s `file: ProjectFile`
+  is private. User edits (including user-initiated machine/post selection and op-reassigning library switches) go through `edit` /
+  `edit_continuous`; view-only fields (`act`, `hidden_ops`), automatic tool/machine library syncs (`sync_tools`, `sync_machine`), and
+  scratch previews have narrow, non-closure methods on `Document`. The GUI gets `&ProjectData` and edits a copy of what a widget
+  shows, committing it when it differs. App-architecture's `edit_ver` fuzz check stays.
+- **Strategies, posts and readers never know about Parts or arrays.** `expand::for_cutting` hands them flat shapes and tabs. Moving,
+  mirroring or skipping one instance changes the expanded shapes only of the operations that use the Part, and `OpKey` hashes manual
+  tabs per shape independent of shape/expanded id numbering, so the pipeline's cache skips every other operation (even with manual
+  tabs).
 - **No `verify` / `replay` / `crosscheck` sharing.** They read only the final G-code text (`tests/independence.rs`).
 - **Built on app-architecture's `App` split and lints.** `Step` and `ops_split` live in `Chrome`; the Part edit context
   (`editing_part: Option<PartEditCtx>`) lives in `CanvasState`; `Document` moves from `gui/src/app/` into the core while its
@@ -248,20 +260,28 @@ Rules that keep the boundaries clean:
 - `LoopData.id: u64` (JSON `id`), unique in a project.
   - New ids come from a counter, `ProjectData.sid` (JSON `sid`), that only grows, as `oid` does for operations. An id is never reused,
     and undo never lowers `sid` ("Drawing, rest and view").
-  - Ids 0 and `≥ 2^63` are never saved: 0 means "not given yet", and `≥ 2^63` is kept for the shapes `expand` makes
-    (`expand::EXPANDED_ID = 1 << 63`).
+  - Ids `0` and `≥ 2^63` are reserved and never saved: `0` means "not given yet", and `≥ 2^63` (`expand::EXPANDED_ID = 1 << 63`) is
+    reserved exclusively for synthetic shapes made by expansion.
 - `src/ids.rs` owns the rules:
-  - `normalize(&mut ProjectData)` gives a fresh id, in list order, to every shape with id 0 or with an id an earlier shape already has
-    (the first one keeps it), and raises `sid` above every id. It runs on load and after every edit.
-  - `fresh(&mut ProjectData) -> u64` hands out one id, for code that must know a copy's id at once (to copy its tabs).
+  - `normalize(&mut ProjectData)` validates every stored id (`LoopData.id`, and from phase 7 `PartDef.id`, `PartDef.loops[].id`, and
+    `PartInstance.id`): any id that is `0`, `≥ EXPANDED_ID`, or a duplicate of an earlier id is reassigned a fresh valid id in
+    `1..EXPANDED_ID` (in deterministic list order; the first occurrence of a valid duplicate keeps it), and `sid` is clamped below
+    `EXPANDED_ID` and raised above every surviving valid id. It runs on load, after every edit, and after undo/redo.
+  - `fresh(&mut ProjectData) -> u64` hands out one valid id (`< EXPANDED_ID`), for code that must know a copy's id at once (to copy
+    its tabs).
   - `positions(&ProjectData, &BTreeSet<u64>) -> Vec<usize>` walks the shapes once, for code that needs positions; nothing calls a
     per-id lookup in a loop over a selection.
   - Ids are given deterministically (list order, from `sid`), so a file without ids opens with the same ids every time.
 - A copy, a duplicate, a boolean result, an offset, a mirror copy and a flattened array copy get new ids. A shape edited in place
   keeps its id.
 - `TabPt` is anchored by id: `TabPt { s: u64, u, v }` (JSON `s`; `l` is gone). `tabs_after_delete` and the index arithmetic go;
-  `repair_refs` drops tabs whose shape is gone, by id. `toolpath::cache::op_key` hashes `l.id` (instead of loop index `idx`) when
-  `o.p.tab_pts.is_some()`.
+  `repair_refs` drops tabs whose shape is gone or whose `s` is `0` or `≥ EXPANDED_ID`, by id.
+- **ID-invariant manual-tab cache key (`toolpath::cache::op_key`).** `Profile::prepare` resolves each `TabPt` only to find which
+  points belong to which shape (`shapes::tab_resolve`). Therefore `op_key` clears `params.tab_pts` before hashing `params` (recording
+  a `has_manual_tabs = o.p.tab_pts.is_some()` boolean so auto mode `None` and empty manual mode `Some([])` stay distinct), and for
+  each shape `l` used by operation `o` when `has_manual_tabs` is true, hashes `stale::cut_part(l)` paired with the `(u, v)` pairs of
+  all `TabPt`s anchored to `l.id` (never hashing `l.id` or `t.s` directly). Adding, reordering, deleting, or skipping unrelated
+  shapes, arrays, or Part instances therefore never invalidates another operation's cache even when it has manual tabs.
 - **Older projects' manual tabs (decided).**
   - A `tabPts` entry with an `l` and no `s` is an anchor by position. It is not read: it loads with `s = 0` and `repair_refs` drops
     it.
@@ -273,7 +293,8 @@ Rules that keep the boundaries clean:
   `snap.skip`, `pick_cycle` and `Drag::Resize` / `Rotate.orig`. Anything kept across frames or edits holds ids: `sel`, `node_edit`,
   `delete_ask`, `rot_sel`, `Drag::Start`.
 - `changes::match_shapes` pairs shapes by id; the alignment code goes. `Change.shape` and `Change.was` hold ids.
-- Live arrays (`arrays::place`, `push_copies`, `flatten`) refer to their originals by id and map tabs by id.
+- Live arrays (`arrays::place`, `push_copies`, `flatten`) refer to their originals by id, derive expanded copy ids deterministically
+  from provenance `(0, arr_id, col, row, src_id)` with `EXPANDED_ID` set (rather than a global sequential counter), and map tabs by id.
 
 ### The document in the core (phase 2)
 
@@ -285,12 +306,12 @@ the GUI.
 
 ```rust
 pub struct Document {
-    file: ProjectFile,                    // private: no &mut accessor anywhere
+    file: ProjectFile,                    // private: no &mut accessor or unrestricted closure anywhere
     hist: History,
     sel: BTreeSet<u64>,                   // phase 7: BTreeSet<SelItem>
     edit_ver: u64,
     edit_snap: Option<(u64, Arc<ProjectData>)>,
-    continuous: bool,                     // a continuous step (drag, typed value) is open
+    continuous: Option<ContinuousEdit>,   // open gesture: { before_modified: bool } while hist.open is true
     path: String,
     modified: bool,
     saved: Option<ProjectData>,           // the saved copy (the comparison window)
@@ -303,26 +324,36 @@ pub struct Changed {
 }
 
 impl Document {
-    pub fn new(file: ProjectFile, path: String) -> Document; // open, new, sample, recovery: empty history
+    pub fn new(file: ProjectFile, path: String) -> Document; // open, new, sample, recovery: normalized, empty history
     pub fn file(&self) -> &ProjectFile;
     pub fn data(&self) -> &ProjectData;
     pub fn edit_snapshot(&mut self) -> Arc<ProjectData>;
     pub fn set_name(&mut self, name: &str);
-    /// One undo step named `label` (or by `changes::label`). Nothing changed: no step, `edit_ver` unchanged, `Changed::default()`.
+    /// Closes any open continuous step first, then runs one discrete undo step named `label` (or by `changes::label`).
+    /// Nothing changed: no step, `edit_ver` unchanged, `Changed::default()`.
     pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed);
-    /// The same, but joins the open continuous step, or opens one: every frame of a drag, every keystroke of a typed value.
+    /// Joins the open continuous step, or opens one: every frame of a drag, every keystroke of a typed value.
+    /// Reports per-frame `Changed` and bumps `edit_ver` on every effective frame change (see "Continuous steps").
     pub fn edit_continuous<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed);
-    /// Closes the continuous step. The GUI calls it where `hist.open = false` is set today (pointer up, no text focus).
+    /// Closes the continuous step, resolving net-zero gestures against the gesture-start snapshot.
+    /// The GUI calls it where `hist.open = false` is set today (pointer up, no text focus).
     pub fn end_continuous(&mut self);
+    /// Closes any open continuous step, steps `History` (atomic for `Kind::Both`), runs `ids::normalize` and
+    /// `shapes::repair_refs`, prunes `sel` to surviving items, bumps `edit_ver`, sets `modified`, returns `Changed`.
     pub fn undo(&mut self, scope: Scope) -> Option<Changed>;
     pub fn redo(&mut self, scope: Scope) -> Option<Changed>;
     /// View-only fields on `ProjectData` (`act`, `hidden_ops`): no snapshot, no undo step, no `modified` or `edit_ver` bump.
     pub fn set_active_op(&mut self, id: i64);
     pub fn set_hidden_ops(&mut self, ids: Vec<i64>);
     pub fn toggle_hidden_op(&mut self, id: i64);
-    /// Non-undoable system sync (`sync_tools`, `apply_lib_tools`, `sync_machine`, `apply_machine_job`, `after_history`).
-    /// Always bumps `edit_ver` when `f` changes `ProjectData` or `mark_dirty` is true, keeping `modified` tied to `edit_ver`.
-    pub fn sync_untracked<R>(&mut self, mark_dirty: bool, f: impl FnOnce(&mut ProjectData) -> R) -> R;
+    /// Narrow automatic tool-library sync: runs `toollib::reassign_missing` on `ops` and updates `data.tools` only.
+    /// Bumps `edit_ver` whenever `n > 0` or `data.tools` changed; sets `modified` only when `mark_dirty_if_changed && changed`.
+    /// Records no undo step.
+    pub fn sync_tools(&mut self, tools: Vec<Tool>, mark_dirty_if_changed: bool) -> usize;
+    /// Narrow automatic machine-list sync: calls `machines::apply_keeping_post` (if `keep_post` is `Some`) or
+    /// `machines::apply_to_project` (updating `data.machine` and `data.job.safe` only). Bumps `edit_ver` when changed;
+    /// sets `modified` only when `mark_dirty_if_changed && changed`. Records no undo step.
+    pub fn sync_machine(&mut self, machine: &Machine, keep_post: Option<&Machine>, mark_dirty_if_changed: bool) -> bool;
     /// Scratch copy for live tool previews (`gui/src/preview.rs`): swaps in a clone of `file` + `sel` with empty history and
     /// returns the original `Document`; `restore_scratch` puts the original back untouched and returns the previewed `ProjectData`.
     pub fn take_scratch(&mut self) -> Document;
@@ -342,40 +373,94 @@ impl Document {
 }
 ```
 
-`edit` / `edit_continuous` does, in order:
-1. Take a snapshot, unless a continuous step is open (it already has one).
-2. Run `f`.
-3. Run `ids::normalize` and `shapes::repair_refs`.
-4. Compare with the snapshot by part (`history::drawing_eq`, `rest_eq`).
-5. If nothing changed, drop the snapshot (if opened here) and return `Changed::default()`. Otherwise push the step (or keep the open
-   continuous step), bump `edit_ver` (clearing `edit_snap`), set `modified`, and return `Changed { drawing, rest }`.
+**Automatic library sync vs. user-initiated edits:**
+- **Automatic system synchronization** uses only `sync_tools` / `sync_machine` (no undo step, cannot touch `loops`, `parts`,
+  `instances`, `stock`, `clamps`, or op depths): opening/creating a project (`sync_tools`, `sync_machine`), re-applying the master
+  tool library and installed machine after undo/redo (`after_history`), first-run setup (`setup.rs`), and propagating edits made in
+  the external Tool Library or Machine Manager windows when no operation's tool assignment changes (`tools_edited`,
+  `machine_edited`).
+- **User-initiated project edits** go through `Document::edit` (and are therefore undoable): choosing a different machine for the
+  project (`set_machine`), answering *Keep the project's post* (`answer_post_question(KeepProject)`), and switching tool libraries
+  (`after_lib_switch`) or deleting a tool in the Tool Manager when `toollib::reassign_missing` changes any operation (`n > 0`).
+
+**Discrete `Document::edit` does, in order:**
+1. If a continuous step is open, close it via `end_continuous()`.
+2. Take a pre-edit snapshot.
+3. Run `f`.
+4. Run `ids::normalize` and `shapes::repair_refs`.
+5. Compare with the snapshot by part (`history::drawing_eq`, `rest_eq`).
+6. If nothing changed, drop the snapshot and return `Changed::default()`. Otherwise push and classify the step, bump `edit_ver`
+   (clearing `edit_snap`), set `modified = true`, and return `Changed { drawing, rest }`.
+
+**`Document::undo(scope)` and `Document::redo(scope)` do, in order:**
+1. If a continuous step is open, close it via `end_continuous()`.
+2. Snapshot the pre-step state (to compute `Changed`) and call `self.hist.step(&mut self.file.data, scope, undo)`. If `false`,
+   return `None`.
+3. Run `ids::normalize(&mut self.file.data)` (never lowering `sid`) and `shapes::repair_refs(&mut self.file.data)` (which removes
+   dangling `ops`, `tab_pts`, `arrays`, and from phase 7 dangling `PartInstance.part`, `PartTabPt` and orphan `PartDef`s — undo or
+   redo can bring back a drawing step whose operation was later deleted).
+4. Prune `self.sel` to only ids / `SelItem`s still present in `self.file.data` (the GUI's `App::step` wrapper retains whole-text
+   and `ug` group selection tracking around the call, as `gui/src/app/edit.rs` does today).
+5. Bump `edit_ver` (clearing `edit_snap`), set `modified = true`, and return `Some(Changed { drawing, rest })`. The GUI wrapper
+   then runs `doc.sync_tools(...)` and `doc.sync_machine(...)` (keeping external libraries authoritative) and `App::after_edit`.
 
 `Changed` deliberately does **not** run `stale::stale_ops`: `stale_ops` hashes every operation's shapes through `toolpath::op_key`,
 which would regress 2D drag frame times at 5,000 shapes (especially in Design, where generation is paused), and compares against the
 previous edit rather than the last generated toolpath. Per-operation staleness stays lazy and memoized in `Toolpaths::stale_ops`
 against `tp.state.out_from`, while the Operations badge reads `tp.gen_stale()`.
 
-#### Drawing, rest and view
+#### Drawing, rest and view (and atomic compound undo/redo)
 
 `history.rs` takes a project apart with one exhaustive destructuring (`let ProjectData { stock, job, … } = d;`, no `..`) in each of
-`parts` (`drawing_eq`, `rest_eq`) and `restore`. A new field does not compile until it is placed.
+`parts` (`drawing_eq`, `rest_eq`), per-part fingerprinting (`part_fingerprints`), and `restore`. A new field does not compile until
+it is placed.
 
 | Part | Fields | Compared | Restored by undo |
 |---|---|---|---|
-| drawing | `loops`, `groups`, `layers`, `active_layer`, `arrays`, `relief`, `backdrop` (decided 1 Dec 2026: relief and backdrop count as drawing), `sid` (from phase 1); from phase 7 `parts`, `instances` | yes | with a drawing step, by the floating palette's drawing undo too; `sid` is never lowered (`max(current, snapshot)`) |
-| rest | `stock`, `job`, `machine`, `ops`, `tools`, `clamps`, `notes`, `oid` | yes | with a project step |
+| drawing | `loops`, `groups`, `layers`, `active_layer`, `arrays`, `relief`, `backdrop` (decided 1 Dec 2026: relief and backdrop count as drawing), `sid` (from phase 1); from phase 7 `parts`, `instances` | yes | with `Kind::Drawing` or `Kind::Both`; `sid` is never lowered (`max(current, snapshot)`) |
+| rest | `stock`, `job`, `machine`, `ops`, `tools`, `clamps`, `notes`, `oid` | yes | with `Kind::Project` or `Kind::Both` |
 | view | `act`, `hidden_ops` | no | never: kept from the current project |
 
 - Choosing an operation or hiding one in the 3D view is not an edit, so it is view (mutated through `set_active_op` /
   `set_hidden_ops` / `toggle_hidden_op`).
 - The floating palette's drawing undo now also takes back moves of the relief model and the backdrop picture.
-- `restore` with a drawing step keeps the current rest and view; with a project step, the current drawing and view; with a step of
-  both, only the current view.
+- **Atomic compound undo/redo (`Kind::Both` is never split).** Real edits that touch both `Drawing` and `Rest` in one
+  `Document::edit` are **dependent compound edits** — notably *Make Part*, *Break into shapes*, delete, mirror, and rotate on shapes
+  carrying manual tabs (`ops[].p.tab_pts`). Splitting a `Kind::Both` entry under `Scope::Drawing` (as `History::step` did before
+  phase 0) restores geometry while leaving `ops[].p.tab_pts` in the post-edit state, causing `repair_refs` to drop manual tabs or
+  leaving tabs mirrored/rotated on un-mirrored shapes. Therefore `History::step` **never splits `Kind::Both`**:
+  - Under **both** `Scope::All` and `Scope::Drawing`, stepping a `Kind::Both` entry restores both drawing and rest atomically
+    (`restore(cur, e.snap, Kind::Both)`), leaves no residual split entry on the stack, and pushes a `Kind::Both` entry to the
+    opposite list so redo is symmetrically atomic.
+  - Pure `Kind::Project` steps (e.g., changing stock size or an operation's depth between two drawing edits) are still skipped by
+    `Scope::Drawing` and taken back only by `Scope::All`.
+  - `restore` with `Kind::Drawing` keeps current rest and view; with `Kind::Project`, current drawing and view; with `Kind::Both`,
+    only current view.
 
 #### Continuous steps
 
-- An operation card, a field of the stock card, the canvas while dragging, and a slider call `edit_continuous`.
-- The step is compared against its first snapshot, so a drag costs one copy, not one per frame.
+Continuous edits (dragging shapes, nodes, tabs, start points, or clamps; scrubbing sliders; typing into numeric fields) separate
+four distinct concerns:
+
+1. **Undo snapshot (gesture scope):** Taken **once** when the first `edit_continuous` call opens a continuous gesture (`before_gesture`
+   pushed as the open entry in `History`, together with `before_modified = self.modified`). Subsequent frames in the same gesture do
+   not clone `ProjectData` for history, so a drag costs one snapshot copy, not one per frame.
+2. **Per-frame effective change (`Changed`):** Before running `f`, `edit_continuous` computes a zero-allocation per-part fingerprint
+   `(draw_fp0, rest_fp0)` over `history::parts` (hashing floats via `f64::to_bits()` and `Arc<str>` reliefs by pointer + length),
+   runs `f` + `ids::normalize` + `shapes::repair_refs`, and computes `(draw_fp1, rest_fp1)`. Per-frame
+   `Changed { drawing: draw_fp0 != draw_fp1, rest: rest_fp0 != rest_fp1 }` reflects whether **this frame** actually changed `data`
+   relative to the previous frame — including frames where an object is dragged *back* toward its starting position.
+3. **`edit_ver` invalidation:** Whenever per-frame `changed.drawing || changed.rest` is true, `edit_ver` increments monotonically
+   (clearing `edit_snap` so canvas/selection memos, live redraws and `checks::drawing` invalidate accurately on both outward and
+   return frames), and `modified` is set to `true` while the gesture is in flight. `edit_ver` is never decremented.
+4. **Net-zero edit resolution on `end_continuous()`:** When the gesture ends (`end_continuous()`, or implicitly before discrete
+   `edit()`, `undo()`, or `redo()`), `Document` compares the final `ProjectData` against `before_gesture` with exact
+   `history::drawing_eq` and `history::rest_eq`:
+   - **Net-zero** (e.g. the user dragged a shape 10 mm right and back 10 mm left to its exact original position): drop the open undo
+     entry (no empty step in `hist.undo`), leave `hist.redo` **intact** (do not discard redo history), restore
+     `self.modified = before_modified` (a clean document dragged away and back stays clean), and keep `edit_ver` monotonic.
+   - **Net non-zero:** classify and finalize the single undo step against `before_gesture` (`Kind::Drawing`, `Kind::Project`, or
+     `Kind::Both`), pruning conflicting redo entries as usual, and keep `self.modified = true`.
 
 #### Widgets edit a copy
 
@@ -725,10 +810,10 @@ For an instance with `(x, y, rot_deg, mirror)`:
    - `rc` (rectangle) and `el` (ellipse) survive when `rot_deg` is a multiple of 90° (within 1e-6°). Otherwise they are cleared, as a
      plain rotation clears them today.
 7. **Manual tabs (`PartTabPt`) vs. auto tabs.**
-   - `expand::project` projects `PartTabPt { op, s, x, y }` for an operation `o` **only** when `o.p.tabs && o.p.tab_pts.is_some()`
+   - `expand::for_cutting` projects `PartTabPt { op, s, x, y }` for an operation `o` **only** when `o.p.tabs && o.p.tab_pts.is_some()`
      (manual tab mode). When `o.p.tab_pts` is `None` (evenly spaced auto tabs) or `o.p.tabs` is `false`, `PartTabPt`s for `o` are
      ignored so an operation in auto mode is never silently switched to manual.
-   - For each active `PartTabPt`, `expand::project` adds per non-skipped instance a `TabPt` on operation `op` anchored to the
+   - For each active `PartTabPt`, `expand::for_cutting` adds per non-skipped instance a `TabPt` on operation `op` anchored to the
      expanded shape. Its `(u, v)` is taken from `to_world([x, y])` and the expanded shape's bounding box.
    - Placing the first manual tab on any instance in **Operations** when `o.p.tab_pts` is `None` switches `o.p.tab_pts` to
      `Some(...)` and seeds existing top-level shapes of `o` via `auto_tabs` (and any other Part shapes of `o` with evenly spaced
@@ -749,46 +834,71 @@ For an instance with `(x, y, rot_deg, mirror)`:
    - **One non-skipped instance (decided 2 Dec 2026):** a Part with at most one non-skipped instance is allowed, with explicit
      placement and rebuild rules matching how plain top-level inlays work:
      - `shapes::add_inlay` on a `SelItem::PartShape` attaches `pocket_id` to the shape inside `PartDef.loops`, reads its world-space
-       geometry on the single non-skipped instance through `expand::project`, mirrors it left to right about its bbox centre, and
+       geometry on the single non-skipped instance through `expand::for_cutting`, mirrors it left to right about its bbox centre, and
        adds the plug shape(s) as top-level `LoopData` in `ProjectData.loops` (`w + 10.0` mm right of the instance's world bbox). The
        plug can then be dragged freely onto scrap stock or moved onto a `PlugPiece`, just like a plain inlay.
-     - `shapes::put_plug_on_piece` reads the pocket's closed shapes through `expand::project` (instead of scanning only `d.loops`),
-       so toggling *Cut plug from separate piece* always rebuilds the plug from the single instance's current transformed pocket
-       geometry.
+     - `shapes::put_plug_on_piece` reads the pocket's closed shapes through `expand::for_cutting` (instead of scanning only
+       `d.loops`), so toggling *Cut plug from separate piece* always rebuilds the plug from the single instance's current transformed
+       pocket geometry.
      - Editing the Part or moving/rotating that single instance afterwards leaves the independent plug where placed (as with plain
        inlays); duplicating or arraying the instance so a second non-skipped instance exists immediately triggers `inlay_conflicts`.
    - Main allows an inlay on a live array today, so this changes behaviour: the CHANGELOG says so.
 
 ### One expansion: live arrays and Parts (`src/expand.rs`, phase 7)
 
-- `expand::project(&ProjectData) -> Expanded` replaces the calls to `arrays::expand` in `generate_cached_with`, `checks::run`,
-  `pieces::split`, `setupsheet::html`, `shapes::put_plug_on_piece` and `stale::stale_ops`. It also feeds the pipeline's `OpInput`
-  and `OpKey`, and the canvas. `arrays::expand` goes; `arrays::cells`, `place`, `prune` and `flatten` stay.
-- A project with no live array, no instance and no layer operation comes back borrowed and unchanged, as `arrays::expand` does today.
-  That keeps every existing golden byte for byte.
-- **Order.**
-  1. Layer operations (phase 11).
-  2. Live arrays make their copies cell by cell. A live `GridArray` may reference plain shapes, instances, or both; its `pitch` and
-     mirror centre come from the joint world bounding box of all its originals (shapes and instances). A copy of a shape is a shape,
-     as today. A copy of an instance is an instance whose placement is the cell's move and flips composed with the original's, kept
-     canonical (rule 3). `arrays::prune` checks both `d.loops` and `d.instances`.
-  3. Every instance, real or from an array, is expanded into shapes by the rules above.
-  4. A skipped instance gives no shapes and no tabs; a grid copy of a skipped instance is skipped too.
-- **Clean, idempotent expanded output.**
-  - Expanded Part shapes have `l.grp = None` and `l.ug = None` (nothing downstream of `expand` needs them for cutting, checks or
-    summary; provenance maps clicks and UI back to `PartDef`), so group ids never collide or dangle across instances.
-  - The owned `Expanded.data` clears `parts`, `instances` and `arrays` (and `op.p.layers` in phase 11), so calling `expand::project`
-    twice is idempotent and returns `Cow::Borrowed` (which `generate_cached_with` and `stale_ops` rely on when calling `op_key`).
-- Every shape `expand` makes gets the id `EXPANDED_ID | k`, with `k` its number in the expansion. These ids are never saved, and
-  flattening or breaking into shapes gives real ids.
-- **Provenance.** `Expanded.provenance` holds, for every shape of the expanded project:
+Manufacturing and 2D display/picking have opposite rules for `skip` vs. `hide`, so `src/expand.rs` shares **one internal transform
+and array-composition core** (`expand_array_cell`, `expand_instance`: canonical placement, `parts::to_world`, winding reversal,
+start-point re-measurement, and tab projection) behind two explicit entry points:
+
+- **Manufacturing expansion — `expand::for_cutting(&ProjectData) -> Expanded`:**
+  - Replaces `arrays::expand` in `generate_cached_with`, `checks::run`, `pieces::split`, `setupsheet::html`, `shapes::add_inlay` /
+    `put_plug_on_piece`, `stale::stale_ops`, and the pipeline's `OpInput` / `OpKey`. `arrays::expand` goes; `arrays::cells`, `place`,
+    `prune` and `flatten` stay.
+  - A project with no live array, no instance and no layer operation comes back borrowed (`Cow::Borrowed`) and unchanged, keeping
+    every existing golden byte for byte.
+  - **Order:**
+    1. Layer operations (phase 11).
+    2. Live arrays make their copies cell by cell. A live `GridArray` may reference plain shapes, instances, or both; its `pitch`
+       and mirror centre come from the joint world bounding box of all its originals (shapes and instances). A copy of a shape is a
+       shape, as today. A copy of an instance is an instance whose placement is the cell's move and flips composed with the
+       original's, kept canonical (rule 3). `arrays::prune` checks both `d.loops` and `d.instances`.
+    3. Every non-skipped instance, real or from an array, is expanded into shapes by the shared transform rules above.
+  - **`skip` vs. `hide`:** a **skipped** instance (`inst.skip == true`, and every live-array copy of a skipped instance) emits **no**
+    shapes and **no** tabs. A **hidden** instance (`inst.hide == true`) and hidden layers/shapes are **still included** so hiding
+    for visual declutter never changes G-code, checks, pieces, or the setup sheet.
+  - **Clean, idempotent output:** expanded Part shapes have `l.grp = None` and `l.ug = None` (so group ids never collide or dangle
+    across instances), and owned `Expanded.data` clears `parts`, `instances` and `arrays` (and `op.p.layers` in phase 11), so
+    calling `expand::for_cutting` twice is idempotent and returns `Cow::Borrowed`.
+- **Display / picking expansion — `expand::for_display(&ProjectData) -> DisplayExpanded`:**
+  - Feeds the 2D canvas (drawing, hit-testing, box selection, hover highlights, badges) and replaces `arrays::copies`.
+  - Calls the **exact same shared transform & array-composition core** as `for_cutting`, so displayed geometry, start points, and
+    tabs never drift from cut geometry.
+  - **`skip` vs. `hide`:** **includes** skipped instances (`inst.skip == true` and their array copies) with `ShapeRef.skipped = true`
+    so the canvas draws them greyed with a "not cut" mark and keeps them selectable/editable (and un-skippable) in Design and
+    Operations. **Excludes** hidden instances (`inst.hide == true`) and hidden shapes/layers from normal 2D drawing and picking
+    (while object-list hover preview calls the same shared transform helper to draw a dashed outline, matching today's canvas).
+- **Provenance-derived expanded ids (never sequential):**
+  - Every synthetic shape produced by expansion gets an id with MSB `EXPANDED_ID` (`1 << 63`) derived deterministically from its
+    provenance `(instance_id_or_0, arr_id_or_0, col, row, src_shape_id)` via a 63-bit hash (collision-probing only if two shapes in
+    the same expansion ever hash alike) — **not** a project-wide sequential counter `k`.
+  - Paired with `toolpath::cache::op_key`'s per-shape manual-tab normalization ("Shape ids"), adding, deleting, or skipping an
+    instance of Part A (or changing live array A) never shifts ids or invalidates caches of unrelated operations (including
+    operations with manual tabs).
+  - Expanded ids are never saved, and flattening or breaking into shapes assigns real ids (`< EXPANDED_ID`).
+- **Provenance.** Both `Expanded.provenance` and `DisplayExpanded` carry one `ShapeRef` per shape:
 
   ```rust
-  ShapeRef { shape: u64, instance: Option<u64>, cell: Option<(i64, u32, u32)> }
+  pub struct ShapeRef {
+      pub shape: u64,
+      pub instance: Option<u64>,
+      pub cell: Option<(i64, u32, u32)>,
+      pub skipped: bool,
+  }
   ```
 
-  That is the original shape's id, the instance it came from and the array cell. A click on a faded array copy or an instance maps
-  back through it: to the original in **Design**, to the Part feature in **Operations**.
+  That is the original shape's id, the instance it came from, the array cell, and whether the instance (or its array original) is
+  skipped. A click on a faded array copy or an instance (including a skipped one) maps back through it: to the original in
+  **Design**, to the Part feature in **Operations**.
 - **The Array tool on instances.**
   - Grid with *Live array* on makes a live array whose original is the instance. Flattening it makes real instances, not loose
     shapes.
@@ -801,15 +911,15 @@ For an instance with `(x, y, rot_deg, mirror)`:
 
 | Action | Trigger | Core behaviour (`src/parts.rs`, through `Document::edit`) |
 |---|---|---|
-| **Make Part** | `Edit → Make Part` (`Ctrl+Shift+P`), right-click menu, *Convert to Part* on an imported SVG/DXF card | Moves the selected top-level shapes (and the text/import `ShapeGroup`s they use) into a new `PartDef` centred at their joint bounding-box centre `(cx, cy)`. Converts their `TabPt`s to `PartTabPt`s, adds one instance at `(cx, cy)`, keeps every `ops` link and every id. One undo step that takes back shapes and Part together |
+| **Make Part** | `Edit → Make Part` (`Ctrl+Shift+P`), right-click menu, *Convert to Part* on an imported SVG/DXF card | Moves the selected top-level shapes (and the text/import `ShapeGroup`s they use) into a new `PartDef` centred at their joint bounding-box centre `(cx, cy)`. Converts their `TabPt`s to `PartTabPt`s, adds one instance at `(cx, cy)`, keeps every `ops` link and every id. One atomic `Kind::Both` undo step under both `Scope::All` and `Scope::Drawing` |
 | **Duplicate Part** | `Ctrl+D`, `Edit → Duplicate`, Array tool | New instance(s) of the same Part, moved or turned; operations, tabs and start points follow. Grid with *Live array* on: a live array of the instance ("One expansion") |
 | **Mirror / Mirror-copy** | `Modify → Mirror` (in place) and `Modify → Mirror copy` (keep the original), right-click menu, palette | On an instance: rule 3. Mirror-copy adds an instance mirrored about the line `gap / 2` beyond the selection's edge, as for plain shapes. On plain shapes: `mirror_selection` / `mirror_copy_selection` |
 | **Nest on stock** | `Modify → Nest on the stock` (`nest.rs`) | Treats each instance as one rigid footprint and changes its `(x, y, rot_deg)` without breaking the link |
 | **In-place Part edit** | Double-click an instance in **Design**, the *Edit part* button, or `Enter` | Opens `PartEditCtx { part, instance }` in **Design**. The canvas dims everything else and shows `"Editing part: <name> (N instances) [Done · Esc]"`. Drawing, selection, node, offset, combine and delete tools work on `PartDef.loops` through `to_local` / `to_world`, and all siblings redraw live |
 | **Select a Part feature (Operations)** | Click a shape inside an instance in **Operations** | Selects `SelItem::PartShape { part, shape }` (several with `Shift+Click`). The feature is highlighted on every instance of the Part, with `"Part feature · N instances"` in the selection bar. Attaching or detaching operations, dragging the `S` start point and placing tabs edit the `PartDef` |
-| **Skip cutting** | Scissors toggle on the instance's row in `Objects & Parts` (beside the eye and the lock), right-click → *Don't cut this instance* | Sets `PartInstance.skip`. The instance stays drawn (greyed, "not cut" mark) and every operation leaves it out; the Export summary lists skipped instances. One undo step (`"Skip cutting Side panel #2"`) |
+| **Skip cutting** | Scissors toggle on the instance's row in `Objects & Parts` (beside the eye and the lock), right-click → *Don't cut this instance* | Sets `PartInstance.skip`. The instance stays drawn (greyed, "not cut" mark) and selectable via `expand::for_display`, while `expand::for_cutting` omits it from every operation; the Export summary lists skipped instances. One undo step (`"Skip cutting Side panel #2"`) |
 | **Make unique** | Right-click an instance → *Make unique*, or the `Objects & Parts` panel | Copies the `PartDef` with new ids (name `"<name> (copy)"`) and points the selected instance(s) at it. Operations stay attached |
-| **Break into shapes** | Right-click an instance → *Break into shapes* | Replaces the instance with its expanded shapes (fresh ids) in `ProjectData.loops`, turns its active `PartTabPt`s into `TabPt`s, and copies `PartDef.groups` into `ProjectData.groups` with fresh group/`ug` ids (`TextSpec.path` is transformed when unmirrored; a mirrored text group drops `text` to plain outlines) |
+| **Break into shapes** | Right-click an instance → *Break into shapes* | Replaces the instance with its expanded shapes (fresh ids) in `ProjectData.loops`, turns its active `PartTabPt`s into `TabPt`s, and copies `PartDef.groups` into `ProjectData.groups` with fresh group/`ug` ids (`TextSpec.path` is transformed when unmirrored; a mirrored text group drops `text` to plain outlines). One atomic `Kind::Both` undo step under both undo scopes |
 | **Delete instance / Part** | `Del` on an instance or inside Part edit mode | `deps::impact` counts the instances left: deleting 1 of 3 notes `"<Op> loses 1 instance (2 remain)"`; deleting the last one warns that operations lose the Part and removes the orphaned `PartDef` |
 
 ### Selection (`src/selection.rs`)
@@ -840,8 +950,8 @@ LightBurn's way of working, adapted to CNC, where one outline often gets several
 - `OpParams.layers: Vec<i64>` (JSON `layers`, skipped when empty): the operation also cuts every shape on these layers, including
   Part shapes on them. The explicit links (`LoopData.ops`) stay, and an operation's shapes are both together, each shape once.
   Drawing on the "Cut out" layer is then enough to have it cut out.
-- `expand::project` step 0 adds the operation to the `ops` of every shape on its layers, in the expanded copy only. A hidden layer's
-  shapes are still cut, as today.
+- `expand::for_cutting` step 0 adds the operation to the `ops` of every shape on its layers, in the expanded copy only. A hidden
+  layer's shapes are still cut, as today.
 - `ProjectData::cut_by(&LoopData) -> Vec<i64>` gives a shape's operations, explicit and by layer. `objects`, `deps`, `stale` and the
   used-by chips use it instead of `LoopData.ops` where they mean "cut by".
 - In **Operations**, the `Layers` list shows which operations each layer feeds. An operation card gets a *Layers* row (a `Setting`
@@ -852,31 +962,31 @@ LightBurn's way of working, adapted to CNC, where one outline often gets several
 
 | Crate / module | Responsibility |
 |---|---|
-| `src/ids.rs` *(new)* | `normalize`, `fresh`, `positions`; `EXPANDED_ID` lives in `expand.rs` |
-| `src/document.rs` *(new, from `gui/src/app/`)* | `Document`: the project (private), history, selection, `edit_ver`, `edit_snap`, `edit`, continuous steps, view mutators (`set_active_op`, `set_hidden_ops`), `sync_untracked`, `take_scratch` / `restore_scratch`, undo and redo, `Changed { drawing, rest }` |
-| `src/history.rs` | Exhaustive destructuring into drawing, rest and view; classification and restore by part; `sid` never lowered |
+| `src/ids.rs` *(new)* | `normalize` (rejects `0`, `≥ EXPANDED_ID` and duplicates; clamps `sid < EXPANDED_ID`), `fresh`, `positions`; `EXPANDED_ID` lives in `expand.rs` |
+| `src/document.rs` *(new, from `gui/src/app/`)* | `Document`: the project (private, no `&mut` or closure escape hatch), history, selection, `edit_ver`, `edit_snap`, `edit`, continuous steps (per-frame fingerprint + net-zero resolution), undo/redo (with `normalize` + `repair_refs` + `sel` pruning), view mutators (`set_active_op`, `set_hidden_ops`), narrow `sync_tools` / `sync_machine`, `take_scratch` / `restore_scratch`, `Changed { drawing, rest }` |
+| `src/history.rs` | Exhaustive destructuring into drawing, rest and view; per-part fingerprinting; atomic `Kind::Both` undo/redo under both `Scope::All` and `Scope::Drawing`; `sid` never lowered |
 | `src/model.rs` | `LoopData.id`, `ProjectData.sid`, `TabPt.s`; `OpParams.kind: OpKind`; `PartDef`, `PartInstance` (`mirror`, `arr`, `hide`, `skip`, `lock`), `PartTabPt`; `OpParams.layers` (phase 11) |
 | `src/machines.rs` | `old_tab_note` beside `old_machine_note` |
 | `src/workflow.rs` *(new)* | `Step`, `StepOf`, `step_for`, `generates`, `panels`, `canvas_policy` |
 | `src/opkind.rs` *(new)* | `OpKind`, `Setting` (including `Corners`), `shows`, `why_off`, `range`, `default`, `group`, `on_change`, `settings` |
-| `src/expand.rs` *(new)* | `expand::project`: layer operations, live arrays (shapes + instances), then instances; `Expanded { data, provenance }`; `EXPANDED_ID`; idempotent |
+| `src/expand.rs` *(new)* | Shared transform & array-composition core behind `expand::for_cutting` (omits `skip`, keeps `hide`, idempotent) and `expand::for_display` (keeps `skip` tagged, omits `hide`); provenance-derived `EXPANDED_ID`s; `ShapeRef { shape, instance, cell, skipped }` |
 | `src/parts.rs` *(new)* | `make_part`, `duplicate_instance`, `mirror_instances`, `make_unique`, `break_into_shapes`, `to_world` / `to_local`, `inlay_conflicts`, `part_bbox`, `cleanup_orphans` |
-| `src/arrays.rs` | Cells, `place`, `prune` (loops + instances), `flatten`; originals and tabs by id; copies of instances; `expand` moved into `expand.rs` |
-| `src/shapes.rs` | `mirror_copy_selection`; tabs by id (`tab_anchor`, `tab_resolve`, `tabs_copy`); `add_inlay` / `put_plug_on_piece` via `expand::project`; no `tabs_after_delete` |
+| `src/arrays.rs` | Cells, `place`, `prune` (loops + instances), `flatten`; originals and tabs by id; provenance-derived expanded ids; copies of instances; `expand` moved into `expand.rs` |
+| `src/shapes.rs` | `mirror_copy_selection`; tabs by id (`tab_anchor`, `tab_resolve`, `tabs_copy`); `add_inlay` / `put_plug_on_piece` via `expand::for_cutting`; no `tabs_after_delete` |
 | `src/checks.rs` | `checks::drawing` and its `Kind`s (`OutsideStock`, `StockExceedsMachine`, `NoOperation`, `OpenContour`, `EmptyOperation`, `AllSkipped`) |
-| `src/toolpath/` | `Note` (phase 4); `cache::op_key` by shape id (phase 1) and `expand::project` (phase 7); `inlay_conflicts` first |
+| `src/toolpath/` | `Note` (phase 4); `cache::op_key` with ID-invariant per-shape manual-tab hashing (phase 1) and `expand::for_cutting` (phase 7); `inlay_conflicts` first |
 | `src/selection.rs` | Ids; `SelItem`; units for groups and instances |
 | `src/changes.rs` | Shapes matched by id; labels (`"Make Part"`, `"Mirror copy Side panel"`, `"Edit part Side panel"`, `"Skip cutting Side panel #2"`) |
 | `src/objects.rs` | The `Objects & Parts` tree (instances with their features and a count, search, hide, skip, lock, rename) |
 | `src/deps.rs` | What deleting an instance, or a shape inside a Part, takes from operations |
-| `src/stale.rs` | On `expand::project` |
+| `src/stale.rs` | On `expand::for_cutting` |
 | `src/workspace.rs` | `step` (`"design"` / `"operations"` / `"export"`), `ops_split`, `export_tab`; no `view`, no `right_tab` |
 | `gui/src/app/actions.rs` *(new)* | `ActionId`, `Action`, `ACTIONS`, `App::run_action`, `App::action_keyboard` (inside `gui/src/app/`, no `&mut App` allowlist growth) |
 | `gui/src/app/doc_memos.rs` *(new)* | GUI-side `DocMemos` (`sel_memo`, `obj_count_memo`) kept in `gui/` when `Document` moves to core |
 | `gui/src/csd.rs` | The header: menus, topbar Undo/Redo (`Scope::All`), project name, centred step switcher, Command Center button, step action, step-aware layout toggles, `☰` when narrow |
 | `gui/src/main.rs` | No `viewtabs`; panels laid out per `Step`; generation only where `workflow::generates` |
 | `gui/src/panels/` | Step-aware left panel; `Operations` right panel with cards asking `opkind`; `Export` right panel (`Export` / `G-code` / `Notes`); `bottom.rs` stays free of `&mut App` (no Undo/Redo) |
-| `gui/src/canvas/` | `canvas_policy`, the Arrange toggle; floating palette keeps drawing-scope Undo/Redo; Part edit mode and live siblings; cross-instance highlight; clicks mapped through provenance |
+| `gui/src/canvas/` | `canvas_policy`, the Arrange toggle; floating palette keeps drawing-scope Undo/Redo; Part edit mode and live siblings; cross-instance highlight; clicks mapped through `expand::for_display` provenance |
 | `gui/src/scenes.rs` | `PUTIACNC_STEP=design\|operations\|export`, `PUTIACNC_OPS_SPLIT=1`, `PUTIACNC_EDIT_PART=1`; no `PUTIACNC_VIEW` (kept in sync with `docs/testing.md` via `scenes_matches_testing_docs`) |
 
 ## Verification
@@ -891,8 +1001,8 @@ Goldens are checked with `git diff --stat main -- tests/golden tests/data`.
 
 | Goal | Proof |
 |---|---|
-| 1 Shape ids | Ids unique after every edit kind (unit tests and the fuzz run); `op_key` hashes `l.id` for manual tabs; the samples and `examples/projects/` round-trip with ids; an old-format project loses its position-anchored tabs and gets the note; `changes` tests pass by id; goldens unchanged |
-| 2 One writer | The every-field undo test runs through `Document::edit`; *Make Part* undone (palette or Ctrl+Z) leaves no orphan `PartDef` and no doubled shape; a continuous drag is one step; `preview` scratch runs leave `Document` untouched; `sync_untracked` keeps `modified` tied to `edit_ver`; `Document`'s project has no `&mut` accessor (a test reads `src/document.rs`); `app_lint`'s `&mut App` allowlist does not grow |
+| 1 Shape ids | Ids unique and strictly in `1..EXPANDED_ID` after every edit kind and after loading corrupt `0` / `≥ EXPANDED_ID` / duplicate ids (unit tests and fuzz); `op_key` normalizes manual tabs per shape (cache-reuse test confirms unrelated shape/array edits do not invalidate manual-tab ops); the samples and `examples/projects/` round-trip with ids; programmatic `opt-manual-tabs` golden stays byte-identical; an old-format project loses its position-anchored tabs and gets the note; `changes` tests pass by id |
+| 2 One writer | The every-field undo test runs through `Document::edit`; atomic `Kind::Both` undo/redo under both `Scope::Drawing` and `Scope::All` preserves manual tabs on Delete, Mirror, Rotate, Make Part and Break into shapes (no orphan `PartDef`, no doubled shapes, no residual split entry); continuous drag away-and-back bumps `edit_ver` per frame yet drops the net-zero undo step, preserves redo and restores `dirty()`; `undo`/`redo` repair dangling references and prune `sel`; `preview` scratch runs leave `Document` untouched; automatic sync uses only narrow `sync_tools` / `sync_machine` while user-initiated machine/library choices go through `Document::edit`; a lint test on `src/document.rs` forbids both `&mut ProjectData`/`&mut ProjectFile` accessors and any other mutation closure; `app_lint`'s `&mut App` allowlist does not grow |
 | 3 Header switcher | `csd` layout tests at 1440, 960, 760 and 680 px in English, Italian and the pseudo-locale (including topbar Undo/Redo hiding order); screenshots of all three steps |
 | 4 Stage chrome | `layout_tests` for `Design`, `Operations` (plain and split) and `Export` (all three tabs) in `en`, `it`, `pseudo`, mm and inches |
 | 5 Quiet sketching | GUI test: edits in `Design` start no generation and keep the drawing warnings (`checks::drawing`) current; entering `Operations` or `Export` starts one at once |
@@ -900,10 +1010,10 @@ Goldens are checked with `git diff --stat main -- tests/golden tests/data`.
 | 7 One action list | `menu.rs`, `commands.rs` and `shortcuts.rs` take every item from `ACTIONS` (a test reads them); the clash test; `disabled_lint` passes |
 | 8 Cards ask the core | No `kind == ` in `gui/src/panels/` (test); the shown-rows fixture matches per kind and condition (including `Corners`); `disabled_lint`, `tips`, the dialog audit in mm and inches |
 | 9 Mirror-copy | Unit tests: `ops`, tabs, start points, ids and groups of the copies, no overlap with the original, in both directions; a simulation test of identical mirrored cuts |
-| 10 Linked Parts | Unit tests: `to_world` / `to_local` round trip at arbitrary rotations with and without the mirror; one encoding per placement; winding; start points; rotated and mirrored tabs (and auto-vs-manual tab mode); a skipped instance gives no moves while a hidden one still does; Inlay on a two-instance Part and on a live array refused, on a one-instance Part allowed with top-level plug and `put_plug_on_piece` rebuild; `expand::project` idempotent (`Cow::Borrowed` on second call) with `grp`/`ug` cleared; a live grid of an instance (and mixed shape+instance grid) expands as the same instances placed by hand. A simulation test of a pocket-and-profile Part placed normal, turned 90° and mirrored. `putia-gcode` on a multi-instance fixture with `verify` and `crosscheck` passing |
+| 10 Linked Parts | Unit tests: `to_world` / `to_local` round trip at arbitrary rotations with and without the mirror; one encoding per placement; winding; start points; rotated and mirrored tabs (and auto-vs-manual tab mode); `expand::for_cutting` omits skipped instances and keeps hidden ones while `expand::for_display` keeps skipped instances visible/selectable (`skipped: true`) and hides hidden ones with bit-identical geometry on shared shapes; provenance-derived expanded ids + cache-reuse test (mutating/skipping Part A does not invalidate Op 2 on Part B with manual tabs); reserved-id validation on `PartDef`/`PartInstance`; Inlay on a two-instance Part and on a live array refused, on a one-instance Part allowed with top-level plug and `put_plug_on_piece` rebuild; `expand::for_cutting` idempotent (`Cow::Borrowed` on second call) with `grp`/`ug` cleared; a live grid of an instance (and mixed shape+instance grid) expands as the same instances placed by hand. A simulation test of a pocket-and-profile Part placed normal, turned 90° and mirrored. `putia-gcode` on a multi-instance fixture with `verify` and `crosscheck` passing |
 | 11 In-place edit, cross-instance | GUI walkthrough: make a Part → duplicate and mirror-copy → Operations: attach Profile, Pocket and tabs → Design: double-click the mirrored instance → resize the pocket → undo, redo → both instances' toolpaths and simulation update the same; *Make unique* detaches one |
 | 12 Core decides | `tests/independence.rs` extended: `src/toolpath/strategy/`, `src/post/`, `verify.rs`, `replay.rs` and `crosscheck.rs` import neither `parts`, `arrays` nor `expand`; the readers import neither `toolpath` nor `post` |
-| 13 Existing projects | Goldens byte-identical in every phase; new behaviour only in new cases (`opt-mirror-start`, `live-array`, `parts`, `opt-layer-op`) |
+| 13 Existing projects | Existing goldens byte-identical in every phase (including `opt-manual-tabs`); authorized additions only (`opt-mirror-start`, `live-array`, `parts`, `opt-layer-op`, plus non-G-code fixtures `old_tab_anchors.project.json`, `op_card_rows.json`, `parts.project.json`); any unexpected existing-golden change requires explicit review and justification (`AGENTS.md`) |
 | 14 Quality gates | `disabled_lint`, `tips`, `audit`, `fuzz` (extended with Part actions, step switching and continuous edits), `scenes_matches_testing_docs` and step-aware `scripts/shot-sweep.py` green |
 
 By hand (the maintainer):
@@ -922,21 +1032,21 @@ By hand (the maintainer):
 - [toolpath-pipeline](../toolpath-pipeline/spec.md) phases 0–5: **done** (strategies, dressups, cache, cancellation, and corner
   relief `OpParams.corners`).
 - "Before the sprint": items 2 (`tests/independence.rs`) and 3 (`AGENTS.md` / `ARCHITECTURE.md`) are **done**; phase 0 finishes
-  item 1's placement adjustment (`history.rs`) and item 4 (mirror start points).
+  item 1's `history.rs` placement & atomic `Kind::Both` fix and item 4 (mirror start points).
 
 Only the pipeline's phase 6 (Bore) remains open; it lands after this sprint's phase 5 so Bore adds its `OpKind` and `Setting` rows
 directly to the settings table.
 
 | Phase | What | Gate | Effort | Status | PR |
 |---|---|---|---|---|---|
-| 0 | **Guards:** align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; perf baseline | only history fix, mirror start-point fix, new tests and new goldens | S | open | |
-| 1 | **Shape ids:** `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs`; `cache::op_key` by id; selection, `changes`, live arrays and tabs by id; old tab anchors dropped with a note | goldens unchanged; round trip; ids unique under fuzz; perf within 5 % | M | open | |
-| 2 | **The document in the core:** `src/document.rs` (`edit`, continuous steps, `Changed { drawing, rest }`, view mutators, `sync_untracked`, `take_scratch`/`restore_scratch`); `gui/src/app/doc_memos.rs`; history by drawing, rest and view; widgets commit copies | goldens and sample JSON unchanged; every-field undo test through `Document`; no `&mut` accessor; `preview` and `app_lint` green | M–L | open | |
+| 0 | **Guards:** align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + atomic `Kind::Both` undo/redo + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; `--release` perf baseline | only history fix, mirror start-point fix, new tests and new goldens; existing goldens byte-identical | S | open | |
+| 1 | **Shape ids:** `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs` (reserved-id validation); ID-invariant manual-tab `cache::op_key` + provenance expanded ids; selection, `changes`, live arrays and tabs by id; old tab anchors dropped with a note | existing goldens byte-identical (incl. `opt-manual-tabs`); cache-reuse & reserved-id tests; round trip; ids unique under fuzz; `--release` perf within `max(5%, 1.0 ms)` | M | open | |
+| 2 | **The document in the core:** `src/document.rs` (`edit`, continuous steps with per-frame fingerprints + net-zero resolution, `undo`/`redo` ref repair, `Changed { drawing, rest }`, view mutators, narrow `sync_tools`/`sync_machine`, `take_scratch`/`restore_scratch`); `gui/src/app/doc_memos.rs`; history by drawing, rest and view; widgets commit copies | goldens and sample JSON unchanged; every-field, atomic-undo, net-zero-drag & ref-repair tests through `Document`; no `&mut` accessor or closure escape hatch; `--release` perf gate; `preview` and `app_lint` green | M–L | open | |
 | 3 | **Three-step shell and the action list:** `src/workflow.rs`, the header with topbar Undo/Redo, `Ctrl+1/2/3`, `viewtabs` removed, step-scoped panels, `workspace.rs`, `prefs.rs`, `scenes.rs`, `shot-sweep.py`, `gui/src/app/actions.rs` | `layout_tests` in all three steps, languages and units; clash test; `&mut App` allowlist does not grow; goldens unchanged; screenshots | M–L | open | |
 | 4 | **Stage ergonomics:** paused generation; typed `Output.notes`; `checks::drawing` (including `StockExceedsMachine`); badges and card notes; pick-safe canvas and Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | paused-generation and pick-safe tests; `.notes.txt` goldens unchanged; walkthrough and screenshots | M | open | |
 | 5 | **Cards ask the core:** `OpKind`, `src/opkind.rs` (including `Setting::Corners`), the card asking the table, defaults in the core | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | M–L | open | |
 | 6 | **Mirror-copy** for plain shapes | unit and simulation tests; goldens unchanged | S | open | |
-| 7 | **Core Parts and one expansion:** `PartDef`, `PartInstance`, `PartTabPt`, `src/parts.rs`, `src/expand.rs`, `SelItem`, `inlay_conflicts` (Parts and live arrays) + 1-instance inlay rules; generation, checks, pieces, setup sheet and CLI on it | unit, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | L | open | |
+| 7 | **Core Parts and one expansion:** `PartDef`, `PartInstance`, `PartTabPt`, `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids), `SelItem`, `inlay_conflicts` (Parts and live arrays) + 1-instance inlay rules; generation, checks, pieces, setup sheet and CLI on it | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | L | open | |
 | 8 | **Design step Part UX** | walkthrough and fuzz with Parts; screenshots of the list and the edit bar | L | open | |
 | 9 | **Operations step Part UX** | the end-to-end GUI and simulation test; screenshots | M | open | |
 | 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | open | |
@@ -954,9 +1064,16 @@ Search for the named functions rather than relying on line numbers.
 
 **Changes**
 - Finish "Before the sprint":
-  - Item 1 (`src/history.rs`, already destructured in `a20fd9d`): move `backdrop` and `relief` from `Rest` into `Drawing`; move
-    `act` from `Rest` into `View`; stop overwriting `cur.hidden_ops` in `restore()`. Update the existing unit tests in
-    `src/history.rs` accordingly.
+  - Item 1 (`src/history.rs`, already destructured in `a20fd9d`):
+    - move `backdrop` and `relief` from `Rest` into `Drawing`; move `act` from `Rest` into `View`; stop overwriting `cur.hidden_ops`
+      in `restore()`;
+    - **preserve atomic compound undo/redo:** remove the `Kind::Both` splitting branch in `History::step` under `Scope::Drawing`, so
+      any `Kind::Both` entry restores drawing and rest atomically and pushes a `Kind::Both` redo entry under both `Scope::All` and
+      `Scope::Drawing` (while pure `Kind::Project` entries remain skipped by `Scope::Drawing`);
+    - update the existing `src/history.rs` unit tests (replacing `the_toolbar_takes_back_the_whole_drawing_half_of_a_step_that_changed_both`
+      with atomic `Kind::Both` undo/redo coverage) and add regression tests for Delete, Mirror, and Rotate of shapes with manual
+      tabs undone and redone under **both** `Scope::Drawing` and `Scope::All` (verifying zero lost or mismatched tabs and no
+      residual split entry on the stack).
   - Items 2 (`tests/independence.rs`) and 3 (`AGENTS.md`, `ARCHITECTURE.md`) are already done: verify `cargo test --test independence`
     passes.
   - Item 4 (`src/shapes.rs`): fix `mirror_x` and `mirror_y` to mirror `point_at_fraction(l, s)` and re-measure with `fraction_at`;
@@ -972,11 +1089,15 @@ Search for the named functions rather than relying on line numbers.
   - The second column mirrored left to right, the rectangle with a start point.
   - It pins today's expansion before phases 1 and 7 touch it.
   - Record it **after** item 4 is in, or it pins the start-point bug.
-- Write in the phase log, as the reference for phase 1: the `perf.rs` numbers of the 2D frame at 5,000 shapes, at rest and all
-  selected (app-architecture phase 0's cases).
+- **Reproducible performance baseline:** run
+  `cargo test -p putiacnc-gui --release frame_times_2d_at_scale -- --ignored --nocapture` three times back-to-back on the phase 0
+  commit and record in the phase log: host CPU / environment, commit SHA, release ceilings pass (`5000 shapes` rest ≤ 33 ms,
+  updating ≤ 40 ms, all selected ≤ 40 ms), and the median-of-3 medians (and p95) for 5,000 shapes (`at rest`, `updating`,
+  `all selected`).
 
-**Gate:** only the `history.rs` placement fix, the mirror start-point fix, new tests and new golden cases (`opt-mirror-start`,
-`live-array`); everything green.
+**Gate:** only the `history.rs` placement + atomic `Kind::Both` fix, the mirror start-point fix, new tests and the two authorized
+new golden cases (`opt-mirror-start`, `live-array`); all existing goldens remain byte-identical (any unexpected existing-golden
+change requires line-by-line review and an explicit exception per `AGENTS.md`); everything green.
 
 ### Phase 1: shape ids (M)
 
@@ -989,21 +1110,25 @@ Design: "Shape ids".
   - `TabPt { s: u64, u: f64, v: f64 }`, with `#[serde(default)]` on `s`.
 - `src/history.rs`: place `sid` in `Drawing`; `restore` keeps `cur.sid = cur.sid.max(snap.sid)` so undo never lowers `sid`. Update
   `tests/history_fields.rs`.
-- `src/ids.rs` (new): `normalize`, `fresh`, `positions`, with unit tests (zeros, repeats, `sid` raised, deterministic order).
+- `src/ids.rs` (new): `normalize`, `fresh`, `positions`, with unit tests covering `0`, reserved ids `≥ EXPANDED_ID` (`EXPANDED_ID`,
+  `u64::MAX`), `sid ≥ EXPANDED_ID`, duplicates, `sid` raised and clamped strictly below `EXPANDED_ID`, and deterministic list order.
 - `src/lib.rs` `load_project`: call `ids::normalize` and `shapes::repair_refs` after parsing.
 - `src/machines.rs`: `old_tab_note(json)`, which reads `ops[].p.tabPts[]` entries with `l` and no `s`, and names their operations
   (`objects::operation_name`).
 - `src/shapes.rs`:
   - `tab_anchor(loops, id, p)`, `tab_resolve(loops, op, t)` by id;
   - `tab_positions`, `rotate_selection` and `mirror_selection` take `&BTreeSet<u64>`;
-  - `repair_refs` by id;
+  - `repair_refs` by id (dropping tabs whose `s` is `0`, `≥ EXPANDED_ID`, or missing from `loops`);
   - `tabs_copy(ops, from: u64, to: u64)`; `tabs_after_delete` removed;
   - `GroupCopies::apply` sets `id = 0`.
   - Duplicate, array flatten, booleans and offsets call `ids::fresh` for every copy whose tabs they copy, and leave the rest to
     `normalize`.
-- `src/toolpath/cache.rs` (`op_key`): when `has_manual_tabs` is true, hash `l.id` instead of loop index `idx`.
-- `src/arrays.rs`: `Copy.src: u64`; `originals` returns ids; `push_copies` maps tabs by id; copies get `EXPANDED_ID | k`
-  (`EXPANDED_ID` defined here for now, moved to `expand.rs` in phase 7); `flatten` returns the new ids.
+- `src/toolpath/cache.rs` (`op_key`): clear `params.tab_pts` before hashing `params` (keeping a `has_manual_tabs: bool` tag so
+  `None` and `Some([])` stay distinct), and for each shape `l` of `o` when `has_manual_tabs` is true, hash `stale::cut_part(l)`
+  paired with the `(u, v)` coordinates of the operation's `TabPt`s anchored to `l.id` (never hashing `l.id` or `t.s` directly).
+- `src/arrays.rs`: `Copy.src: u64`; `originals` returns ids; `push_copies` maps tabs by id; expanded copies get provenance-derived
+  ids with `EXPANDED_ID` MSB set from `(0, arr_id, col, row, src_id)` (`EXPANDED_ID` defined here for now, moved to `expand.rs` in
+  phase 7); `flatten` returns the new real ids.
 - `src/changes.rs`: match by id (`match_shapes` keeps its signature and pairs equal ids; the alignment goes); `Change.shape` and
   `Change.was` are ids.
 - `selection.rs`, `why.rs`, `objects.rs`, `deps.rs`, `multiop.rs`, `stale.rs` (no change to `cut_part`) and whatever else the
@@ -1016,16 +1141,30 @@ Design: "Shape ids".
 - `src/bin/putia-gcode.rs`: print it as a `note:` line, beside `old_machine_note`.
 
 **Tests**
-- `tests/ids.rs`: random edits through the core functions (as `gui/src/fuzz.rs` does in the app) keep ids unique and non-zero.
+- `tests/ids.rs`: random edits through the core functions (as `gui/src/fuzz.rs` does in the app) keep ids unique and strictly in
+  `1..EXPANDED_ID`; loading JSON with `id = 0`, `id = EXPANDED_ID`, `id = u64::MAX`, duplicates, and `sid ≥ EXPANDED_ID` normalizes
+  cleanly.
+- **Cache-reuse regression tests (`src/toolpath/cache.rs`):**
+  - reordering, adding, or deleting shapes of Op 1 — or changing live array 1's copy count — does **not** change `op_key` for Op 2
+    when Op 2 has manual tabs (both on plain shapes and on live array 2), and `generate_cached_with` hits cache for Op 2
+    (`prepare_hits >= 1`, `plan_hits >= 1`);
+  - moving/adding/removing a manual tab on Op 2, or toggling Op 2 between `tab_pts: None` and `Some(vec![])`, **does** change
+    `op_key`.
 - Round trip: every sample and `examples/projects/*.project.json` saved and read back keeps its ids.
 - New fixture `tests/data/old_tab_anchors.project.json`: a profile with two manual tabs written with `l`. It loads without tabs,
   `old_tab_note` names the profile, and `putia-gcode` prints the note and exits 0.
 - `changes`: shapes reordered give no "moved", "added" or "removed".
-- `tests/tabs.rs` updated for `TabPt.s`; update all `TabPt` literals across src, gui and tests.
+- `tests/tabs.rs` updated for `TabPt.s`; update `tests/golden.rs`'s programmatic manual-tab case (`manual_tabs` /
+  `opt-manual-tabs`, which constructs `TabPt` via `shapes::tab_anchor` in Rust) to normalize shape ids and call id-based
+  `tab_anchor`, plus all other `TabPt` literals across src, gui and tests.
 
 **Gate**
-- Goldens unchanged: the diff shows only the new fixture. No existing golden or `tests/data` project has manual tabs.
-- 2D frame within 5 % of phase 0's numbers.
+- Existing goldens byte-identical: `git diff --stat main -- tests/golden tests/data` shows **only** the new
+  `tests/data/old_tab_anchors.project.json` fixture; all dialects of `opt-manual-tabs` remain byte-identical (no serialized
+  `tests/data/*.project.json` fixture had `tabPts`).
+- **Reproducible `--release` perf gate:** run `cargo test -p putiacnc-gui --release frame_times_2d_at_scale -- --ignored --nocapture`
+  3 times back-to-back on the phase 0 commit and on the phase 1 commit on the same machine; release ceilings pass and each
+  5,000-shape median (`at rest`, `updating`, `all selected`) stays within `max(5%, 1.0 ms)` of the same-machine phase 0 baseline.
 - The screenshot sweep identical.
 - `fuzz`, `audit`, `walkthrough` and the layout tests green.
 
@@ -1038,16 +1177,22 @@ Design: "Shape ids".
 
 ### Phase 2: the document in the core (M–L)
 
-Design: "The document in the core", "Drawing, rest and view".
+Design: "The document in the core", "Drawing, rest and view", "Continuous steps".
 
 **Changes (core)**
 - `src/document.rs` (new) with the API above (`edit`, `edit_continuous`, `end_continuous`, `undo`, `redo`, `set_active_op`,
-  `set_hidden_ops`, `toggle_hidden_op`, `sync_untracked`, `take_scratch`, `restore_scratch`, `edit_snapshot`, `clear_dirty`,
-  `mark_dirty`, `mark_saved`, `Changed { drawing, rest }`). The `file: ProjectFile` field is private and has no `&mut` accessor, not
-  even for tests. History, selection, `edit_ver`, `edit_snap`, the path, `modified` and `saved` move here from `gui/src/app/document.rs`.
+  `set_hidden_ops`, `toggle_hidden_op`, narrow `sync_tools` / `sync_machine`, `take_scratch`, `restore_scratch`, `edit_snapshot`,
+  `clear_dirty`, `mark_dirty`, `mark_saved`, `Changed { drawing, rest }`). The `file: ProjectFile` field is private and has no
+  `&mut` accessor and no unrestricted mutation closure, not even for tests. History, selection, `edit_ver`, `edit_snap`, the path,
+  `modified` and `saved` move here from `gui/src/app/document.rs`.
+  - `edit_continuous` uses zero-allocation per-part fingerprints (`history::part_fingerprints`) for per-frame `Changed` and
+    monotonic `edit_ver` invalidation, and `end_continuous` resolves net-zero gestures via exact `drawing_eq`/`rest_eq` (dropping
+    empty steps, preserving `hist.redo`, and restoring `modified` to `before_modified`).
+  - `undo` and `redo` close any open continuous step, run `ids::normalize` (preserving `sid`) and `shapes::repair_refs`, and prune
+    `self.sel` to surviving ids.
 - `src/history.rs`:
-  - `parts` (`drawing_eq`, `rest_eq`) and `restore` already use exhaustive destructuring from phase 0; keep `sid` never lowered and
-    view fields untouched.
+  - `parts` (`drawing_eq`, `rest_eq`), `part_fingerprints`, and `restore` use exhaustive destructuring; keep atomic `Kind::Both`
+    undo/redo under both scopes, `sid` never lowered, and view fields untouched.
   - `classify` stays for steps the History window has not named.
 
 **Changes (GUI)**
@@ -1060,9 +1205,13 @@ Design: "The document in the core", "Drawing, rest and view".
   - `touch()`;
   - `run_tool`'s snapshot and comparison (its message handling stays);
   - every `hist.record*` / `push_named` / `name_last` call.
-- Route special non-undoable paths explicitly:
+- Distinguish automatic synchronization from user-initiated edits:
   - `gui/src/preview.rs`: migrate `App::preview` to `doc.take_scratch()` / `doc.restore_scratch(orig)`.
-  - `sync_tools`, `apply_lib_tools`, `sync_machine`, `apply_machine_job`, `after_history`: migrate to `doc.sync_untracked(...)`.
+  - Automatic library/machine syncs (`sync_tools`, `apply_lib_tools`, `tools_edited`, `sync_machine`, `apply_machine_job`,
+    `machine_edited`, `after_history`, first-run `setup.rs`): migrate to narrow `doc.sync_tools(...)` / `doc.sync_machine(...)`.
+  - User-initiated project edits (`set_machine`, `answer_post_question(KeepProject)`, and `after_lib_switch` / tool deletion in
+    `gui/src/toolmgr.rs` when `ops` are reassigned): route through `App::edit` so they are undoable (with `after_history`
+    re-applying external library tools/machines via `sync_tools` / `sync_machine` afterwards).
   - Op-card selection and 3D eye/Solo toggles: migrate to `doc.set_active_op` / `doc.set_hidden_ops` / `doc.toggle_hidden_op`.
 - Every remaining write to the project goes through `App::edit` / `App::edit_continuous`. The compiler lists every call site.
   - Canvas drags and continuous widgets use `edit_continuous`.
@@ -1073,20 +1222,34 @@ Design: "The document in the core", "Drawing, rest and view".
 **Tests**
 - `document.rs` unit tests:
   - an edit that changes nothing records no step and keeps `edit_ver`;
-  - continuous edits merge into one step;
+  - **continuous edit semantics:**
+    - multi-frame drag that ends moved merges into one undo step (`dirty() == true`, undo restores original);
+    - **drag away and back to original position:** `edit_ver` increments monotonically and `Changed.drawing` is `true` on both
+      outward and return frames; after `end_continuous()`, 0 undo steps are added, existing `redo` stack is preserved, `dirty()`
+      reverts to `false` (if clean before drag), and `edit_ver` stays monotonic;
+    - discrete `edit()` (or `undo()` / `redo()`) while a continuous step is open closes the continuous step cleanly first;
+  - **atomic compound undo/redo through `Document`:** Delete, Mirror, and Rotate of shapes with manual tabs undone and redone under
+    **both** `Scope::Drawing` and `Scope::All` preserve manual tabs intact after `repair_refs`, with no residual split entry;
+  - **reference repair after undo/redo:** cross-scope scenario (e.g., delete op under `Scope::All`, then undo/redo a drawing step
+    under `Scope::Drawing`) repairs dangling `l.ops`, `tab_pts`, and `arrays`, prunes `doc.sel`, and keeps `act`/`hidden_ops` valid;
   - a drawing undo restores drawing fields only and keeps view fields (`act`, `hidden_ops`);
   - `sid` is never lowered;
   - `set_active_op` / `toggle_hidden_op` record no undo step and leave `edit_ver` and `dirty` unchanged;
-  - `sync_untracked` bumps `edit_ver` whenever data changes or `mark_dirty` is true, and records no undo step;
+  - `sync_tools` / `sync_machine` bump `edit_ver` iff changed, set `dirty` only when `mark_dirty_if_changed && changed`, and record
+    no undo step;
   - `take_scratch` / `restore_scratch` leaves `hist`, `edit_ver`, `dirty`, `sel` and `data` untouched.
 - `tests/history_fields.rs` through `Document`.
-- A test that reads `src/document.rs` and fails on a `pub fn` returning `&mut ProjectData` or `&mut ProjectFile`.
+- Static lint test reading `src/document.rs`: fails on any `pub fn` returning `&mut ProjectData` or `&mut ProjectFile`, **and**
+  fails on any `pub fn` taking a closure over `&mut ProjectData` or `&mut ProjectFile` other than `edit` and `edit_continuous`.
+- **Reproducible `--release` perf check:** back-to-back `frame_times_2d_at_scale -- --ignored --nocapture` (3 reps, same machine,
+  medians within `max(5%, 1.0 ms)` of phase 1) plus a 20-frame continuous-drag check on 5,000 shapes through
+  `Document::edit_continuous` (confirming one clone per gesture).
 - The CLI flow unchanged.
 
 **Gate**
 - Goldens unchanged; the sample projects' JSON unchanged.
 - `fuzz`, `audit`, `walkthrough`, `app_lint` and the layout tests green.
-- The `&mut App` allowlist does not grow; the sweep identical.
+- The `&mut App` allowlist does not grow; the sweep identical; `--release` perf check passes.
 
 **Not in this phase:** paused generation (phase 4).
 
@@ -1238,18 +1401,28 @@ Design: "Data model", "Transform, winding, start-point and tab rules", "One expa
   fails until they are).
 - `src/parts.rs`: every function of the module map, with unit tests (including *Break into shapes* copying `PartDef.groups` with
   fresh group/`ug` ids and handling `TextSpec` on rigid vs. mirrored instances).
-- `src/expand.rs`: `project`, `Expanded`, `ShapeRef`, `EXPANDED_ID`. Switch the callers: `generate_cached_with`, `checks::run`,
-  `pieces::split`, `setupsheet::html`, `shapes::put_plug_on_piece`, `stale::stale_ops` and the pipeline's `OpInput` / `OpKey`.
-  Remove `arrays::expand`.
-  - Project `PartTabPt`s only when `o.p.tabs && o.p.tab_pts.is_some()`.
-  - Clear `grp`/`ug` on expanded Part shapes and clear `parts`/`instances`/`arrays` in owned `Expanded.data` so repeated expansion
-    is idempotent (`Cow::Borrowed`).
+- `src/expand.rs`: shared internal transform & array-composition core behind `expand::for_cutting` (manufacturing) and
+  `expand::for_display` (2D display & picking), `Expanded`, `DisplayExpanded`, `ShapeRef { shape, instance, cell, skipped }`, and
+  `EXPANDED_ID`.
+  - Switch manufacturing callers to `expand::for_cutting`: `generate_cached_with`, `checks::run`, `pieces::split`,
+    `setupsheet::html`, `shapes::add_inlay` / `put_plug_on_piece`, `stale::stale_ops`, and the pipeline's `OpInput` / `OpKey`.
+    Remove `arrays::expand`.
+  - Switch 2D display/picking callers (and live-array copy rendering) to `expand::for_display`, replacing `arrays::copies`.
+  - Manufacturing (`for_cutting`) omits `inst.skip` (and array copies of skipped instances) and **includes** `inst.hide` and hidden
+    layers/shapes. Display (`for_display`) **includes** `inst.skip` (with `ShapeRef.skipped = true`, drawn greyed with a "not cut"
+    mark and selectable) and excludes `inst.hide` and hidden layers/shapes from normal drawing/picking.
+  - Assign synthetic expanded ids deterministically from provenance `(instance_id_or_0, arr_id_or_0, col, row, src_shape_id)` with
+    `EXPANDED_ID` MSB set (never a project-wide sequential counter).
+  - Project `PartTabPt`s in `for_cutting` only when `o.p.tabs && o.p.tab_pts.is_some()`.
+  - Clear `grp`/`ug` on expanded Part shapes and clear `parts`/`instances`/`arrays` in owned `Expanded.data` so repeated
+    `expand::for_cutting` calls are idempotent (`Cow::Borrowed`).
   - Update `arrays::prune` for `d.instances` and support mixed shape + instance live `GridArray`s (joint world bbox for `pitch`
     and mirror centre).
 - `parts::inlay_conflicts` called first in `pieces::generate_parts` and `toolpath::generate_cached_with`; `why::add_operation`
   greys the Inlay buttons. Update `shapes::add_inlay` and `shapes::put_plug_on_piece` to read pocket shapes through
-  `expand::project` so a 1-instance Part's top-level plug places beside that instance (or rebuilds onto a `PlugPiece`).
-- `ids::normalize` covers Part shapes, Parts and instances.
+  `expand::for_cutting` so a 1-instance Part's top-level plug places beside that instance (or rebuilds onto a `PlugPiece`).
+- `ids::normalize` covers `PartDef.id`, `PartDef.loops[].id` and `PartInstance.id` (rejecting `0`, `≥ EXPANDED_ID`, and duplicates,
+  and clamping `sid < EXPANDED_ID`). `shapes::repair_refs` prunes dangling `PartInstance.part`, `PartTabPt` and orphan `PartDef`s.
 - `selection::SelItem`: `Document`'s selection becomes `BTreeSet<SelItem>`.
 - `deps`, `objects`, `changes` (labels) and `why` for instances.
 - Extend `tests/independence.rs` so `src/toolpath/strategy/`, `src/post/`, `verify.rs`, `replay.rs` and `crosscheck.rs` cannot
@@ -1258,8 +1431,21 @@ Design: "Data model", "Transform, winding, start-point and tab rules", "One expa
   a live grid of an instance.
 
 **Tests**
-- The unit list of Verification goal 10 (including 1-instance Part inlay + `put_plug_on_piece`, `PartTabPt` auto-vs-manual mode,
-  `expand::project` idempotency and group clearing, mixed shape+instance live arrays, and *Break into shapes* with text groups).
+- The unit list of Verification goal 10:
+  - **Manufacturing vs. display expansion:** skipped instances (and array copies of skipped instances) produce 0 shapes / 0 tabs /
+    0 moves in `expand::for_cutting` while remaining present and selectable (`skipped: true`) in `expand::for_display`; hidden
+    instances (`inst.hide == true`) and hidden layers are still manufactured identically by `for_cutting` and excluded from normal
+    drawing/picking in `for_display`; non-skipped non-hidden shapes have bit-identical `pts`, winding and `start` across both modes.
+  - **Cache-reuse regression test (`src/toolpath/cache.rs`):** adding, deleting, moving, or toggling `skip` on an instance of
+    Part A does **not** change `op_key` for Op 2 cutting Part B (with manual tabs in `PartDef.tabs`), and `generate_cached_with`
+    reuses Op 2's cached `Prepared` and `Planned` entries (`prepare_hits >= 1`, `plan_hits >= 1`).
+  - **Atomic compound undo/redo through `Document`:** *Make Part* and *Break into shapes* on shapes carrying manual tabs undone and
+    redone under **both** `Scope::Drawing` and `Scope::All` preserve every manual tab, leave no orphan `PartDef`, no doubled
+    shapes, and no residual split entry.
+  - **Reserved-id validation:** loading JSON with `0` or `≥ EXPANDED_ID` on `PartDef.id`, `PartDef.loops[].id`, `PartInstance.id`
+    or `sid` normalizes cleanly to `1..EXPANDED_ID`.
+  - 1-instance Part inlay + `put_plug_on_piece`, `PartTabPt` auto-vs-manual mode, `expand::for_cutting` idempotency and group
+    clearing, mixed shape+instance live arrays, and *Break into shapes* with text groups.
 - Inlay on a live array refused, with its note. Add a CHANGELOG line: *a project with an inlay on a live array no longer exports
   until the array is flattened*.
 - `putia-gcode` on the fixture: exit 0, `verify` and `crosscheck` pass.
@@ -1328,7 +1514,7 @@ Design: "Part D".
 
 **Changes**
 - `OpParams.layers`.
-- `expand::project` step 0.
+- `expand::for_cutting` step 0.
 - `ProjectData::cut_by`, used by `objects`, `deps`, `stale` and the used-by chips.
 - The *Layers* `Setting` and card row.
 - The Layers list in Operations showing the operations each layer feeds.
@@ -1343,17 +1529,18 @@ Design: "Part D".
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Shape ids touch the selection (345 uses in 39 GUI files) | Merge conflicts; a missed index | After app-architecture's `App` split, no other GUI phase open; a rename script kept in the phase log; the compiler finds the rest (`u64` ids against `usize` positions) |
-| A new `ProjectData` field is neither drawing, rest nor view | It falls out of undo again | The exhaustive destructuring does not compile until the field is placed |
-| Copying the project for each edit costs time on big projects | A slow drag | One copy per continuous step, compared against at the end; `Changed` does not run `stale_ops`; the relief is shared (app-architecture 3a); measured in phase 2 |
-| Looking up ids in a loop over a big selection | A quadratic slowdown at 5,000 shapes | `ids::positions` (one pass); the phase 1 perf gate |
+| A new `ProjectData` field is neither drawing, rest nor view | It falls out of undo again | The exhaustive destructuring in `parts`, `part_fingerprints` and `restore` does not compile until the field is placed |
+| `Scope::Drawing` splits a `Kind::Both` step | Manual tabs lost or left mismatched on Delete, Mirror, Rotate, Make Part, or Break into shapes | `History::step` never splits `Kind::Both`; both scopes undo and redo compound steps atomically, pinned by regression tests in phases 0, 2 and 7 |
+| Copying the project for each edit costs time on big projects | A slow drag | One snapshot clone per continuous gesture, zero-allocation per-part fingerprints for per-frame `Changed`/`edit_ver`, exact `eq` net-zero resolution on `end_continuous()`; `Changed` does not run `stale_ops`; relief is `Arc`-shared; `--release` perf gate in phase 2 |
+| Looking up ids in a loop over a big selection | A quadratic slowdown at 5,000 shapes | `ids::positions` (one pass); reproducible `--release` perf gate in phase 1 (`frame_times_2d_at_scale -- --ignored --nocapture`) |
 | The header crowds at 680 px or in Italian | Overlapping text or clipped tabs | The hiding order of "Header bar" (project name → topbar Undo/Redo → Command Center → step action → `☰`); `csd` width tests in `en`, `it` and `pseudo` at 680, 760, 960 and 1440 px |
 | The step action duplicates Export in the Export tab | Two buttons for one thing | Both are the same entry of `ACTIONS`; the header one hides on narrow windows, the panel one is always there |
 | Points creep during in-place editing of a turned or mirrored instance | Points move by 1 µm on repeated drags | `PartDef.loops` stay in local integer µm; `to_local` only for pointer positions and deltas |
 | A placement with two encodings | Equal placements compare unequal (cache, labels) | One `mirror` flag; rotations kept in `[0°, 360°)`; canonical after composing with an array cell |
-| `OpKey` misses an instance's move, mirror or skip | A stale cached toolpath | `OpKey` hashes the expanded shapes of `OpInput` (points, start points, `l.id` + projected tabs, skipped instances); cached-against-uncached tests |
-| Expanded ids reach a saved file | Ids collide after a reload | Never saved (test); flattening and breaking into shapes give real ids |
-| A skipped instance is forgotten | A part missing from the job | Drawn with a "not cut" mark; the Export summary lists every skipped instance; `checks::drawing` names an all-skipped Part |
-| Inlay on a multi-copy Part or a live array | Ambiguous plug placement | Refused (decided): a note at generation and greyed-out Inlay buttons until the instances are broken into shapes or the array flattened; 1-instance Parts keep top-level plugs built via `expand::project` |
+| `OpKey` misses an instance change or suffers spurious misses from expanded id shifts | Stale cached toolpath, or unrelated manual-tab ops re-running on every edit | `OpKey` normalizes manual tabs per shape (`(cut_part(l), tabs_on(l))`, never hashing `l.id` or `t.s`) and `expand` derives synthetic ids from provenance rather than a global counter; cached-against-uncached and cache-reuse regression tests in phases 1 and 7 |
+| Expanded ids reach a saved file or corrupt ids `≥ EXPANDED_ID` are loaded | Ids collide or `sid` overflows into reserved range | Never saved (test); `ids::normalize` rejects `0` and `≥ EXPANDED_ID` and clamps `sid < EXPANDED_ID`; flattening and breaking into shapes give real ids |
+| A skipped instance vanishes from the canvas or a hidden instance is dropped from cutting | User cannot un-skip, or hiding alters G-code | Shared transform core with explicit `expand::for_cutting` (omits `skip`, keeps `hide`) vs. `expand::for_display` (keeps `skip` tagged `skipped: true`, omits `hide`); Export summary lists skipped instances; `checks::drawing` names an all-skipped Part |
+| Inlay on a multi-copy Part or a live array | Ambiguous plug placement | Refused (decided): a note at generation and greyed-out Inlay buttons until the instances are broken into shapes or the array flattened; 1-instance Parts keep top-level plugs built via `expand::for_cutting` |
 | The table changes what a card shows | A setting disappears or moves | The fixture recorded from today's card before the table exists; screenshots of every kind |
 | An older project loses its manual tabs | A profile cut without tabs | Decided: the note names every operation whose tabs must be placed again, in the app and in `putia-gcode` |
 | The screenshot hooks (`PUTIACNC_VIEW`) break `shot-sweep.py` | Broken visual checks | `scenes.rs`, `docs/testing.md` (`scenes_matches_testing_docs`) and step-aware `scripts/shot-sweep.py` updated in phase 3 with `ViewTab` |
@@ -1394,9 +1581,20 @@ Decided by the maintainer, third round (2 Dec 2026), after the readiness audit a
 | Question | Decision | Effect on the plan |
 |---|---|---|
 | Undo/Redo placement | Keep drawing-scope Undo/Redo in the floating palette (Design) and put project-wide Undo/Redo (`Scope::All`) in the topbar (`csd::header`) beside the menus; bottom toolbar (`panels/bottom.rs`) has no Undo/Redo | Undo/Redo is one click away in every step without re-introducing `&mut App` into `bottom.rs`; topbar Undo/Redo hides second on narrow windows |
-| Inlay on a 1-instance Part | Keep 1-instance support with explicit placement/rebuild rules: `add_inlay` and `put_plug_on_piece` read pocket shapes via `expand::project` and place/rebuild the independent plug in top-level `ProjectData.loops` | Matches how plain top-level inlays work (free placement on scrap stock or `PlugPiece`); adding a 2nd non-skipped instance triggers `inlay_conflicts` |
+| Inlay on a 1-instance Part | Keep 1-instance support with explicit placement/rebuild rules: `add_inlay` and `put_plug_on_piece` read pocket shapes via `expand::for_cutting` and place/rebuild the independent plug in top-level `ProjectData.loops` | Matches how plain top-level inlays work (free placement on scrap stock or `PlugPiece`); adding a 2nd non-skipped instance triggers `inlay_conflicts` |
 | Sample projects & *Show in 3D* | `load_sample` opens in `Step::Export` on the `Notes` tab; `show_in_3d` stays in `Export` or split `Operations`, else switches to `Step::Export` | Samples show the 3D result beside the notes explaining them; all `ViewTab` callers accounted for |
-| Readiness-audit fixes | `Document` gets narrow view/sync/scratch methods (`set_active_op`, `set_hidden_ops`, `sync_untracked`, `take_scratch`/`restore_scratch`) and drops `Changed.ops`; GUI memos stay in `gui/src/app/doc_memos.rs`; actions live in `gui/src/app/actions.rs` (shrinking `app_lint` allowlist); `cache::op_key` hashes `l.id` in phase 1; `Setting::Corners` joins phase 5 (pipeline phase 5 already landed); `PartTabPt` auto-vs-manual rules and `expand::project` idempotency/group-clearing made explicit | Spec synced to `d3f08bd` with zero open gaps |
+| Readiness-audit fixes | `Document` gets narrow view/sync/scratch methods and drops `Changed.ops`; GUI memos stay in `gui/src/app/doc_memos.rs`; actions live in `gui/src/app/actions.rs` (shrinking `app_lint` allowlist); `Setting::Corners` joins phase 5 (pipeline phase 5 already landed); `PartTabPt` auto-vs-manual rules and `expand` idempotency/group-clearing made explicit | Spec synced to `d3f08bd` |
+
+PR #27 follow-up specification tightening (2 Dec 2026):
+
+| Gap | Resolution | Effect on the plan |
+|---|---|---|
+| Atomic compound undo/redo | Remove `Kind::Both` splitting in `History::step` under `Scope::Drawing`; undo and redo dependent compound edits atomically under both scopes | Prevents losing or desyncing manual tabs on Delete, Mirror, Rotate, Make Part and Break into shapes; regression tests in phases 0, 2 and 7 |
+| Restrict `Document::sync_untracked` | Replace unrestricted closure with narrow `sync_tools` / `sync_machine` for automatic library/machine syncs; route user-initiated edits (`set_machine`, `KeepProject`, op-reassigning library switches/deletes) through `Document::edit`; forbid any other `&mut ProjectData` closure in `src/document.rs` lint test | Preserves the one-writer architecture without a mutation escape hatch (phase 2) |
+| Continuous edit semantics | Separate gesture-start snapshot (1 clone), zero-allocation per-frame fingerprinting (`Changed`), monotonic `edit_ver` invalidation on every effective frame (including return frames), and exact `eq` net-zero resolution on `end_continuous()` (drops empty step, preserves redo, restores `dirty()`) | Handles dragging away and back to original position cleanly with zero stale memos and zero spurious dirty/history state (phase 2) |
+| Manufacturing vs. display expansion | Share one internal transform & array-composition core behind `expand::for_cutting` (omits `skip`, keeps `hide`) and `expand::for_display` (keeps `skip` tagged `skipped: true`, omits `hide`) | Skipped instances stay visible and selectable without producing toolpaths; hidden instances stay manufactured; zero geometry drift (phase 7) |
+| Manual-tab cache invalidation | Normalize manual tabs per shape in `cache::op_key` (independent of `l.id` / `t.s`) and derive expanded ids deterministically from provenance instead of a global sequential counter | Unrelated shape, live-array, or Part changes never invalidate manual-tab operation caches; cache-reuse regression tests in phases 1 and 7 |
+| Reserved IDs, undo repair, goldens & perf | `ids::normalize` rejects `0` and `≥ EXPANDED_ID` and clamps `sid < EXPANDED_ID`; `Document::undo`/`redo` run `normalize`, `repair_refs` and `sel` pruning; programmatic `opt-manual-tabs` (`tests/golden.rs`) updated to id-based anchors with byte-identical output; explicit authorized golden additions only; reproducible 3-run `--release` `frame_times_2d_at_scale -- --ignored --nocapture` perf protocol | Eliminates edge-case ID/reference corruption, corrects the manual-tab golden inventory, and makes perf gates reproducible (phases 0, 1, 2, 7) |
 
 ## Open questions
 
@@ -1404,17 +1602,20 @@ None. A phase that finds a decision missing writes it in its log and in the READ
 
 ## Sources
 
-- The maintainer's requirements and decisions (1–2 Dec 2026, three rounds), and the first draft of this spec (76270d6).
+- The maintainer's requirements and decisions (1–2 Dec 2026, three rounds plus PR #27 follow-up revision), and the first draft of
+  this spec (76270d6).
 - Readiness audit against `app-architecture` at `d3f08bd` (2 Dec 2026, after `toolpath-pipeline` phases 0–5 and `app-architecture`
   phases 0–6 landed):
   - `src/history.rs`, `src/model.rs`, `src/shapes.rs`, `src/arrays.rs`, `src/pieces.rs`, `src/stale.rs`, `src/checks.rs`,
     `src/changes.rs`, `src/selection.rs`, `src/deps.rs`, `src/why.rs`, `src/workspace.rs`, `src/toolpath/mod.rs`,
-    `src/toolpath/cache.rs`, `src/toolpath/strategy/mod.rs`, `tests/independence.rs`;
+    `src/toolpath/cache.rs`, `src/toolpath/strategy/mod.rs`, `src/toolpath/strategy/profile.rs`, `tests/independence.rs`,
+    `tests/golden.rs`;
   - `gui/src/app/` (`mod.rs`, `document.rs`, `toolpaths.rs`, `chrome.rs`, `canvas_state.rs`, `edit.rs`, `generate.rs`,
-    `session.rs`, `files.rs`), `gui/src/preview.rs`, `gui/src/app_lint.rs`, `gui/src/disabled_lint.rs`, `gui/src/csd.rs`,
-    `gui/src/main.rs`, `gui/src/scenes.rs`, `gui/src/prefs.rs`, `gui/src/wsui.rs`, `gui/src/tour.rs`, `gui/src/commands.rs`,
-    `gui/src/shortcuts.rs`, `gui/src/panels/` (`mod.rs`, `menu.rs`, `bottom.rs`, `project.rs`), `gui/src/canvas/mod.rs`,
-    `gui/src/perf.rs`, and `scripts/shot-sweep.py`.
+    `session.rs`, `files.rs`), `gui/src/toolmgr.rs`, `gui/src/machmgr.rs`, `gui/src/setup.rs`, `gui/src/preview.rs`,
+    `gui/src/app_lint.rs`, `gui/src/disabled_lint.rs`, `gui/src/csd.rs`, `gui/src/main.rs`, `gui/src/scenes.rs`,
+    `gui/src/prefs.rs`, `gui/src/wsui.rs`, `gui/src/tour.rs`, `gui/src/commands.rs`, `gui/src/shortcuts.rs`,
+    `gui/src/panels/` (`mod.rs`, `menu.rs`, `bottom.rs`, `project.rs`), `gui/src/canvas/mod.rs`, `gui/src/perf.rs`, and
+    `scripts/shot-sweep.py`.
 - Earlier reviews at `727e51f` (1 Dec 2026) and v0.8.0.
 - [`ARCHITECTURE.md`](../../../ARCHITECTURE.md), [`AGENTS.md`](../../../AGENTS.md), [`TODO.md`](../../../TODO.md), the
   [intuitive-workflow spec](../intuitive-workflow/spec.md), the [toolpath-pipeline spec](../toolpath-pipeline/spec.md) and the
