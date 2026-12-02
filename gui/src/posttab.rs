@@ -167,13 +167,13 @@ fn act(app: &mut App, id: &str, a: &str) {
         "customise" | "customise!" => {
             let name = app.libs.machines.get(id).and_then(|m| post::for_machine(m).ok()).map(|p| p.name().to_string()).unwrap_or_default();
             match app.libs.mach_store.customise(&mut app.libs.machines, id, a == "customise!") {
-                Ok(Customised::Done { dropped }) => { app.libs.customise_ask = false; app.libs.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + &removed(&dropped); }
+                Ok(Customised::Done { dropped }) => { app.libs.customise_ask = false; app.libs.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + removed(&dropped).as_str(); }
                 Ok(Customised::Exists) => { app.libs.customise_ask = true; return; }
                 Err(e) => { app.libs.mach_msg = e; return; }
             }
         }
         "use-own" => match app.libs.mach_store.use_own_post(&mut app.libs.machines, id) {
-            Ok(d) => { app.libs.customise_ask = false; app.libs.mach_msg = tr("The machine uses the post.toml in its folder.").to_string() + &removed(&d); }
+            Ok(d) => { app.libs.customise_ask = false; app.libs.mach_msg = tr("The machine uses the post.toml in its folder.").to_string() + removed(&d).as_str(); }
             Err(e) => { app.libs.mach_msg = e; return; }
         },
         p => {

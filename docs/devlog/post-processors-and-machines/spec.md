@@ -312,7 +312,6 @@ helpers. The manifest still declares capabilities, properties, formats, motion m
 ```rhai
 fn on_section_tool(event, ctx) {
     if event.tool.number > 99 { error("TX-35 rack has no slot above 99"); }
-    block("G53 G0 Z0");
     block("M06T{tool.number}");
     if ctx.props.preselect_next_tool && event.flags.has_next { block("T{next_tool.number}"); }
     block("G43H{tool.offset}");
@@ -481,7 +480,7 @@ this folder (linked from the phase number).
 | [4b](phase-4b-tx35.md) | The TX-35 package; safe tool changes and their checks | no built-in golden changed | done | [#9](https://github.com/JelmerV/putiacnc/pull/9) |
 | [4c](phase-4c-machine-manager.md) | The machine manager's Post and Tool rack tabs, Test post, machine import, the G-code link | no G-code changed | done | [#10](https://github.com/JelmerV/putiacnc/pull/10) |
 | — | Pre-release cleanup: legacy readers and migration removed, dead code, fork identity, docs, version 0.8.0 | no G-code changed | done (v0.8.0) | this release's PR |
-| [5](phase-5-plan.md) | Rhai handlers for the logic templates cannot express, in subphases 5a–5c | sandbox, handler and export tests, existing goldens | in progress | |
+| [5](phase-5-plan.md) | Rhai handlers for the logic templates cannot express, in subphases 5a–5c | sandbox, handler and export tests, existing goldens | implemented | |
 | 6 | To be filled in: the original roadmap was an embedded diagram that did not survive the export to this file | | open, after v0.8.0 | |
 
 Side pull requests during the sprint: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin writes a requested dwell as `G4 P<milliseconds>` (a reviewed output

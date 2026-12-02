@@ -2,7 +2,7 @@
 //! values). A project stores a copy of the machine it was made for.
 //!
 //! Each machine is a folder, `<config dir>/machines/<folder>/`, holding `machine.json` (a [`Machine`]) and, when the machine has its
-//! own post, the post package (`post.toml`, later `post.rhai`). `machines/index.json` keeps the order of the list and the default
+//! own post, the post package (`post.toml` and optional `post.rhai`). `machines/index.json` keeps the order of the list and the default
 //! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.putiamachine` file is one folder as a zip ([`export_folder`],
 //! [`Store::import`]).
 //!
@@ -202,7 +202,7 @@ pub const MACHINE_JSON: &str = "machine.json";
 /// The machine list of versions before 0.8.0, in the config dir. It is not read: [`Store::load`] says so once and leaves it alone.
 pub const OLD_LIST: &str = "machines.json";
 /// The files of a post package a machine folder may hold.
-pub const POST_FILES: [&str; 2] = [MANIFEST, "post.rhai"];
+pub const POST_FILES: [&str; 2] = [MANIFEST, crate::post::machine::SCRIPT];
 /// The extension of a machine exported as one file.
 pub const EXTENSION: &str = "putiamachine";
 
@@ -434,11 +434,10 @@ impl Store {
         let base = folder_name(unzipped.folder.as_deref().unwrap_or(if name_hint.trim().is_empty() { &m.id } else { name_hint }));
         let folder = match &self.root { Some(r) => self.free_folder(r, &base), None => base };
         m.post_package = if files.is_empty() { None } else { Some(PostPackage::new(&folder_label(&folder), files)) };
-        if let Some(pkg) = &m.post_package {
-            if let Some(src) = pkg.files.get(MANIFEST) {
-                if let Err(e) = crate::post::Package::load(&crate::post::machine::manifest_label(&pkg.folder), src) {
-                    notes.push(tr_f("Imported, but its post does not load: {e}. Fix {file} in its folder; until then the machine cannot export or be exported.", &[("e", &e), ("file", &MANIFEST)]));
-                }
+        if let Some(pkg) = m.post_package.as_ref().filter(|p| p.files.contains_key(MANIFEST)) {
+            if let Err(e) = crate::post::machine::load_package(pkg) {
+                let file = e.file.rsplit('/').next().unwrap_or(MANIFEST);
+                notes.push(tr_f("Imported, but its post does not load: {e}. Fix {file} in its folder; until then the machine cannot export or be exported.", &[("e", &e), ("file", &file)]));
             }
         }
         if crate::post::machine::choice(m.post.as_deref()) == PostChoice::Local && m.post_package.as_ref().is_none_or(|p| !p.files.contains_key(MANIFEST)) {
@@ -486,8 +485,8 @@ pub fn export_folder(dir: &Path) -> Result<Vec<u8>, String> {
     let mut files: BTreeMap<String, String> = BTreeMap::new();
     files.insert(MACHINE_JSON.into(), read_opt(&dir.join(MACHINE_JSON))?.unwrap_or_default());
     if let Some(p) = &m.post_package {
-        if let Some(src) = p.files.get(MANIFEST) {
-            crate::post::Package::load(&crate::post::machine::manifest_label(&label), src).map_err(|e| tr_f("Not exported: its post does not load: {e}", &[("e", &e)]))?;
+        if p.files.contains_key(MANIFEST) {
+            crate::post::machine::load_package(p).map_err(|e| tr_f("Not exported: its post does not load: {e}", &[("e", &e)]))?;
         }
         files.extend(p.files.clone());
     }

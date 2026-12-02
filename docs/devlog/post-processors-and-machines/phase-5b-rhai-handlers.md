@@ -1,6 +1,6 @@
 # Phase 5b: script handlers through the post engine
 
-[Index](README.md) · previous [Phase 5a](phase-5a-rhai-sandbox.md)
+[Index](README.md) · previous [Phase 5a](phase-5a-rhai-sandbox.md) · next [Phase 5c](phase-5c-rhai-export.md)
 
 The engine runs a matching Rhai function for each event. The manifest's fallback templates handle the other
 events. The script receives one event and the values from the same property validation the form and templates use.

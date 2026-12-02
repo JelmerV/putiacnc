@@ -163,6 +163,7 @@ struct Renderer<'a> {
     scratch: String,
     script: Option<Runtime>,
     script_notes: Vec<String>,
+    script_bytes: usize,
     /// Requested dwells left out because the controller cannot dwell (`caps.dwell = "none"`), for a note.
     dropped_dwells: usize,
 }
@@ -191,7 +192,7 @@ impl Package {
         let tools: Vec<usize> = prog.events.iter().enumerate().filter(|(_, e)| matches!(e, Event::ToolChange { .. })).map(|(i, _)| i).collect();
         let mut r = Renderer { pkg: self, prog, props: &props, inch, k, st: State::default(), lines: Vec::with_capacity(prog.events.len() + 8),
                                source: Vec::with_capacity(prog.events.len() + 8), planning: false, tools: &tools, tool_k: 0, scratch: String::new(),
-                               script, script_notes: vec![], dropped_dwells: 0 };
+                               script, script_notes: vec![], script_bytes: 0, dropped_dwells: 0 };
         let mut notes = Vec::new();
         let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, &mut notes)?;
 
@@ -311,7 +312,7 @@ impl<'a> Renderer<'a> {
                     _ => {
                         let mut s = Renderer { pkg: self.pkg, prog: self.prog, props: self.props, inch, k, st: State::default(), lines: vec![], source: vec![],
                                                planning: true, tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(),
-                                               script: None, script_notes: vec![], dropped_dwells: 0 };
+                                               script: None, script_notes: vec![], script_bytes: 0, dropped_dwells: 0 };
                         s.event(i)?;
                         for _ in &s.lines {
                             items.push(Item::Other { x: None, y: None });
@@ -479,7 +480,8 @@ impl<'a> Renderer<'a> {
         let fail = |line: Option<usize>, message| PostError { file: script.file.clone(), line: line.or(Some(handler_line)),
                                               message: format!("{} (event {src}): {message}", h.key()) };
         let event = ev.script_data(h, self.k).map_err(|e| fail(None, e.into()))?;
-        let requests = self.script.as_ref().expect("post script runtime").run(script, h, event)
+        let runtime = self.script.as_ref().ok_or_else(|| fail(None, "script runtime is unavailable".into()))?;
+        let requests = runtime.run(script, h, event)
             .map_err(|e| fail(script::error_line(&e), script::error_message(&e)))?;
         for request in requests {
             let fail = |msg| fail(request.line, msg);
@@ -501,14 +503,14 @@ impl<'a> Renderer<'a> {
                 }
                 Effect::Comment => text::comment_line(self.pkg.caps.comments, &text::comment_text(&request.text)),
                 Effect::Warning => {
-                    self.script.as_mut().expect("post script runtime").count_written(&request.text)
+                    script::count_written(&mut self.script_bytes, &request.text)
                         .map_err(|e| fail(e.into()))?;
                     self.script_notes.push(request.text.to_string());
                     continue;
                 }
             };
             if let Some(l) = line.filter(|l| !l.trim().is_empty()) {
-                self.script.as_mut().expect("post script runtime").count_written(&l).map_err(|e| fail(e.into()))?;
+                script::count_written(&mut self.script_bytes, &l).map_err(|e| fail(e.into()))?;
                 self.lines.push(l);
                 self.source.push(Some(src));
             }

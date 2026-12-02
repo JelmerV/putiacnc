@@ -2,12 +2,11 @@
 //! `docs/devlog/post-processors-and-machines/spec.md`).
 //!
 //! Every post implements [`Post`] and declares what its controller can do ([`Caps`]); the generator reads the capabilities before
-//! it generates, the post renders afterwards. One engine implements the trait: it loads a *post package* (a TOML manifest with
-//! capabilities, properties, number formats, words, the motion group and a template per event handler, `docs/posts/authoring.md`)
-//! and runs its templates over the events. The five built-in dialects (GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC, Marlin) are such
-//! packages, embedded in the binary ([`builtin`]).
+//! it generates, the post renders afterwards. One engine implements the trait. It loads a *post package* with a TOML manifest
+//! and optional Rhai handlers (`docs/posts/authoring.md`), then renders each event through its script function or template.
+//! The five built-in dialects (GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC, Marlin) are packages embedded in the binary ([`builtin`]).
 //!
-//! Module map: `manifest` reads and checks a package ([`Package::load`]); `template` parses and checks the templates once, at load;
+//! Module map: `manifest` reads the package ([`Package::load`]), `template` checks the templates, and `script` validates and runs Rhai code.
 //! `engine` renders a program (arc fitting, the handlers, the machine's start and end code, line numbers); `text` holds the
 //! number format, the comment styles and the text filters; `builtin` the embedded packages and the choice of one for a job.
 use crate::model::Machine;

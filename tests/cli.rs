@@ -273,3 +273,134 @@ fn an_old_project_says_so_and_writes_nothing_until_a_machine_is_given() {
     assert_eq!(fs::read(&out).unwrap(), fs::read(&cur).unwrap());
     let _ = fs::remove_dir_all(&cfg);
 }
+
+#[test]
+fn scripted_post_travels_with_the_machine_archive_and_project() {
+    use putiacnc_core::{load_project, machines, post::check::check_machine, save_project, Units};
+
+    let t = temp("rhai-snapshot");
+    let folder = t.join("machine");
+    let config = t.join("config");
+    let input = project("two_ops_toolchange");
+    let script = r#"
+fn on_open(event, ctx) {
+    block("{units} G90 G17 G94 {wcs}");
+    comment("script from snapshot");
+    warning("script rendered");
+}
+"#;
+    let manifest = Dialect::Grbl.source();
+    machine_folder(&folder, &input, "local", &[("post.toml", manifest), ("post.rhai", script)]);
+    let script_path = folder.join("post.rhai");
+    let label = folder.to_str().unwrap();
+    let (machine, _) = machines::read_folder(&folder, label).unwrap();
+    let archive = machines::export_folder(&folder).unwrap();
+    let mut list = machines::Machines::default();
+    let preview = machines::preview_import(&archive, &list).unwrap();
+    assert!(preview.post_error.is_none() && preview.files.iter().any(|f| f == "post.rhai"), "{preview:?}");
+    let imported = machines::Store::none().import(&mut list, &archive, "scripted").unwrap();
+    let restored = list.get(&imported.id).unwrap().clone();
+    assert_eq!(restored.post_package.as_ref().unwrap().hash, machine.post_package.as_ref().unwrap().hash);
+
+    // Check the machine folder, standalone package folder, and path to the manifest.
+    let package = t.join("package");
+    fs::create_dir(&package).unwrap();
+    fs::write(package.join("post.toml"), manifest).unwrap();
+    fs::write(package.join("post.rhai"), script).unwrap();
+    for target in [&folder, &package, &package.join("post.toml")] {
+        let o = run(&["--check-post", target.to_str().unwrap()], &config);
+        assert!(o.status.success(), "{}", stderr(&o));
+        assert!(String::from_utf8_lossy(&o.stdout).contains("(script from snapshot)"));
+        assert!(stderr(&o).contains("note: script rendered"));
+    }
+    let from_folder = run(&[&input, "--machine", label], &config);
+    assert!(from_folder.status.success(), "{}", stderr(&from_folder));
+    assert!(String::from_utf8_lossy(&from_folder.stdout).contains("(script from snapshot)"));
+    assert!(stderr(&from_folder).contains("note: script rendered"));
+
+    let broken = "\nfn on_open(event) {}";
+    fs::write(&script_path, broken).unwrap();
+    let err = machines::export_folder(&folder).unwrap_err();
+    assert!(err.contains("post.rhai:2"), "{err}");
+    let bad_archive = machines::zip_files(&[
+        (MACHINE_JSON.into(), machine_json(&machine)),
+        ("post.toml".into(), manifest.into()),
+        ("post.rhai".into(), broken.into()),
+    ].into()).unwrap();
+    let preview = machines::preview_import(&bad_archive, &machines::Machines::default()).unwrap();
+    assert!(preview.post_error.unwrap().contains("post.rhai:2"));
+    let bad = machines::Store::none().import(&mut list, &bad_archive, "broken").unwrap();
+    assert!(bad.notes.iter().any(|n| n.contains("post.rhai:2") && n.contains("Fix post.rhai")), "{bad:?}");
+    let o = run(&["--check-post", label], &config);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("post.rhai:2") && o.stdout.is_empty());
+
+    fs::remove_dir_all(&folder).unwrap();
+    let checked = check_machine(&restored, label, Units::Metric).unwrap();
+    assert!(checked.program.iter().any(|l| l == "(script from snapshot)"));
+    let mut proj = load_project(&fs::read_to_string(&input).unwrap()).unwrap();
+    machines::apply_to_project(&mut proj.data, &restored);
+    let packaged = t.join("snapshot.project.json");
+    fs::write(&packaged, save_project(&proj).unwrap()).unwrap();
+    let from_project = run(&[packaged.to_str().unwrap()], &config);
+    assert!(from_project.status.success(), "{}", stderr(&from_project));
+    assert_eq!(from_project.stdout, from_folder.stdout);
+    assert_eq!(stderr(&from_project), stderr(&from_folder));
+
+    // The script is covered by the same snapshot hash as the manifest.
+    proj.data.machine.as_mut().unwrap().post_package.as_mut().unwrap().files.insert("post.rhai".into(), broken.into());
+    fs::write(&packaged, save_project(&proj).unwrap()).unwrap();
+    let o = run(&[packaged.to_str().unwrap()], &config);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("no longer match their hash") && o.stdout.is_empty());
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn scripted_export_failure_keeps_stdout_and_destination_clear() {
+    let t = temp("rhai-render-error");
+    let folder = t.join("machine");
+    let out = t.join("out");
+    fs::create_dir(&out).unwrap();
+    let input = project("two_ops_toolchange");
+    let script = r#"fn on_close(event, ctx) {
+    block("G0 {X:park} {Y:park}");
+    error("program end rejected by script");
+}"#;
+    machine_folder(&folder, &input, "local", &[("post.toml", Dialect::Grbl.source()), ("post.rhai", script)]);
+    let args = [&input, "--machine", folder.to_str().unwrap()];
+    let path = out.join("job.nc");
+
+    for args in [args.to_vec(), [&args[..], &["-o", path.to_str().unwrap()]].concat()] {
+        let o = run(&args, &t);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(stderr(&o).contains("post.rhai:3: on_close") && stderr(&o).contains("program end rejected"), "{}", stderr(&o));
+        assert!(o.stdout.is_empty() && files_in(&out).is_empty());
+    }
+
+    fs::write(&path, "a prior export").unwrap();
+    let o = run(&[&args[..], &["-o", path.to_str().unwrap()]].concat(), &t);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert_eq!(fs::read_to_string(path).unwrap(), "a prior export");
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn scripted_gcode_goes_through_the_independent_move_and_atc_checks() {
+    let t = temp("rhai-read-back");
+    let folder = t.join("machine");
+    let path = t.join("job.nc");
+    let tx35 = fs::read_to_string(root().join("examples/machines/tx35/post.toml")).unwrap();
+    for (input, manifest, script, problem) in [
+        ("two_ops_toolchange", Dialect::Grbl.source(), r#"fn on_linear(event, ctx) { block("G1 X999"); }"#, "the post does not write the program's moves"),
+        ("tx35_two_tools", &tx35, r#"fn on_section_tool(event, ctx) { block("M06T{tool.number}"); }"#, "with no G43 H11"),
+    ] {
+        let input = project(input);
+        machine_folder(&folder, &input, "local", &[("post.toml", manifest), ("post.rhai", script)]);
+        let o = run(&[&input, "--machine", folder.to_str().unwrap(), "-o", path.to_str().unwrap()], &t);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        assert!(stderr(&o).contains(problem), "{}", stderr(&o));
+        assert!(o.stdout.is_empty() && !path.exists());
+    }
+    let _ = fs::remove_dir_all(&t);
+}

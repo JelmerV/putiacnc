@@ -135,7 +135,6 @@ pub(super) struct Runtime {
     engine: Engine,
     ctx: Dynamic,
     requests: Arc<Mutex<Requests>>,
-    written: usize,
 }
 
 impl Runtime {
@@ -155,7 +154,8 @@ impl Runtime {
             let buffer = Arc::clone(&requests);
             engine.register_fn(name, move |call: NativeCallContext, text: ImmutableString| {
                 let pos = call.call_position();
-                buffer.lock().expect("post output buffer").push(Request { effect, text, line: pos.line() })
+                let mut buffer = buffer.lock().map_err(|_| script_error("post output buffer unavailable".into(), pos))?;
+                buffer.push(Request { effect, text, line: pos.line() })
                     .map_err(|e| script_error(e.into(), pos))
             });
         }
@@ -164,7 +164,7 @@ impl Runtime {
             Err(script_error(token, call.call_position()))
         });
 
-        Ok(Self { engine, ctx, requests, written: 0 })
+        Ok(Self { engine, ctx, requests })
     }
 
     pub fn run(&self, script: &Script, handler: Handler, event: Map) -> Result<Vec<Request>, Box<EvalAltResult>> {
@@ -177,17 +177,19 @@ impl Runtime {
             handler.key(),
             (event.into_read_only(), self.ctx.clone().into_read_only()),
         )?;
-        Ok(std::mem::take(&mut self.requests.lock().expect("post output buffer").pending))
+        let mut requests = self.requests.lock()
+            .map_err(|_| script_error("post output buffer unavailable".into(), Position::NONE))?;
+        Ok(std::mem::take(&mut requests.pending))
     }
+}
 
-    pub fn count_written(&mut self, line: &str) -> Result<(), &'static str> {
-        check_line(line)?;
-        if self.written + line.len() > PROGRAM_BYTES {
-            return Err("script exceeded the program output budget after formatting");
-        }
-        self.written += line.len();
-        Ok(())
+pub(super) fn count_written(written: &mut usize, line: &str) -> Result<(), &'static str> {
+    check_line(line)?;
+    if *written + line.len() > PROGRAM_BYTES {
+        return Err("script exceeded the program output budget after formatting");
     }
+    *written += line.len();
+    Ok(())
 }
 
 fn check_line(line: &str) -> Result<(), &'static str> {
@@ -344,8 +346,7 @@ mod tests {
         requests.bytes = PROGRAM_BYTES - 2;
         assert_eq!(requests.push(request()), Err("script exceeded the program output budget"));
 
-        let mut runtime = Runtime::new(Map::new()).unwrap();
-        runtime.written = PROGRAM_BYTES - 2;
-        assert_eq!(runtime.count_written("G90"), Err("script exceeded the program output budget after formatting"));
+        let mut written = PROGRAM_BYTES - 2;
+        assert_eq!(count_written(&mut written, "G90"), Err("script exceeded the program output budget after formatting"));
     }
 }

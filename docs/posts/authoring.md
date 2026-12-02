@@ -2,8 +2,8 @@
 
 A *post* turns the program PutiaCNC generates (a list of events: moves, tool changes, spindle, stops, comments) into G-code
 for one controller. Every post is a **package**: a TOML manifest with the controller's capabilities, number formats, words,
-the motion group and one small text template per event. The five built-in dialects are packages too, embedded in the
-binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
+the motion group and one small text template per event. An optional `post.rhai` provides handlers that need logic. The five
+built-in dialects are packages embedded in the binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
 [`docs/devlog/post-processors-and-machines/spec.md`](../devlog/post-processors-and-machines/spec.md); this page is the reference for writing one.
 
 The post belongs to the machine, and the machine manager edits it: File → Machines…, the **Post** tab picks a built-in or
@@ -14,8 +14,7 @@ package in its folder (`"post": "local"`, see "A machine with its own post" belo
 Nothing else is a post: a machine with no `post`, or with a dialect name as versions before 0.8.0 wrote it (`""`, `"mach"`,
 `"grblhal"`), is refused where it is read, imported or exported, with a message that names the value; choose its post again.
 The first machine with its own post ships with PutiaCNC: the TX-35 tool changer, [`examples/machines/tx35/`](../../examples/machines/tx35)
-(see "The TX-35 package" at the end). Rhai handlers, for logic a template cannot express, are not there yet (`TODO.md`). Check a
-package with
+(see "The TX-35 package" at the end). Check a package with
 
 ```bash
 putia-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
@@ -23,7 +22,7 @@ putia-gcode --check-post path/to/machine-folder --imperial
 ```
 
 (`cargo run --bin putia-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
-exits with 1, or the capabilities and properties (with the machine's values, for a machine folder) on stderr and the fixed test
+exits with 1. A successful check prints the capabilities and properties (with the machine's values, for a machine folder) on stderr and the fixed test
 program (`post::test_program`: two tools, every kind of event, an arc and a stop) as your package writes it on stdout.
 
 ## The worked example: GRBL
@@ -320,6 +319,67 @@ an `M6` finds the spindle stopped already (a stop written twice); with it off, w
 Vectric lifts to its home Z). Never lower than the program's last lift: the export notes when it raises it. A post without it parks at
 the height of its last lift (every built-in).
 
+## Rhai handlers
+
+Put `post.rhai` beside `post.toml` in a local package. Define a function with a name from the [handler table](#handlers)
+and two parameters. Each such function takes over its handler. The other events use their manifest or default templates.
+The manifest supplies the capabilities, formats and properties for both kinds of handler.
+
+This property under `[properties]` lets the author turn on a section label for a machine.
+
+```toml
+label_sections = { type = "bool", default = false, title = "Label each section" }
+```
+
+```rhai
+fn on_section(event, ctx) {
+    if ctx.props.label_sections {
+        block("(Section {section.number}: {section.name|comment})");
+    }
+}
+```
+
+The script can define helper functions at the top level. Each handler receives a fresh event and a read-only context.
+`ctx.props` contains the validated property values, with defaults applied. `ctx.units` is the units word, `ctx.wcs` is
+the work offset word, and `ctx.safe_z` is the safe height in millimetres. A `number` property is a Rhai float even when
+the machine supplies a whole number. An `int` is a Rhai integer, and `text` and `enum` are strings.
+
+`event.flags` contains the boolean flags from the handler table for that handler. Missing optional values within a
+handler's event are `()`. Each event has the following additional fields.
+
+| Handler | Fields |
+|---|---|
+| `on_open` | `flags` only |
+| `on_section`, `on_section_end` | `section.number` (one-based), `section.name` |
+| `on_section_tool` | `tool`, `next_tool` (each with `number`, `offset`, `name`), `rpm` for the upcoming spindle start |
+| `on_rapid`, `on_linear`, `on_circular` | Target `x`, `y`, `z` in mm, and `x_given`, `y_given`, `z_given` for the axes the event supplies. Linear and circular moves also have `feed` (mm/min) and `write_feed`. Circular moves have offsets `i` and `j` in mm from the start, and `clockwise`. |
+| `on_dwell` | `dwell` in the unit declared by `caps.dwell`, or `()` for `none` |
+| `on_command` | `rpm` on spindle start, `message` for a stop |
+| `on_comment` | `text` |
+| `on_close` | `park.x`, `park.y`, `park.z` in mm, with `()` for axes left out of the park |
+
+Use these helpers for output.
+
+- `block("{G}{X}{Y}{Z}{F}")` requests one line. The engine expands words, conditions and filters using the template
+  rules above. Adjacent words suit a compact dialect, while spaces between the placeholders keep the words apart.
+  Values interpolated into a block must fit on one line. A motion handler can use the provided words to retain the
+  manifest's rounding and modal behavior.
+- `comment(text)` filters plain text for a comment and uses the post's comment style.
+- `warning(text)` adds an export note.
+- `error(text)` stops export at the call's file and line.
+
+The engine handles line numbers and the source map. Arc fitting calls `on_circular` for a fitted run and treats each
+scripted non-motion event as a boundary. Test the script with `putia-gcode --check-post` using the machine folder,
+package folder or its `post.toml`. That command renders the fixed test program. A project export also reads back
+the final text and checks its motion and, for tool changers, tool changes and offsets.
+
+The sandbox has no filesystem, network or process APIs. It accepts up to 64 KiB of source, 64 functions, 32 levels
+of syntax nesting, 16 call levels and 64 active variables per scope. The operation budgets are 100,000 per event and
+20 million per render. Values can hold up to 16 KiB of string data and up to 256 array entries and 256 map entries,
+including nested values. Map keys have a 128-byte limit. Assign to local variables to build new arrays or maps.
+The script can make up to 64 output requests per event and 250,000 per render, with 4,096 bytes per line and
+16 MiB of script output per render. A script error or a limit violation aborts the export.
+
 ## A machine with its own post
 
 A machine is a folder under PutiaCNC's config folder (`~/.config/putiacnc/machines/<folder>/` on Linux, set
@@ -329,12 +389,13 @@ beside it.
 ```
 machines/tx35/
   machine.json     # "post": "local", "post_props": {...}, the tool rack ("toolTable"), work area, speeds...
-  post.toml        # the package: this page
+  post.toml        # capabilities, formats, properties and templates
+  post.rhai        # optional Rhai handlers
 ```
 
-Edit `post.toml` there. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
+Edit the package files there, then use **Reload** in the machine manager to read them back. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
 files and their SHA-256 (`post_package`), so the project writes the same G-code on any computer and generating reads no
-file. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
+file, including when a handler is scripted. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
 project's copy); the app asks which one to use when the project is opened ("Use the machine's current post" or "Keep the project's
 post"; until you answer, the installed one is in use). A package that
 does not load, or a machine with `"post": "local"` and no `post.toml`, stops the export with the machine, the folder, the file,
