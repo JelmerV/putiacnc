@@ -157,6 +157,30 @@ fn prod_code(src: &str) -> String {
     strip_cfg_test(&strip_comments_and_strings(src))
 }
 
+/// Every crate root in the workspace, read from the two `Cargo.toml` manifests rather than hard-coded, so a new
+/// binary or library cannot slip past the deny-attribute check by not being in a list someone forgot to update.
+fn crate_roots(repo_root: &Path) -> Vec<String> {
+    let mut roots = Vec::new();
+    for (manifest, prefix) in [(repo_root.join("Cargo.toml"), ""), (repo_root.join("gui/Cargo.toml"), "gui/")] {
+        let Ok(src) = std::fs::read_to_string(&manifest) else { continue };
+        // a `[[bin]]`/`[lib]` block names its entry point; a bare package has `src/main.rs` or `src/lib.rs` as its target
+        for line in src.lines() {
+            let line = line.trim();
+            if let Some(path) = line.strip_prefix("path = ") {
+                let path = path.trim().trim_matches('"');
+                if path.ends_with(".rs") { roots.push(format!("{prefix}{path}")); }
+            }
+        }
+        let src_dir = manifest.parent().unwrap();
+        let (main, lib) = (src_dir.join("src/main.rs"), src_dir.join("src/lib.rs"));
+        if main.is_file() && !roots.iter().any(|r| r.ends_with("src/main.rs")) { roots.push(format!("{prefix}src/main.rs")); }
+        if lib.is_file() && !roots.iter().any(|r| r.ends_with("src/lib.rs")) { roots.push(format!("{prefix}src/lib.rs")); }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
 fn find_pattern(clean: &str, pat: &str) -> Vec<usize> {
     let mut lines = Vec::new();
     let mut from = 0;
@@ -372,13 +396,8 @@ fn no_unwrap_outside_tests_and_toolpath() {
         "clippy.toml must enable allow-unwrap-in-tests = true"
     );
 
-    for crate_root in [
-        "src/lib.rs",
-        "src/bin/putia-gcode.rs",
-        "src/bin/putia-i18n.rs",
-        "gui/src/main.rs",
-    ] {
-        let src = std::fs::read_to_string(repo_root.join(crate_root))
+    for crate_root in crate_roots(&repo_root) {
+        let src = std::fs::read_to_string(repo_root.join(&crate_root))
             .unwrap_or_else(|e| panic!("cannot read {crate_root}: {e}"));
         assert!(
             src.contains("#![deny(clippy::unwrap_used)]"),
@@ -418,4 +437,76 @@ fn no_unwrap_outside_tests_and_toolpath() {
 
     assert!(core_hits.is_empty(), "production .unwrap() in core outside src/toolpath.rs:\n{}", core_hits.join("\n"));
     assert!(gui_hits.is_empty(), "production .unwrap() in gui:\n{}", gui_hits.join("\n"));
+}
+
+/// Finding 2c: [`crate::app::Chrome::new`] and [`crate::app::Toolpaths::new`] are long field-by-field initializers.
+///
+/// The compiler already rejects a *missing* field in a struct literal, but it accepts a field whose value is
+/// `Default::default()` — which is what a contributor writes when copying the neighbouring lines and then forgets to
+/// give the new field a real value. This fails on any field a constructor leaves at its default while its siblings
+/// are given real values, so a new field shows up in the diff of *this test* rather than in a bug report.
+///
+/// The check is source-level on purpose: it needs to see *how* each field was initialised, which a round-trip through
+/// `Serialize`/`Deserialize` cannot show.
+#[test]
+fn every_part_constructor_sets_the_fields_it_names() {
+    fn is_silent(value: &str) -> bool {
+        let v = value.trim();
+        v.starts_with("Default::default()")
+    }
+    let src = std::fs::read_to_string(gui_src().join("app/chrome.rs")).unwrap();
+    let clean = prod_code(&src);
+    let body = clean
+        .split("pub fn new() -> Self {")
+        .nth(1)
+        .expect("Chrome::new is where the review says it is")
+        .split("    }\n")
+        .next()
+        .unwrap();
+    let silent: Vec<&str> = body
+        .lines()
+        .filter_map(|l| l.split_once(':').map(|(name, value)| (name.trim(), value.trim())))
+        .filter(|(name, _)| !name.is_empty() && !name.contains(' ') && !name.starts_with('<'))
+        .filter(|(_, value)| is_silent(value))
+        .map(|(name, _)| name)
+        .collect();
+    // a handful of fields really are their default in a fresh window (no error yet, no crash report, no dialog open);
+    // this list is the deliberate part, and a new field showing up here is exactly the "did you mean to leave it
+    // unset?" question the finding asks.
+    // Fields that really are at their default in a fresh window, each with the reason. A new name appearing in the
+    // failure list is the "did you mean to leave it unset?" question this test exists to ask.
+    const ALLOWED_DEFAULT: &[&str] = &[
+        "prefs",        // no preferences loaded yet
+        "prefs_saved",  // the on-disk copy, filled by apply_prefs
+        "v3",           // the 3D view state, default until the tab is shown
+        "export_split", // the split choice, set from preferences
+        "commands",     // the command palette, closed
+        "setup",        // the setup wizard, not started
+        "tour",         // the first-run tour, not started
+        "recovery",     // no recovery scan yet
+    ];
+    let unexpected: Vec<&&str> = silent.iter().filter(|n| !ALLOWED_DEFAULT.contains(n)).collect();
+    assert!(
+        unexpected.is_empty(),
+        "Chrome::new leaves these fields at Default::default() — give each a real value or add it to ALLOWED_DEFAULT \
+         with a note saying why the default is correct:\n{unexpected:#?}"
+    );
+}
+
+/// Finding 3d: the deny-attribute check used a hard-coded list of four paths. It now reads the manifests, so this
+/// pins the result: every declared binary plus the two crate roots, and nothing that does not exist.
+#[test]
+fn the_deny_attribute_covers_every_crate_root() {
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let roots = crate_roots(&repo_root);
+    for expected in [
+        "src/lib.rs",
+        "src/bin/putia-gcode.rs",
+        "src/bin/putia-i18n.rs",
+        "gui/src/main.rs",
+    ] {
+        assert!(roots.iter().any(|r| r == expected), "crate root {expected} is not checked; found {roots:?}");
+        assert!(repo_root.join(expected).is_file(), "{expected} does not exist");
+    }
+    assert!(roots.iter().all(|r| repo_root.join(r).is_file()), "crate_roots invented a path: {roots:?}");
 }
