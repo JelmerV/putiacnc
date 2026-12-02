@@ -1,48 +1,53 @@
 # Devlog: three-step workflow, linked parts and the document underneath
 
 The sprint that reorganises PutiaCNC into a loosely coupled three-step workflow (`Design` → `Operations` → `Export`), with the step
-switcher centred in the window header bar, and adds linked Parts (`PartDef` + `PartInstance`) and Mirror-copy. Duplicating, arraying or
-mirroring a design then carries its operations, tabs and start points along, and keeps the geometry in step until made unique.
+switcher centred in the window header bar and project-wide Undo/Redo beside the menus, and adds linked Parts
+(`PartDef` + `PartInstance`) and Mirror-copy. Duplicating, arraying or mirroring a design then carries its operations, tabs and
+start points along, and keeps the geometry in step until made unique.
 
-Both need a sounder document first, so the sprint starts underneath. Shapes get stable ids. The `Document` moves into the core, and
-`Document::edit` becomes the only way to change a project, so every edit is undoable and nothing falls out of history. Today a live
-array's spacing and a new layer already do (checked on main at 727e51f).
+Both need a sounder document first, so the sprint starts underneath. Shapes get stable ids. `Document` moves into the core with no
+`&mut ProjectData` accessor and no unrestricted mutation closure: every user edit goes through `Document::edit` / `edit_continuous`
+(with narrow non-closure methods for view state, automatic tool/machine library syncs `sync_tools`/`sync_machine`, and scratch
+previews), so every edit is undoable (and compound edits stay atomic under both undo scopes) and nothing falls out of history.
 
-Further on, one action list feeds the menus, palette, shortcuts and step action, and operation cards ask a settings table in the core.
-Live grid arrays (#19) and Parts share one expansion stage. Operations by layer, the LightBurn way, is an optional last phase.
+Further on, one action list (`gui/src/app/actions.rs`) feeds the menus, palette, shortcuts, topbar Undo/Redo and step action, and
+operation cards ask a settings table in the core. Live grid arrays (#19) and Parts share one expansion core (`expand::for_cutting`
+for manufacturing and `expand::for_display` for 2D display/picking). Operations by layer, the LightBurn way, is an optional last
+phase.
 
-**Status: ready to implement (1 Dec 2026), not started.** Every decision is taken; the spec has no open questions. Its "Phases in
-detail" section is each phase session's work list.
+**Status: ready to implement (re-checked 2 Dec 2026 against `app-architecture` @ `d3f08bd`), not started.** Every decision is
+taken; the spec has no open questions. Its "Phases in detail" section is each phase session's work list.
 
-Prerequisites:
-- [app-architecture](../app-architecture/README.md) phases 0–5;
-- [toolpath-pipeline](../toolpath-pipeline/README.md) phases 0–4;
-- the fixes in the spec's "Before the sprint", which phase 0 checks and finishes.
+Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
+- [app-architecture](../app-architecture/README.md) phases 0–6 (**done**);
+- [toolpath-pipeline](../toolpath-pipeline/README.md) phases 0–5 (**done**; phase 6 Bore lands after this sprint's phase 5);
+- "Before the sprint": items 2 (`tests/independence.rs`) and 3 (`AGENTS.md` / `ARCHITECTURE.md`) **done**; phase 0 finishes
+  item 1's `history.rs` placement + atomic `Kind::Both` fix and item 4 (mirror start points).
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: guards | "Before the sprint" checked and finished; the every-field undo test, the reader dependency test, the `live-array` golden case, the perf baseline | | only new tests and goldens | open |
-| 1: shape ids | `LoopData.id`, the `sid` counter, `TabPt.s`, `src/ids.rs`; selection, `changes`, live arrays and tabs by id; older projects' position-anchored tabs dropped with a note | | goldens unchanged; round trip; ids unique under fuzz; perf within 5 % | open |
-| 2: document in the core | `src/document.rs`: `edit` as the only writer, continuous steps, `Changed`; history by drawing, rest and view; widgets commit copies | | goldens and sample JSON unchanged; every-field undo test through `Document`; no `&mut` accessor | open |
-| 3: three-step shell | `src/workflow.rs`; `Design \| Operations \| Export` in `csd::header` (OrcaSlicer-style step action, VS Code-style Command Center and layout toggles); `Ctrl+1/2/3`; `viewtabs` removed; step-scoped panels; `gui/src/actions.rs`; `workspace.rs`, `scenes.rs` | | `layout_tests` in all three steps, languages and units; clash test; goldens unchanged; screenshots | open |
-| 4: stage ergonomics | Paused generation in `Design`; typed notes if the pipeline has not; `checks::drawing`; badges and card notes; pick-safe canvas, Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | | paused-generation and pick-safe tests; `.notes.txt` unchanged; walkthrough and screenshots | open |
-| 5: cards ask the core | `OpKind`; `src/opkind.rs` settings table; the card asks it; defaults in the core | | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | open |
+| 0: guards | Align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + atomic `Kind::Both` undo/redo + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; `--release` perf baseline | | only history fix, mirror fix, new tests and new goldens; existing goldens byte-identical | open |
+| 1: shape ids | `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs` (reserved-id validation), ID-invariant manual-tab `cache::op_key`, provenance expanded ids; selection, `changes`, live arrays and tabs by id; older projects' position-anchored tabs dropped with a note | | existing goldens byte-identical (incl. `opt-manual-tabs`); cache-reuse & reserved-id tests; round trip; ids unique under fuzz; `--release` perf within `max(5%, 1.0 ms)` | open |
+| 2: document in the core | `src/document.rs`: `edit` / `edit_continuous` (per-frame fingerprints + net-zero resolution), `undo`/`redo` ref repair, `Changed { drawing, rest }`, view mutators, narrow `sync_tools`/`sync_machine`, `take_scratch`/`restore_scratch`; `gui/src/app/doc_memos.rs`; history by drawing, rest and view; widgets commit copies | | goldens and sample JSON unchanged; every-field, atomic-undo, net-zero-drag & ref-repair tests through `Document`; no `&mut` accessor or closure escape hatch; `--release` perf gate; `preview` and `app_lint` green | open |
+| 3: three-step shell | `src/workflow.rs`; `Design \| Operations \| Export` + topbar Undo/Redo in `csd::header` (OrcaSlicer-style step action, VS Code-style Command Center and layout toggles); `Ctrl+1/2/3`; `viewtabs` removed; step-scoped panels; `gui/src/app/actions.rs`; `workspace.rs`, `prefs.rs`, `scenes.rs`, step-aware `shot-sweep.py` | | `layout_tests` in all three steps, languages and units; clash test; `&mut App` allowlist shrunk; goldens unchanged; screenshots | open |
+| 4: stage ergonomics | Paused generation in `Design`; typed `Output.notes`; `checks::drawing` (including `StockExceedsMachine`); badges and card notes; pick-safe canvas, Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | | paused-generation and pick-safe tests; `.notes.txt` unchanged; walkthrough and screenshots | open |
+| 5: cards ask the core | `OpKind`; `src/opkind.rs` settings table (including `Setting::Corners`); the card asks it; defaults in the core | | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | open |
 | 6: mirror-copy | `shapes::mirror_copy_selection`, placed beside the original; menu, right-click and palette actions | | unit and simulation tests; goldens unchanged | open |
-| 7: core parts | `PartDef`, `PartInstance` (`mirror`, `skip`), `PartTabPt`, `src/parts.rs`, `src/expand.rs` (live arrays and instances, provenance), `SelItem`, `inlay_conflicts` (Parts and live arrays) | | unit, simulation, `verify`/`crosscheck` tests; existing goldens byte-identical; new `parts` case | open |
-| 8: design part UX | Make Part (`Ctrl+Shift+P`), Convert to Part, Duplicate/Mirror-copy/Array/Nest of instances, `Objects & Parts` with Skip cutting, Make unique, Break into shapes, in-place Part edit mode | | walkthrough and fuzz with Parts; screenshots | open |
+| 7: core parts | `PartDef`, `PartInstance` (`mirror`, `skip`), `PartTabPt` (auto-vs-manual rules), `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids, idempotent), `SelItem`, `inlay_conflicts` + 1-instance inlay rules | | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | open |
+| 8: design part UX | Make Part (`Ctrl+Shift+P`), Convert to Part, Duplicate/Mirror-copy/Array/Nest of instances, `Objects & Parts` with Skip cutting, Make unique, Break into shapes, in-place Part edit mode | | walkthrough and fuzz with Parts; `scenes_matches_testing_docs`; screenshots | open |
 | 9: operations part UX | Cross-instance picking and highlight, attach and detach, shared tabs and start points on turned and mirrored instances, hover links, delete warnings | | end-to-end GUI and simulation test; screenshots | open |
 | 10: polish | Narrow header (`☰` below about 760 px, one row down to 680 px, Italian), the tour, palette and shortcuts complete, Italian translations, full sweep, `audit`, `fuzz`, `ARCHITECTURE.md` | | CI and `shot-sweep.py` clean; no missing translations or tips | open |
 | 11: operations by layer (optional) | `OpParams.layers`: an operation also cuts everything on its layers; the Layers list and card row in `Operations` | | `opt-layer-op`; no existing golden changed | open (may move to the next sprint) |
 
-Next: land "Before the sprint" on main; after the prerequisites, phase 0.
+Next: phase 0 (prerequisites landed on `app-architecture` @ `d3f08bd`).
 
 ## Decisions
 
 | Date | Phase | Decision | Why |
 |---|---|---|---|
-| 1 Dec 2026 | decided (maintainer) | Sequence after `toolpath-pipeline` and `app-architecture` | Avoids colliding with the `App` split and builds on cached cancellable generation. Made exact in the second round (below) |
+| 1 Dec 2026 | decided (maintainer) | Sequence after `toolpath-pipeline` and `app-architecture` | Avoids colliding with the `App` split and builds on cached cancellable generation. Both prerequisites now landed |
 | 1 Dec 2026 | decided (maintainer) | Centred `Design \| Operations \| Export` switcher in `csd::header`; remove `viewtabs`; compact project name beside menus; `Notes` tab in `Export` | Reclaims vertical height and makes the three steps the top-level navigation |
 | 1 Dec 2026 | decided (maintainer) | One panel in `Design` (left) and `Export` (right); two panels in `Operations` (left: Clamps/Objects/Layers and Machine/Stock chip; right: Operations) with an optional `2D + 3D` split | Full room to draw and to simulate, with shape and clamp picking beside the operations |
 | 1 Dec 2026 | decided (maintainer) | Pause toolpath generation in `Design`; start it on entering `Operations`/`Export` (or exporting) | Quiet sketching; quick catch-up through the pipeline cache |
@@ -55,8 +60,13 @@ Next: land "Before the sprint" on main; after the prerequisites, phase 0.
 | 1 Dec 2026 | decided (maintainer, second round) | Older projects' manual tabs, anchored by position, are not read; the project opens with a note naming the operations whose tabs must be placed again | No legacy reader (`AGENTS.md`), and nothing lost silently |
 | 1 Dec 2026 | decided (maintainer, second round) | The "no inlay on a multi-copy Part" rule applies to live arrays too | One rule for every kind of copy; a CHANGELOG line, since main allows it today |
 | 1 Dec 2026 | decided (maintainer, second round) | `Ctrl+Shift+P` stays Make Part; `Ctrl+K` stays the command palette | No change to the shortcuts |
-| 1 Dec 2026 | decided (maintainer, second round) | Relief and backdrop count as drawing for the toolbar's undo | They are moved on the canvas like shapes |
-| 1 Dec 2026 | decided (maintainer, second round) | The spec made ready to implement with the review's proposals: one sprint in three parts; exact prerequisites (pipeline 5–6 after phase 5); stable shape ids; `Document` in the core as the only writer; history by drawing, rest and view with no fields moved; start points measured again after a mirror (fixed on main first); one `mirror` flag; one expansion stage; `checks::drawing`; one action list; cards asking a settings table | Undo already loses edits; Parts move shapes between lists; live arrays and Parts must not drift; the cards hold 46 kind tests |
+| 1 Dec 2026 | decided (maintainer, second round) | Relief and backdrop count as drawing for the floating palette's undo | They are moved on the canvas like shapes |
+| 1 Dec 2026 | decided (maintainer, second round) | One sprint in three parts: stable shape ids; `Document` in the core as the only writer; history by drawing, rest and view; start points measured again after a mirror; one `mirror` flag; one expansion stage; `checks::drawing`; one action list; cards asking a settings table | Undo already loses edits; Parts move shapes between lists; live arrays and Parts must not drift; the cards hold kind tests |
+| 2 Dec 2026 | decided (maintainer, third round) | Drawing-scope Undo/Redo stays in the floating palette (Design); project-wide Undo/Redo (`Scope::All`) sits in the topbar (`csd::header`) beside the menus; bottom toolbar has no Undo/Redo | One-click Undo/Redo in every step without re-adding `&mut App` to `bottom.rs` |
+| 2 Dec 2026 | decided (maintainer, third round) | Keep 1-instance Part inlay support with explicit placement/rebuild rules (`add_inlay` and `put_plug_on_piece` read pocket geometry via `expand::for_cutting` and place/rebuild the top-level plug in `ProjectData.loops`) | Matches plain top-level inlay behaviour (free placement on stock or `PlugPiece`); adding a 2nd non-skipped instance triggers `inlay_conflicts` |
+| 2 Dec 2026 | decided (maintainer, third round) | Samples (`load_sample`) open in `Step::Export` on the `Notes` tab; `show_in_3d` stays in `Export` or split `Operations`, else switches to `Export` | Shows the 3D result beside the notes explaining the sample |
+| 2 Dec 2026 | decided (maintainer, third round) | Readiness-audit sync against `d3f08bd`: narrow `Document` view/sync/scratch methods and drop `Changed.ops`; `gui/src/app/doc_memos.rs` and `gui/src/app/actions.rs`; `Setting::Corners` in phase 5; `PartTabPt` auto-vs-manual and `expand` idempotency rules | Resolves gaps against landed `app-architecture` 0–6 and `toolpath-pipeline` 0–5 |
+| 2 Dec 2026 | decided (PR #27 follow-up) | Preserve atomic `Kind::Both` undo/redo under both scopes (no splitting in `History::step`); replace `sync_untracked` with narrow `sync_tools`/`sync_machine` (user-initiated machine/library choices go through `Document::edit`); separate continuous edit snapshot, zero-alloc per-frame fingerprints (`Changed`/`edit_ver`), and net-zero resolution on `end_continuous()`; split `expand::for_cutting` vs `expand::for_display` over one shared transform core; normalize manual tabs per shape in `cache::op_key` + provenance-derived expanded ids; validate reserved ids (`0`, `≥ EXPANDED_ID`), repair refs on `undo`/`redo`, account for programmatic `opt-manual-tabs` golden (`tests/golden.rs`), specify authorized golden additions and 3-run `--release` perf gates | Closes all six remaining specification gaps before implementation begins |
 
 ## Where the code lives
 
