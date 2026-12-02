@@ -1,0 +1,104 @@
+# Running and inspecting CI
+
+## Pull request checks
+
+Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
+runs for the same PR or branch when a new one starts.
+
+- The Linux `test` check runs `cargo test --locked --workspace --no-fail-fast`
+  and `cargo clippy --locked --workspace --all-targets -- -D warnings`. Cargo
+  continues through the remaining test targets after an individual target
+  fails, and Clippy still runs. The run summary shows separate core and GUI
+  totals and time spent in the completed test harnesses. Use the job log or
+  the **workspace-diagnostics** artifact for compiler errors, test failures
+  and Clippy output.
+- **Build and smoke** on macOS and Windows builds both binaries, exercises
+  the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
+  The walkthrough opens egui frames, exports through the GUI and compares the
+  G-code byte for byte with the CLI's output. Linux covers these same tests in
+  the full workspace suite. For native window captures, use **Screenshots**.
+- Under **Committed golden-file changes**, the Linux job lists changed
+  `tests/data/*.snapshot.nc` snapshots and `tests/golden/` G-code and notes.
+  Open `golden-files.txt` and `golden.patch` in **workspace-diagnostics** for
+  the full list and line-by-line diff, including the matrix files marked
+  binary by Git's default diff settings. A PR is compared with its event
+  base, a push with the previous tip and a manual run with the first parent.
+  The golden assertions still run normally. Explain every intentional
+  golden change in the commit and review its diff as described in
+  [AGENTS.md](../../AGENTS.md).
+
+Rust caches are isolated by runner, toolchain and profile. Linux screenshots
+and extended fuzz share the release dependency cache. The workspace and
+native jobs disable incremental compilation and use line-table debug info to
+reduce build and cache size while retaining source locations for backtraces.
+The Linux workspace uses optimization level 1 to speed up compute-heavy
+tests while retaining debug assertions and overflow checks.
+For a focused local loop, run `cargo test --locked -p putiacnc-core`,
+`cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
+
+Push to an open PR to start the checks automatically, or dispatch them for a
+pushed branch. Find your branch and commit in the run list, then use its run ID
+to check the conclusion, open the summary or download diagnostics.
+
+```sh
+gh workflow run ci.yml --ref BRANCH
+gh run list --workflow ci.yml --limit 20
+gh run watch RUN_ID --exit-status
+gh run view RUN_ID --web
+gh run view RUN_ID --log-failed
+gh run download RUN_ID -n workspace-diagnostics -D ci-results
+```
+
+## Remote screenshots
+
+In **Actions → Screenshots → Run workflow**, select the pushed ref and a mode.
+The default `sign` mode takes the existing 2D and 3D sign pictures on Linux
+and macOS. `quick` takes the Linux sweep at two sizes in the light theme.
+`full` takes the sweep at three sizes in both themes. For either sweep, use
+`only` to match comma-separated fragments of the existing state names in
+[scripts/shot-sweep.py](../../scripts/shot-sweep.py).
+
+```sh
+gh workflow run screenshots.yml --ref BRANCH -f mode=quick -f only=3d,gcode
+gh run list --workflow screenshots.yml --limit 20
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID -n screenshots-linux-sweep -D ci-results
+```
+
+Save or open the PNGs from **screenshots-linux**, **screenshots-macos**, or
+**screenshots-linux-sweep** on the run summary. The sweep artifact contains
+`shot-sweep/out/` and the build and sweep logs. A fresh runner exercises the
+sweep's per-picture checks. To compare with a saved baseline, use the local
+workflow in [docs/testing.md](../../docs/testing.md#sweeping-every-state-size-and-theme).
+Inspect the pictures even when the checks pass. Logs and any successful captures
+are uploaded if a later capture or picture check fails.
+
+## Extended fuzz
+
+**Extended fuzz** runs Mondays at 03:23 UTC and can also be dispatched for a
+pushed ref. GitHub must have the workflow on the default branch before it can
+be dispatched. The Linux runner uses the repository's existing release-mode
+stress tests for 5,000 random core projects, 3,000 hostile projects and 500
+random GUI sequences. Each suite has a 40-minute limit and the remaining
+suites run after a failure or timeout.
+
+```sh
+gh workflow run extended-fuzz.yml --ref BRANCH
+gh run list --workflow extended-fuzz.yml --limit 20
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID -n fuzz-diagnostics -D ci-results
+```
+
+The run summary shows each suite's status. Download **fuzz-diagnostics** for
+the logs, random-project JSON reproductions and any slow GUI project dumps.
+For a seed reported in those logs, rerun the corresponding command locally
+with `N` replaced by the seed. The GUI log also records the reduced action
+sequence when the test can shrink the failure.
+
+```sh
+SEED=N cargo test --locked --release --test random_projects one_seed -- --ignored --exact --nocapture
+COUNT=1 SEED=N cargo test --locked --release --test hostile thousands_of_hostile_projects -- --ignored --exact --nocapture
+COUNT=1 SEED=N cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
+```
+
+CI artifacts are kept for 14 days.

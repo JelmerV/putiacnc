@@ -1,79 +1,101 @@
 name: Screenshots
 
-# Builds the app on Linux and macOS, opens the README's example sign and photographs the screen:
-# a 2D picture (dark, millimetres) and a 3D picture (light, inches as fractions) on each system.
-# Start it by hand from the Actions tab; the pictures are kept as the "screenshots-*" artifacts.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Sign captures (Linux and macOS), or a quick/full sweep (Linux)
+        type: choice
+        options: [sign, quick, full]
+        default: sign
+      only:
+        description: Comma-separated state name fragments for quick/full sweeps
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.only }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
 
 jobs:
   shots:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, name: linux }
-          - { os: macos-15, name: macos }
-    runs-on: ${{ matrix.os }}
+        name: ${{ fromJSON((inputs.mode == 'sign' || inputs.mode == '') && '["linux", "macos"]' || '["linux"]') }}
+    runs-on: ${{ matrix.name == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      # objc2 0.4 (through eframe 0.27) does not compile with Rust 1.100 on macOS: stay on 1.99 there until eframe is updated
+        with:
+          persist-credentials: false
+      # objc2 0.4 (through eframe 0.27) does not compile with Rust 1.100 on macOS: stay on 1.99 there until eframe is updated.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.name == 'macos' && '1.99.1' || 'stable' }}
-
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: gui-release
+          cache-bin: false
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick libgl1-mesa-dri libgl1 libxkbcommon-x11-0 libssl-dev pkg-config fonts-dejavu-core
-
+          bash .github/ci/install-linux-deps.sh \
+            xvfb xauth x11-utils imagemagick libgl1-mesa-dri libgl1 libxkbcommon-x11-0 fonts-dejavu-core xfonts-base python3-pil
       - name: Build
-        run: cargo build --release -p putiacnc-gui
-
-      - name: Take the screenshots
+        id: build
         run: |
-          mkdir shots
-          BIN=target/release/putiacnc
-          [ "$RUNNER_OS" = "Windows" ] && BIN=target/release/putiacnc.exe
-          MM="$PWD/docs/screenshot-projects/sign-mm.project.json"
-          IN="$PWD/docs/screenshot-projects/sign-in.project.json"
-          # no update check: it would show "checking…" in the status bar
-          mkdir -p "$RUNNER_TEMP/cfg" && echo '{"update_check": false}' > "$RUNNER_TEMP/cfg/settings.json"
-          export PUTIACNC_CONFIG_DIR="$RUNNER_TEMP/cfg" PUTIACNC_SKIP_SETUP=1 PUTIACNC_WIN=1876x1077 PUTIACNC_HIDE=machine
-
-          capture() {  # $1 = file name
-            case "$RUNNER_OS" in
-              Linux) import -window root "shots/$1" ;;
-              macOS) screencapture -x "shots/$1" ;;
-            esac
-          }
-
-          shoot() {  # $1 = file name, $2 = project, rest = environment settings
-            local out=$1 proj=$2; shift 2
-            env "$@" "$BIN" "$proj" > "shots/log-$out.txt" 2>&1 &
-            local pid=$!
-            sleep 20
-            capture "$out" || echo "capture failed"
-            kill $pid 2>/dev/null || true
-            sleep 2
-          }
-
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            Xvfb :99 -screen 0 1920x1080x24 &
-            export DISPLAY=:99
-            sleep 2
+          mkdir -p shots
+          cargo build --locked --release -p putiacnc-gui 2>&1 | tee shots/build.log
+      - name: Capture the 2D sign
+        if: inputs.mode == 'sign' || inputs.mode == ''
+        run: bash .github/ci/capture-sign.sh 2d
+      - name: Capture the 3D sign
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && (inputs.mode == 'sign' || inputs.mode == '') }}
+        run: bash .github/ci/capture-sign.sh 3d
+      - name: Run the Linux screenshot sweep
+        if: inputs.mode == 'quick' || inputs.mode == 'full'
+        env:
+          SWEEP_MODE: ${{ inputs.mode }}
+          SWEEP_ONLY: ${{ inputs.only }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          args=(--binary target/release/putiacnc)
+          if [[ $SWEEP_MODE == full ]]; then args+=(--full); fi
+          if [[ -n $SWEEP_ONLY ]]; then args+=(--only "$SWEEP_ONLY"); fi
+          /usr/bin/python3 scripts/shot-sweep.py "${args[@]}" 2>&1 | tee shots/sweep.log
+          if ! compgen -G 'shot-sweep/out/*.png' > /dev/null; then
+            echo "::error::The sweep produced no pictures. Check the state name fragments in the only input."
+            exit 1
           fi
-
-          shoot "${{ matrix.name }}-2d.png" "$MM" PUTIACNC_THEME=dark PUTIACNC_OP=1 PUTIACNC_HIDE=machine,toolpaths
-          shoot "${{ matrix.name }}-3d.png" "$IN" PUTIACNC_THEME=light PUTIACNC_OP=2 PUTIACNC_VIEW=3d PUTIACNC_PLAY=1.0 PUTIACNC_FRACTIONS=1 PUTIACNC_HIDE=machine,toolpaths
-          ls -la shots
-
-      - uses: actions/upload-artifact@v7
-        if: always()
+      - name: Upload sign pictures and logs
+        if: ${{ !cancelled() && (inputs.mode == 'sign' || inputs.mode == '') }}
+        uses: actions/upload-artifact@v7
         with:
           name: screenshots-${{ matrix.name }}
           path: shots/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload sweep pictures and logs
+        if: ${{ !cancelled() && (inputs.mode == 'quick' || inputs.mode == 'full') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-linux-sweep
+          path: |
+            shots/
+            shot-sweep/out/
+            shot-sweep/diff/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,28 +1,113 @@
 name: Tests
 
-# Every push to main and every pull request: build, run the tests, and fail on any clippy warning.
+# Agent commands and artifact locations are in .github/ci/README.md.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: "1"
+
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Speed up compute-heavy tests while retaining the debug profile's assertions.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+        id: checkout
+        with:
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: workspace-tests
+          cache-bin: false
       - name: System libraries for the window
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
-      - name: Tests
-        run: cargo test --workspace
+        run: bash .github/ci/install-linux-deps.sh
+      - name: Prepare diagnostics
+        run: mkdir -p "$RUNNER_TEMP/workspace-diagnostics"
+      - name: Workspace tests
+        id: tests
+        run: cargo test --locked --workspace --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/workspace-diagnostics/tests.log"
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        id: clippy
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee "$RUNNER_TEMP/workspace-diagnostics/clippy.log"
+      - name: Summarize core, GUI and Clippy results
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          CLIPPY_OUTCOME: ${{ steps.clippy.outcome }}
+        run: python3 .github/ci/summarize-tests.py "$RUNNER_TEMP/workspace-diagnostics/tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report committed golden-file changes
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash .github/ci/report-goldens.sh "$BASE_SHA" "$GITHUB_SHA" "$RUNNER_TEMP/workspace-diagnostics"
+      - name: Upload workspace diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: workspace-diagnostics
+          path: ${{ runner.temp }}/workspace-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  native:
+    name: Build and smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Match release.yml while objc2 0.4 is incompatible with Rust 1.100 on macOS.
+          - os: macos-15
+            toolchain: "1.99.1"
+          - os: windows-latest
+            toolchain: stable
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-smoke
+          cache-bin: false
+      - name: Build the CLI and desktop app
+        run: cargo build --locked --workspace --bin putia-gcode --bin putiacnc
+      - name: CLI smoke
+        id: cli
+        run: cargo test --locked -p putiacnc-core --test cli
+      - name: Headless GUI and CLI export walkthrough
+        if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
+        run: |
+          cargo test --locked -p putiacnc-gui walkthrough:: -- --nocapture
