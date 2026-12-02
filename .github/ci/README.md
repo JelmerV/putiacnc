@@ -9,8 +9,9 @@ runs for the same PR or branch when a new one starts.
   and `cargo clippy --locked --workspace --all-targets -- -D warnings`. Cargo
   continues through the remaining test targets after an individual target
   fails, and Clippy still runs. The run summary shows separate core and GUI
-  totals. Use the job log or the **workspace-diagnostics** artifact for
-  compiler errors, test failures and Clippy output.
+  totals and time spent in the completed test harnesses. Use the job log or
+  the **workspace-diagnostics** artifact for compiler errors, test failures
+  and Clippy output.
 - **Build and smoke** on macOS and Windows builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
@@ -37,7 +38,7 @@ the summary or download its diagnostics. Use the run ID for subsequent
 commands so they refer to the commit you intend to inspect.
 
 ```sh
-gh run list --workflow ci.yml --branch BRANCH
+gh run list --workflow ci.yml --limit 20
 gh run watch RUN_ID --exit-status
 gh run view RUN_ID --web
 gh run view RUN_ID --log-failed
@@ -55,7 +56,7 @@ and macOS. `quick` takes the Linux sweep at two sizes in the light theme.
 
 ```sh
 gh workflow run screenshots.yml --ref BRANCH -f mode=quick -f only=3d,gcode
-gh run list --workflow screenshots.yml --branch BRANCH
+gh run list --workflow screenshots.yml --limit 20
 gh run watch RUN_ID --exit-status
 gh run download RUN_ID -n screenshots-linux-sweep -D ci-results
 ```
@@ -79,7 +80,7 @@ suites run after a failure or timeout.
 
 ```sh
 gh workflow run extended-fuzz.yml --ref BRANCH
-gh run list --workflow extended-fuzz.yml --branch BRANCH
+gh run list --workflow extended-fuzz.yml --limit 20
 gh run watch RUN_ID --exit-status
 gh run download RUN_ID -n fuzz-diagnostics -D ci-results
 ```
