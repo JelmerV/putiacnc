@@ -13,7 +13,6 @@ pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_co
 pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
-/// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
 /// The warnings about the toolpath, each with the piece it belongs to (0 the main stock, 1.. a plug piece).
 ///
 /// These were two parallel `Vec`s, `checks` and `check_parts`, with an invariant nothing enforced: every writer had to
@@ -117,6 +116,7 @@ pub struct ExportJobs {
     pub export_job: Option<Job<Result<ExportDone, String>>>,
 }
 
+/// Toolpath outputs, generation/check/export jobs, and check results owned by [`crate::app::App`].
 pub struct Toolpaths {
     pub state: ToolpathState,
     pub jobs: ToolpathJobs,

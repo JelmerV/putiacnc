@@ -125,6 +125,14 @@ impl Document {
         self.bump_edit_ver();
     }
 
+    /// Restores the dirty flag, `edit_ver`, and cached snapshot after a scratch run (such as a tool preview) that puts
+    /// `project.data` back unchanged, so previewing does not invalidate edit-keyed caches.
+    pub fn restore_dirty_state(&mut self, dirty: bool, edit_ver: u64, edit_snap: Option<(u64, Arc<ProjectData>)>) {
+        self.modified = dirty;
+        self.edit_ver = edit_ver;
+        self.edit_snap = edit_snap;
+    }
+
     /// Returns a shared snapshot of `project.data` for the current `edit_ver`, cloning at most once per edit.
     pub fn edit_snapshot(&mut self) -> Arc<ProjectData> {
         if let Some((ver, snap)) = &self.edit_snap {

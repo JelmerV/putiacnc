@@ -50,13 +50,22 @@ impl App {
         }
         // run the tool on a scratch copy and put everything it touches back afterwards
         let before = self.doc.project.data.clone();
-        let (sel, modified, gen_pending, note, error) = (self.doc.sel.clone(), self.doc.dirty(), self.tp.state.gen_pending, self.ui.note.clone(), (self.ui.error.clone(), self.ui.banner_level.clone()));
+        let (sel, modified, edit_ver, edit_snap, gen_pending, note, error) = (
+            self.doc.sel.clone(),
+            self.doc.dirty(),
+            self.doc.edit_ver,
+            self.doc.edit_snap.clone(),
+            self.tp.state.gen_pending,
+            self.ui.note.clone(),
+            (self.ui.error.clone(), self.ui.banner_level.clone()),
+        );
         let hist = std::mem::take(&mut self.doc.hist);
         let msg = run(self);
         let after = std::mem::replace(&mut self.doc.project.data, before);
         self.doc.hist = hist;
         self.doc.sel = sel;
-        self.doc.set_dirty(modified); self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
+        self.doc.restore_dirty_state(modified, edit_ver, edit_snap);
+        self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.project.data.loops.len();
         let before_exp = putiacnc_core::arrays::expand(&self.doc.project.data);
@@ -89,18 +98,20 @@ mod tests {
         a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap());
         a.doc.sel = [0].into_iter().collect();
         a.tools.array.cols = 3.0;
-        let (before, undo, modified) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.dirty());
+        let (before, undo, modified, edit_ver) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.dirty(), a.doc.edit_ver);
         a.preview("array", &[3], |x| x.array_selection());
         assert_eq!(a.canvas.ghost.loops.len(), 2, "two more copies are shown");
         assert!(a.canvas.ghost.hide.is_empty(), "an array keeps its originals");
         assert!(a.doc.project.data == before, "the drawing is untouched");
         assert_eq!(a.doc.hist.undo.len(), undo, "nothing to undo");
         assert_eq!(a.doc.dirty(), modified);
+        assert_eq!(a.doc.edit_ver, edit_ver, "a preview must not invalidate edit-keyed caches");
         assert_eq!(a.doc.sel.len(), 1);
         // a tool that replaces the shape fades the original
         a.preview("corners", &[1], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
         assert_eq!(a.canvas.ghost.hide.len(), 1);
         assert_eq!(a.canvas.ghost.loops.len(), 1);
+        assert_eq!(a.doc.edit_ver, edit_ver, "a replacing preview must also keep edit_ver unchanged");
         // switched off: no ghost
         a.canvas.preview_on = false;
         a.preview("corners", &[2], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));

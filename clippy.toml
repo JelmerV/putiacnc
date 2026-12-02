@@ -1,3 +1,3 @@
-# Tests may use .unwrap()/.expect(); production code uses Result, Option combinators, or .expect("reason").
+# Tests may use .unwrap()/.expect(); production code uses Result/Option combinators or safe fallbacks.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true

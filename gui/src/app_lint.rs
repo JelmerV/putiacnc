@@ -4,11 +4,11 @@
 //! - `thread::spawn` / `thread::Builder`: tightened in Phase 2a to `gui/src/jobs.rs` only.
 //! - `env::var` / `env::var_os` under `gui/src/app/`: tightened in Phase 4 to 0.
 //! - `&mut App` function signatures outside `gui/src/app/`: converted to a shrinking allowlist in Phase 5a–5e.
-//! - `.unwrap()` outside tests: replaced by `#![deny(clippy::unwrap_used)]` in Phase 6.
+//! - `.unwrap()` / `.expect()` outside tests: replaced by `#![deny(clippy::unwrap_used, clippy::expect_used)]` in Phase 6.
 //!
 //! `.unwrap_or()`, `.unwrap_or_default()` and `.unwrap_or_else()` are deliberately *not* linted: they cannot panic,
-//! they are how `get`/`entry` results are consumed, and there are several hundred of them. The sanctioned way to
-//! turn a would-be panic into a crash is `.expect("reason describing the invariant")` — see `clippy.toml`.
+//! they are how `get`/`entry` results are consumed, and there are several hundred of them. Production code uses
+//! `Result`/`Option` combinators or safe fallbacks instead of `.unwrap()`/`.expect()` — see `clippy.toml`.
 
 use std::path::{Path, PathBuf};
 
@@ -177,8 +177,10 @@ fn crate_roots(repo_root: &Path) -> Vec<String> {
         }
         let src_dir = manifest.parent().unwrap();
         let (main, lib) = (src_dir.join("src/main.rs"), src_dir.join("src/lib.rs"));
-        if main.is_file() && !roots.iter().any(|r| r.ends_with("src/main.rs")) { roots.push(format!("{prefix}src/main.rs")); }
-        if lib.is_file() && !roots.iter().any(|r| r.ends_with("src/lib.rs")) { roots.push(format!("{prefix}src/lib.rs")); }
+        let main_rel = format!("{prefix}src/main.rs");
+        let lib_rel = format!("{prefix}src/lib.rs");
+        if main.is_file() && !roots.iter().any(|r| r == &main_rel) { roots.push(main_rel); }
+        if lib.is_file() && !roots.iter().any(|r| r == &lib_rel) { roots.push(lib_rel); }
     }
     roots.sort();
     roots.dedup();
@@ -474,11 +476,11 @@ fn no_expect_outside_tests() {
     );
 }
 
-/// Finding 2c: [`crate::app::Chrome::new`] and [`crate::app::Toolpaths::new`] are long field-by-field initializers.
+/// Finding 2c: [`crate::app::Chrome::new`] is a long field-by-field initializer.
 ///
 /// The compiler already rejects a *missing* field in a struct literal, but it accepts a field whose value is
 /// `Default::default()` — which is what a contributor writes when copying the neighbouring lines and then forgets to
-/// give the new field a real value. This fails on any field a constructor leaves at its default while its siblings
+/// give the new field a real value. This fails on any field the constructor leaves at its default while its siblings
 /// are given real values, so a new field shows up in the diff of *this test* rather than in a bug report.
 ///
 /// The check is source-level on purpose: it needs to see *how* each field was initialised, which a round-trip through
@@ -505,9 +507,6 @@ fn every_part_constructor_sets_the_fields_it_names() {
         .filter(|(_, value)| is_silent(value))
         .map(|(name, _)| name)
         .collect();
-    // a handful of fields really are their default in a fresh window (no error yet, no crash report, no dialog open);
-    // this list is the deliberate part, and a new field showing up here is exactly the "did you mean to leave it
-    // unset?" question the finding asks.
     // Fields that really are at their default in a fresh window, each with the reason. A new name appearing in the
     // failure list is the "did you mean to leave it unset?" question this test exists to ask.
     const ALLOWED_DEFAULT: &[&str] = &[
@@ -533,13 +532,25 @@ fn every_part_constructor_sets_the_fields_it_names() {
 /// name every field, so a new one showed up in `every_part_constructor_sets_the_fields_it_names`. It now delegates, and
 /// `ToolpathState::new` fills its two non-default fields with `..Self::default()` — which means a field added there is
 /// silently zero, and nothing fails. This asks the same question one level down: the struct's own `new` must name every
-/// field it means to differ from `Default`, and the test counts the fields in the struct so a new one is noticed even
+/// field it means to differ from `Default`, and the test pins the fields of each group so a new one is noticed even
 /// though the compiler would accept it.
 #[test]
 fn the_toolpath_groups_are_built_field_by_field() {
+    const EXPECTED: &[(&str, &[&str])] = &[
+        (
+            "ToolpathState",
+            &[
+                "output", "pieces", "out_ver", "summary", "gcode_seen", "gcode_part",
+                "gen_pending", "gen_cache", "gen_error", "gen_ms", "gen_from", "out_from",
+                "checks", "checks_ver", "clamp_hits",
+            ],
+        ),
+        ("ToolpathJobs", &["gen_cancel", "gen_job", "gen_started", "checks_job"]),
+        ("ExportJobs", &["export_snap", "setup_snap", "export_job"]),
+    ];
     let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();
     let clean = prod_code(&src);
-    for group in ["ToolpathState", "ToolpathJobs", "ExportJobs"] {
+    for &(group, expected_fields) in EXPECTED {
         let body = clean
             .split(&format!("pub struct {group} {{"))
             .nth(1)
@@ -554,7 +565,11 @@ fn the_toolpath_groups_are_built_field_by_field() {
             .map(|(n, _)| n.trim())
             .filter(|n| !n.is_empty() && !n.contains(' '))
             .collect();
-        assert!(!fields.is_empty(), "{group} has fields");
+        assert_eq!(
+            fields, expected_fields,
+            "{group}'s fields changed — check whether any new field needs a non-default initial value in `{group}::new` \
+             and update EXPECTED"
+        );
         // `Default` is only safe when the group's own `new` names the fields that are not zero, and nothing else. A group
         // with no `new` is all-default, which is fine only while every field is genuinely zero in a fresh app.
         let has_new = clean.contains(&format!("impl {group} {{"));
@@ -574,6 +589,56 @@ fn the_toolpath_groups_are_built_field_by_field() {
             assert!(!has_new, "{group} is all-default; a `new` that only forwards to Default is a place to forget a field");
         }
     }
+}
+
+/// Every production `Job::spawn(..., "<name>", ...)` call must pass a static string literal that fits within Linux's
+/// 15-byte `PR_SET_NAME` limit (`crate::jobs::THREAD_NAME_MAX`), rather than checking a hand-maintained list that can
+/// drift from actual callsites.
+#[test]
+fn job_thread_names_fit_the_kernel_limit() {
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    files.sort();
+    let mut seen = Vec::new();
+    let mut bad = Vec::new();
+    for f in files {
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let raw = std::fs::read_to_string(&f).unwrap();
+        let clean = prod_code(&raw);
+        assert_eq!(clean.len(), raw.len(), "prod_code must preserve byte offsets for {rel}");
+        let mut from = 0;
+        while let Some(k) = clean[from..].find("Job::spawn(") {
+            let pos = from + k;
+            from = pos + "Job::spawn(".len();
+            let line = clean[..pos].matches('\n').count() + 1;
+            let after_args = &raw[from..];
+            let Some((_, rest)) = after_args.split_once(',') else {
+                bad.push(format!("gui/src/{rel}:{line}: could not parse Job::spawn arguments"));
+                continue;
+            };
+            let trimmed = rest.trim_start();
+            if let Some(after_quote) = trimmed.strip_prefix('"') {
+                if let Some((name, _)) = after_quote.split_once('"') {
+                    seen.push((rel.clone(), name.to_string()));
+                    if name.len() > crate::jobs::THREAD_NAME_MAX {
+                        bad.push(format!(
+                            "gui/src/{rel}:{line}: thread name {name:?} is {} bytes (max {})",
+                            name.len(),
+                            crate::jobs::THREAD_NAME_MAX,
+                        ));
+                    }
+                } else {
+                    bad.push(format!("gui/src/{rel}:{line}: unterminated thread name literal"));
+                }
+            } else {
+                bad.push(format!("gui/src/{rel}:{line}: Job::spawn thread name must be a static string literal"));
+            }
+        }
+    }
+    assert!(seen.len() >= 10, "expected to scan all Job::spawn callsites, only found {seen:?}");
+    assert!(bad.is_empty(), "invalid Job::spawn thread names:\n{}", bad.join("\n"));
 }
 
 /// Finding 3d: the deny-attribute check used a hard-coded list of four paths. It now reads the manifests, so this

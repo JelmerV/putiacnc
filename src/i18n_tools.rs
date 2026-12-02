@@ -131,7 +131,7 @@ pub fn sync_json(found: &[Found], old: &HashMap<String, String>) -> String {
     s + "}\n"
 }
 
-fn json_str(s: &str) -> String { serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()) }
+fn json_str(s: &str) -> String { serde_json::Value::String(s.to_owned()).to_string() }
 
 /// The `{names}` in a text.
 pub fn placeholders(s: &str) -> BTreeSet<String> {

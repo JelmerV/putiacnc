@@ -3,8 +3,6 @@
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 #![allow(clippy::needless_range_loop, clippy::field_reassign_with_default, clippy::explicit_counter_loop, clippy::manual_clamp, clippy::while_let_loop, clippy::neg_cmp_op_on_partial_ord)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
-// `toolpath/` is the G-code pipeline: a panic there costs the user their program, so the two panic lints are enforced
-// on it as well rather than exempted.
 pub mod arcs;
 pub mod arrays;
 pub mod i18n;

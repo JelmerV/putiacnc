@@ -626,14 +626,19 @@ pub struct Rough {
 impl Rough {
     /// `k`: fine cells per coarse cell. The surface is max-pooled first, so the coarse grid never lets the tool cut too deep.
     pub fn new(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize) -> Rough {
-        let never = std::sync::atomic::AtomicBool::new(false);
-        // `new_cancel` returns `None` only when it sees `cancel` set, and `never` is a fresh flag nothing else holds
-        Self::new_cancel(f, k, r, allow, rise, margin, &never).unwrap_or_else(|| unreachable!("the flag is never set"))
+        match Self::build(f, k, r, allow, rise, margin, &|| Ok::<(), std::convert::Infallible>(())) {
+            Ok(rough) => rough,
+            Err(never) => match never {},
+        }
     }
 
     /// Cancellable variant of [`Rough::new`]; returns `None` when `cancel` is set.
     pub(crate) fn new_cancel(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize, cancel: &std::sync::atomic::AtomicBool) -> Option<Rough> {
         use std::sync::atomic::Ordering;
+        Self::build(f, k, r, allow, rise, margin, &|| if cancel.load(Ordering::Relaxed) { Err(()) } else { Ok(()) }).ok()
+    }
+
+    fn build<E>(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize, check: &(impl Fn() -> Result<(), E> + Sync)) -> Result<Rough, E> {
         let k = k.max(1);
         let (i0, i1) = (f.pad - margin, f.nx - f.pad + margin);
         let (j0, j1) = (f.pad - margin, f.ny - f.pad + margin);
@@ -641,7 +646,7 @@ impl Rough {
         let gc = f.g * k as f64;
         let mut s = vec![f32::MIN; nx * ny];
         for cj in 0..ny {
-            if cj % 32 == 0 && cancel.load(Ordering::Relaxed) { return None; }
+            if cj % 32 == 0 { check()?; }
             for ci in 0..nx {
                 let mut m = f32::MIN;
                 for dj in 0..k { for di in 0..k {
@@ -662,7 +667,7 @@ impl Rough {
         let floor = f.base + allow - rise(0.0) as f32;
         let mut t = vec![f32::MIN; nx * ny];
         t.par_chunks_mut(nx).enumerate().for_each(|(cj, row)| {
-            if cancel.load(Ordering::Relaxed) { return; }
+            if check().is_err() { return; }
             let cj = cj as i32;
             for (ci, out) in row.iter_mut().enumerate() {
                 let ci = ci as i32;
@@ -675,9 +680,9 @@ impl Rough {
                 *out = m;
             }
         });
-        if cancel.load(Ordering::Relaxed) { return None; }
+        check()?;
         let min_t = t.iter().copied().fold(f32::MAX, f32::min);
-        Some(Rough { ox: f.x((i0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, oy: f.y((j0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, gc, nx, ny, t, min_t })
+        Ok(Rough { ox: f.x((i0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, oy: f.y((j0 + k / 2) as i64) - if k.is_multiple_of(2) { 0.5 * f.g } else { 0.0 }, gc, nx, ny, t, min_t })
     }
     pub fn x(&self, ci: usize) -> f64 { self.ox + ci as f64 * self.gc }
     pub fn y(&self, cj: usize) -> f64 { self.oy + cj as f64 * self.gc }

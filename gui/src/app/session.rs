@@ -97,8 +97,7 @@ impl App {
         self.doc.saved_data = None; self.ui.win.compare = false; self.ui.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
-        // `sync_tools`/`sync_machine` may have changed the project; the bump below covers them either way
-        self.doc.clear_dirty();
+        // `sync_tools`/`sync_machine` may have changed the project; `set_dirty` bumps `edit_ver` either way
         self.doc.set_dirty(n > 0);
     }
 

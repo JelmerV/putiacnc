@@ -157,6 +157,6 @@ mod tests {
         b.open(&path);
         b.apply_workspace(&ws);
         assert_eq!(b.capture_workspace(), ws, "applying a workspace and capturing it again changes nothing");
-        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

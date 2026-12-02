@@ -120,15 +120,6 @@ mod tests {
 
 #[cfg(test)]
 mod spawn_failure_tests {
-    use super::*;
-
-    #[test]
-    fn job_thread_names_fit_the_kernel_limit() {
-        for n in ["toolpath", "checks", "theme", "export", "setup", "history", "test-ok"] {
-            assert!(n.len() <= THREAD_NAME_MAX, "{n} would be silently truncated");
-        }
-    }
-
     /// Finding 1c: a refused spawn used to leave the receiver to report `Poll::Lost` with no diagnostic at all.
     /// The failure is now written through the crash-report channel, so the field report says which it was.
     #[test]

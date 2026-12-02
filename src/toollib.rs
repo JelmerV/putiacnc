@@ -45,11 +45,11 @@ pub fn category(shape: &str) -> (usize, &'static str) {
 pub fn has_angle(shape: &str) -> bool { matches!(shape, "vbit" | "engrave" | "taper") }
 
 fn base36(mut n: u64) -> String {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     if n == 0 { return "0".into(); }
-    let mut v = vec![];
-    while n > 0 { v.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]); n /= 36; }
-    v.reverse();
-    String::from_utf8_lossy(&v).into_owned()
+    let mut v = Vec::new();
+    while n > 0 { v.push(DIGITS[(n % 36) as usize] as char); n /= 36; }
+    v.into_iter().rev().collect()
 }
 
 /// Unique-enough id (time + counter), e.g. `tmgx3k2a1`.

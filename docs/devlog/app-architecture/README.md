@@ -28,7 +28,7 @@ The order relative to the [toolpath-pipeline](../toolpath-pipeline/README.md) sp
 | [5c: libraries](phase-5c-libraries.md) | `Libraries` out of `App` | | no behaviour change; allowlist 100 → 89 | done |
 | [5d: tool windows](phase-5d-tool-windows.md) | `ToolWindows` out of `App` (`OffsetTool`, `CombineTool`, `AlignTool` grouped) | | no behaviour change; allowlist 89 → 81 | done |
 | [5e: canvas & chrome](phase-5e-canvas-chrome.md) | `CanvasState` and `Chrome` out of `App` (`App` now 8 part fields) | | no behaviour change; allowlist 81 → 67 | done |
-| [6: lints](phase-6-lints.md) | `unwrap_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | done |
+| [6: lints](phase-6-lints.md) | `unwrap_used` and `expect_used` denied outside tests, `total_cmp`, two crate-wide `allow`s removed | | clippy clean; goldens unchanged | done |
 
 Next: none (all phases complete; `src/toolpath.rs` keeps its local `#[allow(clippy::unwrap_used)]` until the [toolpath-pipeline](../toolpath-pipeline/README.md) sprint moves it).
 
@@ -54,11 +54,11 @@ Next: none (all phases complete; `src/toolpath.rs` keeps its local `#[allow(clip
 - **Startup scene hooks**: `gui/src/scenes.rs` (`Scenes::from_env`, `App::with`).
 - **Parts of `App`**:
   - `gui/src/app/document.rs` (`Document`, zero `egui`)
-  - `gui/src/app/toolpaths.rs` (`Toolpaths`, clamp hits via `src/checks.rs::clamp_hits`)
+  - `gui/src/app/toolpaths.rs` (`Toolpaths`, `ToolpathState`, `ToolpathJobs`, `ExportJobs`, `Findings`, clamp hits via `src/checks.rs::clamp_hits`)
   - `gui/src/app/libraries.rs` (`Libraries`)
   - `gui/src/app/tool_windows.rs` (`ToolWindows`, `OffsetTool`, `CombineTool`, `AlignTool`)
-  - `gui/src/app/canvas_state.rs` (`CanvasState`)
-  - `gui/src/app/chrome.rs` (`Chrome`)
+  - `gui/src/app/canvas_state.rs` (`CanvasState`, `Overlays`, `SnapGrid`, `ShapeOptions`)
+  - `gui/src/app/chrome.rs` (`Chrome`, `Windows`)
 - **Clippy & architecture lints**: `clippy.toml`, `gui/src/app_lint.rs`.
 
 ## Open problems carried forward
