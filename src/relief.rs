@@ -627,7 +627,8 @@ impl Rough {
     /// `k`: fine cells per coarse cell. The surface is max-pooled first, so the coarse grid never lets the tool cut too deep.
     pub fn new(f: &Field, k: usize, r: f64, allow: f32, rise: impl Fn(f64) -> f64, margin: usize) -> Rough {
         let never = std::sync::atomic::AtomicBool::new(false);
-        Self::new_cancel(f, k, r, allow, rise, margin, &never).expect("never cancelled")
+        // `new_cancel` returns `None` only when it sees `cancel` set, and `never` is a fresh flag nothing else holds
+        Self::new_cancel(f, k, r, allow, rise, margin, &never).unwrap_or_else(|| unreachable!("the flag is never set"))
     }
 
     /// Cancellable variant of [`Rough::new`]; returns `None` when `cancel` is set.

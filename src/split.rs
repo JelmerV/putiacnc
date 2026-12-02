@@ -124,8 +124,9 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
         crate::shapes::retain_operation_geometry(&mut d,&keep.iter().copied().collect::<Vec<_>>(),false);
         for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = "online".into(); o.p.pause = None; }
-        // a pause after the last operation is the end of the file
-        let last = *g.last().expect("a group has an operation");
+        // a pause after the last operation is the end of the file. `groups` never yields an empty group (each one is
+        // built from at least one operation), so there is nothing to generate for one that somehow is.
+        let Some(&last) = g.last() else { continue };
         let after = d.ops[last].p.pause.take().map(|m| if m.trim().is_empty() { format!("Operation {} done: resume when ready", last + 1) } else { m });
         let mut out = generate(&d, units)?;
         out.notes.retain(|x| !crate::toolpath::is_no_shapes_note(x));

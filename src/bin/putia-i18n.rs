@@ -5,7 +5,7 @@
 //!   putia-i18n review <code> [file.csv]   write a table to read a translation in a spreadsheet: where each text is, the English, the translation,
 //!                                         and an empty Correction column (default file: <code>-review.csv)
 //!   putia-i18n apply <code> <file.csv>    put the filled Correction cells of such a table into locales/<code>.json
-#![deny(clippy::unwrap_used)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
 use putiacnc_core::i18n_tools::{check, scan, sync_json, template_json};
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -42,14 +42,23 @@ const I32_LIMIT: i64 = (1 << 29) - 1;
 fn max_abs(paths: &[Path]) -> i64 { paths.iter().flatten().map(|q| q[0].saturating_abs().max(q[1].saturating_abs())).max().unwrap_or(0) }
 
 /// The two integer engines, with the conversions from and to the crate's i64 points.
-trait Engine: OverlayInt + TryFrom<i64> + Into<i64> {}
-impl Engine for i32 {}
-impl Engine for i64 {}
+trait Engine: OverlayInt + TryFrom<i64> + Into<i64> {
+    /// The value clamped into this engine's range, so a coordinate the caller failed to reject becomes a far-away point
+    /// instead of a panic in the middle of a boolean operation.
+    fn saturating(v: i64) -> Self;
+}
+impl Engine for i32 {
+    fn saturating(v: i64) -> Self { v.clamp(i32::MIN as i64, i32::MAX as i64) as i32 }
+}
+impl Engine for i64 {
+    fn saturating(v: i64) -> Self { v }
+}
 
+/// The paths as engine points. A coordinate outside `I`'s range is clamped rather than asserted: every caller already
+/// rejects a path whose magnitude reaches `LIMIT`, so the clamp never runs, and it keeps a mis-sized engine choice from
+/// turning into a panic inside the geometry engine.
 fn to_int<I: Engine>(paths: &[Path]) -> Vec<Vec<IntPoint<I>>> {
-    // callers check the range first, so the conversion never fails
-    let cv = |v: i64| I::try_from(v).ok().expect("coordinate checked against the engine's range");
-    paths.iter().map(|p| p.iter().map(|q| IntPoint::new(cv(q[0]), cv(q[1]))).collect()).collect()
+    paths.iter().map(|p| p.iter().map(|q| IntPoint::new(I::saturating(q[0]), I::saturating(q[1]))).collect()).collect()
 }
 
 /// Rings smaller than this (square units: 0.0001 mm², a square of 10 µm) are dropped from every result. An offset or a boolean
@@ -248,5 +257,19 @@ mod tests {
         let (fa, fb) = (vec![sq(far, far, far + 10_000, far + 10_000)], vec![sq(far + 5_000, far + 5_000, far + 15_000, far + 15_000)]);
         assert!((net(boolean(BoolKind::Intersect, &fa, &fb)) - 25.0).abs() < 1e-6);
         assert!((area(&offset(&fa, -1000.0, 10.0)[0]) / 1e6 - 64.0).abs() < 0.1);
+    }
+
+    /// `to_int` used to assert that every coordinate fit the engine, which made a caller that failed to reject an
+    /// out-of-range path panic inside the geometry engine. It clamps instead, so the conversion is total.
+    #[test]
+    fn to_int_clamps_instead_of_panicking() {
+        let huge = vec![vec![[i64::MAX, i64::MIN], [0, 0]]];
+        let as_i32 = to_int::<i32>(&huge);
+        assert_eq!(as_i32[0][0].x, i32::MAX);
+        assert_eq!(as_i32[0][0].y, i32::MIN);
+        assert_eq!(as_i32[0][1].x, 0);
+        let as_i64 = to_int::<i64>(&huge);
+        assert_eq!(as_i64[0][0].x, i64::MAX);
+        assert_eq!(as_i64[0][0].y, i64::MIN);
     }
 }

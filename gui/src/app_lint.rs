@@ -399,13 +399,17 @@ fn no_unwrap_outside_tests_and_toolpath() {
         clippy_toml.contains("allow-unwrap-in-tests = true"),
         "clippy.toml must enable allow-unwrap-in-tests = true"
     );
+    assert!(
+        clippy_toml.contains("allow-expect-in-tests = true"),
+        "clippy.toml must enable allow-expect-in-tests = true"
+    );
 
     for crate_root in crate_roots(&repo_root) {
         let src = std::fs::read_to_string(repo_root.join(&crate_root))
             .unwrap_or_else(|e| panic!("cannot read {crate_root}: {e}"));
         assert!(
-            src.contains("#![deny(clippy::unwrap_used)]"),
-            "{crate_root} must declare #![deny(clippy::unwrap_used)]"
+            src.contains("#![deny(clippy::unwrap_used, clippy::expect_used)]"),
+            "{crate_root} must declare #![deny(clippy::unwrap_used, clippy::expect_used)]"
         );
         assert!(
             !src.contains("clippy::too_many_arguments") && !src.contains("clippy::type_complexity"),
@@ -441,6 +445,33 @@ fn no_unwrap_outside_tests_and_toolpath() {
 
     assert!(core_hits.is_empty(), "production .unwrap() in core outside src/toolpath.rs:\n{}", core_hits.join("\n"));
     assert!(gui_hits.is_empty(), "production .unwrap() in gui:\n{}", gui_hits.join("\n"));
+}
+
+/// The `expect_used` half of [`no_unwrap_outside_tests_and_toolpath`]. The lint attributes are asserted above, but a
+/// `#[allow(clippy::expect_used)]` on a module, or a crate root that loses the attribute, would quietly restore the
+/// panics this sprint removed, so the source is scanned as well. `.expect("reason")` stays legal in tests, and
+/// `toolpath/` keeps its `unwrap_used` exemption from the toolpath-pipeline sprint — but not an `expect_used` one.
+#[test]
+fn no_expect_outside_tests() {
+    let mut hits = Vec::new();
+    for (root, test_only) in [(core_src(), CORE_TEST_ONLY), (gui_src(), GUI_TEST_ONLY)] {
+        let mut files = Vec::new();
+        collect_rs(&root, &mut files);
+        files.sort();
+        for f in files {
+            let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+            if test_only.contains(&rel.as_str()) { continue; }
+            let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
+            for line in find_pattern(&clean, ".expect(") {
+                hits.push(format!("{rel}:{line}"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "production .expect() (a panic) in:\n{}\nuse Result/Option combinators, or `unwrap_or*` when there is a sensible value",
+        hits.join("\n")
+    );
 }
 
 /// Finding 2c: [`crate::app::Chrome::new`] and [`crate::app::Toolpaths::new`] are long field-by-field initializers.

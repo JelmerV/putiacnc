@@ -5,7 +5,7 @@
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 #![allow(clippy::needless_range_loop, clippy::field_reassign_with_default, clippy::explicit_counter_loop, clippy::manual_clamp, clippy::while_let_loop, clippy::neg_cmp_op_on_partial_ord)]
-#![deny(clippy::unwrap_used)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
 mod about;
 mod setup;
 mod units;

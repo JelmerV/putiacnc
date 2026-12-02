@@ -1443,8 +1443,11 @@ fn simplify_screen_pts(pts: &mut Vec<Pos2>, tol_px: f32) {
             write += 1;
         }
     }
-    pts[write] = *pts.last().expect("non-empty polyline");
-    pts.truncate(write + 1);
+    // the guard above means `pts` holds at least three points, so its last is the end of the polyline
+    if let Some(&end) = pts.last() {
+        pts[write] = end;
+        pts.truncate(write + 1);
+    }
 }
 
 /// Draws 2D toolpath moves using a cached, pre-tessellated `egui::Mesh` (Step 3 of Phase 3b):

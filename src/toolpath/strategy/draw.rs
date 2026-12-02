@@ -169,7 +169,9 @@ impl Strategy for Draw {
                     let l = (p[0] - q[0]).hypot(p[1] - q[1]).max(1e-12);
                     back = [(p[0] - q[0]) / l, (p[1] - q[1]) / l];
                 }
-                here = *v.last().expect("a stroke has points");
+                // a stroke is a start and an end at the least (`strokes` is built from two-point segments)
+                let Some(&end) = v.last() else { continue };
+                here = end;
             }
         }
         if pen_down { b.rapid(None, None, Some(up), MoveKind::Retract); }
@@ -234,7 +236,8 @@ fn dedupe_edges(strokes: Vec<(Vec<[f64; 2]>, bool)>) -> Vec<(Vec<[f64; 2]>, bool
         used[s0] = true;
         let mut v = vec![a, b];
         loop {
-            let here = *v.last().expect("a chain has points");
+            // `v` starts with `a` and `b` and only ever grows, so it always has a last point
+            let Some(&here) = v.last() else { break };
             let next = at[&key(here)].iter().copied().find(|&i| !used[i]);
             let Some(i) = next else { break };
             if at[&key(here)].len() != 2 { break; }
@@ -242,7 +245,7 @@ fn dedupe_edges(strokes: Vec<(Vec<[f64; 2]>, bool)>) -> Vec<(Vec<[f64; 2]>, bool
             let (p, q) = segs[i];
             v.push(if key(p) == key(here) { q } else { p });
         }
-        let closed = v.len() > 3 && key(v[0]) == key(*v.last().expect("a chain has points"));
+        let closed = v.len() > 3 && v.last().is_some_and(|last| key(v[0]) == key(*last));
         out.push((v, closed));
     }
     out

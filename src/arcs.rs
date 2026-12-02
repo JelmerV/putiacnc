@@ -103,18 +103,20 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
     while i < items.len() {
         // collect a run of plain cutting moves starting here
         run.clear();
+        let mut run_from: Option<[f64; 2]> = None;
         if let Some(start) = pos {
             let mut cur = start;
             let mut j = i;
             while j < items.len() {
                 match items[j] {
                     // a feed change in the middle of a run starts a new run
-                    Item::Cut { x, y, f } if !(j > i && f) => { let pt = [x.unwrap_or(cur[0]), y.unwrap_or(cur[1])]; run.push(pt); cur = pt; j += 1; }
+                    Item::Cut { x, y, f } if !(j > i && f) => { if run.is_empty() { run_from = Some(start); } let pt = [x.unwrap_or(cur[0]), y.unwrap_or(cur[1])]; run.push(pt); cur = pt; j += 1; }
                     _ => break,
                 }
             }
         }
-        if run.len() < 3 {
+        // `run_from` is `Some` exactly when the run is non-empty, so a run long enough to fit an arc always has its start
+        let Some(start) = run_from.filter(|_| run.len() >= 3) else {
             let (x, y) = items[i].xy();
             let mut p = pos.unwrap_or([f64::NAN, f64::NAN]);
             if x.is_some() || y.is_some() {
@@ -124,8 +126,7 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
             }
             i += 1;
             continue;
-        }
-        let start = pos.expect("arc run only starts after a finite position");
+        };
         let mut pts: Vec<[f64; 2]> = Vec::with_capacity(run.len() + 1);
         pts.push(start);
         pts.extend_from_slice(&run);
@@ -153,7 +154,7 @@ pub fn fit_items_from(items: &[Item], start: Option<[f64; 2]>, dec: usize, k: f6
             if !written { a += 1; }
         }
         i += run.len();
-        pos = Some(*pts.last().expect("pts always includes start"));
+        pos = pts.last().copied();
     }
     out
 }
@@ -239,6 +240,49 @@ mod tests {
         }
         v.push("G0 Z5".into());
         v
+    }
+
+    /// A feed change splits a run and both halves are fitted.
+    ///
+    /// `pos` used to be read back through `*pts.last().expect("pts always includes start")` and is `pts.last().copied()`
+    /// now. That change cannot be distinguished by a test, and deliberately so: the `expect` was unreachable (the run is
+    /// only collected inside `if let Some(start) = pos`, and `pts` is built from that start plus a non-empty run), so
+    /// replacing it alters no behaviour. What a test *can* pin is the surrounding behaviour the rewrite had to keep —
+    /// two runs across a feed change, an arc in each — which is what this does.
+    #[test]
+    fn a_feed_change_splits_the_run_and_both_halves_are_fitted() {
+        let n = 120;
+        let (r, cx, cy) = (12.0, 50.0, 40.0);
+        let pt = |i: usize| { let a = i as f64 / n as f64 * std::f64::consts::TAU; [cx + r * a.cos(), cy + r * a.sin()] };
+        let split = n / 2;
+        let mut items = vec![Item::Other { x: Some(pt(0)[0]), y: Some(pt(0)[1]) }];
+        for i in 1..=n {
+            let p = pt(i);
+            items.push(Item::Cut { x: Some(p[0]), y: Some(p[1]), f: i == split });
+        }
+        let arcs = fit_items_from(&items, Some(pt(0)), 3, 1.0, std::f64::consts::PI);
+        let firsts: Vec<usize> = arcs.iter().map(|a| a.first).collect();
+        assert!(arcs.iter().any(|a| a.first < split), "the run before the feed change is fitted: {firsts:?}");
+        assert!(arcs.iter().any(|a| a.first >= split), "and so is the run after it: {firsts:?}");
+    }
+
+    /// The run of cuts a fit needs used to take its start from `pos` with an `expect("arc run only starts after a
+    /// finite position")`. The invariant was real (a run is only collected inside `if let Some(start) = pos`), so this
+    /// is not a fixed bug: it is the same guarantee moved into the control flow, so the panic cannot be reintroduced by
+    /// a later edit that moves the collection. What *is* worth pinning is that the rewrite kept the loop's behaviour:
+    /// items before the position is known are stepped over one at a time, and a run after them is still fitted.
+    #[test]
+    fn items_before_a_known_position_are_stepped_over_and_the_next_run_is_fitted() {
+        // a circle whose first two items give no position at all, so `pos` stays `None` through them
+        let mut lines = vec!["; header".to_string(), "M3 S100".to_string()];
+        lines.extend(circle_lines(50.0, 40.0, 12.0, 120));
+        let (out, n) = fit_arcs(&lines, 3, 1.0);
+        // the two position-less lines are passed through untouched
+        assert_eq!(out[0], "; header");
+        assert_eq!(out[1], "M3 S100");
+        // and the circle after them is still fitted, which is what a broken `i`/`continue` would lose
+        assert!((2..=6).contains(&n), "{n} arcs after the skipped items");
+        assert!(out.iter().any(|l| l.starts_with("G3 ")), "counter-clockwise");
     }
 
     #[test]

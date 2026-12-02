@@ -2,7 +2,9 @@
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 #![allow(clippy::needless_range_loop, clippy::field_reassign_with_default, clippy::explicit_counter_loop, clippy::manual_clamp, clippy::while_let_loop, clippy::neg_cmp_op_on_partial_ord)]
-#![deny(clippy::unwrap_used)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
+// `toolpath/` is the G-code pipeline: a panic there costs the user their program, so the two panic lints are enforced
+// on it as well rather than exempted.
 pub mod arcs;
 pub mod arrays;
 pub mod i18n;
@@ -51,6 +53,8 @@ pub mod linetext;
 pub mod text;
 pub mod toollib;
 // `src/toolpath.rs` waits until the toolpath-pipeline sprint moves it (see docs/devlog/app-architecture/spec.md).
+// Only `unwrap_used` is exempted: `expect_used` is enforced here too, because a panic in the G-code pipeline costs the
+// user their program.
 #[allow(clippy::unwrap_used)]
 pub mod toolpath;
 pub mod trim;

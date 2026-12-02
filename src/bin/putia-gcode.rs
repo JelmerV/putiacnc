@@ -1,7 +1,7 @@
 //! `putia-gcode`: a PutiaCNC project written as G-code with its machine's post, from the command line; and `--check-post`, which lints
 //! a post package and prints the test program it writes. Errors go to stderr with exit code 1 (2 for a wrong command line), and no
 //! file is written then.
-#![deny(clippy::unwrap_used)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
 use putiacnc_core::pieces::{file_suffix, generate_parts};
 use putiacnc_core::{load_project, machines, Units};
 use std::io::Write;

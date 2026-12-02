@@ -49,7 +49,7 @@ fn base36(mut n: u64) -> String {
     let mut v = vec![];
     while n > 0 { v.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]); n /= 36; }
     v.reverse();
-    String::from_utf8(v).expect("base36 digits are ASCII")
+    String::from_utf8_lossy(&v).into_owned()
 }
 
 /// Unique-enough id (time + counter), e.g. `tmgx3k2a1`.
