@@ -125,6 +125,11 @@ The program is called `putiacnc`. Your tool and machine libraries are stored per
 - **macOS disk image** (universal, Apple silicon and Intel): `packaging/build-dmg.sh` on a Mac.
 - **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `Cargo.lock`) on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the three files and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
+- **Flatpak:** the manifest is `packaging/io.github.jelmerv.putiacnc.yml`. Build and install it by hand with
+  `flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml`, and try the built
+  tree with `flatpak-builder --run build-dir /app/bin/putiacnc` (see [docs/flatpak.md](docs/flatpak.md)). It has not been
+  built with `flatpak-builder` yet; submitting it to Flathub (a pull request to `flathub/io.github.jelmerv.putiacnc`) is a
+  separate step the maintainer does after that.
 - The app icon is in `assets/` (`putiacnc.svg`, PNGs from 16 to 512 px, and `putiacnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
 

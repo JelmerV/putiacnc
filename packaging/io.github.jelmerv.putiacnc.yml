@@ -1,0 +1,64 @@
+# Flatpak manifest for PutiaCNC. Build with:
+#   flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml
+# This manifest has NOT been built or run with flatpak-builder yet (it was written on a machine
+# without flatpak-builder). See docs/flatpak.md.
+id: io.github.jelmerv.putiacnc
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: putiacnc
+sdk-extensions:
+  # Not part of the base runtime; needed for ureq/native-tls (openssl, openssl-sys in Cargo.lock).
+  - org.freedesktop.Sdk.openSSL
+finish-args:
+  # Display: Wayland first, X11 through XWayland otherwise.
+  - --socket=wayland
+  - --socket=fallback-x11
+  # The 3D preview and the egui renderer reach the GPU through OpenGL.
+  - --device=dri
+  # Project files, the tool library and the machine library are the user's own files,
+  # so the app needs the home directory. See docs/flatpak.md.
+  - --filesystem=home
+  # "Help -> Check for updates" and the About links open the system browser/downloader.
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  # The egui app. The runtime already carries X11, Wayland, XKBcommon, OpenGL and fontconfig;
+  # OpenSSL comes from the openSSL sdk-extension plus vendored-openssl, because the build is
+  # sandboxed and offline.
+  - name: putiacnc
+    buildsystem: simple
+    build-options:
+      release: true
+      offline: true
+    build-commands:
+      - cargo --offline build --release --locked -p putiacnc-gui
+      - install -Dm755 target/release/putiacnc /app/bin/putiacnc
+      - install -Dm644 LICENSE /app/share/licenses/putiacnc/LICENSE
+      - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/putiacnc/THIRD-PARTY-LICENSES.txt
+    cleanup:
+      - /share/cargo
+      - /target
+    sources:
+      # The git tag v0.8.0 must exist for the build to work; it is the release this manifest builds.
+      - type: git
+        url: https://github.com/JelmerV/putiacnc.git
+        tag: v0.8.0
+
+  # Desktop entry, AppStream metadata, the MIME type for project files and the icons.
+  - name: putiacnc-metadata
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 packaging/io.github.jelmerv.putiacnc.desktop
+        /app/share/applications/io.github.jelmerv.putiacnc.desktop
+      - install -Dm644 packaging/io.github.jelmerv.putiacnc.metainfo.xml
+        /app/share/metainfo/io.github.jelmerv.putiacnc.metainfo.xml
+      - install -Dm644 packaging/putiacnc-project.xml
+        /app/share/mime/packages/putiacnc-project.xml
+      - for s in 16 24 32 48 64 128 256 512; do
+          install -Dm644 "assets/icons/putiacnc-$s.png"
+            "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.putiacnc.png";
+        done
+    sources:
+      - type: git
+        url: https://github.com/JelmerV/putiacnc.git
+        tag: v0.8.0

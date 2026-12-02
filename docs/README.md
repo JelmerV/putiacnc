@@ -6,6 +6,7 @@
 | [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |
 | [`testing.md`](testing.md) | The tests, the golden files, screenshots with `scripts/shot.sh` | contributors |
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
+| [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`devlog/`](devlog/README.md) | One folder per sprint: its spec, what each phase did, found and left for the next one, and the prompts; the index lists the sprints with their dates and status | contributors |
 | [`devlog/post-processors-and-machines/`](devlog/post-processors-and-machines/README.md) | Pluggable post-processors and machines (done, shipped in v0.8.0): [`spec.md`](devlog/post-processors-and-machines/spec.md), the phase logs | contributors |
 | [`devlog/i18n/`](devlog/i18n/README.md) | The translated interface (v0.7.0): [`plan.md`](devlog/i18n/plan.md) | contributors |
