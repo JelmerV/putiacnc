@@ -6,9 +6,9 @@ first target was the TX-35 tool changer: rack slots in `M06 T#`, `G43 H#` after 
 Up to phase 4c the phase logs were one file, `docs/implementation-log.md`; its history is `git log -- docs/implementation-log.md`.
 The spec was `docs/post-processor-spec.md` until it moved here; `git log --follow spec.md` has its history.
 
-**Status: done, shipped in v0.8.0.** The last gate, phase 4c's, passed on 28 Nov 2026 (no G-code changed; the app's export and
+**Status through phase 4c: shipped in v0.8.0.** The phase 4c gate passed on 28 Nov 2026 (no G-code changed; the app's export and
 `putia-gcode`'s are the same bytes for the TX-35); the pre-release cleanup that followed is logged at the end of
-[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup). Phase 5 is implemented on the Rhai feature branch. Phase 6 remains open.
+[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup). Phase 5 is implemented in a draft pull request. Phase 6 remains open. [Draft PR #29](https://github.com/JelmerV/putiacnc/pull/29)
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 

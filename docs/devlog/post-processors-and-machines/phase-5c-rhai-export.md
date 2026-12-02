@@ -13,7 +13,8 @@ read-back path requires no changes for scripts.
 
 A CLI run of the TX-35 two-tool fixture with a scripted tool handler emitted 306 lines, including
 M06T11 and M06T10 with their G43 offsets. The script's note appeared on stderr and the NC file matched
-the template golden byte for byte.
+the template golden byte for byte. All eight legacy NC snapshots also matched without the golden
+test's rounding tolerance.
 
 The GUI code has two explicit string conversions in existing Post tab messages. Rhai's string dependency
 adds a concatenation overload, so the existing expressions need an explicit `&str`. The Test post window
