@@ -22,7 +22,8 @@ runs for the same PR or branch when a new one starts.
   Open `golden-files.txt` and `golden.patch` in **workspace-diagnostics** for
   the full list and line-by-line diff, including the matrix files marked
   binary by Git's default diff settings. A PR is compared with its event
-  base and a push with the previous tip. The golden assertions still run
+  base, a push with the previous tip and a manual run with the first parent.
+  The golden assertions still run
   normally. Explain every intentional golden change in the commit and review
   its diff as described in [AGENTS.md](../../AGENTS.md).
 
@@ -33,11 +34,12 @@ reduce build and cache size while retaining source locations for backtraces.
 For a focused local loop, run `cargo test --locked -p putiacnc-core`,
 `cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
 
-From the repository, find your run by branch, check its conclusion, then open
-the summary or download its diagnostics. Use the run ID for subsequent
-commands so they refer to the commit you intend to inspect.
+Push to an open PR to start the checks automatically, or dispatch them for a
+pushed branch. Find your branch and commit in the run list, then use its run ID
+to check the conclusion, open the summary or download diagnostics.
 
 ```sh
+gh workflow run ci.yml --ref BRANCH
 gh run list --workflow ci.yml --limit 20
 gh run watch RUN_ID --exit-status
 gh run view RUN_ID --web
