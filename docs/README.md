@@ -9,6 +9,7 @@
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
+| [`macos-notarization.md`](macos-notarization.md) | How the macOS dmg would be signed with a Developer ID and notarized, what that costs, and the ad-hoc fallback | maintainers |
 | [`devlog/`](devlog/README.md) | One folder per sprint: its spec, what each phase did, found and left for the next one, and the prompts; the index lists the sprints with their dates and status | contributors |
 | [`devlog/post-processors-and-machines/`](devlog/post-processors-and-machines/README.md) | Pluggable post-processors and machines (done, shipped in v0.8.0): [`spec.md`](devlog/post-processors-and-machines/spec.md), the phase logs | contributors |
 | [`devlog/i18n/`](devlog/i18n/README.md) | The translated interface (v0.7.0): [`plan.md`](devlog/i18n/plan.md) | contributors |
