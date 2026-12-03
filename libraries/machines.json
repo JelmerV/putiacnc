@@ -8,7 +8,7 @@
    "z": 155,
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
-   "note": "The maker's page gives the travel in inches (24.53 in x 24.53 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied. The stiffness is our own estimate.",
+   "note": "The maker's page gives the travel in inches (24.53 in x 24.53 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
    "post": "builtin:grbl"
   },
   {
@@ -19,7 +19,7 @@
    "z": 155,
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
-   "note": "The maker's page gives the travel in inches (48.7 in x 24.53 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied. The stiffness is our own estimate.",
+   "note": "The maker's page gives the travel in inches (48.7 in x 24.53 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
    "post": "builtin:grbl"
   },
   {
@@ -30,7 +30,7 @@
    "z": 155,
    "rigid": "medium",
    "source": "https://carbide3d.com/shapeoko/shapeoko5pro-specs/",
-   "note": "The maker's page gives the travel in inches (48.7 in x 48.7 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied. The stiffness is our own estimate.",
+   "note": "The maker's page gives the travel in inches (48.7 in x 48.7 in, and 6.1 in of Z; converted here at 25.4 mm to the inch) but not the speeds or the controller; GRBL is confirmed by Carbide 3D's support channels, not by the page. No spindle is supplied.",
    "post": "builtin:grbl"
   },
   {
@@ -43,7 +43,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.foxalien.com/products/cnc-router-machine-4040-xe",
-   "note": "The maker's product page for this model could not be read (the URL now serves the shop's front page), so the travel, speed and spindle figures could not be re-checked and are left as they were. The stiffness is our own estimate. The acceleration is from a published settings listing, not the page.",
+   "note": "The maker's product page for this model could not be read (the URL now serves the shop's front page), so the travel, speed and spindle figures could not be re-checked and are left as they were. The acceleration is from a published settings listing, not the page.",
    "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://hisnhershandcrafted.myshopify.com/blogs/the-blog/foxalien-cnc-default-grbl-settings"
@@ -72,7 +72,7 @@
    "rapid": 5000,
    "rigid": "light",
    "source": "https://foxalien.com/products/cnc-router-machine-xe-pro",
-   "note": "The specification block gives the working area as 400 x 400 x 95 mm, the max speed as 5000 mm/min and a 400 W spindle, and says the frame is metal (metal frame and MDF spoilboard) with Nema23 76 mm closed-loop steppers. The page publishes no spindle speed, so there is none here. It says the machine is still based on open-source GRBL. The stiffness is our own estimate.",
+   "note": "The specification block gives the working area as 400 x 400 x 95 mm, the max speed as 5000 mm/min and a 400 W spindle, and says the frame is metal (metal frame and MDF spoilboard) with Nema23 76 mm closed-loop steppers. The page publishes no spindle speed, so there is none here. It says the machine is still based on open-source GRBL.",
    "post": "builtin:grbl"
   },
   {
@@ -84,7 +84,7 @@
    "rapid": 10000,
    "rigid": "light",
    "source": "https://foxalien.com/products/cnc-router-masuter-3s-with-8040-extension-bundle-kit",
-   "note": "The specification block gives the working area as 400 x 400 x 95 mm, the max speed as 10000 mm/min and a 400 W spindle, and says the frame is metal with closed-loop steppers. The page publishes no spindle speed, so there is none here. It does not name the firmware; GRBL is assumed. The stiffness is our own estimate.",
+   "note": "The specification block gives the working area as 400 x 400 x 95 mm, the max speed as 10000 mm/min and a 400 W spindle, and says the frame is metal with closed-loop steppers. The page publishes no spindle speed, so there is none here. It does not name the firmware; GRBL is assumed.",
    "post": "builtin:grbl"
   },
   {
@@ -96,7 +96,7 @@
    "rapid": 5000,
    "rigid": "medium",
    "source": "https://www.foxalien.com/products/2025-new-cnc-router-machine-xe-ultra",
-   "note": "The page gives two workspace figures: the headline says 33 x 33 x 4.72 in (about 838 x 838 x 120 mm, the figure used here) and the specification block says an active workspace of 840 x 840 x 120 mm; the description says 800 x 800 mm. The specification block also gives the max moving speed as 5000 mm/min and says the frame is a 46 x 80 mm aluminium extrusion with ball screws and HG-15 linear rails. No spindle is supplied, so there is no spindle speed. The page gives a 32-bit control board but does not name the firmware; GRBL is assumed. The stiffness is our own estimate.",
+   "note": "The page gives two workspace figures: the headline says 33 x 33 x 4.72 in (about 838 x 838 x 120 mm, the figure used here) and the specification block says an active workspace of 840 x 840 x 120 mm; the description says 800 x 800 mm. The specification block also gives the max moving speed as 5000 mm/min and says the frame is a 46 x 80 mm aluminium extrusion with ball screws and HG-15 linear rails. No spindle is supplied, so there is no spindle speed. The page gives a 32-bit control board but does not name the firmware; GRBL is assumed.",
    "post": "builtin:grbl"
   },
   {
@@ -320,7 +320,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.nymolabs.com/products/nymolabs-6040-cnc-router-machine",
-   "note": "The specification table gives the work area as 610 x 410 x 120 mm, the max rapid feedrate as 4800 mm/min and the spindle as a 710 W ER11 trim router adjustable from 7000 to 30000 RPM (30000 is the top of the range). The page names the firmware (open-source Grbl v1.1). It publishes no acceleration. The stiffness is our own estimate.",
+   "note": "The specification table gives the work area as 610 x 410 x 120 mm, the max rapid feedrate as 4800 mm/min and the spindle as a 710 W ER11 trim router adjustable from 7000 to 30000 RPM (30000 is the top of the range). The page names the firmware (open-source Grbl v1.1). It publishes no acceleration.",
    "post": "builtin:grbl"
   },
   {
@@ -333,7 +333,7 @@
    "rpm_max": 30000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nbs-6050-pro-cnc-router-machine",
-   "note": "The specification table gives the work area as 615 x 504 x 117 mm and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here); the page's title says 600x500 mm, so the table's figure is the one used. The spindle is a 710 W ER11 with variable speed 7000-30000 RPM (the table says 0-30,000 RPM; 30000 is the top). The page names the controller (GRBL). It publishes no acceleration. The stiffness is our own estimate.",
+   "note": "The specification table gives the work area as 615 x 504 x 117 mm and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here); the page's title says 600x500 mm, so the table's figure is the one used. The spindle is a 710 W ER11 with variable speed 7000-30000 RPM (the table says 0-30,000 RPM; 30000 is the top). The page names the controller (GRBL). It publishes no acceleration.",
    "post": "builtin:grbl"
   },
   {
@@ -346,7 +346,7 @@
    "rpm_max": 18000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nbs-6050-ultra-cnc-router-machine",
-   "note": "The specification table gives the work area as 615 x 504 x 117 mm and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here); the page's title says 600x500 mm, so the table's figure is the one used. The spindle is a 2.2 kW ER20 air-cooled spindle driven by a HuanYang VFD, 0-18000 RPM. The page names the controller (GRBL). It publishes no acceleration. The stiffness is our own estimate.",
+   "note": "The specification table gives the work area as 615 x 504 x 117 mm and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here); the page's title says 600x500 mm, so the table's figure is the one used. The spindle is a 2.2 kW ER20 air-cooled spindle driven by a HuanYang VFD, 0-18000 RPM. The page names the controller (GRBL). It publishes no acceleration.",
    "post": "builtin:grbl"
   },
   {
@@ -359,7 +359,7 @@
    "rpm_max": 18000,
    "rigid": "medium",
    "source": "https://www.nymolabs.com/products/nymolabs-nbs-1290-ultra-cnc-router-machine",
-   "note": "The specification table gives the work area as 1238 x 928 x 118 mm, which matches the page's own title, and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here). The spindle is a 2.2 kW ER20 air-cooled spindle driven by a HuanYang VFD, 0-18000 RPM. The page names the controller (GRBL). It publishes no acceleration. The stiffness is our own estimate.",
+   "note": "The specification table gives the work area as 1238 x 928 x 118 mm, which matches the page's own title, and the max rapid feedrate as 6221 mm/min on X and Y (4972 on Z; the X/Y figure is used here). The spindle is a 2.2 kW ER20 air-cooled spindle driven by a HuanYang VFD, 0-18000 RPM. The page names the controller (GRBL). It publishes no acceleration.",
    "post": "builtin:grbl"
   },
   {
