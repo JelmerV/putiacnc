@@ -121,7 +121,7 @@ fn vcarve_with_flat_tool_is_an_error() {
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
-    use putiacnc_core::model::{CustomFeeds, Machine, Operation, PlugPiece, ProjectData, Relief};
+    use putiacnc_core::model::{CustomFeeds, GridArray, Machine, Operation, PlugPiece, ProjectData, Relief};
     use putiacnc_core::post::Dialect;
     use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
     use putiacnc_core::post::PropValue;
@@ -412,6 +412,12 @@ mod matrix {
             // toolpath-pipeline phase 5: corner relief (dogbone and T-bone) on a pocket and an inside profile with 90° and 60° corners
             Case { slug: "opt-corners-dogbone", make: |_| corners_relief("dogbone"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             Case { slug: "opt-corners-tbone", make: |_| corners_relief("tbone"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // three-step-workflow phase 0: a mirrored shape keeps its start point (a start point on a profile; the mirror of the
+            // shape, not the old fraction, decides where the cut begins)
+            Case { slug: "opt-mirror-start", make: mirror_start, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // three-step-workflow phase 0: a 2 x 2 live grid array of a rectangle with a profile (evenly spaced tabs) and a pocket;
+            // the second column is mirrored left to right, so `arrays::expand` pins both the tab and the start-point mirroring
+            Case { slug: "live-array", make: live_array, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
         ]
     }
 
@@ -451,6 +457,8 @@ mod matrix {
     #[test] fn golden_opt_ramp_so_50() { check_case("opt-ramp-so-50"); }
     #[test] fn golden_opt_corners_dogbone() { check_case("opt-corners-dogbone"); }
     #[test] fn golden_opt_corners_tbone() { check_case("opt-corners-tbone"); }
+    #[test] fn golden_opt_mirror_start() { check_case("opt-mirror-start"); }
+    #[test] fn golden_live_array() { check_case("live-array"); }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
@@ -838,6 +846,48 @@ mod matrix {
         // Op 2: inside profile with 90° corners at (60, 15) and (60, 40), a 60° corner at (100, 15), and a 120° corner at top-right
         let top_right_x = 100.0 - 25.0 / 3.0_f64.sqrt();
         d.loops.push(shapes::new_poly(&[[60.0, 15.0], [100.0, 15.0], [top_right_x, 40.0], [60.0, 40.0]], true, 2).unwrap());
+        d.oid = 2; d.act = 1;
+        d
+    }
+
+    /// A profile with a start point, mirrored left to right in place (`shapes::mirror_selection`). The start is a fraction of the
+    /// way round the outline and the mirror turns the loop round, so the mirrored shape must carry the mirrored start point, not the
+    /// old fraction: without the fix the cut begins on the opposite edge (the second short side instead of the first).
+    fn mirror_start(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 6.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut p = shapes::default_op_params(&t3);
+        p.kind = "outside".into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
+        r.start = Some(0.2);
+        d.loops.push(r);
+        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        assert!(shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &[]));
+        d.oid = 1; d.act = 1;
+        d
+    }
+
+    /// A 2 x 2 live grid of a 40 x 30 mm rectangle with a profile (four evenly spaced tabs) and a pocket, the second column mirrored
+    /// left to right, and a start point on the rectangle. The copies are made by `arrays::expand`, so the mirrored column pins that a
+    /// copy's tabs and start point go with it.
+    fn live_array(_: Units) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 120.0; d.stock.h = 100.0; d.stock.t = 12.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut prof = shapes::default_op_params(&t3);
+        prof.kind = "outside".into(); prof.depth = 3.0; prof.pass_depth = Some(1.5); prof.ramp = false;
+        prof.tabs = true; prof.tab_n = Some(4.0); prof.tab_w = Some(5.0); prof.tab_h = Some(2.0);
+        let mut pocket = shapes::default_op_params(&t3);
+        pocket.kind = "pocket".into(); pocket.depth = 2.0; pocket.pass_depth = Some(2.0); pocket.ramp = false;
+        d.ops.push(Operation { name: String::new(), id: 1, p: prof });
+        d.ops.push(Operation { name: String::new(), id: 2, p: pocket });
+        let mut r = shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1);
+        r.add_operation(2);
+        r.start = Some(0.1);
+        d.loops.push(r);
+        putiacnc_core::arrays::create(&mut d, &[0], GridArray { cols: 2, rows: 2, sx: 10.0, sy: 10.0, mir_col_x: true, ..GridArray::default() });
         d.oid = 2; d.act = 1;
         d
     }
