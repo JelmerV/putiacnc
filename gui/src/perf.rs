@@ -13,7 +13,7 @@ use putiacnc_core::{model::Operation, shapes};
 /// A pocket of `n` circles on a grid, cut with a 1 mm tool at 20 % stepover in 0.5 mm passes: a lot of short moves.
 fn busy_project(n: usize) -> App {
     let mut a = App::new(None);
-    let d = &mut a.doc.project.data;
+    a.edit(None, |d| {
     d.stock.w = 300.0; d.stock.h = 200.0; d.stock.t = 12.0;
     d.tools[0].dia = 1.0; d.tools[0].so = 20.0; d.tools[0].pd = 0.5;
     let tool = d.tools[0].id.clone();
@@ -25,7 +25,7 @@ fn busy_project(n: usize) -> App {
         let (col, row) = (i % 18, i / 18);
         d.loops.push(shapes::new_circle([14.0 + col as f64 * 16.0, 14.0 + row as f64 * 16.0], 7.0, 1));
     }
-    a.touch();
+    });
     a
 }
 
@@ -152,7 +152,7 @@ fn grid_project(n: usize) -> App {
     let mut a = App::new(None);
     let cols = (n as f64).sqrt().ceil().max(1.0) as usize;
     let rows = n.div_ceil(cols);
-    let d = &mut a.doc.project.data;
+    a.edit(None, |d| {
     d.stock.w = (cols as f64 * 12.0 + 20.0).max(100.0);
     d.stock.h = (rows as f64 * 12.0 + 20.0).max(100.0);
     d.stock.t = 12.0;
@@ -169,8 +169,7 @@ fn grid_project(n: usize) -> App {
         let (x, y) = (10.0 + col as f64 * 12.0, 10.0 + row as f64 * 12.0);
         d.loops.push(shapes::new_rect([x, y], [x + 8.0, y + 8.0], 0.0, 1));
     }
-    putiacnc_core::ids::normalize(&mut a.doc.project.data);
-    a.touch();
+    });
     a
 }
 
@@ -223,7 +222,8 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let t0 = std::time::Instant::now();
         let _ = ctx.run(inp, |ctx| {
             egui::SidePanel::left("perf_obj").exact_width(394.0).show(ctx, |ui| {
-                crate::objlist::section(ui, &mut a.doc.project.data, &mut a.doc.sel, a.doc.edit_ver, &mut changed);
+                let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
+                a.doc.edit_continuous(None, |d| crate::objlist::section(ui, d, &mut sel, ver, &mut changed));
             });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);
@@ -238,9 +238,9 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     }
 
     // updating state: toolpath on screen is stale while a new one is pending
-    let saved_depth = a.doc.project.data.ops[0].p.depth;
-    a.doc.project.data.ops[0].p.depth = saved_depth + 1.0;
-    a.bump_edit_ver();
+    let saved_depth = a.doc.data().ops[0].p.depth;
+    a.edit(None, |d| { d.ops[0].p.depth = saved_depth + 1.0; });
+    a.after_doc_edit();
     a.tp.state.gen_pending = true;
     // prevent ui_frame from starting a background generation while measuring the stale-overlay frame
     let (_tx, job) = crate::jobs::Job::pending();
@@ -248,11 +248,11 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     let updating: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
     a.tp.jobs.gen_job = None;
     a.tp.state.gen_pending = false;
-    a.doc.project.data.ops[0].p.depth = saved_depth;
-    a.bump_edit_ver();
+    a.edit(None, |d| { d.ops[0].p.depth = saved_depth; });
+    a.after_doc_edit();
 
     // all shapes selected
-    a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let all_sel: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
 
     Split2d {
@@ -318,8 +318,8 @@ fn export_wait_baseline() {
     a.tp.state.checks.clear();
     a.tp.state.checks_ver = a.tp.state.out_ver;
     // Edit right before pressing Export: Export opens immediately without waiting for generation.
-    a.doc.project.data.stock.t += 1.0;
-    a.touch();
+    a.edit(None, |d| { d.stock.t += 1.0; });
+    a.after_doc_edit();
     let t0 = std::time::Instant::now();
     a.export_gcode_dialog();
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -352,8 +352,8 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
     // Capture the snapshot as pressing Export… does, then make an edit while the file dialog is open.
     let snap = a.capture_export_snapshot().expect("snapshot");
     a.tp.export.export_snap = Some(snap);
-    a.doc.project.data.ops[0].p.depth += 2.0;
-    a.touch();
+    a.edit(None, |d| { d.ops[0].p.depth += 2.0; });
+    a.after_doc_edit();
     a.export_gcode_dialog();
     assert!(a.ui.win.export);
 

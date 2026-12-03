@@ -12,7 +12,7 @@ impl Default for CornerTool { fn default() -> Self { CornerTool { open: false, c
 impl App {
     /// True when something in the selection has a corner to round (circles and ellipses do not).
     pub fn selection_has_corners(&self) -> bool {
-        self.doc.project.data.loops.iter().any(|l| self.doc.sel.contains(&l.id) && shapes::has_corners(l))
+        self.doc.data().loops.iter().any(|l| self.doc.selection().contains(&l.id) && shapes::has_corners(l))
     }
 
     /// Rounds or bevels every sharp corner of the selected shapes. Returns a message when nothing was done
@@ -20,8 +20,8 @@ impl App {
     pub fn corner_selection(&mut self, kind: CornerKind, size: f64) -> Option<String> {
         let mut changes: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::new();
         let (mut limited, mut corners) = (0, 0);
-        for idx in putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel) {
-            let l = &self.doc.project.data.loops[idx];
+        for idx in putiacnc_core::ids::positions(self.doc.data(), self.doc.selection()) {
+            let l = &self.doc.data().loops[idx];
             // a plain rectangle keeps being a rectangle: only its corner radius changes
             if kind == CornerKind::Fillet && l.rc.is_some_and(|r| r < 1e-9) {
                 let mut r = l.clone();
@@ -35,9 +35,8 @@ impl App {
             }
         }
         if changes.is_empty() { return Some(tr("There are no sharp corners in the selection.").into()); }
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
-        let d = &mut self.doc.project.data;
+        let texts = self.edit(Some(putiacnc_core::i18n::tr("Fillet and chamfer")), |d| {
         let mut by_id: std::collections::HashMap<u64, putiacnc_core::model::LoopData> = changes.into_iter().collect();
         let mut texts: Vec<i64> = Vec::new();
         for l in &mut d.loops {
@@ -54,7 +53,8 @@ impl App {
             for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) { l.grp = None; }
             d.groups.retain(|x| x.id != *g);
         }
-        self.touch();
+        texts
+        });
         let _ = corners;
         let mut note = String::new();
         if limited > 0 { note = tr_n(limited as u64, "{n} corner was too tight for that size and got the largest that fits.", "{n} corners were too tight for that size and got the largest that fits."); }
@@ -103,25 +103,25 @@ pub fn undercut_row(ui: &mut egui::Ui, lw: f32, undercut: &mut f64, dia: f64) {
 
 impl App {
     fn tool_dia(&self, id: &str) -> Option<f64> {
-        self.doc.project.data.tools.iter().find(|t| t.id == id && t.shape != "pen" && t.dia > 0.0).map(|t| t.dia)
+        self.doc.data().tools.iter().find(|t| t.id == id && t.shape != "pen" && t.dia > 0.0).map(|t| t.dia)
     }
 
     /// The cutter diameter of the operation the selected shapes are in (the first shape that is in one).
     pub fn sel_cutter_dia(&self) -> Option<f64> {
-        let d = &self.doc.project.data;
-        putiacnc_core::ids::positions(d, &self.doc.sel).into_iter().filter_map(|i| d.loops.get(i))
+        let d = self.doc.data();
+        putiacnc_core::ids::positions(d, self.doc.selection()).into_iter().filter_map(|i| d.loops.get(i))
             .find_map(|l| d.ops.iter().find(|o| l.uses_operation(o.id)).and_then(|o| self.tool_dia(&o.p.tool)))
     }
 
     /// The cutter diameter a new operation would start with: the last operation's tool, else the first cutter.
     pub fn inherited_cutter_dia(&self) -> Option<f64> {
-        let d = &self.doc.project.data;
+        let d = self.doc.data();
         d.ops.last().and_then(|o| self.tool_dia(&o.p.tool)).or_else(|| d.tools.iter().find(|t| t.shape != "pen" && t.dia > 0.0).map(|t| t.dia))
     }
 
     /// The tools of the project as (name, diameter) for a picker.
     pub fn cutter_choices(&self) -> Vec<(String, f64)> {
-        self.doc.project.data.tools.iter().filter(|t| t.dia > 0.0 && t.shape != "pen").map(|t| (t.name.clone(), t.dia)).collect()
+        self.doc.data().tools.iter().filter(|t| t.dia > 0.0 && t.shape != "pen").map(|t| (t.name.clone(), t.dia)).collect()
     }
 
     /// Adds a dogbone relief to each inside corner of the selected closed shapes, for a cutter of diameter `dia`.
@@ -131,16 +131,15 @@ impl App {
 
     /// [`Self::dogbone_selection`] with the reliefs stopping `undercut` mm short of the corners, for a press fit.
     pub fn dogbone_selection_with(&mut self, dia: f64, outside: bool, tbone: bool, undercut: f64) -> Option<String> {
-        let idx: Vec<usize> = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel).into_iter().filter(|&i| self.doc.project.data.loops[i].closed()).collect();
+        let idx: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection()).into_iter().filter(|&i| self.doc.data().loops[i].closed()).collect();
         if idx.is_empty() { return Some(tr("Select one or more closed shapes.").into()); }
-        let op = self.doc.project.data.loops[idx[0]].first_operation();
+        let op = self.doc.data().loops[idx[0]].first_operation();
         let cut = if outside { putiacnc_core::joints::Cut::Outside } else { putiacnc_core::joints::Cut::Inside };
-        let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.doc.project.data.loops[i]).collect();
+        let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.doc.data().loops[i]).collect();
         let Some((result, n)) = putiacnc_core::joints::reliefs_with_undercut(&refs, dia, cut, op, if tbone { putiacnc_core::joints::Relief::TBone } else { putiacnc_core::joints::Relief::Dogbone }, undercut) else {
             return Some(tr("There are no sharp inside corners that need a relief for this cutter.").into());
         };
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Dog-bone corners"));
-        let d = &mut self.doc.project.data;
+        let (new_sel, texts) = self.edit(Some(putiacnc_core::i18n::tr("Dog-bone corners")), |d| {
         let mut texts: Vec<i64> = idx.iter().filter_map(|&i| d.loops[i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();
         texts.dedup();
@@ -153,8 +152,10 @@ impl App {
         }
         let start = d.loops.len();
         d.loops.extend(result);
-        self.doc.sel = d.loops[start..].iter().map(|l| l.id).collect();
-        self.touch();
+        putiacnc_core::ids::normalize(d);
+        (d.loops[start..].iter().map(|l| l.id).collect::<std::collections::BTreeSet<u64>>(), texts)
+        });
+        self.doc.set_selection(new_sel);
         let mut note = if tbone { tr_n(n as u64, "{n} T-bone added.", "{n} T-bones added.") } else { tr_n(n as u64, "{n} dogbone added.", "{n} dogbones added.") };
         if !texts.is_empty() { note.push(' '); note.push_str(tr("The text is now plain outlines.")); }
         Some(note)
@@ -172,7 +173,7 @@ fn fillet_base(ctx: &egui::Context, app: &App, node: bool) -> egui::Pos2 {
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.corners.open { app.canvas.ghost.clear_if("corners"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tools.note = None; } return; }
     // while the points of a shape are being edited the window works on the selected points, not on whole shapes
-    let node = app.canvas.node_edit.is_some_and(|id| app.doc.project.data.loops.iter().any(|l| l.id == id));
+    let node = app.canvas.node_edit.is_some_and(|id| app.doc.data().loops.iter().any(|l| l.id == id));
     if node { app.tools.corners.dog = false; }
     {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
@@ -183,13 +184,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.preview("corners", &[app.tools.corners.chamfer as u64, crate::preview::bits(size), dog as u64, crate::preview::bits(dia), outside as u64, tbone as u64, node as u64, pk, crate::preview::bits(under)],
             move |a| if node { a.corner_points(kind, size) } else if dog { a.dogbone_selection_with(dia, outside, tbone, under) } else { a.corner_selection(kind, size) });
     }
-    let pnote = app.canvas.ghost.note_of("corners").filter(|_| !app.doc.sel.is_empty()).map(String::from);
-    let n = app.doc.sel.len();
+    let pnote = app.canvas.ghost.note_of("corners").filter(|_| !app.doc.selection().is_empty()).map(String::from);
+    let n = app.doc.selection().len();
     let has = if node {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        app.canvas.node_edit.and_then(|id| app.doc.project.data.loops.iter().find(|l| l.id == id)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.canvas.node_sel)).is_some())
+        app.canvas.node_edit.and_then(|id| app.doc.data().loops.iter().find(|l| l.id == id)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.canvas.node_sel)).is_some())
     } else {
-        app.selection_has_corners() || (app.tools.corners.dog && app.doc.project.data.loops.iter().any(|l| app.doc.sel.contains(&l.id) && l.closed()))
+        app.selection_has_corners() || (app.tools.corners.dog && app.doc.data().loops.iter().any(|l| app.doc.selection().contains(&l.id) && l.closed()))
     };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Fillet and chamfer").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -285,9 +286,15 @@ mod tests {
 
     fn app_with(loops: Vec<putiacnc_core::model::LoopData>) -> App {
         let mut a = App::new(None);
-        a.doc.project.data.loops = loops;
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
+        a.set_up(|d| {
+            // shapes made in operation 1 need that operation to stay in it
+            if loops.iter().any(|l| l.uses_operation(1)) {
+                d.ops = vec![putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") }];
+                d.oid = 1;
+            }
+            d.loops = loops;
+        });
+        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 
@@ -300,15 +307,15 @@ mod tests {
         assert!(a.selection_has_corners());
         assert!(a.corner_selection(CornerKind::Fillet, 2.0).is_none());
         // the rectangle stays a rectangle with a corner radius; the circle is untouched
-        assert_eq!(a.doc.project.data.loops[1].rc, Some(2.0));
-        assert!(shapes::is_circle(&a.doc.project.data.loops[0]));
+        assert_eq!(a.doc.data().loops[1].rc, Some(2.0));
+        assert!(shapes::is_circle(&a.doc.data().loops[0]));
         // undo restores the sharp corners
         a.do_undo();
-        assert_eq!(a.doc.project.data.loops[1].rc, Some(0.0));
+        assert_eq!(a.doc.data().loops[1].rc, Some(0.0));
         // a chamfer turns the rectangle into a polygon
         assert!(a.corner_selection(CornerKind::Chamfer, 2.0).is_none());
-        assert!(a.doc.project.data.loops[1].rc.is_none());
-        assert_eq!(a.doc.project.data.loops[1].pts.len() / 2, 8);
+        assert!(a.doc.data().loops[1].rc.is_none());
+        assert_eq!(a.doc.data().loops[1].pts.len() / 2, 8);
     }
 
     #[test]
@@ -316,18 +323,18 @@ mod tests {
         let mut a = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
         let msg = a.dogbone_selection(3.0, false, false).unwrap();
         assert!(msg.starts_with("4 dogbones"), "{msg}");
-        assert_eq!(a.doc.project.data.loops.len(), 1);
-        assert!(a.doc.project.data.loops[0].pts.len() / 2 > 8);
-        assert_eq!(a.doc.project.data.loops[0].first_operation(), 1);
+        assert_eq!(a.doc.data().loops.len(), 1);
+        assert!(a.doc.data().loops[0].pts.len() / 2 > 8);
+        assert_eq!(a.doc.data().loops[0].first_operation(), 1);
         a.do_undo();
-        assert_eq!(a.doc.project.data.loops[0].rc, Some(0.0));
+        assert_eq!(a.doc.data().loops[0].rc, Some(0.0));
         let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);
         assert!(a.dogbone_selection(3.0, false, false).unwrap().contains("no sharp"));
     }
 
     #[test]
     fn an_undercut_makes_smaller_dogbones_for_a_press_fit() {
-        let bb = |a: &App| shapes::bbox(&a.doc.project.data.loops[0]).unwrap();
+        let bb = |a: &App| shapes::bbox(&a.doc.data().loops[0]).unwrap();
         let mut full = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
         full.dogbone_selection(3.0, false, false);
         let mut tight = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
@@ -342,17 +349,17 @@ mod tests {
         // not in an operation: the typed size
         assert_eq!(a.sel_cutter_dia(), None);
         assert_eq!(cutter_dia(true, a.sel_cutter_dia(), 3.175), 3.175);
-        a.doc.project.data.tools[0].dia = 6.0;
-        a.doc.project.data.tools[0].shape = "flat".into();
-        let sel = a.doc.sel.clone();
-        shapes::add_operation(&mut a.doc.project.data, &sel, "pocket");
-        let id = a.doc.project.data.tools[0].id.clone();
-        a.doc.project.data.ops[0].p.tool = id;
+        a.edit(None, |d| { d.tools[0].dia = 6.0; });
+        a.edit(None, |d| { d.tools[0].shape = "flat".into(); });
+        let sel = a.doc.selection().clone();
+        a.edit(None, |d| { shapes::add_operation(d, &sel, "pocket"); });
+        let id = a.doc.data().tools[0].id.clone();
+        a.edit(None, |d| { d.ops[0].p.tool = id; });
         assert_eq!(a.sel_cutter_dia(), Some(6.0));
         assert_eq!(cutter_dia(true, a.sel_cutter_dia(), 3.175), 6.0);
         assert_eq!(cutter_dia(false, a.sel_cutter_dia(), 3.175), 3.175);
         // change the operation's tool and the reliefs follow
-        a.doc.project.data.tools[0].dia = 4.0;
+        a.edit(None, |d| { d.tools[0].dia = 4.0; });
         assert_eq!(a.sel_cutter_dia(), Some(4.0));
         assert_eq!(a.inherited_cutter_dia(), Some(4.0));
     }
@@ -364,10 +371,10 @@ mod tests {
         let mut r = shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1);
         r.grp = Some(1);
         let mut a = app_with(vec![r]);
-        a.doc.project.data.groups.push(ShapeGroup { id: 1, name: "Text: A".into(), locked: false, text: Some(TextSpec {
-            content: "A".into(), font: "Hack".into(), size: 10.0, spacing: 0.0, word_spacing: 0.0, kerning: false, align: Align::Left, flow: Flow::Straight, radius: 0.0, arc_deg: 90.0, arc_in: false, fit_width: 0.0, shadow: [0.0, 0.0], path: vec![], outside: false }) });
+        a.edit(None, |d| d.groups.push(ShapeGroup { id: 1, name: "Text: A".into(), locked: false, text: Some(TextSpec {
+            content: "A".into(), font: "Hack".into(), size: 10.0, spacing: 0.0, word_spacing: 0.0, kerning: false, align: Align::Left, flow: Flow::Straight, radius: 0.0, arc_deg: 90.0, arc_in: false, fit_width: 0.0, shadow: [0.0, 0.0], path: vec![], outside: false }) }));
         let msg = a.corner_selection(CornerKind::Fillet, 1.0).expect("a note about the text");
         assert!(msg.contains("plain outlines"), "{msg}");
-        assert!(a.doc.project.data.groups.is_empty() && a.doc.project.data.loops[0].grp.is_none());
+        assert!(a.doc.data().groups.is_empty() && a.doc.data().loops[0].grp.is_none());
     }
 }

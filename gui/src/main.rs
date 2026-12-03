@@ -176,7 +176,7 @@ impl eframe::App for App {
 impl App {
     /// One frame of the whole window: everything `update` does except the OpenGL information (so tests can run frames without a window).
     pub(crate) fn ui_frame(&mut self, ctx: &egui::Context) {
-        self.canvas.solo_op=self.canvas.solo_op.filter(|id|self.doc.project.data.ops.iter().any(|o|o.id==*id));
+        self.canvas.solo_op=self.canvas.solo_op.filter(|id|self.doc.data().ops.iter().any(|o|o.id==*id));
         widgets::set_inches(ctx, self.ui.disp_in);
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);
@@ -291,7 +291,7 @@ impl App {
         histui::window(ctx, self);
         if let Some(act) = delask::window(ctx, &mut self.doc, &mut self.ui.delete_ask) {
             match act {
-                delask::DelAction::Detached => self.touch(),
+                delask::DelAction::Detached => self.after_doc_edit(),
                 delask::DelAction::Delete => self.delete_selection(),
             }
         }
@@ -340,15 +340,13 @@ impl App {
                 model3d::Action::Place(r) => self.place_relief(r),
             }
         }
-        if let Some(act) = picrelief::dialog(ctx, &mut self.tools.picrelief, &self.doc.project.data.tools) {
+        if let Some(act) = picrelief::dialog(ctx, &mut self.tools.picrelief, &self.doc.data().tools) {
             match act {
                 picrelief::Action::Error(e) => self.say(app::Level::Error, e),
                 picrelief::Action::Place(r) => {
                     self.place_relief(r);
                     let sel = Default::default();
-                    self.doc.hist.record(&self.doc.project.data);
-                    putiacnc_core::shapes::add_operation(&mut self.doc.project.data, &sel, "photo");
-                    self.touch();
+                    self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, "photo"); });
                 }
             }
         }
@@ -359,8 +357,8 @@ impl App {
         if self.libs.libs_dirty && !ctx.input(|i| i.pointer.any_down()) { self.save_tool_libs(); }
 
         let busy = ctx.input(|i| i.pointer.any_down());
-        if !busy && !ctx.wants_keyboard_input() { self.doc.hist.open = false; }
-        if !busy { self.doc.hist.classify(&self.doc.project.data); }
+        // a drag or a typed value ends: its frames become one undo step (or none, when it ended where it began)
+        if !busy && !ctx.wants_keyboard_input() { self.doc.end_continuous(); }
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
@@ -368,7 +366,7 @@ impl App {
             self.start_generation();
         }
 
-        let title = format!("{}{} - PutiaCNC", self.doc.project.name, if self.doc.dirty() { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.doc.file().name, if self.doc.dirty() { " *" } else { "" });
         if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.ui.last_title = title;
@@ -500,7 +498,7 @@ mod layout_tests {
 
     /// A busy project: clamps, a backdrop, and every kind of operation.
     fn busy(app: &mut App) {
-        let d = &mut app.doc.project.data;
+        app.edit(None, |d| {
         for i in 0..3 { d.clamps.push(Clamp { x: -30.0 - i as f64, y: 60.0, w: 30.0, h: 30.0, height: 20.0 }); }
         d.backdrop = Some(Backdrop { name: "a long picture name for a backdrop.jpg".into(), x: 0.0, y: 0.0, w: 150.0, aspect: 0.7, opacity: 0.4, visible: true, locked: false, img: "".into() });
         let tool = d.tools[0].id.clone();
@@ -511,6 +509,7 @@ mod layout_tests {
             let id = d.oid;
             d.ops.push(Operation { name: String::new(), id, p });
         }
+        });
     }
 
     fn run_language(code: &str) {
@@ -527,13 +526,13 @@ mod layout_tests {
                     if busy_too { busy(&mut app); }
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
                     // every operation in turn, with all the shapes selected, on each tab of the right panel
-                    let ops: Vec<i64> = app.doc.project.data.ops.iter().map(|o| o.id).collect();
-                    app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).collect();
+                    let ops: Vec<i64> = app.doc.data().ops.iter().map(|o| o.id).collect();
+                    app.doc.set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
                     for tab in [app::RightTab::Ops, app::RightTab::Gcode, app::RightTab::Info] {
                         app.ui.tab = tab;
                         check(&ctx, &mut app, &format!("{what}, no operation, tab {tab:?}"));
                         for id in &ops {
-                            app.doc.project.data.act = *id;
+                            app.edit(None, |d| { d.act = *id; });
                             check(&ctx, &mut app, &format!("{what}, operation {id}, tab {tab:?}"));
                         }
                     }

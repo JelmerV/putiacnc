@@ -6,12 +6,12 @@ use putiacnc_core::toolpath::Timing;
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
 pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {
-    tp.total_timing(doc.project.data.ops.len())
+    tp.total_timing(doc.data().ops.len())
 }
 
 pub fn window(ctx: &egui::Context, doc: &Document, tp: &mut Toolpaths, dark: bool, open: &mut bool) {
     if !*open { return; }
-    let Some(t) = tp.total_timing(doc.project.data.ops.len()) else { return };
+    let Some(t) = tp.total_timing(doc.data().ops.len()) else { return };
     let mut close = false;
     egui::Window::new("Estimated time").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Estimated time", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -46,7 +46,7 @@ pub fn window(ctx: &egui::Context, doc: &Document, tp: &mut Toolpaths, dark: boo
                     ui.end_row();
                 };
                 for (i, o) in t.ops.iter().enumerate() {
-                    let kind = doc.project.data.ops.get(i).map_or(String::new(), crate::panels::operation_name);
+                    let kind = doc.data().ops.get(i).map_or(String::new(), crate::panels::operation_name);
                     let tip = tr_f("cutting {cut} · moving between cuts {travel}", &[("cut", &fmt_time(o.cut)), ("travel", &fmt_time(o.travel))]);
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }

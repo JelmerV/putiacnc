@@ -290,14 +290,22 @@ fn no_env_reads_in_app() {
     assert!(found.is_empty(), "env reads in gui/src/app/ (move to gui/src/scenes.rs):\n{}", found.join("\n"));
 }
 
+/// The document is `putiacnc_core::document::Document` (the core has no egui, so the compiler keeps it free of the interface): the
+/// GUI does not grow a document of its own again.
 #[test]
-fn document_has_no_egui() {
-    let src = std::fs::read_to_string(gui_src().join("app/document.rs")).unwrap();
-    let clean = prod_code(&src);
-    for pat in ["egui", "eframe"] {
-        let lines = find_pattern(&clean, pat);
-        assert!(lines.is_empty(), "gui/src/app/document.rs must not reference `{pat}` (lines {lines:?})");
+fn the_document_lives_in_the_core() {
+    assert!(!gui_src().join("app/document.rs").exists(), "gui/src/app/document.rs is back: the document lives in src/document.rs");
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    let mut found = vec![];
+    for f in files {
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        for line in find_pattern(&prod_code(&std::fs::read_to_string(&f).unwrap()), "struct Document") { found.push(format!("gui/src/{rel}:{line}")); }
     }
+    assert!(found.is_empty(), "a Document type in the GUI:
+{}", found.join("
+"));
 }
 
 #[test]

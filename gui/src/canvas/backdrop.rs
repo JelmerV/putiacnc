@@ -11,7 +11,7 @@ pub(super) fn bd_corner(view: &View, bd: &Backdrop, k: usize) -> Pos2 {
 
 /// A press in empty space: starts moving or resizing an unlocked backdrop. True when it did.
 pub(super) fn bd_press(app: &mut App, view: &View, w: [f64; 2], ps: Pos2, shift: bool) -> bool {
-    let Some(bd) = app.doc.project.data.backdrop.as_ref().filter(|b| b.visible && !b.locked) else { return false };
+    let Some(bd) = app.doc.data().backdrop.as_ref().filter(|b| b.visible && !b.locked) else { return false };
     if shift { return false; }
     if let Some(k) = (0..4).find(|&k| bd_corner(view, bd, k).distance(ps) <= 9.0) {
         let o = (k + 2) % 4;
@@ -29,7 +29,7 @@ pub(super) fn bd_press(app: &mut App, view: &View, w: [f64; 2], ps: Pos2, shift:
 /// After two points are measured: ask the real distance between them and scale the backdrop to it (the first point stays put).
 pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
     let Some(real) = app.canvas.bd_scale else { return };
-    if app.doc.project.data.backdrop.is_none() { app.canvas.bd_scale = None; return; }
+    if app.doc.data().backdrop.is_none() { app.canvas.bd_scale = None; return; }
     if app.canvas.mode != Mode::Measure { app.canvas.bd_scale = None; return; }
     if app.canvas.measure.len() < 2 { return; }
     let (a, b) = (app.canvas.measure[0], app.canvas.measure[1]);
@@ -58,13 +58,11 @@ pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
     app.canvas.bd_scale = Some(real);
     if apply {
         let f = real / dist;
-        app.doc.hist.record(&app.doc.project.data);
-        if let Some(bd) = app.doc.project.data.backdrop.as_mut() {
+        app.edit(Some(tr("Scale backdrop")), |d| if let Some(bd) = d.backdrop.as_mut() {
             bd.x = a[0] + (bd.x - a[0]) * f;
             bd.y = a[1] + (bd.y - a[1]) * f;
             bd.w *= f;
-        }
-        app.touch();
+        });
     }
     if apply || cancel { app.canvas.bd_scale = None; app.canvas.measure.clear(); app.canvas.mode = Mode::Select; }
 }

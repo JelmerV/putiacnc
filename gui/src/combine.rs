@@ -11,8 +11,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let code = match op { BoolOp::Union => 0, BoolOp::Subtract => 1, BoolOp::Intersect => 2, BoolOp::Exclude => 3 };
         app.preview("combine", &[code, keep as u64, swap as u64], move |a| a.combine_selection(op, keep, swap));
     }
-    let pnote = app.canvas.ghost.note_of("combine").filter(|_| app.doc.sel.len() >= 2).map(String::from);
-    let n = app.doc.sel.len();
+    let pnote = app.canvas.ghost.note_of("combine").filter(|_| app.doc.selection().len() >= 2).map(String::from);
+    let n = app.doc.selection().len();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Combine shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Combine shapes", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {

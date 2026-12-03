@@ -12,34 +12,34 @@ const OPTIONS: [(Split, &str, &str); 3] = [
 
 /// The file extension of the project's post ("nc" for the built-ins).
 pub fn post_extension(app: &App) -> String {
-    putiacnc_core::post::for_machine(&app.doc.project.data.machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into())
+    putiacnc_core::post::for_machine(&app.doc.data().machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into())
 }
 
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
 pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
-    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, app.doc.project.data.machine.as_ref().map(|m| m.post_props.len())));
+    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, app.doc.data().machine.as_ref().map(|m| m.post_props.len())));
     if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
     let mut outs: Vec<&putiacnc_core::Output> = app.tp.state.output.as_deref().into_iter().collect();
     outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
-    let v = putiacnc_core::post::describe::export_info(&app.doc.project.data, &outs, split);
+    let v = putiacnc_core::post::describe::export_info(app.doc.data(), &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
     v
 }
 
 /// The names and times of the files a split would write for `name` (the project name), without generating anything.
 pub fn file_list(doc: &crate::app::Document, tp: &mut crate::app::Toolpaths, mode: Split, name: &str) -> Vec<(String, f64)> {
-    let ext = putiacnc_core::post::for_machine(&doc.project.data.machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into());
+    let ext = putiacnc_core::post::for_machine(&doc.data().machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into());
     let times = crate::timeui::total_timing(tp, doc);
     let t = |ops: &[usize]| times.as_ref().map_or(0.0, |t| ops.iter().filter_map(|&i| t.ops.get(i)).map(|o| o.total()).sum());
     let mut v: Vec<(String, f64)> = vec![];
     if mode == Split::One {
         v.push((format!("{name}.{ext}"), times.as_ref().map_or(0.0, |t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits)));
     } else {
-        for (ops, suffix, _) in split::plan(&doc.project.data, mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
+        for (ops, suffix, _) in split::plan(doc.data(), mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
     }
     for pp in &tp.state.pieces {
-        let own = pp.output.timing(doc.project.data.ops.len());
+        let own = pp.output.timing(doc.data().ops.len());
         let suffix = if tp.state.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
         v.push((format!("{name}{suffix}.{ext}"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
     }
@@ -50,7 +50,7 @@ pub fn file_list(doc: &crate::app::Document, tp: &mut crate::app::Toolpaths, mod
 pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
     const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PutiaCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
     // a controller with one fixed system (Marlin) has nothing to choose
-    let (n, cur) = (doc.project.data.wcs_count(), doc.project.data.wcs_name());
+    let (n, cur) = (doc.data().wcs_count(), doc.data().wcs_name());
     if n <= 1 { return false; }
     let mut pick: Option<usize> = None;
     ui.horizontal(|ui| {
@@ -61,11 +61,8 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
         });
         { use crate::widgets::Tip; r.response.tip(tr(TIP)); }
     });
-    if let Some(i) = pick.filter(|&i| i != doc.project.data.job.wcs as usize) {
-        doc.hist.record(&doc.project.data);
-        doc.project.data.job.wcs = i as u8;
-        doc.mark_edited();
-        return true;
+    if let Some(i) = pick.filter(|&i| i != doc.data().job.wcs as usize) {
+        return doc.edit(None, |d| d.job.wcs = i as u8).1.any();
     }
     false
 }
@@ -75,7 +72,7 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpat
     let mut fix=false;
     egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
         egui::ScrollArea::vertical().id_source("export_review").max_height(220.0).show(ui,|ui|{
-            let d=&doc.project.data;let s=&d.stock;
+            let d=doc.data();let s=&d.stock;
             ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
             let xy=match s.zr.as_str(){"lr"=>tr("Lower right"),"ul"=>tr("Upper left"),"ur"=>tr("Upper right"),"c"=>tr("Centre"),_=>tr("Lower left")};
             let z=if s.zm=="top"{tr("Stock top").to_string()}else{crate::widgets::fmt_len(ui,s.zh)};
@@ -100,7 +97,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
     if app.tp.export.export_job.is_some() { app.poll_export(); }
     if !app.ui.win.export { return; }
-    let name = if app.doc.project.name.trim().is_empty() { "output".to_string() } else { app.doc.project.name.trim().to_string() };
+    let name = if app.doc.file().name.trim().is_empty() { "output".to_string() } else { app.doc.file().name.trim().to_string() };
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -210,7 +207,7 @@ mod tests {
     fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
         a.tp.state.checks.clear();a.tp.state.checks_ver=a.tp.state.out_ver;a.export_gcode_dialog();assert!(a.ui.win.export);
-        let n = a.doc.project.data.ops.len();
+        let n = a.doc.data().ops.len();
         if n == 1 { assert!(!a.can_split()); a.ui.win.export = false; }
         // two operations on the same tool: still two files in the per-operation mode
         let a2 = app("two_ops_toolchange.project.json");
@@ -236,7 +233,7 @@ mod tests {
         let mut a = app("hardware_m0_aircut.project.json");
         for mode in [Split::PerTool, Split::PerOperation] {
             let listed = file_list(&a.doc, &mut a.tp, mode, "job");
-            let made = split::generate_files(&a.doc.project.data, putiacnc_core::Units::Metric, mode).unwrap();
+            let made = split::generate_files(a.doc.data(), putiacnc_core::Units::Metric, mode).unwrap();
             let written: Vec<String> = made.iter().map(|f| App::split_path(std::path::Path::new("job.nc"), &f.suffix).display().to_string()).collect();
             assert_eq!(listed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), written);
         }
@@ -291,18 +288,18 @@ mod tests {
     #[test]
     fn cutting_operations_do_not_offer_a_pen_and_a_draw_operation_takes_one() {
         let mut a = app("hardware_pen_test.project.json");
-        assert!(a.doc.project.data.tools.iter().any(|t| t.shape == "pen"));
+        assert!(a.doc.data().tools.iter().any(|t| t.shape == "pen"));
         let mut cutter = putiacnc_core::shapes::blank_project().data.tools[0].clone();
         cutter.id = "tcutter".into();
-        a.doc.project.data.tools.push(cutter);
-        a.doc.project.data.loops.push(putiacnc_core::shapes::new_rect([5.0, 5.0], [9.0, 9.0], 0.0, 0));
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        let n = a.doc.project.data.loops.len();
-        let sel: std::collections::BTreeSet<u64> = [a.doc.project.data.loops[n - 1].id].into_iter().collect();
-        let _ = putiacnc_core::shapes::add_operation(&mut a.doc.project.data, &sel, "pocket");
-        let o = a.doc.project.data.ops.last().unwrap();
+        a.edit(None, |d| { d.tools.push(cutter); });
+        a.edit(None, |d| { d.loops.push(putiacnc_core::shapes::new_rect([5.0, 5.0], [9.0, 9.0], 0.0, 0)); });
+        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        let n = a.doc.data().loops.len();
+        let sel: std::collections::BTreeSet<u64> = [a.doc.data().loops[n - 1].id].into_iter().collect();
+        let _ = a.edit(None, |d| putiacnc_core::shapes::add_operation(d, &sel, "pocket"));
+        let o = a.doc.data().ops.last().unwrap();
         assert_eq!(o.p.kind, "pocket");
-        assert!(a.doc.project.data.tools.iter().any(|t| t.id == o.p.tool && t.shape != "pen"), "a cutter, not the pen");
+        assert!(a.doc.data().tools.iter().any(|t| t.id == o.p.tool && t.shape != "pen"), "a cutter, not the pen");
     }
 
     #[test]
@@ -323,7 +320,7 @@ mod tests {
     fn the_work_coordinate_choice_reaches_the_gcode() {
         let mut a = app("outside_holes.project.json");
         assert!(a.tp.state.output.as_ref().unwrap().gcode().contains("G54"));
-        a.doc.project.data.job.wcs = 1;
+        a.edit(None, |d| { d.job.wcs = 1; });
         a.start_generation();
         a.finish_generation();
         let g = a.tp.state.output.as_ref().unwrap().gcode();

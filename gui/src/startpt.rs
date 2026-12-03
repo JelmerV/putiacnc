@@ -12,9 +12,9 @@ const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 
 /// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile.
 pub fn target(app: &App) -> Option<u64> {
-    if app.canvas.mode != Mode::Select || app.doc.sel.len() != 1 || app.canvas.node_edit.is_some() || app.canvas.tab_edit.is_some() { return None; }
-    let id = *app.doc.sel.iter().next()?;
-    let d = &app.doc.project.data;
+    if app.canvas.mode != Mode::Select || app.doc.selection().len() != 1 || app.canvas.node_edit.is_some() || app.canvas.tab_edit.is_some() { return None; }
+    let id = *app.doc.selection().iter().next()?;
+    let d = app.doc.data();
     let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed() || l.pt.is_some() || app.loop_locked(id) || d.shape_hidden(l) { return None; }
     d.ops.iter().any(|o| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).then_some(id)
@@ -22,7 +22,7 @@ pub fn target(app: &App) -> Option<u64> {
 
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
 pub fn position(app: &App, id: u64) -> Option<[f64; 2]> {
-    let d = &app.doc.project.data;
+    let d = app.doc.data();
     let l = d.loops.iter().find(|l| l.id == id)?;
     if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(l, f)) { return Some(p); }
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
@@ -42,23 +42,17 @@ pub fn hit(app: &App, view: &View, p: Pos2) -> Option<u64> {
 
 /// Slides the start of shape `i` to the point of its outline nearest to `w` (one undo step per drag). Returns `true` when changed.
 pub fn drag_to(doc: &mut crate::app::Document, id: u64, w: [f64; 2]) -> bool {
-    let Some(i) = doc.project.data.loops.iter().position(|l| l.id == id) else { return false };
-    let Some((f, _)) = shapes::fraction_at(&doc.project.data.loops[i], w) else { return false };
-    if doc.project.data.loops[i].start.is_some_and(|s| (s - f).abs() < 1e-6) { return false; }
-    doc.hist.record_once(&doc.project.data);
-    doc.project.data.loops[i].start = Some(f);
-    doc.mark_edited();
-    true
+    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else { return false };
+    let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else { return false };
+    if doc.data().loops[i].start.is_some_and(|s| (s - f).abs() < 1e-6) { return false; }
+    doc.edit_continuous(None, |d| d.loops[i].start = Some(f)).1.any()
 }
 
 /// Puts the start of shape `i` back to automatic. Returns `true` when changed.
 pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
-    let Some(i) = doc.project.data.loops.iter().position(|l| l.id == id) else { return false };
-    if doc.project.data.loops[i].start.is_none() { return false; }
-    doc.hist.record(&doc.project.data);
-    doc.project.data.loops[i].start = None;
-    doc.mark_edited();
-    true
+    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else { return false };
+    if doc.data().loops[i].start.is_none() { return false; }
+    doc.edit(None, |d| d.loops[i].start = None).1.any()
 }
 
 /// The marker, and while it is dragged or hovered the travel into the start and the first stretch of the cut from it.
@@ -69,7 +63,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
     let dragging = matches!(app.canvas.drag, crate::app::Drag::Start { .. });
     let hot = dragging || hover.is_some_and(|h| h.distance(s) <= 10.0);
     if hot { entry_preview(painter, view, app, id, p, accent); }
-    let started = app.doc.project.data.loops.iter().find(|l| l.id == id).is_some_and(|l| l.start.is_some());
+    let started = app.doc.data().loops.iter().find(|l| l.id == id).is_some_and(|l| l.start.is_some());
     let fill = if started { accent } else { Color32::WHITE };
     let ink = if started { Color32::WHITE } else { accent };
     painter.circle_filled(s, if hot { 9.0 } else { 7.5 }, fill);
@@ -87,7 +81,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
 /// The rapid into the plunge nearest to the start, and the first cutting moves after it, from the toolpath worked out last.
 fn entry_preview(painter: &egui::Painter, view: &View, app: &App, id: u64, p: [f64; 2], accent: Color32) {
     let Some(out) = app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) else { return };
-    let d = &app.doc.project.data;
+    let d = app.doc.data();
     let Some(l) = d.loops.iter().find(|l| l.id == id) else { return };
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
     let Some(k) = out.moves.iter().enumerate()
@@ -123,43 +117,42 @@ mod tests {
 
     fn app() -> App {
         let mut a = App::new(None);
-        a.doc.project = putiacnc_core::load_project(include_str!("../../tests/data/outside_holes.project.json")).unwrap();
-        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).take(1).collect();
+        a.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/outside_holes.project.json")).unwrap(), String::new());
+        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).take(1).collect());
         a
     }
 
     #[test]
     fn the_marker_belongs_to_one_selected_profile_shape_and_slides_along_it() {
         let mut a = app();
-        let id = a.doc.project.data.loops[0].id;
+        let id = a.doc.data().loops[0].id;
         assert_eq!(target(&a), Some(id));
-        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).take(2).collect();
+        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).take(2).collect());
         assert_eq!(target(&a), None, "two shapes: no marker");
-        a.doc.sel = [id].into_iter().collect();
-        let b = shapes::bbox(&a.doc.project.data.loops[0]).unwrap();
+        a.doc.set_selection([id].into_iter().collect());
+        let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         // drag to a point beside the middle of the bottom edge: the start lands on the edge
-        let n = a.doc.hist.undo.len();
+        let n = a.doc.history().undo.len();
         drag_to(&mut a.doc, id, [(b[0] + b[2]) / 2.0, b[1] - 5.0]);
         drag_to(&mut a.doc, id, [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0]);
         let p = position(&a, id).unwrap();
         assert!((p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6, "{p:?}");
-        assert_eq!(a.doc.hist.undo.len(), n + 1, "one drag is one undo step");
-        a.doc.hist.open = false;
-        a.doc.hist.classify(&a.doc.project.data);
-        assert!(a.doc.hist.undo_label(n, &a.doc.project.data).starts_with("Move start point of"));
+        assert_eq!(a.doc.history().undo.len(), n + 1, "one drag is one undo step");
+        a.doc.end_continuous();
+        assert!(a.doc.history().undo_label(n, a.doc.data()).starts_with("Move start point of"));
         reset(&mut a.doc, id);
-        assert!(a.doc.project.data.loops[0].start.is_none());
+        assert!(a.doc.data().loops[0].start.is_none());
         a.do_undo();
-        assert!(a.doc.project.data.loops[0].start.is_some(), "undo brings the start back");
+        assert!(a.doc.data().loops[0].start.is_some(), "undo brings the start back");
     }
 
     #[test]
     fn a_locked_shape_or_a_pocket_has_no_marker() {
         let mut a = app();
-        a.doc.project.data.loops[0].lock = true;
+        a.edit(None, |d| { d.loops[0].lock = true; });
         assert_eq!(target(&a), None);
-        a.doc.project.data.loops[0].lock = false;
-        a.doc.project.data.ops[0].p.kind = "pocket".into();
+        a.edit(None, |d| { d.loops[0].lock = false; });
+        a.edit(None, |d| { d.ops[0].p.kind = "pocket".into(); });
         assert_eq!(target(&a), None);
     }
 }

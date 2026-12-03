@@ -97,8 +97,8 @@ impl App {
         self.libs.libs_dirty = true;
         self.libs.machines_dirty = true;
         self.tp.state.gen_pending = true;
-        // `set_machine` marked the document edited (and bumped `edit_ver`); the first run leaves the project as it was found
-        if w.first { self.doc.set_dirty(was_dirty); }
+        // `set_machine` marked the document edited; the first run leaves the project as it was found
+        if w.first && !was_dirty { self.doc.clear_dirty(); }
     }
 
     /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
@@ -646,9 +646,9 @@ mod tests {
         a.apply_setup(wiz(true, false));
         assert_eq!(a.libs.machines.list.len(), 1);
         assert_eq!(a.libs.machines.resolve(&a.libs.machines.def).name, "Shop router");
-        assert_eq!(a.doc.project.data.machine.as_ref().map(|m| m.x), Some(800.0));
+        assert_eq!(a.doc.data().machine.as_ref().map(|m| m.x), Some(800.0));
         assert!(!a.libs.tool_libs.current().tools.is_empty());
-        assert_eq!(a.doc.project.data.tools.len(), a.libs.tool_libs.current().tools.len());
+        assert_eq!(a.doc.data().tools.len(), a.libs.tool_libs.current().tools.len());
         assert!(!a.doc.dirty() && !a.ui.imperial);
     }
 
@@ -659,7 +659,7 @@ mod tests {
         let i = putiacnc_core::setup::catalog().iter().position(|c| c.maker == "NymoLabs" && c.model == "NBS-6050 PRO").unwrap();
         w.pick_machine(i);
         a.apply_setup(w);
-        let m = a.doc.project.data.machine.as_ref().unwrap();
+        let m = a.doc.data().machine.as_ref().unwrap();
         assert_eq!(m.name, "NymoLabs NBS-6050 PRO");
         assert_eq!((m.x, m.y, m.z, m.rapid, m.rpm_max), (615.0, 504.0, 117.0, 6221.0, Some(30000.0)));
         assert!(m.notes.contains("nymolabs.com"));
@@ -709,8 +709,8 @@ mod tests {
             assert_eq!(w.machine.post, post);
             a.apply_setup(w);
             assert_eq!(a.libs.machines.resolve(&a.libs.machines.def).post.as_deref(), Some(post.as_str()));
-            assert_eq!(a.doc.project.data.machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
-            assert_eq!(a.doc.project.data.post_name(), name);
+            assert_eq!(a.doc.data().machine.as_ref().and_then(|m| m.post.as_deref()), Some(post.as_str()));
+            assert_eq!(a.doc.data().post_name(), name);
         }
     }
 

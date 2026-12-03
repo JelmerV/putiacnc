@@ -119,12 +119,10 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
 /// Drill points typed in: they join the drawing and the tool stays active.
 fn add_points(app: &mut App, v: Vec<putiacnc_core::model::LoopData>) {
     if v.is_empty() { return; }
-    app.doc.hist.record(&app.doc.project.data);
     let mut v = v;
     app.stamp_layer(&mut v);
-    app.doc.project.data.loops.extend(v);
-    app.doc.sel.clear();
-    app.touch();
+    app.edit(None, |d| d.loops.extend(v));
+    app.doc.sel_mut().clear();
 }
 
 /// Opens the panel when a number is typed over the drawing area, and runs it while it is open.

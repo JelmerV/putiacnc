@@ -98,18 +98,18 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
         if icon_button(ui, icon, app.canvas.mode == m, true, tip).clicked() { set_mode(app, m); }
     }
     if g == 2 {
-        if crate::icons::icon_button_why(ui, Icon::Combine, app.tools.combine.open, putiacnc_core::why::combine(&app.doc.project.data, &app.doc.sel).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
+        if crate::icons::icon_button_why(ui, Icon::Combine, app.tools.combine.open, putiacnc_core::why::combine(app.doc.data(), app.doc.selection()).map(tr), tr("Combine the selected shapes: union, subtract, intersect, exclude")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Combine); }
         if crate::align::button(ui, &app.doc, &mut app.tools.align) { app.open_tool_window(crate::app::ToolWin::Align); }
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, putiacnc_core::why::corners(&app.doc.project.data, &app.doc.sel, fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
-        if crate::icons::icon_button_why(ui, Icon::Offset, app.tools.offset.open, putiacnc_core::why::offset(&app.doc.project.data, &app.doc.sel).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
-        if crate::icons::icon_button_why(ui, Icon::Array, app.tools.array.open, putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, putiacnc_core::why::corners(app.doc.data(), app.doc.selection(), fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Offset, app.tools.offset.open, putiacnc_core::why::offset(app.doc.data(), app.doc.selection()).map(tr), tr("Offset: a copy of the selection grown or shrunk by a distance")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Offset); }
+        if crate::icons::icon_button_why(ui, Icon::Array, app.tools.array.open, putiacnc_core::why::selection(app.doc.data(), app.doc.selection()).map(tr), tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Array); }
     }
     if g == 3 {
-        let undo_tip = match app.doc.hist.next_label(&app.doc.project.data, crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
-        let redo_tip = match app.doc.hist.next_label(&app.doc.project.data, crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
-        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.doc.hist.can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
-        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.doc.hist.can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
+        let undo_tip = match app.doc.history().next_label(app.doc.data(), crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
+        let redo_tip = match app.doc.history().next_label(app.doc.data(), crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
+        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.doc.history().can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.doc.history().can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 
@@ -234,7 +234,7 @@ fn submenu(ctx: &egui::Context, ui: &mut Ui, key: &str, label: &str, items: &[&s
 
 pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
     let Some(pos) = app.canvas.ctx_menu else { return };
-    if app.doc.sel.is_empty() || app.canvas.mode != Mode::Select { app.canvas.ctx_menu = None; return; }
+    if app.doc.selection().is_empty() || app.canvas.mode != Mode::Select { app.canvas.ctx_menu = None; return; }
     use crate::app::ToolWin;
     let locked = app.sel_locked();
     let mut close = false;
@@ -252,11 +252,11 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
             if row(ui, tr("Delete"), "Del") { app.request_delete(); close = true; }
-            if putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 && row(ui, tr("Rename…"), "F2") {
-                if let Some(&i) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
+            if putiacnc_core::selection::unit_count(app.doc.data(), app.doc.selection()) == 1 && row(ui, tr("Rename…"), "F2") {
+                if let Some(&i) = app.doc.selection().iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
                 close = true;
             }
-            if putiacnc_core::selection::can_group(&app.doc.project.data, &app.doc.sel) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
+            if putiacnc_core::selection::can_group(app.doc.data(), app.doc.selection()) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
             if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();
             if !locked {
@@ -266,14 +266,14 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     _ => {}
                 }
                 // with more than one layer: move the selection to one of them
-                let layers: Vec<(i64, String)> = app.doc.project.data.all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
+                let layers: Vec<(i64, String)> = app.doc.data().all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
                 if layers.len() > 1 {
                     let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
                     if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) { app.move_selection_to_layer(layers[k].0); close = true; }
                 }
                 if row(ui, tr("Align…"), "") { app.open_tool_window(ToolWin::Align); close = true; }
             }
-            if let Some(arr_id) = putiacnc_core::arrays::array_of(&app.doc.project.data, &app.doc.sel).map(|g| g.id) {
+            if let Some(arr_id) = putiacnc_core::arrays::array_of(app.doc.data(), app.doc.selection()).map(|g| g.id) {
                 if row(ui, tr("Edit grid array\u{2026}"), "") { app.open_tool_window(ToolWin::Array); close = true; }
                 if row(ui, tr("Flatten grid array"), "") { app.flatten_array(arr_id); close = true; }
                 if row(ui, tr("Remove grid array"), "") { app.remove_array(arr_id); close = true; }
@@ -283,9 +283,9 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             ui.separator();
             if row(ui, tr("Offset…"), "") { app.open_tool_window(ToolWin::Offset); close = true; }
             if app.selection_has_corners() && row(ui, tr("Fillet and chamfer…"), "") { app.open_tool_window(ToolWin::Corners); close = true; }
-            if app.doc.sel.len() >= 2 && row(ui, tr("Combine shapes…"), "") { app.open_tool_window(ToolWin::Combine); close = true; }
-            if app.doc.sel.len() == 1 || app.closed_selection() > 0 { ui.separator(); }
-            if app.doc.sel.len() == 1 && row(ui, tr("Edit points"), "N") { app.choose_tool(Mode::Node); close = true; }
+            if app.doc.selection().len() >= 2 && row(ui, tr("Combine shapes…"), "") { app.open_tool_window(ToolWin::Combine); close = true; }
+            if app.doc.selection().len() == 1 || app.closed_selection() > 0 { ui.separator(); }
+            if app.doc.selection().len() == 1 && row(ui, tr("Edit points"), "N") { app.choose_tool(Mode::Node); close = true; }
             if app.closed_selection() > 0 && row(ui, tr("Relief from shapes…"), "") { app.open_tool_window(ToolWin::Relief); close = true; }
             });
         });

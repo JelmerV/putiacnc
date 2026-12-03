@@ -151,7 +151,7 @@ impl App {
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
     pub fn v3_data(&self) -> &putiacnc_core::ProjectData {
-        match self.ui.v3.part.checked_sub(1).and_then(|i| self.tp.state.pieces.get(i)) { Some(pp) => &pp.job.data, None => &self.doc.project.data }
+        match self.ui.v3.part.checked_sub(1).and_then(|i| self.tp.state.pieces.get(i)) { Some(pp) => &pp.job.data, None => self.doc.data() }
     }
 }
 
@@ -162,7 +162,7 @@ fn fmt_time(min: f64) -> String {
 
 /// The operations the 3D view leaves out: the hidden ones, or all but the one shown alone.
 fn hidden(app: &App) -> Vec<bool> {
-    app.doc.project.data.ops.iter().map(|o| match app.canvas.solo_op {Some(id)=>id!=o.id,None=>app.doc.project.data.hidden_ops.contains(&o.id)}).collect()
+    app.doc.data().ops.iter().map(|o| match app.canvas.solo_op {Some(id)=>id!=o.id,None=>app.doc.data().hidden_ops.contains(&o.id)}).collect()
 }
 
 /// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
@@ -195,7 +195,7 @@ pub fn prepare(app: &mut App, ctx: &egui::Context) {
     let st = &app.ui.v3;
     let built = st.sim.is_some() && st.ver == key.0 && st.built_part == 0 && st.hid == key.2;
     if built || st.prep.as_ref().is_some_and(|p| p.key == key) { return; }
-    app.ui.v3.prep = Some(spawn_prep(ctx, &app.doc.project.data, out, key));
+    app.ui.v3.prep = Some(spawn_prep(ctx, app.doc.data(), out, key));
 }
 
 /// Draws a small "getting ready" card in the middle of the 3D view.
@@ -213,7 +213,7 @@ fn loading_card(ctx: &egui::Context, rect: Rect, text: &str) {
 fn sync(app: &mut App, ctx: &egui::Context) {
     if app.ui.v3.part > app.tp.state.pieces.len() && !app.gen_stale() { app.ui.v3.part = 0; }
     let hid = hidden(app);
-    let (data, out) = match app.ui.v3.part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (&app.doc.project.data, app.tp.state.output.as_ref()) };
+    let (data, out) = match app.ui.v3.part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)) { Some(pp) => (&pp.job.data, Some(&pp.output)), None => (app.doc.data(), app.tp.state.output.as_ref()) };
     let st = &mut app.ui.v3;
     st.loading = false;
     let only_hid = st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part && st.hid != hid;
@@ -683,7 +683,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         if let Some(m) = o.moves.get(cur) {
             let pass = o.moves[..=cur].iter().rev().take_while(|x| x.op == m.op).find(|x| x.pass > 0).map_or(0, |x| x.pass);
             let passes = o.moves.iter().filter(|x| x.op == m.op).map(|x| x.pass).max().unwrap_or(0);
-            let name = app.doc.project.data.ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
+            let name = app.doc.data().ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
             let imp = app.ui.imperial;
             let zfmt = |z: f64| if imp { format!("{:.4} in", z / 25.4) } else { format!("{:.3} mm", z) };
@@ -789,7 +789,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let resp = ui.interact(r, ui.id().with("v3_show_all"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         painter.rect_filled(r, 6.0, Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }));
         painter.galley(r.min + Vec2::new(9.0, 4.0), g, Color32::WHITE);
-        if resp.clicked() { if app.canvas.solo_op.is_some() {app.canvas.solo_op=None;} else {app.doc.project.data.hidden_ops.clear();app.touch();} }
+        if resp.clicked() { if app.canvas.solo_op.is_some() {app.canvas.solo_op=None;} else {app.doc.set_hidden_ops(vec![]);app.tp.state.gen_pending=true;} }
     }
     if app.ui.v3.catching_up {
         let total = rp_arc.moves.len().max(1);
@@ -1100,19 +1100,19 @@ mod solo_tests {
     #[test]
     fn solo_changes_only_the_views_and_restores_previous_visibility() {
         let mut app=App::new(None);
-        app.doc.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
         app.regenerate();
-        let id=app.doc.project.data.ops[0].id;
-        app.doc.project.data.hidden_ops=vec![id];
+        let id=app.doc.data().ops[0].id;
+        app.doc.set_hidden_ops(vec![id]);
         app.ui.view_tab=ViewTab::Split;
         let ctx=egui::Context::default();
         let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
         for _ in 0..4 {frame(&mut app);}
-        let before=app.doc.project.data.clone();let program=app.tp.state.output.as_ref().unwrap().lines.clone();
+        let before=app.doc.data().clone();let program=app.tp.state.output.as_ref().unwrap().lines.clone();
         app.canvas.solo_op=Some(id);
         for _ in 0..4 {frame(&mut app);}
         assert_eq!(app.ui.v3.hid,vec![false,true]);
-        assert_eq!(app.doc.project.data,before,"Solo is temporary view state, not project/operation membership");
+        assert_eq!(*app.doc.data(),before,"Solo is temporary view state, not project/operation membership");
         assert_eq!(app.tp.state.output.as_ref().unwrap().lines,program);
         app.canvas.solo_op=None;for _ in 0..4 {frame(&mut app);}
         assert_eq!(app.ui.v3.hid,vec![true,false]);
@@ -1127,7 +1127,7 @@ mod scrub_tests {
     #[test]
     fn scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock() {
         let mut app = App::new(None);
-        app.doc.project = putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
         app.regenerate();
         app.ui.view_tab = ViewTab::Preview;
         let ctx = egui::Context::default();

@@ -10,25 +10,21 @@ impl App {
     /// Simplifies the shape whose points are being edited: points that hardly change it go. Returns what happened, to say in the window.
     pub fn simplify_points(&mut self, tol: f64) -> Option<String> {
         let id = self.canvas.node_edit?;
-        let li = self.doc.project.data.loops.iter().position(|l| l.id == id)?;
-        let mut probe = self.doc.project.data.loops.get(li)?.clone();
+        let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
+        let mut probe = self.doc.data().loops.get(li)?.clone();
         let (before, after) = shapes::simplify(&mut probe, tol);
         if after >= before { return Some(tr("Nothing to simplify at this tolerance.").into()); }
-        self.doc.hist.record(&self.doc.project.data);
-        self.doc.project.data.loops[li] = probe;
-        self.touch();
+        self.edit(None, |d| d.loops[li] = probe);
         Some(tr_f("Simplified: {before} \u{2192} {after} points.", &[("before", &before), ("after", &after)]))
     }
 
     /// Rounds or bevels the selected points of the shape being edited (only sharp corners count).
     pub fn corner_points(&mut self, kind: shapes::CornerKind, size: f64) -> Option<String> {
         let id = self.canvas.node_edit?;
-        let li = self.doc.project.data.loops.iter().position(|l| l.id == id)?;
-        let l = self.doc.project.data.loops.get(li)?;
+        let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
+        let l = self.doc.data().loops.get(li)?;
         let Some((r, n, lim)) = shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel)) else { return Some(tr("The selected points are not sharp corners.").into()) };
-        self.doc.hist.record(&self.doc.project.data);
-        self.doc.project.data.loops[li] = r;
-        self.touch();
+        self.edit(None, |d| d.loops[li] = r);
         let what = if kind == shapes::CornerKind::Chamfer { tr_n(n as u64, "Chamfered {n} corner", "Chamfered {n} corners") } else { tr_n(n as u64, "Rounded {n} corner", "Rounded {n} corners") };
         Some(format!("{what}{}.", if lim > 0 { tr_f(" ({n} too tight, made as large as fits)", &[("n", &lim)]) } else { String::new() }))
     }
@@ -38,11 +34,11 @@ impl App {
 pub fn points_key(app: &App) -> u64 { app.canvas.node_sel.iter().fold(1u64, |h, &i| h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(li) = app.canvas.node_edit.and_then(|id| app.doc.project.data.loops.iter().position(|l| l.id == id)) else { app.canvas.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
+    let Some(li) = app.canvas.node_edit.and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id)) else { app.canvas.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
     let tol = app.canvas.node_tol;
     app.preview("simplify", &[crate::preview::bits(tol)], move |a| a.simplify_points(tol));
     let pnote = app.canvas.ghost.note_of("simplify").map(String::from);
-    let l = &app.doc.project.data.loops[li];
+    let l = &app.doc.data().loops[li];
     let (n, k) = (l.pts.len() / 2, app.canvas.node_sel.len());
     let plain = l.rc.is_none() && l.cr.is_none() && l.el.is_none();
     let (mut apply, mut close) = (false, false);
@@ -98,10 +94,10 @@ mod tests {
         let mut a = App::new(None);
         let mut l = shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 1);
         l.rc = None;
-        a.doc.project.data.loops = vec![l];
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        let id = a.doc.project.data.loops[0].id;
-        a.doc.sel = [id].into_iter().collect();
+        a.edit(None, |d| { d.loops = vec![l]; });
+        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        let id = a.doc.data().loops[0].id;
+        a.doc.set_selection([id].into_iter().collect());
         a.canvas.node_edit = Some(id);
         a
     }
@@ -109,24 +105,24 @@ mod tests {
     #[test]
     fn rounding_in_point_mode_touches_only_the_selected_points() {
         let mut a = polygon_app();
-        let before = a.doc.project.data.loops[0].pts.len();
+        let before = a.doc.data().loops[0].pts.len();
         a.canvas.node_sel = [0].into_iter().collect();
         a.corner_points(CornerKind::Fillet, 3.0);
-        let after = a.doc.project.data.loops[0].pts.len();
+        let after = a.doc.data().loops[0].pts.len();
         assert!(after > before, "one corner rounded adds points");
         // the three other corners stay sharp: far fewer points than rounding all four
         let mut b = polygon_app();
         b.canvas.node_sel = (0..4).collect();
         b.corner_points(CornerKind::Fillet, 3.0);
-        assert!(b.doc.project.data.loops[0].pts.len() > after);
+        assert!(b.doc.data().loops[0].pts.len() > after);
     }
 
     #[test]
     fn simplify_runs_and_undoes() {
         let mut a = polygon_app();
-        let n = a.doc.project.data.loops[0].pts.len();
+        let n = a.doc.data().loops[0].pts.len();
         a.simplify_points(0.1);
-        assert!(a.doc.project.data.loops[0].pts.len() <= n);
+        assert!(a.doc.data().loops[0].pts.len() <= n);
     }
 
     #[test]

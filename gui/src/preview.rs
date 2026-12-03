@@ -37,38 +37,29 @@ impl App {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         owner.hash(&mut h);
         params.hash(&mut h);
-        self.doc.project.data.loops.len().hash(&mut h);
-        self.doc.sel.hash(&mut h);
-        for l in &self.doc.project.data.loops {
-            if self.doc.sel.contains(&l.id) { l.id.hash(&mut h); l.pts.hash(&mut h); l.c.hash(&mut h); }
+        self.doc.data().loops.len().hash(&mut h);
+        self.doc.selection().hash(&mut h);
+        for l in &self.doc.data().loops {
+            if self.doc.selection().contains(&l.id) { l.id.hash(&mut h); l.pts.hash(&mut h); l.c.hash(&mut h); }
         }
         let key = h.finish();
         if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key { return; }
-        if self.doc.project.data.loops.len() > MAX_SHAPES {
+        if self.doc.data().loops.len() > MAX_SHAPES {
             self.canvas.ghost = Ghost { owner, key, note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()), ..Default::default() };
             return;
         }
-        // run the tool on a scratch copy and put everything it touches back afterwards
-        let before = self.doc.project.data.clone();
-        let (sel, modified, edit_ver, edit_snap, gen_pending, note, error) = (
-            self.doc.sel.clone(),
-            self.doc.dirty(),
-            self.doc.edit_ver,
-            self.doc.edit_snap.clone(),
-            self.tp.state.gen_pending,
-            self.ui.note.clone(),
-            (self.ui.error.clone(), self.ui.banner_level.clone()),
-        );
-        let hist = std::mem::take(&mut self.doc.hist);
+        // run the tool on a scratch copy of the document (same project and selection, empty history) and put the real one back
+        // untouched: its data, history, selection, edit version and unsaved-changes flag
+        let (gen_pending, note, error) = (self.tp.state.gen_pending, self.ui.note.clone(), (self.ui.error.clone(), self.ui.banner_level.clone()));
+        let orig = self.doc.take_scratch();
+        self.canvas.previewing = true;
         let msg = run(self);
-        let after = std::mem::replace(&mut self.doc.project.data, before);
-        self.doc.hist = hist;
-        self.doc.sel = sel;
-        self.doc.restore_dirty_state(modified, edit_ver, edit_snap);
+        self.canvas.previewing = false;
+        let after = self.doc.restore_scratch(orig);
         self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
-        let orig_len = self.doc.project.data.loops.len();
-        let before_exp = putiacnc_core::arrays::expand(&self.doc.project.data);
+        let orig_len = self.doc.data().loops.len();
+        let before_exp = putiacnc_core::arrays::expand(self.doc.data());
         let after_exp = putiacnc_core::arrays::expand(&after);
         let mut used = vec![false; after_exp.loops.len()];
         let mut hide = BTreeSet::new();
@@ -94,24 +85,24 @@ mod tests {
     #[test]
     fn a_preview_shows_the_result_and_leaves_the_project_alone() {
         let mut a = App::new(None);
-        a.doc.project.data.loops.clear();
-        a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap());
-        a.doc.sel = [0].into_iter().collect();
+        a.edit(None, |d| d.loops = vec![shapes::new_poly(&[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]], true, 0).unwrap()]);
+        let first = a.doc.data().loops[0].id;
+        a.doc.set_selection([first].into_iter().collect());
         a.tools.array.cols = 3.0;
-        let (before, undo, modified, edit_ver) = (a.doc.project.data.clone(), a.doc.hist.undo.len(), a.doc.dirty(), a.doc.edit_ver);
+        let (before, undo, modified, edit_ver) = (a.doc.data().clone(), a.doc.history().undo.len(), a.doc.dirty(), a.doc.edit_ver());
         a.preview("array", &[3], |x| x.array_selection());
         assert_eq!(a.canvas.ghost.loops.len(), 2, "two more copies are shown");
         assert!(a.canvas.ghost.hide.is_empty(), "an array keeps its originals");
-        assert!(a.doc.project.data == before, "the drawing is untouched");
-        assert_eq!(a.doc.hist.undo.len(), undo, "nothing to undo");
+        assert!(*a.doc.data() == before, "the drawing is untouched");
+        assert_eq!(a.doc.history().undo.len(), undo, "nothing to undo");
         assert_eq!(a.doc.dirty(), modified);
-        assert_eq!(a.doc.edit_ver, edit_ver, "a preview must not invalidate edit-keyed caches");
-        assert_eq!(a.doc.sel.len(), 1);
+        assert_eq!(a.doc.edit_ver(), edit_ver, "a preview must not invalidate edit-keyed caches");
+        assert_eq!(a.doc.selection().len(), 1);
         // a tool that replaces the shape fades the original
         a.preview("corners", &[1], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));
         assert_eq!(a.canvas.ghost.hide.len(), 1);
         assert_eq!(a.canvas.ghost.loops.len(), 1);
-        assert_eq!(a.doc.edit_ver, edit_ver, "a replacing preview must also keep edit_ver unchanged");
+        assert_eq!(a.doc.edit_ver(), edit_ver, "a replacing preview must also keep edit_ver unchanged");
         // switched off: no ghost
         a.canvas.preview_on = false;
         a.preview("corners", &[2], |x| x.corner_selection(shapes::CornerKind::Chamfer, 2.0));

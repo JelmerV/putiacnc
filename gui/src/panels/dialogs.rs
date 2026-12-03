@@ -68,7 +68,7 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { choice = 3; }
     match choice {
         1 => {
-            if app.doc.path.trim().is_empty() { app.ui.after_save = Some(action); app.ui.pending = None; app.save_as_dialog(); }
+            if app.doc.path().trim().is_empty() { app.ui.after_save = Some(action); app.ui.pending = None; app.save_as_dialog(); }
             else { app.save(); if !app.doc.dirty() { app.perform(action); } }
         }
         2 => app.perform(action),
@@ -80,8 +80,8 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
 pub fn status_bar(ui: &mut Ui, app: &mut App) {
     let mut toggle_time = false;
     ui.horizontal(|ui| {
-        let status=app.ui.recovery.status(app.doc.dirty(),&app.doc.path,app.ui.prefs.autosave_enabled.unwrap_or(true));
-        let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path.is_empty(){tr("New project")}else{tr("Saved")};
+        let status=app.ui.recovery.status(app.doc.dirty(),app.doc.path(),app.ui.prefs.autosave_enabled.unwrap_or(true));
+        let short=if app.doc.dirty(){tr("Unsaved changes")}else if app.doc.path().is_empty(){tr("New project")}else{tr("Saved")};
         crate::compareui::status_label(ui, &app.doc, &mut app.ui.win.compare, short, &status);
         ui.separator();
         crate::checkui::chip(ui, &app.tp);
@@ -117,7 +117,7 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
             }
             // the first toolpath of a project is still being worked out: the spinner says so
             None if app.gen_stale() && app.tp.state.gen_error.is_none() => {}
-            None if app.doc.project.data.ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
+            None if app.doc.data().ops.is_empty() => { ui.label(tr("Add an operation to generate G-code")); }
             None => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| tr("No G-code").into()))); }
         }
         ui.visuals_mut().override_text_color = None;

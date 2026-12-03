@@ -138,22 +138,46 @@ impl Document {
     /// only undo snapshot of the gesture. `Changed` says what this frame changed (a frame that moves a shape back towards where it
     /// started is a change too), and every frame that changed something bumps the edit version. [`Document::end_continuous`]
     /// closes the gesture into one undo step, or none when it ended where it began.
+    ///
+    /// The gesture opens at its first frame that changes something, so a panel can run its widgets through this every frame: a
+    /// frame that changes nothing costs two fingerprints, takes no snapshot and opens no gesture. The snapshot of the state before
+    /// the gesture is the shared [`Document::edit_snapshot`] when it is current, so it is cloned at most once per edit version.
     pub fn edit_continuous<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed) {
-        if self.continuous.is_none() {
-            self.hist.push(self.file.data.clone());
-            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) { e.label = Some(l.to_string()); }
-            self.hist.open = true;
-            self.continuous = Some(ContinuousEdit { before_modified: self.modified });
-        }
+        let ver = self.edit_ver;
+        // the state before this frame, kept only when this frame may open the gesture
+        let before = if self.continuous.is_none() { Some(self.take_snapshot()) } else { None };
         let fp0 = history::part_fingerprints(&self.file.data);
         let r = f(&mut self.file.data);
-        Self::fix_up(&mut self.file.data);
-        let changed = Self::changed_between(fp0, history::part_fingerprints(&self.file.data));
+        let mut fp1 = history::part_fingerprints(&self.file.data);
+        if fp1 != fp0 {
+            Self::fix_up(&mut self.file.data);
+            fp1 = history::part_fingerprints(&self.file.data);
+        }
+        let changed = Self::changed_between(fp0, fp1);
+        match before {
+            Some(snap) if changed.any() => {
+                self.hist.push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
+                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) { e.label = Some(l.to_string()); }
+                self.hist.open = true;
+                self.continuous = Some(ContinuousEdit { before_modified: self.modified });
+            }
+            // nothing changed: the snapshot is still the current one
+            Some(snap) => self.edit_snap = Some((ver, snap)),
+            None => {}
+        }
         if changed.any() {
             self.bump();
             self.modified = true;
         }
         (r, changed)
+    }
+
+    /// The current snapshot, taken out of the cache (cloned from the data when the cache is stale).
+    fn take_snapshot(&mut self) -> Arc<ProjectData> {
+        match self.edit_snap.take() {
+            Some((v, snap)) if v == self.edit_ver => snap,
+            _ => Arc::new(self.file.data.clone()),
+        }
     }
 
     /// Whether a continuous gesture is open.
@@ -361,6 +385,30 @@ mod tests {
     }
 
     fn first_id(d: &Document) -> u64 { d.data().loops[0].id }
+
+    #[test]
+    fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
+        let mut d = doc();
+        let ver = d.edit_ver();
+        let snap = d.edit_snapshot();
+        // a panel drawn every frame: nothing typed, nothing dragged
+        for _ in 0..3 {
+            let (_, c) = d.edit_continuous(None, |p| { let _ = p.loops.len(); });
+            assert!(!c.any());
+        }
+        assert!(!d.in_continuous() && d.history().undo.is_empty() && !d.dirty() && d.edit_ver() == ver);
+        assert!(Arc::ptr_eq(&snap, &d.edit_snapshot()), "the shared snapshot survives frames that change nothing");
+        drop(snap);
+        // the first frame that changes something opens the gesture, with the state from before it as its undo step
+        let (_, c) = d.edit_continuous(Some("Move"), |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+        assert!(c.drawing && d.in_continuous());
+        d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+        d.end_continuous();
+        assert_eq!(d.history().undo.len(), 1);
+        assert_eq!(d.history().undo[0].label.as_deref(), Some("Move"));
+        d.undo(Scope::All);
+        assert_eq!(*d.data(), doc().file.data, "one undo takes the whole gesture back");
+    }
 
     #[test]
     fn a_new_document_is_normalized_clean_and_has_no_history() {

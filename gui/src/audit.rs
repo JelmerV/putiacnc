@@ -28,13 +28,13 @@ pub fn project_for_tests() -> App { project() }
 fn project() -> App {
     let mut a = App::new(None);
     a.ui.tab = crate::app::RightTab::Ops;
-    a.doc.project.data.loops.clear();
-    a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
-    a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
-    putiacnc_core::ids::normalize(&mut a.doc.project.data);
-    let sel: std::collections::BTreeSet<u64> = a.doc.project.data.loops.iter().map(|l| l.id).collect();
-    let _ = shapes::add_operation(&mut a.doc.project.data, &sel, "outside");
-    a.touch();
+    a.edit(None, |d| { d.loops.clear(); });
+    a.edit(None, |d| { d.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1)); });
+    a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
+    a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+    let sel: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, "outside"));
+    a.after_doc_edit();
     let _ = crate::fuzz::settle(&mut a);
     a
 }
@@ -188,8 +188,8 @@ pub fn tx35_file() -> std::path::PathBuf {
 }
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
-    fn all_sel(a: &mut App) { a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
-    fn first_shape(a: &mut App) { let id = a.doc.project.data.loops[0].id; a.doc.sel = [id].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
+    fn all_sel(a: &mut App) { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
+    fn first_shape(a: &mut App) { let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -268,8 +268,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("updates downloading", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Downloading(release(true)); }),
         ("updates installed", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Installed(release(true)); }),
         ("updates failed", |a| { a.ui.updater.open = true; a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into()); }),
-        ("unsaved changes", |a| { a.doc.set_dirty(true); a.ui.pending = Some(crate::app::Action::Quit); }),
-        ("unsaved changes, long name", |a| { a.doc.set_dirty(true); a.doc.path = format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5)); a.ui.pending = Some(crate::app::Action::Quit); }),
+        ("unsaved changes", |a| { a.doc.mark_dirty(); a.ui.pending = Some(crate::app::Action::Quit); }),
+        ("unsaved changes, long name", |a| { a.doc.mark_dirty(); a.doc.set_path(format!("/home/antonio/{}.project.json", "a_very_long_project_name_".repeat(5))); a.ui.pending = Some(crate::app::Action::Quit); }),
         ("setup 1", |a| { a.ui.setup.open = true; a.ui.setup.step = 0; }),
         ("setup 2", |a| { a.ui.setup.open = true; a.ui.setup.step = 1; }),
         ("setup 2 machine picked", |a| { a.ui.setup.open = true; a.ui.setup.step = 1; a.ui.setup.pick_machine(0); }),
@@ -308,12 +308,12 @@ fn long_names_do_not_run_out_of_the_panels() {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
             a.ui.tab = tab;
-            a.doc.project.name = long.clone();
-            a.doc.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None });
-            for l in a.doc.project.data.loops.iter_mut() { l.grp = Some(77); }
-            for t in a.doc.project.data.tools.iter_mut() { t.name = long.clone(); }
+            a.doc.set_name(&long);
+            a.edit(None, |d| { d.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None }); });
+            a.edit(None, |d| { for l in d.loops.iter_mut() { l.grp = Some(77); } });
+            a.edit(None, |d| { for t in d.tools.iter_mut() { t.name = long.clone(); } });
             for m in a.libs.machines.list.iter_mut() { m.name = long.clone(); }
-            a.touch();
+            a.after_doc_edit();
             let _ = crate::fuzz::settle(&mut a);
             let ctx = egui::Context::default();
             let mut last = None;
@@ -402,8 +402,7 @@ fn cards_in_one_language() {
                     let mut a = project();
                     a.ui.disp_in = inches;
                     a.ui.frac_in = inches;
-                    {
-                        let d = &mut a.doc.project.data;
+                    a.edit(None, |d| {
                         let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                         let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                         let o = &mut d.ops[0];
@@ -419,8 +418,8 @@ fn cards_in_one_language() {
                         if piece {
                             o.p.piece = Some(putiacnc_core::model::PlugPiece { x: 1234.5678, y: -1234.5678, w: 1234.5678, h: 1234.5678, t: 12.3456, mat: "wood".into(), zr: "ll".into(), zm: "top".into(), zh: 0.0, same: state == 4 });
                         }
-                    }
-                    a.touch();
+                    });
+                    a.after_doc_edit();
                     let _ = crate::fuzz::settle(&mut a);
                     let ctx = egui::Context::default();
                     let mut last = None;
@@ -516,8 +515,7 @@ fn survey_of_number_fields() {
             }
             for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches;
-                {
-                    let d = &mut a.doc.project.data;
+                a.edit(None, |d| {
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                     let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                     let o = &mut d.ops[0];
@@ -528,11 +526,11 @@ fn survey_of_number_fields() {
                     o.p.tool2 = flat.clone(); o.p.rest = flat.clone();
                     o.p.custom = Some(putiacnc_core::model::CustomFeeds { rpm: Some(9000.0), feed: Some(700.0), plunge: Some(200.0), so: Some(30.0) });
                     o.p.custom2 = o.p.custom.clone();
-                }
-                a.touch(); let _ = crate::fuzz::settle(&mut a);
+                });
+                a.after_doc_edit(); let _ = crate::fuzz::settle(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
+            let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             run(&mut a, egui::vec2(sw, sh));
         }
     }
