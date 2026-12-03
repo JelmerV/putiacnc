@@ -49,8 +49,17 @@ script after `cargo build --release -p putiacnc-gui` and attaches the result to 
 - The version comes from `gui/Cargo.toml`, the same place the zip and the other builds read it.
 - The `UpgradeCode` in the `.wxs` must never change: it is how a newer installer recognises and replaces an older one.
 
-## Not yet run on Windows
+## Verifying the package
 
-The installer has not been built or installed on a Windows machine yet. It is written and its WiX source is checked
-against the WiX v3 schema, but the first real `.msi` will come out of the release workflow, and installing it has not been
-tried. Treat the first release that carries the `.msi` as a test of it, and report what the setup does.
+The release workflow silently installs and uninstalls the MSI on its Windows
+runner. It checks the installed executable, documentation and Start menu shortcut,
+then checks that uninstall removes the executable and shortcut.
+
+To verify a pushed branch and download its MSI and Windows Installer logs from
+Actions, dispatch the release workflow in MSI-only mode.
+
+```sh
+gh workflow run release.yml --ref BRANCH -f draft=false -f msi_only=true
+```
+
+The interactive installer and first launch are separate checks on Windows.
