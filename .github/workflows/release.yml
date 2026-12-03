@@ -14,6 +14,10 @@ on:
         description: "Make a draft release with the files"
         type: boolean
         default: true
+      msi_only:
+        description: Build and verify only the Windows installer as an artifact
+        type: boolean
+        default: false
       macos_runner:
         description: Hosted runner for the universal macOS DMG
         type: choice
@@ -25,7 +29,7 @@ permissions:
 
 jobs:
   draft:
-    if: ${{ inputs.draft }}
+    if: ${{ inputs.draft && !inputs.msi_only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +56,7 @@ jobs:
           gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
   linux-appimage:
     needs: draft
-    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
     # the oldest runner on purpose: an AppImage runs on systems with the same glibc or newer
     runs-on: ubuntu-22.04
     steps:
@@ -113,7 +117,7 @@ jobs:
 
   macos-dmg:
     needs: draft
-    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
     # The packaging script cross-compiles both architectures. Prefer the Intel pool to avoid Arm queue shortages.
     runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
@@ -147,7 +151,7 @@ jobs:
 
   windows-zip:
     needs: draft
-    if: ${{ !cancelled() && needs.draft.result != 'failure' }}
+    if: ${{ !cancelled() && !inputs.msi_only && needs.draft.result != 'failure' }}
     runs-on: windows-latest
     defaults:
       run:
@@ -210,18 +214,32 @@ jobs:
           $candle.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           Write-Host "using $($candle.FullName)"
       - name: Build the installer (msi)
+        id: package
         run: bash ./packaging/build-msi.sh
+      - name: Smoke-test MSI install and uninstall
+        shell: pwsh
+        run: .github/ci/smoke-msi.ps1
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
           name: windows-msi
           path: PutiaCNC-*-windows-x86_64.msi
+          if-no-files-found: error
+      - name: Upload Windows Installer logs
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-msi-logs
+          path: ${{ runner.temp }}/putiacnc-msi-*.log
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Version
         id: ver
-        if: ${{ inputs.draft }}
+        if: ${{ inputs.draft && !inputs.msi_only }}
         shell: bash
         run: echo "tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
       - name: Attach to the draft release
-        if: ${{ inputs.draft }}
+        if: ${{ inputs.draft && !inputs.msi_only }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
