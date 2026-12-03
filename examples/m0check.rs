@@ -23,7 +23,8 @@ fn main() {
     d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, 0));
     d.loops.push(shapes::new_rect([15.0, 50.0], [45.0, 70.0], 0.0, 0));
     for (i, kind, tool) in [(0usize, "outside", &small_id), (1, "pocket", &small_id), (2, "outside", &big_id)] {
-        let sel: std::collections::BTreeSet<usize> = [i].into_iter().collect();
+        putiacnc_core::ids::normalize(d);
+        let sel: std::collections::BTreeSet<u64> = [d.loops[i].id].into_iter().collect();
         shapes::add_operation(d, &sel, kind);
         let o = d.ops.last_mut().unwrap();
         o.p.tool = tool.clone();

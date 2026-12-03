@@ -28,17 +28,17 @@ impl Impact {
 }
 
 /// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
-pub fn impact(d: &ProjectData, sel: &BTreeSet<usize>) -> Vec<Impact> {
+pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
     d.ops.iter().filter_map(|o| {
         let total = ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
-        let losing = ProjectData::object_count(sel.iter().filter_map(|&i| d.loops.get(i)).filter(|l| l.uses_operation(o.id)));
+        let losing = ProjectData::object_count(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| l.uses_operation(o.id)));
         (losing > 0).then(|| Impact { op: o.id, name: crate::objects::operation_name(o), losing, total })
     }).collect()
 }
 
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when
 /// something changed.
-pub fn detach(d: &mut ProjectData, sel: &BTreeSet<usize>, op: i64) -> bool {
+pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: i64) -> bool {
     crate::shapes::edit_operation_shapes(d, sel, op, crate::shapes::Membership::Remove)
 }
 
@@ -51,24 +51,26 @@ mod tests {
     fn deleting_names_the_operations_that_lose_shapes_and_detaching_spares_the_rest() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
-        shapes::add_operation(&mut d, &[0].into_iter().collect(), "outside");
+        crate::ids::normalize(&mut d);
+        let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(&mut d, &[ids[0]].into_iter().collect(), "outside");
         let profile = d.act;
-        shapes::add_operation(&mut d, &[1, 2].into_iter().collect(), "drill");
+        shapes::add_operation(&mut d, &[ids[1], ids[2]].into_iter().collect(), "drill");
         let drill = d.act;
         // the first circle is shared with the profile too
-        shapes::edit_operation_shapes(&mut d, &[1].into_iter().collect(), profile, shapes::Membership::Add);
-        let sel: BTreeSet<usize> = [1].into_iter().collect();
+        shapes::edit_operation_shapes(&mut d, &[ids[1]].into_iter().collect(), profile, shapes::Membership::Add);
+        let sel: BTreeSet<u64> = [ids[1]].into_iter().collect();
         let im = impact(&d, &sel);
         assert_eq!(im.iter().map(|i| (i.op, i.losing, i.total)).collect::<Vec<_>>(), vec![(profile, 1, 2), (drill, 1, 2)]);
         assert_eq!(im[1].text(), "Drill loses 1 of its 2 shapes");
-        assert!(impact(&d, &[0, 1].into_iter().collect())[0].emptied());
-        assert_eq!(impact(&d, &[0, 1].into_iter().collect())[0].text(), "Profile outside loses all 2 of its shapes and will have nothing to cut");
+        assert!(impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].emptied());
+        assert_eq!(impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].text(), "Profile outside loses all 2 of its shapes and will have nothing to cut");
         // detach from the profile only: the circle stays, still drilled
         assert!(detach(&mut d, &sel, profile));
         assert_eq!(d.loops.len(), 3);
         assert!(d.loops[1].uses_operation(drill) && !d.loops[1].uses_operation(profile));
         assert_eq!(impact(&d, &sel).len(), 1);
-        assert!(impact(&d, &[0].into_iter().collect())[0].text().contains("its only shape"));
+        assert!(impact(&d, &[ids[0]].into_iter().collect())[0].text().contains("its only shape"));
         assert!(impact(&d, &BTreeSet::new()).is_empty());
     }
 }

@@ -35,8 +35,8 @@ pub fn shape_kind(l: &LoopData) -> &'static str {
 /// One row of the object list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
-    /// The shapes the row stands for (indices into `ProjectData::loops`), in order.
-    pub shapes: Vec<usize>,
+    /// The shapes the row stands for, by id (`LoopData::id`), in drawing order.
+    pub shapes: Vec<u64>,
     /// The name shown: the user's, else the placed text's or import's name, else the kind and a number ("Circle 2").
     pub label: String,
     /// The user named it.
@@ -53,42 +53,49 @@ pub struct Row {
     pub ops: Vec<i64>,
 }
 
-/// The name of the thing shape `i` belongs to, as the object list shows it.
-pub fn shape_label(d: &ProjectData, i: usize) -> String {
-    let unit = crate::selection::unit_of(d, &[i]);
+/// The name of the thing shape `id` belongs to, as the object list shows it.
+pub fn shape_label(d: &ProjectData, id: u64) -> String {
+    let unit = crate::selection::unit_of(d, &[id]);
     rows_for(d, &[unit]).pop().map(|r| r.label).unwrap_or_default()
 }
 
 /// The rows of the object list, one per unit, in drawing order.
 pub fn rows(d: &ProjectData) -> Vec<Row> {
-    let mut seen = vec![false; d.loops.len()];
+    let mut seen: std::collections::HashSet<u64> = Default::default();
     let mut units = Vec::new();
-    for i in 0..d.loops.len() {
-        if seen[i] { continue; }
-        let unit = crate::selection::unit_of(d, &[i]);
-        for &k in &unit { if let Some(s) = seen.get_mut(k) { *s = true; } }
+    for l in d.loops.iter() {
+        if !seen.insert(l.id) { continue; }
+        let in_text = l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()));
+        let unit = if in_text || l.ug.is_some() {
+            let u = crate::selection::unit_of(d, &[l.id]);
+            seen.extend(u.iter().copied());
+            u
+        } else {
+            vec![l.id]
+        };
         units.push(unit);
     }
     rows_for(d, &units)
 }
 
-fn rows_for(d: &ProjectData, units: &[Vec<usize>]) -> Vec<Row> {
+fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
     // "Circle 1", "Circle 2", ... count the unnamed shapes of each kind over the whole drawing, so a number stays with its shape while
     // the list is filtered
     let mut counts: std::collections::HashMap<&'static str, usize> = Default::default();
-    let mut numbered = vec![0usize; d.loops.len()];
-    for (i, l) in d.loops.iter().enumerate() {
+    let mut numbered: std::collections::HashMap<u64, usize> = Default::default();
+    for l in d.loops.iter() {
         if l.grp.is_some() || l.ug.is_some() { continue; }
         let n = counts.entry(shape_kind(l)).or_default();
         *n += 1;
-        numbered[i] = *n;
+        numbered.insert(l.id, *n);
     }
     let mut groups = 0usize;
     let mut group_no: std::collections::HashMap<i64, usize> = Default::default();
     for l in &d.loops { if let (None, Some(g)) = (l.grp, l.ug) { group_no.entry(g).or_insert_with(|| { groups += 1; groups }); } }
-    units.iter().filter(|u| !u.is_empty()).map(|unit| {
-        let loops: Vec<&LoopData> = unit.iter().filter_map(|&i| d.loops.get(i)).collect();
-        let first = loops[0];
+    let by_id: std::collections::HashMap<u64, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+    units.iter().filter(|u| !u.is_empty()).filter_map(|unit| {
+        let loops: Vec<&LoopData> = unit.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        let first = *loops.first()?;
         let own = loops.iter().map(|l| l.name.trim()).find(|n| !n.is_empty()).map(str::to_string);
         let import = first.grp.and_then(|g| d.groups.iter().find(|x| x.id == g));
         let (kind, fallback) = if let Some(g) = import {
@@ -100,17 +107,17 @@ fn rows_for(d: &ProjectData, units: &[Vec<usize>]) -> Vec<Row> {
             (k, tr_f("Group {n}", &[("n", &n)]))
         } else {
             let k = tr_dyn(shape_kind(first));
-            let n = numbered[unit[0]].max(1);
+            let n = numbered.get(&unit[0]).copied().unwrap_or(0).max(1);
             (k.clone(), format!("{k} {n}"))
         };
         let ops = d.ops.iter().map(|o| o.id).filter(|id| loops.iter().any(|l| l.uses_operation(*id))).collect();
-        Row {
+        Some(Row {
             shapes: unit.clone(), named: own.is_some(), label: own.unwrap_or(fallback), kind,
             hidden: loops.iter().all(|l| l.hide), locked: loops.iter().all(|l| l.lock),
             layer_hidden: loops.iter().any(|l| !d.layers.is_empty() && d.layer_hidden(d.layer_of(l))),
             layer_locked: loops.iter().any(|l| (!d.layers.is_empty() && d.layer_locked(d.layer_of(l))) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))),
             ops,
-        }
+        })
     }).collect()
 }
 
@@ -120,7 +127,7 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
     if words.is_empty() { return true; }
     let mut hay = format!("{} {}", row.label, row.kind);
     for id in &row.ops { if let Some(n) = operation_name_of(d, *id) { hay.push(' '); hay.push_str(&n); } }
-    if let Some(l) = row.shapes.first().and_then(|&i| d.loops.get(i)) {
+    if let Some(l) = row.shapes.first().and_then(|&id| d.loops.iter().find(|x| x.id == id)) {
         let lay = d.layer_of(l);
         if let Some(x) = d.all_layers().into_iter().find(|x| x.id == lay) { hay.push(' '); hay.push_str(&x.name); }
     }
@@ -130,27 +137,31 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
 
 /// Names the shapes of a row (the whole unit carries the name). An empty name takes it away. The text is kept as typed (a field being
 /// typed in needs its spaces); the list shows it trimmed. True when something changed.
-pub fn set_name(d: &mut ProjectData, shapes: &[usize], name: &str) -> bool {
+pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
     let name = if name.trim().is_empty() { "" } else { name };
+    let first = shapes.first().copied();
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for (k, &i) in shapes.iter().enumerate() {
-        let Some(l) = d.loops.get_mut(i) else { continue };
+    for l in &mut d.loops {
+        if !set.contains(&l.id) { continue; }
         // the first shape holds the name; the others of the unit lose any older one, so the row shows one name
-        let want = if k == 0 { name } else { "" };
+        let want = if Some(l.id) == first { name } else { "" };
         if l.name != want { l.name = want.to_string(); changed = true; }
     }
     changed
 }
 
 /// Hides or shows, locks or unlocks the shapes of a row. True when something changed.
-pub fn set_hidden(d: &mut ProjectData, shapes: &[usize], hidden: bool) -> bool {
+pub fn set_hidden(d: &mut ProjectData, shapes: &[u64], hidden: bool) -> bool {
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for &i in shapes { if let Some(l) = d.loops.get_mut(i) { changed |= l.hide != hidden; l.hide = hidden; } }
+    for l in &mut d.loops { if set.contains(&l.id) { changed |= l.hide != hidden; l.hide = hidden; } }
     changed
 }
-pub fn set_locked(d: &mut ProjectData, shapes: &[usize], locked: bool) -> bool {
+pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for &i in shapes { if let Some(l) = d.loops.get_mut(i) { changed |= l.lock != locked; l.lock = locked; } }
+    for l in &mut d.loops { if set.contains(&l.id) { changed |= l.lock != locked; l.lock = locked; } }
     changed
 }
 
@@ -167,6 +178,7 @@ mod tests {
             shapes::new_circle([90.0, 10.0], 2.0, 0),
             shapes::new_point([50.0, 30.0], 0),
         ];
+        crate::ids::normalize(&mut d);
         d
     }
 
@@ -176,25 +188,27 @@ mod tests {
         let r = rows(&d);
         assert_eq!(r.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["Rectangle 1", "Circle 1", "Circle 2", "Point 1"]);
         assert!(r.iter().all(|r| !r.named));
-        assert!(set_name(&mut d, &[0], "Outer edge "));
-        assert!(!set_name(&mut d, &[0], "Outer edge "), "the same name again changes nothing");
+        let first = vec![d.loops[0].id];
+        assert!(set_name(&mut d, &first, "Outer edge "));
+        assert!(!set_name(&mut d, &first, "Outer edge "), "the same name again changes nothing");
         let r = rows(&d);
         assert_eq!(r[0].label, "Outer edge");
         assert!(r[0].named);
         assert_eq!(r[0].kind, "Rectangle");
         assert_eq!(r[2].label, "Circle 2", "the other numbers stay");
-        assert_eq!(shape_label(&d, 0), "Outer edge");
-        assert!(set_name(&mut d, &[0], "  "));
+        assert_eq!(shape_label(&d, first[0]), "Outer edge");
+        assert!(set_name(&mut d, &first, "  "));
         assert_eq!(rows(&d)[0].label, "Rectangle 1");
     }
 
     #[test]
     fn a_group_is_one_row_and_its_name_sits_on_its_first_shape() {
         let mut d = project();
-        crate::selection::group(&mut d, &[1, 2].into_iter().collect()).unwrap();
+        let pair = vec![d.loops[1].id, d.loops[2].id];
+        crate::selection::group(&mut d, &pair.iter().copied().collect()).unwrap();
         let r = rows(&d);
         assert_eq!(r.len(), 3);
-        assert_eq!(r[1].shapes, vec![1, 2]);
+        assert_eq!(r[1].shapes, pair);
         assert_eq!(r[1].label, "Group 1");
         assert_eq!(r[1].kind, "Group of 2");
         d.loops[2].name = "stale".into();
@@ -207,8 +221,9 @@ mod tests {
     #[test]
     fn search_finds_names_kinds_operations_and_layers() {
         let mut d = project();
-        set_name(&mut d, &[0], "Outer edge");
-        crate::shapes::add_operation(&mut d, &[0].into_iter().collect(), "outside");
+        let first = vec![d.loops[0].id];
+        set_name(&mut d, &first, "Outer edge");
+        crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), "outside");
         let id = d.act;
         let lay = d.add_layer("Hardware");
         d.loops[1].lay = Some(lay);
@@ -227,8 +242,9 @@ mod tests {
     #[test]
     fn hiding_and_locking_a_row_reach_the_canvas_rules() {
         let mut d = project();
-        assert!(set_hidden(&mut d, &[1], true));
-        assert!(set_locked(&mut d, &[2], true));
+        let (h, l) = (vec![d.loops[1].id], vec![d.loops[2].id]);
+        assert!(set_hidden(&mut d, &h, true));
+        assert!(set_locked(&mut d, &l, true));
         assert!(d.shape_hidden(&d.loops[1]) && !d.shape_hidden(&d.loops[2]));
         assert!(d.shape_locked(&d.loops[2]) && !d.shape_locked(&d.loops[1]));
         let r = rows(&d);

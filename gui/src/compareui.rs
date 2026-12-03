@@ -23,9 +23,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     let Some(saved) = app.doc.saved_data.clone() else { app.ui.win.compare = false; return };
     let all = changes::diff(&saved, &app.doc.project.data);
     let mut close = false;
-    let mut pick: Option<usize> = None;
+    let mut pick: Option<u64> = None;
     let mut open_op: Option<i64> = None;
-    let mut hover: Option<(Option<usize>, Option<usize>)> = None;
+    let mut hover: Option<(Option<u64>, Option<u64>)> = None;
     // at the left of the drawing, so it does not cover the History window at the right
     let at = egui::pos2(app.canvas.canvas_left + 12.0, app.canvas.bars_bottom + 12.0);
     egui::Window::new("Compare with saved").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).resizable(false)
@@ -47,17 +47,18 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                         let r = ui.add(egui::Button::new(format!("• {text}")).frame(false).wrap(true));
                         let r = if c.shape.is_some() { r.on_hover_text(tr("Click to select it")) } else if c.op.is_some() { r.on_hover_text(tr("Click to open the operation")) } else { r };
                         if r.hovered() && (c.shape.is_some() || c.was.is_some()) { hover = Some((c.shape, c.was)); }
-                        if r.clicked() { if let Some(i) = c.shape { pick = Some(i); } else if let Some(id) = c.op.filter(|id| app.doc.project.data.ops.iter().any(|o| o.id == *id)) { open_op = Some(id); } }
+                        if r.clicked() { if let Some(id) = c.shape { pick = Some(id); } else if let Some(id) = c.op.filter(|id| app.doc.project.data.ops.iter().any(|o| o.id == *id)) { open_op = Some(id); } }
                     }
                 });
             }
         });
     }));
     if let Some((now, was)) = hover {
-        crate::hoverlink::loops(ctx, now.into_iter().collect());
-        crate::hoverlink::ghosts(ctx, was.and_then(|k| saved.loops.get(k).cloned()).into_iter().collect());
+        let now_ids: std::collections::BTreeSet<u64> = now.into_iter().collect();
+        crate::hoverlink::loops(ctx, putiacnc_core::ids::positions(&app.doc.project.data, &now_ids));
+        crate::hoverlink::ghosts(ctx, was.and_then(|k| saved.loops.iter().find(|l| l.id == k).cloned()).into_iter().collect());
     }
-    if let Some(i) = pick { if !app.loop_hidden(i) { app.doc.sel = app.text_siblings(i).into_iter().collect(); } }
+    if let Some(id) = pick { if !app.loop_hidden(id) { app.doc.sel = app.doc.text_siblings(id).into_iter().collect(); } }
     if let Some(id) = open_op { app.ui.show_right = true; app.ui.tab = RightTab::Ops; app.ui.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
     if close { app.ui.win.compare = false; }
 }

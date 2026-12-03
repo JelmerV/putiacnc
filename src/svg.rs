@@ -219,6 +219,7 @@ mod tests {
         p.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&p.data.tools[1].id.clone()) });
         p.data.act = 1; p.data.oid = 1;
         for mut l in r.loops { l.set_operation(1); p.data.loops.push(l); }
+        crate::ids::normalize(&mut p.data);
         let out = generate(&p.data, Units::Metric).unwrap();
         assert!(out.cut_len_mm > 100.0);
     }

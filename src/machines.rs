@@ -38,6 +38,43 @@ pub fn old_machine_note(d: &ProjectData) -> Option<String> {
     Some(tr("This project was made with an older version of PutiaCNC: choose its machine again (File → Machines). It cannot be exported until then.").into())
 }
 
+/// What to tell the person about a project whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions
+/// before stable shape ids wrote them: those anchors are not read and are dropped on load (`load_project`), so the tabs must be
+/// placed again. Names every operation that had such tabs; `None` when none did (or the text is not a project).
+pub fn old_tab_note(json: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct File { #[serde(default)] data: Option<Data> }
+    #[derive(Deserialize)]
+    struct Data { #[serde(default)] ops: Vec<Op> }
+    #[derive(Deserialize)]
+    struct Op { #[serde(default)] name: String, #[serde(default)] p: Params }
+    #[derive(Deserialize, Default)]
+    struct Params {
+        #[serde(default)] kind: String,
+        #[serde(default, rename = "tabPts")] tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
+    }
+    let f: File = serde_json::from_str(json).ok()?;
+    let d = f.data?;
+    let mut names: Vec<String> = Vec::new();
+    for (i, o) in d.ops.iter().enumerate() {
+        let Some(pts) = &o.p.tab_pts else { continue };
+        if !pts.iter().any(|t| t.contains_key("l") && !t.contains_key("s")) { continue; }
+        let label = if o.name.trim().is_empty() {
+            format!("{} {}", crate::objects::op_kind_label(&o.p.kind), i + 1)
+        } else {
+            o.name.trim().to_string()
+        };
+        names.push(label);
+    }
+    if names.is_empty() { return None; }
+    let list = match names.len() {
+        1 => names[0].clone(),
+        2 => format!("{} and {}", names[0], names[1]),
+        n => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
+    };
+    Some(tr_f("Manual tabs of {ops} were placed by an older version and are not read: place them again.", &[("ops", &list)]))
+}
+
 /// The value of a true/false property of the machine's post: the machine's (`post_props`), else the post's default; `None` when the
 /// post has no such property (or does not load). The GUI's line-number and arcs switches show this.
 pub fn bool_prop(m: &Machine, key: &str) -> Option<bool> {
@@ -865,7 +902,7 @@ mod tests_4c {
         let id = l.machines.list[0].id.clone();
         set_prop(l.machines.get_mut(&id).unwrap(), crate::post::LINE_NUMBERS, PropValue::Bool(true));
         let before = { let mut d = crate::shapes::blank_project().data; d.loops.push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 0));
-            let sel = [0usize].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); d };
+            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); d };
         let gcode = |m: &Machine| { let mut d = before.clone(); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
         let was = gcode(l.machines.get(&id).unwrap());
         // the machine has no folder yet: customising gives it one, writes post.toml and switches to it, with the same G-code
@@ -1110,6 +1147,24 @@ mod tests {
     }
 
     #[test]
+    fn old_tab_note_names_operations_with_index_anchored_tabs_only() {
+        let legacy = r#"{"app":"putia-cnc","data":{"ops":[
+            {"id":1,"name":"","p":{"kind":"outside","tabPts":[{"l":0,"u":0.5,"v":0.0}]}},
+            {"id":2,"name":"Inner cutout","p":{"kind":"inside","tabPts":[{"l":1,"u":0.25,"v":1.0}]}},
+            {"id":3,"name":"Modern","p":{"kind":"outside","tabPts":[{"s":4,"u":0.5,"v":0.5}]}}
+        ]}}"#;
+        let note = old_tab_note(legacy).expect("legacy tabs produce a note");
+        assert!(note.contains("Profile outside 1") && note.contains("Inner cutout"), "{note}");
+        assert!(!note.contains("Modern"), "id-anchored tabs are not flagged: {note}");
+
+        let modern = r#"{"app":"putia-cnc","data":{"ops":[
+            {"id":1,"name":"Outer","p":{"kind":"outside","tabPts":[{"s":1,"u":0.5,"v":0.0}]}}
+        ]}}"#;
+        assert_eq!(old_tab_note(modern), None);
+        assert_eq!(old_tab_note("not json"), None);
+    }
+
+    #[test]
     fn properties_are_read_set_and_kept_minimal() {
         let mut m = Machine::default();
         assert_eq!((bool_prop(&m, "line_numbers"), bool_prop(&m, "nope")), (Some(false), None));
@@ -1301,7 +1356,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(other.join("machines/tx35-machine").join(MANIFEST)).unwrap(), GRBL);
         // the same G-code with the copy as with the original
         let out = |m: &Machine| { let mut d = crate::shapes::blank_project().data; d.loops.push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 0));
-            let sel = [0usize].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
+            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
         assert_eq!(out(got), out(l.machines.get("tx35").unwrap()));
         // imported again: the id and the folder are taken, so both are new, and the name gets a number
         let r2 = o.store.import(&mut o.machines, &zip, "tx35-machine").unwrap();

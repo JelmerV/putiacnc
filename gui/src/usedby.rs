@@ -4,9 +4,9 @@ use putiacnc_core::{model::ProjectData,shapes::{self,Membership},i18n::{tr,tr_f}
 use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {pub changed:bool,pub navigate:Option<i64>}
-pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<usize>)->Outcome {
-    let total=sel.iter().filter(|&&i|i<d.loops.len()).count();
-    let entries:Vec<_>=d.ops.iter().map(|op|{let count=sel.iter().filter(|&&i|d.loops.get(i).is_some_and(|l|l.uses_operation(op.id))).count();(op.id,crate::panels::operation_name(op),count)}).collect();
+pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<u64>)->Outcome {
+    let total=sel.len();
+    let entries:Vec<_>=d.ops.iter().map(|op|{let count=d.loops.iter().filter(|l|sel.contains(&l.id)&&l.uses_operation(op.id)).count();(op.id,crate::panels::operation_name(op),count)}).collect();
     let mut out=Outcome::default();let mut action=None;
     ui.horizontal_wrapped(|ui|{
         ui.weak(tr("Used by"));
@@ -30,8 +30,8 @@ pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<usize>)->Outcome {
 #[cfg(test)]mod tests {
     use super::*;
     #[test]fn chips_attach_detach_and_navigate_without_copying_geometry(){
-        let mut p=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();p.data.loops.truncate(1);
-        let sel=[0].into_iter().collect();let ctx=egui::Context::default();let mut text=Vec::new();let mut result=Outcome::default();let mut time=0.0;
+        let mut p=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();p.data.loops.truncate(1);putiacnc_core::ids::normalize(&mut p.data);
+        let sel=[1].into_iter().collect();let ctx=egui::Context::default();let mut text=Vec::new();let mut result=Outcome::default();let mut time=0.0;
         let mut frame=|events:Vec<egui::Event>,d:&mut ProjectData|{
             time+=0.1;text.clear();let out=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.0,400.0))),time:Some(time),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|result=row(ui,d,&sel));});
             for s in out.shapes{if let egui::Shape::Text(t)=s.shape{text.push((t.galley.text().to_string(),t.pos+t.galley.size()/2.0));}}text.clone()

@@ -45,14 +45,13 @@ impl App {
         let start = self.doc.project.data.loops.len();
         self.stamp_layer(&mut made);
         self.doc.project.data.loops.extend(made);
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        self.doc.sel = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
         let mut note = if dogs == 0 { tr_f("{n} plates added", &[("n", &panels.len())]) } else if matches!(dogbone, Some((_, Relief::TBone))) { tr_f("{n} plates added, with {dogs} T-bones", &[("n", &panels.len()), ("dogs", &dogs)]) } else { tr_f("{n} plates added, with {dogs} dogbones", &[("n", &panels.len()), ("dogs", &dogs)]) };
         if cut && shapes::tool_missing(&self.doc.project.data, "outside").is_some() {
             note.push_str(tr(", but no outside cut: the tool list has only pens"));
         } else if cut {
             // one operation round the outside of every plate, as deep as the material is thick and a little more so it cuts through
-            let sel = self.doc.sel.clone();
-            shapes::add_operation(&mut self.doc.project.data, &sel, "outside");
+            shapes::add_operation(&mut self.doc.project.data, &self.doc.sel, "outside");
             if let Some(o) = self.doc.project.data.ops.last_mut() {
                 o.p.kind = "outside".into();
                 o.p.depth = b.t + 0.2;

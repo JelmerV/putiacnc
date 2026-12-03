@@ -1,6 +1,6 @@
 //! One edit per field of `ProjectData`, so the history's two parts stay exhaustive: a new field does not compile until it is
 //! given a place here, and the drawing/rest fields make one undo step that restores them while the view fields (`act`,
-//! `hidden_ops`) make none and are left alone by undo and redo.
+//! `hidden_ops`, `sid`) make none and are left alone by undo and redo.
 use putiacnc_core::backdrop::Backdrop;
 use putiacnc_core::history::{self, History, Kind, Scope};
 use putiacnc_core::model::*;
@@ -25,7 +25,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
     // Every field of ProjectData, named. The `_` ones are not compared by the history.
     let ProjectData {
         stock: _, job: _, machine: _, ops: _, tools: _, loops: _, groups: _, clamps: _, backdrop: _, relief: _, notes: _,
-        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _,
+        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _, sid: _,
     } = &d;
 
     vec![
@@ -65,14 +65,15 @@ type ViewEdit = (&'static str, fn(&mut ProjectData));
 
 /// The view fields: changing one is not an undo step and undo leaves it as it is.
 fn view_edits() -> Vec<ViewEdit> {
-    vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1])]
+    // `sid` is the shape-id counter: it only ever grows, so undo never lowers it and it is not part of either scope.
+    vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1)]
 }
 
 #[test]
 fn every_compared_field_is_one_undo_step_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
     assert_eq!(covered.len(), 15, "one edit per compared field: loops, groups, layers, active_layer, arrays, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
-    assert_eq!(view_edits().len(), 2, "and one per view field: act, hidden_ops");
+    assert_eq!(view_edits().len(), 3, "and one per view field: act, hidden_ops, sid");
 
     for (name, kind, edit) in one_field_edits() {
         let mut d = project();
@@ -113,14 +114,14 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         h.record(&d);
         edit(&mut d);
         d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0));
-        let view = (d.act, d.hidden_ops.clone());
+        let view = (d.act, d.hidden_ops.clone(), d.sid);
         h.classify(&d);
         assert_eq!(h.undo.len(), 1, "{name}: only the drawing field is a step");
         assert!(h.step(&mut d, Scope::All, true));
-        assert_eq!((d.act, d.hidden_ops.clone()), view, "{name}: undo does not touch a view field");
+        assert_eq!((d.act, d.hidden_ops.clone(), d.sid), view, "{name}: undo does not touch a view field");
         assert_eq!(d.loops.len(), 1, "{name}: the drawing change goes back");
         assert!(h.step(&mut d, Scope::All, false));
-        assert_eq!((d.act, d.hidden_ops.clone()), view, "{name}: redo does not touch it either");
+        assert_eq!((d.act, d.hidden_ops.clone(), d.sid), view, "{name}: redo does not touch it either");
         assert_eq!(d.loops.len(), 2);
     }
 }
@@ -137,9 +138,17 @@ fn restore_puts_back_exactly_the_fields_of_its_part() {
         for (_, part, edit) in one_field_edits() {
             if kind == Kind::Both || kind == part { edit(&mut want); }
         }
-        // The view fields are never restored: they stay as `cur` has them.
+        // The view fields are never restored: they stay as `cur` has them. `sid` is not restored either, but it only ever
+        // grows: restoring never lowers the shape-id counter.
+        want.sid = want.sid.max(snap.sid);
         let mut got = cur.clone();
         history::restore(&mut got, snap.clone(), kind);
         assert_eq!(got, want, "{kind:?}");
     }
+
+    // Undo never lowers the counter, even when the snapshot's is smaller.
+    let mut got = cur.clone();
+    got.sid = snap.sid + 3;
+    history::restore(&mut got, snap.clone(), Kind::Both);
+    assert_eq!(got.sid, snap.sid + 3, "restore never lowers the shape-id counter");
 }

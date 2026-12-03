@@ -125,7 +125,7 @@ pub struct Chrome {
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
-    pub delete_ask: Option<BTreeSet<usize>>,
+    pub delete_ask: Option<BTreeSet<u64>>,
     pub commands: crate::commands::State,
     pub setup: crate::setup::Wizard,
     pub tour: crate::tour::Tour,

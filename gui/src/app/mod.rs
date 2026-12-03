@@ -61,13 +61,13 @@ pub enum Drag {
     Move { start: [f64; 2], anchor: [f64; 2], applied: [f64; 2] },
     Draw { start: [f64; 2] },
     /// Resizing the selection by one of its eight handles (0 = top-left, clockwise).
-    Resize { handle: usize, start_bbox: [f64; 4], grab: [f64; 2], orig: Vec<(usize, putiacnc_core::model::LoopData)> },
+    Resize { handle: usize, start_bbox: [f64; 4], grab: [f64; 2], orig: Vec<(u64, putiacnc_core::model::LoopData)> },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
-    Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(usize, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
+    Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(u64, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
     /// Dragging the centre of rotation.
     Pivot,
-    /// Sliding the start marker of shape `idx` along its outline.
-    Start { idx: usize },
+    /// Sliding the start marker of shape `id` along its outline.
+    Start { id: u64 },
     /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
     Clamp { idx: usize, start: [f64; 2], orig: [f64; 2] },
     /// Moving the imported 3D model: where the pointer and the model's lower-left corner were at the start.
@@ -199,6 +199,7 @@ mod offset_tests {
         a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
         a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
         a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         a
     }
 
@@ -208,16 +209,19 @@ mod offset_tests {
         a.doc.project.data.loops.clear();
         a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
         a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         a.doc.project.data.ops.clear();
         a.doc.project.data.oid = 1;
         a.doc.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") });
         let id = 1;
         a.doc.project.data.loops.iter_mut().for_each(|l| l.set_operation(id));
-        a.doc.sel = [0].into_iter().collect();
+        let first = a.doc.project.data.loops[0].id;
+        let second = a.doc.project.data.loops[1].id;
+        a.doc.sel = [first].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "one shape is left: the operation stays");
         assert!(a.ui.note.is_none());
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [second].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "no shape is left: the operation stays, with its settings");
         assert!(a.ui.note.as_deref().is_some_and(|n| n.contains("keeps its settings")));
@@ -230,11 +234,12 @@ mod offset_tests {
     #[test]
     fn keep_originals_adds_the_results_and_selects_them() {
         let mut a = app_with_shapes();
-        a.doc.sel = [0, 1, 2].into_iter().collect();
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         let note = a.offset_selection(2.0, true).unwrap();
         assert!(note.contains("open shape"));
         assert_eq!(a.doc.project.data.loops.len(), 5);
-        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![3, 4]);
+        let expected: Vec<u64> = a.doc.project.data.loops[3..5].iter().map(|l| l.id).collect();
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), expected);
         a.do_undo();
         assert_eq!(a.doc.project.data.loops.len(), 3);
     }
@@ -242,18 +247,19 @@ mod offset_tests {
     #[test]
     fn replacing_keeps_indices_and_leaves_vanishing_shapes_alone() {
         let mut a = app_with_shapes();
-        a.doc.sel = [0, 1].into_iter().collect();
+        let (id0, id1) = (a.doc.project.data.loops[0].id, a.doc.project.data.loops[1].id);
+        a.doc.sel = [id0, id1].into_iter().collect();
         // neither the circle (r = 4) nor the rectangle (10 high) can shrink by 5.5: both stay as they were
         let note = a.offset_selection(-5.5, false).unwrap();
         assert!(note.contains("too small"), "{note}");
         assert_eq!(a.doc.project.data.loops.len(), 3);
         assert!(a.doc.project.data.loops[0].rc.is_some(), "untouched original");
-        // shrink the rectangle by 1: replaced in place
-        a.doc.sel = [0].into_iter().collect();
+        // shrink the rectangle by 1: replaced in place with the same id
+        a.doc.sel = [id0].into_iter().collect();
         assert!(a.offset_selection(-1.0, false).is_none());
         let b = shapes::bbox(&a.doc.project.data.loops[0]).unwrap();
         assert!((b[0] - 1.0).abs() < 0.02 && (b[2] - 19.0).abs() < 0.02);
-        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![0]);
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![id0]);
     }
 }
 
@@ -269,20 +275,23 @@ mod combine_app_tests {
         a.doc.project.data.loops.push(shapes::new_rect([5.0, 0.0], [15.0, 10.0], 0.0, 1));
         a.doc.project.data.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
         a.doc.project.data.loops.push(shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap());
-        a.doc.sel = [0, 1, 3].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let ids: Vec<u64> = a.doc.project.data.loops.iter().map(|l| l.id).collect();
+        a.doc.sel = [ids[0], ids[1], ids[3]].into_iter().collect();
         let note = a.combine_selection(shapes::BoolOp::Union, false, false).unwrap();
         assert!(note.contains("open shape"), "{note}");
         // the circle and the open path stay (indices 0, 1 after the removals), the union is last
         assert_eq!(a.doc.project.data.loops.len(), 3);
-        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![2]);
+        let combined = a.doc.project.data.loops[2].id;
+        assert_eq!(a.doc.sel.iter().copied().collect::<Vec<_>>(), vec![combined]);
         let b = shapes::bbox(&a.doc.project.data.loops[2]).unwrap();
         assert!((b[2] - b[0] - 15.0).abs() < 0.01);
         a.do_undo();
         assert_eq!(a.doc.project.data.loops.len(), 4);
         // a single closed shape or an empty result changes nothing
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [ids[0]].into_iter().collect();
         assert!(a.combine_selection(shapes::BoolOp::Union, false, false).is_some());
-        a.doc.sel = [0, 2].into_iter().collect();
+        a.doc.sel = [ids[0], ids[2]].into_iter().collect();
         assert!(a.combine_selection(shapes::BoolOp::Intersect, false, false).unwrap().contains("overlap"));
         assert_eq!(a.doc.project.data.loops.len(), 4);
     }
@@ -350,28 +359,36 @@ mod history_tests {
         assert_eq!((a.doc.project.data.loops.len(), a.doc.project.data.stock.w), (0, w0));
     }
 
-    /// Found by the random action sequences (fuzz.rs): the toolbar used to take back a whole mixed step, and the next menu undo then
-    /// put the removed operation back from a later snapshot.
+    /// Compound drawing-and-operation steps (`Kind::Both`) undo and redo atomically under both scopes: the toolbar takes back both
+    /// halves together instead of splitting the step and leaving a stale operation or orphaned tab behind.
     #[test]
-    fn the_toolbar_takes_back_only_the_drawing_half_of_a_step_that_changed_both() {
+    fn the_toolbar_takes_back_a_step_that_changed_both_atomically() {
         let mut a = App::new(None);
         a.doc.project.data.loops.clear();
         let w0 = a.doc.project.data.stock.w;
         a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0));
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let id = a.doc.project.data.loops[0].id;
         a.doc.hist.record(&a.doc.project.data);
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.project.data.stock.w = w0 + 20.0; // pure project step
+        a.doc.hist.classify(&a.doc.project.data);
+        a.doc.hist.record(&a.doc.project.data);
+        a.doc.sel = [id].into_iter().collect();
         let sel = a.doc.sel.clone();
         shapes::add_operation(&mut a.doc.project.data, &sel, "outside"); // the shape joins the operation: drawing and project change together
         a.doc.hist.classify(&a.doc.project.data);
-        a.doc.hist.record(&a.doc.project.data);
-        a.doc.project.data.stock.w = w0 + 20.0;
-        a.doc.hist.classify(&a.doc.project.data);
+        // the toolbar takes back the compound step atomically (shape link AND operation together), leaving the earlier stock step alone
         a.do_undo_drawing();
-        assert_eq!(a.doc.project.data.stock.w, w0 + 20.0, "the toolbar leaves the stock alone");
-        assert_eq!(a.doc.project.data.ops.len(), 1, "and the operation");
-        assert_eq!(a.doc.project.data.loops[0].first_operation(), 0, "the drawing half is back: the shape is out of the operation");
-        // everything from the menu: the stock, then the operation, and nothing comes back from a stale snapshot
-        a.do_undo(); a.do_undo();
+        assert_eq!(a.doc.project.data.stock.w, w0 + 20.0, "the earlier pure-project stock step stays");
+        assert_eq!(a.doc.project.data.ops.len(), 0, "the compound step's operation goes back with its drawing link");
+        assert_eq!(a.doc.project.data.loops[0].first_operation(), 0, "the shape is out of the operation");
+        assert!(!a.doc.hist.can_undo(Scope::Drawing), "only the pure-project step remains, which the toolbar skips");
+        // redo brings both halves back together
+        a.do_redo_drawing();
+        assert_eq!(a.doc.project.data.ops.len(), 1);
+        assert_eq!(a.doc.project.data.loops[0].first_operation(), a.doc.project.data.ops[0].id);
+        // undoing everything from the menu reaches the initial state cleanly with no residual split entry
+        while a.doc.hist.can_undo(Scope::All) { a.do_undo(); }
         assert_eq!((a.doc.project.data.stock.w, a.doc.project.data.ops.len()), (w0, 0));
         assert!(!a.doc.hist.can_undo(Scope::All));
     }
@@ -439,6 +456,7 @@ mod gen_tests {
         p.kind = "outside".into(); p.depth = 3.0;
         d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
+        putiacnc_core::ids::normalize(d);
         a.touch();
         a
     }
@@ -463,6 +481,7 @@ mod gen_tests {
         p.kind = "pocket".into();
         a.doc.project.data.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p });
         a.doc.project.data.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         a.touch();
         settle(&mut a);
         assert!(a.stale_ops().is_none(), "the toolpath on screen is current");
@@ -478,7 +497,8 @@ mod gen_tests {
     fn an_operation_keeps_its_settings_when_its_last_shape_is_deleted() {
         let mut a = app_with_job();
         a.doc.project.data.ops[0].p.depth = 7.5;
-        a.doc.sel = [0].into_iter().collect();
+        let first = a.doc.project.data.loops[0].id;
+        a.doc.sel = [first].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.ops.len(), 1, "the operation stays");
         assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
@@ -488,14 +508,16 @@ mod gen_tests {
         assert!(a.ui.note.is_none(), "it is mentioned once, not on every change");
         // draw the shape again and put it back into the operation
         a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let redrawn = a.doc.project.data.loops[0].id;
         let id = a.doc.project.data.ops[0].id;
-        assert_eq!(shapes::assign_to_op(&mut a.doc.project.data.loops, &[0].into_iter().collect(), id), 1);
+        assert_eq!(shapes::assign_to_op(&mut a.doc.project.data.loops, &[redrawn].into_iter().collect(), id), 1);
         a.touch();
         settle(&mut a);
         assert!(a.tp.state.output.as_ref().unwrap().moves.iter().any(|m| m.cut), "the operation cuts again");
         assert_eq!(a.doc.project.data.ops[0].p.depth, 7.5);
         // and an operation emptied again is mentioned again
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [redrawn].into_iter().collect();
         a.delete_selection();
         assert!(a.ui.note.is_some());
     }
@@ -503,7 +525,8 @@ mod gen_tests {
     #[test]
     fn a_plug_on_a_separate_piece_gives_two_files_and_old_projects_give_one() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let shape = a.doc.project.data.loops[0].id;
+        shapes::add_inlay(&mut a.doc.project.data, &[shape].into_iter().collect());
         a.touch();
         settle(&mut a);
         assert!(a.tp.state.pieces.is_empty());
@@ -528,7 +551,8 @@ mod gen_tests {
     #[test]
     fn a_plug_piece_is_checked_on_its_own() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let shape = a.doc.project.data.loops[0].id;
+        shapes::add_inlay(&mut a.doc.project.data, &[shape].into_iter().collect());
         let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         // a piece thinner than the plug is deep: the plug cuts into the table, the main stock is fine
         let mut pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
@@ -544,7 +568,8 @@ mod gen_tests {
     #[test]
     fn the_time_by_operation_adds_up_to_the_status_bar_total_with_a_plug_piece() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let shape = a.doc.project.data.loops[0].id;
+        shapes::add_inlay(&mut a.doc.project.data, &[shape].into_iter().collect());
         let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         shapes::put_plug_on_piece(&mut a.doc.project.data, pocket, plug, Some(pc));
@@ -565,7 +590,8 @@ mod gen_tests {
     #[test]
     fn a_clamp_under_a_plug_piece_beside_the_stock_is_hit_by_the_piece_only() {
         let mut a = app_with_job();
-        shapes::add_inlay(&mut a.doc.project.data, &[0].into_iter().collect());
+        let shape = a.doc.project.data.loops[0].id;
+        shapes::add_inlay(&mut a.doc.project.data, &[shape].into_iter().collect());
         let (pocket, plug) = { let o = &a.doc.project.data.ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
         let pc = putiacnc_core::pieces::default_piece(&a.doc.project.data.stock);
         let x = pc.x;

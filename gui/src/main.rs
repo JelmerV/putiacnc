@@ -528,7 +528,7 @@ mod layout_tests {
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
                     // every operation in turn, with all the shapes selected, on each tab of the right panel
                     let ops: Vec<i64> = app.doc.project.data.ops.iter().map(|o| o.id).collect();
-                    app.doc.sel = (0..app.doc.project.data.loops.len()).collect();
+                    app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).collect();
                     for tab in [app::RightTab::Ops, app::RightTab::Gcode, app::RightTab::Info] {
                         app.ui.tab = tab;
                         check(&ctx, &mut app, &format!("{what}, no operation, tab {tab:?}"));
