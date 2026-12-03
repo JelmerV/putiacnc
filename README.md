@@ -111,7 +111,7 @@ The program is called `putiacnc`. Your tool and machine libraries are stored per
 
 - Install Rust. No other libraries are needed.
 - Libraries are kept in `~/Library/Application Support/PutiaCNC`.
-- The released disk image is ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy & Security).
+- The released disk image is ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy & Security); what notarizing it would take is in [docs/macos-notarization.md](docs/macos-notarization.md).
 
 #### Windows
 
