@@ -266,7 +266,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         .filter_map(|note| {
             let (op, message) = note.strip_prefix("Op ")?.split_once(": ")?;
             let index = op.parse::<usize>().ok()?.checked_sub(1)?;
-            (app.doc.project.data.ops.get(index)?.p.kind == "vcarve").then(|| (index, message.to_owned()))
+            (app.doc.data().ops.get(index)?.p.kind == "vcarve").then(|| (index, message.to_owned()))
         }).collect();
     let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}

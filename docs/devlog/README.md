@@ -28,6 +28,15 @@ registries and settings table; it starts from `main` once the three-step sprint 
 The fork rebranding sprint ([`rebrand-patiocnc/`](rebrand-patiocnc/README.md)) is independent and can land either before or after
 `three-step-workflow` (never in parallel), ahead of the first public release tag.
 
+## Historical architecture proposals
+
+The remaining branches contained two different proposals under the same `plugin-architecture/` path. Both are preserved separately:
+
+- [Application extension proposal](archived-plugin-architecture/README.md), including its original runner instructions.
+- [Toolpath strategy proposal](archived-toolpath-architecture/README.md), including its standalone reference skeleton.
+
+These are historical references. The active sprint table above remains the source of current status.
+
 ## Writing an entry
 
 - Starting a new sprint: copy [`TEMPLATE/`](TEMPLATE/README.md) to `docs/devlog/<topic>/` (short topic name, no date), write

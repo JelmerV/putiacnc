@@ -68,7 +68,7 @@ const T_MAP: u64 = 5;
 const T_END: u64 = 6;
 const T_VARIANT: u64 = 7;
 
-impl<'a> ser::Serializer for &'a mut Fp {
+impl ser::Serializer for &mut Fp {
     type Ok = ();
     type Error = Never;
     type SerializeSeq = Self;
@@ -140,7 +140,7 @@ seq_like!(SerializeTuple, serialize_element);
 seq_like!(SerializeTupleStruct, serialize_field);
 seq_like!(SerializeTupleVariant, serialize_field);
 
-impl<'a> ser::SerializeMap for &'a mut Fp {
+impl ser::SerializeMap for &mut Fp {
     type Ok = ();
     type Error = Never;
     fn serialize_key<T: Serialize + ?Sized>(&mut self, k: &T) -> Result<(), Never> { k.serialize(&mut **self) }
