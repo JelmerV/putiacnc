@@ -9,7 +9,7 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
 - Every text the program shows is written in the code in English, inside `tr("...")`. The English text is also the key.
 - `locales/<code>.json` gives the translation of each English text. A text with an empty translation is shown in English, so a half-finished language still works.
 - `locales/template.json` lists every text, with empty translations. It is written by a tool; do not edit it by hand.
-- The language is chosen in View → Language, or on the first page of the setup assistant. "Automatic" follows the system.
+- The language is chosen in File → Preferences → Language, or on the first page of the setup assistant. "Automatic" follows the system.
 
 ## What is not translated
 
@@ -97,4 +97,4 @@ cargo run -p putiacnc-core --bin putia-i18n -- sync it
 - Text that goes into a G-code file is made inside `i18n::english(|| ...)`.
 - Do not recognise a message by its English words (`starts_with("Op ")`): ask the function that makes it.
 - Ids, file names, names saved in a project and anything compared in the code stay plain strings.
-- `PUTIACNC_LANG=pseudo` shows the test language: every text accented, 40% longer and wrapped in `[! !]`. What is still plain English on screen was never put through `tr`; what is cut off needs more room. `PUTIACNC_PSEUDO=1` adds it to View → Language.
+- `PUTIACNC_LANG=pseudo` shows the test language: every text accented, 40% longer and wrapped in `[! !]`. What is still plain English on screen was never put through `tr`; what is cut off needs more room. `PUTIACNC_PSEUDO=1` adds it to File → Preferences → Language.
