@@ -105,7 +105,8 @@
    "z": 45,
    "rapid": 1200,
    "rigid": "light",
-   "source": "https://www.sainsmart.com/products/sainsmart-genmitsu-cnc-router-pro-diy-kit",
+   "source": "https://www.sainsmart.com/products/sainsmart-genmitsu-cnc-router-3018-pro-diy-kit",
+   "note": "The figures are for the 3018-PRO column of the maker's comparison table (working area 300 × 180 × 45 mm, max speed 1200 mm/min), which links to this DIY kit page; the other two columns are the 3018-PROVer V2 (290 × 180 × 40 mm, max speed not published) and the 3018 REX (300 × 180 × 60 mm, 3000 mm/min). The FAQ gives the supplied spindle as 75W; the maker publishes no speed or acceleration for it (the 20,000 rpm spindle is a drop-in upgrade), so the acceleration here is from a published settings listing, not the page.",
    "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-3018-pro-default-grbl-settings/"
@@ -119,7 +120,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/fully-assembled-genmitsu-cnc-router-3018-prover-kit",
-   "note": "The usable engraving area is smaller: 260 × 155 × 35 mm. Discontinued.",
+   "note": "The specification block gives the effective engraving area as 260 × 155 × 35 mm and the spindle as a 775 motor, 12V~24V, 10000 RPM (a single figure, no range); the comparison table's working area is 300 × 180 × 45 mm, which is the travel here, and the page publishes no max speed. Control software: Grbl control (Candle). Discontinued.",
    "post": "builtin:grbl"
   },
   {
@@ -128,9 +129,11 @@
    "x": 300,
    "y": 200,
    "z": 72,
+   "rapid": 2000,
    "rpm_max": 12000,
    "rigid": "light",
-   "source": "https://www.sainsmart.com/products/open-box-genmitsu-3020-pro-max-cnc-router",
+   "source": "https://www.sainsmart.com/products/3020-pro-max-v2",
+   "note": "The entry points at the maker's 3020-PRO MAX V2 page (the old 3020-PRO MAX URL now redirects to the SAINSMART home page); that page's comparison table has a 3020-PRO MAX column, giving an effective working range of 300 × 200 × 72 mm and a max speed of 2000 mm/min. The page gives no spindle-speed figure for the 3020-PRO MAX (the FAQ only says a trim router of 300W or below fits the 52 mm mount), so the spindle figure here cannot be re-checked against the maker's page.",
    "post": "builtin:grbl"
   },
   {
@@ -143,6 +146,7 @@
    "rpm_max": 9000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/genmitsu-4040-pro-semi-assembly-desktop-cnc-machine-for-carving-and-cutting",
+   "note": "The comparison table's 4040-PRO column gives the working area as 400 × 400 × 78 mm, the max speed as 2000 mm/min (the row is labelled mm/m) and a 75W (upgradable) spindle at Max RPM 9000 (a single figure); the other two columns are the 4040-RENO (400 × 400 × 76 mm, 9000 rpm) and the Other 4040 column (400 × 380 × 55 mm, 10000 rpm). The maker publishes no acceleration, so the figure here is from a settings listing.",
    "post": "builtin:grbl",
    "accel": 20,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-4040-pro-default-grbl-settings/"
@@ -157,6 +161,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/4040-pro-max",
+   "note": "The comparison table gives the working area as 400 × 400 × 78 mm, the max speed as 2000 mm/min and the spindle as a 710W router with digital display, Max RPM 6500-30000 RPM (30000 is the top of the range). Acceleration is not published.",
    "post": "builtin:grbl"
   },
   {
@@ -169,6 +174,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
+   "note": "Figures from the PROVerXL 4030 (V1) column of the comparison table on the maker's PROVerXL 4030S page: working area 400 × 300 × 110 mm, max speed 2000 mm/min, spindle 300W DC 12000 RPM (a single figure, no range).",
    "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://hisnhershandcrafted.myshopify.com/blogs/the-blog/sainsmart-genmitsu-proverxl-4030-and-6060-default-grbl-settings"
@@ -183,6 +189,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
+   "note": "Figures from the PROVerXL 4030 V2 column of the comparison table on the maker's PROVerXL 4030S page: working area 400 × 300 × 110 mm, max speed 5000 mm/min, spindle MAX 400W DC 10000 RPM (a single figure, no range). Acceleration is not published.",
    "post": "builtin:grbl"
   },
   {
@@ -195,6 +202,7 @@
    "rpm_max": 30000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-4030s",
+   "note": "The page's comparison table gives the working area as 400 × 300 × 120 mm, the max speed as 5000 mm/min and the spindle as a 710W AC spindle, 6500-30000 RPM (30000 is the top of the range). Acceleration is not published.",
    "post": "builtin:grbl"
   },
   {
@@ -207,6 +215,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.sainsmart.com/products/proverxl-6050-plus",
+   "note": "The 6050 Plus column of the comparison table gives the working area as 600 × 500 × 115 mm, the max speed as 2000 mm/min and the spindle as 300W 12000 RPM (a single figure, no range).",
    "post": "builtin:grbl",
    "accel": 300,
    "accel_source": "https://jamesdeandesigns.com/sainsmart-genmitsu-proverxl6050-plus-default-grbl-settings/"
