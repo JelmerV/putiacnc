@@ -261,6 +261,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         Vec::new()
     };
     let timings_ready=app.tp.state.output.is_some() && !app.gen_stale();
+    let vcarve_notes: Vec<_> = app.tp.state.output.as_ref().filter(|_| ops && timings_ready)
+        .into_iter().flat_map(|out| &out.notes)
+        .filter_map(|note| {
+            let (op, message) = note.strip_prefix("Op ")?.split_once(": ")?;
+            let index = op.parse::<usize>().ok()?.checked_sub(1)?;
+            (app.doc.project.data.ops.get(index)?.p.kind == "vcarve").then(|| (index, message.to_owned()))
+        }).collect();
     let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
@@ -1024,7 +1031,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 // a V-carve given a clearing tool gets its flat floor at half the depth right away, so choosing the tool does something
                                 if p.kind == "vcarve" && p.flat.is_none() { p.flat = Some(p.depth / 2.0); }
                                 p.tool2 = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
-                            if p.kind == "vcarve" && p.tool2.is_some() && reset_button(ui, tr("No clearing tool: the V-bit cuts the floor too")) { p.tool2 = None; p.flat = None; changed = true; }
+                            if p.kind == "vcarve" && p.tool2.is_some() && reset_button(ui, tr("No clearing tool: the V-bit cuts the floor too")) { p.tool2 = None; changed = true; }
                             r2.tip(match p.kind.as_str() { "vcarve" => tr("Flat end mill that clears the floor inside the V-carved edges, at the flat depth. Leave it empty and the V-bit does the floor too"), "inlay" => tr("Flat end mill that clears the pocket floor"), "relief" => tr("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"), _ => tr("Flat end mill that cuts the plug out of the stock") });
                             if p.kind == "plug" || p.kind == "inlay" {
                                 let rest = ui.available_width() - ramp_w;
@@ -1172,13 +1179,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let pd = p.pass_depth.or(tool_pd).unwrap_or(1.0).max(0.001);
                         let n = ((p.depth / pd) - 1e-9).ceil().max(1.0) as usize;
                         ui.allocate_ui_with_layout(egui::vec2(w_cnt, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.weak(if p.kind == "drill" { tr_n(n as u64, "{n} peck", "{n} pecks") } else { tr_n(n as u64, "{n} pass", "{n} passes") });
+                            if p.kind != "vcarve" {
+                                ui.weak(if p.kind == "drill" { tr_n(n as u64, "{n} peck", "{n} pecks") } else { tr_n(n as u64, "{n} pass", "{n} passes") });
+                            }
                         });
                     });
                     }
                 }
-                // the flat floor belongs to the "Clear with" end mill: without one there is nothing to set (an old project that has a flat depth keeps showing it)
-                if p.kind == "vcarve" && (p.tool2.as_deref().is_some_and(|t| !t.is_empty()) || p.flat.is_some()) {
+                if p.kind == "vcarve" {
                     // the flat floor: the V-bit carves the sloped edges down to this depth, the flat end mill clears the floor inside
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
@@ -1191,8 +1199,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         if p.flat.is_some() && reset_button(ui, tr("Back to the full depth")) { p.flat = None; changed = true; }
                     });
                     // on a line of its own, so it wraps instead of running out of the card
-                    if p.tool2.is_none() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
-                    else if p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
+                    if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
+                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
+                }
+                if p.kind == "vcarve" {
+                    for (_, note) in vcarve_notes.iter().filter(|(index, _)| *index == i) {
+                        ui.weak(note);
+                    }
                 }
                 if p.depth > stock_t + 1e-6 && p.kind != "draw" {
                     ui.add_space(2.0);

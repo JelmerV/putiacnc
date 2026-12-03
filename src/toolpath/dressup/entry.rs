@@ -62,6 +62,8 @@ pub(in crate::toolpath) fn fit_helix(pts: &mut Vec<[f64; 2]>, guard: &[Path], wa
 /// Points per turn of a circle of radius `r` mm, so the chords stay within 0.01 mm of it.
 fn helix_steps(r: f64) -> usize { ((std::f64::consts::TAU / (2.0 * (1.0 - 0.01 / r.max(0.02)).clamp(-1.0, 1.0).acos()).clamp(0.1, 0.5)).ceil() as usize).max(12) }
 
+pub(in crate::toolpath) type LinkCheck<'a> = dyn Fn([f64; 2], [f64; 2]) -> bool + 'a;
+
 /// Attempts to link at depth from the previous pocket ring directly into `pts` (rotating `pts` to the arrival point).
 /// Returns `true` when the link move was emitted.
 pub(in crate::toolpath) fn try_link(
@@ -71,6 +73,7 @@ pub(in crate::toolpath) fn try_link(
     z: f64,
     all_zs: &[f64],
     guard: &[Path],
+    link_check: Option<&LinkCheck<'_>>,
 ) -> bool {
     let Some((lz, lp)) = &b.last_ring else { return false };
     let here = [b.cur[0], b.cur[1]];
@@ -83,7 +86,7 @@ pub(in crate::toolpath) fn try_link(
             let t = [here[0] + (q[0] - here[0]) * u, here[1] + (q[1] - here[1]) * u];
             (k == 0 || k == n || inside_eo(guard, t[0], t[1])) && nearest_on_ring(lp, t).2 <= chip
         });
-    if ok {
+    if ok && link_check.is_none_or(|check| check(here, q)) {
         *pts = ring_from(pts, seg, q);
         b.pn = all_zs.iter().position(|&x| x == z).map(|i| i + 1).unwrap_or(0) as u32;
         b.feed(Some(q[0]), Some(q[1]), None, s.feed, MoveKind::Link);

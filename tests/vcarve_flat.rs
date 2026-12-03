@@ -126,3 +126,178 @@ fn custom_feeds_go_to_the_tool_they_were_set_for() {
     assert_eq!(feeds(&o, true), f0, "the flat end mill is not changed by the V-bit's values");
     assert!(feeds(&o, false).iter().all(|&f| (f - 321.0).abs() < 0.2), "{:?}", feeds(&o, false));
 }
+
+fn decorative_project() -> putiacnc_core::ProjectData {
+    let mut d = project(Some(5.25), true);
+    d.stock.w = 150.0;
+    d.stock.h = 110.0;
+    d.ops[0].p.depth = 10.5;
+    let flat = d.tools.iter_mut().find(|t| Some(&t.id) == d.ops[0].p.tool2.as_ref()).unwrap();
+    flat.dia = 8.0;
+    // A broad compartment, an island, a thin arm, and two disconnected ornaments.
+    let panel = [[10., 10.], [95., 10.], [95., 29.], [133., 29.], [136., 32.],
+        [133., 35.], [95., 35.], [95., 66.], [10., 66.]];
+    d.loops[0] = shapes::new_poly(&panel, true, 1).unwrap();
+    d.loops.push(shapes::new_rect([44., 29.], [61., 47.], 0., 1));
+    for cx in [32., 103.] {
+        let points: Vec<_> = (0..24).map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / 24.;
+            let r = if i % 2 == 0 { 14. } else { 6. };
+            [cx + r * a.cos(), 89. + r * a.sin()]
+        }).collect();
+        d.loops.push(shapes::new_poly(&points, true, 1).unwrap());
+    }
+    d
+}
+
+fn report_metrics(out: &putiacnc_core::Output) {
+    let distance = |m: &putiacnc_core::moves::Move| {
+        (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]).hypot(m.to[2] - m.from[2])
+    };
+    let rapid: f64 = out.moves.iter().filter(|m| !m.cut).map(distance).sum();
+    let plunges = out.moves.iter().filter(|m| m.cut && m.from[..2] == m.to[..2] && m.from[2] > m.to[2]).count();
+    let paths = out.moves.iter().enumerate().filter(|(i, m)| {
+        m.cut && (*i == 0 || !out.moves[*i - 1].cut || out.moves[*i - 1].pass != m.pass
+            || out.moves[*i - 1].which() != m.which())
+    }).count();
+    eprintln!("paths={paths} cut={:.2}mm rapid={rapid:.2}mm plunges={plunges} time={:.3}min",
+        out.cut_len_mm, out.time_min);
+}
+
+#[test]
+fn mixed_width_decoration_with_an_island_and_flat_floor() {
+    let d = decorative_project();
+    let out = generate(&d, Units::Metric).unwrap();
+    report_metrics(&out);
+    assert!(out.moves.iter().any(|m| m.alt && m.cut), "{:?}", out.notes);
+    let gcode = out.lines.join("\n");
+    assert!(gcode.contains("V-carve, flat floor, tool 8 mm"));
+    let tool_changes: Vec<_> = out.program.events.iter().filter_map(|event| {
+        if let putiacnc_core::program::Event::ToolChange { tool } = event { Some(tool.id.as_str()) } else { None }
+    }).collect();
+    assert_eq!(tool_changes, ["v90", d.ops[0].p.tool2.as_deref().unwrap()]);
+    let replay = putiacnc_core::replay::replay(&out.lines, &d);
+    assert!(replay.moves.iter().any(|m| m.alt && m.cut));
+    assert!(replay.moves.iter().any(|m| !m.alt && m.cut && m.from[..2] != m.to[..2]
+        && (m.from[2] - m.to[2]).abs() > 0.02));
+    assert!(out.time_min < 12.0 && out.cut_len_mm < 11_500.0);
+    assert!(out.moves.iter().filter(|m| m.cut && m.from[..2] == m.to[..2] && m.from[2] > m.to[2]).count() < 195);
+    let mut sim = Sim::new(&d, 650_000);
+    assert_eq!(sim.tool_radius(1), 4.0);
+    sim.advance(&out.moves, out.moves.len());
+    let h = |x: f64, y: f64| sim.at((x / sim.cell).round() as usize, (y / sim.cell).round() as usize);
+    assert!(h(28., 37.) < -5.15);
+    assert!(h(52., 38.) > -0.02);
+    assert!((h(118., 32.) + 3.).abs() < 0.18);
+    assert!(out.moves.iter().filter(|m| m.cut).all(|m| m.to[2] >= -5.25001));
+
+    // Sample the replayed program over the whole design, including the
+    // island, outside edges, sharp ornaments, narrow arm and flat floor.
+    sim.reset();
+    sim.advance(&replay.moves, replay.moves.len());
+    let edges: Vec<_> = d.loops.iter().flat_map(|shape| {
+        let path = shape.path();
+        path.iter().copied().zip(path.iter().copied().cycle().skip(1)).map(|(a, b)| {
+            (a.map(|v| v as f64 / 1000.), b.map(|v| v as f64 / 1000.))
+        }).collect::<Vec<_>>()
+    }).collect();
+    let clearance_at = |x: f64, y: f64| {
+        let mut inside = false;
+        let mut clearance = f64::INFINITY;
+        for &([ax, ay], [bx, by]) in &edges {
+            let (dx, dy) = (bx - ax, by - ay);
+            if (ay > y) != (by > y) && x < ax + dx * (y - ay) / dy { inside = !inside; }
+            let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0., 1.);
+            clearance = clearance.min((x - ax - t * dx).hypot(y - ay - t * dy));
+        }
+        if inside { clearance } else { -clearance }
+    };
+    for iy in (0..sim.ny).step_by(5) {
+        for ix in (0..sim.nx).step_by(5) {
+            let (x, y) = (ix as f64 * sim.cell, iy as f64 * sim.cell);
+            let target = -clearance_at(x, y).clamp(0., 5.25);
+            let actual = f64::from(sim.at(ix, iy));
+            assert!((actual - target).abs() < 0.18, "({x:.2}, {y:.2}): {actual:.3} vs {target:.3}");
+        }
+    }
+
+    // Check the emitted cutter envelope independently of the height-field grid.
+    for m in replay.moves.iter().filter(|m| m.cut) {
+        let steps = ((m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) / 0.2).ceil().max(1.) as usize;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let [x, y, z] = std::array::from_fn(|axis| m.from[axis] + t * (m.to[axis] - m.from[axis]));
+            if z >= 0. { continue; }
+            let required = if m.alt { 4. + 5.25 } else { -z };
+            let clearance = clearance_at(x, y);
+            assert!(clearance + 0.002 >= required, "({x:.3}, {y:.3}, {z:.3}): {clearance:.3} < {required:.3}");
+        }
+    }
+}
+
+#[test]
+fn the_v_bit_respects_both_pass_depth_limits() {
+    let mut d = project(Some(2.0), true);
+    d.tools.iter_mut().find(|t| t.id == "v90").unwrap().pd = 0.8;
+    for limit in [0.6_f64, 1.5] {
+        d.ops[0].p.pass_depth = Some(limit);
+        let out = generate(&d, Units::Metric).unwrap();
+        let plunges: Vec<_> = out.moves.iter().filter(|m| m.cut && !m.alt
+            && m.from[..2] == m.to[..2] && m.from[2] > m.to[2]).collect();
+        assert!(!plunges.is_empty());
+        for m in plunges {
+            assert!(m.from[2].min(0.) - m.to[2] <= limit.min(0.8) + 0.001, "{m:?}");
+        }
+    }
+}
+
+
+#[test]
+fn the_v_bit_finishes_a_floor_too_narrow_for_the_end_mill() {
+    let mut d = decorative_project();
+    d.loops.push(shapes::new_rect([111., 48.], [143., 61.], 0., 1));
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(out.moves.iter().any(|m| m.cut && m.alt));
+    assert!(out.moves.iter().filter(|m| m.cut && m.alt).all(|m| m.to[0] < 108. || m.to[1] < 44.));
+    let mut sim = Sim::new(&d, 500_000);
+    sim.advance(&out.moves, out.moves.len());
+    for x in [118., 123., 130., 136.] {
+        let z = sim.at((x / sim.cell).round() as usize, (54.5 / sim.cell).round() as usize);
+        assert!((z + 5.25).abs() < 0.10, "rest floor at x={x}: {z}");
+    }
+}
+
+#[test]
+fn clearing_eligibility_survives_the_old_v_offset_iteration_limit() {
+    let mut d = project(Some(160.0), true);
+    d.stock.w = 400.0;
+    d.stock.h = 400.0;
+    d.stock.t = 190.0;
+    d.ops[0].p.depth = 175.0;
+    d.loops[0] = shapes::new_rect([20., 20.], [380., 380.], 0., 1);
+    let v = d.tools.iter_mut().find(|t| t.id == "v90").unwrap();
+    v.dia = 350.;
+    v.so = 0.01;
+    v.pd = 45.;
+    let clear = d.tools.iter_mut().find(|t| Some(&t.id) == d.ops[0].p.tool2.as_ref()).unwrap();
+    clear.dia = 8.;
+    clear.pd = 30.;
+    // The old 0.05 mm V-offset step hit the 3000-iteration ceiling
+    // short of the floor, even though its 40 mm square accepts the mill.
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(out.moves.iter().any(|m| m.alt && m.cut && (m.to[2] + 160.).abs() < 1e-6));
+}
+
+#[test]
+fn a_ball_profile_still_carves_with_the_offset_fallback() {
+    let mut d = project(Some(1.0), true);
+    d.tools.iter_mut().find(|t| t.id == "v90").unwrap().shape = "ball".into();
+    let out = generate(&d, Units::Metric).unwrap();
+    assert!(out.notes.iter().any(|n| n.contains("profile uses offset paths")));
+    assert!(out.moves.iter().any(|m| m.cut && m.alt));
+    let mut sim = Sim::new(&d, 180_000);
+    sim.advance(&out.moves, out.moves.len());
+    let h = |x: f64, y: f64| sim.at((x / sim.cell).round() as usize, (y / sim.cell).round() as usize);
+    assert!((h(45., 40.) + 1.).abs() < 0.05);
+    assert!(h(19., 40.).abs() < 0.02);
+}

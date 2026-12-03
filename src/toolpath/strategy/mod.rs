@@ -213,13 +213,18 @@ pub(super) fn prepare_cut<'a>(
         notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &open.len())]));
     }
 
-    let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
-    let nz = (depth / pd - 1e-9).ceil() as usize;
+    let requested_pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
+    let (pass_target, pd) = if kind == "vcarve" {
+        (depth.min(geo.z_full).min(o.p.flat.filter(|v| *v > 1e-6).unwrap_or(depth)), requested_pd.min(pd))
+    } else {
+        (depth, requested_pd)
+    };
+    let nz = (pass_target / pd - 1e-9).ceil() as usize;
     // a pass depth of a thousandth of the depth would write millions of passes (and run the computer out of memory)
     if nz > 5000 {
-        return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(depth))), ("un2", &un), ("nz", &nz)]).into());
+        return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &num(pd / ku)), ("un", &un), ("v3", &num(fl(pass_target))), ("un2", &un), ("nz", &nz)]).into());
     }
-    let zs: Vec<f64> = (0..nz).map(|i| -(depth / nz as f64) * (i as f64 + 1.0)).collect();
+    let zs: Vec<f64> = (0..nz).map(|i| -(pass_target / nz as f64) * (i as f64 + 1.0)).collect();
     // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
     let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.p.f_pass);
     let tab_h = o.p.tab_h.unwrap_or(2.0);

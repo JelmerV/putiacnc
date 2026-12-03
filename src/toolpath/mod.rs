@@ -619,8 +619,6 @@ mod to_fixed_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clip::{self, Path};
-    use strategy::vcarve::{floor_left, floor_rings};
     #[test]
     fn the_finishing_pass_goes_full_depth_or_in_its_own_steps() {
         let zs = [-3.0, -6.0, -9.0];
@@ -665,21 +663,6 @@ mod tests {
         let (c, z, t_steps) = finish(&d);
         assert!(c.contains("2 steps") && z == -9.0, "{c}, {z}");
         assert!(t_full < t_steps && t_steps < t_auto, "fewer finishing steps save time: {t_full} {t_steps} {t_auto}");
-    }
-    #[test]
-    fn the_floor_the_end_mill_cannot_reach_is_its_square_corners_and_narrow_parts() {
-        let sq = |w: f64, h: f64| -> Path { vec![[0, 0], [(w * S) as i64, 0], [(w * S) as i64, (h * S) as i64], [0, (h * S) as i64]].into_iter().map(|p| [p[0], p[1]]).collect() };
-        // a 10 mm square floor, a 3 mm end mill: only the four corners are out of its reach (r² (1 - π/4) each)
-        let left = floor_left(&[sq(10.0, 10.0)], 1.5);
-        let a: f64 = left.iter().map(|p| clip::area(p).abs()).sum::<f64>() / (S * S);
-        assert!((a - 4.0 * 1.5 * 1.5 * (1.0 - std::f64::consts::FRAC_PI_4)).abs() < 0.1, "{a}");
-        // a 2 mm wide strip is too narrow for it: all of it is left for the V-bit
-        let left = floor_left(&[sq(20.0, 2.0)], 1.5);
-        let a: f64 = left.iter().map(|p| clip::area(p).abs()).sum::<f64>() / (S * S);
-        assert!((a - 40.0).abs() < 0.5, "{a}");
-        // the V-bit's rings for it stay inside the piece, at the floor's depth
-        let rings = floor_rings(&left, 0.3, -2.5);
-        assert!(!rings.is_empty() && rings.iter().all(|(_, z)| *z == -2.5));
     }
     #[test]
     fn to_fixed_matches_javascript() {
