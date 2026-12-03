@@ -67,8 +67,10 @@ pub fn window(ctx:&egui::Context,app:&mut App){
 }
 #[cfg(test)]mod tests{use super::*;
  #[test]fn enter_runs_the_filtered_command_before_text_edit_consumes_it(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.ui.commands.open=true;app.ui.commands.query="add pocket".into();app.doc.sel.insert(0);
-  app.doc.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();let count=app.doc.project.data.ops.len();
+  let ctx=egui::Context::default();let mut app=App::new(None);app.ui.commands.open=true;app.ui.commands.query="add pocket".into();
+  app.doc.project=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+  // the selection names shape ids: pick the loaded rectangle so "Add pocket operation" can run
+  app.doc.sel=[app.doc.project.data.loops[0].id].into_iter().collect();let count=app.doc.project.data.ops.len();
   for _ in 0..3{let _=ctx.run(Default::default(),|ctx|window(ctx,&mut app));}
   let _=ctx.run(egui::RawInput{events:vec![egui::Event::Key{key:Key::Enter,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE}],..Default::default()},|ctx|window(ctx,&mut app));
   assert!(!app.ui.commands.open);assert_eq!(app.doc.project.data.ops.len(),count+1);assert_eq!(app.doc.project.data.loops.len(),2);app.do_undo();assert_eq!(app.doc.project.data.ops.len(),count);

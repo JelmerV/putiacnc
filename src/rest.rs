@@ -93,6 +93,7 @@ mod tests {
         f.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         f.data.oid = 1; f.data.act = 1;
         f.data.loops.push(crate::shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+        crate::ids::normalize(&mut f.data);
         f.data
     }
 

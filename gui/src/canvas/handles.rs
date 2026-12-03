@@ -122,10 +122,15 @@ const SEL_FIELD_GAP: f32 = 6.0;
 
 /// Position and size of the selected shapes, as a small bar over the canvas.
 pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let n = app.doc.sel.len();
-    app.doc.sel.retain(|&i| i < app.doc.project.data.loops.len());
     if app.doc.sel.is_empty() || app.canvas.mode != Mode::Select { return; }
-    let info = app.sel_info();
+    let mut info = app.sel_info();
+    if info.valid_sel_count != app.doc.sel.len() {
+        let live: std::collections::HashSet<u64> = app.doc.project.data.loops.iter().map(|l| l.id).collect();
+        app.doc.sel.retain(|id| live.contains(id));
+        if app.doc.sel.is_empty() { return; }
+        info = app.sel_info();
+    }
+    let n = app.doc.sel.len();
     let Some(b) = info.bbox else { return };
     let before = app.edit_snapshot();
     let locked = info.locked;
@@ -169,7 +174,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.weak(tr("Name"));
-                    let mut name = unit.first().and_then(|&i| d.loops.get(i)).map(|l| l.name.clone()).unwrap_or_default();
+                    let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
                     let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
                     if r.changed() { changed |= putiacnc_core::objects::set_name(d, unit, &name); }
@@ -183,7 +188,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if locked { geom = false; }
     if geom {
         let sel = &app.doc.sel;
-        let mut refs: Vec<&mut putiacnc_core::model::LoopData> = app.doc.project.data.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
+        let mut refs: Vec<&mut putiacnc_core::model::LoopData> = app.doc.project.data.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
         shapes::fit_to_bbox(&mut refs, b, putiacnc_core::selection::bbox_from_anchor([x+zx,y+zy],[w.max(0.01),h.max(0.01)],anchor));
         changed = true;
     }
@@ -213,7 +218,9 @@ mod tests {
             shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
             shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0), // the one being moved
         ];
-        a.doc.sel = [1usize].into_iter().collect();
+        a.doc.project.data.loops[0].id = 1;
+        a.doc.project.data.loops[1].id = 2;
+        a.doc.sel = [2u64].into_iter().collect();
         a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
         let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4]);

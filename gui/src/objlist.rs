@@ -22,7 +22,7 @@ struct ObjListMemo {
 }
 
 /// Asks the Objects section to start renaming the row of this shape (Rename… in the selection menu).
-pub fn start_rename(ctx: &egui::Context, shape: usize) {
+pub fn start_rename(ctx: &egui::Context, shape: u64) {
     ctx.data_mut(|d| d.insert_temp(rename_id(), (shape, None::<String>)));
     let mut folded = crate::widgets::sidebar_collapsed(ctx);
     folded.retain(|s| s != "objects");
@@ -30,7 +30,7 @@ pub fn start_rename(ctx: &egui::Context, shape: usize) {
 }
 
 /// The section. Hiding, locking and renaming change the project (`changed`); clicks change the selection.
-pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, edit_ver: u64, changed: &mut bool) {
+pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_ver: u64, changed: &mut bool) {
     if d.loops.is_empty() { return; }
     ui.separator();
     let mut query: String = ui.data(|x| x.get_temp(query_id())).unwrap_or_default();
@@ -81,8 +81,8 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, edit
     if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !query.trim().is_empty() {
         *sel = memo.shown.iter().map(|&idx| &memo.rows[idx]).filter(|r| !r.hidden && !r.layer_hidden).flat_map(|r| r.shapes.iter().copied()).collect();
     }
-    let mut hovered: Vec<usize> = Vec::new();
-    let mut rename: Option<(usize, Option<String>)> = ui.data(|x| x.get_temp(rename_id()));
+    let mut hovered: Vec<u64> = Vec::new();
+    let mut rename: Option<(u64, Option<String>)> = ui.data(|x| x.get_temp(rename_id()));
     let mut local_changed = false;
     // long drawings scroll inside the section, so the panel below stays in reach
     let row_h = ui.spacing().interact_size.y + 4.0;
@@ -138,7 +138,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, edit
                                     // the click's own modifiers count too: a key released in the same frame as the click still applies
                                     let adds = |m: &egui::Modifiers| m.ctrl || m.command || m.shift;
                                     let add = ui.input(|i| adds(&i.modifiers) || i.events.iter().any(|e| matches!(e, egui::Event::PointerButton { modifiers, .. } if adds(modifiers))));
-                                    let visible: Vec<usize> = if row.hidden || row.layer_hidden { vec![] } else { row.shapes.clone() };
+                                    let visible: Vec<u64> = if row.hidden || row.layer_hidden { vec![] } else { row.shapes.clone() };
                                     if add {
                                         if selected { for i in &row.shapes { sel.remove(i); } } else { sel.extend(visible); }
                                     } else { *sel = visible.into_iter().collect(); }
@@ -154,13 +154,13 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<usize>, edit
             if frame.response.hovered() || ui.rect_contains_pointer(frame.response.rect) { hovered = row.shapes.clone(); }
         }
     });
-    ui.data_mut(|x| match rename { Some(r) => x.insert_temp(rename_id(), r), None => x.remove::<(usize, Option<String>)>(rename_id()) });
-    crate::hoverlink::loops(ui.ctx(), hovered);
+    ui.data_mut(|x| match rename { Some(r) => x.insert_temp(rename_id(), r), None => x.remove::<(u64, Option<String>)>(rename_id()) });
+    crate::hoverlink::loops(ui.ctx(), putiacnc_core::ids::positions(d, &hovered.into_iter().collect()));
     if memo.hidden_count > 0 {
         ui.horizontal(|ui| {
             ui.weak(tr_n(memo.hidden_count as u64, "{n} hidden object", "{n} hidden objects"));
             if ui.small_button(tr("Show all")).on_hover_text(tr("Show every object the object list hid (hidden layers stay hidden)")).clicked() {
-                let all: Vec<usize> = (0..d.loops.len()).collect();
+                let all: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
                 local_changed |= objects::set_hidden(d, &all, false);
             }
         });
@@ -176,7 +176,7 @@ mod tests {
     use super::*;
     use putiacnc_core::shapes;
 
-    fn run(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<usize>, events: Vec<egui::Event>, time: f64) -> (bool, Vec<(String, egui::Pos2)>) {
+    fn run(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<u64>, events: Vec<egui::Event>, time: f64) -> (bool, Vec<(String, egui::Pos2)>) {
         let mut changed = false;
         let out = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360.0, 700.0))), time: Some(time), events, ..Default::default() }, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| section(ui, d, sel, 0, &mut changed));
@@ -186,7 +186,7 @@ mod tests {
         (changed, text)
     }
 
-    fn click(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<usize>, starts: &str, t: &mut f64, mods: egui::Modifiers, double: bool) -> bool {
+    fn click(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<u64>, starts: &str, t: &mut f64, mods: egui::Modifiers, double: bool) -> bool {
         let (_, text) = run(ctx, d, sel, vec![], *t);
         let pos = text.iter().find(|(s, _)| s.starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {text:?}")).1;
         let mut changed = false;
@@ -205,14 +205,15 @@ mod tests {
     fn rows_select_and_rename_their_shapes() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        putiacnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         let mut t = 0.0;
         for _ in 0..2 { t += 0.1; run(&ctx, &mut d, &mut sel, vec![], t); }
         click(&ctx, &mut d, &mut sel, "Circle 2", &mut t, egui::Modifiers::NONE, false);
-        assert_eq!(sel, [2].into());
+        assert_eq!(sel, [d.loops[2].id].into());
         click(&ctx, &mut d, &mut sel, "Rectangle 1", &mut t, egui::Modifiers::CTRL, false);
-        assert_eq!(sel, [0, 2].into(), "Ctrl+click adds");
+        assert_eq!(sel, [d.loops[0].id, d.loops[2].id].into(), "Ctrl+click adds");
         // double click, type a name, Enter
         t += 1.0;
         click(&ctx, &mut d, &mut sel, "Rectangle 1", &mut t, egui::Modifiers::NONE, true);
@@ -230,6 +231,7 @@ mod tests {
     fn the_search_box_narrows_the_rows_and_enter_selects_them() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        putiacnc_core::ids::normalize(&mut d);
         objects::set_name(&mut d, &[1], "Mounting hole A");
         objects::set_name(&mut d, &[2], "Mounting hole B");
         let ctx = egui::Context::default();

@@ -128,7 +128,7 @@ pub struct CanvasState {
     /// Centre of rotation while in rotate mode (the selection's centre when entering it).
     pub rot_pivot: Option<[f64; 2]>,
     /// The selection the rotate mode belongs to: it ends when the selection changes.
-    pub rot_sel: BTreeSet<usize>,
+    pub rot_sel: BTreeSet<u64>,
     pub poly: Vec<[f64; 2]>,
     /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
     pub measure: Vec<[f64; 2]>,
@@ -136,11 +136,11 @@ pub struct CanvasState {
     pub tab_edit: Option<i64>,
     pub tab_drag: Option<usize>,
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
-    pub node_edit: Option<usize>,
+    pub node_edit: Option<u64>,
     pub node_sel: BTreeSet<usize>,
     pub node_drag: NodeDrag,
     pub node_tol: f64,
-    pub pick_cycle: Option<([f64; 2], Vec<usize>, usize)>,
+    pub pick_cycle: Option<([f64; 2], Vec<u64>, usize)>,
     pub solo_op: Option<i64>,
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,

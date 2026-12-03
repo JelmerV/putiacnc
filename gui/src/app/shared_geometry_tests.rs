@@ -5,7 +5,7 @@ impl Rig {
     fn new()->Self {
         let mut app=App::new(None);
         app.doc.project=putiacnc_core::load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap();
-        app.doc.project.data.loops.truncate(1);app.doc.sel=[0].into_iter().collect();app.ui.show_left=true;app.ui.show_right=true;
+        app.doc.project.data.loops.truncate(1);app.doc.sel=[app.doc.project.data.loops[0].id].into_iter().collect();app.ui.show_left=true;app.ui.show_right=true;
         app.ui.collapsed.insert(1);app.regenerate();
         let mut r=Self{app,ctx:egui::Context::default(),t:0.0,text:vec![]};r.settle();r
     }
@@ -39,7 +39,7 @@ fn duplicate_delete_and_drawing_undo_preserve_shared_references() {
     let mut r=Rig::new();r.app.doc.project.data.loops[0].add_operation(2);r.app.doc.hist=History::default();
     r.app.duplicate_selection();assert_eq!(r.app.doc.project.data.loops.len(),2);assert!(r.app.doc.project.data.loops.iter().all(|l|l.ops==vec![1,2]));
     r.app.do_undo();assert_eq!(r.app.doc.project.data.loops.len(),1);assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1,2]);
-    r.app.doc.sel=[0].into_iter().collect();r.app.delete_selection();assert!(r.app.doc.project.data.loops.is_empty());assert_eq!(r.app.doc.project.data.ops.len(),2);
+    r.app.doc.sel=[r.app.doc.project.data.loops[0].id].into_iter().collect();r.app.delete_selection();assert!(r.app.doc.project.data.loops.is_empty());assert_eq!(r.app.doc.project.data.ops.len(),2);
     r.app.do_undo();assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1,2]);
     r.app.doc.hist.record(&r.app.doc.project.data);shapes::remove_operation(&mut r.app.doc.project.data,1);r.app.touch();
     assert_eq!(r.app.doc.project.data.loops[0].ops,vec![2]);r.app.do_undo();assert_eq!(r.app.doc.project.data.loops[0].ops,vec![1,2]);

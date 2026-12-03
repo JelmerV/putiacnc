@@ -15,7 +15,9 @@ impl crate::app::App {
     /// Puts the selected shapes on a layer (one undo step).
     pub fn move_selection_to_layer(&mut self, id: i64) {
         self.doc.hist.record(&self.doc.project.data);
-        for &i in &self.doc.sel { if let Some(l) = self.doc.project.data.loops.get_mut(i) { l.lay = (id != 0).then_some(id); } }
+        for l in &mut self.doc.project.data.loops {
+            if self.doc.sel.contains(&l.id) { l.lay = (id != 0).then_some(id); }
+        }
         self.touch();
     }
 }
@@ -116,6 +118,7 @@ mod tests {
     fn app() -> App {
         let mut a = App::new(None);
         a.doc.project.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0)];
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         a
     }
 
@@ -124,16 +127,16 @@ mod tests {
         let mut a = app();
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[1].lay = Some(b);
-        assert_eq!(a.pick_shape([50.0, 20.0], 1.0), Some(1));
+        assert_eq!(a.pick_shape([50.0, 20.0], 1.0), Some(a.doc.project.data.loops[1].id));
         a.doc.project.data.layer_mut(b).unwrap().hidden = true;
-        assert!(a.loop_hidden(1) && !a.loop_hidden(0));
+        assert!(a.loop_hidden(a.doc.project.data.loops[1].id) && !a.loop_hidden(a.doc.project.data.loops[0].id));
         assert_eq!(a.pick_shape([50.0, 20.0], 1.0), None, "not picked while hidden");
-        assert_eq!(a.pick_shape([20.0, 20.0], 1.0), Some(0), "the other layer still is");
+        assert_eq!(a.pick_shape([20.0, 20.0], 1.0), Some(a.doc.project.data.loops[0].id), "the other layer still is");
         a.doc.project.data.layer_mut(b).unwrap().hidden = false;
         a.doc.project.data.layer_mut(b).unwrap().locked = true;
-        a.doc.sel = [1].into_iter().collect();
+        a.doc.sel = [a.doc.project.data.loops[1].id].into_iter().collect();
         assert!(a.sel_locked(), "a shape on a locked layer stays where it is");
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [a.doc.project.data.loops[0].id].into_iter().collect();
         assert!(!a.sel_locked());
     }
 
@@ -141,12 +144,14 @@ mod tests {
     fn the_selection_moves_to_a_layer_and_back_with_undo() {
         let mut a = app();
         let id = a.doc.project.data.add_layer("Two");
-        a.doc.sel = [1].into_iter().collect();
+        let sid = a.doc.project.data.loops[1].id;
+        a.doc.sel = [sid].into_iter().collect();
         a.move_selection_to_layer(id);
-        assert_eq!(a.doc.project.data.layer_of(&a.doc.project.data.loops[1]), id);
+        let lay = |a: &App| a.doc.project.data.loops.iter().find(|l| l.id == sid).map(|l| l.lay);
+        assert_eq!(lay(&a), Some(Some(id)));
         assert_ne!(a.doc.project.data.layer_of(&a.doc.project.data.loops[0]), id);
         a.do_undo();
-        assert_ne!(a.doc.project.data.layer_of(&a.doc.project.data.loops[1]), id);
+        assert_eq!(lay(&a), Some(None));
     }
 
     #[test]
@@ -167,7 +172,7 @@ mod tests {
         let mut a = app();
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[0].lay = Some(b);
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [a.doc.project.data.loops[0].id].into_iter().collect();
         a.tools.array.virtual_array = false;
         a.tools.array.cols = 2.0;
         a.array_selection();
@@ -184,28 +189,31 @@ mod tests {
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[1].lay = Some(b);
         a.doc.project.data.layer_mut(b).unwrap().locked = true;
-        a.doc.sel = [1].into_iter().collect();
+        let sid0 = a.doc.project.data.loops[0].id;
+        let sid1 = a.doc.project.data.loops[1].id;
+        a.doc.sel = [sid1].into_iter().collect();
         let before = a.doc.project.data.loops.clone();
         assert!(!a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)), "no fillet on a locked shape");
         assert!(!a.run_tool("offset", |a| a.offset_selection(2.0, false)));
         assert!(a.doc.project.data.loops == before);
         assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
-        a.preview("corners", &[1], |x| x.corner_selection(CornerKind::Fillet, 2.0));
+        a.preview("corners", &[sid1], |x| x.corner_selection(CornerKind::Fillet, 2.0));
         assert!(a.canvas.ghost.loops.is_empty());
         // nudging does nothing; the unlocked shape still can be changed
         a.nudge(5.0, 0.0);
         assert!(a.doc.project.data.loops == before);
         // Delete keeps a locked shape too, and deletes the unlocked ones of a mixed selection
-        a.doc.sel = [1].into_iter().collect();
+        a.doc.sel = [sid1].into_iter().collect();
         a.delete_selection();
         assert!(a.doc.project.data.loops == before, "a locked shape is not deleted");
-        a.doc.sel = [0, 1].into_iter().collect();
+        a.doc.sel = [sid0, sid1].into_iter().collect();
         a.delete_selection();
         assert_eq!(a.doc.project.data.loops.len(), 1);
         assert_eq!(a.doc.project.data.loops[0].lay, Some(b), "only the locked one is left");
-        a.doc.sel = [0].into_iter().collect();
-        a.doc.project.data.loops.insert(0, shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0));
+        let fresh = { let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0); f.id = putiacnc_core::ids::fresh(&mut a.doc.project.data); f };
+        a.doc.sel = [fresh.id].into_iter().collect();
+        a.doc.project.data.loops.insert(0, fresh);
         assert!(a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)));
     }
 
@@ -214,6 +222,7 @@ mod tests {
         let mut a = app();
         // two identical shapes: a duplicate to remove, on the first layer; a third copy on a locked layer
         a.doc.project.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0)];
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         let b = a.doc.project.data.add_layer("Box");
         a.doc.project.data.loops[2].lay = Some(b);
         a.doc.project.data.layer_mut(b).unwrap().locked = true;

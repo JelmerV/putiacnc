@@ -22,7 +22,8 @@ fn main() {
         d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, 0));
         d.loops.push(shapes::new_poly(&[[15.0, 55.0], [30.0, 70.0], [45.0, 55.0], [60.0, 70.0], [75.0, 55.0]], false, 0).expect("a zigzag"));
         let n = d.loops.len();
-        let sel: std::collections::BTreeSet<usize> = (n - 3..n).collect();
+        putiacnc_core::ids::normalize(d);
+        let sel: std::collections::BTreeSet<u64> = d.loops[n - 3..].iter().map(|l| l.id).collect();
         shapes::add_operation(d, &sel, "draw");
         let o = d.ops.last_mut().unwrap();
         o.p.tool = tool.clone();

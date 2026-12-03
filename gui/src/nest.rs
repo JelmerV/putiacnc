@@ -31,7 +31,7 @@ impl App {
         if self.doc.sel.is_empty() { return Some(tr("Select the shapes to nest first.").into()); }
         if self.sel_locked() { return Some(tr("This drawing is locked.").into()); }
         let units = crate::align::units(self);
-        let boxes: Vec<[f64; 4]> = units.iter().filter_map(|u| shapes::bbox_many(u.iter().map(|&i| &self.doc.project.data.loops[i]))).collect();
+        let boxes: Vec<[f64; 4]> = units.iter().filter_map(|u| shapes::bbox_many(self.doc.project.data.loops.iter().filter(|l| u.contains(&l.id)))).collect();
         if boxes.len() != units.len() { return Some(tr("Nothing to nest.").into()); }
         let (sw, sh) = (self.doc.project.data.stock.w, self.doc.project.data.stock.h);
         let m = self.tools.nest.margin.max(0.0);
@@ -44,7 +44,7 @@ impl App {
         let moves: Vec<(usize, f64, f64, f64)> = if self.tools.nest.shape {
             let d = &self.doc.project.data;
             let parts: Vec<putiacnc_core::nest::Part> = units.iter().map(|u| {
-                let ls: Vec<&putiacnc_core::model::LoopData> = u.iter().map(|&i| &d.loops[i]).collect();
+                let ls: Vec<&putiacnc_core::model::LoopData> = d.loops.iter().filter(|l| u.contains(&l.id)).collect();
                 let closed: Vec<usize> = (0..ls.len()).filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6).collect();
                 let mut part = putiacnc_core::nest::Part::default();
                 for (k, l) in ls.iter().enumerate() {
@@ -85,15 +85,15 @@ impl App {
         if moves.is_empty() { return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into()); }
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Nest shapes"));
         for &(item, angle, x, y) in &moves {
-            let unit: std::collections::BTreeSet<usize> = units[item].iter().copied().collect();
+            let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
             let b = boxes[item];
             let d = &mut self.doc.project.data;
             if angle != 0.0 {
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
                 shapes::rotate_selection(&mut d.loops, &mut d.ops, &unit, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], angle, &tabs0);
             }
-            let Some(nb) = shapes::bbox_many(unit.iter().map(|&i| &d.loops[i])) else { continue };
-            for &i in &unit { shapes::translate(&mut d.loops[i], x - nb[0], y - nb[1]); }
+            let Some(nb) = shapes::bbox_many(d.loops.iter().filter(|l| unit.contains(&l.id))) else { continue };
+            for l in d.loops.iter_mut().filter(|l| unit.contains(&l.id)) { shapes::translate(l, x - nb[0], y - nb[1]); }
         }
         self.touch();
         let k = left_out.len();
@@ -172,7 +172,8 @@ mod tests {
             shapes::new_rect([10.0, 10.0], [40.0, 20.0], 0.0, 0),
             shapes::new_rect([50.0, 5.0], [60.0, 50.0], 0.0, 0),
         ];
-        a.doc.sel = (0..3).collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a
     }
 
@@ -199,7 +200,8 @@ mod tests {
     fn a_part_too_big_for_the_stock_stays_put_and_is_reported() {
         let mut a = app_with_parts();
         a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0));
-        a.doc.sel = (0..4).collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a.tools.nest.turn = false;
         let msg = a.nest_selection().expect("a note");
         assert!(msg.contains("did not fit"), "{msg}");
@@ -212,7 +214,8 @@ mod tests {
         a.doc.project.data.stock.w = 100.0;
         a.doc.project.data.stock.h = 30.0;
         a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, 0)];
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a.tools.nest.margin = 0.0; a.tools.nest.turn = true;
         assert!(a.nest_selection().is_none());
         let b = boxes(&a)[0];
@@ -250,7 +253,8 @@ mod tests {
         a.doc.project.data.stock.h = 100.0;
         let ell = |ox: f64| shapes::new_poly(&[[ox, 0.0], [ox + 60.0, 0.0], [ox + 60.0, 20.0], [ox + 20.0, 20.0], [ox + 20.0, 60.0], [ox, 60.0]], true, 0).unwrap();
         a.doc.project.data.loops = vec![ell(200.0), ell(300.0)];
-        a.doc.sel = [0, 1].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a.tools.nest.gap = 4.0; a.tools.nest.margin = 0.0; a.tools.nest.turn = true; a.tools.nest.step = 90.0;
         assert!(a.nest_selection().is_none(), "both fit");
         let to = |l: &putiacnc_core::model::LoopData| -> Vec<[i64; 2]> { let mut v = l.path(); if putiacnc_core::clip::area(&v) < 0.0 { v.reverse(); } v };
@@ -276,7 +280,8 @@ mod tests {
         op.p.kind = "inside".into(); op.p.depth = 6.0;
         let id = op.id;
         a.doc.project.data.loops[1].set_operation(id);
-        a.doc.sel = (0..3).collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a.tools.nest.gap = 4.0; a.tools.nest.margin = 0.0; a.tools.nest.turn = false;
         assert!(a.nest_selection().is_none(), "all fit: the square goes into the hole");
         let b = boxes(&a);
@@ -299,7 +304,8 @@ mod tests {
     fn the_preview_shows_the_nesting_and_leaves_the_drawing_alone() {
         let mut a = app_with_parts();
         a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0));
-        a.doc.sel = (0..4).collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         let (before, undo) = (a.doc.project.data.clone(), a.doc.hist.undo.len());
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(a.doc.project.data == before, "the drawing is untouched");

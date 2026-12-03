@@ -15,21 +15,20 @@ operation cards ask a settings table in the core. Live grid arrays (#19) and Par
 for manufacturing and `expand::for_display` for 2D display/picking). Operations by layer, the LightBurn way, is an optional last
 phase.
 
-**Status: ready to implement (re-checked 2 Dec 2026 against `app-architecture` @ `d3f08bd`), not started.** Every decision is
-taken; the spec has no open questions. Its "Phases in detail" section is each phase session's work list.
+**Status: phases 0–1 done; phase 2 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
+section is each phase session's work list.
 
 Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 - [app-architecture](../app-architecture/README.md) phases 0–6 (**done**);
 - [toolpath-pipeline](../toolpath-pipeline/README.md) phases 0–5 (**done**; phase 6 Bore lands after this sprint's phase 5);
-- "Before the sprint": items 2 (`tests/independence.rs`) and 3 (`AGENTS.md` / `ARCHITECTURE.md`) **done**; phase 0 finishes
-  item 1's `history.rs` placement + atomic `Kind::Both` fix and item 4 (mirror start points).
+- "Before the sprint": items 1–4 **done** in [phase 0](phase-0-guards.md).
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: guards | Align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + atomic `Kind::Both` undo/redo + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; `--release` perf baseline | | only history fix, mirror fix, new tests and new goldens; existing goldens byte-identical | open |
-| 1: shape ids | `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs` (reserved-id validation), ID-invariant manual-tab `cache::op_key`, provenance expanded ids; selection, `changes`, live arrays and tabs by id; older projects' position-anchored tabs dropped with a note | | existing goldens byte-identical (incl. `opt-manual-tabs`); cache-reuse & reserved-id tests; round trip; ids unique under fuzz; `--release` perf within `max(5%, 1.0 ms)` | open |
+| 0: guards | Align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + atomic `Kind::Both` undo/redo + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; `--release` perf baseline | | only history fix, mirror fix, new tests and new goldens; existing goldens byte-identical | done ([log](phase-0-guards.md)) |
+| 1: shape ids | `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs` (reserved-id validation), ID-invariant manual-tab `cache::op_key`, provenance expanded ids; selection, `changes`, live arrays and tabs by id; older projects' position-anchored tabs dropped with a note | | existing goldens byte-identical (incl. `opt-manual-tabs`); cache-reuse & reserved-id tests; round trip; ids unique under fuzz; `--release` perf within `max(5%, 1.0 ms)` | done ([log](phase-1-shape-ids.md)) |
 | 2: document in the core | `src/document.rs`: `edit` / `edit_continuous` (per-frame fingerprints + net-zero resolution), `undo`/`redo` ref repair, `Changed { drawing, rest }`, view mutators, narrow `sync_tools`/`sync_machine`, `take_scratch`/`restore_scratch`; `gui/src/app/doc_memos.rs`; history by drawing, rest and view; widgets commit copies | | goldens and sample JSON unchanged; every-field, atomic-undo, net-zero-drag & ref-repair tests through `Document`; no `&mut` accessor or closure escape hatch; `--release` perf gate; `preview` and `app_lint` green | open |
 | 3: three-step shell | `src/workflow.rs`; `Design \| Operations \| Export` + topbar Undo/Redo in `csd::header` (OrcaSlicer-style step action, VS Code-style Command Center and layout toggles); `Ctrl+1/2/3`; `viewtabs` removed; step-scoped panels; `gui/src/app/actions.rs`; `workspace.rs`, `prefs.rs`, `scenes.rs`, step-aware `shot-sweep.py` | | `layout_tests` in all three steps, languages and units; clash test; `&mut App` allowlist shrunk; goldens unchanged; screenshots | open |
 | 4: stage ergonomics | Paused generation in `Design`; typed `Output.notes`; `checks::drawing` (including `StockExceedsMachine`); badges and card notes; pick-safe canvas, Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | | paused-generation and pick-safe tests; `.notes.txt` unchanged; walkthrough and screenshots | open |
@@ -41,7 +40,7 @@ Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 | 10: polish | Narrow header (`☰` below about 760 px, one row down to 680 px, Italian), the tour, palette and shortcuts complete, Italian translations, full sweep, `audit`, `fuzz`, `ARCHITECTURE.md` | | CI and `shot-sweep.py` clean; no missing translations or tips | open |
 | 11: operations by layer (optional) | `OpParams.layers`: an operation also cuts everything on its layers; the Layers list and card row in `Operations` | | `opt-layer-op`; no existing golden changed | open (may move to the next sprint) |
 
-Next: phase 0 (prerequisites landed on `app-architecture` @ `d3f08bd`).
+Next: phase 2 (document in the core).
 
 ## Decisions
 

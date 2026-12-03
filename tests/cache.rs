@@ -99,7 +99,8 @@ fn cached_matches_uncached_across_samples_and_projects() {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    let sel: BTreeSet<usize> = [0].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, "inlay").is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
@@ -184,7 +185,8 @@ fn only_the_edited_operation_is_prepared_again() {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    let sel: BTreeSet<usize> = [0].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, "inlay").is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };

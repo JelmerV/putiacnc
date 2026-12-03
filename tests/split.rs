@@ -136,7 +136,8 @@ fn a_plug_on_its_own_piece_stays_its_own_file() {
     d.stock.w = 120.0; d.stock.h = 80.0; d.stock.t = 15.0;
     d.loops.push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, 0));
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, 0));
-    let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(d, &sel, "inlay");
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..putiacnc_core::pieces::default_piece(&d.stock) };

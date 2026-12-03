@@ -54,6 +54,9 @@ pub struct ProjectData {
     /// Live grid arrays: their originals are the shapes with `arr` set to the array's id; the copies are made from them when needed
     /// (`arrays::expand`), never stored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub arrays: Vec<GridArray>,
+    /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
+    /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
+    #[serde(default, skip_serializing_if = "is_zero_u64")] pub sid: u64,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array
@@ -626,12 +629,16 @@ impl PlugPiece {
     pub fn stock(&self) -> Stock { Stock { w: self.w, h: self.h, t: self.t, mat: self.mat.clone(), cut: String::new(), zr: self.zr.clone(), zm: self.zm.clone(), zh: self.zh } }
 }
 
-/// A manually placed holding tab, anchored to a shape: `l` is the index of the shape in the project's
-/// loop list, `u`/`v` the tab's position inside that shape's bounding box (0..1, y up from the bottom).
+/// A manually placed holding tab, anchored to a shape: `s` is the shape's id (`LoopData::id`; 0 = not given yet),
+/// `u`/`v` the tab's position inside that shape's bounding box (0..1, y up from the bottom).
 /// The tab sits on the point of the outline nearest to that position, so moving or resizing the shape
 /// moves the tab with it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
-pub struct TabPt { pub l: usize, pub u: f64, pub v: f64 }
+pub struct TabPt {
+    #[serde(default, skip_serializing_if = "is_zero_u64")] pub s: u64,
+    pub u: f64,
+    pub v: f64,
+}
 
 /// The fingers cut into a rectangle (`joints::make_fingers`): shapes made by one cut share an `id`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -651,6 +658,8 @@ pub struct FingerSpec {
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
+    /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
+    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
     /// 1 = closed.
     #[serde(default)] pub c: u8,
     /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
@@ -725,5 +734,6 @@ impl Units {
 
 fn is_false(b: &bool) -> bool { !*b }
 fn is_zero(v: &f64) -> bool { *v == 0.0 }
+fn is_zero_u64(v: &u64) -> bool { *v == 0 }
 
 fn ninety() -> f64 { 90.0 }

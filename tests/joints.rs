@@ -29,7 +29,8 @@ fn a_pocket_of_a_dogboned_shape_takes_the_cutter_into_the_corner() {
     let pocket = |f: &mut putiacnc_core::model::ProjectFile, ls: Vec<putiacnc_core::model::LoopData>| {
         f.data.loops = ls;
         f.data.ops.clear();
-        let sel: std::collections::BTreeSet<usize> = (0..f.data.loops.len()).collect();
+        putiacnc_core::ids::normalize(&mut f.data);
+        let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
         shapes::add_operation(&mut f.data, &sel, "pocket");
         f.data.ops[0].p.tool = tool.id.clone();
         generate(&f.data, Units::Metric).unwrap().lines
@@ -56,7 +57,8 @@ fn a_profile_cut_around_a_notched_part_reaches_the_notch_corners() {
     let (ls, n) = dogbones(&[&part], tool.dia, Cut::Outside, 0).unwrap();
     assert_eq!(n, 2);
     f.data.loops = ls;
-    let sel: std::collections::BTreeSet<usize> = (0..f.data.loops.len()).collect();
+    putiacnc_core::ids::normalize(&mut f.data);
+    let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(&mut f.data, &sel, "outside");
     f.data.ops[0].p.tool = tool.id.clone();
     f.data.ops[0].p.depth = 2.0;
