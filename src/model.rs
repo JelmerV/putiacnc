@@ -461,6 +461,17 @@ impl OpParams {
     pub fn second_tool(&self) -> Option<&str> { if self.kind == "pocket" { self.rest.as_deref() } else { self.tool2.as_deref() } }
     /// The flat end mill of a V-carve with a flat depth ("Clear with"): it cuts the floor, so it is a second tool of the operation.
     pub fn flat_mill(&self) -> Option<&str> { if self.kind == "vcarve" && self.flat.is_some_and(|f| f > 1e-6) { self.tool2.as_deref() } else { None } }
+    /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
+    /// while older projects keep using the smaller of the operation and tool limits.
+    pub fn vcarve_clear_pass(&self, tool: &Tool) -> f64 {
+        let positive = |v: &f64| v.is_finite() && *v > 0.0;
+        self.flat_pass.filter(positive).or_else(|| self.pass_depth.filter(positive))
+            .unwrap_or(tool.pd).min(tool.pd)
+    }
+    /// Horizontal stock at the edge of a V-carve floor for the V-bit to finish.
+    pub fn vcarve_wall_stock(&self) -> f64 {
+        self.flat_stock.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0)
+    }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
     pub fn detail_tool(&self) -> Option<&str> { if self.kind == "relief" { self.rest.as_deref() } else { None } }
 }
@@ -497,6 +508,10 @@ pub struct OpParams {
     /// V-carve: the depth of a flat floor. The V-bit carves only the sloped band along the edges down to it, and the flat end mill in `tool2`
     /// clears the floor inside at that depth (without `tool2` this is just a cap on the depth).
     #[serde(default, skip_serializing_if = "Option::is_none")] pub flat: Option<f64>,
+    /// V-carve flat end mill: maximum depth per clearing pass in mm, capped by the tool's limit.
+    #[serde(default, rename = "flatPass", skip_serializing_if = "Option::is_none")] pub flat_pass: Option<f64>,
+    /// V-carve flat end mill: horizontal stock to leave at the floor edge in mm.
+    #[serde(default, rename = "flatStock", skip_serializing_if = "Option::is_none")] pub flat_stock: Option<f64>,
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
     #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")] pub tool2: Option<String>,
     /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).

@@ -18,6 +18,7 @@ ttf-parser = "0.25"
 visioncortex = { version = "0.9", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 rayon = "1"
+boostvoronoi = "0.12.1"
 sys-locale = "0.3"
 toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

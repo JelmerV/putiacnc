@@ -47,7 +47,7 @@ fn trim(v: f64, dec: usize) -> String {
 }
 
 /// The tools in the order the program uses them: (tool, the operations (1-based) that use it).
-fn tools_in_order(data: &ProjectData) -> Vec<(&Tool, Vec<usize>)> {
+fn tools_in_order<'a>(data: &'a ProjectData, moves: &[crate::moves::Move]) -> Vec<(&'a Tool, Vec<usize>)> {
     let mut out: Vec<(&Tool, Vec<usize>)> = Vec::new();
     let mut add = |id: &str, k: usize| {
         let Some(t) = data.tools.iter().find(|t| t.id == id) else { return };
@@ -61,6 +61,9 @@ fn tools_in_order(data: &ProjectData) -> Vec<(&Tool, Vec<usize>)> {
         if o.p.kind == "relief" {
             if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
             if !o.p.f_off { add(&o.p.tool, i + 1); }
+        } else if let Some(t) = o.p.flat_mill().filter(|_| o.p.vcarve_wall_stock() > 0.0) {
+            if moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t, i + 1); }
+            add(&o.p.tool, i + 1);
         } else {
             add(&o.p.tool, i + 1);
             if matches!(o.p.kind.as_str(), "inlay" | "plug") { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
@@ -175,7 +178,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     h += "</div>";
 
     // the tools, in order; with a tool changer, or numbers from the rack or the tools, each tool's slot (T) and length offset (H)
-    let tools = tools_in_order(data);
+    let tools = tools_in_order(data, parts.first().map_or(&[], |part| part.out.moves.as_slice()));
     let slots = slots(parts);
     let atc = data.post_caps().tool_change == crate::post::ToolChangeMode::Atc;
     let show_slots = atc || slots.iter().any(|(_, r)| r.from != NumberFrom::FirstUse);

@@ -178,10 +178,13 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     let mut names: Vec<String> = Vec::new();
     if !piece {
         let mut add = |id: &str| { if let Some(t) = data.tools.iter().find(|t| t.id == id) { if !names.contains(&t.name) { names.push(t.name.clone()); } } };
-        for o in data.ops.iter().filter(|o| runs(data, o)) {
+        for (i, o) in data.ops.iter().enumerate().filter(|(_, o)| runs(data, o)) {
             if o.p.kind == "relief" {
                 if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t); } }
                 if !o.p.f_off { add(&o.p.tool); }
+            } else if let Some(t) = o.p.flat_mill().filter(|_| o.p.vcarve_wall_stock() > 0.0) {
+                if out.moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t); }
+                add(&o.p.tool);
             } else {
                 add(&o.p.tool);
                 if matches!(o.p.kind.as_str(), "inlay" | "plug") { if let Some(t) = &o.p.tool2 { add(t); } }

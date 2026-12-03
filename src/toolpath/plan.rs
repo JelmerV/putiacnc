@@ -219,6 +219,13 @@ fn ring_order(jobs: &[Job], all: &[usize], rev: bool) -> Vec<usize> {
 /// parts inside another part are cut before the part around them).
 /// A pocket cuts each depth pass over all its rings; the other kinds cut all depths of one job, then the next.
 pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64], guard: &[Path]) {
+    run_jobs_checked(b, c, jobs, region, zs, guard, None);
+}
+
+pub(super) fn run_jobs_checked(
+    b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64], guard: &[Path],
+    link_check: Option<&d_entry::LinkCheck<'_>>,
+) {
     if c.kind == "pocket" {
         let groups = if jobs.len() > 1 {
             let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
@@ -242,7 +249,7 @@ pub(super) fn run_jobs(b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region:
                 nearest_order(&gs, [b.cur[0], b.cur[1]])
             } else { (0..groups.len()).collect() };
             b.link_ok = true;
-            for gi in order { for &ji in &orders[gi] { cut(b, c, &mut jobs[ji], &[z], guard, region); } }
+            for gi in order { for &ji in &orders[gi] { cut_checked(b, c, &mut jobs[ji], &[z], guard, region, link_check); } }
             b.link_ok = false;
             if b.last_ring.take().is_some() { b.rapid(None, None, Some(c.sz), MoveKind::Retract); }
         }
@@ -327,6 +334,13 @@ fn path_from(p: &Path, seg: usize, q: [f64; 2], rev: bool) -> Path {
 
 /// Executes one cut by filling the fixed dressup slots (lead -> entry -> body) in `dressup::choose_*` order.
 pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path], region: &[Path]) {
+    cut_checked(b, c, job, zl, guard, region, None);
+}
+
+fn cut_checked(
+    b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], guard: &[Path], region: &[Path],
+    link_check: Option<&d_entry::LinkCheck<'_>>,
+) {
     let s = c.dressups();
     let mut pts = path_f(&job.p, c.rev, job.closed);
     let slots = dressup::choose_cut(job.role, job.closed, pts.len(), zl.len(), b.link_ok, &s);
@@ -352,7 +366,7 @@ pub(super) fn cut(b: &mut PathBuilder, c: &OpCtx, job: &mut Job, zl: &[f64], gua
 
     // 3. Link-at-depth slot (suppressed when lead or helix was placed)
     let linked = slots.try_link && lead.is_none() && helix.is_none()
-        && d_entry::try_link(b, &s, &mut pts, zl[0], &c.zs, guard);
+        && d_entry::try_link(b, &s, &mut pts, zl[0], &c.zs, guard, link_check);
 
     // Corner relief targets aligned to the finalized `pts` (only on wall-to-size jobs with `relief_r > 0`).
     let reliefs = if let (Some(style), Some(cut_inside)) = (s.corners, corner_relief::cut_side(job.role)) {

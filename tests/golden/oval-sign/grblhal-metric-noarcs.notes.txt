@@ -1,0 +1,2 @@
+Op 1: Effective V-carve depth limit: 2.4 mm.
+Op 2: Effective V-carve depth limit: 1 mm.

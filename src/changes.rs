@@ -174,7 +174,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("tabPts", n_("tab positions"), Val::Text), ("air", n_("air cut"), Val::Flag), ("surf", n_("surfacing"), Val::Flag), ("leadR", n_("lead-in radius"), Val::Len),
     ("cornerSlow", n_("corner slowdown"), Val::Pct), ("corners", n_("corner relief"), Val::Text), ("helix", n_("helical entry"), Val::Flag), ("helixD", n_("helix diameter"), Val::Pct), ("helixA", n_("helix angle"), Val::Num),
     ("adaptive", n_("adaptive clearing"), Val::Flag), ("troch", n_("trochoidal clearing"), Val::Flag), ("wLeave", n_("stock to leave"), Val::Len), ("fit", n_("fit allowance"), Val::Len),
-    ("flat", n_("flat depth"), Val::Len), ("pause", n_("pause afterwards"), Val::Text), ("custom", n_("custom feeds and speeds"), Val::Text), ("custom2", n_("second cutter's feeds and speeds"), Val::Text),
+    ("flat", n_("flat depth"), Val::Len), ("flatPass", n_("clearing pass depth"), Val::Len), ("flatStock", n_("wall stock"), Val::Len), ("pause", n_("pause afterwards"), Val::Text), ("custom", n_("custom feeds and speeds"), Val::Text), ("custom2", n_("second cutter's feeds and speeds"), Val::Text),
     ("lift", n_("pen lift"), Val::Len), ("hatch", n_("hatching"), Val::Text), ("repeat", n_("repeats"), Val::Num), ("dwell", n_("dwell"), Val::Num), ("piece", n_("plug piece"), Val::Text),
     ("start", n_("start point"), Val::Text), ("preset", n_("preset"), Val::Text),
 ];
