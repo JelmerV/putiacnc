@@ -141,12 +141,20 @@ Reach and polish
 - [x] Italian translation (0.7.0): the whole interface, chosen in Preferences or the setup assistant.
 - [ ] A colour-blind-safe theme.
 - [ ] More languages (right-to-left and CJK out of scope for now; see docs/devlog/i18n/plan.md).
-- [ ] Distribution: a Windows installer, Flatpak, a notarized Mac build. (The AppImage, the macOS disk image and the portable Windows zip are done. The Windows installer is written (`.msi`, WiX v3: `packaging/windows/putiacnc.wxs`, `packaging/build-msi.sh`, the `windows-msi` job in `release.yml`, which attaches it beside the zip; `docs/windows.md`); the workflow has not built it yet and it has not been installed on Windows, so it stays open until both have happened. The Flatpak manifest exists at `packaging/io.github.jelmerv.putiacnc.yml` with docs in `docs/flatpak.md`, but it has not been built with `flatpak-builder` and has not been submitted to Flathub; before that it needs a vendored `cargo-sources.json` (Flathub requires offline builds) and a release tag to pin.)
+- [x] Distribution — Linux AppImage, macOS disk image and portable Windows zip.
+- [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. Verify the build and installation on Windows. See [Windows packaging](docs/windows.md).
+- [ ] Distribution — Flatpak. Build and run the [manifest](packaging/io.github.jelmerv.putiacnc.yml), vendor Cargo sources for offline builds, and pin a release tag before submitting to Flathub. See [Flatpak packaging](docs/flatpak.md).
+- [ ] Distribution — notarized macOS disk image. See [macOS notarization](docs/macos-notarization.md).
 - [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.
 - [x] Shared tool and machine preset libraries on GitHub (the ready-made libraries are in `libraries/`; removals and corrections are taken as issues).
 - [x] First-run setup assistant (units, machine, starter tools).
-- [x] Machine catalogue from the makers' published specs (40 machines; setup assistant and Machines → From catalogue).
-- [ ] More machines: the two Sienci LongMill MK3 entries (30x30 and 48x30) are in, from Sienci's own product pages, and 7 Lunyee routers are in (3018 Pro Ultra, 3018 Pro Max, 3020 Nova, 4040 Nova, 4040 Pro Max, 4040 Titan and 4040 EVO, from www.lunyeecnc.com; the old lunyee.com is only a redirect notice, and the 4040 laser engraving machine is left out because it is a laser, not a router). Still not in, because their maker pages could not be reached from the build environment (no page to cite): TwoTrees, OpenBuilds LEAD and Stepcraft. Needs app work first: Makera Carvera (Smoothieware-based firmware, M6 tool changes) and Onefinity (Redline controller, not GRBL). VEVOR: the entries now cite VEVOR's own product pages; the Mach3 models (6040 4-axis) are not in the catalogue yet.
+- [x] Machine catalogue from the makers' published specs (setup assistant and Machines → From catalogue).
+- [x] LongMill MK3 30x30 and 48x30 from Sienci's product pages.
+- [x] Lunyee 3018 Pro Ultra, 3018 Pro Max, 3020 Nova, 4040 Nova, 4040 Pro Max, 4040 Titan and 4040 EVO from www.lunyeecnc.com. The old domain is a redirect notice. The 4040 laser engraving machine is outside the router catalogue.
+- [ ] TwoTrees, OpenBuilds LEAD and Stepcraft. Find accessible maker pages to cite.
+- [ ] Makera Carvera. Support its Smoothieware-based firmware and M6 tool changes first.
+- [ ] Onefinity. Support its Redline controller first.
+- [ ] VEVOR Mach3 models, including the 6040 4-axis. Existing VEVOR entries cite the maker's pages.
 
 - [ ] Low priority, not worth an upgrade on its own: in egui 0.27 a disabled widget takes the Tab focus for one frame and drops it, so Tab cannot get past a greyed-out button (the Operations panel's controls are out of reach by keyboard while no shapes are selected). Left as it is. If egui is upgraded for another reason, check whether the newer version fixes it and test Tab in the Operations panel with nothing selected and in a dialog with a disabled button. (A vendored egui with a one-line change in `create_widget`, skipping `interested_in_focus` for a disabled widget, would also fix it.)
 - [x] Simplify outlines in Clean up drawing (Douglas-Peucker, tolerance in mm, off by default). Smooth is not planned.
