@@ -170,7 +170,7 @@ The setup assistant's machine step starts with a searchable catalogue covering C
 
 - `libraries/machines.json` holds the figures. Fields stay empty where the maker publishes none. The maker's top speed is used for rapids. Cutting-feed limits require a separate published figure.
 - Six machines carry a starting acceleration of 300 mm/s², or 20 mm/s² for the 4040-PRO, from factory `$120` settings shared by owners. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
-- The stiffness ratings (light or medium) are estimates.
+- The stiffness ratings (light or medium) are estimates. Check the published figures against your own machine before using its preset.
 - **FoxAlien.** GRBL is assumed for the Masuter 3S and XE-Ultra because their product pages omit the firmware. The machine notes record that assumption.
 - **Genmitsu.** The 3020-PRO MAX points to the maker's V2 comparison table, which includes the original model. The old product URL redirects to SainSmart's home page.
 - **VEVOR.** Each entry cites VEVOR's product page. The 4030 listing gives two Z figures and the catalogue uses the smaller one, 100 mm. VEVOR calls both the 60 mm and 75 mm Z versions of the 300 W machine S4040.

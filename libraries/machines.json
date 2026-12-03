@@ -232,7 +232,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.lunyeecnc.com/products/3018-pro-ultra-cnc-router-machine-for-diy-engraving-dreams",
-   "note": "The page's specification table has two variant columns: the 3018 Pro Ultra (sold) and a 3018 Pro Max comparison, and both give the same 300 x 180 x 80 mm (11.8 x 7.1 x 3.15 in) working area, so the variant choice does not change the figures. Travel is the page's mm figure. GRBL 1.1f compatible (32-bit ARM). The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 500 W spindle is 0-12,000 RPM. The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's specification table has two variant columns: the 3018 Pro Ultra (sold) and a 3018 Pro Max comparison, and both give the same 300 x 180 x 80 mm (11.8 x 7.1 x 3.15 in) working area, so the variant choice does not change the figures. Travel is the page's mm figure. GRBL 1.1f compatible (32-bit ARM). The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 500 W spindle is 0-12,000 RPM.",
    "post": "builtin:grbl"
   },
   {
@@ -245,7 +245,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.lunyeecnc.com/products/lunyee-3018-pro-max-cnc-router-laser-2-in-1-machine",
-   "note": "The page's specification table has two variant columns: the 3018 Pro Max (sold, 500 W, GRBL 1.1f) and an “Other 3018” (33 W laser) comparison that gives 300 x 180 x 40 mm. This entry uses the sold variant's 300 x 180 x 80 mm (11.8 x 7.1 x 3.15 in), the page's mm figure. The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 500 W spindle is 0-12,000 RPM. The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's specification table has two variant columns: the 3018 Pro Max (sold, 500 W, GRBL 1.1f) and an “Other 3018” (33 W laser) comparison that gives 300 x 180 x 40 mm. This entry uses the sold variant's 300 x 180 x 80 mm (11.8 x 7.1 x 3.15 in), the page's mm figure. The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 500 W spindle is 0-12,000 RPM.",
    "post": "builtin:grbl"
   },
   {
@@ -258,7 +258,7 @@
    "rpm_max": 30000,
    "rigid": "medium",
    "source": "https://www.lunyeecnc.com/products/lunyee-3020-nova-cnc-router",
-   "note": "The page's specification block gives one configuration (no variant columns): 300 x 200 x 80 mm (11.8 x 7.8 x 3.15 in) on an all-aluminium frame with dual HG15 linear guides and 1204 ball screws. The max working speed of 5,000 mm/min is the maker's top axis speed, not a cutting feed; the 710 W trim router is a 6,000-30,000 RPM range and this entry uses its top. The controller is a 32-bit board running GRBL firmware (no version named). The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's specification block gives one configuration (no variant columns): 300 x 200 x 80 mm (11.8 x 7.8 x 3.15 in) on an all-aluminium frame with dual HG15 linear guides and 1204 ball screws. The max working speed of 5,000 mm/min is the maker's top axis speed, not a cutting feed; the 710 W trim router is a 6,000-30,000 RPM range and this entry uses its top. The controller is a 32-bit board running GRBL firmware (no version named).",
    "post": "builtin:grbl"
   },
   {
@@ -271,7 +271,7 @@
    "rpm_max": 30000,
    "rigid": "medium",
    "source": "https://www.lunyeecnc.com/products/lunyee-4040-nova-cnc-router-machine",
-   "note": "The page's specification table has two variant columns: the 4040 Nova (710 W trim router; the page also offers 5.5 W and 10 W laser bundles of the same machine) and an “Other 4040 CNC Router” comparison that gives 400 x 400 x 60 mm. This entry uses the sold variant's 400 x 400 x 130 mm (15.75 x 15.75 x 5.12 in), the page's mm figure, with dual HG15 linear guides, 1204 ball screws and NEMA 23 steppers. The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 6-speed trim router is a 10,000-30,000 RPM range (the page's “Max RPM” row) and this entry uses its top. The firmware is Grbl_ESP32 (GRBL 1.3a). The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's specification table has two variant columns: the 4040 Nova (710 W trim router; the page also offers 5.5 W and 10 W laser bundles of the same machine) and an “Other 4040 CNC Router” comparison that gives 400 x 400 x 60 mm. This entry uses the sold variant's 400 x 400 x 130 mm (15.75 x 15.75 x 5.12 in), the page's mm figure, with dual HG15 linear guides, 1204 ball screws and NEMA 23 steppers. The 5,000 mm/min (the table's “Max Speed”) is the maker's top axis speed, not a cutting feed; the 6-speed trim router is a 10,000-30,000 RPM range (the page's “Max RPM” row) and this entry uses its top. The firmware is Grbl_ESP32 (GRBL 1.3a).",
    "post": "builtin:grbl"
   },
   {
@@ -282,7 +282,7 @@
    "z": 90,
    "rigid": "medium",
    "source": "https://www.lunyeecnc.com/products/lunyee-4040-pro-max-cnc-router-machine-710w-trimmer",
-   "note": "The page gives one configuration (no variant table): a 400 x 400 mm (15.74 x 15.74 in) working area with 90 mm Z travel, so 400 x 400 x 90 mm, on a linear-rail frame (40 x 60 mm X profile, dual HG-15 Z rails, 1204 ball screw) with a 710 W trimmer and a 4-Axis 5.0 GRBL 1.1f control board. The page publishes no top axis speed or spindle RPM for the router itself (its only 10,000 mm/min figure is for an optional laser engraving module), so rapid and rpm_max are left out. The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page gives one configuration (no variant table): a 400 x 400 mm (15.74 x 15.74 in) working area with 90 mm Z travel, so 400 x 400 x 90 mm, on a linear-rail frame (40 x 60 mm X profile, dual HG-15 Z rails, 1204 ball screw) with a 710 W trimmer and a 4-Axis 5.0 GRBL 1.1f control board. The page publishes no top axis speed or spindle RPM for the router itself (its only 10,000 mm/min figure is for an optional laser engraving module), so rapid and rpm_max are left out.",
    "post": "builtin:grbl"
   },
   {
@@ -295,7 +295,7 @@
    "rpm_max": 12000,
    "rigid": "medium",
    "source": "https://www.lunyeecnc.com/products/lunyee-4040-titan-cnc-router-machine",
-   "note": "The page's specification table has two variant columns: the 4040 Titan (500 W brushless spindle, closed-loop NEMA 23-57 steppers) and an “Other 4040 CNC Router” comparison that gives 400 x 400 x 60 mm. This entry uses the sold variant's 400 x 400 x 95 mm (15.75 x 15.75 x 3.74 in), the page's mm figure. Travel speeds up to 5,000 mm/min (the table's “Max Speed”) are the maker's top axis speed, not a cutting feed; the brushless spindle is 0-12,000 RPM. The controller is GRBL (no version named on the page). The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's specification table has two variant columns: the 4040 Titan (500 W brushless spindle, closed-loop NEMA 23-57 steppers) and an “Other 4040 CNC Router” comparison that gives 400 x 400 x 60 mm. This entry uses the sold variant's 400 x 400 x 95 mm (15.75 x 15.75 x 3.74 in), the page's mm figure. Travel speeds up to 5,000 mm/min (the table's “Max Speed”) are the maker's top axis speed, not a cutting feed; the brushless spindle is 0-12,000 RPM. The controller is GRBL (no version named on the page).",
    "post": "builtin:grbl"
   },
   {
@@ -307,7 +307,7 @@
    "rpm_max": 30000,
    "rigid": "medium",
    "source": "https://www.lunyeecnc.com/products/lunyee-4040-evo-cnc-router-machine-800w-spindle",
-   "note": "The page's product text gives one configuration (no variant table): a 420 x 420 x 110 mm (16.53 x 16.53 x 4.33 in) work envelope, EG15 linear guide rails with T8 lead screws on X and Z and an 800 W trim router. The trimmer is a 6,000-30,000 RPM range and this entry uses its top; GRBL 1.1f firmware. The page publishes no top axis speed, so rapid is left out. The stiffness is our estimate, not the maker's. Published figures only: this entry has not been tested on the machine.",
+   "note": "The page's product text gives one configuration (no variant table): a 420 x 420 x 110 mm (16.53 x 16.53 x 4.33 in) work envelope, EG15 linear guide rails with T8 lead screws on X and Z and an 800 W trim router. The trimmer is a 6,000-30,000 RPM range and this entry uses its top; GRBL 1.1f firmware. The page publishes no top axis speed, so rapid is left out.",
    "post": "builtin:grbl"
   },
   {
@@ -370,7 +370,7 @@
    "z": 129.54,
    "rigid": "medium",
    "source": "https://sienci.com/product/longmill-mk3-30x30/",
-   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 32 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. Stiffness medium is our own estimate, not the maker's: 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers. The LongMill MK3 Beginners Kit is this same 30x30 machine with an AutoSpin T1 router, a dust shoe, an AutoZero touch plate and a starter end mill set added, so it has no separate entry. Published figures, not tested on the machine.",
+   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 32 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. The machine has 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers. The LongMill MK3 Beginners Kit is this same 30x30 machine with an AutoSpin T1 router, a dust shoe, an AutoZero touch plate and a starter end mill set added, so it has no separate entry.",
    "post": "builtin:grblhal"
   },
   {
@@ -381,7 +381,7 @@
    "z": 129.54,
    "rigid": "medium",
    "source": "https://sienci.com/product/longmill-mk3-48x30/",
-   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 49 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. Stiffness medium is our own estimate, not the maker's: 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers. Published figures, not tested on the machine.",
+   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 49 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. The machine has 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers.",
    "post": "builtin:grblhal"
   },
   {
@@ -394,7 +394,7 @@
    "rpm_max": 11700,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-3018-cnc-router-machine-60w-spindle-3-axis-wood-engraving-milling-machine-with-300-x-180-x-40-mm-working-area-offline-controller-aluminum-alloy-structure-for-wood-acrylic-carving-cutting-p_010104783526",
-   "note": "From VEVOR's own product page: 300 x 180 x 40 mm working area, 60W spindle at 11,700 RPM, X/Y 3,000 mm/min and Z 500 mm/min maximum (factory presets 2,000 and 100 mm/min). GRBL f1.1. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page: 300 x 180 x 40 mm working area, 60W spindle at 11,700 RPM, X/Y 3,000 mm/min and Z 500 mm/min maximum (factory presets 2,000 and 100 mm/min). GRBL f1.1.",
    "post": "builtin:grbl"
   },
   {
@@ -406,7 +406,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-3018-pro-engraver-with-grbl-offline-controller-diy-p_010663747241",
-   "note": "From VEVOR's own product page: working area 30 x 18 x 4.5 cm, spindle a 775 motor at 10,000 RPM (60W rated, 120W maximum), GRBL offline control. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page: working area 30 x 18 x 4.5 cm, spindle a 775 motor at 10,000 RPM (60W rated, 120W maximum), GRBL offline control. The maker publishes no axis speed, so none is set.",
    "post": "builtin:grbl"
   },
   {
@@ -419,7 +419,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-500w-spindle-3-axis-wood-engraving-milling-machine-with-300-x-180-x-80-mm-working-area-offline-controller-limit-switch-e-stop-for-wood-acrylic-plastic-carving-cutting-p_010981168677",
-   "note": "From VEVOR's own product page: 300 x 180 x 80 mm working area, 500W spindle at 12,000 RPM, X/Y 4,000 mm/min and Z 1,000 mm/min maximum (factory presets 2,000 and 100 mm/min), offline controller with limit switch and e-stop. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page: 300 x 180 x 80 mm working area, 500W spindle at 12,000 RPM, X/Y 4,000 mm/min and Z 1,000 mm/min maximum (factory presets 2,000 and 100 mm/min), offline controller with limit switch and e-stop.",
    "post": "builtin:grbl"
   },
   {
@@ -432,7 +432,7 @@
    "rpm_max": 10118,
    "rigid": "light",
    "source": "https://www.vevor.com/category-c_106383/product-p_010573378661",
-   "note": "From VEVOR's own product page (model S3020): working area 300 x 200 x 72 mm, spindle 120W maximum and 75W rated at 10,118 RPM, 1,200 mm/min on all three axes, GRBL f1.1. The product title repeats the string '1200 RPM for Wood Acrylic MDF PVC Plastic Foam', while the specification table gives the spindle speed as 10,118 RPM and the axis speed as 1,200 mm/min; the table is used. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model S3020): working area 300 x 200 x 72 mm, spindle 120W maximum and 75W rated at 10,118 RPM, 1,200 mm/min on all three axes, GRBL f1.1. The product title repeats the string '1200 RPM for Wood Acrylic MDF PVC Plastic Foam', while the specification table gives the spindle speed as 10,118 RPM and the axis speed as 1,200 mm/min; the table is used.",
    "post": "builtin:grbl"
   },
   {
@@ -445,7 +445,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/category-c_10000/product-p_010543661980",
-   "note": "From VEVOR's own product page (model 4040PRO): 400 x 400 x 95 mm working area, 100W spindle at 10,000 RPM, X/Y 15,000 mm/min and Z 2,000 mm/min maximum (factory presets 2,000 and 200 mm/min). Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model 4040PRO): 400 x 400 x 95 mm working area, 100W spindle at 10,000 RPM, X/Y 15,000 mm/min and Z 2,000 mm/min maximum (factory presets 2,000 and 200 mm/min).",
    "post": "builtin:grbl"
   },
   {
@@ -458,7 +458,7 @@
    "rpm_max": 12400,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-300w-spindle-3-axis-wood-engraving-milling-machine-with-15-75-x-15-75-x-2-36-in-working-area-offline-controller-aluminum-alloy-structure-for-wood-acrylic-carving-cutting-p_010244635606",
-   "note": "From VEVOR's own product page: 400 x 400 x 60 mm working area, 300W spindle at 12,400 RPM, 1,200 mm/min on all three axes, offline controller, GRBL f1.1. The maker lists this machine as model S4040, the same name as the 75 mm Z machine below. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page: 400 x 400 x 60 mm working area, 300W spindle at 12,400 RPM, 1,200 mm/min on all three axes, offline controller, GRBL f1.1. The maker lists this machine as model S4040, the same name as the 75 mm Z machine below.",
    "post": "builtin:grbl"
   },
   {
@@ -470,7 +470,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.vevor.com/category-c_106383/product-p_010811202923",
-   "note": "From VEVOR's own product page (model S4040): 400 x 400 x 75 mm working area, 300W spindle at 12,000 RPM. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model S4040): 400 x 400 x 75 mm working area, 300W spindle at 12,000 RPM. The maker publishes no axis speed, so none is set.",
    "post": "builtin:grbl"
   },
   {
@@ -482,7 +482,7 @@
    "rpm_max": 12000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-500w-spindle-3-axis-wood-engraving-milling-machine-with-dual-linear-rails-ball-screw-15-75-x-15-75-x-3-74-in-working-area-trim-router-for-wood-acrylic-carving-cutting-p_010110225434",
-   "note": "From VEVOR's own product page (model CNC4040-SS1): 400 x 400 x 95 mm working area, 500W spindle at 12,000 RPM, dual linear rails, ball screw drive, NEMA 23 stepper. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model CNC4040-SS1): 400 x 400 x 95 mm working area, 500W spindle at 12,000 RPM, dual linear rails, ball screw drive, NEMA 23 stepper. The maker publishes no axis speed, so none is set.",
    "post": "builtin:grbl"
   },
   {
@@ -493,7 +493,7 @@
    "z": 100,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/4030-cnc-router-machine-grbl-control-name23-motor-p_010355224658",
-   "note": "From VEVOR's own product page (model 4030SKDKJMC, sold as the 3040): the specification table gives a 40 x 30 x 12 cm working area, while a review listing for the same product gives 400 x 300 x 100 mm; the smaller Z is used. The page lists 12,000 rpm for the spindle and the same figure for the stepper motor, which looks like a copy error in the listing, so the spindle speed is left out. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model 4030SKDKJMC, sold as the 3040): the specification table gives a 40 x 30 x 12 cm working area, while a review listing for the same product gives 400 x 300 x 100 mm; the smaller Z is used. The page lists 12,000 rpm for the spindle and the same figure for the stepper motor, which looks like a copy error in the listing, so the spindle speed is left out.",
    "post": "builtin:grbl"
   },
   {
@@ -505,7 +505,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-kit-evolution-4-router-32-x-32-cutting-area-3-4-z-travel-p_010509015339",
-   "note": "From VEVOR's own product page (model MGDKJE4TJ): the product title quotes a 32 x 32 x 3.4 in cutting area, while the specification table gives 31.5 x 31.5 x 3.0 in (80 x 80 x 7.5 cm); the smaller table figures are used, converted at 1 in = 25.4 mm. Spindle a 775 motor at 10,000 RPM, GRBL control. Published figures, not tested on the machine.",
+   "note": "From VEVOR's own product page (model MGDKJE4TJ): the product title quotes a 32 x 32 x 3.4 in cutting area, while the specification table gives 31.5 x 31.5 x 3.0 in (80 x 80 x 7.5 cm); the smaller table figures are used, converted at 1 in = 25.4 mm. Spindle a 775 motor at 10,000 RPM, GRBL control.",
    "post": "builtin:grbl"
   }
  ]
