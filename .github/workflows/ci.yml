@@ -22,9 +22,14 @@ env:
   RUST_BACKTRACE: "1"
 
 jobs:
-  test:
+  linux:
+    name: Linux ${{ matrix.suite }} tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [unit, integration]
     env:
       # Speed up compute-heavy tests while retaining the debug profile's assertions.
       CARGO_PROFILE_DEV_OPT_LEVEL: "1"
@@ -34,33 +39,77 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        id: checkout
         with:
-          fetch-depth: 2
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          key: workspace-tests
+          # Reuse the cache key from the former single Linux job.
+          shared-key: workspace-tests-test
           cache-bin: false
+          save-if: ${{ matrix.suite == 'unit' }}
       - name: System libraries for the window
+        if: matrix.suite == 'unit'
         run: bash .github/ci/install-linux-deps.sh
       - name: Prepare diagnostics
-        run: mkdir -p "$RUNNER_TEMP/workspace-diagnostics"
-      - name: Workspace tests
-        id: tests
-        run: cargo test --locked --workspace --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/workspace-diagnostics/tests.log"
+        run: |
+          diagnostics="$RUNNER_TEMP/workspace-diagnostics"
+          mkdir -p "$diagnostics"
+          printf 'DIAGNOSTICS=%s\n' "$diagnostics" >> "$GITHUB_ENV"
+      - name: Workspace unit tests
+        id: unit
+        if: matrix.suite == 'unit'
+        run: cargo test --locked --workspace --lib --bins --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/unit-tests.log"
+      - name: Workspace integration tests
+        id: integration
+        if: matrix.suite == 'integration'
+        run: cargo test --locked --workspace --test '*' --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/integration-tests.log"
+      - name: Workspace doc tests
+        id: doctests
+        if: ${{ !cancelled() && (steps.integration.outcome == 'success' || steps.integration.outcome == 'failure') }}
+        run: cargo test --locked --workspace --doc 2>&1 | tee "$DIAGNOSTICS/doc-tests.log"
       - name: Clippy
         id: clippy
-        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee "$RUNNER_TEMP/workspace-diagnostics/clippy.log"
-      - name: Summarize core, GUI and Clippy results
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.unit.outcome == 'success' || steps.unit.outcome == 'failure') }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee "$DIAGNOSTICS/clippy.log"
+      - name: Summarize test results
+        if: ${{ !cancelled() }}
         env:
-          TESTS_OUTCOME: ${{ steps.tests.outcome }}
-          CLIPPY_OUTCOME: ${{ steps.clippy.outcome }}
-        run: python3 .github/ci/summarize-tests.py "$RUNNER_TEMP/workspace-diagnostics/tests.log" >> "$GITHUB_STEP_SUMMARY"
+          TESTS_OUTCOME: ${{ matrix.suite == 'unit' && steps.unit.outcome || steps.integration.outcome }}
+          DOCTESTS_OUTCOME: ${{ matrix.suite == 'integration' && steps.doctests.outcome || '' }}
+          CLIPPY_OUTCOME: ${{ matrix.suite == 'unit' && steps.clippy.outcome || '' }}
+        run: python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/${{ matrix.suite }}-tests.log" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage diagnostic logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: workspace-logs-${{ matrix.suite }}
+          path: ${{ runner.temp }}/workspace-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  test:
+    # Preserve the existing check name and require both Linux jobs.
+    needs: linux
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        id: checkout
+        with:
+          fetch-depth: 2
+      - name: Collect diagnostic logs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: workspace-logs-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/workspace-diagnostics
       - name: Report committed golden-file changes
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         env:
@@ -74,6 +123,15 @@ jobs:
           path: ${{ runner.temp }}/workspace-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Require all Linux checks
+        if: ${{ !cancelled() }}
+        env:
+          LINUX_RESULT: ${{ needs.linux.result }}
+        run: |
+          if [[ $LINUX_RESULT != success ]]; then
+            echo "::error::Linux unit or integration checks concluded with $LINUX_RESULT. See the Linux jobs for details."
+            exit 1
+          fi
 
   native:
     name: Build and smoke (${{ matrix.os }})

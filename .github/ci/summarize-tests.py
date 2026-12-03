@@ -1,4 +1,4 @@
-"""Summarize Cargo's workspace test log by crate without changing the test command."""
+"""Summarize Cargo's test logs by crate."""
 
 import os
 import re
@@ -11,10 +11,11 @@ result = re.compile(
 gui_binary = re.compile(r"[/\\]putiacnc-[0-9a-f]+\)$")
 counts = {"Core": [0, 0, 0, 0], "GUI": [0, 0, 0, 0]}
 seconds = {"Core": 0.0, "GUI": 0.0}
-suite = None
-
-log = Path(sys.argv[1])
-if log.is_file():
+for filename in sys.argv[1:]:
+    log = Path(filename)
+    if not log.is_file():
+        continue
+    suite = None
     with log.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
             heading = line.strip()
@@ -31,8 +32,14 @@ if log.is_file():
                 suite = None
 
 print("## Workspace checks\n")
-print(f"- Workspace tests — **{os.environ['TESTS_OUTCOME']}**")
-print(f"- Clippy — **{os.environ['CLIPPY_OUTCOME']}**\n")
+for label, variable in (
+    ("Workspace tests", "TESTS_OUTCOME"),
+    ("Doc tests", "DOCTESTS_OUTCOME"),
+    ("Clippy", "CLIPPY_OUTCOME"),
+):
+    if outcome := os.environ.get(variable):
+        print(f"- {label} — **{outcome}**")
+print()
 print("| Suite | Completed harnesses | Passed | Failed | Ignored | Harness time |")
 print("| --- | ---: | ---: | ---: | ---: | ---: |")
 for name, totals in counts.items():

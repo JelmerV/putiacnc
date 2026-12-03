@@ -5,13 +5,11 @@
 Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
 runs for the same PR or branch when a new one starts.
 
-- The Linux `test` check runs `cargo test --locked --workspace --no-fail-fast`
-  and `cargo clippy --locked --workspace --all-targets -- -D warnings`. Cargo
-  continues through the remaining test targets after an individual target
-  fails, and Clippy still runs. The run summary shows separate core and GUI
-  totals and time spent in the completed test harnesses. Use the job log or
-  the **workspace-diagnostics** artifact for compiler errors, test failures
-  and Clippy output.
+- The Linux `test` check requires both Linux jobs. Unit tests for the core
+  and GUI and warnings-as-errors Clippy run on one runner. The integration
+  and doc tests run in parallel on a second runner. Each job lists its test
+  counts and timings. Use the job logs or the **workspace-diagnostics**
+  artifact for compiler errors, test failures and Clippy output.
 - **Build and smoke** on macOS and Windows builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
@@ -101,4 +99,18 @@ COUNT=1 SEED=N cargo test --locked --release --test hostile thousands_of_hostile
 COUNT=1 SEED=N cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
 ```
 
-CI artifacts are kept for 14 days.
+The combined diagnostics and screenshot artifacts are kept for 14 days.
+
+## Release build checks
+
+Run an artifact-only release build to verify packaging for a pushed branch.
+The universal macOS DMG defaults to the Intel hosted runner pool and includes
+both Apple Silicon and Intel binaries. Select `macos-15` in the
+`macos_runner` input to use the Apple Silicon pool.
+
+```sh
+gh workflow run release.yml --ref BRANCH -f draft=false
+gh run list --workflow release.yml --limit 20
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID -n macos-dmg -D ci-results
+```
