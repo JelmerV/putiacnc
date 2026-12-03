@@ -387,6 +387,35 @@ mod tests {
     fn first_id(d: &Document) -> u64 { d.data().loops[0].id }
 
     #[test]
+    #[ignore = "release performance gate for the phase 2 document"]
+    fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
+        let mut file = shapes::blank_project();
+        file.data.loops = (0..5000).map(|i| shapes::new_rect([i as f64, 0.0], [i as f64 + 0.5, 0.5], 0.0, 0)).collect();
+        let mut d = Document::new(file, String::new());
+        let original = d.data().clone();
+        let started = std::time::Instant::now();
+        let mut snapshot = std::ptr::null();
+        for frame in 0..20 {
+            let (_, changed) = d.edit_continuous(Some("Move"), |data| {
+                for shape in &mut data.loops { shapes::translate(shape, 1.0, 0.0); }
+            });
+            assert!(changed.drawing && !changed.rest);
+            assert_eq!(d.history().undo.len(), 1);
+            let current = d.history().undo[0].snap.loops.as_ptr();
+            if frame == 0 { snapshot = current; }
+            assert_eq!(snapshot, current, "the gesture retains its original undo snapshot");
+        }
+        d.end_continuous();
+        eprintln!("5000 shapes, 20 continuous frames: {:.2} ms total; one retained snapshot", started.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(d.history().undo.len(), 1);
+        d.undo(Scope::All);
+        assert!(history::drawing_eq(&original, d.data()));
+        assert!(history::rest_eq(&original, d.data()));
+        d.redo(Scope::All);
+        assert_eq!(d.data().loops[0].pts[0], original.loops[0].pts[0] + 20_000);
+    }
+
+    #[test]
     fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
         let mut d = doc();
         let ver = d.edit_ver();

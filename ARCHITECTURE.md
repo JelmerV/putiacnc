@@ -97,7 +97,8 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `replay`, `verify`, `summary` | The G-code text read back: as steps for the 3D preview, as an independent safety check (with the tool-changer checks, `AtcCheck`), and as a plain summary of what the program will do. None shares code with `toolpath` or the posts, so they catch their mistakes. |
 | `crosscheck` | The motion cross-check: the moves `verify::read` found in the text against the program's motion events, in order (the fitter's tolerance for arcs). |
 | `setup`, `sample`, `surface`, `setupsheet` | First-run setup (machine and starter tools); the sample projects (name plate, finger-joint box) made to fit the user's machine; the Surface tool (a pocket over the whole stock with a wide cutter); the printable setup sheet (HTML). |
-| `history` | Undo and redo as project snapshots, each tagged Drawing / Project / Both, so the toolbar and the Edit menu can step differently, and named ("Resize rectangle"): by the command, or by `changes::label` when the step is classified. |
+| `document` | The open project and its only edit boundary: discrete and continuous edits, scoped undo/redo, selection, edit versions, shared snapshots, save state, narrow library syncs and scratch previews. It owns private project data and history, without a public mutable data accessor. |
+| `history`, `fingerprint` | Undo and redo as project snapshots, each tagged Drawing / Project / Both and named by the command or `changes::label`. Allocation-free per-part fingerprints report continuous edits each frame; a gesture keeps one undo snapshot and drops its step if it returns to its starting state. |
 | `selection` | Selection units, group and ungroup. |
 | `alignment` | Smart alignment while moving shapes, on bounding boxes in mm: snaps an edge or the centre to another shape's within the snap tolerance (`correction`) and gives the guide lines to draw, with the nearest clear gap on each axis (`guides`). |
 | `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock), its search, naming, hiding and locking. |
@@ -122,6 +123,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 |---|---|
 | `app/mod.rs` | The `App` struct, the drag states, `Mode`, and the tests that exercise `App` as a whole (with `shared_geometry_tests.rs`: one outline in several operations, through edits, duplicate, delete and undo). |
 | `app/session.rs`, `files.rs`, `generate.rs`, `edit.rs` | New / load / preferences; opening, importing, saving, exporting; background toolpath generation and the checks; delete, duplicate, offset, combine, undo steps, snapping. |
+| `app/doc_memos.rs` | GUI selection and object-count caches keyed on the core document's edit version and selection. `Document` itself lives in the core. |
 | `canvas/` | The 2D drawing: `mod.rs` (the big `canvas()` function and keys), `palette.rs` (tool palette, options bar, zoom card), `handles.rs`, `tabs.rs`, `nodes.rs`, `trim.rs`, `rulers.rs`, `draw.rs`, `backdrop.rs` (moving, resizing and scaling the backdrop picture), `measure.rs` (the Measure tool: distance, X and Y differences and angle; nothing is saved). |
 | `panels/` | `menu.rs`, `bottom.rs` (the bottom bar), `dialogs.rs` (status bar, confirm), `project.rs` (project and operations panels), `stock.rs` (stock and clamps cards). |
 | `view3d.rs`, `viewcube.rs` | The 3D preview and its cube card. |
@@ -162,8 +164,8 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 
 ## How a change reaches the machine
 
-1. An edit records a snapshot in `App.hist`, changes `project.data`, and calls `App::touch()`.
-2. `touch()` marks the toolpath stale. `generate.rs` cancels any running worker (`Cancel`), shares `App.gen_cache` (`Cache`, disabled with `PUTIACNC_NO_CACHE=1`), and starts a worker thread running `pieces::generate_parts_cached` on a copy of the project at once so only edited operations are prepared again.
+1. `App::edit` or `App::edit_continuous` sends the change through the core `Document`, which repairs references, updates history and the edit version, and returns drawing/rest `Changed` flags.
+2. `App::after_edit` marks the toolpath stale when those flags report a change. `generate.rs` cancels any running worker (`Cancel`), shares the toolpath state's `Cache` (disabled with `PUTIACNC_NO_CACHE=1`), and starts `pieces::generate_parts_cached` on a shared document snapshot so only edited operations are prepared again.
 3. When the result arrives, `checks::run` is started in another thread on the same data.
 4. The G-code panel, the 3D preview and Export all use that `Output`. Saving or exporting never uses an old one.
 
