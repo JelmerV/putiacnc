@@ -257,27 +257,37 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     l.el = None;
 }
 
-/// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
-/// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
+/// The start point of `l` mirrored with the shape, taken before its points change. The start is a fraction of the way
+/// round the outline, so it is mirrored as a point and measured again afterwards (`fraction_at`).
+fn start_mirrored(l: &LoopData, mirrored: impl Fn([f64; 2]) -> [f64; 2]) -> Option<[f64; 2]> {
+    point_at_fraction(l, l.start?).map(mirrored)
+}
+
 /// Mirror a shape left to right about the vertical line x = `cx` (mm). Keeps the shape's kind.
 pub fn mirror_x(l: &mut LoopData, cx: f64) {
+    let start = start_mirrored(l, |p| [2.0 * cx - p[0], p[1]]);
     for c in l.pts.chunks_exact_mut(2) { c[0] = to_i(2.0 * cx - c[0] as f64 / S); }
     // a mirrored loop runs the other way round; keep the original order of the points
     let n = l.pts.len() / 2;
     let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
     if n > 2 && l.closed() { v.reverse(); }
     l.pts = v.into_iter().flatten().collect();
+    if let Some(p) = start { if let Some((f, _)) = fraction_at(l, p) { l.start = Some(f); } }
 }
 
 /// Mirror a shape top to bottom about the horizontal line y = `cy` (mm).
 pub fn mirror_y(l: &mut LoopData, cy: f64) {
+    let start = start_mirrored(l, |p| [p[0], 2.0 * cy - p[1]]);
     for c in l.pts.chunks_exact_mut(2) { c[1] = to_i(2.0 * cy - c[1] as f64 / S); }
     let n = l.pts.len() / 2;
     let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
     if n > 2 && l.closed() { v.reverse(); }
     l.pts = v.into_iter().flatten().collect();
+    if let Some(p) = start { if let Some((f, _)) = fraction_at(l, p) { l.start = Some(f); } }
 }
 
+/// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
+/// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
 pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
@@ -1668,5 +1678,59 @@ pub fn reorder_operation(d:&mut ProjectData,id:i64,slot:usize)->bool {
         assert!((moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6, "it moved with the shape: {moved:?}");
         assert!(point_at_fraction(&new_point([0.0, 0.0], 0), 0.3).is_none());
         assert!(point_at_fraction(&new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap(), 0.3).is_none());
+    }
+
+    fn start_pt(l: &LoopData) -> [f64; 2] {
+        point_at_fraction(l, l.start.expect("a start point is set")).expect("a closed shape has a start point")
+    }
+
+    /// The start lands on the exact mirrored point and keeps its relative position on the outline.
+    fn check_mirrored_start(l: &LoopData, want: [f64; 2]) {
+        let got = start_pt(l);
+        assert!((got[0] - want[0]).abs() < 1e-6 && (got[1] - want[1]).abs() < 1e-6,
+            "start moved to {got:?}, the mirror of the original is {want:?}");
+        let f = l.start.expect("the start point is kept");
+        let (again, _) = fraction_at(l, got).expect("the start still lies on the outline");
+        assert!((again - f).abs() < 1e-9, "the start keeps its relative position: {again} vs {f}");
+    }
+
+    #[test]
+    fn a_square_start_mirrors_in_both_directions() {
+        let mk = || { let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 0); l.start = Some(0.17); l };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 50.0);
+        check_mirrored_start(&l, [2.0 * 50.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 50.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 50.0 - before[1]]);
+    }
+
+    #[test]
+    fn a_rounded_rectangle_start_mirrors_in_both_directions() {
+        let mk = || { let mut l = new_rect([0.0, 0.0], [60.0, 40.0], 8.0, 0); l.start = Some(0.31); l };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 30.0);
+        check_mirrored_start(&l, [2.0 * 30.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 20.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 20.0 - before[1]]);
+    }
+
+    #[test]
+    fn an_irregular_polygon_start_mirrors_in_both_directions() {
+        let mk = || {
+            let mut l = new_poly(&[[0.0, 0.0], [30.0, 0.0], [33.0, 12.0], [18.0, 7.0], [9.0, 25.0], [-4.0, 10.0]], true, 0).unwrap();
+            l.start = Some(0.42);
+            l
+        };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 5.0);
+        check_mirrored_start(&l, [2.0 * 5.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 5.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 5.0 - before[1]]);
     }
 }
