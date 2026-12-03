@@ -18,7 +18,7 @@ fn pub_fns(src: &str) -> Vec<String> {
 
 fn name_of(sig: &str) -> &str {
     let s = sig.trim_start_matches("pub fn ");
-    let end = s.find(|c: char| c == '<' || c == '(').unwrap_or(s.len());
+    let end = s.find(['<', '(']).unwrap_or(s.len());
     &s[..end]
 }
 

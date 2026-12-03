@@ -20,8 +20,8 @@ pub fn changes(doc: &crate::app::Document) -> Vec<changes::Change> {
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.compare { return; }
-    let Some(saved) = app.doc.saved_data().clone() else { app.ui.win.compare = false; return };
-    let all = changes::diff(&saved, app.doc.data());
+    let Some(saved) = app.doc.saved_data() else { app.ui.win.compare = false; return };
+    let all = changes::diff(saved, app.doc.data());
     let mut close = false;
     let mut pick: Option<u64> = None;
     let mut open_op: Option<i64> = None;

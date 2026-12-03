@@ -418,6 +418,7 @@ mod tests {
     #[test]
     fn a_continuous_frame_that_changes_nothing_opens_no_gesture() {
         let mut d = doc();
+        let original = d.data().clone();
         let ver = d.edit_ver();
         let snap = d.edit_snapshot();
         // a panel drawn every frame: nothing typed, nothing dragged
@@ -436,7 +437,7 @@ mod tests {
         assert_eq!(d.history().undo.len(), 1);
         assert_eq!(d.history().undo[0].label.as_deref(), Some("Move"));
         d.undo(Scope::All);
-        assert_eq!(*d.data(), doc().file.data, "one undo takes the whole gesture back");
+        assert_eq!(*d.data(), original, "one undo takes the whole gesture back");
     }
 
     #[test]
