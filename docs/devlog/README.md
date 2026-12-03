@@ -15,6 +15,8 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | [`vcarve/`](vcarve/README.md) | Floor eligibility, pass depth, segment Voronoi carving and residual floor coverage | 2026-12-03 | phases 1–3 | | [Phase 1](vcarve/phase-1-baseline.md) |
 | [`extensible-architecture/`](extensible-architecture/README.md) | Extending PutiaCNC without a second architecture: a typed reversible edit journal instead of undo snapshots, explicit tool/canvas tool/importer/generator/check/overlay registries, dependency-driven generators, typed operation payloads on the existing `OpKind` table, compatibility isolated at the persistence boundary, the independent G-code reader as a crate boundary | proposed 2026-12-03 | proposed; blocked on the three-step sprint (phase 2 on `feat/three-step-phase2`) | | [`spec.md`](extensible-architecture/spec.md) |
 
+| [`rebrand-patiocnc/`](rebrand-patiocnc/README.md) | Rebrand the fork to PatioCNC: crates and binaries (`patiocnc-core`, `patiocnc`, `patio-gcode`, `patio-i18n`), app id and config folder, file formats (`.patio`, `.patiomachine`), G-code headers, UI copy and translations, packaging and CI, visual assets, and GitHub repo cutover (preserving GPL-3.0 and upstream attribution) | proposed 2026-12-03 | spec ready, not started | | [`spec.md`](rebrand-patiocnc/spec.md) |
+
 The sprint on the architecture's pluggability is [`toolpath-pipeline/`](toolpath-pipeline/README.md): the toolpath stage's
 strategies and dressups. Plugin systems that run user code (Rhai post handlers, generator scripts) build on it and on the post sprint's
 phase 5. The app's own structure (safe writes, background jobs, drawing big projects, `App` in parts) is
@@ -23,6 +25,8 @@ sprint ([`three-step-workflow/`](three-step-workflow/README.md)) builds on both 
 `toolpath-pipeline` 0–5); its spec says why. The sprint after it,
 [`extensible-architecture/`](extensible-architecture/README.md), makes extension points explicit on top of the same `Document`,
 registries and settings table; it starts from `main` once the three-step sprint has finished, one phase per session.
+The fork rebranding sprint ([`rebrand-patiocnc/`](rebrand-patiocnc/README.md)) is independent and can land either before or after
+`three-step-workflow` (never in parallel), ahead of the first public release tag.
 
 ## Writing an entry
 
