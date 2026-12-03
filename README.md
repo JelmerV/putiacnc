@@ -92,7 +92,7 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 
 ### Build from source
 
-PutiaCNC needs Rust 1.89 or newer; it is pure Rust, so no C or C++ compiler is needed. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
+PutiaCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p putiacnc-gui
     cargo run --release -p putiacnc-gui -- path/to/project.putia
@@ -155,7 +155,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 |---|---|
 | `src/model.rs` | Data model (serde). Reads and writes the project files (`"app": "putia-cnc"`). |
 | `src/clip.rs` | Polygon geometry on `i_overlay` (pure Rust): even-odd union, booleans, round-join offset, thinning, area. |
-| `src/toolpath.rs` | Profile (outside / inside / on line), pocket, V-carve, drill, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
+| `src/toolpath/` | Profile (outside / inside / on line), pocket, V-carve, drill, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
 | `src/svg.rs` | SVG import into closed and open shapes. |
 | `src/bitmap.rs` | Bitmap import: threshold, trace outlines and holes into closed shapes. |
 | `src/dxf.rs` | ASCII DXF import (lines, arcs, circles, polylines, splines, blocks). |
