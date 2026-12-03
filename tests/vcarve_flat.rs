@@ -301,3 +301,75 @@ fn a_ball_profile_still_carves_with_the_offset_fallback() {
     assert!((h(45., 40.) + 1.).abs() < 0.05);
     assert!(h(19., 40.).abs() < 0.02);
 }
+
+#[test]
+fn the_clearing_stepdown_is_independent_and_capped_by_the_end_mill() {
+    let mut d = project(Some(2.0), true);
+    let id = d.ops[0].p.tool2.clone().unwrap();
+    d.tools.iter_mut().find(|t| t.id == id).unwrap().pd = 0.8;
+    d.ops[0].p.pass_depth = Some(0.25);
+
+    for (setting, expected_passes) in [(None, 8), (Some(0.55), 4), (Some(5.0), 3)] {
+        d.ops[0].p.flat_pass = setting;
+        let out = generate(&d, Units::Metric).unwrap();
+        let mut depths: Vec<_> = out.moves.iter().filter(|m| m.cut && m.alt && m.to[2] < 0.0
+            && m.from[2] == m.to[2] && m.from[..2] != m.to[..2]).map(|m| m.to[2]).collect();
+        depths.sort_by(|a, b| b.total_cmp(a));
+        depths.dedup();
+        assert_eq!(depths.len(), expected_passes, "{setting:?}: {depths:?}");
+        let limit = setting.unwrap_or(0.25_f64).min(0.8);
+        let mut previous = 0.0;
+        for depth in depths {
+            assert!(previous - depth <= limit + 1e-9);
+            previous = depth;
+        }
+        assert!((previous + 2.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
+    use putiacnc_core::{pieces, replay::replay, setupsheet, summary};
+
+    let mut d = project(Some(2.0), true);
+    d.ops[0].p.flat_stock = Some(1.0);
+    d.ops[0].p.flat_pass = Some(0.6);
+    let id = d.ops[0].p.tool2.as_deref().unwrap();
+    let mill = d.tools.iter().find(|t| t.id == id).unwrap();
+    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    let out = &parts[0].out;
+    let changes: Vec<_> = out.program.events.iter().filter_map(|event| match event {
+        putiacnc_core::program::Event::ToolChange { tool } => Some(tool.id.as_str()),
+        _ => None,
+    }).collect();
+    assert_eq!(changes, [id, "v90"]);
+
+    let sheet = setupsheet::html(&d, &parts, Units::Metric, &setupsheet::SheetInfo { version: "0".into() }, "Wall stock");
+    assert!(sheet.find(&mill.name).unwrap() < sheet.find("90 deg V-bit").unwrap());
+    let tools = summary::describe(&d, out, Units::Metric, false).into_iter().find(|r| r.label == "Tools").unwrap().text;
+    assert!(tools.find(&mill.name).unwrap() < tools.find("90 deg V-bit").unwrap());
+
+    let moves = replay(&out.lines, &d).moves;
+    let finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
+    assert!(moves[..finish].iter().any(|m| m.cut && m.alt));
+    assert!(!moves[finish..].iter().any(|m| m.cut && m.alt));
+    assert!(moves.iter().filter(|m| m.cut && m.alt).all(|m| m.to[0] >= 23.0 + mill.dia / 2.0 - 0.001));
+
+    let mut sim = Sim::new(&d, 500_000);
+    let sample = |s: &Sim, x: f64| s.at((x / s.cell).round() as usize, (40.0 / s.cell).round() as usize);
+    sim.advance(&moves, finish);
+    assert!(sample(&sim, 22.4) > -0.02);
+    assert!((sample(&sim, 32.0) + 2.0).abs() < 0.05);
+    sim.advance(&moves, moves.len());
+    assert!((sample(&sim, 22.4) + 2.0).abs() < 0.10);
+
+    let json = serde_json::to_string(&d).unwrap();
+    let saved: putiacnc_core::ProjectData = serde_json::from_str(&json).unwrap();
+    assert_eq!(saved.ops[0].p.flat_pass, Some(0.6));
+    assert_eq!(saved.ops[0].p.flat_stock, Some(1.0));
+
+    d.ops[0].p.flat_stock = Some(100.0);
+    let fallback = generate(&d, Units::Metric).unwrap();
+    assert!(!fallback.moves.iter().any(|m| m.alt && m.cut));
+    assert!(fallback.notes.iter().any(|note| note.contains("has no room")));
+}

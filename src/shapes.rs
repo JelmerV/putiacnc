@@ -727,7 +727,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
 pub fn default_op_params(tool: &str) -> OpParams {
     OpParams {
         kind: "outside".into(), dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
-        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None,
+        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None,
     }
 }
 
@@ -804,7 +804,7 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize
     if kind == "photo" {
         // the narrowest V-bit makes the finest lines; a depth that gives lines about a millimetre apart
         if let Some(t) = photo_tool(&d.tools) { p.tool = t.id.clone(); }
-        p.depth = 1.5; p.pass_depth = None; p.tabs = false; p.lead = None; p.tool2 = None; p.rest = None; p.flat = None;
+        p.depth = 1.5; p.pass_depth = None; p.tabs = false; p.lead = None; p.tool2 = None; p.rest = None; p.flat = None; p.flat_pass = None; p.flat_stock = None;
         p.d_man = false; p.r_off = false; p.f_off = false; p.f_so = None; p.f_dir = None; p.custom2 = None;
     }
     d.oid = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;

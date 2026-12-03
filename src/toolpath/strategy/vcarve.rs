@@ -20,6 +20,7 @@ struct FlatClear {
     jobs: Vec<Job>,
     zs: Vec<f64>,
     required_clearance: f64,
+    rough_first: bool,
 }
 
 struct VCarveReady {
@@ -225,7 +226,7 @@ impl Strategy for VCarve {
                         // how far in from the edge the V-bit's wall reaches the flat depth: from there inwards the floor is flat
                         let df = geo.r_at(zmax);
                         let area = floor_area(region, df, cancel)?;
-                        let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(rt.pd).min(rt.pd);
+                        let pd = o.p.vcarve_clear_pass(&rt);
                         let nz = (zmax / pd - 1e-9).ceil().max(1.0) as usize;
                         if nz > 5000 {
                             return Err(tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]).into());
@@ -234,28 +235,34 @@ impl Strategy for VCarve {
                         let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: zs.clone(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
                         let radius = rt.dia / 2.0;
-                        let required_clearance = df + radius;
+                        let wall_stock = o.p.vcarve_wall_stock();
+                        let required_clearance = df + radius + wall_stock;
                         // Allow for arc chords, path thinning and post rounding.
                         // Verify the whole swept disk against the original walls.
-                        let mut jobs = mk_jobs_cancel(&rctx, &area, &[], &[], radius + 0.04, cancel)?;
+                        let mut jobs = mk_jobs_cancel(&rctx, &area, &[], &[], radius + wall_stock + 0.04, cancel)?;
                         jobs.retain(|job| {
                             let pts = path_f(&job.p, false, true);
                             boundary.contains(pts[0]) && pts.windows(2)
                                 .all(|p| boundary.permits_flat(p[0], p[1], required_clearance))
                         });
-                        if jobs.is_empty() {
+                        if jobs.is_empty() && wall_stock > 0.0 {
+                            notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                        } else if jobs.is_empty() {
                             notes.push(tr_f("{pre}the flat floor is too narrow for the {v} {un} end mill (or there is none): the V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
                         } else {
                             dmax = df;
                             left = remaining_floor(&area, &jobs, radius, cancel)?;
-                            flat_clear = Some(FlatClear { tool: rt, area, ctx: rctx, jobs, zs, required_clearance });
+                            if wall_stock > 0.0 {
+                                notes.push(tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                            }
+                            flat_clear = Some(FlatClear { tool: rt, area, ctx: rctx, jobs, zs, required_clearance, rough_first: wall_stock > 0.0 });
                         }
                     }
                 }
             }
         }
         notes.push(tr_f("{pre}Effective V-carve depth limit: {v} {un}.", &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)]));
-        if flat_clear.is_some() {
+        if flat_clear.as_ref().is_some_and(|fc| !fc.rough_first) {
             notes.push(tr_f("{pre}The flat end mill clears the reachable floor.", &[("pre", &pre)]));
         } else if o.p.tool2.is_some() && o.p.flat.is_none_or(|v| v <= 1e-6) {
             notes.push(tr_f("{pre}Set a flat depth to use the clearing tool.", &[("pre", &pre)]));
@@ -354,7 +361,15 @@ impl Strategy for VCarve {
         };
         let (o, k) = (input.op, input.k);
         let mut b = PathBuilder::new(k, from);
-        let mut tools: ResolvedTools = [Some((ready.tool.clone(), None)), None, None];
+        let tools: ResolvedTools = [
+            Some((ready.tool.clone(), None)),
+            ready.flat_clear.as_ref().map(|fc| (fc.tool.clone(), Some(4))),
+            None,
+        ];
+        if let Some(fc) = ready.flat_clear.as_ref().filter(|fc| fc.rough_first) {
+            cut_floor(&mut b, ready, fc, input);
+            b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
+        }
 
         b.tool(0, ready.sz);
         b.op_comment(op_header_comment(k, "vcarve", &ready.tool, &ready.geo, input.units));
@@ -412,22 +427,23 @@ impl Strategy for VCarve {
         }
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
-        // then the flat floor with the flat end mill, down to the flat depth
-        if let Some(fc) = &ready.flat_clear {
-            let ku = input.units.factor();
-            let un2 = input.units.name();
-            let dia_txt = num(to_fixed(fc.tool.dia / ku, 4));
-            tools[1] = Some((fc.tool.clone(), Some(4)));
-            b.tool(1, ready.sz);
-            b.op_comment(format!("Operation {}: V-carve, flat floor, tool {} {}", k + 1, dia_txt, un2));
-            let mut fj = fc.jobs.clone();
-            let safe_link = |a, b| ready.boundary.permits_flat(a, b, fc.required_clearance);
-            run_jobs_checked(&mut b, &fc.ctx, &mut fj, &fc.area, &fc.zs, &[], Some(&safe_link));
+        if let Some(fc) = ready.flat_clear.as_ref().filter(|fc| !fc.rough_first) {
+            cut_floor(&mut b, ready, fc, input);
         }
         b.pause(o, k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
     }
+}
+
+fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {
+    let diameter = num(to_fixed(fc.tool.dia / input.units.factor(), 4));
+    let unit = input.units.name();
+    b.tool(1, ready.sz);
+    b.op_comment(format!("Operation {}: V-carve, flat floor, tool {diameter} {unit}", input.k + 1));
+    let mut jobs = fc.jobs.clone();
+    let safe_link = |a, b| ready.boundary.permits_flat(a, b, fc.required_clearance);
+    run_jobs_checked(b, &fc.ctx, &mut jobs, &fc.area, &fc.zs, &[], Some(&safe_link));
 }
 
 #[cfg(test)]

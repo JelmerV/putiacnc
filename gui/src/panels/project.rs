@@ -1202,6 +1202,26 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
                     else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
                 }
+                let clearing_tool = p.flat_mill()
+                    .and_then(|id| tools.iter().find(|t| t.id == id))
+                    .filter(|t| t.shape == "flat" && t.pd.is_finite() && t.pd > 0.0);
+                if let Some(tool) = clearing_tool {
+                    let tip = tr("Maximum depth per pass for the flat end mill. By default it uses the tool’s limit and any lower V-bit pass override.");
+                    let mut pass = p.vcarve_clear_pass(tool);
+                    ui.horizontal(|ui| {
+                        let label = tr("Clearing pass");
+                        rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
+                        if dl_r(ui, 58.0, &mut pass, tool.pd.min(0.01), tool.pd, "").tip(tip).changed() {
+                            p.flat_pass = Some(pass);
+                            changed = true;
+                        }
+                        ui.weak(crate::widgets::len_unit(ui));
+                        if p.flat_pass.is_some() && reset_button(ui, tr("Use the default clearing pass depth")) {
+                            p.flat_pass = None;
+                            changed = true;
+                        }
+                    });
+                }
                 if p.kind == "vcarve" {
                     for (_, note) in vcarve_notes.iter().filter(|(index, _)| *index == i) {
                         ui.weak(note);
@@ -1288,7 +1308,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 }
                 // the options most jobs never touch sit behind one toggle (one for every card); an option that is on always shows
                 let adv = {
-                    let n_on = [p.helix, p.adaptive || p.troch, p.cslow.is_some(), p.lead.is_some(), p.air, p.pause.is_some(), p.custom.is_some() || p.custom2.is_some()].iter().filter(|b| **b).count();
+                    let n_on = [p.helix, p.adaptive || p.troch, p.cslow.is_some(), p.lead.is_some(), p.air, p.pause.is_some(), p.custom.is_some() || p.custom2.is_some(), clearing_tool.is_some() && p.vcarve_wall_stock() > 0.0].iter().filter(|b| **b).count();
                     let mut adv = crate::widgets::op_advanced(ui.ctx());
                     let r = ui.horizontal(|ui| {
                         ui.add_space(6.0);
@@ -1302,6 +1322,23 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if r.clicked() { adv = !adv; crate::widgets::set_op_advanced(ui.ctx(), adv); }
                     adv
                 };
+                if adv && clearing_tool.is_some() {
+                    let tip = tr("Sideways stock left at the flat floor edge. A positive value runs the end mill first so the V-bit can finish the walls. The end mill still cuts to the flat depth.");
+                    let mut stock = p.vcarve_wall_stock();
+                    ui.horizontal(|ui| {
+                        let label = tr("Wall stock");
+                        rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
+                        if dl_r(ui, 58.0, &mut stock, 0.0, 1000.0, "").tip(tip).changed() {
+                            p.flat_stock = (stock > 0.0).then_some(stock);
+                            changed = true;
+                        }
+                        ui.weak(crate::widgets::len_unit(ui));
+                        if p.flat_stock.is_some() && reset_button(ui, tr("Clear without leaving wall stock")) {
+                            p.flat_stock = None;
+                            changed = true;
+                        }
+                    });
+                }
                 if (adv || p.helix) && ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
@@ -1488,7 +1525,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let asked = match &p.custom2 { Some(cf) => cf.apply(f0), None => f0.clone() };
                         let f = match &machine_now { Some(m) => m.hold(&asked), None => asked };
                         ui.weak(tr_f("Floor: {shape} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass",
-                            &[("shape", &putiacnc_core::toollib::shape_label(&f.shape)), ("dia", &putiacnc_core::toollib::fmt_dia(f.dia, &f.sys, true)), ("flutes", &tr_n(f.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &f.rpm), ("feed", &crate::widgets::fmt_speed(ui, f.feed)), ("plunge", &crate::widgets::fmt_speed(ui, f.plunge)), ("step", &f.so), ("pass", &crate::widgets::fmt_len(ui, f.pd))]));
+                            &[("shape", &putiacnc_core::toollib::shape_label(&f.shape)), ("dia", &putiacnc_core::toollib::fmt_dia(f.dia, &f.sys, true)), ("flutes", &tr_n(f.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &f.rpm), ("feed", &crate::widgets::fmt_speed(ui, f.feed)), ("plunge", &crate::widgets::fmt_speed(ui, f.plunge)), ("step", &f.so), ("pass", &crate::widgets::fmt_len(ui, p.vcarve_clear_pass(&f)))]));
                     }
                     if !warn.is_empty() {
                         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);

@@ -25,3 +25,9 @@ The integration tests check the shape against an independent point-to-wall dista
 - `vcarve_circle` now traces the capped perimeter and the floor at controlled depth increments with the single pointed tool. The floor is finished more closely than in the old program, at the cost of more cutting time.
 - `opt-vcarve-flat` keeps the same two tools and post behavior. Its updated moves show the variable-depth corners, validated rest machining, and the end mill's inset pocket paths.
 - `oval-sign` and `sample-oval` change the two V-carve programs and the resulting time and distance summaries. The online and profile operation geometry is unchanged.
+
+## Clearing controls
+
+**Clearing pass** limits the flat end mill's stepdown independently of the V-bit, up to the tool library's maximum. Resetting the field restores the inherited limit, which is the smaller of the operation's pass setting and the end mill's limit.
+
+**Wall stock** under **Advanced options** leaves that much material sideways from the flat floor's perimeter, including around islands. A positive allowance runs the flat end mill first at the usual floor depth. The V-bit then finishes the stock the end mill leaves. Zero preserves the original tool sequence. An allowance that leaves no room for the end mill falls back to the V-bit and explains the reason on the operation card.
