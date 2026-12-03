@@ -1,10 +1,10 @@
 //! `putia-gcode --check-post`: lints a post package and renders the fixed test program with it (`post::test_program`), for the
 //! machine manager's "Test post" and for a post library's CI.
-use super::machine::{load_package, MachinePost, MANIFEST};
+use super::machine::{MachinePost, MANIFEST, SCRIPT};
 use super::{builtin, test_program, Dialect, Package, Post, PostCtx};
-use crate::model::{Machine, PostPackage, Units};
-use std::collections::BTreeMap;
+use crate::model::{Machine, Units};
 use std::path::Path;
+use std::sync::Arc;
 
 /// What a check found: the package loads and writes the test program.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,7 +18,8 @@ pub struct CheckReport {
 }
 
 /// Checks a post: `target` is `builtin:<name>`, a machine folder (its `machine.json` and its own post, or the built-in it names, with
-/// the machine's property values: [`check_machine`]), a folder holding `post.toml`, or the path of a manifest. Renders the test program in
+/// the machine's property values: [`check_machine`]), a folder holding `post.toml`, or the path of a manifest.
+/// A package manifest uses its sibling `post.rhai` when present. Renders the test program in
 /// `units`. The error is what does not load or render, with the file, the line and the fix.
 pub fn check_post(target: &str, units: Units) -> Result<CheckReport, String> {
     let post: MachinePost = if let Some(key) = target.strip_prefix("builtin:") {
@@ -31,13 +32,22 @@ pub fn check_post(target: &str, units: Units) -> Result<CheckReport, String> {
             let mut r = check_machine(&m, target, units)?;
             r.notes.splice(0..0, notes);
             return Ok(r);
-        } else if p.is_dir() {
-            let src = std::fs::read_to_string(p.join(MANIFEST)).map_err(|e| format!("{}: {e}", p.join(MANIFEST).display()))?;
-            let pkg = PostPackage::new(target, BTreeMap::from([(MANIFEST.to_string(), src)]));
-            MachinePost::Local(load_package(&pkg).map_err(|e| e.to_string())?)
         } else {
-            let src = std::fs::read_to_string(p).map_err(|e| format!("Cannot read {target}: {e}"))?;
-            MachinePost::Local(std::sync::Arc::new(Package::load(target, &src).map_err(|e| e.to_string())?))
+            let manifest = if p.is_dir() { p.join(MANIFEST) } else { p.to_path_buf() };
+            let src = std::fs::read_to_string(&manifest).map_err(|e| format!("Cannot read {}: {e}", manifest.display()))?;
+            let script_path = manifest.with_file_name(SCRIPT);
+            let script_label = script_path.to_string_lossy();
+            let script = if manifest.file_name().is_some_and(|name| name == MANIFEST) {
+                match std::fs::read_to_string(&script_path) {
+                    Ok(src) => Some(src),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(format!("Cannot read {script_label}: {e}")),
+                }
+            } else {
+                None
+            };
+            let post = Package::load_with_script(&manifest.to_string_lossy(), &src, script.as_deref().map(|src| (script_label.as_ref(), src)));
+            MachinePost::Local(Arc::new(post.map_err(|e| e.to_string())?))
         }
     };
     report(&post, &Machine::default(), units, vec![])
@@ -80,6 +90,8 @@ fn report(post: &MachinePost, machine: &Machine, units: Units, mut summary: Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::PostPackage;
+    use std::collections::BTreeMap;
 
     #[test]
     fn every_built_in_checks_out() {

@@ -6,7 +6,7 @@
 //!    nothing when `caps.arcs = "none"` (with a note). The fitter's position comes from the program's moves only (from where the tool
 //!    is at the start of a range), never from the text of other lines. Fitting comes before rendering, so that a post with modal words
 //!    renders the arcs in order.
-//! 2. **Events.** Each event through its handler's template, in order: a fitted arc through `on_circular`, in place of the cuts it
+//! 2. **Events.** Each event through its scripted handler or template, in order: a fitted arc through `on_circular`, in place of the cuts it
 //!    replaces. The engine keeps the full current position in work mm (for `{X:park}`, modal axes and an `Arc` event's centre),
 //!    what each modal word last wrote and the last motion code. A cut that moves no axis (it only sets the feed) writes no line when
 //!    the F word is modal: the next cut writes the feed. It forgets the modal words at a tool change and a stop (they are written
@@ -23,12 +23,14 @@
 //! does not have, or a value of the wrong type, is an error naming the machine. (A user post writes millimetres only: the generator
 //! refuses inches for it, `Post::writes_inches`.)
 use super::manifest::{Mode, Package};
+use super::script::{self, Effect, Runtime, Script};
 use super::template::{Cond, Filter, Flag, Handler, Line, Part, Var, Word};
 use super::{text, ArcSupport, CommentStyle, DwellUnit, PostCtx, PostError, PropValue, Rendered, SpindleCtl};
 use crate::arcs::{self, Item};
 use crate::i18n::{tr, tr_n};
 use crate::model::Units;
 use crate::program::{CommentKind, DwellWhy, Event, Program, ToolRef, Xyz};
+use rhai::{Dynamic, Map};
 use std::borrow::Cow;
 
 /// A fitted arc, in event terms: it replaces the cuts `first..=last`, ends at `end` and has its centre `ij` from its start (both in
@@ -56,6 +58,76 @@ struct Ev<'a> {
     section: Option<(usize, &'a str)>,
     tool: Option<&'a ToolRef>,
     next_tool: Option<&'a ToolRef>,
+}
+
+impl Ev<'_> {
+    fn script_data(&self, h: Handler, unit_factor: f64) -> Result<Map, &'static str> {
+        let text_bytes = self.text.map_or(0, str::len) + self.message.map_or(0, str::len)
+            + self.section.map_or(0, |(_, name)| name.len())
+            + self.tool.map_or(0, |t| t.name.len()) + self.next_tool.map_or(0, |t| t.name.len());
+        if text_bytes > script::STRING_BYTES {
+            return Err("event text exceeds the script data limit");
+        }
+
+        let tool = |t: &ToolRef| script::map([
+            ("number", i64::from(t.number).into()),
+            ("offset", i64::from(t.offset()).into()),
+            ("name", t.name.as_str().into()),
+        ]);
+        let flags: Map = h.flags().map(|(name, flag)| (name.into(), (self.flags & flag.bit() != 0).into())).collect();
+        let mut map = script::map([("flags", flags.into())]);
+        match h {
+            Handler::Open => {}
+            Handler::Section | Handler::SectionEnd => {
+                if let Some((index, name)) = self.section {
+                    map.insert("section".into(), script::map([
+                        ("number", ((index + 1) as i64).into()), ("name", name.into()),
+                    ]).into());
+                }
+            }
+            Handler::SectionTool => {
+                map.insert("tool".into(), self.tool.map_or(Dynamic::UNIT, |t| tool(t).into()));
+                map.insert("next_tool".into(), self.next_tool.map_or(Dynamic::UNIT, |t| tool(t).into()));
+                map.insert("rpm".into(), script::number(self.rpm));
+            }
+            Handler::Rapid | Handler::Linear | Handler::Circular => {
+                let mut target = self.target;
+                if let Some([x, y]) = self.end_units {
+                    target[0] = Some(x * unit_factor);
+                    target[1] = Some(y * unit_factor);
+                }
+                for (i, (axis, given)) in [("x", "x_given"), ("y", "y_given"), ("z", "z_given")].into_iter().enumerate() {
+                    map.insert(axis.into(), script::number(target[i]));
+                    map.insert(given.into(), (self.given & (1 << i) != 0).into());
+                }
+                if h != Handler::Rapid {
+                    map.insert("feed".into(), script::number(self.feed.map(|(f, _)| f)));
+                    map.insert("write_feed".into(), self.feed.is_some_and(|(_, g)| g).into());
+                }
+                if let Some(([i, j], fitted)) = self.ij {
+                    let k = if fitted { unit_factor } else { 1.0 };
+                    map.insert("i".into(), (i * k).into());
+                    map.insert("j".into(), (j * k).into());
+                    map.insert("clockwise".into(), (self.motion == 2).into());
+                }
+            }
+            Handler::Dwell => {
+                map.insert("dwell".into(), script::number(self.dwell));
+            }
+            Handler::Command => {
+                map.insert("rpm".into(), script::number(self.rpm));
+                map.insert("message".into(), self.message.map_or(Dynamic::UNIT, Into::into));
+            }
+            Handler::Comment => {
+                map.insert("text".into(), self.text.map_or(Dynamic::UNIT, Into::into));
+            }
+            Handler::Close => {
+                let park = |i| script::number(self.park.and_then(|p| p.get(i)));
+                map.insert("park".into(), script::map([("x", park(0)), ("y", park(1)), ("z", park(2))]).into());
+            }
+        }
+        Ok(map)
+    }
 }
 
 /// What the engine remembers between events.
@@ -89,6 +161,9 @@ struct Renderer<'a> {
     tools: &'a [usize],
     tool_k: usize,
     scratch: String,
+    script: Option<Runtime>,
+    script_notes: Vec<String>,
+    script_bytes: usize,
     /// Requested dwells left out because the controller cannot dwell (`caps.dwell = "none"`), for a note.
     dropped_dwells: usize,
 }
@@ -100,6 +175,9 @@ impl Package {
         let m = &prog.meta;
         let inch = m.units == Units::Imperial;
         let props = self.prop_values(ctx)?;
+        let script = self.script.as_ref().filter(|s| s.handlers.iter().any(Option::is_some))
+            .map(|s| s.runtime(&self.props, &props, if inch { "G20" } else { "G21" }, m.wcs, ctx.safe_z))
+            .transpose()?;
         let flag = |key: &str| self.props.iter().position(|p| p.key == key).is_some_and(|i| matches!(props[i], PropValue::Bool(true)));
         let style = self.caps.comments;
         // the machine's own lines, trimmed, without blank ones, whole-line (…) in the comment style
@@ -113,7 +191,8 @@ impl Package {
         let k = m.units.factor();
         let tools: Vec<usize> = prog.events.iter().enumerate().filter(|(_, e)| matches!(e, Event::ToolChange { .. })).map(|(i, _)| i).collect();
         let mut r = Renderer { pkg: self, prog, props: &props, inch, k, st: State::default(), lines: Vec::with_capacity(prog.events.len() + 8),
-                               source: Vec::with_capacity(prog.events.len() + 8), planning: false, tools: &tools, tool_k: 0, scratch: String::new(), dropped_dwells: 0 };
+                               source: Vec::with_capacity(prog.events.len() + 8), planning: false, tools: &tools, tool_k: 0, scratch: String::new(),
+                               script, script_notes: vec![], script_bytes: 0, dropped_dwells: 0 };
         let mut notes = Vec::new();
         let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, &mut notes)?;
 
@@ -134,6 +213,7 @@ impl Package {
             r.event(i)?;
             i += 1;
         }
+        notes.append(&mut r.script_notes);
         if r.dropped_dwells > 0 {
             notes.push(tr_n(r.dropped_dwells as u64, "This post cannot dwell (caps.dwell = \"none\"): {n} requested pause (G4) was left out.",
                             "This post cannot dwell (caps.dwell = \"none\"): {n} requested pauses (G4) were left out."));
@@ -231,7 +311,8 @@ impl<'a> Renderer<'a> {
                     // the fitter
                     _ => {
                         let mut s = Renderer { pkg: self.pkg, prog: self.prog, props: self.props, inch, k, st: State::default(), lines: vec![], source: vec![],
-                                               planning: true, tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(), dropped_dwells: 0 };
+                                               planning: true, tools: self.tools, tool_k: self.tools.partition_point(|&t| t < i), scratch: String::new(),
+                                               script: None, script_notes: vec![], script_bytes: 0, dropped_dwells: 0 };
                         s.event(i)?;
                         for _ in &s.lines {
                             items.push(Item::Other { x: None, y: None });
@@ -342,25 +423,94 @@ impl<'a> Renderer<'a> {
     }
 
     /// `handler` for an event the machine must not miss (a spindle start or stop, a stop for the operator, a tool change the controller
-    /// makes): a template that writes nothing for it is an error, not a silent gap in the program.
+    /// makes): a handler must emit a line for it.
     fn must_write(&mut self, h: Handler, ev: &Ev, src: usize, what: &str, key: &str) -> Result<(), PostError> {
         let n = self.lines.len();
         self.handler(h, ev, src)?;
+        if let Some(script) = &self.pkg.script {
+            if let Some(line) = script.handlers[h.idx()] {
+                if !self.planning && self.lines[n..].iter().all(|l| l.trim_start().starts_with(['(', ';'])) {
+                    return Err(PostError { file: script.file.clone(), line: Some(line),
+                        message: format!("the program {what} (event {src}), but {key} writes no command for it: add a block for it") });
+                }
+            }
+        }
         if self.lines.len() == n { return Err(self.err(format!("the program {what} (event {src}), but {key} writes nothing for it: add a line for it"))); }
         Ok(())
     }
 
-    /// The handler's template for one event: its lines, each with source `src`.
+    /// The first choice is a named script function. Templates remain the fallback for the other handlers.
     fn handler(&mut self, h: Handler, ev: &Ev, src: usize) -> Result<(), PostError> {
         let pkg = self.pkg;
-        let style = pkg.caps.comments;
-        for line in &pkg.templates[h.idx()].lines {
-            if let Some((c, neg)) = line.cond {
-                let on = match c { Cond::Prop(p) => matches!(self.props[p], PropValue::Bool(true)), Cond::Flag(f) => ev.flags & f.bit() != 0 };
-                if on == neg { continue; }
+        if let Some(script) = &pkg.script {
+            if let Some(line) = script.handlers[h.idx()] {
+                if self.planning {
+                    // A scripted non-motion event is an arc boundary. Never execute it while planning.
+                    self.lines.push(String::new());
+                    self.source.push(Some(src));
+                } else {
+                    self.script_handler(script, h, ev, src, line)?;
+                }
+                return Ok(());
             }
-            if line.comment && style == CommentStyle::None { continue; }
-            if let Some(l) = self.line(line, ev, style) {
+        }
+        for line in &pkg.templates[h.idx()].lines {
+            if let Some(l) = self.template_line(line, ev) {
+                self.lines.push(l);
+                self.source.push(Some(src));
+            }
+        }
+        Ok(())
+    }
+
+    fn template_line(&mut self, line: &Line, ev: &Ev) -> Option<String> {
+        if let Some((c, neg)) = line.cond {
+            let on = match c {
+                Cond::Prop(p) => matches!(self.props[p], PropValue::Bool(true)),
+                Cond::Flag(f) => ev.flags & f.bit() != 0,
+            };
+            if on == neg { return None; }
+        }
+        let style = self.pkg.caps.comments;
+        if line.comment && style == CommentStyle::None { return None; }
+        self.line(line, ev, style)
+    }
+
+    fn script_handler(&mut self, script: &Script, h: Handler, ev: &Ev, src: usize, handler_line: usize) -> Result<(), PostError> {
+        let fail = |line: Option<usize>, message| PostError { file: script.file.clone(), line: line.or(Some(handler_line)),
+                                              message: format!("{} (event {src}): {message}", h.key()) };
+        let event = ev.script_data(h, self.k).map_err(|e| fail(None, e.into()))?;
+        let runtime = self.script.as_ref().ok_or_else(|| fail(None, "script runtime is unavailable".into()))?;
+        let requests = runtime.run(script, h, event)
+            .map_err(|e| fail(script::error_line(&e), script::error_message(&e)))?;
+        for request in requests {
+            let fail = |msg| fail(request.line, msg);
+            let line = match request.effect {
+                Effect::Block => {
+                    let origin = super::template::Origin { file: &script.file, line: request.line };
+                    let block = super::template::parse(&request.text, h, &self.pkg.props, &origin)
+                        .map_err(|e| fail(e.message))?;
+                    let Some(line) = block.lines.first() else { continue };
+                    for p in line.parts.iter().chain(line.inline.iter().flat_map(|(_, parts)| parts)) {
+                        if let Part::Var { v: Var::Prop(i), .. } = p {
+                            let prop = &self.pkg.props[*i];
+                            super::props::check(prop, true, &self.props[*i]).map_err(|e| {
+                                fail(format!("property {}: {}", prop.key, e.message()))
+                            })?;
+                        }
+                    }
+                    self.template_line(line, ev)
+                }
+                Effect::Comment => text::comment_line(self.pkg.caps.comments, &text::comment_text(&request.text)),
+                Effect::Warning => {
+                    script::count_written(&mut self.script_bytes, &request.text)
+                        .map_err(|e| fail(e.into()))?;
+                    self.script_notes.push(request.text.to_string());
+                    continue;
+                }
+            };
+            if let Some(l) = line.filter(|l| !l.trim().is_empty()) {
+                script::count_written(&mut self.script_bytes, &l).map_err(|e| fail(e.into()))?;
                 self.lines.push(l);
                 self.source.push(Some(src));
             }

@@ -1,6 +1,6 @@
 # Phase 4c: the machine manager's Post and Tool rack tabs, Test post, the G-code link
 
-[Index](README.md) · previous: [Phase 4b](phase-4b-tx35.md)
+[Index](README.md) · previous: [Phase 4b](phase-4b-tx35.md) · next: [Phase 5 plan](phase-5-plan.md)
 
 The machine-bound posts get their user interface. The machine manager has three tabs (Machine, **Post**, **Tool rack**), a **Test post**
 window, a question when a project's copy of its post differs from the installed one, an import window for `.putiamachine` files (File →

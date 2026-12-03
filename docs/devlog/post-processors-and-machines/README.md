@@ -6,9 +6,9 @@ first target was the TX-35 tool changer: rack slots in `M06 T#`, `G43 H#` after 
 Up to phase 4c the phase logs were one file, `docs/implementation-log.md`; its history is `git log -- docs/implementation-log.md`.
 The spec was `docs/post-processor-spec.md` until it moved here; `git log --follow spec.md` has its history.
 
-**Status: done, shipped in v0.8.0.** The last gate, phase 4c's, passed on 28 Nov 2026 (no G-code changed; the app's export and
+**Status through phase 4c: shipped in v0.8.0.** The phase 4c gate passed on 28 Nov 2026 (no G-code changed; the app's export and
 `putia-gcode`'s are the same bytes for the TX-35); the pre-release cleanup that followed is logged at the end of
-[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup). Phases 5 and 6 are open and carried in `TODO.md`.
+[phase 4c](phase-4c-machine-manager.md#after-the-sprint-pre-release-cleanup). Phase 5 is implemented in a draft pull request. Phase 6 remains open. [Draft PR #29](https://github.com/JelmerV/putiacnc/pull/29)
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
 
@@ -21,14 +21,17 @@ The spec was `docs/post-processor-spec.md` until it moved here; `git log --follo
 | [4a: machine-bound posts](phase-4a-machine-posts.md) | The machine picks the post; properties; a folder per machine; `.putiamachine`; `putia-gcode --machine` and `--check-post`. At the end: the review fixes of 28 Nov 2026. | [#7](https://github.com/JelmerV/putiacnc/pull/7) | no built-in output changed | done |
 | [4b: the TX-35](phase-4b-tx35.md) | The TX-35 tool changer as a machine folder, compared with its VCarve output; five safety fixes, each with a blocking check. | [#9](https://github.com/JelmerV/putiacnc/pull/9) | no built-in golden changed | done |
 | [4c: the machine manager](phase-4c-machine-manager.md) | The Post and Tool rack tabs, Test post, the installed-post question, machine import and export, the G-code tab linked to the preview. Screenshots in [`screenshots/phase-4c/`](screenshots/phase-4c/). At the end: the pre-release cleanup of v0.8.0 (no legacy readers). | [#10](https://github.com/JelmerV/putiacnc/pull/10) | no G-code changed | done |
-| 5: Rhai | Rhai handlers for the logic templates cannot express, sandboxed (spec: "Rhai handlers", Verification item 5). | | | open, after v0.8.0 |
+| [5: Rhai plan](phase-5-plan.md) | Reconcile the scripting spec and set gates for sandboxed loading, handlers and export. | | design fits the existing post and machine snapshot contracts | done |
+| [5a: sandboxed loading](phase-5a-rhai-sandbox.md) | Compile the snapshot's script and validate handler declarations in a restricted Rhai engine. | | loader and sandbox tests | done |
+| [5b: scripted handlers](phase-5b-rhai-handlers.md) | Dispatch Rhai functions through the post engine with typed context, formatted blocks and output limits. | | handler tests, existing goldens and verifier independence | done |
+| [5c: package and export integration](phase-5c-rhai-export.md) | Check scripts through machine archives, Test post and CLI export. Document script authoring. | | export and archive integration, workspace tests and clippy | done |
 | 6 | Scope to be filled in (see the spec's roadmap). | | | open, after v0.8.0 |
 
 Side pull requests: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin's dwell in milliseconds (logged at the end of
 phase 2), [#6](https://github.com/JelmerV/putiacnc/pull/6) CI on Rust 1.100 and the Pages workflow parked,
 [#8](https://github.com/JelmerV/putiacnc/pull/8) Marlin plug files name the piece.
 
-Next: phase 5 (Rhai). Start from [Traps for phase 5](phase-4c-machine-manager.md#traps-for-phase-5-rhai) at the end of phase 4c.
+The [phase 5 plan](phase-5-plan.md) accounts for the [traps from phase 4c](phase-4c-machine-manager.md#traps-for-phase-5-rhai).
 
 ## Decisions
 

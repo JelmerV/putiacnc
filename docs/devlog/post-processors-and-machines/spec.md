@@ -186,7 +186,7 @@ A post is a small package: a TOML manifest, text templates for simple handlers, 
 | Number formats | `VAR` lines: letter, modal flag, decimals | `createFormat` / `createVariable` objects | `[format]` and `[words]` tables |
 | User options | Edit the file | `properties`, shown in the post dialog | `[properties]`, edited in the machine manager, saved with the machine |
 | Capabilities | Implied by the blocks present | `allowedCircularPlanes`, `allowHelicalMoves`, `maximumCircularSweep` | `[caps]`, read by the generator before it runs |
-| Tool context | `[T]` | `tool.number`, `tool.lengthOffset`, `getNextSection()` | `tool`, `next_tool`, `is_first_section()`, `has_next_section()` |
+| Tool context | `[T]` | `tool.number`, `tool.lengthOffset`, `getNextSection()` | `event.tool`, `event.next_tool`, `event.flags.first`, `event.flags.has_next` |
 | Machine commands | One block each | `onCommand(COMMAND_STOP_SPINDLE)` etc. | `on_command` with named commands |
 | Errors | None | `error()`, `warning()` | `error()` stops export; `warning()` adds an export note |
 
@@ -304,21 +304,31 @@ Differences from VCarve on purpose: `M5` before every `M06` (the spindle stop is
 | `on_comment(t)` | Comments (flags `info`, `operation`, `pass`, `warning`) | `({text})`, written per `caps.comments` |
 | `on_close` | The `ProgramEnd` | `G0 {X:park} {Y:park}`, `M30` (program end); `M5` is the `SpindleOff` before it. With `park_z` the park has a Z: write `G0 {Z:park}` first (the cross-check requires up, then across) |
 
-**Rhai handlers** override any template. [Rhai](https://rhai.rs) fits the Rust codebase: pure Rust, sandboxed by default, with operation and memory limits. `block()` works like Fusion's `writeBlock`: it joins words, drops empty modal words and adds the line number.
+**Rhai handlers.** A local package may carry a single `post.rhai` alongside `post.toml`. A function named
+for a handler overrides that handler's template, including the default template if the manifest omits it. Each
+handler takes two arguments, `event` and `ctx`. Scripts define functions at the top level and can call their own
+helpers. The manifest still declares capabilities, properties, formats, motion modes and the fallback templates.
 
-```rust
-// post.rhai: a stricter tool change; the other handlers use templates. The spindle stop before it and the start after it are the
-// program's own events (on_command), so they are not written here (phase 4b)
-fn on_section_tool(s, ctx) {
-    block("G53 G0 Z0");
-    block(`M06T${s.tool.number}`);
-    if prop("preselect_next_tool") && has_next_section() { block(`T${next_tool().number}`); }
-    if s.tool.number > 99 { error("TX-35 rack has no slot above 99"); }
-    block(`G43H${s.tool.offset}`);
+```rhai
+fn on_section_tool(event, ctx) {
+    if event.tool.number > 99 { error("TX-35 rack has no slot above 99"); }
+    block("M06T{tool.number}");
+    if ctx.props.preselect_next_tool && event.flags.has_next { block("T{next_tool.number}"); }
+    block("G43H{tool.offset}");
 }
 ```
 
-Sandbox rules: a handler sees one event and a read-only context, writes lines only through `block()` and `comment()`, and gets a fixed budget (for example 100,000 operations per event). Errors stop the export with the file and line.
+The event and context are values for one call. The context includes the validated property values, units and work
+offset. `block()` takes a single template line and expands it through the engine's existing words, filters
+and modal rules. A script can also emit a comment, raise a warning note or stop the export with an error.
+The engine assigns source events and adds line numbers and machine start/end code. For arc fitting, a
+scripted non-motion event is a boundary. This lets the fitter plan from the IR and run the script just once,
+during rendering. A fitted run is presented to `on_circular`.
+
+The package loader compiles the snapshot's script without executing it. Rendering has no filesystem, network
+or process APIs and bounds script source, evaluation, recursion, data sizes and output. A script failure discards
+the render, and the same independent G-code checks still run before export. See [the phase 5 plan](phase-5-plan.md)
+and [the authoring guide](../../posts/authoring.md).
 
 ## Tool numbers and length offsets
 
@@ -470,7 +480,7 @@ this folder (linked from the phase number).
 | [4b](phase-4b-tx35.md) | The TX-35 package; safe tool changes and their checks | no built-in golden changed | done | [#9](https://github.com/JelmerV/putiacnc/pull/9) |
 | [4c](phase-4c-machine-manager.md) | The machine manager's Post and Tool rack tabs, Test post, machine import, the G-code link | no G-code changed | done | [#10](https://github.com/JelmerV/putiacnc/pull/10) |
 | — | Pre-release cleanup: legacy readers and migration removed, dead code, fork identity, docs, version 0.8.0 | no G-code changed | done (v0.8.0) | this release's PR |
-| 5 | Rhai handlers for the logic templates cannot express (**Rhai handlers** under "Post packages"; the sandbox tests, Verification item 5) | | open, after v0.8.0 | |
+| [5](phase-5-plan.md) | Rhai handlers for the logic templates cannot express, in subphases 5a–5c | sandbox, handler and export tests, existing goldens | implemented | [Draft #29](https://github.com/JelmerV/putiacnc/pull/29) |
 | 6 | To be filled in: the original roadmap was an embedded diagram that did not survive the export to this file | | open, after v0.8.0 | |
 
 Side pull requests during the sprint: [#4](https://github.com/JelmerV/putiacnc/pull/4) Marlin writes a requested dwell as `G4 P<milliseconds>` (a reviewed output
