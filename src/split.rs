@@ -90,15 +90,18 @@ fn tool_name(data: &ProjectData, id: &str) -> String {
 
 /// Makes the files of the program for `mode`. For `Split::One` that is the whole main job as one file.
 /// The label and the file name ending ("-2-pocket") of group `gi` of `n`.
-fn name(main: &ProjectData, g: &[usize], gi: usize, n: usize, mode: Split) -> (String, String) {
+fn name(main: &ProjectData, g: &[usize], gi: usize, n: usize, mode: Split, starting_tool: Option<&str>) -> (String, String) {
     let width = main.ops.len().to_string().len();
     let first = &main.ops[g[0]];
-    let tool_first = tool_name(main, &first.p.tool);
+    // Keep filenames stable between the pre-generation preview and export,
+    // including when a secondary tool turns out not to fit the geometry.
+    let configured_tool = tool_name(main, &first.p.tool);
+    let tool_first = starting_tool.map(|id| tool_name(main, id)).unwrap_or_else(|| configured_tool.clone());
     match mode {
         Split::PerOperation => (format!("Operation {}: {}", g[0] + 1, first.p.kind), format!("-{:0w$}-{}", g[0] + 1, slug(&first.p.kind), w = width)),
         Split::PerTool => {
             let ops: Vec<String> = g.iter().map(|k| (k + 1).to_string()).collect();
-            (format!("{} (operation{} {})", tool_first, if g.len() == 1 { "" } else { "s" }, ops.join(", ")), format!("-{:0w$}-{}", gi + 1, slug(&tool_first), w = n.to_string().len()))
+            (format!("{} (operation{} {})", tool_first, if g.len() == 1 { "" } else { "s" }, ops.join(", ")), format!("-{:0w$}-{}", gi + 1, slug(&configured_tool), w = n.to_string().len()))
         }
         Split::One => ("Everything".to_string(), String::new()),
     }
@@ -109,7 +112,7 @@ pub fn plan(data: &ProjectData, mode: Split) -> Vec<(Vec<usize>, String, String)
     let (main, _) = pieces::split(data);
     let gs = groups(data, mode);
     let n = gs.len();
-    gs.into_iter().enumerate().map(|(i, g)| { let (l, s) = name(&main, &g, i, n, mode); (g, s, l) }).collect()
+    gs.into_iter().enumerate().map(|(i, g)| { let (l, s) = name(&main, &g, i, n, mode, None); (g, s, l) }).collect()
 }
 
 pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<Vec<SplitFile>, String> {
@@ -133,15 +136,19 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
         out.notes.retain(|x| !crate::toolpath::is_no_shapes_note(x));
 
         let first = &main.ops[g[0]];
-        let tool_first = tool_name(&main, &first.p.tool);
-        let (label, suffix) = name(&main, g, gi, n, mode);
+        let starting_tool = out.program.events.iter().find_map(|event| match event {
+            crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
+            _ => None,
+        }).unwrap_or_else(|| first.p.tool.clone());
+        let tool_first = tool_name(&main, &starting_tool);
+        let (label, suffix) = name(&main, g, gi, n, mode, Some(&starting_tool));
 
         // what to do before this file, and what comes after it
         let mut top: Vec<String> = vec![];
         if n > 1 {
             top.push(format!("(File {} of {}: {})", gi + 1, n, comment_text(&label)));
             if gi > 0 {
-                let same = prev_tool.as_deref() == Some(first.p.tool.as_str()) && !two_tools(first);
+                let same = prev_tool.as_deref() == Some(starting_tool.as_str()) && !two_tools(first);
                 if same { top.push("(Before you start: the same tool as the previous file; keep the same zero.)".into()); }
                 else { top.push(format!("(Before you start: change to {} and touch off Z0 again.)", comment_text(&tool_first))); }
             }

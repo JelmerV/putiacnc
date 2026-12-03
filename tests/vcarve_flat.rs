@@ -373,3 +373,38 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
     assert!(!fallback.moves.iter().any(|m| m.alt && m.cut));
     assert!(fallback.notes.iter().any(|note| note.contains("has no room")));
 }
+
+#[test]
+fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
+    use putiacnc_core::{model::Operation, program::Event, split};
+
+    let mut d = project(Some(2.0), true);
+    let mill = d.tools.iter_mut().find(|t| Some(&t.id) == d.ops[0].p.tool2.as_ref()).unwrap();
+    mill.name = "Clearing end mill".into();
+    let mill = mill.clone();
+    let mut before = shapes::default_op_params(&mill.id);
+    before.kind = "online".into();
+    before.depth = 1.0;
+    d.ops.insert(0, Operation { name: String::new(), id: 2, p: before });
+    d.loops.push(shapes::new_rect([1.0, 1.0], [5.0, 5.0], 0.0, 2));
+
+    for stock in [1.0, 100.0] {
+        d.ops[1].p.flat_stock = Some(stock);
+        let expected = if stock == 1.0 { mill.id.as_str() } else { "v90" };
+        let expected_name = if stock == 1.0 { mill.name.as_str() } else { "90 deg V-bit" };
+        for mode in [split::Split::PerOperation, split::Split::PerTool] {
+            let plan = split::plan(&d, mode);
+            let files = split::generate_files(&d, Units::Metric, mode).unwrap();
+            let file = &files[1];
+            let first = file.out.program.events.iter().find_map(|event| match event {
+                Event::ToolChange { tool } => Some(tool.id.as_str()),
+                _ => None,
+            }).unwrap();
+            assert_eq!(first, expected);
+            let instruction = format!("(Before you start: change to {expected_name} and touch off Z0 again.)");
+            assert!(file.out.lines.contains(&instruction), "{:?}", file.out.lines.iter().filter(|l| l.contains("Before you start")).collect::<Vec<_>>());
+            if mode == split::Split::PerTool { assert!(file.label.starts_with(expected_name)); }
+            assert_eq!(file.suffix, plan[1].1, "preview and saved filename agree even on fallback");
+        }
+    }
+}
