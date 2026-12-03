@@ -1,7 +1,6 @@
 //! The question before deleting shapes that operations cut: which operations lose them and how many shapes each keeps, with "Detach from
 //! this operation" for each (the shapes stay, only that link goes) beside "Delete everywhere". Shapes no operation uses are deleted at once,
 //! as before. Enter deletes, Esc keeps everything. What each operation loses is worked out in `putiacnc_core::deps`.
-//! TEMP-UID-MIGRATION: one-line `usize` -> `u64` signature fix so the GUI compiles; revert with the selection migration.
 use crate::app::App;
 use eframe::egui;
 use putiacnc_core::deps;

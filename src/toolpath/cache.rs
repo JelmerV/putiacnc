@@ -437,4 +437,118 @@ mod tests {
         let empty = tab_project(Some(vec![]));
         assert_ne!(key(&auto), key(&empty), "None (auto) differs from Some(vec![]) (manual, none placed)");
     }
+
+    /// Two profile operations: one on shape 1 (at x=10..20), one on shape 2 (at x=40..50) with manual tabs.
+    /// `tabs_first` places the manual-tab op at index 0 so its starting position `from` is unaffected when the
+    /// other op changes (testing both `prepare_hits` and `plan_hits`); `false` places it at index 1 so the
+    /// edited op precedes it in `ops` (testing `op_key` invariance and `prepare_hits` even when `from` moves).
+    fn two_op_manual_tab_project(tabs_first: bool) -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        d.stock.w = 200.0;
+        d.stock.h = 150.0;
+        let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let mut p_plain = crate::shapes::default_op_params(&tool);
+        p_plain.kind = "outside".into();
+        let mut p_tabs = crate::shapes::default_op_params(&tool);
+        p_tabs.kind = "outside".into();
+        p_tabs.tabs = true;
+        p_tabs.tab_pts = Some(vec![TabPt { s: 2, u: 0.5, v: 0.0 }, TabPt { s: 2, u: 0.5, v: 1.0 }]);
+        if tabs_first {
+            d.ops.push(Operation { name: String::new(), id: 2, p: p_tabs });
+            d.ops.push(Operation { name: String::new(), id: 1, p: p_plain });
+        } else {
+            d.ops.push(Operation { name: String::new(), id: 1, p: p_plain });
+            d.ops.push(Operation { name: String::new(), id: 2, p: p_tabs });
+        }
+        let mut s1 = crate::shapes::new_rect([10.0, 10.0], [20.0, 20.0], 0.0, 1);
+        s1.id = 1;
+        let mut s2 = crate::shapes::new_rect([40.0, 10.0], [50.0, 20.0], 0.0, 2);
+        s2.id = 2;
+        d.loops = vec![s1, s2];
+        d.sid = 2;
+        d
+    }
+
+    #[test]
+    fn editing_op1_or_array1_keeps_op2_manual_tab_cache_warm() {
+        use crate::toolpath::{generate_cached_with, Cancel};
+        let post = crate::post::for_machine(&Machine::default()).unwrap();
+        let props = std::collections::BTreeMap::new();
+
+        for (tabs_first, tab_op_idx) in [(true, 0usize), (false, 1usize)] {
+            // 1. Plain shapes: adding, reordering, or deleting shapes of the other op keeps the manual-tab op cached.
+            let mut base = two_op_manual_tab_project(tabs_first);
+            let cache = Cache::new();
+            generate_cached_with(&base, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+
+            let mut added = base.clone();
+            let mut extra = crate::shapes::new_rect([10.0, 30.0], [20.0, 40.0], 0.0, 1);
+            extra.id = 3;
+            added.loops.insert(0, extra);
+            added.sid = 3;
+            assert_eq!(
+                op_key(&added, &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
+            );
+            cache.reset_counts();
+            generate_cached_with(&added, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            let s = cache.stats();
+            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after adding other op's shape: {s:?}");
+            if tabs_first {
+                assert!(s.plan_hits >= 1, "manual-tab op should also hit plan cache when its `from` is unchanged: {s:?}");
+            }
+
+            let mut reordered = added.clone();
+            reordered.loops.reverse();
+            assert_eq!(
+                op_key(&reordered, &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
+            );
+            cache.reset_counts();
+            generate_cached_with(&reordered, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            let s = cache.stats();
+            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after reordering shapes: {s:?}");
+            if tabs_first {
+                assert!(s.plan_hits >= 1, "manual-tab op should hit plan cache after reordering shapes: {s:?}");
+            }
+
+            let mut deleted = added.clone();
+            deleted.loops.retain(|l| l.id != 1);
+            assert_eq!(
+                op_key(&deleted, &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
+            );
+            cache.reset_counts();
+            generate_cached_with(&deleted, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            let s = cache.stats();
+            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after deleting other op's shape: {s:?}");
+            if tabs_first {
+                assert!(s.plan_hits >= 1, "manual-tab op should hit plan cache after deleting other op's shape: {s:?}");
+            }
+
+            // 2. Live arrays: growing live array 1's copy count keeps the manual-tab op on live array 2 cached.
+            base.loops[0].arr = Some(1);
+            base.loops[1].arr = Some(2);
+            base.arrays.push(GridArray { id: 1, cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..GridArray::default() });
+            base.arrays.push(GridArray { id: 2, cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..GridArray::default() });
+            let cache = Cache::new();
+            generate_cached_with(&base, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+
+            let mut grown = base.clone();
+            grown.arrays[0].cols = 3;
+            grown.arrays[0].rows = 2;
+            assert_eq!(
+                op_key(&crate::arrays::expand(&grown), &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&crate::arrays::expand(&base), &Machine::default(), tab_op_idx, Units::Metric),
+                "changing live array 1's copy count must not change manual-tab op's key"
+            );
+            cache.reset_counts();
+            generate_cached_with(&grown, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            let s = cache.stats();
+            assert!(s.prepare_hits >= 1, "manual-tab op on live array 2 should hit prepare cache when array 1 grows: {s:?}");
+            if tabs_first {
+                assert!(s.plan_hits >= 1, "manual-tab op on live array 2 should hit plan cache when array 1 grows: {s:?}");
+            }
+        }
+    }
 }

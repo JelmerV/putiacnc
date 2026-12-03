@@ -142,7 +142,9 @@ pub enum Kind { NamePlate, Box, Relief, ShapedRelief, Oval }
 impl Kind { pub fn title(self) -> &'static str { match self { Kind::NamePlate => tr("Sample name plate"), Kind::Box => tr("Sample finger-joint box"), Kind::Relief => tr("Sample 3D relief"), Kind::ShapedRelief => tr("Sample relief from shapes"), Kind::Oval => tr("Sample oval sign") } } }
 
 pub fn fill_kind(d: &mut ProjectData, inches: bool, kind: Kind) -> Result<(), String> {
-    match kind { Kind::NamePlate => fill(d, inches), Kind::Box => fill_box(d, inches), Kind::Relief => fill_relief(d, inches), Kind::ShapedRelief => fill_shaped_relief(d, inches), Kind::Oval => fill_oval(d) }
+    let r = match kind { Kind::NamePlate => fill(d, inches), Kind::Box => fill_box(d, inches), Kind::Relief => fill_relief(d, inches), Kind::ShapedRelief => fill_shaped_relief(d, inches), Kind::Oval => fill_oval(d) };
+    if r.is_ok() { crate::ids::normalize(d); }
+    r
 }
 
 /// A six-petal rosette as a height map: the 3D relief sample needs no model file. Cells run from the bottom row up; 65535 is the top.

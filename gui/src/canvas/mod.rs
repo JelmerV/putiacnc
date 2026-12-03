@@ -72,7 +72,10 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 {
         if let Some(&id) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
     }
-    if all { app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).filter(|&id| !app.loop_hidden(id)).collect(); }
+    if all {
+        let d = &app.doc.project.data;
+        app.doc.sel = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect();
+    }
     if dup { app.duplicate_selection(); }
     if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
 
@@ -253,7 +256,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     // the Array window is waiting for a click on the shape the copies should follow
     let picking_path = app.tools.array.open && app.tools.array.picking;
     if picking_path && resp.clicked_by(prim) {
-        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h as usize); app.tools.array.picking = false; }
+        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h); app.tools.array.picking = false; }
     }
     let interaction_mode = if editing_tabs.is_some() || editing_nodes.is_some() || picking_path { None } else { Some(app.canvas.mode) };
     if let Some(op_id) = editing_tabs { tab_interaction(&ctx, app, &resp, &view, op_id, hover_w); }
@@ -344,7 +347,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     let nb = resized_bbox(app, *handle, *start_bbox, *grab, cur, shift, alt);
                     let (sb, orig) = (*start_bbox, orig.clone());
                     app.doc.hist.record_once(&app.doc.project.data);
-                    for (id, l) in &orig { if let Some(s) = app.doc.project.data.loops.iter_mut().find(|s| s.id == *id) { *s = l.clone(); } }
+                    let orig_map: std::collections::HashMap<u64, &putiacnc_core::model::LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
+                    for s in &mut app.doc.project.data.loops { if let Some(l) = orig_map.get(&s.id) { *s = (*l).clone(); } }
                     let mut refs: Vec<&mut putiacnc_core::model::LoopData> =
                         app.doc.project.data.loops.iter_mut().filter(|l| app.doc.sel.contains(&l.id)).collect();
                     shapes::fit_to_bbox(&mut refs, sb, nb);
@@ -358,7 +362,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     while deg < -180.0 { deg += 360.0; }
                     if shift { deg = (deg / 15.0).round() * 15.0; }
                     app.doc.hist.record_once(&app.doc.project.data);
-                    for (id, l) in &orig { if let Some(s) = app.doc.project.data.loops.iter_mut().find(|s| s.id == *id) { *s = l.clone(); } }
+                    let orig_map: std::collections::HashMap<u64, &putiacnc_core::model::LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
+                    for s in &mut app.doc.project.data.loops { if let Some(l) = orig_map.get(&s.id) { *s = (*l).clone(); } }
                     let sel = app.doc.sel.clone();
                     let d = &mut app.doc.project.data;
                     shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
@@ -788,11 +793,13 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         else if let Some(p) = pts.first() { painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8))); }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
-    for &id in &listed {
-        let Some(l) = d.loops.iter().find(|l| l.id == id).filter(|l| d.shape_hidden(l)) else { continue };
-        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-        if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
-        if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent), 5.0, 4.0)); }
+    if !listed.is_empty() {
+        let listed_set: std::collections::HashSet<u64> = listed.iter().copied().collect();
+        for l in d.loops.iter().filter(|l| listed_set.contains(&l.id) && d.shape_hidden(l)) {
+            let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent), 5.0, 4.0)); }
+        }
     }
     // the number of the operation on the shapes that belong to one, so the link does not rest on colour alone. Shapes of one operation
     // that lie close together (the letters of a text, a hole in its outline) share a single badge; huge drawings get none
@@ -873,8 +880,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent)));
     }
     // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
-    if editing_nodes.is_none() && !app.group_is_whole_selection() {
-        let mut ids: Vec<i64> = app.doc.sel.iter().filter_map(|&id| d.loops.iter().find(|l| l.id == id).and_then(|l| l.ug)).collect();
+    if editing_nodes.is_none() && !app.doc.sel.is_empty() && !app.group_is_whole_selection() {
+        let mut ids: Vec<i64> = d.loops.iter().filter(|l| app.doc.sel.contains(&l.id)).filter_map(|l| l.ug).collect();
         ids.sort_unstable();
         ids.dedup();
         for g in ids {
@@ -894,8 +901,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             let faint = Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.6));
             let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(egui::Shape::dashed_line(&corners, faint, 4.0, 4.0));
-            for &id in &sel_info.hidden {
-                let Some(l) = d.loops.iter().find(|l| l.id == id) else { continue };
+            let hidden_set: std::collections::HashSet<u64> = sel_info.hidden.iter().copied().collect();
+            for l in d.loops.iter().filter(|l| hidden_set.contains(&l.id)) {
                 let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
                 if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
                 if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, faint, 4.0, 4.0)); }
@@ -1661,9 +1668,11 @@ mod interaction_tests {
             let mut r=Rig::new();
             let shape=shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0);
             r.app.doc.project.data.loops=vec![shape.clone(),shape];
+            putiacnc_core::ids::normalize(&mut r.app.doc.project.data);
+            let (id0, id1) = (r.app.doc.project.data.loops[0].id, r.app.doc.project.data.loops[1].id);
             let p=Pos2::new(308.0,408.0);
             r.frame(vec![],modifier);
-            for expected in [1,0,1] {
+            for expected in [id1, id0, id1] {
                 r.frame(vec![egui::Event::PointerMoved(p)],modifier);
                 r.frame(vec![egui::Event::PointerButton{pos:p,button:PointerButton::Primary,pressed:true,modifiers:modifier}],modifier);
                 r.frame(vec![egui::Event::PointerButton{pos:p,button:PointerButton::Primary,pressed:false,modifiers:modifier}],Modifiers::NONE);
@@ -1676,13 +1685,17 @@ mod interaction_tests {
     fn box_direction_changes_selection_and_a_duplicate_can_be_dragged() {
         let mut r = Rig::new();
         r.app.doc.project.data.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)];
+        putiacnc_core::ids::normalize(&mut r.app.doc.project.data);
+        let id0 = r.app.doc.project.data.loops[0].id;
         r.drag(Pos2::new(250.0,380.0),Pos2::new(380.0,480.0),Modifiers::NONE);
         assert!(r.app.doc.sel.is_empty());
         r.drag(Pos2::new(380.0,480.0),Pos2::new(250.0,380.0),Modifiers::NONE);
-        assert_eq!(r.app.doc.sel, [0].into_iter().collect());
+        assert_eq!(r.app.doc.sel, [id0].into_iter().collect());
         r.app.duplicate_selection();
+        let id1 = r.app.doc.project.data.loops[1].id;
+        assert_ne!(id0, id1);
         r.drag(Pos2::new(308.0,308.0),Pos2::new(328.0,328.0),Modifiers::NONE);
-        assert_eq!(r.app.doc.sel, [1].into_iter().collect());
+        assert_eq!(r.app.doc.sel, [id1].into_iter().collect());
         assert_eq!(shapes::bbox(&r.app.doc.project.data.loops[0]).unwrap(),[150.0,150.0,250.0,250.0]);
         assert_ne!(r.app.doc.project.data.loops[0].pts,r.app.doc.project.data.loops[1].pts);
     }

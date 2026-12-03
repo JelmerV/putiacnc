@@ -72,19 +72,21 @@ pub fn originals(d: &ProjectData, id: i64) -> Vec<u64> {
 
 /// The live array the shapes `sel` belong to (the first one, when they belong to several).
 pub fn array_of<'a>(d: &'a ProjectData, sel: impl IntoIterator<Item = &'a u64>) -> Option<&'a GridArray> {
-    sel.into_iter().filter_map(|&id| d.loops.iter().find(|l| l.id == id)?.arr).find_map(|id| d.arrays.iter().find(|g| g.id == id))
+    if d.arrays.is_empty() { return None; }
+    let by_id: HashMap<u64, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+    sel.into_iter().filter_map(|id| by_id.get(id)?.arr).find_map(|id| d.arrays.iter().find(|g| g.id == id))
 }
 
 /// Shapes laid out as the grid `g` would place copies of the shapes whose ids are in `src`: one shape per original per cell, cell by
 /// cell. The copies keep everything of their original (operations, layer, groups) but the live array.
 pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
-    let src: Vec<u64> = src.iter().copied().filter(|&id| loops.iter().any(|l| l.id == id)).collect();
-    let Some(b) = shapes::bbox_many(src.iter().filter_map(|&id| loops.iter().find(|l| l.id == id))) else { return vec![] };
+    let by_id: HashMap<u64, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
+    let bases: Vec<(u64, &LoopData)> = src.iter().filter_map(|&id| by_id.get(&id).map(|&l| (id, l))).collect();
+    let Some(b) = shapes::bbox_many(bases.iter().map(|(_, l)| *l)) else { return vec![] };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     let mut out = Vec::new();
     for cell in cells(g, b) {
-        for &id in &src {
-            let Some(base) = loops.iter().find(|l| l.id == id) else { continue };
+        for &(id, base) in &bases {
             let mut l = base.clone();
             l.arr = None;
             if cell.flip_x { shapes::mirror_x(&mut l, c[0]); }

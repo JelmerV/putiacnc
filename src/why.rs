@@ -30,7 +30,7 @@ pub fn offset(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// Combine: two or more closed outlines.
 pub fn combine(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    let closed = picked(d, sel).filter(|l| l.closed() && l.pt.is_none()).count();
+    let closed = picked(d, sel).filter(|l| l.closed() && l.pt.is_none()).take(2).count();
     if closed >= 2 { None } else if closed == 1 { Some(n_("Select one more closed outline to combine with")) } else { Some(n_("Select two or more closed outlines")) }
 }
 

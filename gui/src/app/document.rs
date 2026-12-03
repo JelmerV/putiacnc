@@ -18,6 +18,7 @@ pub struct SelInfo {
     pub locked: bool,
     pub hidden: Vec<u64>,
     pub obj_count: usize,
+    pub valid_sel_count: usize,
     /// When the selection is a single object, its shape ids and fallback display label.
     pub single_unit: Option<(Vec<u64>, String)>,
 }
@@ -35,12 +36,15 @@ impl PartialEq<(u64, &BTreeSet<u64>)> for SelKey {
     }
 }
 
+/// Whether `l` is locked, by its own flag or by its group's.
+fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
+    d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+}
+
 /// Whether shape `id` is locked, by its own flag or by its group's. Free rather than a `Document` method so that
 /// [`Document::sel_info`] can call it from a closure that must not borrow the document the memo lives in.
 fn loop_locked_in(d: &ProjectData, id: u64) -> bool {
-    d.loops.iter().find(|l| l.id == id).is_some_and(|l| {
-        d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
-    })
+    d.loops.iter().find(|l| l.id == id).is_some_and(|l| loop_locked_ref_in(d, l))
 }
 
 /// Whether shape `id` sits on a hidden layer (not drawn, not picked, not in a selection box).
@@ -147,12 +151,21 @@ impl Document {
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
     pub fn sel_locked(&self) -> bool {
-        self.sel.iter().any(|&id| self.loop_locked(id))
+        if self.sel.is_empty() { return false; }
+        let d = &self.project.data;
+        d.loops.iter().filter(|l| self.sel.contains(&l.id)).any(|l| {
+            d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+        })
     }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
     pub fn loop_locked(&self, id: u64) -> bool {
         loop_locked_in(&self.project.data, id)
+    }
+
+    /// True when shape `l` belongs to a locked imported drawing or is on a locked layer.
+    pub fn loop_locked_ref(&self, l: &LoopData) -> bool {
+        loop_locked_ref_in(&self.project.data, l)
     }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
@@ -202,15 +215,13 @@ impl Document {
                 if sel.is_empty() {
                     return Arc::new(SelInfo::default());
                 }
-                let picked = |id: u64| data.loops.iter().find(|l| l.id == id);
-                let bbox = shapes::bbox_many(sel.iter().filter_map(|&id| picked(id)));
-                let locked = sel.iter().any(|&id| loop_locked_in(data, id));
-                let handles_apply = !locked
-                    && sel.iter().any(|&id| picked(id).is_some_and(|l| !shapes::is_point(l)));
-                let hidden: Vec<u64> = sel.iter().copied().filter(|&id| loop_hidden_in(data, id)).collect();
-                let obj_count = ProjectData::object_count(
-                    sel.iter().filter_map(|&id| picked(id)),
-                );
+                let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
+                let valid_sel_count = picked.len();
+                let bbox = shapes::bbox_many(picked.iter().copied());
+                let locked = picked.iter().any(|l| loop_locked_ref_in(data, l));
+                let handles_apply = !locked && picked.iter().any(|l| !shapes::is_point(l));
+                let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).collect();
+                let obj_count = ProjectData::object_count(picked.iter().copied());
                 let single_unit = if obj_count == 1 {
                     let sel_vec: Vec<u64> = sel.iter().copied().collect();
                     let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
@@ -226,7 +237,7 @@ impl Document {
                 } else {
                     None
                 };
-                Arc::new(SelInfo { bbox, handles_apply, locked, hidden, obj_count, single_unit })
+                Arc::new(SelInfo { bbox, handles_apply, locked, hidden, obj_count, valid_sel_count, single_unit })
             },
         ))
     }

@@ -75,6 +75,7 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
         f.data.machine = Some(model::Machine { post: None, ..model::Machine::default() });
     }
     ids::normalize(&mut f.data);
+    shapes::repair_refs(&mut f.data);
     Ok(f)
 }
 

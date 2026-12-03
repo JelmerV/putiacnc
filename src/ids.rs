@@ -34,9 +34,10 @@ pub fn normalize(d: &mut ProjectData) {
         .map(|l| l.id)
         .filter(|&id| id != 0 && id < EXPANDED_ID)
         .collect();
-    // Hand out ids above everything already in the file (and above `sid`), never from 1, so a repeated run sees
-    // exactly the ids it made and cannot shuffle them.
-    let mut next = d.sid.min(EXPANDED_ID - 1);
+    // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
+    // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
+    let base_sid = if d.sid < EXPANDED_ID { d.sid } else { 0 };
+    let mut next = base_sid;
     for l in d.loops.iter() {
         if l.id != 0 && l.id < EXPANDED_ID {
             next = next.max(l.id);
@@ -52,12 +53,7 @@ pub fn normalize(d: &mut ProjectData) {
         used.insert(id);
         next = next.max(id);
     }
-    d.sid = used
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(0)
-        .max(d.sid.min(EXPANDED_ID - 1));
+    d.sid = used.iter().copied().max().unwrap_or(0).max(base_sid);
 }
 
 /// Hands out one id no shape uses, below `EXPANDED_ID`, and records it in `d.sid`.
@@ -75,6 +71,9 @@ pub fn fresh(d: &mut ProjectData) -> u64 {
 
 /// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
 pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
+    if sel.is_empty() {
+        return Vec::new();
+    }
     d.loops
         .iter()
         .enumerate()

@@ -15,8 +15,8 @@ pub struct ArrayTool {
     pub circular: bool,
     /// Third mode: copies placed along another shape.
     pub along: bool,
-    /// The shape the copies follow, and whether the next canvas click chooses it.
-    pub path: Option<usize>,
+    /// The shape the copies follow (by id), and whether the next canvas click chooses it.
+    pub path: Option<u64>,
     pub picking: bool,
     /// Copies along the path (the original not counted).
     pub pcount: f64,
@@ -188,8 +188,7 @@ impl App {
         enum Step { Turn(f64), Shift(f64, f64), Place(f64, f64, f64) }
         let mut steps: Vec<Step> = Vec::new();
         if a.along {
-            let Some(pi) = a.path.filter(|&i| i < self.doc.project.data.loops.len()) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
-            let pl = &self.doc.project.data.loops[pi];
+            let Some(pl) = a.path.and_then(|pid| self.doc.project.data.loops.iter().find(|l| l.id == pid)) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
             let mut v = shapes::points(pl);
             if pl.closed() && v.len() > 2 { v.push(v[0]); }
             let lens: Vec<f64> = v.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
@@ -282,7 +281,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             | ((a.rev_x as u64) << 5) | ((a.rev_y as u64) << 6)
             | ((a.virtual_array as u64) << 7);
         let params = [
-            a.circular as u64, a.along as u64, a.path.map_or(u64::MAX, |i| i as u64),
+            a.circular as u64, a.along as u64, a.path.unwrap_or(u64::MAX),
             a.pcount.to_bits(), a.cols.to_bits(), a.rows.to_bits(), a.gap_x.to_bits(), a.gap_y.to_bits(),
             a.row_shift.to_bits(), a.col_shift.to_bits(), flags, a.editing.map_or(u64::MAX, |i| i as u64),
             a.count.to_bits(), a.cx.to_bits(), a.cy.to_bits(), a.angle.to_bits(), a.rotate as u64,
@@ -292,7 +291,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     // the window already says what to select; the preview's own message would repeat it
     let pnote = app.canvas.ghost.note_of("array").filter(|_| !app.doc.sel.is_empty()).map(String::from);
     let n = app.doc.sel.len();
-    let path_len = app.doc.project.data.loops.len();
+    let path_pos = app.tools.array.path.and_then(|pid| app.doc.project.data.loops.iter().position(|l| l.id == pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -332,7 +331,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.horizontal(|ui| {
                     let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
                     if ui.add(egui::Button::new(label).selected(a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
-                    ui.weak(match a.path { Some(i) if i < path_len => tr_f("shape {n}", &[("n", &(i + 1))]), _ => tr("none chosen").to_string() });
+                    ui.weak(match path_pos { Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]), None => tr("none chosen").to_string() });
                 });
                 ui.end_row();
             } else if !a.circular {
@@ -424,7 +423,8 @@ mod tests {
         let mut a = App::new(None);
         a.doc.project.data.loops.clear();
         a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = [a.doc.project.data.loops[0].id].into_iter().collect();
         a
     }
 
@@ -476,9 +476,11 @@ mod tests {
     fn copies_follow_a_path_and_turn_with_it() {
         let mut a = app_with_rect();
         // an L-shaped open path: 100 along X, then 100 up
-        let l = shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
+        let mut l = shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
+        l.id = putiacnc_core::ids::fresh(&mut a.doc.project.data);
+        let path_id = l.id;
         a.doc.project.data.loops.push(l);
-        a.tools.array.along = true; a.tools.array.path = Some(1); a.tools.array.pcount = 3.0; a.tools.array.rotate = true;
+        a.tools.array.along = true; a.tools.array.path = Some(path_id); a.tools.array.pcount = 3.0; a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.project.data.loops.len(), 5);
         // the last copy sits at the path's end and has turned a quarter turn
@@ -497,9 +499,10 @@ mod tests {
     #[test]
     fn nothing_selected_or_too_many_is_refused() {
         let mut a = app_with_rect();
+        let id = a.doc.project.data.loops[0].id;
         a.doc.sel.clear();
         assert!(a.array_selection().is_some());
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [id].into_iter().collect();
         a.tools.array.cols = 100.0; a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));
         assert_eq!(a.doc.project.data.loops.len(), 1);

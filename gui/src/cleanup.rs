@@ -16,7 +16,7 @@ impl App {
     pub fn clean_scope(&self) -> std::collections::BTreeSet<usize> {
         let d = &self.doc.project.data;
         let all: Vec<usize> = if self.doc.sel.is_empty() { (0..d.loops.len()).collect() } else { putiacnc_core::ids::positions(d, &self.doc.sel) };
-        all.into_iter().filter(|&i| !self.loop_locked(d.loops[i].id) && !self.loop_hidden(d.loops[i].id)).collect()
+        all.into_iter().filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i])).collect()
     }
 
     /// The shapes Simplify may change: the cleaning scope without the letters of placed text (they stay as the font draws them).

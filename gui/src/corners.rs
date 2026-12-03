@@ -38,10 +38,18 @@ impl App {
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let d = &mut self.doc.project.data;
-        let mut texts: Vec<i64> = changes.iter().filter_map(|(id, _)| d.loops.iter().find(|l| l.id == *id).and_then(|l| l.grp)).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
+        let mut by_id: std::collections::HashMap<u64, putiacnc_core::model::LoopData> = changes.into_iter().collect();
+        let mut texts: Vec<i64> = Vec::new();
+        for l in &mut d.loops {
+            if let Some(r) = by_id.remove(&l.id) {
+                if let Some(g) = l.grp.filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())) {
+                    texts.push(g);
+                }
+                *l = r;
+            }
+        }
         texts.sort_unstable();
         texts.dedup();
-        for (id, r) in changes { if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) { *l = r; } }
         for g in &texts {
             for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) { l.grp = None; }
             d.groups.retain(|x| x.id != *g);

@@ -399,18 +399,24 @@ impl App {
     pub fn sel_in_group(&self) -> bool { putiacnc_core::selection::in_group(&self.doc.project.data, &self.doc.sel) }
 
     pub fn expand_text_selection(&mut self) {
-        let all: Vec<u64> = self.doc.sel.iter().flat_map(|&i| self.text_siblings(i)).collect();
+        let seed: Vec<u64> = self.doc.sel.iter().copied().collect();
+        let all = self.doc.unit_of(&seed);
         self.doc.sel.extend(all);
     }
 
     /// The group of the letters when the selection is one placed text (or part of it).
     pub fn selected_text(&self) -> Option<i64> {
+        if self.doc.sel.is_empty() { return None; }
         let d = &self.doc.project.data;
         let mut gid = None;
-        for &i in &self.doc.sel {
-            let g = d.loops.iter().find(|l| l.id == i)?.grp?;
+        let mut matched = 0usize;
+        for l in &d.loops {
+            if !self.doc.sel.contains(&l.id) { continue; }
+            matched += 1;
+            let g = l.grp?;
             if *gid.get_or_insert(g) != g { return None; }
         }
+        if matched != self.doc.sel.len() { return None; }
         let g = gid?;
         d.groups.iter().find(|x| x.id == g).and_then(|x| x.text.as_ref()).map(|_| g)
     }

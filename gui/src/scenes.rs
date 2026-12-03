@@ -414,13 +414,14 @@ impl App {
             d.act = id;
         }
         if (s.show_history.as_deref() == Some("demo") || s.demo_edits) && !a.doc.project.data.loops.is_empty() {
+            let id0 = a.doc.project.data.loops[0].id;
             a.doc.hist.record(&a.doc.project.data);
-            putiacnc_core::objects::set_name(&mut a.doc.project.data, &[0], "Outer edge");
+            putiacnc_core::objects::set_name(&mut a.doc.project.data, &[id0], "Outer edge");
             a.doc.hist.record(&a.doc.project.data);
             shapes::translate(&mut a.doc.project.data.loops[0], 12.0, 0.0);
             if let Some(&op) = a.doc.project.data.loops[0].ops.first() {
                 a.doc.hist.record(&a.doc.project.data);
-                shapes::edit_operation_shapes(&mut a.doc.project.data, &[0].into_iter().collect(), op, shapes::Membership::Remove);
+                shapes::edit_operation_shapes(&mut a.doc.project.data, &[id0].into_iter().collect(), op, shapes::Membership::Remove);
             }
             a.touch();
         }
@@ -439,7 +440,7 @@ impl App {
         if s.show_prefs { a.ui.win.prefs = true; }
         if s.show_array { a.tools.array.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
         if let Some(i) = s.array_path {
-            a.tools.array.along = true; a.tools.array.path = Some(i);
+            a.tools.array.along = true; a.tools.array.path = a.doc.project.data.loops.get(i).map(|l| l.id);
             a.doc.sel = a.doc.project.data.loops.first().map(|l| l.id).into_iter().collect();
         }
         if s.show_corners { a.tools.corners.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
@@ -462,6 +463,7 @@ impl App {
                 "corners" => { a.doc.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.tools.corners.open = true; }
                 _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.tools.array.open = true; a.tools.array.cols = 1.0; a.tools.array.rows = 1.0; }
             }
+            putiacnc_core::ids::normalize(&mut a.doc.project.data);
             a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
             a.canvas.preview_on = false;
             match which.as_str() {
@@ -480,6 +482,7 @@ impl App {
                 for x in [30.0, 60.0, 90.0] { a.doc.project.data.loops.push(shapes::new_point([x, 30.0], 0)); }
                 a.canvas.mode = Mode::Point;
             } else { a.canvas.mode = Mode::Polygon; }
+            putiacnc_core::ids::normalize(&mut a.doc.project.data);
             a.doc.sel.clear();
         }
         if let Some(text) = &s.show_text {
@@ -582,6 +585,7 @@ impl App {
                 d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
                 d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
                 d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
+                putiacnc_core::ids::normalize(d);
                 if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
                 a.bump_edit_ver();
             }

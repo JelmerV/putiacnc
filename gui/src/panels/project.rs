@@ -420,7 +420,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let mut act_eye: Option<(i64, bool)> = None;
         let hidden_now = d.hidden_ops.clone();
         // operations that own a selected shape get an outline; the list scrolls to the first one when the selection changes
-        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel.iter().any(|&k| d.loops.iter().find(|l| l.id == k).is_some_and(|l| l.uses_operation(o.id)))).map(|o| o.id).collect();
+        let sel_ops: std::collections::HashSet<i64> = if sel.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            d.loops.iter().filter(|l| sel.contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect()
+        };
+        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel_ops.contains(&o.id)).map(|o| o.id).collect();
         let hi_key = egui::Id::new("op_highlight_prev");
         let hi_prev: Vec<i64> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
         let scroll_key = egui::Id::new("op_scroll_target");
@@ -582,8 +587,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 if !matches!(p.kind.as_str(), "relief" | "photo") {
                     let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
                     let shared = loops.iter().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
-                    let to_add = sel.iter().any(|&k| loops.iter().find(|l| l.id == k).is_some_and(|l| !l.uses_operation(id)));
-                    let to_remove = sel.iter().any(|&k| loops.iter().find(|l| l.id == k).is_some_and(|l| l.uses_operation(id)));
+                    let to_add = loops.iter().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
+                    let to_remove = loops.iter().any(|l| sel.contains(&l.id) && l.uses_operation(id));
                     if shared>0 {ui.weak(tr_n(shared as u64,"{n} shared shape: edits update every linked operation","{n} shared shapes: edits update every linked operation"));}
                     ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
                         ui.weak(tr_n(mine as u64, "{n} shape", "{n} shapes"));

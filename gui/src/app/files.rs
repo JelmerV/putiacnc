@@ -8,8 +8,24 @@ const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
 impl App {
     pub fn open(&mut self, path: &str) {
         self.ui.error = None;
-        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| load_project(&s)) {
-            Ok(p) => { self.doc.project = p; self.reset_after_load(); crate::prefs::push_recent(&mut self.ui.prefs.recent, path); self.restore_workspace(path); self.doc.saved_data = Some(self.doc.project.data.clone()); }
+        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| {
+            let tab_note = putiacnc_core::machines::old_tab_note(&s);
+            load_project(&s).map(|p| (p, tab_note))
+        }) {
+            Ok((p, tab_note)) => {
+                self.doc.project = p;
+                self.reset_after_load();
+                if let Some(note) = tab_note {
+                    let msg = match &self.ui.error {
+                        Some(prev) => format!("{prev} {note}"),
+                        None => note,
+                    };
+                    self.say(crate::app::Level::Warning, msg);
+                }
+                crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
+                self.restore_workspace(path);
+                self.doc.saved_data = Some(self.doc.project.data.clone());
+            }
             Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.ui.prefs.recent.retain(|r| r != path); }
         }
     }
@@ -622,5 +638,24 @@ mod project_name_tests {
             std::fs::remove_file(saved).unwrap();
             std::fs::remove_file(other.with_extension("putia")).unwrap();
         }
+    }
+
+    #[test]
+    fn opening_legacy_tab_anchors_shows_warning_and_normalized_saved_data() {
+        let mut a = App::new(None);
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/data/old_tab_anchors.project.json");
+        a.open(&path.display().to_string());
+        assert_eq!(a.ui.banner_level.as_ref().map(|(l, _)| *l), Some(Level::Warning));
+        assert!(
+            a.ui.error.as_deref().is_some_and(|e| e.contains("Outer profile")),
+            "expected warning banner naming Outer profile, got: {:?}",
+            a.ui.error
+        );
+        let saved = a.doc.saved_data.as_ref().expect("saved_data set on open");
+        assert!(
+            putiacnc_core::changes::diff(saved, &a.doc.project.data).is_empty(),
+            "saved_data taken after normalize must report no changes on a freshly opened file"
+        );
     }
 }

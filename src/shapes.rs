@@ -1391,7 +1391,8 @@ impl GroupCopies {
     /// Call before each batch of copies (each step of an array).
     pub fn next_batch(&mut self) { self.map.clear(); }
     pub fn apply(&mut self, l: &mut LoopData) {
-        // a copy is not an original of its original's live array (it would make copies of its own)
+        // a copy gets a fresh id of its own and is not an original of its original's live array
+        l.id = 0;
         l.arr = None;
         if let Some(g) = l.ug {
             let next = &mut self.next;

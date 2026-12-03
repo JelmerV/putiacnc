@@ -16,6 +16,7 @@ pub fn unit_of(d: &ProjectData, seed: &[u64]) -> Vec<u64> {
     loop {
         let texts: Vec<i64> = loops_of(d, &set).filter_map(|l| l.grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         let ugs: Vec<i64> = loops_of(d, &set).filter_map(|l| l.ug).collect();
+        if texts.is_empty() && ugs.is_empty() { break; }
         let before = set.len();
         for l in d.loops.iter() {
             if l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g)) { set.insert(l.id); }
@@ -27,8 +28,16 @@ pub fn unit_of(d: &ProjectData, seed: &[u64]) -> Vec<u64> {
 
 /// The selection is exactly one group already, so grouping it again would change nothing.
 pub fn is_whole_group(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
-    let ugs: BTreeSet<Option<i64>> = loops_of(d, sel).map(|l| l.ug).collect();
-    ugs.len() == 1 && ugs.iter().next().is_some_and(|g| g.is_some())
+    let mut group: Option<i64> = None;
+    for l in loops_of(d, sel) {
+        let Some(g) = l.ug else { return false };
+        match group {
+            None => group = Some(g),
+            Some(prev) if prev != g => return false,
+            Some(_) => {}
+        }
+    }
+    group.is_some()
 }
 
 /// Some selected shape is in a user group.
@@ -36,11 +45,19 @@ pub fn in_group(d: &ProjectData, sel: &BTreeSet<u64>) -> bool { loops_of(d, sel)
 
 /// How many separate things the selection holds: a placed text or a group counts once, however many shapes it has.
 pub fn unit_count(d: &ProjectData, sel: &BTreeSet<u64>) -> usize {
-    let mut left: BTreeSet<u64> = sel.clone();
     let mut n = 0;
-    while let Some(&i) = left.iter().next() {
-        for k in unit_of(d, &[i]) { left.remove(&k); }
-        left.remove(&i);
+    let mut grouped = BTreeSet::new();
+    let mut found = 0usize;
+    for l in &d.loops {
+        if !sel.contains(&l.id) { continue; }
+        found += 1;
+        let in_text = l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()));
+        if in_text || l.ug.is_some() { grouped.insert(l.id); } else { n += 1; }
+    }
+    n += sel.len().saturating_sub(found);
+    while let Some(&i) = grouped.iter().next() {
+        for k in unit_of(d, &[i]) { grouped.remove(&k); }
+        grouped.remove(&i);
         n += 1;
     }
     n

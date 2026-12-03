@@ -11,9 +11,11 @@ fn project()->ProjectFile {
 fn independent_geometry(p:&ProjectFile)->ProjectFile {
     let mut p=p.clone();
     let mut loops=Vec::new();let mut indices=std::collections::BTreeMap::new();
-    for (i,l) in p.data.loops.iter().enumerate(){for &id in &l.ops{let mut copy=l.clone();copy.set_operation(id);indices.insert((i,id),loops.len());loops.push(copy);}}
-    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.s=loops[indices[&(p.data.loops.iter().position(|l|l.id==t.s).unwrap(),op.id)]].id;}}}
-    p.data.loops=loops;p
+    for (i,l) in p.data.loops.iter().enumerate(){for &id in &l.ops{let mut copy=l.clone();copy.id=0;copy.set_operation(id);indices.insert((i,id),loops.len());loops.push(copy);}}
+    let old_loops=std::mem::replace(&mut p.data.loops,loops);
+    putiacnc_core::ids::normalize(&mut p.data);
+    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.s=p.data.loops[indices[&(old_loops.iter().position(|l|l.id==t.s).unwrap(),op.id)]].id;}}}
+    p
 }
 #[test]
 fn sharing_generates_both_operations_and_edits_update_both() {

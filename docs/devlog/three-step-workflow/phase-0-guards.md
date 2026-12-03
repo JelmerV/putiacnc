@@ -1,6 +1,6 @@
 # Phase 0: guards
 
-[Index](../README.md) · [Specification](spec.md)
+[Index](../README.md) · [Specification](spec.md) · [Next: phase 1](phase-1-shape-ids.md)
 
 Phase 0 finished the sprint guards: history now classifies every project field as drawing, rest or view; compound drawing-and-operation steps are atomic under both undo scopes; mirrored shapes keep the start point; and the two authorized golden cases pin the current live-array and mirrored-start behavior. No existing G-code golden changed.
 
@@ -26,9 +26,13 @@ The history unit tests cover Delete, Mirror and Rotate of shapes carrying manual
 
 ## Performance baseline
 
-### Pending orchestrator measurement
+Measured on `93b6c4a` via three back-to-back runs of `cargo test -p putiacnc-gui --release frame_times_2d_at_scale -- --ignored --nocapture` on Linux 6.18.65, 2-vCPU Intel(R) Xeon(R) CPU @ 2.30GHz (5,000 shapes, 505,000 moves):
 
-The reproducible phase 0 protocol is `cargo test -p putiacnc-gui --release frame_times_2d_at_scale -- --ignored --nocapture`, run three times back-to-back on the same host. The release ceilings are 5,000 shapes at rest at most 33 ms, updating at most 40 ms and all selected at most 40 ms. The phase log will be updated with the measured host, commit and median-of-3 results after the orchestrator runs the protocol.
+| Metric (5,000 shapes) | Run 1 | Run 2 | Run 3 | Median of 3 |
+|---|---:|---:|---:|---:|
+| `at rest` | 31.5 ms | 37.9 ms | 32.4 ms | **32.4 ms** |
+| `updating` | 30.5 ms | 46.4 ms | 54.3 ms | **46.4 ms** |
+| `all selected` | 43.2 ms | 49.7 ms | 48.5 ms | **48.5 ms** |
 
 ## Deviations and traps
 
@@ -37,4 +41,4 @@ The reproducible phase 0 protocol is `cargo test -p putiacnc-gui --release frame
 
 ## Next
 
-Phase 1 adds stable shape ids and id-invariant manual-tab cache keys.
+[Phase 1](phase-1-shape-ids.md) adds stable shape ids and id-invariant manual-tab cache keys.

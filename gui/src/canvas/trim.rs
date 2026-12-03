@@ -13,7 +13,7 @@ fn trim_hover_doc(doc: &crate::app::Document, trim_extend: bool, w: [f64; 2], to
     let t = loops.iter().enumerate()
         .filter(|(_, l)| !shapes::is_point(l) && (!trim_extend || !l.closed()))
         // a hidden shape cannot be seen to be trimmed, and a locked one is not to be changed
-        .filter(|(_, l)| !doc.project.data.shape_hidden(l) && !doc.loop_locked(l.id))
+        .filter(|(_, l)| !doc.project.data.shape_hidden(l) && !doc.loop_locked_ref(l))
         .map(|(i, l)| (i, l.id, shapes::dist_to_loop(l, w)))
         .filter(|(_, _, d)| *d <= tol)
         .min_by(|a, b| a.2.total_cmp(&b.2))

@@ -65,8 +65,14 @@ pub fn rows(d: &ProjectData) -> Vec<Row> {
     let mut units = Vec::new();
     for l in d.loops.iter() {
         if !seen.insert(l.id) { continue; }
-        let unit = crate::selection::unit_of(d, &[l.id]);
-        seen.extend(unit.iter().copied());
+        let in_text = l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()));
+        let unit = if in_text || l.ug.is_some() {
+            let u = crate::selection::unit_of(d, &[l.id]);
+            seen.extend(u.iter().copied());
+            u
+        } else {
+            vec![l.id]
+        };
         units.push(unit);
     }
     rows_for(d, &units)
@@ -86,9 +92,10 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
     let mut groups = 0usize;
     let mut group_no: std::collections::HashMap<i64, usize> = Default::default();
     for l in &d.loops { if let (None, Some(g)) = (l.grp, l.ug) { group_no.entry(g).or_insert_with(|| { groups += 1; groups }); } }
-    units.iter().filter(|u| !u.is_empty()).map(|unit| {
-        let loops: Vec<&LoopData> = unit.iter().filter_map(|&id| d.loops.iter().find(|l| l.id == id)).collect();
-        let first = loops[0];
+    let by_id: std::collections::HashMap<u64, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+    units.iter().filter(|u| !u.is_empty()).filter_map(|unit| {
+        let loops: Vec<&LoopData> = unit.iter().filter_map(|id| by_id.get(id).copied()).collect();
+        let first = *loops.first()?;
         let own = loops.iter().map(|l| l.name.trim()).find(|n| !n.is_empty()).map(str::to_string);
         let import = first.grp.and_then(|g| d.groups.iter().find(|x| x.id == g));
         let (kind, fallback) = if let Some(g) = import {
@@ -104,13 +111,13 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
             (k.clone(), format!("{k} {n}"))
         };
         let ops = d.ops.iter().map(|o| o.id).filter(|id| loops.iter().any(|l| l.uses_operation(*id))).collect();
-        Row {
+        Some(Row {
             shapes: unit.clone(), named: own.is_some(), label: own.unwrap_or(fallback), kind,
             hidden: loops.iter().all(|l| l.hide), locked: loops.iter().all(|l| l.lock),
             layer_hidden: loops.iter().any(|l| !d.layers.is_empty() && d.layer_hidden(d.layer_of(l))),
             layer_locked: loops.iter().any(|l| (!d.layers.is_empty() && d.layer_locked(d.layer_of(l))) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))),
             ops,
-        }
+        })
     }).collect()
 }
 
@@ -132,11 +139,13 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
 /// typed in needs its spaces); the list shows it trimmed. True when something changed.
 pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
     let name = if name.trim().is_empty() { "" } else { name };
+    let first = shapes.first().copied();
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for (k, &id) in shapes.iter().enumerate() {
-        let Some(l) = d.loops.iter_mut().find(|l| l.id == id) else { continue };
+    for l in &mut d.loops {
+        if !set.contains(&l.id) { continue; }
         // the first shape holds the name; the others of the unit lose any older one, so the row shows one name
-        let want = if k == 0 { name } else { "" };
+        let want = if Some(l.id) == first { name } else { "" };
         if l.name != want { l.name = want.to_string(); changed = true; }
     }
     changed
@@ -144,13 +153,15 @@ pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
 
 /// Hides or shows, locks or unlocks the shapes of a row. True when something changed.
 pub fn set_hidden(d: &mut ProjectData, shapes: &[u64], hidden: bool) -> bool {
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for &id in shapes { if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) { changed |= l.hide != hidden; l.hide = hidden; } }
+    for l in &mut d.loops { if set.contains(&l.id) { changed |= l.hide != hidden; l.hide = hidden; } }
     changed
 }
 pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
+    let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
-    for &id in shapes { if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) { changed |= l.lock != locked; l.lock = locked; } }
+    for l in &mut d.loops { if set.contains(&l.id) { changed |= l.lock != locked; l.lock = locked; } }
     changed
 }
 

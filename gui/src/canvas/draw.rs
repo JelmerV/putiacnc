@@ -80,7 +80,7 @@ pub(super) fn paint_alignment(ui:&Ui,app:&App,painter:&egui::Painter,view:&View)
 #[cfg(test)]mod guide_tests{
  use super::*;
  #[test]fn movement_displays_gaps_only_during_the_drag(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.doc.project.data.loops=vec![shapes::new_rect([0.0,0.0],[10.0,10.0],0.0,0),shapes::new_rect([30.0,0.0],[40.0,10.0],0.0,0)];app.doc.sel.insert(0);
+  let ctx=egui::Context::default();let mut app=App::new(None);app.doc.project.data.loops=vec![shapes::new_rect([0.0,0.0],[10.0,10.0],0.0,0),shapes::new_rect([30.0,0.0],[40.0,10.0],0.0,0)];putiacnc_core::ids::normalize(&mut app.doc.project.data);app.doc.sel.insert(app.doc.project.data.loops[0].id);
   let view=View{scale:2.0,offset:Vec2::new(10.0,100.0),origin:Pos2::ZERO};
   for moving in [true,false]{app.canvas.drag=if moving{Drag::Move{start:[0.0;2],anchor:[0.0;2],applied:[0.0;2]}}else{Drag::None};
    let out=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|paint_alignment(ui,&app,ui.painter(),&view));});

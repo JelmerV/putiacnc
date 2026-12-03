@@ -658,7 +658,7 @@ pub struct FingerSpec {
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
-    /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and it is never saved.
+    /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
     #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
     /// 1 = closed.
     #[serde(default)] pub c: u8,

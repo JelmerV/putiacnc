@@ -28,7 +28,7 @@ const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
 impl App {
     /// True when the selection holds a rectangle the fingers can be cut into.
     pub fn selection_has_rect(&self) -> bool {
-        self.doc.sel.iter().any(|&id| self.doc.project.data.loops.iter().any(|l| l.id == id && l.rc.is_some() && l.closed()))
+        self.doc.project.data.loops.iter().any(|l| self.doc.sel.contains(&l.id) && l.rc.is_some() && l.closed())
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
@@ -69,6 +69,7 @@ impl App {
         shapes::tabs_drop(&mut d.ops, &gone);
         let start = d.loops.len();
         d.loops.extend(new);
+        putiacnc_core::ids::normalize(d);
         self.doc.sel = d.loops[start..].iter().map(|l| l.id).collect();
         self.touch();
         Some(if dogs > 0 { tr_n(dogs as u64, "Fingers cut, with {n} dogbone.", "Fingers cut, with {n} dogbones.") } else { tr("Fingers cut.").into() })
@@ -94,7 +95,10 @@ impl App {
             match joints::refit(&group, t) {
                 joints::Refit::Done(ls) if ls.len() == idx.len() => {
                     let d = &mut self.doc.project.data;
-                    for (&i, l) in idx.iter().zip(ls) { let ops = d.loops[i].ops.clone(); d.loops[i] = putiacnc_core::model::LoopData { ops, ..l }; }
+                    for (&i, l) in idx.iter().zip(ls) {
+                        let (sid, ops) = (d.loops[i].id, d.loops[i].ops.clone());
+                        d.loops[i] = putiacnc_core::model::LoopData { id: sid, ops, ..l };
+                    }
                     changed = true;
                 }
                 joints::Refit::Done(_) => { for &i in &idx { self.doc.project.data.loops[i].fj = None; } }
@@ -185,7 +189,9 @@ mod tests {
         let mut a = App::new(None);
         a.doc.project.data.stock.t = 3.0;
         a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let id = a.doc.project.data.loops[0].id;
+        a.doc.sel = [id].into_iter().collect();
         assert!(a.selection_has_rect());
         let n0 = a.doc.project.data.loops[0].pts.len();
         let msg = a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.05, None).unwrap();
@@ -194,7 +200,9 @@ mod tests {
         assert_eq!(a.doc.project.data.loops[0].first_operation(), 1);
         a.do_undo();
         assert_eq!(a.doc.project.data.loops[0].pts.len(), n0);
+        assert_eq!(a.doc.project.data.loops[0].id, id);
         // slots with dogbones add reliefs
+        a.doc.sel = [id].into_iter().collect();
         let msg = a.finger_selection([Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.05, Some(3.0)).unwrap();
         assert!(msg.contains("dogbone"), "{msg}");
     }
@@ -204,10 +212,12 @@ mod tests {
         let mut a = App::new(None);
         a.doc.project.data.stock.t = 3.0;
         a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0), shapes::new_circle([5.0, 5.0], 3.0, 0)];
-        a.doc.sel = [1].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let (r_id, c_id) = (a.doc.project.data.loops[0].id, a.doc.project.data.loops[1].id);
+        a.doc.sel = [c_id].into_iter().collect();
         assert!(!a.selection_has_rect());
         assert!(a.finger_selection([Edge::Tabs; 4], 10.0, 0.0, None).unwrap().contains("Select a rectangle"));
-        a.doc.sel = [0].into_iter().collect();
+        a.doc.sel = [r_id].into_iter().collect();
         assert!(a.finger_selection([Edge::Flat; 4], 10.0, 0.0, None).unwrap().contains("at least one edge"));
         assert!(a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.0, None).unwrap().contains("do not fit"));
     }
@@ -223,17 +233,21 @@ mod tests {
         let mut a = App::new(None);
         a.doc.project.data.stock.t = 3.0;
         a.doc.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = [a.doc.project.data.loops[0].id].into_iter().collect();
         a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
+        let finger_id = a.doc.project.data.loops[0].id;
         assert!((depth_of(&a) - 3.0).abs() < 1e-6);
         a.doc.project.data.stock.t = 6.0;
         a.refit_fingers();
+        assert_eq!(a.doc.project.data.loops[0].id, finger_id, "refit keeps shape id");
         assert!((depth_of(&a) - 6.0).abs() < 1e-6, "{}", depth_of(&a));
         // the same as cutting them for 6 mm in the first place
         let mut b = App::new(None);
         b.doc.project.data.stock.t = 6.0;
         b.doc.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
-        b.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut b.doc.project.data);
+        b.doc.sel = [b.doc.project.data.loops[0].id].into_iter().collect();
         b.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
         let pts = |a: &App| a.doc.project.data.loops.iter().map(|l| l.pts.clone()).collect::<Vec<_>>();
         assert_eq!(pts(&a), pts(&b));

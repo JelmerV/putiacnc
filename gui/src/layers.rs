@@ -15,7 +15,9 @@ impl crate::app::App {
     /// Puts the selected shapes on a layer (one undo step).
     pub fn move_selection_to_layer(&mut self, id: i64) {
         self.doc.hist.record(&self.doc.project.data);
-        for &sid in &self.doc.sel { if let Some(l) = self.doc.project.data.loops.iter_mut().find(|l| l.id == sid) { l.lay = (id != 0).then_some(id); } }
+        for l in &mut self.doc.project.data.loops {
+            if self.doc.sel.contains(&l.id) { l.lay = (id != 0).then_some(id); }
+        }
         self.touch();
     }
 }

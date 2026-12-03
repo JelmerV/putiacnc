@@ -116,11 +116,15 @@ pub(super) fn resized_bbox(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2
 
 /// Position and size of the selected shapes, as a small bar over the canvas.
 pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let n = app.doc.sel.len();
-    let live: std::collections::BTreeSet<u64> = app.doc.project.data.loops.iter().map(|l| l.id).collect();
-    app.doc.sel.retain(|id| live.contains(id));
     if app.doc.sel.is_empty() || app.canvas.mode != Mode::Select { return; }
-    let info = app.sel_info();
+    let mut info = app.sel_info();
+    if info.valid_sel_count != app.doc.sel.len() {
+        let live: std::collections::HashSet<u64> = app.doc.project.data.loops.iter().map(|l| l.id).collect();
+        app.doc.sel.retain(|id| live.contains(id));
+        if app.doc.sel.is_empty() { return; }
+        info = app.sel_info();
+    }
+    let n = app.doc.sel.len();
     let Some(b) = info.bbox else { return };
     let before = app.edit_snapshot();
     let locked = info.locked;

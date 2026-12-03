@@ -108,13 +108,15 @@ fn layer_name(d: &ProjectData, l: &LoopData) -> String {
 }
 
 fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) {
+    let before_by_id: std::collections::HashMap<u64, &LoopData> = before.loops.iter().map(|l| (l.id, l)).collect();
+    let after_by_id: std::collections::HashMap<u64, &LoopData> = after.loops.iter().map(|l| (l.id, l)).collect();
     for (bi, ai) in match_shapes(&before.loops, &after.loops) {
         let mut push = |edit: ShapeEdit, text: String| out.push(Change { area: Area::Shapes, text, shape: ai, was: bi, op: None, edit: Some(edit), setting: None });
         match (bi, ai) {
             (None, Some(j)) => push(ShapeEdit::Added, tr_f("{shape} added", &[("shape", &objects::shape_label(after, j))])),
             (Some(i), None) => push(ShapeEdit::Removed, tr_f("{shape} removed", &[("shape", &objects::shape_label(before, i))])),
             (Some(i), Some(j)) => {
-                let (Some(b), Some(a)) = (before.loops.iter().find(|l| l.id == i), after.loops.iter().find(|l| l.id == j)) else { continue };
+                let (Some(&b), Some(&a)) = (before_by_id.get(&i), after_by_id.get(&j)) else { continue };
                 if b == a { continue; }
                 let name = objects::shape_label(after, j);
                 if b.pts != a.pts || b.c != a.c {
@@ -423,11 +425,12 @@ pub fn summary(all: &[Change]) -> String {
 pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<u64>, Vec<u64>) {
     let (mut now, mut back) = (Vec::new(), Vec::new());
     if before.loops == after.loops { return (now, back); }
+    let before_by_id: std::collections::HashMap<u64, &LoopData> = before.loops.iter().map(|l| (l.id, l)).collect();
+    let after_by_id: std::collections::HashMap<u64, &LoopData> = after.loops.iter().map(|l| (l.id, l)).collect();
     for (b, a) in match_shapes(&before.loops, &after.loops) {
         match (b, a) {
             (Some(i), Some(j)) => {
-                let (bl, al) = (before.loops.iter().find(|l| l.id == i), after.loops.iter().find(|l| l.id == j));
-                if bl != al { now.push(j); back.push(i); }
+                if before_by_id.get(&i) != after_by_id.get(&j) { now.push(j); back.push(i); }
             }
             (Some(i), None) => back.push(i),
             (None, Some(j)) => now.push(j),
@@ -565,5 +568,14 @@ mod tests {
         assert_eq!(m, vec![(Some(a), Some(a)), (None, Some(1000)), (Some(b), Some(b)), (Some(c), Some(c))]);
         let (now, back) = affected(&d, &e);
         assert_eq!((now, back), (vec![1000, c], vec![c]));
+    }
+
+    #[test]
+    fn shapes_reordered_give_no_moved_added_or_removed() {
+        let d = project();
+        let mut e = d.clone();
+        e.loops.reverse();
+        assert!(diff(&d, &e).is_empty(), "reordering alone is no shape change: {:?}", diff(&d, &e));
+        assert_eq!(affected(&d, &e), (vec![], vec![]));
     }
 }
