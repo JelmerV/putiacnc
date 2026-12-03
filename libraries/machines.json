@@ -260,6 +260,28 @@
    "post": "builtin:grbl"
   },
   {
+   "maker": "Sienci",
+   "model": "LongMill MK3 30x30",
+   "x": 812.8,
+   "y": 812.8,
+   "z": 129.54,
+   "rigid": "medium",
+   "source": "https://sienci.com/product/longmill-mk3-30x30/",
+   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 32 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. Stiffness medium is our own estimate, not the maker's: 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers. The LongMill MK3 Beginners Kit is this same 30x30 machine with an AutoSpin T1 router, a dust shoe, an AutoZero touch plate and a starter end mill set added, so it has no separate entry. Published figures, not tested on the machine.",
+   "post": "builtin:grblhal"
+  },
+  {
+   "maker": "Sienci",
+   "model": "LongMill MK3 48x30",
+   "x": 1244.6,
+   "y": 812.8,
+   "z": 129.54,
+   "rigid": "medium",
+   "source": "https://sienci.com/product/longmill-mk3-48x30/",
+   "note": "Converted from the maker's inches (1 in = 25.4 mm): X and Y working area 49 x 32 in, Z maximum travel 5.1 in (the Z clearance under the gantry is 4.6 in, not the travel). The controller is an SLB-LITE with grblHAL firmware, hence the grblHAL post. The maker publishes no top speed and no spindle speed on this page, so rapid and rpm_max are left out (the page quotes cutting speeds of up to 275 in/min, which is a cutting speed, not a rapid rate). No spindle comes with the machine: the mount takes a 65 mm router or an 80 mm spindle, and the router is sold separately. Stiffness medium is our own estimate, not the maker's: 15 mm profiled linear rails on all axes and closed-loop NEMA 23 steppers. Published figures, not tested on the machine.",
+   "post": "builtin:grblhal"
+  },
+  {
    "maker": "VEVOR",
    "model": "3018 (60W)",
    "x": 300,
