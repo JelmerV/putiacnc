@@ -114,6 +114,12 @@ pub(super) fn resized_bbox(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2
     n
 }
 
+/// The X/Y/W/H fields of the selection bar: wider than the 66 of a stock length field and closer to their labels and to each other, so
+/// that a long inch value (`1 63/64`, `10.1875`) reads at its full size; the smaller gaps give back part of the extra width.
+const SEL_FIELD: [f32; 2] = [74.0, 26.0];
+const SEL_LABEL_GAP: f32 = 2.0;
+const SEL_FIELD_GAP: f32 = 6.0;
+
 /// Position and size of the selected shapes, as a small bar over the canvas.
 pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let n = app.doc.sel.len();
@@ -141,17 +147,17 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 crate::widgets::anchor_picker(ui, &mut app.canvas.selection_anchor);
                 let field = |ui: &mut Ui, label: &str, v: &mut f64, lo: f64, hi: f64| -> bool {
                     ui.label(label);
-                    ui.add_space(4.0); // as far from its field as the labels in the Stock panel
-                    crate::widgets::why_ui(ui.add_enabled_ui(!locked, |ui| crate::widgets::len(ui, [66.0, 24.0], v, lo, hi, 0.25, 2, "").changed()), locked.then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing"))).inner
+                    ui.add_space(SEL_LABEL_GAP); // close to its field: the fields are wide enough to read while the row stays compact
+                    crate::widgets::why_ui(ui.add_enabled_ui(!locked, |ui| crate::widgets::len(ui, SEL_FIELD, v, lo, hi, 0.25, 2, "").changed()), locked.then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing"))).inner
                 };
                 geom |= field(ui, "X", &mut x, -100000.0, 100000.0);
-                ui.add_space(10.0);
+                ui.add_space(SEL_FIELD_GAP);
                 geom |= field(ui, "Y", &mut y, -100000.0, 100000.0);
-                ui.add_space(10.0);
+                ui.add_space(SEL_FIELD_GAP);
                 let wc = field(ui, "W", &mut w, 0.01, 100000.0);
                 if wc && app.canvas.selection_aspect_lock && b[2] - b[0] > 1e-9 { h = w * (b[3] - b[1]) / (b[2] - b[0]); }
                 geom |= wc;
-                ui.add_space(10.0);
+                ui.add_space(SEL_FIELD_GAP);
                 let hc = field(ui, "H", &mut h, 0.01, 100000.0);
                 if hc && app.canvas.selection_aspect_lock && b[3] - b[1] > 1e-9 { w = h * (b[2] - b[0]) / (b[3] - b[1]); }
                 geom |= hc;
@@ -279,7 +285,8 @@ mod aspect_field_tests {
                 for shape in out.shapes {
                     if let egui::Shape::Text(t) = shape.shape {
                         if t.galley.text() == label {
-                            point = Some(t.pos + Vec2::new(t.galley.size().x + 8.0 + 66.0 - 8.0, 4.0));
+                            // the label, the bar's 4 px item spacing and SEL_LABEL_GAP, then near the right of the field: its up arrow
+                            point = Some(t.pos + Vec2::new(t.galley.size().x + 4.0 + SEL_LABEL_GAP + SEL_FIELD[0] - 8.0, 4.0));
                         }
                     }
                 }

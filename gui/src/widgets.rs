@@ -130,6 +130,21 @@ fn stepped(v: f64, step: f64, direction: f64, lo: f64, hi: f64) -> f64 {
     (((v + direction * step) * 1e9).round() / 1e9).clamp(lo, hi)
 }
 
+/// How long a step arrow must be held before it starts repeating, and how often it steps after that (seconds).
+const HOLD_DELAY: f64 = 0.4;
+const HOLD_REPEAT: f64 = 0.08;
+
+/// One arrow of a number field being held down: when it was pressed, how many steps it has taken since, and whether the
+/// pointer left it while still down (so it must not repeat again for this press).
+#[derive(Clone, Copy)]
+struct ArrowHold { pressed: f64, steps: u32, stopped: bool }
+
+/// The steps a step arrow has taken `held` seconds after it was pressed: one at once, then one every [`HOLD_REPEAT`] once
+/// [`HOLD_DELAY`] has passed. Pure, so the press-and-hold timing can be tested without a pointer.
+fn hold_steps_at(held: f64) -> u32 {
+    if held < HOLD_DELAY { 1 } else { 2 + ((held - HOLD_DELAY) / HOLD_REPEAT) as u32 }
+}
+
 /// A length field: `v` is in mm, the field shows and takes mm or inches as the Display units say. `lo`, `hi`, `speed` and `dec` are
 /// given for mm; in inches the field gets two more decimals (a thousandth of an inch is 0.0254 mm).
 #[allow(clippy::too_many_arguments)] // Standard numeric widget signature matching widgets::num_with
@@ -247,6 +262,16 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
             ui.data_mut(|d| {d.insert_temp(edit_id,text.clone());d.insert_temp(id.with("orig"),text);});
         }
     }
+    // Pressing an arrow steps at once; holding it repeats after HOLD_DELAY. A step is applied on the press (not the release), so a quick
+    // click still changes the value exactly once and a release never adds a second step.
+    let apply_steps = |ui: &mut Ui, resp: &mut Response, v: &mut f64, editing: &mut Option<String>, steps: f64| {
+        let base = editing.as_deref().and_then(|t| match unit_mm { Some(k) => parse_length(t, k), None => parse_number(t) }).unwrap_or(*v);
+        let next = stepped(base, step, steps, lo, hi);
+        if next != *v { *v = next; resp.mark_changed(); }
+        ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
+        ui.memory_mut(|m| m.surrender_focus(id.with("te")));
+        *editing = None;
+    };
     let mut arrow_clicked = false;
     for (up, direction) in [(true, 1.0), (false, -1.0)] {
         let ar = if up { egui::Rect::from_min_max(arrows.min, egui::pos2(arrows.right(), arrows.center().y)) }
@@ -257,16 +282,43 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
         let c = ar.center();
         let dy = if up { -1.0 } else { 1.0 };
         ui.painter().add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.0, -dy), c + egui::vec2(3.0, -dy), c + egui::vec2(0.0, 2.0 * dy)], vis.fg_stroke.color, egui::Stroke::NONE));
-        if a.on_hover_text(format!("{} {step}", if up { "+" } else { "−" })).clicked() {
-            let base = editing.as_deref().and_then(|t| match unit_mm { Some(k) => parse_length(t, k), None => parse_number(t) }).unwrap_or(*v);
-            let shift=ui.input(|i|i.events.iter().rev().find_map(|event|match event {
-                egui::Event::PointerButton{button:egui::PointerButton::Primary,pressed:false,modifiers,..}=>Some(modifiers.shift),_=>None,
+        let a = a.on_hover_text(format!("{} {step}", if up { "+" } else { "−" }));
+        let hold_id = a.id.with("hold");
+        let held = ui.data(|d| d.get_temp::<ArrowHold>(hold_id));
+        // read every context value before taking the data or memory lock (nesting the two deadlocks)
+        let (down, pos, has_pointer, focused, shift, now) = ui.input(|i| (i.pointer.primary_down(), i.pointer.interact_pos(), i.pointer.has_pointer(), i.focused, i.modifiers.shift, i.time));
+        let pointer_over = has_pointer && pos.is_some_and(|p| ar.contains(p));
+        let per = direction * if shift { 10.0 } else { 1.0 };
+        if a.is_pointer_button_down_on() && pointer_over && held.is_none() {
+            // a new press on this arrow: one step at once, then the repeats begin after HOLD_DELAY
+            apply_steps(ui, &mut resp, v, &mut editing, per);
+            ui.data_mut(|d| d.insert_temp(hold_id, ArrowHold { pressed: now, steps: 1, stopped: false }));
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(HOLD_DELAY));
+            arrow_clicked = true;
+        } else if let Some(h) = held {
+            if h.stopped || !(down && pointer_over && focused) {
+                // released, or the pointer (or the window's focus) left this arrow: no more repeats for this press
+                if down { ui.data_mut(|d| d.insert_temp(hold_id, ArrowHold { stopped: true, ..h })); }
+                else { ui.data_mut(|d| d.remove::<ArrowHold>(hold_id)); }
+                arrow_clicked = true;
+            } else {
+                let elapsed = now - h.pressed;
+                let due = hold_steps_at(elapsed);
+                if due > h.steps {
+                    apply_steps(ui, &mut resp, v, &mut editing, per * f64::from(due - h.steps));
+                    arrow_clicked = true;
+                }
+                let steps = h.steps.max(due);
+                ui.data_mut(|d| d.insert_temp(hold_id, ArrowHold { pressed: h.pressed, steps, stopped: false }));
+                let next_at = if steps <= 1 { HOLD_DELAY } else { HOLD_DELAY + HOLD_REPEAT * (f64::from(steps) - 1.0) };
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((next_at - elapsed).max(0.001)));
+            }
+        } else if a.clicked() {
+            // a click whose press frame we did not see (press and release in one frame, or keyboard activation): step once
+            let shift = ui.input(|i| i.events.iter().rev().find_map(|event| match event {
+                egui::Event::PointerButton { button: egui::PointerButton::Primary, pressed: false, modifiers, .. } => Some(modifiers.shift), _ => None,
             }).unwrap_or(i.modifiers.shift));
-            let next = stepped(base, step, direction * if shift {10.0} else {1.0}, lo, hi);
-            if next != *v { *v = next; resp.mark_changed(); }
-            ui.data_mut(|d| { d.remove::<String>(edit_id); d.remove::<String>(id.with("orig")); d.remove::<f64>(id.with("original_value")); d.remove::<bool>(id.with("first")); });
-            ui.memory_mut(|m| m.surrender_focus(id.with("te")));
-            editing = None;
+            apply_steps(ui, &mut resp, v, &mut editing, direction * if shift { 10.0 } else { 1.0 });
             arrow_clicked = true;
         }
     }
@@ -281,7 +333,8 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
         let first = ui.data(|d| d.get_temp::<bool>(id.with("first"))).unwrap_or(true);
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
-        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).horizontal_align(Align::RIGHT).margin(egui::vec2(6.0, 2.0)).desired_width((text_rect.width() - 12.0).max(10.0)));
+        let edit_font = egui::TextStyle::Small.resolve(ui.style());
+        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).font(edit_font).horizontal_align(Align::RIGHT).margin(egui::vec2(4.0, 2.0)).desired_width((text_rect.width() - 8.0).max(10.0)));
         out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
@@ -724,7 +777,11 @@ mod tab_tests {
         fn new() -> Self { Rig { ctx: egui::Context::default(), vals: [1.0, 2.0, 3.0], ids: vec![], rects: vec![], time: 0.0, button: None } }
         fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
             self.time += 0.1;
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(self.time), events, modifiers, ..Default::default() };
+            self.frame_at(self.time, events, modifiers);
+        }
+        fn frame_at(&mut self, time: f64, events: Vec<Event>, modifiers: Modifiers) {
+            self.time = time;
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(time), events, modifiers, ..Default::default() };
             let (vals, ids, rects, button) = (&mut self.vals, &mut self.ids, &mut self.rects, &mut self.button);
             let _ = self.ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
@@ -749,6 +806,65 @@ mod tab_tests {
             self.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed: false, repeat: false, modifiers: m }], m);
             self.settle(m);
         }
+    }
+
+    /// A step arrow steps once at once, and again every HOLD_REPEAT after HOLD_DELAY while it is held.
+    #[test]
+    fn held_arrows_step_after_the_initial_delay() {
+        assert_eq!(hold_steps_at(0.0), 1);
+        assert_eq!(hold_steps_at(HOLD_DELAY - 0.001), 1);
+        assert_eq!(hold_steps_at(HOLD_DELAY), 2);
+        assert_eq!(hold_steps_at(HOLD_DELAY + HOLD_REPEAT - 0.001), 2);
+        assert_eq!(hold_steps_at(HOLD_DELAY + HOLD_REPEAT), 3);
+        assert_eq!(hold_steps_at(HOLD_DELAY + 10.0 * HOLD_REPEAT), 12);
+    }
+
+    #[test]
+    fn a_quick_arrow_click_steps_once_and_holding_repeats() {
+        let mut r = Rig::new();
+        set_number_step(&r.ctx, 0.1);
+        r.settle(Modifiers::NONE);
+        let arrow = r.rects[0].right_top() + egui::vec2(-8.0, 6.0);
+        let press = |p: Pos2, pressed: bool| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        // one quick click: down and up in separate frames, then a release
+        r.frame_at(1.0, vec![Event::PointerMoved(arrow), press(arrow, true)], Modifiers::NONE);
+        r.frame_at(1.1, vec![press(arrow, false)], Modifiers::NONE);
+        assert_eq!(r.vals[0], 1.1);
+        assert!(!r.editing(0), "an arrow must not start the text editor");
+        // a hold: the press steps at once, the next step comes after HOLD_DELAY, then every HOLD_REPEAT
+        r.frame_at(2.0, vec![Event::PointerMoved(arrow), press(arrow, true)], Modifiers::NONE);
+        assert_eq!(r.vals[0], 1.2);
+        r.frame_at(2.0 + HOLD_DELAY * 0.5, vec![], Modifiers::NONE);
+        assert_eq!(r.vals[0], 1.2, "no repeat before the delay");
+        r.frame_at(2.0 + HOLD_DELAY + HOLD_REPEAT * 1.5, vec![], Modifiers::NONE);
+        assert_eq!(r.vals[0], 1.4, "two repeats after the delay");
+        r.frame_at(2.0 + HOLD_DELAY + HOLD_REPEAT * 10.5, vec![], Modifiers::NONE);
+        assert_eq!(r.vals[0], 2.3);
+        r.frame_at(3.0, vec![press(arrow, false)], Modifiers::NONE);
+        assert_eq!(r.vals[0], 2.3, "releasing must not step again");
+        // leaving the arrow while still down stops the repeats
+        r.frame_at(4.0, vec![Event::PointerMoved(arrow), press(arrow, true)], Modifiers::NONE);
+        assert_eq!(r.vals[0], 2.4);
+        r.frame_at(4.1, vec![Event::PointerMoved(Pos2::new(350.0, 250.0))], Modifiers::NONE);
+        r.frame_at(5.0, vec![], Modifiers::NONE);
+        assert_eq!(r.vals[0], 2.4, "a pointer that left the arrow must not keep repeating");
+        r.frame_at(5.1, vec![Event::PointerButton { pos: Pos2::new(350.0, 250.0), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        assert_eq!(r.vals[0], 2.4);
+    }
+
+    #[test]
+    fn holding_an_arrow_with_shift_uses_ten_steps() {
+        let mut r = Rig::new();
+        set_number_step(&r.ctx, 1.0);
+        r.settle(Modifiers::NONE);
+        let arrow = r.rects[0].right_top() + egui::vec2(-8.0, 6.0);
+        let press = |p: Pos2, pressed| Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::SHIFT };
+        r.frame_at(1.0, vec![Event::PointerMoved(arrow), press(arrow, true)], Modifiers::SHIFT);
+        assert_eq!(r.vals[0], 11.0);
+        r.frame_at(1.0 + HOLD_DELAY + HOLD_REPEAT * 0.5, vec![], Modifiers::SHIFT);
+        assert_eq!(r.vals[0], 21.0);
+        r.frame_at(1.5, vec![press(arrow, false)], Modifiers::SHIFT);
+        assert_eq!(r.vals[0], 21.0);
     }
 
     #[test]
