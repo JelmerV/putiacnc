@@ -281,7 +281,8 @@ pub fn num_with(ui: &mut Ui, size: [f32; 2], v: &mut f64, lo: f64, hi: f64, _spe
         let first = ui.data(|d| d.get_temp::<bool>(id.with("first"))).unwrap_or(true);
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
-        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).horizontal_align(Align::RIGHT).margin(egui::vec2(6.0, 2.0)).desired_width((text_rect.width() - 12.0).max(10.0)));
+        let edit_font = egui::TextStyle::Small.resolve(ui.style());
+        let out = child.add(egui::TextEdit::singleline(&mut text).id(te_id).font(edit_font).horizontal_align(Align::RIGHT).margin(egui::vec2(4.0, 2.0)).desired_width((text_rect.width() - 8.0).max(10.0)));
         out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
