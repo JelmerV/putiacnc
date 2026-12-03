@@ -43,7 +43,8 @@ fn coaster(d: &mut ProjectData) {
     let (vbit, flat) = (tool(d, "60° V-bit (1/4″)").id.clone(), tool(d, "1/8″ flat end mill").id.clone());
     let star = shapes::new_polygon([60.0, 60.0], 34.0, std::f64::consts::FRAC_PI_2, 8, Some(0.55), 0).unwrap();
     d.loops.push(star);
-    let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     shapes::add_operation(d, &sel, "inlay");
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     for o in d.ops.iter_mut() { o.p.depth = 4.0; o.p.tool = vbit.clone(); o.p.tool2 = Some(flat.clone()); }

@@ -28,7 +28,7 @@ const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
 impl App {
     /// True when the selection holds a rectangle the fingers can be cut into.
     pub fn selection_has_rect(&self) -> bool {
-        self.doc.sel.iter().any(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed()))
+        self.doc.sel.iter().any(|&id| self.doc.project.data.loops.iter().any(|l| l.id == id && l.rc.is_some() && l.closed()))
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
@@ -40,7 +40,8 @@ impl App {
     /// [`Self::finger_selection`] with the dogbones stopping `undercut` mm short of the slot corners, for a press fit.
     pub fn finger_selection_with(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>, undercut: f64) -> Option<String> {
         let depth = self.doc.project.data.stock.t;
-        let idx: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.rc.is_some() && l.closed())).collect();
+        let idx: Vec<usize> = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel).into_iter()
+            .filter(|&i| { let l = &self.doc.project.data.loops[i]; l.rc.is_some() && l.closed() }).collect();
         if idx.is_empty() { return Some(tr("Select a rectangle first.").into()); }
         if edges.iter().all(|e| *e == Edge::Flat) { return Some(tr("Choose Tabs or Slots for at least one edge.").into()); }
         let mut next_id = self.doc.project.data.loops.iter().filter_map(|l| l.fj.as_ref().map(|s| s.id)).max().unwrap_or(0);
@@ -68,7 +69,7 @@ impl App {
         shapes::tabs_drop(&mut d.ops, &gone);
         let start = d.loops.len();
         d.loops.extend(new);
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        self.doc.sel = d.loops[start..].iter().map(|l| l.id).collect();
         self.touch();
         Some(if dogs > 0 { tr_n(dogs as u64, "Fingers cut, with {n} dogbone.", "Fingers cut, with {n} dogbones.") } else { tr("Fingers cut.").into() })
     }

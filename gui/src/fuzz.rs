@@ -35,7 +35,7 @@ fn broken(a: &App) -> Vec<String> {
     let d = &a.doc.project.data;
     let mut bad = vec![];
     let n = d.loops.len();
-    if let Some(i) = a.doc.sel.iter().find(|&&i| i >= n) { bad.push(format!("the selection holds shape {i} but there are {n}")); }
+    if let Some(id) = a.doc.sel.iter().find(|id| !d.loops.iter().any(|l| l.id == **id)) { bad.push(format!("the selection holds shape {id} which does not exist, and there are {n} shapes")); }
     let ids: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
     let mut uniq = ids.clone(); uniq.sort_unstable(); uniq.dedup();
     if uniq.len() != ids.len() { bad.push(format!("operation ids repeat: {ids:?}")); }
@@ -43,7 +43,7 @@ fn broken(a: &App) -> Vec<String> {
     if let Some(h) = d.hidden_ops.iter().find(|h| !ids.contains(h)) { bad.push(format!("hidden operation {h} does not exist")); }
     if d.act != 0 && !ids.contains(&d.act) { bad.push(format!("the active operation {} does not exist", d.act)); }
     for o in &d.ops {
-        if let Some(t) = o.p.tab_pts.as_ref().and_then(|v| v.iter().find(|t| t.l >= n)) { bad.push(format!("operation {} has a tab on shape {} but there are {n}", o.id, t.l)); }
+        if let Some(t) = o.p.tab_pts.as_ref().and_then(|v| v.iter().find(|t| !d.loops.iter().any(|l| l.id == t.s))) { bad.push(format!("operation {} has a tab on shape {} which does not exist, and there are {n} shapes", o.id, t.s)); }
     }
     if let Some(l) = d.loops.iter().position(|l| l.grp.is_some_and(|g| !d.groups.iter().any(|x| x.id == g))) { bad.push(format!("shape {l} is in a group that does not exist")); }
     if let Some(l) = d.loops.iter().position(|l| l.pts.len() % 2 != 0 || l.pts.is_empty()) { bad.push(format!("shape {l} has {} coordinates", d.loops[l].pts.len())); }
@@ -121,7 +121,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             }
             4 | 5 => {
                 let k = 1 + r.below(4);
-                a.doc.sel = (0..k).map(|_| r.below(nloops.max(1))).filter(|&i| i < nloops).collect();
+                a.doc.sel = (0..k).filter_map(|_| a.doc.project.data.loops.get(r.below(nloops.max(1))).map(|l| l.id)).collect();
                 "select some shapes"
             }
             6 => { a.delete_selection(); "delete the selection" }
@@ -186,7 +186,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             20 | 21 => { undoing = true; a.do_undo(); "undo" }
             22 => { undoing = true; a.do_redo(); "redo" }
             23 => { undoing = true; if r.below(2) == 0 { a.do_undo_drawing() } else { a.do_redo_drawing() }; "undo or redo in the toolbar" }
-            24 => { a.doc.sel = (0..nloops).collect(); "select all" }
+            24 => { a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); "select all" }
             26 => {
                 a.tools.array.circular = r.below(2) == 0;
                 a.tools.array.cols = 1.0 + r.below(4) as f64; a.tools.array.rows = 1.0 + r.below(3) as f64;

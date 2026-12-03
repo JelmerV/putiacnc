@@ -62,8 +62,8 @@ impl Default for ArrayTool {
 
 impl ArrayTool {
     /// Loads the settings of the live array the selection belongs to, if any.
-    pub fn load_from(&mut self, d: &ProjectData, sel: &BTreeSet<usize>) {
-        if let Some(g) = arrays::array_of(d, sel) {
+    pub fn load_from(&mut self, d: &ProjectData, sel: &BTreeSet<u64>) {
+        if let Some(g) = arrays::array_of(d, sel.iter()) {
             self.editing = Some(g.id);
             self.circular = false;
             self.along = false;
@@ -131,7 +131,8 @@ impl App {
     pub fn array_selection(&mut self) -> Option<String> {
         if self.doc.sel.is_empty() { return Some(tr("Select one or more shapes first.").into()); }
         let a = &self.tools.array;
-        let src: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| i < self.doc.project.data.loops.len()).collect();
+        let src: Vec<usize> = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
+        let src_ids: Vec<u64> = self.doc.sel.iter().copied().collect();
         let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.project.data.loops[i])) else { return Some(tr("Nothing to copy.").into()) };
         if !a.along && !a.circular {
             let g = a.grid();
@@ -168,7 +169,7 @@ impl App {
                 self.touch();
                 return None;
             }
-            let mut cps = arrays::place(&self.doc.project.data.loops, &src, &g);
+            let mut cps = arrays::place(&self.doc.project.data.loops, &src_ids, &g);
             self.doc.hist.record_named(&self.doc.project.data, tr("Array and copy"));
             let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
             let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -179,7 +180,7 @@ impl App {
                 cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(&mut self.doc.project.data, k)));
             }
             let r = arrays::push_copies(&mut self.doc.project.data, cps);
-            self.doc.sel = src.iter().copied().chain(r).collect();
+            self.doc.sel = src_ids.iter().copied().chain(r).collect();
             self.touch();
             return None;
         }
@@ -239,7 +240,6 @@ impl App {
         let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
         for st in &steps {
             gc.next_batch();
-            let start = self.doc.project.data.loops.len();
             for &i in &src {
                 let mut l = self.doc.project.data.loops[i].clone();
                 gc.apply(&mut l);
@@ -250,9 +250,16 @@ impl App {
                 }
                 self.doc.project.data.loops.push(l);
             }
-            for (k, &i) in src.iter().enumerate() { shapes::tabs_copy(&mut self.doc.project.data.ops, i, start + k); }
         }
-        self.doc.sel = src.iter().copied().chain(first_new..self.doc.project.data.loops.len()).collect();
+        // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
+        putiacnc_core::ids::normalize(&mut self.doc.project.data);
+        let d = &mut self.doc.project.data;
+        let made: Vec<u64> = d.loops[first_new..].iter().map(|l| l.id).collect();
+        for (b, &to) in made.iter().enumerate() {
+            let from = d.loops[src[b % src.len()]].id;
+            shapes::tabs_copy(&mut d.ops, from, to);
+        }
+        self.doc.sel = src_ids.iter().copied().chain(made).collect();
         self.touch();
         None
     }

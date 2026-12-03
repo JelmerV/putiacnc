@@ -240,7 +240,8 @@ fn non_applicable_operations_ignore_corners_setting() {
         d.stock.h = 60.0;
         d.stock.t = 12.0;
         d.loops.push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, 0));
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut d);
+        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, kind);
         d.ops[0].p.corners = None;
         let base = generate(&d, Units::Metric).unwrap().gcode();

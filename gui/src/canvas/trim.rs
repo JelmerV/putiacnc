@@ -49,7 +49,7 @@ pub(super) fn join_after_trim(doc: &mut crate::app::Document, t: usize, n_before
     let opts = putiacnc_core::cleanup::Options { join: true, duplicates: false, tiny: false, tol };
     let (res, removed, _) = putiacnc_core::cleanup::clean(&doc.project.data.loops, Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
-    doc.sel = made.iter().filter(|i| !removed.contains(i)).map(|&i| remap(i)).collect();
+    doc.sel = made.iter().filter(|i| !removed.contains(i)).filter_map(|&i| res.get(remap(i)).map(|l| l.id)).collect();
     if res != doc.project.data.loops {
         let gone: Vec<u64> = removed.iter().filter_map(|&i| doc.project.data.loops.get(i).map(|l| l.id)).collect();
         shapes::tabs_drop(&mut doc.project.data.ops, &gone);
@@ -61,7 +61,7 @@ pub(super) fn join_after_trim(doc: &mut crate::app::Document, t: usize, n_before
 pub(super) fn trim_click(doc: &mut crate::app::Document, trim_extend: bool, w: [f64; 2], tol: f64) -> bool {
     let hover = trim_hover_doc(doc, trim_extend, w, tol);
     let id = match &hover { Some(TrimHover::Trim(id, _)) | Some(TrimHover::Extend(id, _)) => *id, _ => return false };
-    let Some(t) = ids::positions(&doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return false };
+    let Some(t) = putiacnc_core::ids::positions(&doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return false };
     match hover {
         Some(TrimHover::Trim(_, plan)) => {
             let pieces = putiacnc_core::trim::trimmed_shapes(&doc.project.data.loops[t], &plan);

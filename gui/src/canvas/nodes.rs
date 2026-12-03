@@ -47,7 +47,7 @@ pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize>
 
 pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     let Some(id) = app.canvas.node_edit else { return };
-    let Some(li) = ids::positions(&app.doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return };
+    let Some(li) = putiacnc_core::ids::positions(&app.doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return };
     let (esc, del, up, down, left, right, shift) = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
         (i.key_pressed(Key::Escape), free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),

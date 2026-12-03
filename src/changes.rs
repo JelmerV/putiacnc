@@ -450,7 +450,8 @@ mod tests {
     }
 
     fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> i64 {
-        shapes::add_operation(d, &sel.iter().copied().collect(), "pocket");
+        let ids: std::collections::BTreeSet<u64> = sel.iter().map(|&i| d.loops[i].id).collect();
+        shapes::add_operation(d, &ids, "pocket");
         d.act
     }
 
@@ -504,7 +505,8 @@ mod tests {
         let id = with_pocket(&mut e, &[1, 2]);
         assert_eq!(label(&d, &e), "Add Pocket operation");
         let mut f = e.clone();
-        shapes::edit_operation_shapes(&mut f, &[1].into_iter().collect(), id, shapes::Membership::Remove);
+        let second_id = f.loops[1].id;
+        shapes::edit_operation_shapes(&mut f, &[second_id].into_iter().collect(), id, shapes::Membership::Remove);
         assert_eq!(label(&e, &f), "Detach from Pocket");
         assert_eq!(diff(&e, &f)[0].text, "Circle 1 detached from Pocket");
         let mut g = e.clone();
@@ -524,7 +526,8 @@ mod tests {
     fn several_operations_and_reordering_are_named() {
         let mut d = project();
         with_pocket(&mut d, &[1]);
-        shapes::add_operation(&mut d, &[0].into_iter().collect(), "outside");
+        let first_id = d.loops[0].id;
+        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), "outside");
         let mut e = d.clone();
         for o in &mut e.ops { o.p.depth = 7.0; }
         assert_eq!(label(&d, &e), "Change depth of 2 operations");

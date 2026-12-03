@@ -64,7 +64,7 @@ pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied:
 }
 
 pub(super) fn alignment_boxes(app:&App)->Vec<[f64;4]>{
-    app.doc.project.data.loops.iter().filter(|l|!app.doc.sel.contains(&l.id)&&!app.doc.project.data.shape_hidden(l)).filter_map(|l|shapes::bbox(l)).collect()
+    app.doc.project.data.loops.iter().filter(|l|!app.doc.sel.contains(&l.id)&&!app.doc.project.data.shape_hidden(l)).filter_map(shapes::bbox).collect()
 }
 pub(super) fn paint_alignment(ui:&Ui,app:&App,painter:&egui::Painter,view:&View){
     if !matches!(app.canvas.drag,Drag::Move{..}) || !app.ui.prefs.alignment_guides.unwrap_or(true){return;}

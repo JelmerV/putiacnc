@@ -25,18 +25,19 @@ pub struct Entry {
     pub label: Option<String>,
 }
 
-/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the backdrop, the 3D model and the
-/// last shape id handed out.
-type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Option<Backdrop>, &'a Option<Relief>, &'a u64);
+/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the backdrop and the 3D model.
+/// The shape-id counter (`sid`) is not here: undo never lowers it, so it is not part of the drawing's undo scope.
+type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Option<Backdrop>, &'a Option<Relief>);
 /// The rest of the project: stock, job, machine, operations, cutters, clamps, notes and the last-used operation id.
 type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a String, &'a i64);
 
 /// The project taken apart into the two parts an edit can touch. Every field is named (no `..`), so a new field of `ProjectData` does
 /// not compile until it is placed here, and in `restore`. The view fields (`act`, `hidden_ops`) are in neither part: changing them is
-/// not an undo step of its own and undo leaves them as they are.
+/// not an undo step of its own and undo leaves them as they are. `sid`, the shape-id counter, is the same: it is never lowered by undo
+/// and is not part of either undo scope.
 fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = d;
-    ((loops, groups, layers, active_layer, arrays, backdrop, relief, sid), (stock, job, machine, ops, tools, clamps, notes, oid))
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
+    ((loops, groups, layers, active_layer, arrays, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes, oid))
 }
 
 fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
@@ -137,7 +138,8 @@ impl History {
 }
 
 /// Put back the part of `snap` that an edit of this kind changed; the other part stays as it is in `cur`. The parts are the ones
-/// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed.
+/// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed. `sid`,
+/// the shape-id counter, is not restored: it only ever grows, so undo does not lower it (ids are never handed out again).
 pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
     let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = snap;
     // Ids are never handed out again: undo does not lower the counter, even when it puts back the shapes it counted.
@@ -190,9 +192,10 @@ mod tests {
 
     type ViewEdit = (&'static str, fn(&mut ProjectData));
 
-    /// The view fields: not compared and not restored, so a change to one is not an undo step.
+    /// The view fields: not compared and not restored, so a change to one is not an undo step. `sid` is the shape-id counter: undo
+    /// never lowers it, so it is not part of either scope.
     fn view_edits() -> Vec<ViewEdit> {
-        vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1])]
+        vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1)]
     }
 
     #[test]
@@ -227,11 +230,18 @@ mod tests {
         for kind in [Kind::Drawing, Kind::Project, Kind::Both] {
             let mut want = cur.clone();
             for (_, part, edit) in &edits { if kind == Kind::Both || kind == *part { edit(&mut want); } }
-            // the view fields are never restored: they stay as `cur` has them
+            // the view fields are never restored: they stay as `cur` has them. `sid` is not restored either, but it only ever
+            // grows: restoring never lowers the shape-id counter.
+            want.sid = want.sid.max(snap.sid);
             let mut d = cur.clone();
             restore(&mut d, snap.clone(), kind);
             assert_eq!(d, want, "{kind:?}");
         }
+        // undo never lowers the counter, even when the snapshot's is smaller
+        let mut d = cur.clone();
+        d.sid = snap.sid + 3;
+        restore(&mut d, snap.clone(), Kind::Both);
+        assert_eq!(d.sid, snap.sid + 3, "restore never lowers the shape-id counter");
     }
 
     #[test]
@@ -252,12 +262,12 @@ mod tests {
             e.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0));
             h.classify(&e);
             edit(&mut e);
-            let view = (e.act, e.hidden_ops.clone());
+            let view = (e.act, e.hidden_ops.clone(), e.sid);
             assert!(h.step(&mut e, Scope::All, true));
-            assert_eq!((e.act, e.hidden_ops.clone()), view, "{name}: undo does not touch a view field");
+            assert_eq!((e.act, e.hidden_ops.clone(), e.sid), view, "{name}: undo does not touch a view field");
             assert_eq!(e.loops.len(), 1, "{name}: the drawing step goes back");
             assert!(h.step(&mut e, Scope::All, false));
-            assert_eq!((e.act, e.hidden_ops.clone()), view, "{name}: redo does not touch it either");
+            assert_eq!((e.act, e.hidden_ops.clone(), e.sid), view, "{name}: redo does not touch it either");
         }
     }
 

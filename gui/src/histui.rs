@@ -17,7 +17,8 @@ pub fn preview(app: &App, i: usize) -> (Vec<changes::Change>, Vec<usize>, Vec<pu
     // going back from now to just before step i
     let ch = changes::diff(cur, &e.snap);
     let (now, back) = changes::affected(&e.snap, cur);
-    (ch, now, back.into_iter().filter_map(|k| e.snap.loops.get(k).cloned()).collect())
+    let now = putiacnc_core::ids::positions(cur, &now.into_iter().collect());
+    (ch, now, back.into_iter().filter_map(|k| e.snap.loops.iter().find(|l| l.id == k).cloned()).collect())
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
@@ -99,18 +100,27 @@ mod tests {
     fn the_preview_of_a_step_lists_its_changes_and_the_shapes_it_touches() {
         let mut a = App::new(None);
         a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0), shapes::new_circle([60.0, 10.0], 5.0, 0)];
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let (rect, circle) = (a.doc.project.data.loops[0].id, a.doc.project.data.loops[1].id);
         a.doc.hist.record(&a.doc.project.data);
         shapes::translate(&mut a.doc.project.data.loops[1], 10.0, 0.0);
         a.doc.hist.record(&a.doc.project.data);
-        a.doc.project.data.loops.push(shapes::new_point([5.0, 5.0], 0));
+        let point = putiacnc_core::ids::fresh(&mut a.doc.project.data);
+        let mut pt = shapes::new_point([5.0, 5.0], 0);
+        pt.id = point;
+        a.doc.project.data.loops.push(pt);
         a.doc.hist.classify(&a.doc.project.data);
         assert_eq!(a.doc.hist.undo_label(0, &a.doc.project.data), "Move circle");
         assert_eq!(a.doc.hist.undo_label(1, &a.doc.project.data), "Add point");
         // back to before the move: the point goes and the circle moves back
         let (ch, now, back) = preview(&a, 0);
         assert_eq!(ch.len(), 2, "{ch:?}");
-        assert_eq!(now, vec![1, 2]);
+        let touched: std::collections::BTreeSet<u64> = ch.iter().flat_map(|c| c.shape.into_iter().chain(c.was)).collect();
+        assert_eq!(touched, [circle, point].into_iter().collect::<std::collections::BTreeSet<u64>>(), "{ch:?}");
+        assert!(!touched.contains(&rect), "the rectangle did not change");
+        assert_eq!(now, putiacnc_core::ids::positions(&a.doc.project.data, &[circle, point].into_iter().collect()));
         assert_eq!(back.len(), 1);
+        assert_eq!(back[0].id, circle, "the shape it would bring back is the circle");
         assert_eq!(shapes::bbox(&back[0]).map(|b| b[0]), Some(55.0));
         // going there takes two undo steps
         a.ui.win.history = true;

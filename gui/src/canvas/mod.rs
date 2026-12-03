@@ -70,7 +70,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.win.history = !app.ui.win.history; }
     // F2 renames the selected object in the object list
     if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 {
-        if let Some(&id) = app.doc.sel.iter().next() { app.ui.show_left = true; if let Some(i) = ids::positions(&app.doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() { crate::objlist::start_rename(ctx, i); } }
+        if let Some(&id) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
     }
     if all { app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).filter(|&id| !app.loop_hidden(id)).collect(); }
     if dup { app.duplicate_selection(); }
@@ -1251,7 +1251,7 @@ struct ShapesMeshKey {
     hover_op: Option<i64>,
     hover_ops_hash: u64,
     listed_hash: u64,
-    editing_nodes: Option<usize>,
+    editing_nodes: Option<u64>,
     scale_bits: u32,
     ppp_bits: u32,
     dark: bool,
@@ -1273,7 +1273,7 @@ fn hash_slice<T: std::hash::Hash>(items: &[T]) -> u64 {
     h.finish()
 }
 
-fn hash_set(set: &std::collections::BTreeSet<usize>) -> u64 {
+fn hash_set(set: &std::collections::BTreeSet<u64>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     set.len().hash(&mut h);

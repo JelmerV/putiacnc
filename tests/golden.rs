@@ -623,7 +623,8 @@ mod matrix {
     fn plug_piece(_: Units) -> ProjectData {
         let mut d = blank();
         d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut d);
+        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(shapes::add_operation(&mut d, &sel, "inlay").is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };

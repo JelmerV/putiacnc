@@ -97,7 +97,8 @@ mod tests {
         let mut f = crate::shapes::blank_project();
         let d = &mut f.data;
         d.loops.push(crate::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        crate::ids::normalize(d);
+        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, "inlay").is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = crate::model::PlugPiece { t: 8.0, mat: "darkwood".into(), ..crate::pieces::default_piece(&d.stock) };

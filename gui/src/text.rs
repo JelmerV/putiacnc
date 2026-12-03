@@ -277,9 +277,10 @@ impl TextTool {
     }
 }
 
-/// The outline of shape `i` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &putiacnc_core::ProjectData, i: usize) -> Option<Vec<[f64; 2]>> {
-    let l = d.loops.get(i)?;
+/// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
+pub fn shape_path(d: &putiacnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
+    let id = id.try_into().ok()?;
+    let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed() || shapes::is_point(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some())) { return None; }
     Some(l.pts.chunks_exact(2).map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S]).collect())
 }
@@ -308,16 +309,17 @@ pub fn place(app: &mut App) {
             l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
         }
         if same {
-            // the same number of letters: they take each other's place, so tabs and order stay as they are
-            for (k, l) in loops.into_iter().enumerate() { d.loops[old[k]] = l; }
-            app.doc.sel = old.into_iter().collect();
+            // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
+            for (k, mut l) in loops.into_iter().enumerate() { l.id = d.loops[old[k]].id; d.loops[old[k]] = l; }
+            putiacnc_core::ids::normalize(d);
+            app.doc.sel = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
         } else {
             let gone: Vec<u64> = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
             shapes::tabs_drop(&mut d.ops, &gone);
             for &i in old.iter().rev() { d.loops.remove(i); }
             let start = d.loops.len();
-            d.loops.extend(loops);
-            app.doc.sel = (start..d.loops.len()).collect();
+            shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
+            app.doc.sel = (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect();
         }
         if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) { g.text = Some(spec); g.name = name; }
     } else {
@@ -327,8 +329,8 @@ pub fn place(app: &mut App) {
         for l in &mut loops { l.set_operation(op); l.grp = Some(gid); }
         app.stamp_layer(&mut loops);
         let start = app.doc.project.data.loops.len();
-        app.doc.project.data.loops.extend(loops);
-        app.doc.sel = (start..app.doc.project.data.loops.len()).collect();
+        shapes::with_fresh_ids(&mut app.doc.project.data, |d| d.loops.extend(loops));
+        app.doc.sel = (start..app.doc.project.data.loops.len()).filter_map(|i| app.doc.project.data.loops.get(i).map(|l| l.id)).collect();
     }
     app.touch();
     app.tools.text.open = false;
@@ -371,9 +373,9 @@ impl App {
         self.touch();
     }
 
-    /// Everything that is selected together with loop `i`: all the letters of a placed text, and all the shapes of a group
+    /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
     /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
-    pub fn text_siblings(&self, i: usize) -> Vec<usize> { self.doc.text_siblings(i) }
+    pub fn text_siblings(&self, id: u64) -> Vec<u64> { self.doc.text_siblings(id) }
 
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
     pub fn group_selection(&mut self) {
@@ -397,7 +399,7 @@ impl App {
     pub fn sel_in_group(&self) -> bool { putiacnc_core::selection::in_group(&self.doc.project.data, &self.doc.sel) }
 
     pub fn expand_text_selection(&mut self) {
-        let all: Vec<usize> = self.doc.sel.iter().flat_map(|&i| self.text_siblings(i)).collect();
+        let all: Vec<u64> = self.doc.sel.iter().flat_map(|&i| self.text_siblings(i)).collect();
         self.doc.sel.extend(all);
     }
 
@@ -406,7 +408,7 @@ impl App {
         let d = &self.doc.project.data;
         let mut gid = None;
         for &i in &self.doc.sel {
-            let g = d.loops.get(i)?.grp?;
+            let g = d.loops.iter().find(|l| l.id == i)?.grp?;
             if *gid.get_or_insert(g) != g { return None; }
         }
         let g = gid?;
@@ -530,7 +532,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
     let pick_shape: Option<Vec<[f64; 2]>> = {
         let mut it = app.doc.sel.iter();
-        match (it.next(), it.next()) { (Some(&i), None) => shape_path(&app.doc.project.data, i), _ => None }
+        match (it.next(), it.next()) { (Some(&id), None) => app.doc.project.data.loops.iter().position(|l| l.id == id).and_then(|i| shape_path(&app.doc.project.data, i)), _ => None }
     };
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -874,28 +876,33 @@ mod tests {
     #[test]
     fn clicking_a_letter_selects_the_whole_text() {
         let a = placed("Hi");
-        assert_eq!(a.text_siblings(0).len(), a.doc.project.data.loops.len());
+        let gid = a.doc.project.data.groups[0].id;
+        let letters: std::collections::BTreeSet<u64> = a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect();
+        assert_eq!(letters.len(), a.doc.project.data.loops.len());
+        for l in &a.doc.project.data.loops {
+            assert_eq!(a.text_siblings(l.id).into_iter().collect::<std::collections::BTreeSet<u64>>(), letters, "every letter brings the whole text");
+        }
     }
 
     #[test]
     fn undo_and_redo_of_a_text_edit_keep_the_whole_text_selected() {
         let mut a = placed("Hi");
         let gid = a.doc.project.data.groups[0].id;
-        let letters = |a: &App| a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).count();
+        let letters = |a: &App| a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect::<std::collections::BTreeSet<u64>>();
         let short = letters(&a);
         // edit it to a longer text
         assert!(begin_edit(&mut a, gid));
         a.tools.text.content = "Hello there".into();
         place(&mut a);
         let long = letters(&a);
-        assert!(long > short);
-        assert_eq!(a.doc.sel.len(), long);
+        assert!(long.len() > short.len());
+        assert_eq!(a.doc.sel, long);
         a.do_undo();
         assert_eq!(letters(&a), short);
-        assert_eq!(a.doc.sel.len(), short, "the short text is selected as a whole");
+        assert_eq!(a.doc.sel, short, "the short text is selected as a whole");
         a.do_redo();
         assert_eq!(letters(&a), long);
-        assert_eq!(a.doc.sel.len(), long, "and so is the long one again");
+        assert_eq!(a.doc.sel, long, "and so is the long one again");
     }
 
     #[test]

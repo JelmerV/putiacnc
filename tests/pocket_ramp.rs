@@ -32,7 +32,8 @@ fn the_inlay_pocket_ramps_its_flat_mill_with_ramp_in() {
     let mut f = blank_project();
     let d = &mut f.data;
     d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(add_operation(d, &sel, "inlay").is_none());
     let k = d.ops.iter().position(|o| o.p.kind == "inlay").unwrap();
     d.ops[k].p.ramp = false;

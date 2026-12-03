@@ -425,26 +425,31 @@ impl App {
             a.touch();
         }
         if s.show_compare { a.ui.win.compare = true; }
-        if s.select_all { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.select_all { a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
         if let Some([x, y]) = s.ctx_menu { a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y)); }
-        if let Some(ids) = &s.select { a.doc.sel = ids.iter().copied().collect(); }
+        if let Some(idx) = &s.select {
+            a.doc.sel = idx.iter().filter_map(|&i| a.doc.project.data.loops.get(i).map(|l| l.id)).collect();
+        }
         if s.delete_ask { a.request_delete(); }
         if s.rotate { a.canvas.rotate_mode = true; a.canvas.rot_sel = a.doc.sel.clone(); }
-        if s.select_one && !a.doc.project.data.loops.is_empty() { a.doc.sel = [0].into(); }
+        if s.select_one { a.doc.sel = a.doc.project.data.loops.first().map(|l| l.id).into_iter().collect(); }
         if s.align { a.tools.align.open = true; }
         if s.show_shortcuts { a.ui.win.shortcuts = true; }
         if s.show_about { a.ui.win.about = true; }
         if s.show_prefs { a.ui.win.prefs = true; }
-        if s.show_array { a.tools.array.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if let Some(i) = s.array_path { a.tools.array.along = true; a.tools.array.path = Some(i); a.doc.sel = [0].into_iter().collect(); }
-        if s.show_corners { a.tools.corners.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_array { a.tools.array.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
+        if let Some(i) = s.array_path {
+            a.tools.array.along = true; a.tools.array.path = Some(i);
+            a.doc.sel = a.doc.project.data.loops.first().map(|l| l.id).into_iter().collect();
+        }
+        if s.show_corners { a.tools.corners.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
         if let Some(v) = &s.show_box { a.tools.boxgen.open = true; a.tools.boxgen.dogbone = v == "dogbone"; }
-        if s.show_fingers { a.tools.fingers.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_combine { a.tools.combine.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_fingers { a.tools.fingers.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
+        if s.show_combine { a.tools.combine.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
         if s.show_clean { a.tools.clean.open = true; }
-        if s.show_align { a.tools.align.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_reliefgen { a.tools.reliefgen.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
-        if s.show_offset { a.tools.offset.open = true; a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+        if s.show_align { a.tools.align.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
+        if s.show_reliefgen { a.tools.reliefgen.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
+        if s.show_offset { a.tools.offset.open = true; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
         if s.deselect { a.doc.sel.clear(); }
         if let Some(which) = &s.apply_nothing {
             a.doc.project.data.loops.clear();
@@ -457,7 +462,7 @@ impl App {
                 "corners" => { a.doc.project.data.loops.push(shapes::new_circle([60.0, 60.0], 30.0, 0)); a.tools.corners.open = true; }
                 _ => { a.doc.project.data.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)); a.tools.array.open = true; a.tools.array.cols = 1.0; a.tools.array.rows = 1.0; }
             }
-            a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+            a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
             a.canvas.preview_on = false;
             match which.as_str() {
                 "combine" => { let (op, keep, swap) = (a.tools.combine.op, a.tools.combine.keep, a.tools.combine.swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
@@ -502,9 +507,10 @@ impl App {
             a.canvas.dyn_in = Some(crate::dynin::DynIn { kind: crate::dynin::Kind::Box, vals: vec!["2".into(), String::new(), String::new(), String::new()], active: 0, focus: true, diam: false, pos: eframe::egui::pos2(x, y) });
         }
         if let Some(i) = s.node_edit {
+            let id = a.doc.project.data.loops.get(i).map(|l| l.id);
             a.canvas.mode = Mode::Node;
-            a.canvas.node_edit = Some(i);
-            a.doc.sel.insert(i);
+            a.canvas.node_edit = id;
+            if let Some(id) = id { a.doc.sel.insert(id); }
             a.canvas.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
@@ -536,7 +542,7 @@ impl App {
         if let Some(n) = s.op {
             if let Some(id) = a.doc.project.data.ops.get(n.saturating_sub(1)).map(|o| o.id) {
                 a.doc.project.data.act = id;
-                a.doc.sel = a.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(i, _)| i).collect();
+                a.doc.sel = a.doc.project.data.loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id).collect();
                 a.ui.collapsed = a.doc.project.data.ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
             }
         }

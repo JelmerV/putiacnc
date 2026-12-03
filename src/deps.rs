@@ -39,8 +39,7 @@ pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when
 /// something changed.
 pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: i64) -> bool {
-    let positions: BTreeSet<usize> = crate::ids::positions(d, sel).into_iter().collect();
-    crate::shapes::edit_operation_shapes(d, &positions, op, crate::shapes::Membership::Remove)
+    crate::shapes::edit_operation_shapes(d, sel, op, crate::shapes::Membership::Remove)
 }
 
 #[cfg(test)]
@@ -54,12 +53,12 @@ mod tests {
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
         crate::ids::normalize(&mut d);
         let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
-        shapes::add_operation(&mut d, &[0].into_iter().collect(), "outside");
+        shapes::add_operation(&mut d, &[ids[0]].into_iter().collect(), "outside");
         let profile = d.act;
-        shapes::add_operation(&mut d, &[1, 2].into_iter().collect(), "drill");
+        shapes::add_operation(&mut d, &[ids[1], ids[2]].into_iter().collect(), "drill");
         let drill = d.act;
         // the first circle is shared with the profile too
-        shapes::edit_operation_shapes(&mut d, &[1].into_iter().collect(), profile, shapes::Membership::Add);
+        shapes::edit_operation_shapes(&mut d, &[ids[1]].into_iter().collect(), profile, shapes::Membership::Add);
         let sel: BTreeSet<u64> = [ids[1]].into_iter().collect();
         let im = impact(&d, &sel);
         assert_eq!(im.iter().map(|i| (i.op, i.losing, i.total)).collect::<Vec<_>>(), vec![(profile, 1, 2), (drill, 1, 2)]);

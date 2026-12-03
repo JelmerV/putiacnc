@@ -169,6 +169,7 @@ fn grid_project(n: usize) -> App {
         let (x, y) = (10.0 + col as f64 * 12.0, 10.0 + row as f64 * 12.0);
         d.loops.push(shapes::new_rect([x, y], [x + 8.0, y + 8.0], 0.0, 1));
     }
+    putiacnc_core::ids::normalize(&mut a.doc.project.data);
     a.touch();
     a
 }
@@ -251,7 +252,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     a.bump_edit_ver();
 
     // all shapes selected
-    a.doc.sel = (0..n).collect();
+    a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
     let all_sel: Vec<f64> = (0..frames).map(|_| frame(&ctx, &mut a, &mut clock)).collect();
 
     Split2d {

@@ -296,8 +296,9 @@ mod tests {
         cutter.id = "tcutter".into();
         a.doc.project.data.tools.push(cutter);
         a.doc.project.data.loops.push(putiacnc_core::shapes::new_rect([5.0, 5.0], [9.0, 9.0], 0.0, 0));
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         let n = a.doc.project.data.loops.len();
-        let sel: std::collections::BTreeSet<usize> = [n - 1].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [a.doc.project.data.loops[n - 1].id].into_iter().collect();
         let _ = putiacnc_core::shapes::add_operation(&mut a.doc.project.data, &sel, "pocket");
         let o = a.doc.project.data.ops.last().unwrap();
         assert_eq!(o.p.kind, "pocket");

@@ -166,7 +166,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
-            ToolWin::Array => { self.tools.array.load_from(&self.doc.project.data, &self.doc.sel); self.tools.array.open = true; }
+            ToolWin::Array => { self.array_load(); self.tools.array.open = true; }
             ToolWin::Nest => self.tools.nest.open = true,
             ToolWin::Corners => self.tools.corners.open = true,
             ToolWin::Combine => self.tools.combine.open = true,
@@ -284,6 +284,11 @@ impl App {
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
     pub fn sel_locked(&self) -> bool { self.doc.sel_locked() }
+
+    /// The Array tool loads the selection's array (if it is one) from the shapes.
+    pub fn array_load(&mut self) {
+        self.tools.array.load_from(&self.doc.project.data, &self.doc.sel);
+    }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
     pub fn loop_locked(&self, id: u64) -> bool { self.doc.loop_locked(id) }

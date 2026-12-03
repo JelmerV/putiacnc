@@ -171,9 +171,6 @@ mod tests {
         d
     }
 
-    /// The ids at these positions in the list.
-    fn at(v: &[u64]) -> Vec<u64> { v.to_vec() }
-
     #[test]
     fn unnamed_shapes_are_called_by_kind_and_number_and_names_replace_that() {
         let mut d = project();
@@ -215,7 +212,7 @@ mod tests {
         let mut d = project();
         let first = vec![d.loops[0].id];
         set_name(&mut d, &first, "Outer edge");
-        crate::shapes::add_operation(&mut d, &[0].into_iter().collect(), "outside");
+        crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), "outside");
         let id = d.act;
         let lay = d.add_layer("Hardware");
         d.loops[1].lay = Some(lay);

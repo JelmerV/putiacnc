@@ -84,7 +84,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App) -> f32 {
             if item_why(ui, &redo, "Ctrl+Shift+Z", app.doc.hist.can_redo(Scope::All), putiacnc_core::why::redo(false).map(tr).unwrap_or("")) { app.do_redo(); }
             if item(ui, tr("History…"), "Ctrl+H", true) { app.ui.win.history = !app.ui.win.history; }
             ui.separator();
-            if item(ui, tr("Select all"), "Ctrl+A", true) { app.doc.sel = (0..app.doc.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
+            if item(ui, tr("Select all"), "Ctrl+A", true) { app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).filter(|&i| !app.loop_hidden(i)).collect(); }
             let pick = putiacnc_core::why::selection(&app.doc.project.data, &app.doc.sel).map(tr).unwrap_or("");
             if item_why(ui, tr("Duplicate"), "Ctrl+D", !app.doc.sel.is_empty(), pick) { app.duplicate_selection(); }
             if item_why(ui, tr("Delete"), "Del", !app.doc.sel.is_empty(), pick) { app.request_delete(); }

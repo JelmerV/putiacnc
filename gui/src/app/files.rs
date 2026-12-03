@@ -302,9 +302,10 @@ impl App {
             l.set_operation(op);
             l.grp = Some(gid);
             l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) { Some(0) => None, Some(id) => Some(id), None => self.new_shape_layer() };
+            l.id = putiacnc_core::ids::fresh(&mut self.doc.project.data);
             self.doc.project.data.loops.push(l);
         }
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        self.doc.sel = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
         self.canvas.mode = Mode::Select;
         if note.is_empty() { self.ui.error = None; } else { self.say(Level::Warning, note.join(" ")); }
         self.ui.notes = sentences;

@@ -201,6 +201,33 @@ mod tests {
         assert!(groups(&d, Split::One).is_empty());
     }
 
+    /// Two operations, each with one rectangle of its own: the shapes were made in code, so both still have id 0.
+    fn unnumbered_ids() -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        let (tool0, tool1) = (d.tools[0].id.clone(), d.tools[1].id.clone());
+        d.loops.push(crate::shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0));
+        d.loops.push(crate::shapes::new_rect([40.0, 0.0], [60.0, 20.0], 0.0, 0));
+        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: crate::shapes::default_op_params(&tool0) });
+        d.ops.push(crate::model::Operation { name: String::new(), id: 2, p: crate::shapes::default_op_params(&tool1) });
+        d.loops[0].set_operation(1);
+        d.loops[1].set_operation(2);
+        d.act = 1;
+        d
+    }
+
+    #[test]
+    fn shapes_sharing_id_zero_are_not_dropped_together_when_split_per_tool() {
+        let d = unnumbered_ids();
+        assert_eq!(d.loops.iter().map(|l| l.id).collect::<Vec<_>>(), vec![0, 0]);
+        assert_eq!(groups(&d, Split::PerTool), vec![vec![0], vec![1]]);
+        let files = generate_files(&d, Units::Metric, Split::PerTool).unwrap();
+        assert_eq!(files.len(), 2, "one file per tool");
+        for (i, f) in files.iter().enumerate() {
+            assert!(f.out.notes.iter().all(|n| !crate::toolpath::is_no_shapes_note(n)), "file {} kept its shape: {:?}", i + 1, f.out.notes);
+            assert!(f.out.moves.iter().any(|m| m.cut), "file {} cuts something", i + 1);
+        }
+    }
+
     #[test]
     fn names_are_plain_and_numbered_by_operation() {
         assert_eq!(slug("1/8\u{2033} flat end mill"), "1-8in-flat-end-mill");

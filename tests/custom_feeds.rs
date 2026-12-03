@@ -85,7 +85,8 @@ fn inlay() -> putiacnc_core::model::ProjectData {
     let mut f = blank_project();
     let d = &mut f.data;
     d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+    putiacnc_core::ids::normalize(d);
+    let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(add_operation(d, &sel, "inlay").is_none());
     f.data
 }

@@ -91,7 +91,8 @@ mod tests {
     fn project() -> (ProjectData, i64, i64, i64) {
         let mut d = crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
         let (a, b) = (d.ops[0].id, d.ops[1].id);
-        shapes::add_operation(&mut d, &[0].into_iter().collect(), "drill");
+        let first_id = d.loops[0].id;
+        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), "drill");
         (d.clone(), a, b, d.act)
     }
 

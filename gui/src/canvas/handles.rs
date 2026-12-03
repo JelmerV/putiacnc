@@ -208,7 +208,9 @@ mod tests {
             shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
             shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0), // the one being moved
         ];
-        a.doc.sel = [1usize].into_iter().collect();
+        a.doc.project.data.loops[0].id = 1;
+        a.doc.project.data.loops[1].id = 2;
+        a.doc.sel = [2u64].into_iter().collect();
         a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
         let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4]);

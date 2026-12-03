@@ -118,8 +118,8 @@ fn random_project(seed: u64) -> ProjectFile {
             }
         }
         if kind == "inlay" {
-            let sel: BTreeSet<usize> = (first..d.loops.len()).collect();
-            for i in &sel { d.loops[*i].set_operation(0); }
+            let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id).collect();
+            for i in &sel { let k = d.loops.iter().position(|l| l.id == *i).unwrap(); d.loops[k].set_operation(0); }
             shapes::add_operation(d, &sel, "inlay");
             let last = d.ops.len();
             for o in &mut d.ops[last - 2..] { o.p.depth = r.f(0.5, t.min(8.0)); }

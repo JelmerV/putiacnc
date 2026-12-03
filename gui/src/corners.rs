@@ -12,36 +12,36 @@ impl Default for CornerTool { fn default() -> Self { CornerTool { open: false, c
 impl App {
     /// True when something in the selection has a corner to round (circles and ellipses do not).
     pub fn selection_has_corners(&self) -> bool {
-        self.doc.sel.iter().any(|&i| self.doc.project.data.loops.get(i).is_some_and(shapes::has_corners))
+        self.doc.project.data.loops.iter().any(|l| self.doc.sel.contains(&l.id) && shapes::has_corners(l))
     }
 
     /// Rounds or bevels every sharp corner of the selected shapes. Returns a message when nothing was done
     /// or some corners had to be made smaller than asked.
     pub fn corner_selection(&mut self, kind: CornerKind, size: f64) -> Option<String> {
-        let mut changes: Vec<(usize, putiacnc_core::model::LoopData)> = Vec::new();
+        let mut changes: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::new();
         let (mut limited, mut corners) = (0, 0);
-        for &i in &self.doc.sel {
-            let Some(l) = self.doc.project.data.loops.get(i) else { continue };
+        for idx in putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel) {
+            let l = &self.doc.project.data.loops[idx];
             // a plain rectangle keeps being a rectangle: only its corner radius changes
             if kind == CornerKind::Fillet && l.rc.is_some_and(|r| r < 1e-9) {
                 let mut r = l.clone();
                 shapes::set_corner_radius(&mut r, size);
                 if r.rc.is_some_and(|v| v < size - 1e-9) { limited += 4; }
                 corners += 4;
-                changes.push((i, r));
+                changes.push((l.id, r));
             } else if let Some((r, n, lim)) = shapes::round_corners(l, kind, size) {
                 corners += n; limited += lim;
-                changes.push((i, r));
+                changes.push((l.id, r));
             }
         }
         if changes.is_empty() { return Some(tr("There are no sharp corners in the selection.").into()); }
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Fillet and chamfer"));
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
         let d = &mut self.doc.project.data;
-        let mut texts: Vec<i64> = changes.iter().filter_map(|(i, _)| d.loops[*i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
+        let mut texts: Vec<i64> = changes.iter().filter_map(|(id, _)| d.loops.iter().find(|l| l.id == *id).and_then(|l| l.grp)).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();
         texts.dedup();
-        for (i, r) in changes { d.loops[i] = r; }
+        for (id, r) in changes { if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) { *l = r; } }
         for g in &texts {
             for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) { l.grp = None; }
             d.groups.retain(|x| x.id != *g);
@@ -101,7 +101,7 @@ impl App {
     /// The cutter diameter of the operation the selected shapes are in (the first shape that is in one).
     pub fn sel_cutter_dia(&self) -> Option<f64> {
         let d = &self.doc.project.data;
-        self.doc.sel.iter().filter_map(|&i| d.loops.get(i))
+        putiacnc_core::ids::positions(d, &self.doc.sel).into_iter().filter_map(|i| d.loops.get(i))
             .find_map(|l| d.ops.iter().find(|o| l.uses_operation(o.id)).and_then(|o| self.tool_dia(&o.p.tool)))
     }
 
@@ -123,7 +123,7 @@ impl App {
 
     /// [`Self::dogbone_selection`] with the reliefs stopping `undercut` mm short of the corners, for a press fit.
     pub fn dogbone_selection_with(&mut self, dia: f64, outside: bool, tbone: bool, undercut: f64) -> Option<String> {
-        let idx: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.closed())).collect();
+        let idx: Vec<usize> = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel).into_iter().filter(|&i| self.doc.project.data.loops[i].closed()).collect();
         if idx.is_empty() { return Some(tr("Select one or more closed shapes.").into()); }
         let op = self.doc.project.data.loops[idx[0]].first_operation();
         let cut = if outside { putiacnc_core::joints::Cut::Outside } else { putiacnc_core::joints::Cut::Inside };
@@ -145,7 +145,7 @@ impl App {
         }
         let start = d.loops.len();
         d.loops.extend(result);
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        self.doc.sel = d.loops[start..].iter().map(|l| l.id).collect();
         self.touch();
         let mut note = if tbone { tr_n(n as u64, "{n} T-bone added.", "{n} T-bones added.") } else { tr_n(n as u64, "{n} dogbone added.", "{n} dogbones added.") };
         if !texts.is_empty() { note.push(' '); note.push_str(tr("The text is now plain outlines.")); }
@@ -164,7 +164,7 @@ fn fillet_base(ctx: &egui::Context, app: &App, node: bool) -> egui::Pos2 {
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.corners.open { app.canvas.ghost.clear_if("corners"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "corners") { app.tools.note = None; } return; }
     // while the points of a shape are being edited the window works on the selected points, not on whole shapes
-    let node = app.canvas.node_edit.is_some_and(|i| i < app.doc.project.data.loops.len());
+    let node = app.canvas.node_edit.is_some_and(|id| app.doc.project.data.loops.iter().any(|l| l.id == id));
     if node { app.tools.corners.dog = false; }
     {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
@@ -179,9 +179,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     let n = app.doc.sel.len();
     let has = if node {
         let kind = if app.tools.corners.chamfer { CornerKind::Chamfer } else { CornerKind::Fillet };
-        app.canvas.node_edit.and_then(|i| app.doc.project.data.loops.get(i)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.canvas.node_sel)).is_some())
+        app.canvas.node_edit.and_then(|id| app.doc.project.data.loops.iter().find(|l| l.id == id)).is_some_and(|l| shapes::round_corners_at(l, kind, app.tools.corners.size, Some(&app.canvas.node_sel)).is_some())
     } else {
-        app.selection_has_corners() || (app.tools.corners.dog && app.doc.sel.iter().any(|&i| app.doc.project.data.loops.get(i).is_some_and(|l| l.closed())))
+        app.selection_has_corners() || (app.tools.corners.dog && app.doc.project.data.loops.iter().any(|l| app.doc.sel.contains(&l.id) && l.closed()))
     };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Fillet and chamfer").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -278,7 +278,8 @@ mod tests {
     fn app_with(loops: Vec<putiacnc_core::model::LoopData>) -> App {
         let mut a = App::new(None);
         a.doc.project.data.loops = loops;
-        a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
         a
     }
 

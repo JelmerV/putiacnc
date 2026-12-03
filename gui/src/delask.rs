@@ -1,6 +1,7 @@
 //! The question before deleting shapes that operations cut: which operations lose them and how many shapes each keeps, with "Detach from
 //! this operation" for each (the shapes stay, only that link goes) beside "Delete everywhere". Shapes no operation uses are deleted at once,
 //! as before. Enter deletes, Esc keeps everything. What each operation loses is worked out in `putiacnc_core::deps`.
+//! TEMP-UID-MIGRATION: one-line `usize` -> `u64` signature fix so the GUI compiles; revert with the selection migration.
 use crate::app::App;
 use eframe::egui;
 use putiacnc_core::deps;
@@ -19,7 +20,7 @@ pub enum DelAction {
     Delete,
 }
 
-pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &mut Option<std::collections::BTreeSet<usize>>) -> Option<DelAction> {
+pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &mut Option<std::collections::BTreeSet<u64>>) -> Option<DelAction> {
     let asked = delete_ask.clone()?;
     // the question is about this selection: another one ends it
     if asked != doc.sel { *delete_ask = None; return None; }
@@ -77,8 +78,10 @@ mod tests {
     fn app() -> App {
         let mut a = App::new(None);
         a.doc.project.data.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0)];
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
         a.doc.project.data.ops.clear();
-        shapes::add_operation(&mut a.doc.project.data, &[0, 1].into_iter().collect(), "outside");
+        let ids: std::collections::BTreeSet<u64> = a.doc.project.data.loops.iter().map(|l| l.id).collect();
+        shapes::add_operation(&mut a.doc.project.data, &ids, "outside");
         a
     }
 
@@ -86,7 +89,8 @@ mod tests {
     fn deleting_used_shapes_asks_first_and_detaching_keeps_them() {
         let mut a = app();
         let op = a.doc.project.data.act;
-        a.doc.sel = [1].into_iter().collect();
+        let circle = a.doc.project.data.loops[1].id;
+        a.doc.sel = [circle].into_iter().collect();
         a.request_delete();
         assert_eq!(a.doc.project.data.loops.len(), 2, "nothing deleted yet");
         assert_eq!(a.ui.delete_ask, Some(a.doc.sel.clone()));
@@ -94,13 +98,15 @@ mod tests {
         a.doc.hist.record(&a.doc.project.data);
         assert!(deps::detach(&mut a.doc.project.data, &a.doc.sel, op));
         assert_eq!(a.doc.project.data.loops.len(), 2);
-        assert!(!a.doc.project.data.loops[1].uses_operation(op));
+        assert!(!a.doc.project.data.loops.iter().find(|l| l.id == circle).unwrap().uses_operation(op));
         a.do_undo();
-        assert!(a.doc.project.data.loops[1].uses_operation(op), "undo brings the link back");
+        assert!(a.doc.project.data.loops.iter().find(|l| l.id == circle).unwrap().uses_operation(op), "undo brings the link back");
         // a shape no operation uses goes at once
         a.ui.delete_ask = None;
         a.doc.project.data.loops.push(shapes::new_point([5.0, 5.0], 0));
-        a.doc.sel = [2].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let point = a.doc.project.data.loops[2].id;
+        a.doc.sel = [point].into_iter().collect();
         a.request_delete();
         assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.project.data.loops.len(), 2);
@@ -111,17 +117,21 @@ mod tests {
         let ctx = egui::Context::default();
         let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
         let mut a = app();
-        a.doc.sel = [1].into_iter().collect();
+        let rect = a.doc.project.data.loops[0].id;
+        let circle = a.doc.project.data.loops[1].id;
+        a.doc.sel = [circle].into_iter().collect();
         a.request_delete();
         let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Escape)], ..Default::default() }, |ctx| {
             if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
         });
         assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.project.data.loops.len(), 2);
+        assert_eq!(a.doc.sel, [circle].into_iter().collect::<std::collections::BTreeSet<u64>>(), "Esc keeps the selection and every shape");
         a.request_delete();
         let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Enter)], ..Default::default() }, |ctx| {
             if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
         });
         assert_eq!(a.doc.project.data.loops.len(), 1);
+        assert_eq!(a.doc.project.data.loops[0].id, rect, "Enter deletes the selected circle everywhere, the rectangle stays");
     }
 }

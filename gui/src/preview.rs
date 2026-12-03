@@ -38,9 +38,9 @@ impl App {
         owner.hash(&mut h);
         params.hash(&mut h);
         self.doc.project.data.loops.len().hash(&mut h);
-        for &i in &self.doc.sel {
-            i.hash(&mut h);
-            if let Some(l) = self.doc.project.data.loops.get(i) { l.pts.hash(&mut h); l.c.hash(&mut h); }
+        for &id in &self.doc.sel {
+            id.hash(&mut h);
+            if let Some(l) = self.doc.project.data.loops.iter().find(|l| l.id == id) { l.pts.hash(&mut h); l.c.hash(&mut h); }
         }
         let key = h.finish();
         if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key { return; }
