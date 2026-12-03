@@ -585,6 +585,7 @@
   "{pre}The flat end mill clears the reachable floor.": "{pre}La fresa a candela sgrossa le zone del fondo che può raggiungere.",
   "{pre}Set a flat depth to use the clearing tool.": "{pre}Imposta la profondità del fondo piano per usare la fresa di sgrossatura.",
   "Operation {n}: could not validate the V-carve floor path.": "Operazione {n}: impossibile verificare il percorso sul fondo dell’incisione a V.",
+  "Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.": "Operazione {n}: per il fondo dell’incisione a V servono più di {limit} passate concentriche di sgrossatura. Scegli una fresa piana di sgrossatura o una punta a V con un angolo maggiore.",
   "{pre}The medial axis was unavailable; using offset paths.": "{pre}Asse mediale non disponibile. Verranno usati i percorsi a offset.",
   "{pre}This cutter profile uses offset paths.": "{pre}Questo profilo utensile usa percorsi a offset.",
   "{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.": "{pre}la punta a V pulisce gli angoli e le parti strette del fondo per cui la fresa a candela è troppo grande.",

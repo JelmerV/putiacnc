@@ -573,6 +573,7 @@
   "{pre}the detail tool ({v} {un}) is not smaller than the finishing tool ({v2} {un2}): choose a smaller ball nose.": "",
   "{pre}the finishing tool reaches the whole surface: the detail tool is not needed.": "",
   "{pre}the detail tool finishes the {pct}% of the surface the finishing tool could not reach.": "",
+  "Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.": "",
   "Operation {n}: V-carve needs a V-bit, engraving, tapered, ball nose or arc profile tool (choose one in Manage…)": "",
   "{pre}V-carve depth limited to {v} {un} (the tool diameter is reached).": "",
   "{pre}the flat depth ({v} {un}) is deeper than the V-carve depth, so it is {v2} {un2}.": "",

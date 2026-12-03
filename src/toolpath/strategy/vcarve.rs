@@ -107,18 +107,24 @@ fn remaining_floor(area: &[Path], jobs: &[Job], radius: f64, cancel: &Cancel) ->
 }
 
 /// Contours that fill a flat patch at the requested cusp spacing.
-fn floor_rings_cancel(piece: &[Path], step: f64, z: f64, cancel: &Cancel) -> Result<Vec<(Path, f64)>, GenError> {
+fn floor_rings_cancel(piece: &[Path], step: f64, z: f64, op_index: usize, cancel: &Cancel) -> Result<Vec<(Path, f64)>, GenError> {
     let mut out: Vec<(Path, f64)> = clean_paths(piece).into_iter().map(|p| (p, z)).collect();
     let (mut cur, mut st) = (piece.to_vec(), step);
-    for _ in 0..4000 {
+    let mut rings = 0;
+    loop {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         let next = off_raw(&cur, -st * S);
         let q = clean_paths(&next);
-        if q.is_empty() { st /= 2.0; if st < 0.02 { break; } continue; }
+        if q.is_empty() { st /= 2.0; if st < 0.02 { return Ok(out); } continue; }
+        // The skeleton does not clear a broad flat floor. Exhausting this
+        // budget must refuse generation rather than export a partial floor.
+        if rings == 4000 {
+            return Err(tr_f("Operation {n}: the V-carve floor needs more than {limit} clearing rings. Choose a flat clearing tool or a wider-angle V-bit.", &[("n", &(op_index + 1)), ("limit", &4000)]).into());
+        }
         cur = next;
         out.extend(q.into_iter().map(|p| (p, z)));
+        rings += 1;
     }
-    Ok(out)
 }
 
 fn offset_paths(region: &[Path], geo: &ToolGeo, sv: f64, zmax: f64, dmax: f64, cancel: &Cancel)
@@ -288,10 +294,10 @@ impl Strategy for VCarve {
                 // a thin strip beside the wall. Avoid tracing this strip twice.
                 let interior = off_raw(&floor, -0.075 * geo.tn * S);
                 let rest = clip::boolean(clip::BoolKind::Intersect, &left, &interior);
-                rings.extend(floor_rings_cancel(&rest, step, -zmax, cancel)?);
+                rings.extend(floor_rings_cancel(&rest, step, -zmax, k, cancel)?);
                 rings
             } else {
-                floor_rings_cancel(&floor, step, -zmax, cancel)?
+                floor_rings_cancel(&floor, step, -zmax, k, cancel)?
             };
             for (p, _) in rings {
                 if cancel.is_cancelled() { return Err(GenError::Cancelled); }
@@ -312,7 +318,7 @@ impl Strategy for VCarve {
             // The absolute floor remains valid if the iterative offsets stop early.
             if let Some(fc) = &flat_clear {
                 rings.extend(clean_paths(&fc.area).into_iter().map(|p| (p, -zmax)));
-                rings.extend(floor_rings_cancel(&left, sv, -zmax, cancel)?);
+                rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
             }
             rings.into_iter().filter_map(|(p, z)| {
                 boundary.constant_path(&path_f(&p, ctx.rev, true), geo, -z)
@@ -464,7 +470,7 @@ mod tests {
         assert!(inside(0.1, 0.1) && inside(30., 1.));
         assert!(!inside(5., 5.) && !inside(1.5, 5.));
 
-        let rings = floor_rings_cancel(&leftover, 0.13, -2.5, &cancel).unwrap();
+        let rings = floor_rings_cancel(&leftover, 0.13, -2.5, 0, &cancel).unwrap();
         assert!(!rings.is_empty() && rings.iter().all(|(_, z)| *z == -2.5));
     }
 }
