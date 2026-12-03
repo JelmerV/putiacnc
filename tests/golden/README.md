@@ -79,6 +79,8 @@ than one tool.
 | `opt-tabs-helix/` | outside rectangle with both auto tabs and helical entry | precedence: helical entry above the tab top, straight plunge + tabs below it |
 | `opt-ramp-so-45/` | `pocket_island` ramped at 45% stepover | `inner_plunge` (≤ 45%): outer rings ramp and level every depth, inner rings link at depth |
 | `opt-ramp-so-50/` | `pocket_island` ramped at 50% stepover | stepover > 45%: inner rings ramp too, levelling lap on the last depth only |
+| `opt-mirror-start/` | a 30 × 30 mm outside rectangle with a start point, mirrored left to right in place | the mirrored shape keeps its start point (`mirror_x` re-measures it), so the cut begins where the mirror puts it, not at the old fraction of the reversed outline |
+| `live-array/` | a 2 × 2 live grid of a 40 × 30 mm rectangle with an outside profile (four evenly spaced tabs) and a pocket, the second column mirrored left to right, a start point on the rectangle | `arrays::expand` and `place`: the mirrored column's copies carry both the mirrored tabs and the mirrored start point |
 
 The small two-tool job is made in code (`small_job`): a 60 x 40 x 6 mm stock, a 3 mm cutter round a 15 x 10 mm
 rectangle, then a 6 mm cutter inside a 16 mm circle, 1 mm deep in one pass, no ramp. The relief detail pass (the

@@ -27,29 +27,33 @@
          and no custom public property has to cross the elevation boundary (the folder the person picks is a
          standard directory property, set by WixUI's SetTargetPath), so no Secure/PublicKey property is needed. -->
 
-    <Icon Id="appIcon" SourceFile="$(var.IconPath)" />
-    <Property Id="ARPPRODUCTICON" Value="appIcon" />
+    <Icon Id="appIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="appIcon.ico" />
     <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/putiacnc" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="APPLICATIONFOLDER" Name="PutiaCNC">
           <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
-            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes" />
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut"
+                        Directory="ProgramMenuShortcutFolder"
+                        Name="PutiaCNC"
+                        Description="CNC toolpath studio"
+                        Advertise="yes"
+                        WorkingDirectory="APPLICATIONFOLDER" />
+            </File>
             <RegistryValue Root="HKLM" Key="Software\PutiaCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
-            <!-- perMachine, so this shortcut lands in the all-users Start menu -->
-            <Shortcut Id="StartMenuShortcut"
-                      Directory="ProgramMenuShortcutFolder"
-                      Name="PutiaCNC"
-                      Description="CNC toolpath studio"
-                      Target="[#MainExecutable]"
-                      WorkingDirectory="APPLICATIONFOLDER"
-                      Icon="appIcon" />
+            <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
           </Component>
-          <Component Id="DocumentationComponent" Guid="*" Win64="yes">
+          <Component Id="ReadmeComponent" Guid="*" Win64="yes">
             <File Id="ReadmeFile" Source="$(var.SourceDir)\README.md" KeyPath="yes" />
-            <File Id="LicenseFile" Source="$(var.SourceDir)\LICENSE" />
-            <File Id="ThirdPartyFile" Source="$(var.SourceDir)\THIRD-PARTY-LICENSES.txt" />
+          </Component>
+          <Component Id="LicenseComponent" Guid="*" Win64="yes">
+            <File Id="LicenseFile" Source="$(var.SourceDir)\LICENSE" KeyPath="yes" />
+          </Component>
+          <Component Id="ThirdPartyComponent" Guid="*" Win64="yes">
+            <File Id="ThirdPartyFile" Source="$(var.SourceDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>
@@ -60,7 +64,9 @@
 
     <Feature Id="Complete" Title="PutiaCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
       <ComponentRef Id="MainExecutableComponent" />
-      <ComponentRef Id="DocumentationComponent" />
+      <ComponentRef Id="ReadmeComponent" />
+      <ComponentRef Id="LicenseComponent" />
+      <ComponentRef Id="ThirdPartyComponent" />
     </Feature>
 
     <!-- No desktop shortcut: the Start-menu entry plus the "Add or remove programs" entry are enough, and an

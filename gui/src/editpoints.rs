@@ -9,7 +9,8 @@ use putiacnc_core::shapes;
 impl App {
     /// Simplifies the shape whose points are being edited: points that hardly change it go. Returns what happened, to say in the window.
     pub fn simplify_points(&mut self, tol: f64) -> Option<String> {
-        let li = self.canvas.node_edit?;
+        let id = self.canvas.node_edit?;
+        let li = self.doc.project.data.loops.iter().position(|l| l.id == id)?;
         let mut probe = self.doc.project.data.loops.get(li)?.clone();
         let (before, after) = shapes::simplify(&mut probe, tol);
         if after >= before { return Some(tr("Nothing to simplify at this tolerance.").into()); }
@@ -21,7 +22,8 @@ impl App {
 
     /// Rounds or bevels the selected points of the shape being edited (only sharp corners count).
     pub fn corner_points(&mut self, kind: shapes::CornerKind, size: f64) -> Option<String> {
-        let li = self.canvas.node_edit?;
+        let id = self.canvas.node_edit?;
+        let li = self.doc.project.data.loops.iter().position(|l| l.id == id)?;
         let l = self.doc.project.data.loops.get(li)?;
         let Some((r, n, lim)) = shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel)) else { return Some(tr("The selected points are not sharp corners.").into()) };
         self.doc.hist.record(&self.doc.project.data);
@@ -36,7 +38,7 @@ impl App {
 pub fn points_key(app: &App) -> u64 { app.canvas.node_sel.iter().fold(1u64, |h, &i| h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)) }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(li) = app.canvas.node_edit.filter(|&i| i < app.doc.project.data.loops.len()) else { app.canvas.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
+    let Some(li) = app.canvas.node_edit.and_then(|id| app.doc.project.data.loops.iter().position(|l| l.id == id)) else { app.canvas.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
     let tol = app.canvas.node_tol;
     app.preview("simplify", &[crate::preview::bits(tol)], move |a| a.simplify_points(tol));
     let pnote = app.canvas.ghost.note_of("simplify").map(String::from);
@@ -97,8 +99,10 @@ mod tests {
         let mut l = shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 1);
         l.rc = None;
         a.doc.project.data.loops = vec![l];
-        a.doc.sel = [0].into_iter().collect();
-        a.canvas.node_edit = Some(0);
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let id = a.doc.project.data.loops[0].id;
+        a.doc.sel = [id].into_iter().collect();
+        a.canvas.node_edit = Some(id);
         a
     }
 

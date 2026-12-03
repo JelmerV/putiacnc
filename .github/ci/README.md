@@ -14,7 +14,10 @@ runs for the same PR or branch when a new one starts.
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
-  the full workspace suite. For native window captures, use **Screenshots**.
+  the full workspace suite. PRs limited to Markdown in `docs/`, `README.md`,
+  or `TODO.md` keep the Linux checks and skip the native jobs. Pushes to
+  `main` and manual dispatches always run all three platforms. For native
+  window captures, use **Screenshots**.
 - Under **Committed golden-file changes**, the Linux job lists changed
   `tests/data/*.snapshot.nc` snapshots and `tests/golden/` G-code and notes.
   Open `golden-files.txt` and `golden.patch` in **workspace-diagnostics** for

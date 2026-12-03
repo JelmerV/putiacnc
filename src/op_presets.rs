@@ -76,11 +76,12 @@ impl Preset {
   p.preset=Some(self.name.clone());
   Some(p)
  }
- pub fn apply(&self,d:&mut ProjectData,sel:&BTreeSet<usize>)->Option<i64>{
-  if !supported(&self.params.kind)||!sel.iter().any(|i|*i<d.loops.len()){return None;}
+ pub fn apply(&self,d:&mut ProjectData,sel:&BTreeSet<u64>)->Option<i64>{
+  let picked=crate::ids::positions(d,sel);
+  if !supported(&self.params.kind)||picked.is_empty(){return None;}
   let p=self.settings_for(d)?;
   d.oid=d.oid.max(d.ops.iter().map(|o|o.id).max().unwrap_or(0))+1;let id=d.oid;
-  d.ops.push(Operation{id,name:self.name.clone(),p});for i in sel{if let Some(l)=d.loops.get_mut(*i){l.add_operation(id);}}d.act=id;Some(id)
+  d.ops.push(Operation{id,name:self.name.clone(),p});for i in picked{d.loops[i].add_operation(id);}d.act=id;Some(id)
  }
  /// Puts the preset's settings and cutters back on operation `id`, keeping what belongs to the project (its shapes, tab positions, plug
  /// piece, pause). True when the operation changed.
@@ -106,9 +107,10 @@ pub fn update_from(presets:&mut Vec<Preset>,op:&Operation,d:&ProjectData)->bool{
   let mut op=d.ops[0].clone();op.p.surf=true;
   let preset=Preset::capture("Rough cut".into(),&op,&d).unwrap();assert!(!preset.params.surf);assert!(preset.params.tab_pts.is_none());
   d.oid=150;let old=d.loops.clone();let count=d.ops.len();let tool=d.tools.iter_mut().find(|t|t.id==preset.params.tool).unwrap();tool.dia+=1.0;let dia=tool.dia;
-  let id=preset.apply(&mut d,&BTreeSet::from([0])).unwrap();assert_eq!(id,151);assert_eq!(d.oid,id);assert_eq!(d.ops.len(),count+1);assert_eq!(d.loops.len(),old.len());assert!(d.loops[0].uses_operation(id));for id in &old[0].ops{assert!(d.loops[0].uses_operation(*id));}
+  let first=d.loops[0].id;
+  let id=preset.apply(&mut d,&BTreeSet::from([first])).unwrap();assert_eq!(id,151);assert_eq!(d.oid,id);assert_eq!(d.ops.len(),count+1);assert_eq!(d.loops.len(),old.len());assert!(d.loops[0].uses_operation(id));for id in &old[0].ops{assert!(d.loops[0].uses_operation(*id));}
   assert_ne!(d.ops.last().unwrap().p.tool,preset.params.tool);assert_eq!(d.tools.iter().find(|t|t.id==preset.params.tool).unwrap().dia,dia);
-  let cutters=d.tools.len();assert!(preset.apply(&mut d,&BTreeSet::from([0])).is_some());assert_eq!(d.tools.len(),cutters);
+  let cutters=d.tools.len();assert!(preset.apply(&mut d,&BTreeSet::from([first])).is_some());assert_eq!(d.tools.len(),cutters);
   assert!(preset.apply(&mut d,&BTreeSet::new()).is_none());
  }
 
@@ -118,7 +120,8 @@ pub fn update_from(presets:&mut Vec<Preset>,op:&Operation,d:&ProjectData)->bool{
   let preset=Preset::capture("Rough cut".into(),&d.ops[0],&d).unwrap();
   let mut presets=vec![preset.clone()];
   assert_eq!(status(&d.ops[0],&presets,&d),Status::None,"not linked yet");
-  let id=preset.apply(&mut d,&BTreeSet::from([0])).unwrap();
+  let first=d.loops[0].id;
+  let id=preset.apply(&mut d,&BTreeSet::from([first])).unwrap();
   let op=|d:&ProjectData|d.ops.iter().find(|o|o.id==id).unwrap().clone();
   assert_eq!(op(&d).p.preset.as_deref(),Some("Rough cut"));
   assert_eq!(status(&op(&d),&presets,&d),Status::Matches("Rough cut".into()));
@@ -148,8 +151,9 @@ pub fn update_from(presets:&mut Vec<Preset>,op:&Operation,d:&ProjectData)->bool{
  fn a_new_operation_does_not_inherit_the_last_ones_preset() {
   let mut d=crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
   let preset=Preset::capture("Rough cut".into(),&d.ops[0],&d).unwrap();
-  preset.apply(&mut d,&BTreeSet::from([0]));
-  crate::shapes::add_operation(&mut d,&BTreeSet::from([1]),"pocket");
+  let (first,second)=(d.loops[0].id,d.loops[1].id);
+  preset.apply(&mut d,&BTreeSet::from([first]));
+  crate::shapes::add_operation(&mut d,&BTreeSet::from([second]),"pocket");
   assert!(d.ops.last().unwrap().p.preset.is_none());
  }
 }

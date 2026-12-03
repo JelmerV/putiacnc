@@ -73,32 +73,34 @@ impl App {
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
         let before = self.doc.project.data.clone();
         if !self.doc.hist.step(&mut self.doc.project.data, s, undo) { return; }
-        // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the indices
+        // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids
         let is_text = |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
-        let mut texts: Vec<i64> = self.doc.sel.iter().filter_map(|&i| before.loops.get(i).and_then(|l| l.grp)).filter(|&g| is_text(&before, g)).collect();
+        let mut texts: Vec<i64> = Vec::new();
+        let mut ugs: Vec<i64> = Vec::new();
+        let mut group_selected: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        for l in &before.loops {
+            if !self.doc.sel.contains(&l.id) { continue; }
+            let in_text = l.grp.is_some_and(|g| is_text(&before, g));
+            if in_text { if let Some(g) = l.grp { texts.push(g); } }
+            if let Some(g) = l.ug { ugs.push(g); }
+            if in_text || l.ug.is_some() { group_selected.insert(l.id); }
+        }
         texts.sort_unstable();
         texts.dedup();
-        // the same for the groups made with Edit > Group
-        let mut ugs: Vec<i64> = self.doc.sel.iter().filter_map(|&i| before.loops.get(i).and_then(|l| l.ug)).collect();
         ugs.sort_unstable();
         ugs.dedup();
-        let others: std::collections::BTreeSet<usize> = self.doc.sel.iter().copied().filter(|&i| {
-            let l = before.loops.get(i);
-            !l.and_then(|l| l.grp).is_some_and(|g| texts.contains(&g)) && !l.and_then(|l| l.ug).is_some_and(|g| ugs.contains(&g))
-        }).collect();
-        self.doc.sel = others;
+        self.doc.sel.retain(|id| !group_selected.contains(id));
         self.after_history();
         let d = &self.doc.project.data;
-        for g in texts.into_iter().filter(|&g| is_text(d, g)) {
-            self.doc.sel.extend(d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(g)).map(|(k, _)| k));
-        }
-        for g in ugs { self.doc.sel.extend(d.loops.iter().enumerate().filter(|(_, l)| l.ug == Some(g)).map(|(k, _)| k)); }
+        self.doc.sel.extend(d.loops.iter().filter(|l| l.grp.is_some_and(|g| texts.contains(&g))).map(|l| l.id));
+        self.doc.sel.extend(d.loops.iter().filter(|l| l.ug.is_some_and(|g| ugs.contains(&g))).map(|l| l.id));
     }
 
     pub(super) fn after_history(&mut self) {
+        putiacnc_core::ids::normalize(&mut self.doc.project.data);
         shapes::repair_refs(&mut self.doc.project.data);
-        let n = self.doc.project.data.loops.len();
-        self.doc.sel.retain(|&i| i < n);
+        let live: std::collections::BTreeSet<u64> = self.doc.project.data.loops.iter().map(|l| l.id).collect();
+        self.doc.sel.retain(|id| live.contains(id));
         self.apply_lib_tools();
         let cur = self.libs.machines.def.clone();
         self.doc.project.data.machine = Some(self.libs.machines.resolve(&self.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur)).clone());
@@ -110,17 +112,14 @@ impl App {
         if self.doc.sel.is_empty() { return; }
         // shapes on a locked layer stay: say so, and delete the rest of the selection
         let d = &self.doc.project.data;
-        let kept: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| d.loops.get(i).is_some_and(|l| d.shape_locked(l))).collect();
+        let kept: Vec<u64> = d.loops.iter().filter(|l| self.doc.sel.contains(&l.id) && d.shape_locked(l)).map(|l| l.id).collect();
         if !kept.is_empty() {
-            self.doc.sel.retain(|i| !kept.contains(i));
+            self.doc.sel.retain(|id| !kept.contains(id));
             self.say(Level::Info, putiacnc_core::i18n::tr_n(kept.len() as u64, "{n} shape on a locked layer was not deleted.", "{n} shapes on a locked layer were not deleted."));
             if self.doc.sel.is_empty() { self.doc.sel = kept.into_iter().collect(); return; }
         }
         self.doc.hist.record(&self.doc.project.data);
-        for &i in self.doc.sel.iter().rev() { self.doc.project.data.loops.remove(i); }
-        let removed: Vec<usize> = self.doc.sel.iter().copied().collect();
-        shapes::tabs_after_delete(&mut self.doc.project.data.ops, &removed);
-        putiacnc_core::arrays::prune(&mut self.doc.project.data);
+        shapes::delete_shapes(&mut self.doc.project.data, &self.doc.sel);
         self.doc.sel.clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -170,7 +169,7 @@ impl App {
         match w {
             ToolWin::Align => self.tools.align.open = true,
             ToolWin::Offset => self.tools.offset.open = true,
-            ToolWin::Array => { self.tools.array.load_from(&self.doc.project.data, &self.doc.sel); self.tools.array.open = true; }
+            ToolWin::Array => { self.array_load(); self.tools.array.open = true; }
             ToolWin::Nest => self.tools.nest.open = true,
             ToolWin::Corners => self.tools.corners.open = true,
             ToolWin::Combine => self.tools.combine.open = true,
@@ -205,21 +204,27 @@ impl App {
     pub fn duplicate_selection(&mut self) {
         if self.doc.sel.is_empty() { return; }
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Duplicate"));
-        let mut new = Vec::new();
+        let pos = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
+        let mut new: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
         let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
         let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
-        for &i in &self.doc.sel {
+        for i in pos {
+            let orig = self.doc.project.data.loops[i].id;
             let mut l = self.doc.project.data.loops[i].clone();
-            gc.apply(&mut l); // a copy of a group is a group of its own
+            gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
             // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
             l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(&mut self.doc.project.data, g)));
-            new.push(l);
+            new.push((orig, l));
         }
-        let start = self.doc.project.data.loops.len();
-        self.doc.project.data.loops.extend(new);
-        let src: Vec<usize> = self.doc.sel.iter().copied().collect();
-        for (k, &i) in src.iter().enumerate() { shapes::tabs_copy(&mut self.doc.project.data.ops, i, start + k); }
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        let mut fresh = std::collections::BTreeSet::new();
+        for (orig, mut l) in new {
+            let to = putiacnc_core::ids::fresh(&mut self.doc.project.data);
+            l.id = to;
+            self.doc.project.data.loops.push(l);
+            shapes::tabs_copy(&mut self.doc.project.data.ops, orig, to);
+            fresh.insert(to);
+        }
+        self.doc.sel = fresh;
         self.touch();
     }
 
@@ -230,25 +235,33 @@ impl App {
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Offset"));
         let (mut skipped, mut vanished) = (0, 0);
         let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
-        let mut replaced: Vec<usize> = vec![];
-        let mut removed: Vec<usize> = vec![];
-        let sel: Vec<usize> = self.doc.sel.iter().copied().collect();
-        for i in sel {
-            let l = self.doc.project.data.loops[i].clone();
+        let mut replaced: Vec<u64> = vec![];
+        let mut removed: Vec<u64> = vec![];
+        let positions = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
+        for pos in positions {
+            let l = self.doc.project.data.loops[pos].clone();
+            let id = l.id;
             if !l.closed() { skipped += 1; continue; }
             let mut res = shapes::offset_loop(&l, dist);
             if res.is_empty() { vanished += 1; continue; }
             if keep { added.extend(res); }
-            else if res.len() == 1 { self.doc.project.data.loops[i] = res.swap_remove(0); replaced.push(i); }
-            else { removed.push(i); added.extend(res); }
+            else if res.len() == 1 {
+                let mut nl = res.swap_remove(0);
+                nl.id = id;
+                self.doc.project.data.loops[pos] = nl;
+                replaced.push(id);
+            } else { removed.push(id); added.extend(res); }
         }
-        removed.sort_unstable();
-        for &i in removed.iter().rev() { self.doc.project.data.loops.remove(i); }
-        shapes::tabs_after_delete(&mut self.doc.project.data.ops, &removed);
-        let shift = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
+        if !removed.is_empty() {
+            let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
+            self.doc.project.data.loops.retain(|l| !rem_set.contains(&l.id));
+            shapes::tabs_drop(&mut self.doc.project.data.ops, &removed);
+        }
         let start = self.doc.project.data.loops.len();
         self.doc.project.data.loops.extend(added);
-        self.doc.sel = replaced.iter().map(|&i| shift(i)).chain(start..self.doc.project.data.loops.len()).collect();
+        putiacnc_core::ids::normalize(&mut self.doc.project.data);
+        let fresh: Vec<u64> = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
+        self.doc.sel = replaced.iter().copied().chain(fresh).collect();
         self.touch();
         let mut notes = vec![];
         if skipped > 0 { notes.push(putiacnc_core::i18n::tr_n(skipped as u64, "{n} open shape cannot be offset", "{n} open shapes cannot be offset")); }
@@ -259,19 +272,23 @@ impl App {
     /// Replaces the selected closed shapes by their union, difference, intersection or exclusion.
     /// Returns a message when nothing could be done or something was left out.
     pub fn combine_selection(&mut self, op: shapes::BoolOp, keep: bool, swap: bool) -> Option<String> {
-        let idx: Vec<usize> = self.doc.sel.iter().copied().filter(|&i| self.doc.project.data.loops.get(i).is_some_and(|l| l.closed())).collect();
-        let open = self.doc.sel.len() - idx.len();
-        if idx.len() < 2 { return Some(tr("Select at least two closed shapes.").into()); }
-        let result = { let refs: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &self.doc.project.data.loops[i]).collect(); shapes::combine(&refs, op, swap) };
+        let positions = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
+        let closed_pos: Vec<usize> = positions.into_iter().filter(|&i| self.doc.project.data.loops[i].closed()).collect();
+        let open = self.doc.sel.len().saturating_sub(closed_pos.len());
+        if closed_pos.len() < 2 { return Some(tr("Select at least two closed shapes.").into()); }
+        let idx: Vec<u64> = closed_pos.iter().map(|&i| self.doc.project.data.loops[i].id).collect();
+        let result = { let refs: Vec<&putiacnc_core::model::LoopData> = closed_pos.iter().map(|&i| &self.doc.project.data.loops[i]).collect(); shapes::combine(&refs, op, swap) };
         if result.is_empty() { return Some(tr("Nothing is left: the shapes do not overlap that way.").into()); }
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Combine shapes"));
         if !keep {
-            for &i in idx.iter().rev() { self.doc.project.data.loops.remove(i); }
-            shapes::tabs_after_delete(&mut self.doc.project.data.ops, &idx);
+            let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
+            self.doc.project.data.loops.retain(|l| !idx_set.contains(&l.id));
+            shapes::tabs_drop(&mut self.doc.project.data.ops, &idx);
         }
         let start = self.doc.project.data.loops.len();
         self.doc.project.data.loops.extend(result);
-        self.doc.sel = (start..self.doc.project.data.loops.len()).collect();
+        putiacnc_core::ids::normalize(&mut self.doc.project.data);
+        self.doc.sel = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
         self.touch();
         if open > 0 { Some(putiacnc_core::i18n::tr_n(open as u64, "{n} open shape was left out.", "{n} open shapes were left out.")) } else { None }
     }
@@ -279,8 +296,13 @@ impl App {
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
     pub fn sel_locked(&self) -> bool { self.doc.sel_locked() }
 
+    /// The Array tool loads the selection's array (if it is one) from the shapes.
+    pub fn array_load(&mut self) {
+        self.tools.array.load_from(&self.doc.project.data, &self.doc.sel);
+    }
+
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, i: usize) -> bool { self.doc.loop_locked(i) }
+    pub fn loop_locked(&self, id: u64) -> bool { self.doc.loop_locked(id) }
 
     /// Mirrors the selection about its own centre, left to right or top to bottom (Modify menu).
     pub fn mirror_selection(&mut self, left_right: bool) {
@@ -297,7 +319,7 @@ impl App {
     pub fn rotate_selection_by(&mut self, deg: f64) {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
         let d = &self.doc.project.data;
-        let Some(b) = shapes::bbox_many(self.doc.sel.iter().filter_map(|&i| d.loops.get(i))) else { return };
+        let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| self.doc.sel.contains(&l.id))) else { return };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]));
@@ -321,7 +343,7 @@ impl App {
         if self.doc.sel.is_empty() || self.sel_locked() { return; }
         self.canvas.rotate_mode = false;
         self.doc.hist.record(&self.doc.project.data);
-        for &i in &self.doc.sel { shapes::translate(&mut self.doc.project.data.loops[i], dx, dy); }
+        for l in self.doc.project.data.loops.iter_mut().filter(|l| self.doc.sel.contains(&l.id)) { shapes::translate(l, dx, dy); }
         self.touch();
     }
 
@@ -329,19 +351,21 @@ impl App {
     pub fn new_shape_layer(&self) -> Option<i64> { self.doc.new_shape_layer() }
     pub fn stamp_layer(&self, ls: &mut [putiacnc_core::model::LoopData]) { self.doc.stamp_layer(ls); }
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, i: usize) -> bool { self.doc.loop_hidden(i) }
+    pub fn loop_hidden(&self, id: u64) -> bool { self.doc.loop_hidden(id) }
     /// The shape under a point of the drawing, hidden layers left out.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<usize> { self.doc.pick_shape(p, tol) }
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> { self.doc.pick_shape(p, tol) }
 
     pub fn add_loop(&mut self, mut l: putiacnc_core::model::LoopData) {
         self.doc.hist.record(&self.doc.project.data);
         l.lay = self.new_shape_layer();
+        l.id = putiacnc_core::ids::fresh(&mut self.doc.project.data);
+        let id = l.id;
         self.doc.project.data.loops.push(l);
         self.doc.sel.clear();
         // drawing a shape hands control back to the select tool
         self.canvas.mode = Mode::Select;
         self.canvas.poly.clear();
-        self.doc.sel.insert(self.doc.project.data.loops.len() - 1);
+        self.doc.sel.insert(id);
         self.touch();
     }
 
@@ -413,10 +437,14 @@ mod duplicate_tests {
     fn duplicate_stays_in_place_and_selects_only_the_copy() {
         let mut a = App::new(None);
         a.doc.project.data.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)];
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let orig = a.doc.project.data.loops[0].id;
+        a.doc.sel = [orig].into_iter().collect();
         a.duplicate_selection();
+        let copy = a.doc.project.data.loops[1].id;
+        assert_ne!(orig, copy);
         assert_eq!(a.doc.project.data.loops[0].pts, a.doc.project.data.loops[1].pts);
-        assert_eq!(a.doc.sel, [1].into_iter().collect());
+        assert_eq!(a.doc.sel, [copy].into_iter().collect());
         a.nudge(5.0,0.0);
         assert_eq!(shapes::bbox(&a.doc.project.data.loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.project.data.loops[1]).unwrap()[0], 15.0);

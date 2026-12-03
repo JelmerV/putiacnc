@@ -18,20 +18,21 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.doc.sel.clear(); }
     // the text window opens with the tool, so a position can be typed without clicking first
     if m == Mode::Text { app.tools.text.open = true; }
-    if m == Mode::Node && app.doc.sel.len() == 1 { if let Some(&i) = app.doc.sel.iter().next() { enter_node_edit(app, i); } }
+    if m == Mode::Node && app.doc.sel.len() == 1 { if let Some(&id) = app.doc.sel.iter().next() { enter_node_edit(app, id); } }
 }
 
-pub(super) fn enter_node_edit(app: &mut App, li: usize) {
-    if li >= app.doc.project.data.loops.len() || shapes::is_point(&app.doc.project.data.loops[li]) { return; }
-    if app.loop_locked(li) { app.canvas.mode = Mode::Select; app.canvas.node_edit = None; return; } // locked drawings can't be reshaped
+pub(super) fn enter_node_edit(app: &mut App, id: u64) {
+    let Some(l) = app.doc.project.data.loops.iter().find(|l| l.id == id) else { return };
+    if shapes::is_point(l) { return; }
+    if app.loop_locked(id) { app.canvas.mode = Mode::Select; app.canvas.node_edit = None; return; } // locked drawings can't be reshaped
     app.canvas.mode = Mode::Node;
     app.canvas.poly.clear();
-    app.canvas.node_edit = Some(li);
+    app.canvas.node_edit = Some(id);
     app.canvas.node_sel.clear();
     app.canvas.node_drag = NodeDrag::None;
     app.canvas.tab_edit = None;
     app.doc.sel.clear();
-    app.doc.sel.insert(li);
+    app.doc.sel.insert(id);
 }
 
 /// Index of the point under the pointer, if any (8 px reach).
@@ -45,7 +46,8 @@ pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize>
 }
 
 pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
-    let Some(li) = app.canvas.node_edit else { return };
+    let Some(id) = app.canvas.node_edit else { return };
+    let Some(li) = putiacnc_core::ids::positions(&app.doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return };
     let (esc, del, up, down, left, right, shift) = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
         (i.key_pressed(Key::Escape), free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),
@@ -80,10 +82,11 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
 }
 
 #[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
-pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, li: usize, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
+pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, id: u64, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
     let prim = PointerButton::Primary;
     let shift = ctx.input(|i| i.modifiers.shift);
-    let pts = shapes::points(&app.doc.project.data.loops[li]);
+    let Some(l) = app.doc.project.data.loops.iter().find(|l| l.id == id) else { return };
+    let pts = shapes::points(l);
     app.canvas.node_sel.retain(|&i| i < pts.len());
 
     if resp.drag_started_by(prim) {
@@ -105,7 +108,7 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 app.doc.hist.record_once(&app.doc.project.data);
-                shapes::move_points(&mut app.doc.project.data.loops[li], &app.canvas.node_sel, step[0], step[1]);
+                if let Some(l) = app.doc.project.data.loops.iter_mut().find(|l| l.id == id) { shapes::move_points(l, &app.canvas.node_sel, step[0], step[1]); }
                 app.canvas.node_drag = NodeDrag::Move { start, base, applied: desired };
                 app.touch();
             }
@@ -125,14 +128,14 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             if let Some(k) = node_at(app, &pts, w) {
                 if shift { if !app.canvas.node_sel.remove(&k) { app.canvas.node_sel.insert(k); } } else { app.canvas.node_sel.clear(); app.canvas.node_sel.insert(k); }
             } else {
-                let mut l = app.doc.project.data.loops[li].clone();
+                let Some(mut l) = app.doc.project.data.loops.iter().find(|l| l.id == id).cloned() else { return };
                 if let Some(k) = shapes::insert_point(&mut l, w, tol) {
                     app.doc.hist.record(&app.doc.project.data);
-                    app.doc.project.data.loops[li] = l;
+                    if let Some(slot) = app.doc.project.data.loops.iter_mut().find(|s| s.id == id) { *slot = l; }
                     app.canvas.node_sel.clear();
                     app.canvas.node_sel.insert(k);
                     app.touch();
-                } else if let Some(h) = app.pick_shape(w, tol).filter(|&h| h != li) {
+                } else if let Some(h) = app.pick_shape(w, tol).filter(|&h| h != id) {
                     enter_node_edit(app, h); // clicking another shape edits that one instead
                 } else if !shift { app.canvas.node_sel.clear(); }
             }
@@ -141,7 +144,7 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
     if matches!(app.canvas.node_drag, NodeDrag::None) {
         if let Some(w) = hover_w {
             if node_at(app, &pts, w).is_some() { ctx.set_cursor_icon(egui::CursorIcon::Grab); }
-            else if app.doc.project.data.loops[li].clone().pts.len() >= 4 && shapes::dist_to_loop(&app.doc.project.data.loops[li], w) <= tol { ctx.set_cursor_icon(egui::CursorIcon::Crosshair); }
+            else if let Some(l) = app.doc.project.data.loops.iter().find(|l| l.id == id) { if l.pts.len() >= 4 && shapes::dist_to_loop(l, w) <= tol { ctx.set_cursor_icon(egui::CursorIcon::Crosshair); } }
         }
     }
 }

@@ -8,7 +8,7 @@ fn sample() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR
 fn anchor(p: &putiacnc_core::ProjectFile, pt: [f64; 2]) -> TabPt {
     let li = (0..p.data.loops.len())
         .min_by(|&a, &b| shapes::dist_to_loop(&p.data.loops[a], pt).partial_cmp(&shapes::dist_to_loop(&p.data.loops[b], pt)).unwrap()).unwrap();
-    shapes::tab_anchor(&p.data.loops, li, pt).unwrap()
+    shapes::tab_anchor(&p.data.loops, p.data.loops[li].id, pt).unwrap()
 }
 
 #[test]
@@ -45,19 +45,20 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
     let mut p = load_project(&sample()).unwrap();
     let id = p.data.ops[0].id;
     p.data.ops[0].p.tabs = true;
-    p.data.ops[0].p.tab_pts = Some(vec![TabPt { l: 99, u: 0.5, v: 0.5 }]);
-    assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { l: 99, u: 0.5, v: 0.5 }).is_none());
+    p.data.ops[0].p.tab_pts = Some(vec![TabPt { s: 99, u: 0.5, v: 0.5 }]);
+    assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { s: 99, u: 0.5, v: 0.5 }).is_none());
     assert!(generate(&p.data, Units::Metric).is_ok());
     // a shape that belongs to no operation does not resolve either
+    let sid = p.data.loops[0].id;
     p.data.loops[0].set_operation(0);
-    assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { l: 0, u: 0.5, v: 0.0 }).is_none());
+    assert!(shapes::tab_resolve(&p.data.loops, id, &TabPt { s: sid, u: 0.5, v: 0.0 }).is_none());
 }
 
 #[test]
 fn tabs_follow_a_moved_or_resized_shape() {
     let mut p = load_project(&sample()).unwrap();
     let id = p.data.ops[0].id;
-    let t = shapes::tab_anchor(&p.data.loops, 0, [50.0, 20.0]).unwrap(); // bottom edge of the rectangle
+    let t = shapes::tab_anchor(&p.data.loops, p.data.loops[0].id, [50.0, 20.0]).unwrap(); // bottom edge of the rectangle
     let (before, _) = shapes::tab_resolve(&p.data.loops, id, &t).unwrap();
     shapes::translate(&mut p.data.loops[0], 12.0, -7.0);
     let (moved, _) = shapes::tab_resolve(&p.data.loops, id, &t).unwrap();
@@ -73,24 +74,25 @@ fn tabs_follow_a_moved_or_resized_shape() {
 #[test]
 fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
     let mut p = load_project(&sample()).unwrap();
-    p.data.ops[0].p.tab_pts = Some(vec![TabPt { l: 0, u: 0.5, v: 0.0 }, TabPt { l: 1, u: 0.0, v: 0.5 }, TabPt { l: 2, u: 1.0, v: 0.5 }]);
-    shapes::tabs_after_delete(&mut p.data.ops, &[1]);
+    let (a, b, c) = (p.data.loops[0].id, p.data.loops[1].id, p.data.loops[2].id);
+    p.data.ops[0].p.tab_pts = Some(vec![TabPt { s: a, u: 0.5, v: 0.0 }, TabPt { s: b, u: 0.0, v: 0.5 }, TabPt { s: c, u: 1.0, v: 0.5 }]);
+    shapes::tabs_drop(&mut p.data.ops, &[b]);
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
-    assert_eq!(v.iter().map(|t| t.l).collect::<Vec<_>>(), vec![0, 1]); // shape 1's tab gone, shape 2 is now 1
-    shapes::tabs_copy(&mut p.data.ops, 0, 5);
+    assert_eq!(v.iter().map(|t| t.s).collect::<Vec<_>>(), vec![a, c], "the tab of the deleted shape goes, the others stay put");
+    shapes::tabs_copy(&mut p.data.ops, a, 5);
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
     assert_eq!(v.len(), 3);
-    assert_eq!(v[2], TabPt { l: 5, u: 0.5, v: 0.0 });
+    assert_eq!(v[2], TabPt { s: 5, u: 0.5, v: 0.0 });
 }
 
 #[test]
 fn project_file_round_trips_tab_points() {
     let mut p = load_project(&sample()).unwrap();
-    p.data.ops[0].p.tab_pts = Some(vec![TabPt { l: 1, u: 0.25, v: 0.75 }]);
+    p.data.ops[0].p.tab_pts = Some(vec![TabPt { s: 1, u: 0.25, v: 0.75 }]);
     let s = putiacnc_core::save_project(&p).unwrap();
     assert!(s.contains("tabPts"));
     let q = load_project(&s).unwrap();
-    assert_eq!(q.data.ops[0].p.tab_pts, Some(vec![TabPt { l: 1, u: 0.25, v: 0.75 }]));
+    assert_eq!(q.data.ops[0].p.tab_pts, Some(vec![TabPt { s: 1, u: 0.25, v: 0.75 }]));
 }
 
 #[test]

@@ -14,8 +14,9 @@ impl App {
     /// The shapes cleaning works on: the selection, or the whole drawing when nothing is selected, without the shapes of a locked layer
     /// or locked drawing and without those on a hidden layer (what cannot be seen is not tidied).
     pub fn clean_scope(&self) -> std::collections::BTreeSet<usize> {
-        let all: Vec<usize> = if self.doc.sel.is_empty() { (0..self.doc.project.data.loops.len()).collect() } else { self.doc.sel.iter().copied().collect() };
-        all.into_iter().filter(|&i| i < self.doc.project.data.loops.len() && !self.loop_locked(i) && !self.loop_hidden(i)).collect()
+        let d = &self.doc.project.data;
+        let all: Vec<usize> = if self.doc.sel.is_empty() { (0..d.loops.len()).collect() } else { putiacnc_core::ids::positions(d, &self.doc.sel) };
+        all.into_iter().filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i])).collect()
     }
 
     /// The shapes Simplify may change: the cleaning scope without the letters of placed text (they stay as the font draws them).
@@ -38,11 +39,11 @@ impl App {
             || res.iter().zip(&self.doc.project.data.loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
         if !changed { return tr("Nothing to clean up.").into(); }
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Clean up drawing"));
-        // the selection follows its shapes through the renumbering
-        let sel: std::collections::BTreeSet<usize> = self.doc.sel.iter().filter(|i| !removed.contains(i)).map(|&i| i - removed.iter().filter(|&&r| r < i).count()).collect();
-        shapes::tabs_after_delete(&mut self.doc.project.data.ops, &removed);
+        // the shapes that went take their tabs and their place in the selection with them
+        let gone: Vec<u64> = removed.iter().filter_map(|&i| self.doc.project.data.loops.get(i).map(|l| l.id)).collect();
+        shapes::tabs_drop(&mut self.doc.project.data.ops, &gone);
+        for id in &gone { self.doc.sel.remove(id); }
         self.doc.project.data.loops = res;
-        self.doc.sel = sel;
         self.touch();
         let mut parts: Vec<String> = Vec::new();
         if rep.joined > 0 { parts.push(tr_n(rep.joined as u64, "joined {n} piece", "joined {n} pieces")); }

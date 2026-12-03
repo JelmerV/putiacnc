@@ -257,27 +257,37 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     l.el = None;
 }
 
-/// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
-/// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
+/// The start point of `l` mirrored with the shape, taken before its points change. The start is a fraction of the way
+/// round the outline, so it is mirrored as a point and measured again afterwards (`fraction_at`).
+fn start_mirrored(l: &LoopData, mirrored: impl Fn([f64; 2]) -> [f64; 2]) -> Option<[f64; 2]> {
+    point_at_fraction(l, l.start?).map(mirrored)
+}
+
 /// Mirror a shape left to right about the vertical line x = `cx` (mm). Keeps the shape's kind.
 pub fn mirror_x(l: &mut LoopData, cx: f64) {
+    let start = start_mirrored(l, |p| [2.0 * cx - p[0], p[1]]);
     for c in l.pts.chunks_exact_mut(2) { c[0] = to_i(2.0 * cx - c[0] as f64 / S); }
     // a mirrored loop runs the other way round; keep the original order of the points
     let n = l.pts.len() / 2;
     let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
     if n > 2 && l.closed() { v.reverse(); }
     l.pts = v.into_iter().flatten().collect();
+    if let Some(p) = start { if let Some((f, _)) = fraction_at(l, p) { l.start = Some(f); } }
 }
 
 /// Mirror a shape top to bottom about the horizontal line y = `cy` (mm).
 pub fn mirror_y(l: &mut LoopData, cy: f64) {
+    let start = start_mirrored(l, |p| [p[0], 2.0 * cy - p[1]]);
     for c in l.pts.chunks_exact_mut(2) { c[1] = to_i(2.0 * cy - c[1] as f64 / S); }
     let n = l.pts.len() / 2;
     let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
     if n > 2 && l.closed() { v.reverse(); }
     l.pts = v.into_iter().flatten().collect();
+    if let Some(p) = start { if let Some((f, _)) = fraction_at(l, p) { l.start = Some(f); } }
 }
 
+/// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
+/// corner radius stays circular; a circle scaled non-uniformly becomes a plain ellipse.
 pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     for c in l.pts.chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
@@ -602,61 +612,61 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
     out.into_iter().filter(|p| p.len() > 2).map(|p| LoopData { c: 1, ops: list[0].ops.clone(), rc: None, cr: None, el: None, pt: None, grp: None, ug: None, lay: list[0].lay, fj: None, pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(), ..Default::default() }).collect()
 }
 
-/// Anchors a point on shape `li` as a tab (position relative to the shape's bounding box).
-pub fn tab_anchor(loops: &[LoopData], li: usize, p: [f64; 2]) -> Option<TabPt> {
-    let b = bbox(loops.get(li)?)?;
+/// Anchors a point on the shape whose id is `id` as a tab (position relative to the shape's bounding box).
+pub fn tab_anchor(loops: &[LoopData], id: u64, p: [f64; 2]) -> Option<TabPt> {
+    let b = bbox(loops.iter().find(|l| l.id == id)?)?;
     let (w, h) = (b[2] - b[0], b[3] - b[1]);
-    Some(TabPt { l: li, u: if w > 1e-9 { (p[0] - b[0]) / w } else { 0.5 }, v: if h > 1e-9 { (p[1] - b[1]) / h } else { 0.5 } })
+    Some(TabPt { s: id, u: if w > 1e-9 { (p[0] - b[0]) / w } else { 0.5 }, v: if h > 1e-9 { (p[1] - b[1]) / h } else { 0.5 } })
 }
 
 /// Where a tab sits now: the point on its shape's outline (and the outline direction there).
 /// `None` when the shape is gone, is not a closed shape of operation `op`, or has no outline.
 pub fn tab_resolve(loops: &[LoopData], op: i64, t: &TabPt) -> Option<([f64; 2], [f64; 2])> {
-    let l = loops.get(t.l).filter(|l| l.uses_operation(op) && l.closed())?;
+    let l = loops.iter().find(|l| l.id == t.s).filter(|l| l.uses_operation(op) && l.closed())?;
     let b = bbox(l)?;
     let target = [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])];
     nearest_on_loop(l, target).map(|(q, _, tang)| (q, tang))
 }
 
-/// Where the manual tabs of the shapes in `sel` sit now: (operation index, tab index, point).
+/// Where the manual tabs on the shapes with the ids in `sel` sit now: (operation index, tab index, point).
 /// Take this before rotating, so the tabs can follow the shapes.
-pub fn tab_positions(loops: &[LoopData], ops: &[Operation], sel: &std::collections::BTreeSet<usize>) -> Vec<(usize, usize, [f64; 2])> {
+pub fn tab_positions(loops: &[LoopData], ops: &[Operation], sel: &std::collections::BTreeSet<u64>) -> Vec<(usize, usize, [f64; 2])> {
     let mut v = vec![];
     for (oi, o) in ops.iter().enumerate() {
         let Some(tp) = &o.p.tab_pts else { continue };
         for (ti, t) in tp.iter().enumerate() {
-            if !sel.contains(&t.l) { continue; }
+            if !sel.contains(&t.s) { continue; }
             if let Some((p, _)) = tab_resolve(loops, o.id, t) { v.push((oi, ti, p)); }
         }
     }
     v
 }
 
-/// Rotate the shapes in `sel` about `pivot` (mm, counter-clockwise degrees) and move their manual tabs along
+/// Rotate the shapes whose ids are in `sel` about `pivot` (mm, counter-clockwise degrees) and move their manual tabs along
 /// (`tabs0` comes from `tab_positions`, taken before the first rotation).
-pub fn rotate_selection(loops: &mut [LoopData], ops: &mut [Operation], sel: &std::collections::BTreeSet<usize>, pivot: [f64; 2], deg: f64, tabs0: &[(usize, usize, [f64; 2])]) {
-    for &i in sel { if let Some(l) = loops.get_mut(i) { rotate_about(l, pivot[0], pivot[1], deg); } }
+pub fn rotate_selection(loops: &mut [LoopData], ops: &mut [Operation], sel: &std::collections::BTreeSet<u64>, pivot: [f64; 2], deg: f64, tabs0: &[(usize, usize, [f64; 2])]) {
+    for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) { rotate_about(l, pivot[0], pivot[1], deg); }
     let (sn, cs) = deg.to_radians().sin_cos();
     for &(oi, ti, p) in tabs0 {
         let (x, y) = (p[0] - pivot[0], p[1] - pivot[1]);
         let q = [pivot[0] + x * cs - y * sn, pivot[1] + x * sn + y * cs];
         if let Some(t) = ops.get_mut(oi).and_then(|o| o.p.tab_pts.as_mut()).and_then(|v| v.get_mut(ti)) {
-            if let Some(a) = tab_anchor(loops, t.l, q) { *t = a; }
+            if let Some(a) = tab_anchor(loops, t.s, q) { *t = a; }
         }
     }
 }
 
-/// Mirror the shapes in `sel` about the centre of their joint bounding box: `left_right` flips them left to right (about a vertical
-/// line), otherwise top to bottom. Manual tabs go with their shapes (`tabs0` comes from `tab_positions`, taken before the mirror).
+/// Mirror the shapes whose ids are in `sel` about the centre of their joint bounding box: `left_right` flips them left to right (about a
+/// vertical line), otherwise top to bottom. Manual tabs go with their shapes (`tabs0` comes from `tab_positions`, taken before the mirror).
 /// Returns false when the selection has nothing to mirror.
-pub fn mirror_selection(loops: &mut [LoopData], ops: &mut [Operation], sel: &std::collections::BTreeSet<usize>, left_right: bool, tabs0: &[(usize, usize, [f64; 2])]) -> bool {
-    let Some(b) = bbox_many(sel.iter().filter_map(|&i| loops.get(i))) else { return false };
+pub fn mirror_selection(loops: &mut [LoopData], ops: &mut [Operation], sel: &std::collections::BTreeSet<u64>, left_right: bool, tabs0: &[(usize, usize, [f64; 2])]) -> bool {
+    let Some(b) = bbox_many(loops.iter().filter(|l| sel.contains(&l.id))) else { return false };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    for &i in sel { if let Some(l) = loops.get_mut(i) { if left_right { mirror_x(l, c[0]) } else { mirror_y(l, c[1]) } } }
+    for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) { if left_right { mirror_x(l, c[0]) } else { mirror_y(l, c[1]) } }
     for &(oi, ti, p) in tabs0 {
         let q = if left_right { [2.0 * c[0] - p[0], p[1]] } else { [p[0], 2.0 * c[1] - p[1]] };
         if let Some(t) = ops.get_mut(oi).and_then(|o| o.p.tab_pts.as_mut()).and_then(|v| v.get_mut(ti)) {
-            if let Some(a) = tab_anchor(loops, t.l, q) { *t = a; }
+            if let Some(a) = tab_anchor(loops, t.s, q) { *t = a; }
         }
     }
     true
@@ -670,26 +680,77 @@ pub fn repair_refs(d: &mut ProjectData) {
     for l in &mut d.loops { l.ops.retain(|id| *id!=0 && ids.contains(id));l.ops.sort_unstable();l.ops.dedup(); }
     d.hidden_ops.retain(|h| ids.contains(h));
     if d.act != 0 && !ids.contains(&d.act) { d.act = ids.first().copied().unwrap_or(0); }
-    let n = d.loops.len();
-    for o in d.ops.iter_mut() { if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| t.l < n && d.loops[t.l].uses_operation(o.id)); } }
+    let live: std::collections::HashMap<u64, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+    for o in d.ops.iter_mut() {
+        let Some(v) = o.p.tab_pts.as_mut() else { continue };
+        v.retain(|t| t.s != 0 && t.s < crate::ids::EXPANDED_ID && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
+    }
     crate::arrays::prune(d);
 }
 
-/// Keeps tab anchors right after shapes were deleted (`removed` = their indices, any order).
-pub fn tabs_after_delete(ops: &mut [Operation], removed: &[usize]) {
+/// Removes the shapes whose ids are in `sel` and the manual tabs anchored to them (a tab names its shape, so there is nothing to
+/// renumber); returns the removed shapes' ids. Live arrays whose originals are all gone are forgotten with them.
+pub fn delete_shapes(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) -> Vec<u64> {
+    // a selection names ids, so shapes sharing an id (or still at 0) must get unique ids first: otherwise removing by id
+    // would take a shape nobody selected with it
+    let repeat = d.loops.iter().enumerate().any(|(i, l)| {
+        l.id == 0 || l.id >= crate::ids::EXPANDED_ID || d.loops[..i].iter().any(|p| p.id == l.id)
+    });
+    if repeat && !sel.is_empty() { crate::ids::normalize(d); }
+    let pos = crate::ids::positions(d, sel);
+    let gone: Vec<u64> = pos.iter().map(|&i| d.loops[i].id).collect();
+    for &i in pos.iter().rev() { d.loops.remove(i); }
+    tabs_drop(&mut d.ops, &gone);
+    crate::arrays::prune(d);
+    gone
+}
+
+#[cfg(test)] mod delete_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn two_rects(first_id: u64, second_id: u64) -> ProjectData {
+        let mut d = blank_project().data;
+        d.loops = vec![new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0), new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0)];
+        d.loops[0].id = first_id;
+        d.loops[1].id = second_id;
+        d.sid = first_id.max(second_id);
+        d
+    }
+
+    #[test]
+    fn deleting_by_id_leaves_shapes_with_another_id() {
+        let mut d = two_rects(7, 9);
+        let gone = delete_shapes(&mut d, &[7].into_iter().collect());
+        assert_eq!(gone, vec![7]);
+        assert_eq!(d.loops.iter().map(|l| l.id).collect::<Vec<_>>(), vec![9], "the other shape stays");
+    }
+
+    #[test]
+    fn deleting_by_a_shared_id_removes_only_the_first_shape() {
+        let mut d = two_rects(5, 5);
+        let sel: BTreeSet<u64> = [5].into_iter().collect();
+        let gone = delete_shapes(&mut d, &sel);
+        assert_eq!(gone, vec![5], "exactly the first shape, which keeps the shared id");
+        assert_eq!(d.loops.len(), 1, "the second shape is left");
+        assert_ne!(d.loops[0].id, 5, "the survivor was given a fresh id");
+        let b = bbox(&d.loops[0]).unwrap();
+        assert!((b[0] - 20.0).abs() < 1e-9, "the second rect survived: {b:?}");
+    }
+}
+
+/// Drops the manual tabs anchored to any of the shapes with the ids in `gone`.
+pub fn tabs_drop(ops: &mut [Operation], gone: &[u64]) {
     for o in ops.iter_mut() {
-        if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !removed.contains(&t.l));
-            for t in v.iter_mut() { t.l -= removed.iter().filter(|&&r| r < t.l).count(); }
-        }
+        if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| !gone.contains(&t.s)); }
     }
 }
 
 /// Copies the tabs of shape `from` to its duplicate `to`.
-pub fn tabs_copy(ops: &mut [Operation], from: usize, to: usize) {
+pub fn tabs_copy(ops: &mut [Operation], from: u64, to: u64) {
     for o in ops.iter_mut() {
         if let Some(v) = o.p.tab_pts.as_mut() {
-            let extra: Vec<TabPt> = v.iter().filter(|t| t.l == from).map(|t| TabPt { l: to, ..*t }).collect();
+            let extra: Vec<TabPt> = v.iter().filter(|t| t.s == from).map(|t| TabPt { s: to, ..*t }).collect();
             v.extend(extra);
         }
     }
@@ -698,8 +759,8 @@ pub fn tabs_copy(ops: &mut [Operation], from: usize, to: usize) {
 /// Starting tabs for manual placement, anchored to their shapes: like `auto_tab_points`.
 pub fn auto_tabs(loops: &[LoopData], op: i64, n: usize) -> Vec<TabPt> {
     let mut out = Vec::new();
-    for (li, l) in loops.iter().enumerate().filter(|(_, l)| l.uses_operation(op) && l.closed() && l.pts.len() / 2 > 2) {
-        for p in auto_tab_points(std::slice::from_ref(l), op, n) { if let Some(t) = tab_anchor(loops, li, p) { out.push(t); } }
+    for l in loops.iter().filter(|l| l.uses_operation(op) && l.closed() && l.pts.len() / 2 > 2) {
+        for p in auto_tab_points(std::slice::from_ref(l), op, n) { if let Some(t) = tab_anchor(loops, l.id, p) { out.push(t); } }
     }
     out
 }
@@ -737,9 +798,15 @@ pub fn blank_project() -> ProjectFile {
         data: ProjectData {
             stock: Stock { w: 200.0, h: 150.0, t: 12.0, mat: "wood".into(), cut: String::new(), zr: "ll".into(), zm: "top".into(), zh: 0.0 },
             job: Job { safe: 5.0, ..Job::default() },
-            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![],
+            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![], sid: 0,
         },
     }
+}
+
+/// Adds `f`'s shapes to the project and gives each a fresh id (`ids::normalize`), so shapes made at once are not left sharing id 0.
+pub fn with_fresh_ids(d: &mut ProjectData, f: impl FnOnce(&mut ProjectData)) {
+    f(d);
+    crate::ids::normalize(d);
 }
 
 // ---------------------------------------------------------------- adding operations
@@ -765,7 +832,7 @@ pub fn photo_tool(tools: &[Tool]) -> Option<&Tool> {
     tools.iter().filter(cone).min_by(|a, b| a.angle.total_cmp(&b.angle))
 }
 
-pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>, kind: &str) -> Option<Vec<i64>> {
+pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>, kind: &str) -> Option<Vec<i64>> {
     if kind == "inlay" { add_inlay(d, sel); return None; }
     let base = d.ops.last().map(|o| o.p.clone());
     let mut p = base.unwrap_or_else(|| default_op_params(d.tools.first().map(|t| t.id.as_str()).unwrap_or("")));
@@ -812,8 +879,9 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize
     d.ops.push(Operation { name: String::new(), id, p });
     let mut from = Vec::new();
     if kind != "relief" && kind != "photo" {
-        from = sel.iter().filter_map(|&i| d.loops.get(i)).flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
-        for &i in sel.iter() { if let Some(l) = d.loops.get_mut(i) { l.add_operation(id); } }
+        let picked = crate::ids::positions(d, sel);
+        from = picked.iter().filter_map(|&i| d.loops.get(i)).flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
+        for &i in &picked { d.loops[i].add_operation(id); }
     }
     d.act = id;
     Some(from)
@@ -821,7 +889,7 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize
 
 /// The Inlay button: a pocket operation for the selected shapes and a plug operation for a mirrored copy
 /// of them, placed to the right of the selection.
-pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>) {
+pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     let is_cone = |t: &&Tool| ["vbit", "engrave", "taper"].contains(&t.shape.as_str());
     let vbit = d.tools.iter().find(|t| is_cone(t) && t.angle == 60.0).or_else(|| d.tools.iter().find(is_cone)).or(d.tools.first()).map(|t| t.id.clone()).unwrap_or_default();
     let flats: Vec<&Tool> = d.tools.iter().filter(|t| t.shape == "flat").collect();
@@ -838,7 +906,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>) {
     d.ops.push(Operation { name: String::new(), id: first, p: base });
     d.ops.push(Operation { name: String::new(), id: first + 1, p: plug });
     d.act = first;
-    let picked: Vec<usize> = sel.iter().copied().filter(|&i| i < d.loops.len()).collect();
+    let picked: Vec<usize> = crate::ids::positions(d, sel);
     for &i in &picked { d.loops[i].add_operation(first); }
     if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
@@ -849,7 +917,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>) {
             l.set_operation(first + 1);
             l
         }).collect();
-        d.loops.extend(copies);
+        with_fresh_ids(d, |d| d.loops.extend(copies));
     }
 }
 
@@ -859,10 +927,12 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<usize>) {
 /// main stock, or at the pocket's own place on the piece. The plug operation gets or loses its piece.
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
 pub fn put_plug_on_piece(d: &mut ProjectData, pocket_id: i64, plug_id: i64, piece: Option<crate::model::PlugPiece>) {
-    let gone: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(plug_id) && l.ops.len()==1).map(|(i, _)| i).collect();
+    // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them
+    let gone_pos: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(plug_id) && l.ops.len()==1).map(|(i, _)| i).collect();
+    let gone: Vec<u64> = gone_pos.iter().map(|&i| d.loops[i].id).collect();
     for l in &mut d.loops {l.remove_operation(plug_id);}
-    for &i in gone.iter().rev() { d.loops.remove(i); }
-    tabs_after_delete(&mut d.ops, &gone);
+    for &i in gone_pos.iter().rev() { d.loops.remove(i); }
+    for o in &mut d.ops { if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| !gone.contains(&t.s)); } }
     let picked: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(pocket_id)).map(|(i, _)| i).collect();
     if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
@@ -874,7 +944,7 @@ pub fn put_plug_on_piece(d: &mut ProjectData, pocket_id: i64, plug_id: i64, piec
             l.set_operation(plug_id);
             l
         }).collect();
-        d.loops.extend(copies);
+        with_fresh_ids(d, |d| d.loops.extend(copies));
     }
     if let Some(o) = d.ops.iter_mut().find(|o| o.id == plug_id) { o.p.piece = piece; }
 }
@@ -888,7 +958,8 @@ mod tests {
     #[test]
     fn mirroring_a_selection_flips_it_about_its_own_centre() {
         let mut loops = vec![new_rect([10.0, 20.0], [30.0, 40.0], 0.0, 0), new_rect([50.0, 20.0], [60.0, 25.0], 0.0, 0)];
-        let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
+        for (i, l) in loops.iter_mut().enumerate() { l.id = (i + 1) as u64; }
+        let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
         let mut ops: Vec<Operation> = vec![];
         assert!(mirror_selection(&mut loops, &mut ops, &sel, true, &[]));
         // the pair spans x 10 to 60, so the left rectangle (10..30) lands on 40..60 and the right one (50..60) on 10..20; y stays
@@ -1267,12 +1338,13 @@ mod offset_tests {
         let mut p = default_op_params(&tool);
         p.tabs = true;
         d.oid = 1;
-        d.loops.push(new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 1));
+        with_fresh_ids(&mut d, |d| d.loops.push(new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 1)));
+        let id = d.loops[0].id;
         // one tab on the right edge of the rectangle
-        let tab = tab_anchor(&d.loops, 0, [40.0, 10.0]).unwrap();
+        let tab = tab_anchor(&d.loops, id, [40.0, 10.0]).unwrap();
         p.tab_pts = Some(vec![tab]);
         d.ops.push(Operation { name: String::new(), id: 1, p });
-        let sel: BTreeSet<usize> = [0].into_iter().collect();
+        let sel: BTreeSet<u64> = [id].into_iter().collect();
         let t0 = tab_positions(&d.loops, &d.ops, &sel);
         assert_eq!(t0.len(), 1);
         assert!((t0[0].2[0] - 40.0).abs() < 1e-6 && (t0[0].2[1] - 10.0).abs() < 1e-6);
@@ -1298,12 +1370,13 @@ mod offset_tests {
 
 
 /// Adds references from operation `op` to selected geometry. Zero clears all references. Returns how many shapes changed.
-pub fn assign_to_op(loops: &mut [LoopData], sel: &std::collections::BTreeSet<usize>, op: i64) -> usize {
+pub fn assign_to_op(loops: &mut [LoopData], sel: &std::collections::BTreeSet<u64>, op: i64) -> usize {
+    let picked: Vec<usize> = loops.iter().enumerate().filter(|(_, l)| sel.contains(&l.id)).map(|(i, _)| i).collect();
     let mut n = 0;
-    for &k in sel {if let Some(l)=loops.get_mut(k) {
+    for k in picked {let l = &mut loops[k];
         if op==0 {if !l.ops.is_empty(){l.ops.clear();n+=1;}}
         else if l.add_operation(op){n+=1;}
-    }}
+    }
     n
 }
 
@@ -1318,7 +1391,8 @@ impl GroupCopies {
     /// Call before each batch of copies (each step of an array).
     pub fn next_batch(&mut self) { self.map.clear(); }
     pub fn apply(&mut self, l: &mut LoopData) {
-        // a copy is not an original of its original's live array (it would make copies of its own)
+        // a copy gets a fresh id of its own and is not an original of its original's live array
+        l.id = 0;
         l.arr = None;
         if let Some(g) = l.ug {
             let next = &mut self.next;
@@ -1342,15 +1416,17 @@ mod group_copy_tests {
     #[test]
     fn selected_shapes_gain_an_operation_reference() {
         let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 4);
-        let b = new_rect([10.0, 0.0], [15.0, 5.0], 0.0, 0);
+        let mut b = new_rect([10.0, 0.0], [15.0, 5.0], 0.0, 0);
         a.set_operation(4);
+        a.id = 1;
+        b.id = 2;
         let mut v = vec![a, b];
-        let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
         assert_eq!(assign_to_op(&mut v, &sel, 7), 2);
         assert!(v.iter().all(|l| l.uses_operation(7)));
         assert!(v[0].uses_operation(4),"adding keeps the previous reference");
         assert_eq!(assign_to_op(&mut v, &sel, 7), 0, "nothing left to add");
-        assert_eq!(assign_to_op(&mut v, &[9].into_iter().collect(), 7), 0, "an index past the end is ignored");
+        assert_eq!(assign_to_op(&mut v, &[9].into_iter().collect(), 7), 0, "an unknown id is ignored");
     }
 
     #[test]
@@ -1394,13 +1470,17 @@ mod add_operation_tests {
         f.data.loops.clear();
         f.data.loops.push(new_poly(&[[10.0, 10.0], [30.0, 10.0], [30.0, 20.0], [15.0, 30.0]], true, 0).unwrap());
         f.data.loops.push(new_circle([50.0, 20.0], 5.0, 0));
+        // the ids follow the list order: [0] is [0].id and [1] is [1].id
+        crate::ids::normalize(&mut f.data);
         f
     }
+
+    fn ids(f: &ProjectFile) -> std::collections::BTreeSet<u64> { f.data.loops.iter().map(|l| l.id).collect() }
 
     #[test]
     fn a_new_operation_references_the_selected_shapes() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, "pocket").unwrap();
         assert!(from.is_empty()); // the shape had no operation before
         let op = f.data.ops.last().unwrap();
@@ -1413,7 +1493,7 @@ mod add_operation_tests {
     #[test]
     fn existing_operation_references_are_reported_when_reusing_shapes() {
         let mut f = two_shapes();
-        let all: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
+        let all: std::collections::BTreeSet<u64> = ids(&f);
         add_operation(&mut f.data, &all, "outside");
         let first = f.data.ops[0].id;
         let from = add_operation(&mut f.data, &all, "pocket").unwrap();
@@ -1427,7 +1507,7 @@ mod add_operation_tests {
     #[test]
     fn operation_ids_never_repeat() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         for _ in 0..3 { add_operation(&mut f.data, &sel, "outside"); }
         let mut ids: Vec<i64> = f.data.ops.iter().map(|o| o.id).collect();
         ids.sort();
@@ -1438,7 +1518,7 @@ mod add_operation_tests {
     #[test]
     fn a_relief_operation_leaves_the_shapes_alone_and_picks_a_ball_nose() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, "relief").unwrap();
         assert!(from.is_empty());
         assert_eq!(f.data.loops[0].first_operation(), 0);
@@ -1451,7 +1531,7 @@ mod add_operation_tests {
     #[test]
     fn a_vcarve_operation_picks_a_cone_tool() {
         let mut f = two_shapes();
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         add_operation(&mut f.data, &sel, "vcarve");
         let op = f.data.ops.last().unwrap();
         assert!(f.data.tools.iter().find(|t| t.id == op.p.tool).is_some_and(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())));
@@ -1460,8 +1540,8 @@ mod add_operation_tests {
     #[test]
     fn the_inlay_button_makes_a_pocket_and_a_mirrored_plug_beside_it() {
         let mut f = two_shapes();
+        let sel: std::collections::BTreeSet<u64> = ids(&f);
         let d = &mut f.data;
-        let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
         assert!(add_operation(d, &sel, "inlay").is_none());
         assert_eq!(d.ops.len(), 2);
         assert_eq!((d.ops[0].p.kind.as_str(), d.ops[1].p.kind.as_str()), ("inlay", "plug"));
@@ -1571,20 +1651,21 @@ mod crossing_tests {
 pub enum Membership { Add, Remove, Replace }
 
 /// Change only this operation's references to shared geometry; other operations are untouched.
-pub fn edit_operation_shapes(d: &mut crate::model::ProjectData, sel: &std::collections::BTreeSet<usize>, op: i64, how: Membership) -> bool {
+pub fn edit_operation_shapes(d: &mut crate::model::ProjectData, sel: &std::collections::BTreeSet<u64>, op: i64, how: Membership) -> bool {
     if !d.ops.iter().any(|o| o.id == op) { return false; }
+    let picked: std::collections::BTreeSet<usize> = crate::ids::positions(d, sel).into_iter().collect();
     let mut changed = false;
     for (i,l) in d.loops.iter_mut().enumerate() {
         changed |= match how {
-            Membership::Add if sel.contains(&i)=>l.add_operation(op),
-            Membership::Remove if sel.contains(&i)=>l.remove_operation(op),
-            Membership::Replace if sel.contains(&i)=>l.add_operation(op),
+            Membership::Add if picked.contains(&i)=>l.add_operation(op),
+            Membership::Remove if picked.contains(&i)=>l.remove_operation(op),
+            Membership::Replace if picked.contains(&i)=>l.add_operation(op),
             Membership::Replace=>l.remove_operation(op),
             _=>false,
         };
     }
     if changed {
-        for o in d.ops.iter_mut().filter(|o|o.id==op) { if let Some(tabs) = &mut o.p.tab_pts { tabs.retain(|t| d.loops.get(t.l).is_some_and(|l| l.uses_operation(o.id))); } }
+        for o in d.ops.iter_mut().filter(|o|o.id==op) { if let Some(tabs) = &mut o.p.tab_pts { tabs.retain(|t| d.loops.iter().any(|l| l.id == t.s && l.uses_operation(o.id))); } }
         d.act = op;
     }
     changed
@@ -1597,17 +1678,19 @@ mod membership_tests {
     fn operation_shapes_can_be_added_removed_and_replaced() {
         let mut d = blank_project().data;
         d.loops = (0..3).map(|_| new_rect([0.0,0.0],[10.0,10.0],0.0,0)).collect();
-        add_operation(&mut d, &[0].into_iter().collect(), "pocket");
+        crate::ids::normalize(&mut d);
+        let (id0, id1, id2) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        add_operation(&mut d, &[id0].into_iter().collect(), "pocket");
         let first = d.ops.last().unwrap().id;
-        add_operation(&mut d, &[1].into_iter().collect(), "inside");
+        add_operation(&mut d, &[id1].into_iter().collect(), "inside");
         let second = d.ops.last().unwrap().id;
-        assert!(edit_operation_shapes(&mut d, &[1,2].into_iter().collect(), first, Membership::Add));
+        assert!(edit_operation_shapes(&mut d, &[id1, id2].into_iter().collect(), first, Membership::Add));
         assert!(d.loops.iter().all(|l| l.first_operation() == first));
-        assert!(edit_operation_shapes(&mut d, &[1].into_iter().collect(), first, Membership::Remove));
+        assert!(edit_operation_shapes(&mut d, &[id1].into_iter().collect(), first, Membership::Remove));
         assert_eq!(d.loops[1].ops,vec![second]);
-        assert!(edit_operation_shapes(&mut d, &[2].into_iter().collect(), first, Membership::Replace));
+        assert!(edit_operation_shapes(&mut d, &[id2].into_iter().collect(), first, Membership::Replace));
         assert_eq!(d.loops.iter().map(|l|l.ops.clone()).collect::<Vec<_>>(), vec![vec![],vec![second],vec![first]]);
-        assert!(edit_operation_shapes(&mut d, &[2].into_iter().collect(), second, Membership::Add));
+        assert!(edit_operation_shapes(&mut d, &[id2].into_iter().collect(), second, Membership::Add));
         assert_eq!(d.loops[2].ops,vec![first,second]);
     }
 }
@@ -1621,17 +1704,18 @@ pub fn remove_operation(d:&mut ProjectData,id:i64)->bool {
     true
 }
 
-/// Restrict a generated sub-job to chosen operations, remapping tab indices after unused shapes are removed.
+/// Restrict a generated sub-job to chosen operations, dropping the tabs of the shapes that go with the removed operations.
 /// The operation list stays intact so move/source-map operation numbers remain stable.
 pub fn retain_operation_geometry(d:&mut ProjectData,keep:&[i64],keep_unassigned:bool) {
+    // shapes are dropped by their place in the list: shapes made in code can still share id 0, so an id says nothing here
     let mut removed=Vec::new();
     for (i,l) in d.loops.iter_mut().enumerate() {
         let unassigned=l.ops.is_empty();l.ops.retain(|id|keep.contains(id));
         if l.ops.is_empty() && !(keep_unassigned && unassigned) {removed.push(i);}
     }
     for &i in removed.iter().rev(){d.loops.remove(i);}
-    tabs_after_delete(&mut d.ops,&removed);
-    for op in &mut d.ops {if let Some(tabs)=&mut op.p.tab_pts {tabs.retain(|t|d.loops.get(t.l).is_some_and(|l|l.uses_operation(op.id)));}}
+    // tabs stay only when their shape is still there and still uses the operation
+    for op in &mut d.ops {if let Some(tabs)=&mut op.p.tab_pts {tabs.retain(|t|d.loops.iter().any(|l|l.id==t.s && l.uses_operation(op.id)));}}
 }
 
 /// Move an operation into an insertion slot in the original list. References use stable IDs.
@@ -1668,5 +1752,59 @@ pub fn reorder_operation(d:&mut ProjectData,id:i64,slot:usize)->bool {
         assert!((moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6, "it moved with the shape: {moved:?}");
         assert!(point_at_fraction(&new_point([0.0, 0.0], 0), 0.3).is_none());
         assert!(point_at_fraction(&new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap(), 0.3).is_none());
+    }
+
+    fn start_pt(l: &LoopData) -> [f64; 2] {
+        point_at_fraction(l, l.start.expect("a start point is set")).expect("a closed shape has a start point")
+    }
+
+    /// The start lands on the exact mirrored point and keeps its relative position on the outline.
+    fn check_mirrored_start(l: &LoopData, want: [f64; 2]) {
+        let got = start_pt(l);
+        assert!((got[0] - want[0]).abs() < 1e-6 && (got[1] - want[1]).abs() < 1e-6,
+            "start moved to {got:?}, the mirror of the original is {want:?}");
+        let f = l.start.expect("the start point is kept");
+        let (again, _) = fraction_at(l, got).expect("the start still lies on the outline");
+        assert!((again - f).abs() < 1e-9, "the start keeps its relative position: {again} vs {f}");
+    }
+
+    #[test]
+    fn a_square_start_mirrors_in_both_directions() {
+        let mk = || { let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 0); l.start = Some(0.17); l };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 50.0);
+        check_mirrored_start(&l, [2.0 * 50.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 50.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 50.0 - before[1]]);
+    }
+
+    #[test]
+    fn a_rounded_rectangle_start_mirrors_in_both_directions() {
+        let mk = || { let mut l = new_rect([0.0, 0.0], [60.0, 40.0], 8.0, 0); l.start = Some(0.31); l };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 30.0);
+        check_mirrored_start(&l, [2.0 * 30.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 20.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 20.0 - before[1]]);
+    }
+
+    #[test]
+    fn an_irregular_polygon_start_mirrors_in_both_directions() {
+        let mk = || {
+            let mut l = new_poly(&[[0.0, 0.0], [30.0, 0.0], [33.0, 12.0], [18.0, 7.0], [9.0, 25.0], [-4.0, 10.0]], true, 0).unwrap();
+            l.start = Some(0.42);
+            l
+        };
+        let before = start_pt(&mk());
+        let mut l = mk();
+        mirror_x(&mut l, 5.0);
+        check_mirrored_start(&l, [2.0 * 5.0 - before[0], before[1]]);
+        let mut l = mk();
+        mirror_y(&mut l, 5.0);
+        check_mirrored_start(&l, [before[0], 2.0 * 5.0 - before[1]]);
     }
 }

@@ -116,7 +116,7 @@ pub(crate) fn reset_button(ui: &mut Ui, tip: &str) -> bool {
 }
 
 /// The imported files (drawings and the 3D model) with their position and size, and what can be done with them.
-pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::ProjectData, _sel: &std::collections::BTreeSet<usize>, act: &mut Option<(Option<i64>, GroupAct)>, changed: &mut bool) {
+pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::ProjectData, _sel: &std::collections::BTreeSet<u64>, act: &mut Option<(Option<i64>, GroupAct)>, changed: &mut bool) {
     // forget drawings whose shapes are all gone
     let alive: Vec<i64> = d.groups.iter().filter(|g| d.loops.iter().any(|l| l.grp == Some(g.id))).map(|g| g.id).collect();
     if alive.len() != d.groups.len() { d.groups.retain(|g| alive.contains(&g.id)); }
@@ -304,7 +304,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let collapsed = &mut app.ui.collapsed;
         // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
         // an operation is made for the shapes that are selected, so the buttons wait for a selection
-        let has_sel = sel.iter().any(|&k| k < d.loops.len());
+        let has_sel = d.loops.iter().any(|l| sel.contains(&l.id));
         let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
         let has_model = d.relief.is_some();
         // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
@@ -427,7 +427,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let mut act_eye: Option<(i64, bool)> = None;
         let hidden_now = d.hidden_ops.clone();
         // operations that own a selected shape get an outline; the list scrolls to the first one when the selection changes
-        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel.iter().any(|&k| d.loops.get(k).is_some_and(|l| l.uses_operation(o.id)))).map(|o| o.id).collect();
+        let sel_ops: std::collections::HashSet<i64> = if sel.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            d.loops.iter().filter(|l| sel.contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect()
+        };
+        let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel_ops.contains(&o.id)).map(|o| o.id).collect();
         let hi_key = egui::Id::new("op_highlight_prev");
         let hi_prev: Vec<i64> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
         let scroll_key = egui::Id::new("op_scroll_target");
@@ -535,8 +540,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     // a plain click also opens or closes the card (Ctrl/Shift only picks it for editing together)
                     if !add { if folded { collapsed.remove(&id); } else { collapsed.insert(id); } }
                     *op_sel = crate::multiopui::click(op_sel, id, add);
-                    let mine = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(id)).map(|(k, _)| k);
-                    if add { *sel = d.loops.iter().enumerate().filter(|(_, l)| op_sel.iter().any(|o| l.uses_operation(*o))).map(|(k, _)| k).collect(); } else { *sel = mine.collect(); }
+                    let mine = d.loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id);
+                    if add { *sel = d.loops.iter().filter(|l| op_sel.iter().any(|o| l.uses_operation(*o))).map(|l| l.id).collect(); } else { *sel = mine.collect(); }
                 }
                 // one of the operations edited together: a check mark at the left of its title
                 if multi && op_sel.contains(&id) {
@@ -589,15 +594,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 if !matches!(p.kind.as_str(), "relief" | "photo") {
                     let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
                     let shared = loops.iter().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
-                    let to_add = sel.iter().any(|&k| loops.get(k).is_some_and(|l| !l.uses_operation(id)));
-                    let to_remove = sel.iter().any(|&k| loops.get(k).is_some_and(|l| l.uses_operation(id)));
+                    let to_add = loops.iter().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
+                    let to_remove = loops.iter().any(|l| sel.contains(&l.id) && l.uses_operation(id));
                     if shared>0 {ui.weak(tr_n(shared as u64,"{n} shared shape: edits update every linked operation","{n} shared shapes: edits update every linked operation"));}
                     ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
                         ui.weak(tr_n(mine as u64, "{n} shape", "{n} shapes"));
                         ui.menu_button(tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = loops.iter().enumerate().filter(|(_,l)| l.uses_operation(id)).map(|(k,_)|k).collect(); ui.close_menu();
+                                *sel = loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id).collect(); ui.close_menu();
                             }
                             ui.separator();
                             for (label, enabled, action) in [
@@ -1605,14 +1610,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     }
     if let Some(id) = layer_pick {
         let d = &app.doc.project.data;
-        app.doc.sel = d.loops.iter().enumerate().filter(|(_, l)| d.layer_of(l) == id && !d.shape_hidden(l)).map(|(i, _)| i).collect();
+        app.doc.sel = d.loops.iter().filter(|l| d.layer_of(l) == id && !d.shape_hidden(l)).map(|l| l.id).collect();
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
             (Some(-1), GroupAct::SetScale) => { app.canvas.measure.clear(); app.canvas.bd_scale = Some(0.0); app.choose_tool(crate::app::Mode::Measure); }
             (Some(-1), GroupAct::Delete) => { app.doc.hist.record(&app.doc.project.data); app.doc.project.data.backdrop = None; app.canvas.backdrop_tex = None; app.touch(); }
             (Some(id), GroupAct::Delete) => {
-                app.doc.sel = app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(id)).map(|(i, _)| i).collect();
+                app.doc.sel = app.doc.project.data.loops.iter().filter(|l| l.grp == Some(id)).map(|l| l.id).collect();
                 app.delete_selection();
                 app.doc.project.data.groups.retain(|x| x.id != id);
             }

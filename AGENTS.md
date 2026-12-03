@@ -8,7 +8,9 @@ status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` be
 
 Needs Rust 1.89+ (`rust-version` in `Cargo.toml`). The core is pure Rust: no C or C++ compiler is needed.
 On Linux the GUI also needs the window libraries CI installs:
-`libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`.
+`libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev`,
+plus `libssl-dev` and `pkg-config` for OpenSSL, which `openssl-sys` builds because `gui/Cargo.toml` uses
+`ureq` with the `native-tls` feature. `.github/ci/install-linux-deps.sh` is the source of truth for that list.
 To *run* the GUI (screenshots under Xvfb) it also needs `libxkbcommon-x11-0`; without it the app panics at start
 with "Library libxkbcommon-x11.so could not be loaded" (`scripts/shot.sh` then fails and prints that output).
 
@@ -28,7 +30,15 @@ cargo test -p putiacnc-core                   # core only, no GUI build
 cargo run --bin putia-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass before a merge.
+CI (`.github/workflows/ci.yml`) runs every command with `--locked` (dependencies pinned to `Cargo.lock`).
+Linux is a two-job matrix:
+
+- `unit`: `cargo test --locked --workspace --lib --bins --no-fail-fast`, then
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` in the same job.
+- `integration`: `cargo test --locked --workspace --test '*' --no-fail-fast`, then the doc tests
+  `cargo test --locked --workspace --doc`.
+
+Doc tests and Clippy also run in the workflow, and all of these checks must pass before a merge.
 
 ## Working rules
 

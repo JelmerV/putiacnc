@@ -84,6 +84,7 @@ impl App {
     }
 
     pub(super) fn reset_after_load(&mut self) {
+        putiacnc_core::ids::normalize(&mut self.doc.project.data);
         self.ui.recovery.clear();
         self.doc.sel.clear();
         self.canvas.pick_cycle = None; self.canvas.solo_op = None;

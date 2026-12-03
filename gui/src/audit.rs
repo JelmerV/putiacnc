@@ -31,7 +31,8 @@ fn project() -> App {
     a.doc.project.data.loops.clear();
     a.doc.project.data.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
     a.doc.project.data.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
-    let sel: std::collections::BTreeSet<usize> = (0..2).collect();
+    putiacnc_core::ids::normalize(&mut a.doc.project.data);
+    let sel: std::collections::BTreeSet<u64> = a.doc.project.data.loops.iter().map(|l| l.id).collect();
     let _ = shapes::add_operation(&mut a.doc.project.data, &sel, "outside");
     a.touch();
     let _ = crate::fuzz::settle(&mut a);
@@ -187,7 +188,8 @@ pub fn tx35_file() -> std::path::PathBuf {
 }
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
-    fn all_sel(a: &mut App) { a.doc.sel = (0..a.doc.project.data.loops.len()).collect(); }
+    fn all_sel(a: &mut App) { a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect(); }
+    fn first_shape(a: &mut App) { let id = a.doc.project.data.loops[0].id; a.doc.sel = [id].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -202,8 +204,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("combine", |a| { all_sel(a); a.tools.combine.open = true; }),
         ("clean up", |a| a.tools.clean.open = true),
         ("fillet", |a| { all_sel(a); a.tools.corners.open = true; }),
-        ("edit points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); }),
-        ("fillet on points", |a| { a.doc.sel = [0].into_iter().collect(); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(0); a.canvas.node_sel = [0, 1].into_iter().collect(); a.tools.corners.open = true; }),
+        ("edit points", |a| first_shape(a)),
+        ("fillet on points", |a| { first_shape(a); a.tools.corners.open = true; }),
         ("export", |a| a.ui.win.export = true),
         ("fingers", |a| { all_sel(a); a.tools.fingers.open = true; }),
         ("machines", |a| a.ui.win.machines = true),
@@ -530,7 +532,7 @@ fn survey_of_number_fields() {
                 a.touch(); let _ = crate::fuzz::settle(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; a.doc.sel = (0..a.doc.project.data.loops.len()).collect();
+            let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; a.doc.sel = a.doc.project.data.loops.iter().map(|l| l.id).collect();
             run(&mut a, egui::vec2(sw, sh));
         }
     }

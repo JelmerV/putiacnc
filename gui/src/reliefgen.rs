@@ -16,13 +16,13 @@ impl App {
     /// The closed shapes of the selection.
     pub fn closed_selection(&self) -> usize {
         let d = &self.doc.project.data;
-        self.doc.sel.iter().filter(|&&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count()
+        putiacnc_core::ids::positions(d, &self.doc.sel).into_iter().filter(|&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count()
     }
 
     /// Builds the relief from the selected closed shapes and puts it on the stock where the shapes are (replacing a relief the project has).
     pub fn make_relief(&mut self, p: &Params) -> Result<String, String> {
         let d = &self.doc.project.data;
-        let shapes: Vec<&putiacnc_core::model::LoopData> = self.doc.sel.iter().filter_map(|&i| d.loops.get(i)).collect();
+        let shapes: Vec<&putiacnc_core::model::LoopData> = putiacnc_core::ids::positions(d, &self.doc.sel).into_iter().filter_map(|i| d.loops.get(i)).collect();
         let name = tr("Shapes");
         let rel = reliefshapes::from_shapes(&shapes, p, name)?;
         let (w, h) = rel.size();
@@ -39,7 +39,7 @@ impl App {
 pub fn dialog(ctx: &egui::Context, tools: &mut crate::app::ToolWindows, doc: &crate::app::Document, anchor: egui::Pos2) -> Option<Params> {
     if !tools.reliefgen.open { tools.clear_note("relief"); return None; }
     let d = &doc.project.data;
-    let n = doc.sel.iter().filter(|&&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count();
+    let n = putiacnc_core::ids::positions(d, &doc.sel).into_iter().filter(|&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Relief from shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Relief from shapes", anchor)).show(ctx, crate::csd::trapped(|ui| {
@@ -99,7 +99,9 @@ mod tests {
     fn the_selected_shapes_become_a_relief_that_can_be_undone() {
         let mut a = App::new(None);
         a.doc.project.data.loops.push(putiacnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0));
-        a.doc.sel = [0].into_iter().collect();
+        putiacnc_core::ids::normalize(&mut a.doc.project.data);
+        let id = a.doc.project.data.loops[0].id;
+        a.doc.sel = [id].into_iter().collect();
         assert_eq!(a.closed_selection(), 1);
         let note = a.make_relief(&Params { height: 6.0, ..Params::default() }).unwrap();
         assert!(note.contains("1 shape") && note.contains("6.0 mm high"), "{note}");

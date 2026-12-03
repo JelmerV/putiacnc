@@ -1,18 +1,21 @@
 //! One stored outline can drive several operations, including independent tabs and split exports.
 use std::collections::BTreeSet;
 use putiacnc_core::{generate,load_project,save_project,model::{ProjectFile,TabPt},shapes::{self,Membership},Units,split::{self,Split}};
-fn selection(ids:&[usize])->BTreeSet<usize>{ids.iter().copied().collect()}
+fn selection(d:&putiacnc_core::model::ProjectData,idx:&[usize])->BTreeSet<u64>{idx.iter().map(|&i|d.loops[i].id).collect()}
 fn project()->ProjectFile {
     let mut p=load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();
     p.data.loops.truncate(1);p.data.loops[0].add_operation(p.data.ops[1].id);
+    putiacnc_core::ids::normalize(&mut p.data);
     p.data.ops[0].p.depth=1.0;p.data.ops[1].p.depth=3.0;p
 }
 fn independent_geometry(p:&ProjectFile)->ProjectFile {
     let mut p=p.clone();
     let mut loops=Vec::new();let mut indices=std::collections::BTreeMap::new();
-    for (i,l) in p.data.loops.iter().enumerate(){for &id in &l.ops{let mut copy=l.clone();copy.set_operation(id);indices.insert((i,id),loops.len());loops.push(copy);}}
-    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.l=indices[&(t.l,op.id)];}}}
-    p.data.loops=loops;p
+    for (i,l) in p.data.loops.iter().enumerate(){for &id in &l.ops{let mut copy=l.clone();copy.id=0;copy.set_operation(id);indices.insert((i,id),loops.len());loops.push(copy);}}
+    let old_loops=std::mem::replace(&mut p.data.loops,loops);
+    putiacnc_core::ids::normalize(&mut p.data);
+    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.s=p.data.loops[indices[&(old_loops.iter().position(|l|l.id==t.s).unwrap(),op.id)]].id;}}}
+    p
 }
 #[test]
 fn sharing_generates_both_operations_and_edits_update_both() {
@@ -46,11 +49,12 @@ fn legacy_single_ids_and_shared_arrays_round_trip_without_duplicate_geometry() {
 fn membership_edits_and_deletion_change_only_the_chosen_operation() {
     let mut p=project();let d=&mut p.data;let (a,b)=(d.ops[0].id,d.ops[1].id);
     d.loops.push(shapes::new_circle([100.0,80.0],5.0,b));
-    for o in &mut d.ops {o.p.tab_pts=Some(vec![TabPt{l:0,u:0.2,v:0.0}]);}
-    assert!(shapes::edit_operation_shapes(d,&selection(&[0]),b,Membership::Remove));
+    let sid=d.loops[0].id;
+    for o in &mut d.ops {o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2,v:0.0}]);}
+    assert!(shapes::edit_operation_shapes(d,&selection(d,&[0]),b,Membership::Remove));
     assert_eq!(d.loops[0].ops,vec![a]);assert_eq!(d.ops[0].p.tab_pts.as_ref().unwrap().len(),1);assert!(d.ops[1].p.tab_pts.as_ref().unwrap().is_empty());
-    assert!(shapes::edit_operation_shapes(d,&selection(&[0]),b,Membership::Add));
-    assert!(shapes::edit_operation_shapes(d,&selection(&[1]),a,Membership::Replace));
+    assert!(shapes::edit_operation_shapes(d,&selection(d,&[0]),b,Membership::Add));
+    assert!(shapes::edit_operation_shapes(d,&selection(d,&[1]),a,Membership::Replace));
     assert_eq!(d.loops[0].ops,vec![b]);assert_eq!(d.loops[1].ops,vec![a,b]);
     assert!(shapes::remove_operation(d,a));assert_eq!(d.loops.len(),2);assert!(d.loops.iter().all(|l|l.ops==vec![b]));
     assert!(!shapes::remove_operation(d,a));
@@ -67,7 +71,8 @@ fn split_exports_do_not_accidentally_include_the_other_shared_operation() {
 #[test]
 fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
     let mut p=project();
-    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind="outside".into();o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{l:0,u:0.2+i as f64*0.6,v:0.0}]);}
+    let sid=p.data.loops[0].id;
+    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind="outside".into();o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2+i as f64*0.6,v:0.0}]);}
     let out=generate(&p.data,Units::Metric).unwrap();
     assert_eq!(out.lines,generate(&independent_geometry(&p).data,Units::Metric).unwrap().lines);
     for (i,op) in p.data.ops.iter().enumerate() {

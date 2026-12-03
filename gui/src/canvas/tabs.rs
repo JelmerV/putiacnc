@@ -6,10 +6,10 @@ use super::*;
 /// How close (screen pixels) the pointer must be to an outline to add a tab there.
 pub(super) const TAB_REACH_PX: f64 = 16.0;
 
-/// Closest point on the closed shapes of operation `op_id`: (shape index, point, distance, direction).
-pub(super) fn nearest_outline(app: &App, op_id: i64, w: [f64; 2]) -> Option<(usize, [f64; 2], f64, [f64; 2])> {
-    app.doc.project.data.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(op_id) && l.closed())
-        .filter_map(|(i, l)| shapes::nearest_on_loop(l, w).map(|(q, d, t)| (i, q, d, t)))
+/// Closest point on the closed shapes of operation `op_id`: (shape id, point, distance, direction).
+pub(super) fn nearest_outline(app: &App, op_id: i64, w: [f64; 2]) -> Option<(u64, [f64; 2], f64, [f64; 2])> {
+    app.doc.project.data.loops.iter().filter(|l| l.uses_operation(op_id) && l.closed())
+        .filter_map(|l| shapes::nearest_on_loop(l, w).map(|(q, d, t)| (l.id, q, d, t)))
         .min_by(|a, b| a.2.total_cmp(&b.2))
 }
 
@@ -33,8 +33,8 @@ pub(super) fn tab_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::R
     }
     if resp.dragged_by(prim) {
         if let (Some(i), Some(cur)) = (app.canvas.tab_drag, pointer_w) {
-            if let Some((li, q, _, _)) = nearest_outline(app, op_id, cur) {
-                if let Some(anchor) = shapes::tab_anchor(&app.doc.project.data.loops, li, q) {
+            if let Some((id, q, _, _)) = nearest_outline(app, op_id, cur) {
+                if let Some(anchor) = shapes::tab_anchor(&app.doc.project.data.loops, id, q) {
                     app.doc.hist.record_once(&app.doc.project.data);
                     if let Some(t) = app.doc.project.data.ops.iter_mut().find(|o| o.id == op_id).and_then(|o| o.p.tab_pts.as_mut()).and_then(|v| v.get_mut(i)) { *t = anchor; }
                     app.touch();
@@ -47,9 +47,9 @@ pub(super) fn tab_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::R
     if resp.clicked_by(prim) {
         if let Some(w) = hover_w {
             if hovered_tab(app, op_id, w).is_none() {
-                if let Some((li, q, dist, _)) = nearest_outline(app, op_id, w) {
+                if let Some((id, q, dist, _)) = nearest_outline(app, op_id, w) {
                     if dist * app.canvas.scale as f64 <= TAB_REACH_PX {
-                        if let Some(anchor) = shapes::tab_anchor(&app.doc.project.data.loops, li, q) {
+                        if let Some(anchor) = shapes::tab_anchor(&app.doc.project.data.loops, id, q) {
                             app.doc.hist.record(&app.doc.project.data);
                             if let Some(v) = app.doc.project.data.ops.iter_mut().find(|o| o.id == op_id).and_then(|o| o.p.tab_pts.as_mut()) { v.push(anchor); }
                             app.touch();
