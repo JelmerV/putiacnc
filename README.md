@@ -117,13 +117,16 @@ The program is called `putiacnc`. Your tool and machine libraries are stored per
 
 - Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with C++" workload (the MSVC linker Rust uses), then Rust (the default MSVC toolchain). No other libraries are needed.
 - Libraries are kept in `%APPDATA%\PutiaCNC`.
-- The released zip is portable: unzip it and run `PutiaCNC.exe`. It is not code-signed, so SmartScreen may warn the first time ("More info" → "Run anyway").
+- The release carries an `.msi` installer and the portable zip. The installer puts PutiaCNC in the Start menu and in *Apps & features*,
+  where it can be removed again. The zip is portable: unzip it and run `PutiaCNC.exe`. Neither is code-signed, so SmartScreen may warn
+  the first time ("More info" → "Run anyway"). Details: [`docs/windows.md`](docs/windows.md).
 
 ### Packaging (for maintainers)
 
 - **Linux AppImage:** built by the release workflow (on Ubuntu 22.04, so it runs on any distribution with that glibc or newer); to build it by hand, run `packaging/build-appimage.sh`. It bundles `LICENSE` and `THIRD-PARTY-LICENSES.txt` (regenerate the latter with `cargo about generate --workspace about.hbs`) and needs a glibc as new as the machine that built it.
 - **macOS disk image** (universal, Apple silicon and Intel): `packaging/build-dmg.sh` on a Mac.
-- **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `Cargo.lock`) on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the three files and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
+- **Windows installer** (`.msi`, WiX Toolset v3 `candle`/`light`): `packaging/build-msi.sh` on Windows, with `packaging/windows/putiacnc.wxs` as the definition; the release workflow's `windows-msi` job builds it after the zip, with the Chocolatey package `wixtoolset` pinned at 3.14.1.
+- **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `Cargo.lock`) on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the four files (AppImage, macOS dmg, Windows zip, Windows MSI) and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the manifest is `packaging/io.github.jelmerv.putiacnc.yml`. Build and install it by hand with
   `flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml`, and try the built
