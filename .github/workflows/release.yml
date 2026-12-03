@@ -13,6 +13,11 @@ on:
         description: "Make a draft release with the files"
         type: boolean
         default: true
+      macos_runner:
+        description: Hosted runner for the universal macOS DMG
+        type: choice
+        options: [macos-15-intel, macos-15]
+        default: macos-15-intel
 
 permissions:
   contents: write
@@ -108,7 +113,8 @@ jobs:
   macos-dmg:
     needs: draft
     if: ${{ !cancelled() && needs.draft.result != 'failure' }}
-    runs-on: macos-15
+    # The packaging script cross-compiles both architectures. Prefer the Intel pool to avoid Arm queue shortages.
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v7
       # objc2 0.4 (through eframe 0.27 / winit 0.29) does not compile with Rust 1.100: stay on 1.99 until eframe is updated
@@ -117,6 +123,8 @@ jobs:
           toolchain: "1.99.1"
       - name: Build the dmg
         run: sh ./packaging/build-dmg.sh
+      - name: Verify the universal app
+        run: lipo target/dmg/PutiaCNC.app/Contents/MacOS/putiacnc -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
