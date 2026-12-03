@@ -287,10 +287,11 @@
    "x": 300,
    "y": 180,
    "z": 40,
+   "rapid": 3000,
    "rpm_max": 11700,
    "rigid": "light",
-   "source": "https://easel.com/partners/machines/vevor-3018-60w",
-   "note": "Figures from Easel's machine page for this model, not from VEVOR's own page. 60W spindle; speeds are not published. The offline controller is not included in some listings.",
+   "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-3018-cnc-router-machine-60w-spindle-3-axis-wood-engraving-milling-machine-with-300-x-180-x-40-mm-working-area-offline-controller-aluminum-alloy-structure-for-wood-acrylic-carving-cutting-p_010104783526",
+   "note": "From VEVOR's own product page: 300 x 180 x 40 mm working area, 60W spindle at 11,700 RPM, X/Y 3,000 mm/min and Z 500 mm/min maximum (factory presets 2,000 and 100 mm/min). GRBL f1.1. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -302,7 +303,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-3018-pro-engraver-with-grbl-offline-controller-diy-p_010663747241",
-   "note": "Stock spindle is a 60W 775 motor. Some listings of the 3018 / 3018-PRO give 40 or 43 mm of Z travel (the enclosure version says 43 mm); 45 mm is the usual figure. Speeds are not published.",
+   "note": "From VEVOR's own product page: working area 30 x 18 x 4.5 cm, spindle a 775 motor at 10,000 RPM (60W rated, 120W maximum), GRBL offline control. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -314,19 +315,21 @@
    "rapid": 4000,
    "rpm_max": 12000,
    "rigid": "light",
-   "source": "https://www.bestbuy.ca/en-ca/product/vevor-3-axis-cnc-router-machine-500w-spindle-wood-engraving-milling-machine-with-300-x-180-x-80-mm-working-area-offline-controller-limit-switch-e-stop-for-carving-cutting/19777303",
-   "note": "From a retailer's copy of VEVOR's specs: X/Y maximum 4000 mm/min (factory preset 2000), Z maximum 1000 mm/min (factory preset 100). Easel's page for the same machine (500W Enhanced) agrees on travel and spindle speed.",
+   "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-500w-spindle-3-axis-wood-engraving-milling-machine-with-300-x-180-x-80-mm-working-area-offline-controller-limit-switch-e-stop-for-wood-acrylic-plastic-carving-cutting-p_010981168677",
+   "note": "From VEVOR's own product page: 300 x 180 x 80 mm working area, 500W spindle at 12,000 RPM, X/Y 4,000 mm/min and Z 1,000 mm/min maximum (factory presets 2,000 and 100 mm/min), offline controller with limit switch and e-stop. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
-   "model": "S3020 (60W)",
+   "model": "S3020 (120W)",
    "x": 300,
    "y": 200,
-   "z": 60,
+   "z": 72,
+   "rapid": 1200,
+   "rpm_max": 10118,
    "rigid": "light",
-   "source": "https://vevor.com/category-c_106383/product-p_010573378661",
-   "note": "The listing gives the spindle speed as 1200 RPM, probably a typo for 12000: check the spindle label. Speeds are not published.",
+   "source": "https://www.vevor.com/category-c_106383/product-p_010573378661",
+   "note": "From VEVOR's own product page (model S3020): working area 300 x 200 x 72 mm, spindle 120W maximum and 75W rated at 10,118 RPM, 1,200 mm/min on all three axes, GRBL f1.1. The product title repeats the string '1200 RPM for Wood Acrylic MDF PVC Plastic Foam', while the specification table gives the spindle speed as 10,118 RPM and the axis speed as 1,200 mm/min; the table is used. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -339,7 +342,7 @@
    "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/category-c_10000/product-p_010543661980",
-   "note": "100W spindle, linear rail on Z. Maker's speeds: X/Y maximum 15000 mm/min (factory preset 2000), Z maximum 2000 mm/min (factory preset 200).",
+   "note": "From VEVOR's own product page (model 4040PRO): 400 x 400 x 95 mm working area, 100W spindle at 10,000 RPM, X/Y 15,000 mm/min and Z 2,000 mm/min maximum (factory presets 2,000 and 200 mm/min). Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -351,8 +354,8 @@
    "rapid": 1200,
    "rpm_max": 12400,
    "rigid": "light",
-   "source": "https://vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-300w-3-axis-grbl-control-wood-engraving-milling-machine-p_010475658514",
-   "note": "The 300W version with a 2.4 in offline controller and 60 mm of Z. Listed speed is 1200 mm/min on all axes. Some listing titles say 1200 RPM, but the spec lines say 12400.",
+   "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-300w-spindle-3-axis-wood-engraving-milling-machine-with-15-75-x-15-75-x-2-36-in-working-area-offline-controller-aluminum-alloy-structure-for-wood-acrylic-carving-cutting-p_010244635606",
+   "note": "From VEVOR's own product page: 400 x 400 x 60 mm working area, 300W spindle at 12,400 RPM, 1,200 mm/min on all three axes, offline controller, GRBL f1.1. The maker lists this machine as model S4040, the same name as the 75 mm Z machine below. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -363,8 +366,8 @@
    "z": 75,
    "rpm_max": 12000,
    "rigid": "light",
-   "source": "https://vevor.com/category-c_106383/product-p_010811202923",
-   "note": "The 300W version with 75 mm of Z and a 2.4 in offline controller. The listing title says 1200 RPM; the spec table says 12000. Speeds are not published.",
+   "source": "https://www.vevor.com/category-c_106383/product-p_010811202923",
+   "note": "From VEVOR's own product page (model S4040): 400 x 400 x 75 mm working area, 300W spindle at 12,000 RPM. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -375,8 +378,8 @@
    "z": 95,
    "rpm_max": 12000,
    "rigid": "light",
-   "source": "https://easel.com/partners/machines/vevor-4040-500w",
-   "note": "Figures from Easel's machine page, not from VEVOR's own page: 500W spindle, dual linear rails, ball screw drive, NEMA 23 closed-loop steppers. Speeds are not published.",
+   "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-machine-500w-spindle-3-axis-wood-engraving-milling-machine-with-dual-linear-rails-ball-screw-15-75-x-15-75-x-3-74-in-working-area-trim-router-for-wood-acrylic-carving-cutting-p_010110225434",
+   "note": "From VEVOR's own product page (model CNC4040-SS1): 400 x 400 x 95 mm working area, 500W spindle at 12,000 RPM, dual linear rails, ball screw drive, NEMA 23 stepper. The maker publishes no axis speed, so none is set. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
@@ -386,19 +389,20 @@
    "y": 300,
    "z": 100,
    "rigid": "light",
-   "source": "https://vevor.com/wood-engraving-machine-c_11142/4030-cnc-router-machine-grbl-control-name23-motor-p_010355224658",
-   "note": "The product text says 15.7 x 11.8 x 4.7 in (about 400 x 300 x 120 mm), but the review page for the same product is titled 400 x 300 x 100 mm; the smaller Z is used here. Spindle and speeds are not published.",
+   "source": "https://www.vevor.com/wood-engraving-machine-c_11142/4030-cnc-router-machine-grbl-control-name23-motor-p_010355224658",
+   "note": "From VEVOR's own product page (model 4030SKDKJMC, sold as the 3040): the specification table gives a 40 x 30 x 12 cm working area, while a review listing for the same product gives 400 x 300 x 100 mm; the smaller Z is used. The page lists 12,000 rpm for the spindle and the same figure for the stepper motor, which looks like a copy error in the listing, so the spindle speed is left out. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   },
   {
    "maker": "VEVOR",
    "model": "Evolution 4",
-   "x": 813,
-   "y": 813,
-   "z": 86,
+   "x": 800,
+   "y": 800,
+   "z": 75,
+   "rpm_max": 10000,
    "rigid": "light",
    "source": "https://www.vevor.com/wood-engraving-machine-c_11142/vevor-cnc-router-kit-evolution-4-router-32-x-32-cutting-area-3-4-z-travel-p_010509015339",
-   "note": "Converted from the maker's 32 x 32 x 3.4 in. The page says GRBL control; spindle and speeds are not stated.",
+   "note": "From VEVOR's own product page (model MGDKJE4TJ): the product title quotes a 32 x 32 x 3.4 in cutting area, while the specification table gives 31.5 x 31.5 x 3.0 in (80 x 80 x 7.5 cm); the smaller table figures are used, converted at 1 in = 25.4 mm. Spindle a 775 motor at 10,000 RPM, GRBL control. Published figures, not tested on the machine.",
    "post": "builtin:grbl"
   }
  ]
