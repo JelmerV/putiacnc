@@ -198,6 +198,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-msi-release
+          cache-on-failure: true
+          cache-bin: false
       - name: Build
         run: cargo build --release -p putiacnc-gui
       - name: Install WiX Toolset v3 (pinned)
@@ -223,7 +228,7 @@ jobs:
           fi
       - name: Smoke-test MSI install and uninstall
         shell: pwsh
-        run: .github/ci/smoke-msi.ps1
+        run: ./.github/ci/smoke-msi.ps1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:

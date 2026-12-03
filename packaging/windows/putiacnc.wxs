@@ -35,16 +35,17 @@
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="APPLICATIONFOLDER" Name="PutiaCNC">
           <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
-            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes" />
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut"
+                        Directory="ProgramMenuShortcutFolder"
+                        Name="PutiaCNC"
+                        Description="CNC toolpath studio"
+                        Advertise="yes"
+                        WorkingDirectory="APPLICATIONFOLDER"
+                        Icon="appIcon" />
+            </File>
             <RegistryValue Root="HKLM" Key="Software\PutiaCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
-            <!-- perMachine, so this shortcut lands in the all-users Start menu -->
-            <Shortcut Id="StartMenuShortcut"
-                      Directory="ProgramMenuShortcutFolder"
-                      Name="PutiaCNC"
-                      Description="CNC toolpath studio"
-                      Target="[#MainExecutable]"
-                      WorkingDirectory="APPLICATIONFOLDER"
-                      Icon="appIcon" />
+            <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
           </Component>
           <Component Id="ReadmeComponent" Guid="*" Win64="yes">
             <File Id="ReadmeFile" Source="$(var.SourceDir)\README.md" KeyPath="yes" />
