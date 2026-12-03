@@ -48,4 +48,31 @@ impl Parser<'_> {
         assert!(evaluate(&"(".repeat(100)).is_none());
         assert!(evaluate(&"1+".repeat(3000)).is_none());
     }
+    #[test] fn subtraction_and_division_are_left_associative() {
+        for (text,value) in [("8-2-1",5.0),("10/4/5",0.5),("8/2/2",2.0),("8-2+1",7.0),("100-10-5-1",84.0)] {
+            assert_eq!(evaluate(text),Some(value),"{text}");
+        }
+    }
+    #[test] fn whitespace_around_and_inside_expressions_is_ignored() {
+        for (text,value) in [(" 8 - 2 - 1 ",5.0),("( 1 + 2 ) * 3",9.0),("\t2*\r\n3",6.0),("(1+2)\r\n/3",1.0)] {
+            assert_eq!(evaluate(text),Some(value),"{text:?}");
+        }
+        assert!(evaluate("1 2").is_none());
+    }
+    #[test] fn repeated_unary_signs_are_applied() {
+        for (text,value) in [("--3",3.0),("---3",-3.0),("+-3",-3.0),("-+3",-3.0),("- - 3",3.0),("--(4-1)",3.0)] {
+            assert_eq!(evaluate(text),Some(value),"{text}");
+        }
+    }
+    #[test] fn finite_operands_that_overflow_to_infinity_are_rejected() {
+        for text in ["1e200*1e200","1e308*10","10*1e308","1e200*-1e200","(1e200*1e200)/1e200"] {assert!(evaluate(text).is_none(),"{text}");}
+        assert_eq!(evaluate("1e200/1e200"),Some(1.0));
+    }
+    #[test] fn nesting_depth_boundary() {
+        let nested=|depth:usize| format!("{}1{}","(".repeat(depth),")".repeat(depth));
+        assert_eq!(evaluate(&nested(1)),Some(1.0));
+        assert_eq!(evaluate(&nested(63)),Some(1.0));
+        assert!(evaluate(&nested(64)).is_none());
+        assert!(evaluate(&nested(100)).is_none());
+    }
 }
