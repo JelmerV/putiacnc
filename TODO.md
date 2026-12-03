@@ -135,7 +135,7 @@ Reach and polish
 - [x] Italian translation (0.7.0): the whole interface, chosen in Preferences or the setup assistant.
 - [ ] A colour-blind-safe theme.
 - [ ] More languages (right-to-left and CJK out of scope for now; see docs/devlog/i18n/plan.md).
-- [ ] Distribution: a Windows installer, Flatpak, a notarized Mac build. (The AppImage, the macOS disk image and the portable Windows zip are done.)
+- [ ] Distribution: a Windows installer, Flatpak, a notarized Mac build. (The AppImage, the macOS disk image and the portable Windows zip are done. The Flatpak manifest exists at `packaging/io.github.jelmerv.putiacnc.yml` with docs in `docs/flatpak.md`, but it has not been built with `flatpak-builder` and has not been submitted to Flathub; before that it needs a vendored `cargo-sources.json` (Flathub requires offline builds) and a release tag to pin.)
 - [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.
 - [x] Shared tool and machine preset libraries on GitHub (the ready-made libraries are in `libraries/`; removals and corrections are taken as issues).
 - [x] First-run setup assistant (units, machine, starter tools).

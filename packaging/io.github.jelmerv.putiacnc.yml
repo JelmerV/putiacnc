@@ -1,0 +1,70 @@
+# Flatpak manifest for PutiaCNC. Build with:
+#   flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml
+# This manifest has NOT been built or run with flatpak-builder yet (it was written on a machine
+# without flatpak-builder). See docs/flatpak.md.
+id: io.github.jelmerv.putiacnc
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: putiacnc
+sdk-extensions:
+  # Not part of the base runtime; needed for ureq/native-tls (openssl, openssl-sys in Cargo.lock).
+  - org.freedesktop.Sdk.openSSL
+finish-args:
+  # Display: Wayland first, X11 through XWayland otherwise.
+  - --socket=wayland
+  - --socket=fallback-x11
+  # The 3D preview and the egui renderer reach the GPU through OpenGL.
+  - --device=dri
+  # Project files, the tool library and the machine library are the user's own files,
+  # so the app needs the home directory. See docs/flatpak.md.
+  - --filesystem=home
+  # "Help -> Check for updates" and the About links open the system browser/downloader.
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  # The egui app. The runtime already carries X11, Wayland, XKBcommon, OpenGL and fontconfig;
+  # OpenSSL comes from the org.freedesktop.Sdk.openSSL sdk-extension and the build links
+  # against it. Vendoring is a later step, needed only for Flathub (see the note below).
+  - name: putiacnc
+    buildsystem: simple
+    build-options:
+      release: true
+    build-commands:
+      # Flathub requires vendored sources: add a cargo-sources.json (generated with
+      # flatpak-cargo-generator), restore `offline: true` and pass --offline here before
+      # submitting. That file is not in this repository yet, so this build uses the network.
+      - cargo build --release --locked -p putiacnc-gui
+      - install -Dm755 target/release/putiacnc /app/bin/putiacnc
+      - install -Dm644 LICENSE /app/share/licenses/putiacnc/LICENSE
+      - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/putiacnc/THIRD-PARTY-LICENSES.txt
+    cleanup:
+      - /share/cargo
+      - /target
+    sources:
+      # Builds the current main: the repository has no tags yet (v0.8.0 is still a draft
+      # release). Once a release tag is published, change `branch: main` to `tag: v<version>`
+      # so the Flatpak matches a release. origin/main at the time of writing:
+      # 3c33a4dcdfada17c72bf2b4e08a997f1b0ac1c7d
+      - type: git
+        url: https://github.com/JelmerV/putiacnc.git
+        branch: main
+
+  # Desktop entry, AppStream metadata, the MIME type for project files and the icons.
+  - name: putiacnc-metadata
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 packaging/io.github.jelmerv.putiacnc.desktop
+        /app/share/applications/io.github.jelmerv.putiacnc.desktop
+      - install -Dm644 packaging/io.github.jelmerv.putiacnc.metainfo.xml
+        /app/share/metainfo/io.github.jelmerv.putiacnc.metainfo.xml
+      - install -Dm644 packaging/putiacnc-project.xml
+        /app/share/mime/packages/putiacnc-project.xml
+      - for s in 16 24 32 48 64 128 256 512; do
+          install -Dm644 "assets/icons/putiacnc-$s.png"
+            "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.putiacnc.png";
+        done
+    sources:
+      # Same source as the module above; see the note there.
+      - type: git
+        url: https://github.com/JelmerV/putiacnc.git
+        branch: main

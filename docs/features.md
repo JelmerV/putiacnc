@@ -155,6 +155,7 @@ The complete list of what the desktop app does. The README has the short version
 - Help → Check for updates asks GitHub for the latest release of this repository (JelmerV/putiacnc) and offers to download it (an AppImage can replace itself). It only contacts GitHub when you ask, or at startup if you tick that option.
 - G-code tab with a time estimate and warnings, optional output in inches, and the program as the machine's post writes it (line numbers, arcs and the rest are the post's settings, File → Machines).
 - Unsaved-changes prompts, native file dialogs, light and dark themes.
+- Linux packages: an AppImage, and a Flatpak manifest ([`packaging/io.github.jelmerv.putiacnc.yml`](../packaging/io.github.jelmerv.putiacnc.yml), described in [flatpak.md](flatpak.md)). The Flatpak has not been built yet and is not on Flathub.
 
 ## Setup assistant
 
