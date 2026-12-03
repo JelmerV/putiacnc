@@ -5,13 +5,14 @@ fn selection(ids:&[usize])->BTreeSet<usize>{ids.iter().copied().collect()}
 fn project()->ProjectFile {
     let mut p=load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();
     p.data.loops.truncate(1);p.data.loops[0].add_operation(p.data.ops[1].id);
+    putiacnc_core::ids::normalize(&mut p.data);
     p.data.ops[0].p.depth=1.0;p.data.ops[1].p.depth=3.0;p
 }
 fn independent_geometry(p:&ProjectFile)->ProjectFile {
     let mut p=p.clone();
     let mut loops=Vec::new();let mut indices=std::collections::BTreeMap::new();
     for (i,l) in p.data.loops.iter().enumerate(){for &id in &l.ops{let mut copy=l.clone();copy.set_operation(id);indices.insert((i,id),loops.len());loops.push(copy);}}
-    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.l=indices[&(t.l,op.id)];}}}
+    for op in &mut p.data.ops {if let Some(tabs)=&mut op.p.tab_pts {for t in tabs {t.s=loops[indices[&(p.data.loops.iter().position(|l|l.id==t.s).unwrap(),op.id)]].id;}}}
     p.data.loops=loops;p
 }
 #[test]
@@ -46,7 +47,8 @@ fn legacy_single_ids_and_shared_arrays_round_trip_without_duplicate_geometry() {
 fn membership_edits_and_deletion_change_only_the_chosen_operation() {
     let mut p=project();let d=&mut p.data;let (a,b)=(d.ops[0].id,d.ops[1].id);
     d.loops.push(shapes::new_circle([100.0,80.0],5.0,b));
-    for o in &mut d.ops {o.p.tab_pts=Some(vec![TabPt{l:0,u:0.2,v:0.0}]);}
+    let sid=d.loops[0].id;
+    for o in &mut d.ops {o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2,v:0.0}]);}
     assert!(shapes::edit_operation_shapes(d,&selection(&[0]),b,Membership::Remove));
     assert_eq!(d.loops[0].ops,vec![a]);assert_eq!(d.ops[0].p.tab_pts.as_ref().unwrap().len(),1);assert!(d.ops[1].p.tab_pts.as_ref().unwrap().is_empty());
     assert!(shapes::edit_operation_shapes(d,&selection(&[0]),b,Membership::Add));
@@ -67,7 +69,8 @@ fn split_exports_do_not_accidentally_include_the_other_shared_operation() {
 #[test]
 fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
     let mut p=project();
-    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind="outside".into();o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{l:0,u:0.2+i as f64*0.6,v:0.0}]);}
+    let sid=p.data.loops[0].id;
+    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind="outside".into();o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2+i as f64*0.6,v:0.0}]);}
     let out=generate(&p.data,Units::Metric).unwrap();
     assert_eq!(out.lines,generate(&independent_geometry(&p).data,Units::Metric).unwrap().lines);
     for (i,op) in p.data.ops.iter().enumerate() {

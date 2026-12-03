@@ -1,0 +1,203 @@
+//! Stable shape ids. A shape's id (`LoopData::id`) stays with it when the shape list is reordered, so a tab
+//! anchored to it (`TabPt::s`) keeps pointing at the same shape.
+//!
+//! Real ids live in `1..EXPANDED_ID`; `EXPANDED_ID` starts the range expansion reserves for the synthetic
+//! shapes it makes, so a real shape can never be mistaken for one. `ProjectData::sid` is the last id handed out
+//! ([`fresh`]), never lowered by undo; [`normalize`] keeps it below `EXPANDED_ID` and at least as large as
+//! every id in use.
+
+use std::collections::{BTreeSet, HashSet};
+
+use crate::model::ProjectData;
+
+/// The first id expansion reserves for the shapes it makes; every real shape's id is below it.
+pub const EXPANDED_ID: u64 = 1 << 63;
+
+/// The first id after `from` that is valid and not in `used`, wrapping back to 1 if the high end of the range is
+/// reached (a project can never hold that many shapes).
+fn next_free(from: u64, used: &HashSet<u64>) -> u64 {
+    let mut id = if from >= EXPANDED_ID - 1 { 1 } else { from + 1 };
+    while used.contains(&id) {
+        id = if id >= EXPANDED_ID - 1 { 1 } else { id + 1 };
+    }
+    id
+}
+
+/// Gives every shape in `d.loops` a valid, unique id: one that is 0, `>= EXPANDED_ID`, or a repeat of an id an
+/// earlier shape already has is given the next free id, in list order; the first shape with a given valid id
+/// keeps it. Then `sid` is kept below `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never
+/// hands one out again. Deterministic, and a second call changes nothing.
+pub fn normalize(d: &mut ProjectData) {
+    let mut used: HashSet<u64> = d
+        .loops
+        .iter()
+        .map(|l| l.id)
+        .filter(|&id| id != 0 && id < EXPANDED_ID)
+        .collect();
+    // Hand out ids above everything already in the file (and above `sid`), never from 1, so a repeated run sees
+    // exactly the ids it made and cannot shuffle them.
+    let mut next = d.sid.min(EXPANDED_ID - 1);
+    for l in d.loops.iter() {
+        if l.id != 0 && l.id < EXPANDED_ID {
+            next = next.max(l.id);
+        }
+    }
+    let mut seen: HashSet<u64> = HashSet::new();
+    for l in d.loops.iter_mut() {
+        if l.id != 0 && l.id < EXPANDED_ID && seen.insert(l.id) {
+            continue;
+        }
+        let id = next_free(next, &used);
+        l.id = id;
+        used.insert(id);
+        next = next.max(id);
+    }
+    d.sid = used
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+        .max(d.sid.min(EXPANDED_ID - 1));
+}
+
+/// Hands out one id no shape uses, below `EXPANDED_ID`, and records it in `d.sid`.
+pub fn fresh(d: &mut ProjectData) -> u64 {
+    let used: HashSet<u64> = d
+        .loops
+        .iter()
+        .map(|l| l.id)
+        .filter(|&id| id != 0 && id < EXPANDED_ID)
+        .collect();
+    let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
+    d.sid = id;
+    id
+}
+
+/// The indices in `d.loops`, in loop order, whose shape id is in `sel`.
+pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
+    d.loops
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| sel.contains(&l.id))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::LoopData;
+
+    fn loops(ids: &[u64]) -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        d.loops = ids
+            .iter()
+            .map(|&id| LoopData {
+                id,
+                ..Default::default()
+            })
+            .collect();
+        d
+    }
+
+    fn ids(d: &ProjectData) -> Vec<u64> {
+        d.loops.iter().map(|l| l.id).collect()
+    }
+
+    #[test]
+    fn zero_id_gets_a_fresh_id() {
+        let mut d = loops(&[0]);
+        normalize(&mut d);
+        assert!(d.loops[0].id > 0 && d.loops[0].id < EXPANDED_ID);
+        assert_eq!(d.sid, d.loops[0].id);
+    }
+
+    #[test]
+    fn expanded_id_and_max_are_clamped_below() {
+        let mut d = loops(&[EXPANDED_ID, u64::MAX]);
+        normalize(&mut d);
+        assert!(ids(&d).iter().all(|&id| id > 0 && id < EXPANDED_ID));
+        assert_ne!(d.loops[0].id, d.loops[1].id);
+    }
+
+    #[test]
+    fn duplicates_keep_the_first_and_reassign_the_rest() {
+        let mut d = loops(&[7, 7, 7, 9]);
+        normalize(&mut d);
+        let got = ids(&d);
+        assert_eq!(got[0], 7, "the first shape keeps its id");
+        assert_ne!(got[1], 7);
+        assert_ne!(got[2], 7);
+        assert_eq!(got[3], 9, "a later, distinct id is left alone");
+        let mut sorted = got.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 4, "all ids are unique");
+    }
+
+    #[test]
+    fn sid_above_expanded_is_clamped_and_lifted_above_ids() {
+        let mut d = loops(&[3, 4]);
+        d.sid = u64::MAX;
+        normalize(&mut d);
+        assert!(d.sid < EXPANDED_ID);
+        assert!(d.sid >= 4, "sid is not below the largest id in use");
+    }
+
+    #[test]
+    fn sid_is_raised_above_surviving_ids() {
+        let mut d = loops(&[11, 12]);
+        d.sid = 1;
+        normalize(&mut d);
+        assert_eq!(d.sid, 12);
+    }
+
+    #[test]
+    fn normalize_is_deterministic_and_idempotent() {
+        let mut a = loops(&[5, 0, 5, EXPANDED_ID, 2, 5]);
+        let mut b = a.clone();
+        normalize(&mut a);
+        normalize(&mut b);
+        assert_eq!(ids(&a), ids(&b), "same input, same order, same ids");
+        let once = ids(&a);
+        let sid_once = a.sid;
+        normalize(&mut a);
+        assert_eq!(ids(&a), once, "a second run changes nothing");
+        assert_eq!(a.sid, sid_once);
+    }
+
+    #[test]
+    fn fresh_ids_are_unique_and_below_expanded() {
+        let mut d = loops(&[1, 2]);
+        d.sid = EXPANDED_ID - 1;
+        let f = fresh(&mut d);
+        assert!(f > 0 && f < EXPANDED_ID);
+        assert!(!ids(&d).contains(&f));
+
+        let mut d = loops(&[]);
+        let mut got = Vec::new();
+        for _ in 0..5 {
+            got.push(fresh(&mut d));
+        }
+        let mut sorted = got.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), got.len(), "fresh ids are unique");
+        assert!(got.iter().all(|&id| id > 0 && id < EXPANDED_ID));
+    }
+
+    #[test]
+    fn positions_follow_loop_order() {
+        let mut d = loops(&[4, 5, 6]);
+        normalize(&mut d);
+        let all: BTreeSet<u64> = ids(&d).into_iter().collect();
+        assert_eq!(positions(&d, &all), vec![0, 1, 2]);
+        let some: BTreeSet<u64> = [d.loops[2].id, d.loops[0].id].into_iter().collect();
+        assert_eq!(
+            positions(&d, &some),
+            vec![0, 2],
+            "selected ids come back in list order"
+        );
+        assert!(positions(&d, &BTreeSet::new()).is_empty());
+    }
+}

@@ -70,9 +70,9 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.win.history = !app.ui.win.history; }
     // F2 renames the selected object in the object list
     if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(&app.doc.project.data, &app.doc.sel) == 1 {
-        if let Some(&i) = app.doc.sel.iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
+        if let Some(&id) = app.doc.sel.iter().next() { app.ui.show_left = true; if let Some(i) = ids::positions(&app.doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() { crate::objlist::start_rename(ctx, i); } }
     }
-    if all { app.doc.sel = (0..app.doc.project.data.loops.len()).filter(|&i| !app.loop_hidden(i)).collect(); }
+    if all { app.doc.sel = app.doc.project.data.loops.iter().map(|l| l.id).filter(|&id| !app.loop_hidden(id)).collect(); }
     if dup { app.duplicate_selection(); }
     if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
 
@@ -140,7 +140,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
 /// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
 pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
     let d = &app.doc.project.data;
-    let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol) || app.doc.sel.iter().any(|&i| d.loops.get(i).is_some_and(|l| shapes::point_in_loop(l, w)));
+    let on_shape = d.loops.iter().any(|l| shapes::dist_to_loop(l, w) <= tol) || d.loops.iter().any(|l| app.doc.sel.contains(&l.id) && shapes::point_in_loop(l, w));
     if on_shape { return None; }
     if !app.canvas.overlays.clamps { return None; }
     d.clamps.iter().rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
@@ -228,7 +228,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let (shift,alt)=(modifiers.shift,modifiers.alt);
     let cycle_pick=alt || modifiers.ctrl;
     let tol = 6.0 / app.canvas.scale as f64;
-    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).map(|i|app.doc.project.data.loops[i].ops.clone()).unwrap_or_default()} else {vec![]};
+    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|app.doc.project.data.loops.iter().find(|l| l.id == h)).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
     crate::hoverlink::shape(&ctx,hover_ids);
     let hover_ops=crate::hoverlink::ids(&ctx);
     let hover_op=crate::hoverlink::hovered_operation(&ctx);
@@ -238,8 +238,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     app.canvas.snap.tol_mm = 10.0 / app.canvas.scale as f64;
     app.canvas.snap_hit.set(None);
     app.canvas.snap.skip = match (&app.canvas.drag, app.canvas.node_edit) {
-        (Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }, _) => app.doc.sel.iter().copied().collect(),
-        (_, Some(li)) => vec![li],
+        (Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }, _) => putiacnc_core::ids::positions(&app.doc.project.data, &app.doc.sel),
+        (_, Some(id)) => app.doc.project.data.loops.iter().position(|l| l.id == id).into_iter().collect(),
         _ => Vec::new(),
     };
 
@@ -248,12 +248,12 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     let editing_tabs = app.canvas.tab_edit.filter(|id| app.doc.project.data.ops.iter().any(|o| o.id == *id && o.p.tabs && o.p.tab_pts.is_some()));
     if editing_tabs.is_none() { app.canvas.tab_edit = None; }
     if editing_tabs.is_some() { app.canvas.node_edit = None; }
-    let editing_nodes = app.canvas.node_edit.filter(|&i| i < app.doc.project.data.loops.len());
+    let editing_nodes = app.canvas.node_edit.filter(|&id| app.doc.project.data.loops.iter().any(|l| l.id == id));
     if editing_nodes.is_none() { app.canvas.node_edit = None; app.canvas.node_drag = NodeDrag::None; }
     // the Array window is waiting for a click on the shape the copies should follow
     let picking_path = app.tools.array.open && app.tools.array.picking;
     if picking_path && resp.clicked_by(prim) {
-        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h); app.tools.array.picking = false; }
+        if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h as usize); app.tools.array.picking = false; }
     }
     let interaction_mode = if editing_tabs.is_some() || editing_nodes.is_some() || picking_path { None } else { Some(app.canvas.mode) };
     if let Some(op_id) = editing_tabs { tab_interaction(&ctx, app, &resp, &view, op_id, hover_w); }
@@ -282,9 +282,10 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                         app.canvas.drag = Drag::Pivot;
                     } else if let Some(h) = hit_handle(&view, b, ps).filter(|h| h % 2 == 0) {
                         let _ = h;
+                        let orig = app.doc.project.data.loops.iter().filter(|l| app.doc.sel.contains(&l.id)).map(|l| (l.id, l.clone())).collect();
                         app.canvas.drag = Drag::Rotate {
                             pivot, a0: (w[1] - pivot[1]).atan2(w[0] - pivot[0]),
-                            orig: app.doc.sel.iter().map(|&i| (i, app.doc.project.data.loops[i].clone())).collect(),
+                            orig,
                             tabs0: shapes::tab_positions(&app.doc.project.data.loops, &app.doc.project.data.ops, &app.doc.sel),
                             total: 0.0,
                         };
@@ -296,22 +297,22 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                         let hw = handle_world(b, h);
                         app.canvas.drag = Drag::Resize {
                             handle: h, start_bbox: b, grab: [hw[0] - w[0], hw[1] - w[1]],
-                            orig: app.doc.sel.iter().map(|&i| (i, app.doc.project.data.loops[i].clone())).collect(),
+                            orig: app.doc.project.data.loops.iter().filter(|l| app.doc.sel.contains(&l.id)).map(|l| (l.id, l.clone())).collect(),
                         };
                     }
                 }
                 if let (Some(w), false) = (ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)), matches!(app.canvas.drag, Drag::Resize { .. } | Drag::Rotate { .. } | Drag::Pivot)) {
                     let loops = &app.doc.project.data.loops;
-                    let edge = loops.iter().enumerate()
-                        .map(|(i, l)| (i, shapes::dist_to_loop(l, w)))
+                    let edge = loops.iter()
+                        .map(|l| (l.id, shapes::dist_to_loop(l, w)))
                         .filter(|(_, d)| *d <= tol)
                         .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| app.doc.sel.contains(&b.0).cmp(&app.doc.sel.contains(&a.0))))
-                        .map(|(i, _)| i);
-                    let hit = edge.or_else(|| app.doc.sel.iter().copied().find(|&i| shapes::point_in_loop(&loops[i], w)));
+                        .map(|(id, _)| id);
+                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.sel.contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id));
                     match hit {
                         Some(h) => {
                             if !app.doc.sel.contains(&h) { if !shift { app.doc.sel.clear(); } let sib = app.text_siblings(h); app.doc.sel.extend(sib); }
-                            if let Some(b) = shapes::bbox_many(app.doc.sel.iter().map(|&i| &app.doc.project.data.loops[i])) {
+                            if let Some(b) = shapes::bbox_many(loops.iter().filter(|l| app.doc.sel.contains(&l.id))) {
                                 // a locked drawing is selected but stays where it is
                                 app.canvas.drag = if app.sel_locked() { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
                             }
@@ -332,10 +333,10 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             }
             // the start marker of a profile's shape is grabbed before anything under it
             if resp.drag_started_by(prim) {
-                if let Some(i) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { idx: i }; }
+                if let Some(id) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { id }; }
             }
             if resp.dragged_by(prim) {
-                if let (Drag::Start { idx }, Some(cur)) = (&app.canvas.drag, pointer_w) { let i = *idx; if crate::startpt::drag_to(&mut app.doc, i, cur) { app.after_doc_edit(); } }
+                if let (Drag::Start { id }, Some(cur)) = (&app.canvas.drag, pointer_w) { let id = *id; if crate::startpt::drag_to(&mut app.doc, id, cur) { app.after_doc_edit(); } }
             }
             if resp.dragged_by(prim) {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
@@ -343,10 +344,9 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     let nb = resized_bbox(app, *handle, *start_bbox, *grab, cur, shift, alt);
                     let (sb, orig) = (*start_bbox, orig.clone());
                     app.doc.hist.record_once(&app.doc.project.data);
-                    for (i, l) in &orig { app.doc.project.data.loops[*i] = l.clone(); }
-                    let sel = &app.doc.sel;
+                    for (id, l) in &orig { if let Some(s) = app.doc.project.data.loops.iter_mut().find(|s| s.id == *id) { *s = l.clone(); } }
                     let mut refs: Vec<&mut putiacnc_core::model::LoopData> =
-                        app.doc.project.data.loops.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, l)| l).collect();
+                        app.doc.project.data.loops.iter_mut().filter(|l| app.doc.sel.contains(&l.id)).collect();
                     shapes::fit_to_bbox(&mut refs, sb, nb);
                     app.touch();
                 }
@@ -358,7 +358,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     while deg < -180.0 { deg += 360.0; }
                     if shift { deg = (deg / 15.0).round() * 15.0; }
                     app.doc.hist.record_once(&app.doc.project.data);
-                    for (i, l) in &orig { app.doc.project.data.loops[*i] = l.clone(); }
+                    for (id, l) in &orig { if let Some(s) = app.doc.project.data.loops.iter_mut().find(|s| s.id == *id) { *s = l.clone(); } }
                     let sel = app.doc.sel.clone();
                     let d = &mut app.doc.project.data;
                     shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
@@ -412,7 +412,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                     let step = [desired[0] - applied[0], desired[1] - applied[1]];
                     if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                         app.doc.hist.record_once(&app.doc.project.data);
-                        for &i in &app.doc.sel { shapes::translate(&mut app.doc.project.data.loops[i], step[0], step[1]); }
+                        for l in app.doc.project.data.loops.iter_mut().filter(|l| app.doc.sel.contains(&l.id)) { shapes::translate(l, step[0], step[1]); }
                         if let Some(p) = app.canvas.rot_pivot.as_mut() { p[0] += step[0]; p[1] += step[1]; }
                         app.canvas.drag = Drag::Move { start, anchor, applied: desired };
                         app.touch();
@@ -423,19 +423,19 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                 if let (Drag::Box { start }, Some(end)) = (&app.canvas.drag, pointer_w) {
                     let r = [start[0].min(end[0]), start[1].min(end[1]), start[0].max(end[0]), start[1].max(end[1])];
                     if !shift { app.doc.sel.clear(); }
-                    for (i, l) in app.doc.project.data.loops.iter().enumerate() {
-                        if (if end[0] < start[0] { shapes::touches_box(l, r) } else { shapes::inside_box(l, r) }) && !app.doc.project.data.shape_hidden(l) && !app.doc.project.data.shape_locked(l) { app.doc.sel.insert(i); }
+                    for l in app.doc.project.data.loops.iter() {
+                        if (if end[0] < start[0] { shapes::touches_box(l, r) } else { shapes::inside_box(l, r) }) && !app.doc.project.data.shape_hidden(l) && !app.doc.project.data.shape_locked(l) { app.doc.sel.insert(l.id); }
                     }
                     app.expand_text_selection();
                 }
                 app.canvas.drag = Drag::None;
             }
             // a double click on the start marker puts the start back to automatic (and does not open the point editor)
-            let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|i| { if crate::startpt::reset(&mut app.doc, i) { app.after_doc_edit(); } }).is_some();
+            let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|id| { if crate::startpt::reset(&mut app.doc, id) { app.after_doc_edit(); } }).is_some();
             if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
                     // placed text opens in the Text window; everything else in the node editor
-                    let text = app.doc.project.data.loops[h].grp.filter(|g| app.doc.project.data.groups.iter().any(|x| x.id == *g && x.text.is_some()));
+                    let text = app.doc.project.data.loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.project.data.groups.iter().any(|x| x.id == *g && x.text.is_some()));
                     match text { Some(g) => { app.doc.sel = app.text_siblings(h).into_iter().collect(); app.edit_text(g); } None => enter_node_edit(app, h) }
                 }
             }
@@ -464,7 +464,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
                                 if handles && !app.sel_locked() {
                                     app.canvas.rotate_mode = !app.canvas.rotate_mode;
                                     app.canvas.rot_pivot = if app.canvas.rotate_mode {
-                                        shapes::bbox_many(app.doc.sel.iter().filter_map(|&i| app.doc.project.data.loops.get(i))).map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
+                                        shapes::bbox_many(app.doc.project.data.loops.iter().filter(|l| app.doc.sel.contains(&l.id))).map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
                                     } else { None };
                                 }
                             }
@@ -641,9 +641,9 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             if !on_handle && resp.hovered() {
                 if let Some(w) = hover_w {
                     let loops = &app.doc.project.data.loops;
-                    let edge = loops.iter().enumerate().map(|(i, l)| (i, shapes::dist_to_loop(l, w))).filter(|(_, d)| *d <= tol)
-                        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
-                    let hit = edge.or_else(|| app.doc.sel.iter().copied().find(|&i| shapes::point_in_loop(&loops[i], w)));
+                    let edge = loops.iter().map(|l| (l.id, shapes::dist_to_loop(l, w))).filter(|(_, d)| *d <= tol)
+                        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id);
+                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.sel.contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id));
                     if hit.is_some_and(|h| app.doc.sel.contains(&h) && !app.loop_locked(h)) { ctx.set_cursor_icon(egui::CursorIcon::AllScroll); }
                 }
             }
@@ -766,7 +766,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
 
     let act_idx = d.ops.iter().position(|o| o.id == d.act);
     // the rows of the object list the pointer is over
-    let listed = crate::hoverlink::hovered_loops(&ctx);
+    let hovered: std::collections::BTreeSet<usize> = crate::hoverlink::hovered_loops(&ctx).into_iter().collect();
+    let listed: Vec<u64> = d.loops.iter().enumerate().filter(|(i, _)| hovered.contains(i)).map(|(_, l)| l.id).collect();
     draw_shapes_mesh(
         &painter,
         &view,
@@ -787,8 +788,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         else if let Some(p) = pts.first() { painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8))); }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
-    for &i in &listed {
-        let Some(l) = d.loops.get(i).filter(|l| d.shape_hidden(l)) else { continue };
+    for &id in &listed {
+        let Some(l) = d.loops.iter().find(|l| l.id == id).filter(|l| d.shape_hidden(l)) else { continue };
         let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
         if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
         if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5_f32, th.accent), 5.0, 4.0)); }
@@ -873,7 +874,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     }
     // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
     if editing_nodes.is_none() && !app.group_is_whole_selection() {
-        let mut ids: Vec<i64> = app.doc.sel.iter().filter_map(|&i| d.loops.get(i).and_then(|l| l.ug)).collect();
+        let mut ids: Vec<i64> = app.doc.sel.iter().filter_map(|&id| d.loops.iter().find(|l| l.id == id).and_then(|l| l.ug)).collect();
         ids.sort_unstable();
         ids.dedup();
         for g in ids {
@@ -893,8 +894,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
             let faint = Stroke::new(1.0_f32, th.shape_selected().gamma_multiply(0.6));
             let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
             painter.extend(egui::Shape::dashed_line(&corners, faint, 4.0, 4.0));
-            for &i in &sel_info.hidden {
-                let l = &d.loops[i];
+            for &id in &sel_info.hidden {
+                let Some(l) = d.loops.iter().find(|l| l.id == id) else { continue };
                 let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
                 if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
                 if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, faint, 4.0, 4.0)); }
@@ -931,8 +932,8 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
     }
 
     // points of the shape being edited
-    if let Some(li) = editing_nodes {
-        let pts = shapes::points(&d.loops[li]);
+    if let Some(node_shape) = editing_nodes.and_then(|id| d.loops.iter().find(|l| l.id == id)) {
+        let pts = shapes::points(node_shape);
         let hov = hover_w.and_then(|w| node_at(app, &pts, w));
         if let NodeDrag::Box { start } = &app.canvas.node_drag {
             if let Some(cur) = pointer_w {
@@ -944,7 +945,7 @@ let (sw, sh) = (app.doc.project.data.stock.w, app.doc.project.data.stock.h);
         // where a click would add a point
         if hov.is_none() && matches!(app.canvas.node_drag, NodeDrag::None) {
             if let Some(w) = hover_w {
-                let mut probe = d.loops[li].clone();
+                let mut probe = node_shape.clone();
                 if let Some(i) = shapes::insert_point(&mut probe, w, tol) { let q = shapes::points(&probe)[i]; painter.circle(to_s(q), 4.5, th.accent.gamma_multiply(0.35), Stroke::new(1.0_f32, th.accent)); }
             }
         }
@@ -1290,8 +1291,8 @@ fn draw_shapes_mesh(
     dark: bool,
     hover_op: Option<i64>,
     hover_ops: &[i64],
-    listed: &[usize],
-    editing_nodes: Option<usize>,
+    listed: &[u64],
+    editing_nodes: Option<u64>,
 ) {
     if d.loops.is_empty() { return; }
     let preview_dimming = !app.canvas.ghost.hide.is_empty() || (app.tools.text.open && app.tools.text.edit.is_some() && !app.tools.text.preview.is_empty());
@@ -1331,7 +1332,7 @@ fn draw_shapes_mesh(
             if d.shape_hidden(l) { continue; }
             let opi = d.ops.iter().position(|o| o.id == preferred && l.uses_operation(o.id))
                 .or_else(|| d.ops.iter().position(|o| l.uses_operation(o.id)));
-            let selected = app.doc.sel.contains(&i);
+            let selected = app.doc.sel.contains(&l.id);
             let layer_col = if opi.is_none() {
                 d.layers.iter().find(|x| x.id == d.layer_of(l)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2]))
             } else { None };
@@ -1340,7 +1341,7 @@ fn draw_shapes_mesh(
             let solo_fade = if app.canvas.solo_op.is_some_and(|id| !l.uses_operation(id)) { 0.12 } else { 1.0 };
             let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
                 .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
-            let hot = hot_op.is_some() || listed.contains(&i);
+            let hot = hot_op.is_some() || listed.contains(&l.id);
             let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot { th.accent } else if faded { col.gamma_multiply(0.3 * solo_fade) } else { col.gamma_multiply(solo_fade) };
             if shapes::is_point(l) {
                 if let Some(b) = shapes::bbox(l) {
@@ -1355,8 +1356,8 @@ fn draw_shapes_mesh(
             let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
             if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
             let stroke = Stroke::new(
-                if hot { 3.0_f32 } else if faded { 1.2_f32 } else if editing_nodes == Some(i) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 },
-                if editing_nodes == Some(i) { th.accent } else { col },
+                if hot { 3.0_f32 } else if faded { 1.2_f32 } else if editing_nodes == Some(l.id) { 3.0_f32 } else if selected { 2.5_f32 } else { 1.8_f32 },
+                if editing_nodes == Some(l.id) { th.accent } else { col },
             );
             tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), &mut mesh);
         }

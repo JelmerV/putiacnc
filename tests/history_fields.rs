@@ -25,7 +25,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
     // Every field of ProjectData, named. The `_` ones are not compared by the history.
     let ProjectData {
         stock: _, job: _, machine: _, ops: _, tools: _, loops: _, groups: _, clamps: _, backdrop: _, relief: _, notes: _,
-        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _,
+        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _, sid: _,
     } = &d;
 
     vec![
@@ -46,6 +46,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
                 name: "model.stl".into(), nx: 1, ny: 1, res: 1.0, zmax: 1.0, hm: std::sync::Arc::from(""), x: 0.0, y: 0.0, scale: 1.0, edge: false,
             })
         }),
+        ("sid", Kind::Drawing, |d| d.sid += 1),
         // Rest
         ("stock", Kind::Project, |d| d.stock.w += 10.0),
         ("job", Kind::Project, |d| d.job.safe += 1.0),
@@ -71,7 +72,7 @@ fn view_edits() -> Vec<ViewEdit> {
 #[test]
 fn every_compared_field_is_one_undo_step_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
-    assert_eq!(covered.len(), 15, "one edit per compared field: loops, groups, layers, active_layer, arrays, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
+    assert_eq!(covered.len(), 16, "one edit per compared field: loops, groups, layers, active_layer, arrays, backdrop, relief, sid, stock, job, machine, ops, tools, clamps, notes, oid");
     assert_eq!(view_edits().len(), 2, "and one per view field: act, hidden_ops");
 
     for (name, kind, edit) in one_field_edits() {

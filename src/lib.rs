@@ -7,6 +7,7 @@ pub mod arcs;
 pub mod arrays;
 pub mod i18n;
 pub mod i18n_tools;
+pub mod ids;
 pub mod backdrop;
 pub mod bitmap;
 pub mod checks;
@@ -73,6 +74,7 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     if f.data.machine.is_none() && job_names_a_dialect(json) {
         f.data.machine = Some(model::Machine { post: None, ..model::Machine::default() });
     }
+    ids::normalize(&mut f.data);
     Ok(f)
 }
 

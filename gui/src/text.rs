@@ -312,7 +312,8 @@ pub fn place(app: &mut App) {
             for (k, l) in loops.into_iter().enumerate() { d.loops[old[k]] = l; }
             app.doc.sel = old.into_iter().collect();
         } else {
-            shapes::tabs_after_delete(&mut d.ops, &old);
+            let gone: Vec<u64> = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
+            shapes::tabs_drop(&mut d.ops, &gone);
             for &i in old.iter().rev() { d.loops.remove(i); }
             let start = d.loops.len();
             d.loops.extend(loops);

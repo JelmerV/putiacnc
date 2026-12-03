@@ -40,7 +40,8 @@ impl App {
         self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Clean up drawing"));
         // the selection follows its shapes through the renumbering
         let sel: std::collections::BTreeSet<usize> = self.doc.sel.iter().filter(|i| !removed.contains(i)).map(|&i| i - removed.iter().filter(|&&r| r < i).count()).collect();
-        shapes::tabs_after_delete(&mut self.doc.project.data.ops, &removed);
+        let gone: Vec<u64> = removed.iter().filter_map(|&i| self.doc.project.data.loops.get(i).map(|l| l.id)).collect();
+        shapes::tabs_drop(&mut self.doc.project.data.ops, &gone);
         self.doc.project.data.loops = res;
         self.doc.sel = sel;
         self.touch();

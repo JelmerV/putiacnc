@@ -16,36 +16,36 @@ pub struct SelInfo {
     pub bbox: Option<[f64; 4]>,
     pub handles_apply: bool,
     pub locked: bool,
-    pub hidden: Vec<usize>,
+    pub hidden: Vec<u64>,
     pub obj_count: usize,
-    /// When the selection is a single object, its shape indices and fallback display label.
-    pub single_unit: Option<(Vec<usize>, String)>,
+    /// When the selection is a single object, its shape ids and fallback display label.
+    pub single_unit: Option<(Vec<u64>, String)>,
 }
 
 /// Key for `sel_memo`: compares `(edit_ver, sel)` by borrowing without allocating on cache hits.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SelKey {
     pub edit_ver: u64,
-    pub sel: BTreeSet<usize>,
+    pub sel: BTreeSet<u64>,
 }
 
-impl PartialEq<(u64, &BTreeSet<usize>)> for SelKey {
-    fn eq(&self, other: &(u64, &BTreeSet<usize>)) -> bool {
+impl PartialEq<(u64, &BTreeSet<u64>)> for SelKey {
+    fn eq(&self, other: &(u64, &BTreeSet<u64>)) -> bool {
         self.edit_ver == other.0 && &self.sel == other.1
     }
 }
 
-/// Whether shape `i` is locked, by its own flag or by its group's. Free rather than a `Document` method so that
+/// Whether shape `id` is locked, by its own flag or by its group's. Free rather than a `Document` method so that
 /// [`Document::sel_info`] can call it from a closure that must not borrow the document the memo lives in.
-fn loop_locked_in(d: &ProjectData, i: usize) -> bool {
-    d.loops.get(i).is_some_and(|l| {
+fn loop_locked_in(d: &ProjectData, id: u64) -> bool {
+    d.loops.iter().find(|l| l.id == id).is_some_and(|l| {
         d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
     })
 }
 
-/// Whether shape `i` sits on a hidden layer (not drawn, not picked, not in a selection box).
-fn loop_hidden_in(d: &ProjectData, i: usize) -> bool {
-    d.loops.get(i).is_some_and(|l| d.shape_hidden(l))
+/// Whether shape `id` sits on a hidden layer (not drawn, not picked, not in a selection box).
+fn loop_hidden_in(d: &ProjectData, id: u64) -> bool {
+    d.loops.iter().find(|l| l.id == id).is_some_and(|l| d.shape_hidden(l))
 }
 
 /// Pure document state owned by [`crate::app::App`].
@@ -53,7 +53,7 @@ pub struct Document {
     pub path: String,
     pub project: ProjectFile,
     pub hist: History,
-    pub sel: BTreeSet<usize>,
+    pub sel: BTreeSet<u64>,
     /// The project has unsaved changes. Private so that it cannot be set apart from `edit_ver`: read it with
     /// [`Document::dirty`] and set it with [`Document::set_dirty`] / [`Document::mark_edited`].
     modified: bool,
@@ -147,17 +147,17 @@ impl Document {
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
     pub fn sel_locked(&self) -> bool {
-        self.sel.iter().any(|&i| self.loop_locked(i))
+        self.sel.iter().any(|&id| self.loop_locked(id))
     }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked(&self, i: usize) -> bool {
-        loop_locked_in(&self.project.data, i)
+    pub fn loop_locked(&self, id: u64) -> bool {
+        loop_locked_in(&self.project.data, id)
     }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
-    pub fn loop_hidden(&self, i: usize) -> bool {
-        loop_hidden_in(&self.project.data, i)
+    pub fn loop_hidden(&self, id: u64) -> bool {
+        loop_hidden_in(&self.project.data, id)
     }
 
     /// The layer a new shape goes on (none = the first layer).
@@ -174,19 +174,19 @@ impl Document {
     }
 
     /// The shape under a point of the drawing, hidden layers left out.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<usize> {
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
         let d = &self.project.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
     }
 
-    /// Shape indices belonging to the same text or user group as `seed`.
-    pub fn unit_of(&self, seed: &[usize]) -> Vec<usize> {
+    /// Shape ids belonging to the same text or user group as `seed`.
+    pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> {
         putiacnc_core::selection::unit_of(&self.project.data, seed)
     }
 
-    /// All shapes belonging to the same unit (text or group) as shape `i`.
-    pub fn text_siblings(&self, i: usize) -> Vec<usize> {
-        self.unit_of(&[i])
+    /// All shapes belonging to the same unit (text or group) as shape `id`.
+    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+        self.unit_of(&[id])
     }
 
     /// Cached properties of the current selection, recomputed only when `edit_ver` or `sel` changes.
@@ -202,16 +202,17 @@ impl Document {
                 if sel.is_empty() {
                     return Arc::new(SelInfo::default());
                 }
-                let bbox = shapes::bbox_many(sel.iter().filter_map(|&i| data.loops.get(i)));
-                let locked = sel.iter().any(|&i| loop_locked_in(data, i));
+                let picked = |id: u64| data.loops.iter().find(|l| l.id == id);
+                let bbox = shapes::bbox_many(sel.iter().filter_map(|&id| picked(id)));
+                let locked = sel.iter().any(|&id| loop_locked_in(data, id));
                 let handles_apply = !locked
-                    && sel.iter().any(|&i| data.loops.get(i).is_some_and(|l| !shapes::is_point(l)));
-                let hidden: Vec<usize> = sel.iter().copied().filter(|&i| loop_hidden_in(data, i)).collect();
+                    && sel.iter().any(|&id| picked(id).is_some_and(|l| !shapes::is_point(l)));
+                let hidden: Vec<u64> = sel.iter().copied().filter(|&id| loop_hidden_in(data, id)).collect();
                 let obj_count = ProjectData::object_count(
-                    sel.iter().filter_map(|&i| data.loops.get(i)),
+                    sel.iter().filter_map(|&id| picked(id)),
                 );
                 let single_unit = if obj_count == 1 {
-                    let sel_vec: Vec<usize> = sel.iter().copied().collect();
+                    let sel_vec: Vec<u64> = sel.iter().copied().collect();
                     let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
                     if unit.len() == sel.len() && putiacnc_core::selection::unit_count(data, sel) == 1 {
                         let row = putiacnc_core::objects::rows(data).into_iter().find(|r| r.shapes == unit);

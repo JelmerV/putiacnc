@@ -61,13 +61,13 @@ pub enum Drag {
     Move { start: [f64; 2], anchor: [f64; 2], applied: [f64; 2] },
     Draw { start: [f64; 2] },
     /// Resizing the selection by one of its eight handles (0 = top-left, clockwise).
-    Resize { handle: usize, start_bbox: [f64; 4], grab: [f64; 2], orig: Vec<(usize, putiacnc_core::model::LoopData)> },
+    Resize { handle: usize, start_bbox: [f64; 4], grab: [f64; 2], orig: Vec<(u64, putiacnc_core::model::LoopData)> },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
-    Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(usize, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
+    Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(u64, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
     /// Dragging the centre of rotation.
     Pivot,
-    /// Sliding the start marker of shape `idx` along its outline.
-    Start { idx: usize },
+    /// Sliding the start marker of shape `id` along its outline.
+    Start { id: u64 },
     /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
     Clamp { idx: usize, start: [f64; 2], orig: [f64; 2] },
     /// Moving the imported 3D model: where the pointer and the model's lower-left corner were at the start.

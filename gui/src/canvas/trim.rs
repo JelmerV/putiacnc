@@ -1,7 +1,7 @@
 //! The Trim and Extend tool.
 use super::*;
 
-pub(super) enum TrimHover { Trim(usize, putiacnc_core::trim::TrimPlan), Extend(usize, putiacnc_core::trim::ExtendPlan), Nothing }
+pub(super) enum TrimHover { Trim(u64, putiacnc_core::trim::TrimPlan), Extend(u64, putiacnc_core::trim::ExtendPlan), Nothing }
 
 /// What a click at `w` would trim or extend: the shape nearest the pointer (open ones only when extending).
 pub(super) fn trim_hover(app: &App, w: [f64; 2], tol: f64) -> Option<TrimHover> {
@@ -13,15 +13,15 @@ fn trim_hover_doc(doc: &crate::app::Document, trim_extend: bool, w: [f64; 2], to
     let t = loops.iter().enumerate()
         .filter(|(_, l)| !shapes::is_point(l) && (!trim_extend || !l.closed()))
         // a hidden shape cannot be seen to be trimmed, and a locked one is not to be changed
-        .filter(|(i, l)| !doc.project.data.shape_hidden(l) && !doc.loop_locked(*i))
-        .map(|(i, l)| (i, shapes::dist_to_loop(l, w)))
-        .filter(|(_, d)| *d <= tol)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i)?;
+        .filter(|(_, l)| !doc.project.data.shape_hidden(l) && !doc.loop_locked(l.id))
+        .map(|(i, l)| (i, l.id, shapes::dist_to_loop(l, w)))
+        .filter(|(_, _, d)| *d <= tol)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(i, id, _)| (i, id))?;
     Some(if trim_extend {
-        match putiacnc_core::trim::plan_extend(loops, t, w) { Some(p) => TrimHover::Extend(t, p), None => TrimHover::Nothing }
+        match putiacnc_core::trim::plan_extend(loops, t.0, w) { Some(p) => TrimHover::Extend(t.1, p), None => TrimHover::Nothing }
     } else {
-        match putiacnc_core::trim::plan_trim(loops, t, w) { Some(p) => TrimHover::Trim(t, p), None => TrimHover::Nothing }
+        match putiacnc_core::trim::plan_trim(loops, t.0, w) { Some(p) => TrimHover::Trim(t.1, p), None => TrimHover::Nothing }
     })
 }
 
@@ -51,29 +51,37 @@ pub(super) fn join_after_trim(doc: &mut crate::app::Document, t: usize, n_before
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     doc.sel = made.iter().filter(|i| !removed.contains(i)).map(|&i| remap(i)).collect();
     if res != doc.project.data.loops {
-        shapes::tabs_after_delete(&mut doc.project.data.ops, &removed);
+        let gone: Vec<u64> = removed.iter().filter_map(|&i| doc.project.data.loops.get(i).map(|l| l.id)).collect();
+        shapes::tabs_drop(&mut doc.project.data.ops, &gone);
         doc.project.data.loops = res;
     }
 }
 
 /// Applies a Trim or Extend click directly to `doc`; returns `true` when the document changed.
 pub(super) fn trim_click(doc: &mut crate::app::Document, trim_extend: bool, w: [f64; 2], tol: f64) -> bool {
-    match trim_hover_doc(doc, trim_extend, w, tol) {
-        Some(TrimHover::Trim(t, plan)) => {
+    let hover = trim_hover_doc(doc, trim_extend, w, tol);
+    let id = match &hover { Some(TrimHover::Trim(id, _)) | Some(TrimHover::Extend(id, _)) => *id, _ => return false };
+    let Some(t) = ids::positions(&doc.project.data, &std::collections::BTreeSet::from([id])).first().copied() else { return false };
+    match hover {
+        Some(TrimHover::Trim(_, plan)) => {
             let pieces = putiacnc_core::trim::trimmed_shapes(&doc.project.data.loops[t], &plan);
             doc.hist.record(&doc.project.data);
             let n_before = doc.project.data.loops.len();
             let mut it = pieces.into_iter();
             match it.next() {
-                // the first piece takes the shape's place, so every other shape keeps its number
+                // the first piece takes the shape's place, so every other shape keeps its position
                 Some(first) => { doc.project.data.loops[t] = first; doc.project.data.loops.extend(it); }
-                None => { doc.project.data.loops.remove(t); shapes::tabs_after_delete(&mut doc.project.data.ops, &[t]); }
+                None => {
+                    let gone = doc.project.data.loops[t].id;
+                    doc.project.data.loops.remove(t);
+                    shapes::tabs_drop(&mut doc.project.data.ops, &[gone]);
+                }
             }
             join_after_trim(doc, t, n_before);
             doc.mark_edited();
             true
         }
-        Some(TrimHover::Extend(t, plan)) => {
+        Some(TrimHover::Extend(_, plan)) => {
             let r = putiacnc_core::trim::extended_shape(&doc.project.data.loops[t], &plan);
             doc.hist.record(&doc.project.data);
             doc.project.data.loops[t] = r;

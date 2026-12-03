@@ -63,8 +63,9 @@ impl App {
         let d = &mut self.doc.project.data;
         let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
         let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
+        let gone: Vec<u64> = removed.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
         for &i in removed.iter().rev() { d.loops.remove(i); }
-        shapes::tabs_after_delete(&mut d.ops, &removed);
+        shapes::tabs_drop(&mut d.ops, &gone);
         let start = d.loops.len();
         d.loops.extend(new);
         self.doc.sel = (start..self.doc.project.data.loops.len()).collect();

@@ -715,7 +715,7 @@ mod matrix {
         let mut d = load("outside_holes");
         let anchor = |loops: &[putiacnc_core::model::LoopData], pt: [f64; 2]| {
             let li = (0..loops.len()).min_by(|&a, &b| shapes::dist_to_loop(&loops[a], pt).total_cmp(&shapes::dist_to_loop(&loops[b], pt))).unwrap();
-            shapes::tab_anchor(loops, li, pt).unwrap()
+            shapes::tab_anchor(loops, loops[li].id, pt).unwrap()
         };
         let tabs = vec![anchor(&d.loops, [70.0, 30.0]), anchor(&d.loops, [110.0, 55.0])];
         let op = &mut d.ops[0].p;
@@ -863,7 +863,7 @@ mod matrix {
         let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
         r.start = Some(0.2);
         d.loops.push(r);
-        let sel: std::collections::BTreeSet<usize> = [0].into_iter().collect();
+        let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &[]));
         d.oid = 1; d.act = 1;
         d

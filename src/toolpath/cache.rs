@@ -66,8 +66,10 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
 /// Covers every input that `Strategy::prepare` and `Strategy::plan` read (apart from the tool's start
 /// position `from`, which is paired with `OpKey` in the plan memo):
 /// - operation index `k`, output `units`, active locale (for translated notes)
-/// - `OpParams` with `preset` cleared (the preset link is only a name)
-/// - the cut parts of shapes used by the operation (`stale::cut_part`, plus loop indices when manual tabs exist)
+/// - `OpParams` with `preset` and `tab_pts` cleared (the preset link is only a name; manual tabs are keyed with their
+///   shape below), plus whether manual tabs are on at all
+/// - the cut parts of shapes used by the operation (`stale::cut_part`), each paired with the `(u, v)` of the tabs
+///   anchored to that shape when manual tabs exist (never a shape id or a tab's `s`)
 /// - the operation's tools (`main`, `second`, `detail`) after `Machine::hold`
 /// - stock dimensions `(w, h, t)`, job `(safe, air)`, machine limits and rigidity
 /// - relief height map for `"relief"` and `"photo"` operations
@@ -82,13 +84,16 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
     write_json(&mut w, &(k, matches!(units, Units::Imperial), crate::i18n::language()));
     let mut params = o.p.clone();
     params.preset = None;
+    params.tab_pts = None;
     write_json(&mut w, &params);
 
-    let has_manual_tabs = o.p.tab_pts.is_some();
-    for (idx, l) in data.loops.iter().enumerate() {
-        if !l.uses_operation(o.id) { continue; }
-        let idx_tag = has_manual_tabs.then_some(idx);
-        write_json(&mut w, &(idx_tag, crate::stale::cut_part(l)));
+    // `None` (evenly spaced tabs) differs from `Some(vec![])` (manual placement with no tab placed yet)
+    write_json(&mut w, &o.p.tab_pts.is_some());
+    for l in data.loops.iter().filter(|l| l.uses_operation(o.id)) {
+        let tabs = o.p.tab_pts.as_ref().map(|v| {
+            v.iter().filter(|t| t.s == l.id).map(|t| (t.u, t.v)).collect::<Vec<_>>()
+        });
+        write_json(&mut w, &(crate::stale::cut_part(l), tabs));
     }
     w.feed(&[0xfe]);
 
@@ -331,6 +336,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{GridArray, Operation, TabPt};
 
     #[test]
     fn lru_evicts_least_recently_used_and_respects_budget() {
@@ -348,5 +354,87 @@ mod tests {
         lru.insert(4, 150, 40);
         assert_eq!(lru.get(&4), None);
         assert_eq!(lru.get(&1), Some(10));
+    }
+
+    /// A profile operation on a 10 x 4 rectangle at (10, 10) (shape id 1), plus an unrelated shape (id 2).
+    fn tab_project(tabs: Option<Vec<TabPt>>) -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let mut p = crate::shapes::default_op_params(&tool);
+        p.kind = "outside".into();
+        p.tabs = true;
+        p.tab_pts = tabs;
+        d.ops.push(Operation { name: String::new(), id: 1, p });
+        let mut cut = crate::shapes::new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 1);
+        cut.id = 1;
+        d.loops.push(cut);
+        let mut other = crate::shapes::new_rect([40.0, 40.0], [50.0, 44.0], 0.0, 0);
+        other.id = 2;
+        d.loops.push(other);
+        d
+    }
+
+    fn tab(u: f64, v: f64) -> TabPt { TabPt { s: 1, u, v } }
+
+    fn key(d: &ProjectData) -> OpKey { op_key(d, &Machine::default(), 0, Units::Metric) }
+
+    #[test]
+    fn op_key_is_id_and_order_invariant_with_manual_tabs() {
+        let base = tab_project(Some(vec![tab(0.25, 0.5)]));
+        let k = key(&base);
+
+        let mut reordered = base.clone();
+        reordered.loops.swap(0, 1);
+        assert_eq!(key(&reordered), k, "reordering shapes");
+
+        let mut deleted = base.clone();
+        deleted.loops.retain(|l| l.id != 2);
+        assert_eq!(key(&deleted), k, "deleting an unrelated shape");
+
+        let mut added = base.clone();
+        let mut extra = crate::shapes::new_rect([60.0, 60.0], [70.0, 64.0], 0.0, 0);
+        extra.id = 3;
+        added.loops.push(extra);
+        assert_eq!(key(&added), k, "adding an unrelated shape");
+
+        // an unrelated live array, and its copy count
+        let mut arrayed = base.clone();
+        arrayed.loops[1].arr = Some(1);
+        arrayed.arrays.push(GridArray { id: 1, cols: 3, rows: 2, ..GridArray::default() });
+        assert_eq!(key(&arrayed), k, "an unrelated live array");
+        arrayed.arrays[0].cols = 5;
+        arrayed.arrays[0].rows = 4;
+        assert_eq!(key(&arrayed), k, "an unrelated live array's copy count");
+
+        // the shape and its tab renamed together: ids never enter the key
+        let mut renamed = base.clone();
+        renamed.loops[0].id = 99;
+        renamed.ops[0].p.tab_pts.as_mut().unwrap()[0].s = 99;
+        assert_eq!(key(&renamed), k, "renaming the shape and its tab id");
+    }
+
+    #[test]
+    fn op_key_tracks_the_operations_manual_tabs() {
+        let base = tab_project(Some(vec![tab(0.25, 0.5), tab(0.75, 0.5)]));
+        let k = key(&base);
+
+        let mut moved = base.clone();
+        moved.ops[0].p.tab_pts.as_mut().unwrap()[0].u = 0.3;
+        assert_ne!(key(&moved), k, "moving a tab");
+
+        let mut added = base.clone();
+        added.ops[0].p.tab_pts.as_mut().unwrap().push(tab(0.5, 0.0));
+        assert_ne!(key(&added), k, "adding a tab");
+
+        let mut removed = base.clone();
+        removed.ops[0].p.tab_pts.as_mut().unwrap().pop();
+        assert_ne!(key(&removed), k, "removing a tab");
+    }
+
+    #[test]
+    fn op_key_tells_none_from_empty_manual_tabs() {
+        let auto = tab_project(None);
+        let empty = tab_project(Some(vec![]));
+        assert_ne!(key(&auto), key(&empty), "None (auto) differs from Some(vec![]) (manual, none placed)");
     }
 }

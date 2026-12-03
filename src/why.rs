@@ -7,52 +7,52 @@ use std::collections::BTreeSet;
 
 pub type Reason = Option<&'static str>;
 
-fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<usize>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a { sel.iter().filter_map(|&i| d.loops.get(i)) }
+fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a { d.loops.iter().filter(|l| sel.contains(&l.id)) }
 
-fn locked(d: &ProjectData, sel: &BTreeSet<usize>) -> bool {
+fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
     picked(d, sel).any(|l| d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)))
 }
 
 /// Something is selected.
-pub fn selection(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if picked(d, sel).next().is_none() { Some(n_("Select one or more shapes first")) } else { None }
 }
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
-pub fn editable(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     selection(d, sel).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
 }
 
 /// Offset: a closed outline or an open path to grow or shrink.
-pub fn offset(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn offset(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     selection(d, sel).or_else(|| picked(d, sel).all(|l| l.pt.is_some()).then_some(n_("Select an outline: a drill point has nothing to offset")))
 }
 
 /// Combine: two or more closed outlines.
-pub fn combine(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn combine(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     let closed = picked(d, sel).filter(|l| l.closed() && l.pt.is_none()).count();
     if closed >= 2 { None } else if closed == 1 { Some(n_("Select one more closed outline to combine with")) } else { Some(n_("Select two or more closed outlines")) }
 }
 
 /// Fillet and chamfer: an outline with corners.
-pub fn corners(d: &ProjectData, sel: &BTreeSet<usize>, has_corners: bool) -> Reason {
+pub fn corners(d: &ProjectData, sel: &BTreeSet<u64>, has_corners: bool) -> Reason {
     selection(d, sel).or_else(|| (!has_corners).then_some(n_("Select an outline with sharp corners (a circle or an ellipse has none)")))
 }
 
 /// Finger joints and other tools that need one closed outline.
-pub fn closed_outline(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn closed_outline(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if picked(d, sel).any(|l| l.closed() && l.pt.is_none()) { None } else { Some(n_("Select a closed outline")) }
 }
 
 /// Group: two or more objects that are not one group already.
-pub fn group(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn group(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if crate::selection::can_group(d, sel) { None }
     else if crate::selection::is_whole_group(d, sel) { Some(n_("The selection is already one group")) }
     else { Some(n_("Select two or more objects to group")) }
 }
 
 /// Ungroup: a group in the selection.
-pub fn ungroup(d: &ProjectData, sel: &BTreeSet<usize>) -> Reason {
+pub fn ungroup(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
     if crate::selection::in_group(d, sel) { None } else { Some(n_("The selection holds no group")) }
 }
 
@@ -74,7 +74,7 @@ pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
 }
 
 /// Adding an operation of `kind` to the selection: the shapes, a model or picture, and a cutter that can do it.
-pub fn add_operation(d: &ProjectData, sel: &BTreeSet<usize>, kind: &str) -> Reason {
+pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: &str) -> Reason {
     match kind {
         "relief" => if d.relief.is_none() { return Some(n_("Import a 3D model first (File > Import 3D model)")) },
         "photo" => if d.relief.is_none() { return Some(n_("Import a picture first (File > Import picture)")) },
@@ -105,41 +105,43 @@ mod tests {
         let mut d = crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
         d.loops.push(shapes::new_point([5.0, 5.0], 0));
         d.loops.push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap());
+        crate::ids::normalize(&mut d);
         d
     }
-    fn s(v: &[usize]) -> BTreeSet<usize> { v.iter().copied().collect() }
 
     #[test]
     fn every_reason_names_what_to_select_or_add() {
         let d = d();
-        assert_eq!(selection(&d, &s(&[])), Some("Select one or more shapes first"));
-        assert_eq!(selection(&d, &s(&[0])), None);
-        assert_eq!(combine(&d, &s(&[0])), Some("Select one more closed outline to combine with"));
-        assert_eq!(combine(&d, &s(&[2, 3])), Some("Select two or more closed outlines"));
-        assert_eq!(combine(&d, &s(&[0, 1])), None);
-        assert_eq!(offset(&d, &s(&[2])), Some("Select an outline: a drill point has nothing to offset"));
-        assert_eq!(closed_outline(&d, &s(&[3])), Some("Select a closed outline"));
-        assert_eq!(corners(&d, &s(&[0]), false), Some("Select an outline with sharp corners (a circle or an ellipse has none)"));
+        let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
+        assert_eq!(selection(&d, &at(&[])), Some("Select one or more shapes first"));
+        assert_eq!(selection(&d, &at(&[0])), None);
+        assert_eq!(combine(&d, &at(&[0])), Some("Select one more closed outline to combine with"));
+        assert_eq!(combine(&d, &at(&[2, 3])), Some("Select two or more closed outlines"));
+        assert_eq!(combine(&d, &at(&[0, 1])), None);
+        assert_eq!(offset(&d, &at(&[2])), Some("Select an outline: a drill point has nothing to offset"));
+        assert_eq!(closed_outline(&d, &at(&[3])), Some("Select a closed outline"));
+        assert_eq!(corners(&d, &at(&[0]), false), Some("Select an outline with sharp corners (a circle or an ellipse has none)"));
         assert_eq!(undo(false), Some("Nothing to undo yet"));
         assert_eq!(move_op(0, 2, true), Some("Already the first operation"));
         assert_eq!(move_op(1, 2, false), Some("Already the last operation"));
         assert_eq!(move_op(0, 2, false), None);
         assert_eq!(toolpath(true, true, None), Some("The toolpath is still being worked out"));
-        assert_eq!(group(&d, &s(&[0])), Some("Select two or more objects to group"));
-        assert_eq!(ungroup(&d, &s(&[0])), Some("The selection holds no group"));
+        assert_eq!(group(&d, &at(&[0])), Some("Select two or more objects to group"));
+        assert_eq!(ungroup(&d, &at(&[0])), Some("The selection holds no group"));
     }
 
     #[test]
     fn locked_shapes_and_missing_cutters_are_named() {
         let mut d = d();
         d.loops[0].lock = true;
-        assert!(editable(&d, &s(&[0, 1])).unwrap().starts_with("The selection is locked"));
-        assert_eq!(editable(&d, &s(&[1])), None);
-        assert_eq!(add_operation(&d, &s(&[0]), "pocket"), None);
-        assert_eq!(add_operation(&d, &s(&[3]), "pocket"), Some("Select a closed outline: this operation cuts inside one"));
-        assert_eq!(add_operation(&d, &s(&[0]), "relief"), Some("Import a 3D model first (File > Import 3D model)"));
+        let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
+        assert!(editable(&d, &at(&[0, 1])).unwrap().starts_with("The selection is locked"));
+        assert_eq!(editable(&d, &at(&[1])), None);
+        assert_eq!(add_operation(&d, &at(&[0]), "pocket"), None);
+        assert_eq!(add_operation(&d, &at(&[3]), "pocket"), Some("Select a closed outline: this operation cuts inside one"));
+        assert_eq!(add_operation(&d, &at(&[0]), "relief"), Some("Import a 3D model first (File > Import 3D model)"));
         d.tools.retain(|t| t.shape == "flat");
-        assert_eq!(add_operation(&d, &s(&[0]), "draw"), Some("Choose a compatible cutter: add a pen to the tool library"));
+        assert_eq!(add_operation(&d, &at(&[0]), "draw"), Some("Choose a compatible cutter: add a pen to the tool library"));
         assert_eq!(compatible_cutter(&d, "outside"), None);
         for t in &mut d.tools { t.shape = "pen".into(); }
         assert_eq!(compatible_cutter(&d, "pocket"), Some("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit"));

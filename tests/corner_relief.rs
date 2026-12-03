@@ -123,13 +123,13 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
         p.tabs = true;
         p.tab_h = Some(2.0); // ztab = -2.0
         p.tab_w = Some(5.0);
-        // Place one manual tab right on the BL corner (10, 10) -> offset vertex (13, 13)
-        p.tab_pts = Some(vec![TabPt { l: 0, u: 0.0, v: 0.0 }]);
         p.corners = Some(style.into());
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.oid = 1;
         d.act = 1;
         d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+        // Place one manual tab right on the BL corner (10, 10) -> offset vertex (13, 13)
+        d.ops[0].p.tab_pts = Some(vec![TabPt { s: d.loops[0].id, u: 0.0, v: 0.0 }]);
 
         let (_, sim) = run_sim(&d);
         let probes = corner_probes_40x20();

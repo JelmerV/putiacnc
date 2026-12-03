@@ -10,7 +10,7 @@ use crate::model::{GridArray, LoopData, ProjectData, TabPt};
 use crate::shapes;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
-use std::ops::Range;
+
 
 /// Most cells one array makes, the originals' included (a guard against a file that asks for millions).
 pub const MAX_CELLS: usize = 10_000;
@@ -59,37 +59,38 @@ pub fn cells(g: &GridArray, b: [f64; 4]) -> Vec<Cell> {
 #[derive(Debug, Clone)]
 pub struct Copy {
     pub array: i64,
-    /// The original's index in the project's shapes.
-    pub src: usize,
+    /// The original's id in the project's shapes.
+    pub src: u64,
     pub cell: Cell,
     pub shape: LoopData,
 }
 
-/// The originals of live array `id`, by index.
-pub fn originals(d: &ProjectData, id: i64) -> Vec<usize> {
-    d.loops.iter().enumerate().filter(|(_, l)| l.arr == Some(id)).map(|(i, _)| i).collect()
+/// The ids of the originals of live array `id`.
+pub fn originals(d: &ProjectData, id: i64) -> Vec<u64> {
+    d.loops.iter().filter(|l| l.arr == Some(id)).map(|l| l.id).collect()
 }
 
 /// The live array the shapes `sel` belong to (the first one, when they belong to several).
-pub fn array_of<'a>(d: &'a ProjectData, sel: impl IntoIterator<Item = &'a usize>) -> Option<&'a GridArray> {
-    sel.into_iter().filter_map(|&i| d.loops.get(i)?.arr).find_map(|id| d.arrays.iter().find(|g| g.id == id))
+pub fn array_of<'a>(d: &'a ProjectData, sel: impl IntoIterator<Item = &'a u64>) -> Option<&'a GridArray> {
+    sel.into_iter().filter_map(|&id| d.loops.iter().find(|l| l.id == id)?.arr).find_map(|id| d.arrays.iter().find(|g| g.id == id))
 }
 
-/// Shapes laid out as the grid `g` would place copies of the shapes `src`: one shape per original per cell, cell by cell. The copies
-/// keep everything of their original (operations, layer, groups) but the live array.
-pub fn place(loops: &[LoopData], src: &[usize], g: &GridArray) -> Vec<Copy> {
-    let src: Vec<usize> = src.iter().copied().filter(|&i| i < loops.len()).collect();
-    let Some(b) = shapes::bbox_many(src.iter().map(|&i| &loops[i])) else { return vec![] };
+/// Shapes laid out as the grid `g` would place copies of the shapes whose ids are in `src`: one shape per original per cell, cell by
+/// cell. The copies keep everything of their original (operations, layer, groups) but the live array.
+pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
+    let src: Vec<u64> = src.iter().copied().filter(|&id| loops.iter().any(|l| l.id == id)).collect();
+    let Some(b) = shapes::bbox_many(src.iter().filter_map(|&id| loops.iter().find(|l| l.id == id))) else { return vec![] };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     let mut out = Vec::new();
     for cell in cells(g, b) {
-        for &i in &src {
-            let mut l = loops[i].clone();
+        for &id in &src {
+            let Some(base) = loops.iter().find(|l| l.id == id) else { continue };
+            let mut l = base.clone();
             l.arr = None;
             if cell.flip_x { shapes::mirror_x(&mut l, c[0]); }
             if cell.flip_y { shapes::mirror_y(&mut l, c[1]); }
             shapes::translate(&mut l, cell.dx, cell.dy);
-            out.push(Copy { array: g.id, src: i, cell, shape: l });
+            out.push(Copy { array: g.id, src: id, cell, shape: l });
         }
     }
     out
@@ -101,21 +102,39 @@ pub fn copies_of(d: &ProjectData, g: &GridArray) -> Vec<Copy> { place(&d.loops, 
 /// The copies of every live array.
 pub fn copies(d: &ProjectData) -> Vec<Copy> { d.arrays.iter().flat_map(|g| copies_of(d, g)).collect() }
 
-/// Adds `copies` to the project's shapes, with the manual tabs of their originals (mirrored with them), and returns where they went.
-pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Range<usize> {
-    let start = d.loops.len();
-    for (k, cp) in copies.into_iter().enumerate() {
-        let to = start + k;
-        for o in d.ops.iter_mut() {
-            let Some(v) = o.p.tab_pts.as_mut() else { continue };
-            // a tab is anchored to a spot in its shape's bounding box: a mirrored copy has it on the other side
-            let extra: Vec<TabPt> = v.iter().filter(|t| t.l == cp.src)
-                .map(|t| TabPt { l: to, u: if cp.cell.flip_x { 1.0 - t.u } else { t.u }, v: if cp.cell.flip_y { 1.0 - t.v } else { t.v } }).collect();
-            v.extend(extra);
-        }
-        d.loops.push(cp.shape);
+/// The id a copy gets in an expanded project: the top bit is `ids::EXPANDED_ID`'s, so a synthetic copy can never be taken for a
+/// drawn shape, and the rest is derived from where the copy came from, so the same project expands to the same ids.
+pub fn expanded_id(arr: i64, col: u32, row: u32, src: u64) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for part in [0, arr as u64, col as u64, row as u64, src] {
+        for b in part.to_le_bytes() { h ^= b as u64; h = h.wrapping_mul(0x0000_0100_0000_01b3); }
     }
-    start..d.loops.len()
+    crate::ids::EXPANDED_ID | (h & (crate::ids::EXPANDED_ID - 1))
+}
+
+/// Adds one copy under `id`, with the manual tabs of its original (mirrored with it, as a tab is anchored to a spot in its shape's
+/// bounding box so a mirrored copy has it on the other side).
+fn add_copy(d: &mut ProjectData, mut cp: Copy, id: u64) {
+    for o in d.ops.iter_mut() {
+        let Some(v) = o.p.tab_pts.as_mut() else { continue };
+        let extra: Vec<TabPt> = v.iter().filter(|t| t.s == cp.src)
+            .map(|t| TabPt { s: id, u: if cp.cell.flip_x { 1.0 - t.u } else { t.u }, v: if cp.cell.flip_y { 1.0 - t.v } else { t.v } }).collect();
+        v.extend(extra);
+    }
+    cp.shape.id = id;
+    d.loops.push(cp.shape);
+}
+
+/// Adds `copies` to the project's shapes as shapes of their own (fresh ids, `ids::fresh`), with the manual tabs of their originals
+/// (mirrored with them), and returns their new ids.
+pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<u64> {
+    let mut ids = Vec::with_capacity(copies.len());
+    for cp in copies {
+        let id = crate::ids::fresh(d);
+        add_copy(d, cp, id);
+        ids.push(id);
+    }
+    ids
 }
 
 /// The project as it is cut: the copies of every live array added as ordinary shapes after the drawing's own (whose indices stay the
@@ -123,7 +142,10 @@ pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Range<usize> {
 pub fn expand(d: &ProjectData) -> Cow<'_, ProjectData> {
     if d.arrays.is_empty() && !d.loops.iter().any(|l| l.arr.is_some()) { return Cow::Borrowed(d); }
     let mut e = d.clone();
-    push_copies(&mut e, copies(d));
+    for cp in copies(d) {
+        let id = expanded_id(cp.array, cp.cell.col, cp.cell.row, cp.src);
+        add_copy(&mut e, cp, id);
+    }
     for l in e.loops.iter_mut() { l.arr = None; }
     e.arrays.clear();
     Cow::Owned(e)
@@ -146,10 +168,10 @@ pub fn remove(d: &mut ProjectData, id: i64) {
     d.arrays.retain(|g| g.id != id);
 }
 
-/// Turns the copies of live array `id` into shapes of their own and ends the array; returns the new shapes' indices. Each cell's copy of
+/// Turns the copies of live array `id` into shapes of their own and ends the array; returns the new shapes' ids. Each cell's copy of
 /// a group is a group of its own, and a copy of a placed text a text of its own (as Duplicate makes them).
-pub fn flatten(d: &mut ProjectData, id: i64) -> Range<usize> {
-    let Some(g) = d.arrays.iter().find(|g| g.id == id).cloned() else { return d.loops.len()..d.loops.len() };
+pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<u64> {
+    let Some(g) = d.arrays.iter().find(|g| g.id == id).cloned() else { return vec![] };
     let mut cps = copies_of(d, &g);
     let mut gc = shapes::GroupCopies::new(&d.loops);
     let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
@@ -186,6 +208,7 @@ mod tests {
     fn project() -> ProjectData {
         let mut f = blank_project();
         f.data.loops.push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 0));
+        crate::ids::normalize(&mut f.data);
         let sel: BTreeSet<usize> = [0].into_iter().collect();
         assert!(add_operation(&mut f.data, &sel, "outside").is_some());
         f.data
@@ -251,13 +274,16 @@ mod tests {
     #[test]
     fn manual_tabs_go_with_the_copies_and_mirror_with_them() {
         let mut d = project();
+        let src = d.loops[0].id;
         d.ops[0].p.tabs = true;
-        d.ops[0].p.tab_pts = Some(vec![TabPt { l: 0, u: 0.25, v: 0.0 }]);
+        d.ops[0].p.tab_pts = Some(vec![TabPt { s: src, u: 0.25, v: 0.0 }]);
         create(&mut d, &[0], GridArray { mir_col_x: true, ..grid(2, 1) });
         let e = expand(&d);
         let t = e.ops[0].p.tab_pts.as_ref().unwrap();
         assert_eq!(t.len(), 2);
-        assert_eq!((t[1].l, t[1].u, t[1].v), (1, 0.75, 0.0));
+        assert_eq!((t[1].u, t[1].v), (0.75, 0.0));
+        assert_eq!(t[1].s, e.loops[1].id, "the copied tab is anchored to the copy");
+        assert!(shapes::tab_resolve(&e.loops, e.ops[0].id, &t[1]).is_some());
     }
 
     #[test]
@@ -267,7 +293,9 @@ mod tests {
         let id = create(&mut d, &[0], grid(2, 2));
         let mut f = d.clone();
         let r = flatten(&mut f, id);
-        assert_eq!(r, 1..4);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r, f.loops[1..].iter().map(|l| l.id).collect::<Vec<_>>(), "the new shapes' ids are real, fresh ids");
+        assert!(r.iter().all(|&id| id > 0 && id < crate::ids::EXPANDED_ID));
         assert!(f.arrays.is_empty() && f.loops.iter().all(|l| l.arr.is_none()));
         assert_eq!(expand(&f).loops.len(), 4);
         let groups: BTreeSet<i64> = f.loops.iter().filter_map(|l| l.ug).collect();

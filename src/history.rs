@@ -25,8 +25,9 @@ pub struct Entry {
     pub label: Option<String>,
 }
 
-/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the backdrop and the 3D model.
-type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Option<Backdrop>, &'a Option<Relief>);
+/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the backdrop, the 3D model and the
+/// last shape id handed out.
+type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Option<Backdrop>, &'a Option<Relief>, &'a u64);
 /// The rest of the project: stock, job, machine, operations, cutters, clamps, notes and the last-used operation id.
 type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a String, &'a i64);
 
@@ -34,8 +35,8 @@ type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'
 /// not compile until it is placed here, and in `restore`. The view fields (`act`, `hidden_ops`) are in neither part: changing them is
 /// not an undo step of its own and undo leaves them as they are.
 fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _ } = d;
-    ((loops, groups, layers, active_layer, arrays, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes, oid))
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = d;
+    ((loops, groups, layers, active_layer, arrays, backdrop, relief, sid), (stock, job, machine, ops, tools, clamps, notes, oid))
 }
 
 fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
@@ -138,7 +139,9 @@ impl History {
 /// Put back the part of `snap` that an edit of this kind changed; the other part stays as it is in `cur`. The parts are the ones
 /// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed.
 pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _ } = snap;
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = snap;
+    // Ids are never handed out again: undo does not lower the counter, even when it puts back the shapes it counted.
+    cur.sid = cur.sid.max(sid);
     if kind != Kind::Project {
         cur.loops = loops; cur.groups = groups; cur.layers = layers; cur.active_layer = active_layer; cur.arrays = arrays;
         cur.backdrop = backdrop; cur.relief = relief;
@@ -332,10 +335,12 @@ mod tests {
         d.ops.push(Operation { id: 1, name: String::new(), p });
         d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
         d.loops.push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
+        crate::ids::normalize(&mut d);
         let mut tabs = vec![];
-        for (li, along) in [(0usize, 0.25), (1, 0.75)] {
-            let b = shapes::bbox(&d.loops[li]).unwrap();
-            tabs.push(shapes::tab_anchor(&d.loops, li, [b[0] + along * (b[2] - b[0]), b[1]]).unwrap());
+        for (i, along) in [(0usize, 0.25), (1, 0.75)] {
+            let b = shapes::bbox(&d.loops[i]).unwrap();
+            let id = d.loops[i].id;
+            tabs.push(shapes::tab_anchor(&d.loops, id, [b[0] + along * (b[2] - b[0]), b[1]]).unwrap());
         }
         d.ops[0].p.tab_pts = Some(tabs);
         d
@@ -353,17 +358,19 @@ mod tests {
         type Edit = (&'static str, fn(&mut ProjectData));
         let edits: [Edit; 3] = [
             ("delete", |d| {
-                d.loops.remove(1);
-                shapes::tabs_after_delete(&mut d.ops, &[1]);
+                let gone = d.loops.remove(1).id;
+                for o in &mut d.ops {
+                    if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| t.s != gone); }
+                }
             }),
             ("mirror", |d| {
-                let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
+                let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                 assert!(shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0));
             }),
             ("rotate", |d| {
-                let sel: std::collections::BTreeSet<usize> = [0, 1].into_iter().collect();
-                let b = shapes::bbox_many(sel.iter().filter_map(|&i| d.loops.get(i))).unwrap();
+                let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+                let b = shapes::bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))).unwrap();
                 let pivot = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                 shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, 90.0, &tabs0);

@@ -121,6 +121,7 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
     for (gi, g) in gs.iter().enumerate() {
         let keep: BTreeSet<i64> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
+        if std::env::var("DBG_SPLIT").is_ok() { eprintln!("DBG keep={keep:?} loops={:?} g={g:?} ops={:?}", main.loops.iter().map(|l| (&l.id, &l.ops)).collect::<Vec<_>>(), main.ops.iter().map(|o| (&o.id,&o.p.kind)).collect::<Vec<_>>()); }
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
         crate::shapes::retain_operation_geometry(&mut d,&keep.iter().copied().collect::<Vec<_>>(),false);
         for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = "online".into(); o.p.pause = None; }

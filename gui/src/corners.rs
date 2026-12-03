@@ -136,8 +136,9 @@ impl App {
         let mut texts: Vec<i64> = idx.iter().filter_map(|&i| d.loops[i].grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
         texts.sort_unstable();
         texts.dedup();
+        let gone: Vec<u64> = idx.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
         for &i in idx.iter().rev() { d.loops.remove(i); }
-        shapes::tabs_after_delete(&mut d.ops, &idx);
+        shapes::tabs_drop(&mut d.ops, &gone);
         for g in &texts {
             for l in d.loops.iter_mut().filter(|l| l.grp == Some(*g)) { l.grp = None; }
             d.groups.retain(|x| x.id != *g);

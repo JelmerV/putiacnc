@@ -2,9 +2,8 @@
 //! "Operations reordered". The undo history names its steps with it ("Resize rectangle", "Detach from Pocket") and shows what an
 //! undo would change; the comparison with the saved file lists every change.
 //!
-//! Shapes have no stable id, so they are matched: shapes that are equal pair up first, then the ones in the same place in the list
-//! (same count: by index; otherwise by order within what is left), and what is left over was added or removed. Operations and cutters
-//! are matched by id.
+//! Shapes are matched by their stable id (`LoopData::id`): the same id is the same shape, and what is left over on one side was added
+//! or removed. Operations and cutters are matched by id too.
 use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
 use crate::model::{LoopData, ProjectData};
 use crate::objects;
@@ -46,10 +45,10 @@ pub struct Change {
     pub area: Area,
     /// The sentence shown.
     pub text: String,
-    /// The shape in the newer state (index into its `loops`), when the change is about one.
-    pub shape: Option<usize>,
-    /// The same shape in the older state.
-    pub was: Option<usize>,
+    /// The shape in the newer state, by id, when the change is about one.
+    pub shape: Option<u64>,
+    /// The same shape in the older state, by id.
+    pub was: Option<u64>,
     /// The operation it is about, by id.
     pub op: Option<i64>,
     /// For a shape: what happened to it.
@@ -78,51 +77,28 @@ fn translation(a: &LoopData, b: &LoopData) -> Option<[i64; 2]> {
     a.pts.chunks_exact(2).zip(b.pts.chunks_exact(2)).all(|(p, q)| q[0] - p[0] == dx && q[1] - p[1] == dy).then_some([dx, dy])
 }
 
-/// Pairs of (older index, newer index); `None` on one side for a shape removed or added.
-pub fn match_shapes(before: &[LoopData], after: &[LoopData]) -> Vec<(Option<usize>, Option<usize>)> {
-    let (n, m) = (before.len(), after.len());
-    if n == m { return (0..n).map(|i| (Some(i), Some(i))).collect(); }
-    // common start and end, equal shapes in the same order
-    let mut pre = 0;
-    while pre < n && pre < m && before[pre] == after[pre] { pre += 1; }
-    let mut suf = 0;
-    while suf < n - pre && suf < m - pre && before[n - 1 - suf] == after[m - 1 - suf] { suf += 1; }
-    let (b, a) = (&before[pre..n - suf], &after[pre..m - suf]);
-    let mut out: Vec<(Option<usize>, Option<usize>)> = (0..pre).map(|i| (Some(i), Some(i))).collect();
-    let middle: Vec<(Option<usize>, Option<usize>)> = if b.len() * a.len() <= 250_000 {
-        // an edit-distance alignment of the middle: keeping a shape costs 0 when it is equal, 1 when it is the same kind (an edited shape),
-        // and a shape of another kind is never kept as the same one
-        let cost = |i: usize, j: usize| -> Option<u32> { if b[i] == a[j] { Some(0) } else if objects::shape_kind(&b[i]) == objects::shape_kind(&a[j]) && b[i].grp == a[j].grp { Some(1) } else { None } };
-        let (bn, an) = (b.len(), a.len());
-        let mut dp = vec![vec![0u32; an + 1]; bn + 1];
-        for (i, row) in dp.iter_mut().enumerate() { row[0] = i as u32; }
-        for j in 0..=an { dp[0][j] = j as u32; }
-        for i in 1..=bn {
-            for j in 1..=an {
-                let mut v = dp[i - 1][j].min(dp[i][j - 1]) + 1;
-                if let Some(c) = cost(i - 1, j - 1) { v = v.min(dp[i - 1][j - 1] + c); }
-                dp[i][j] = v;
+/// Pairs of (older id, newer id); `None` on one side for a shape removed or added. Shapes pair up by their stable id, so a shape that
+/// moved in the list still pairs with itself; the order of each list is kept.
+pub fn match_shapes(before: &[LoopData], after: &[LoopData]) -> Vec<(Option<u64>, Option<u64>)> {
+    use std::collections::{HashMap, HashSet};
+    let after_pos: HashMap<u64, usize> = after.iter().enumerate().map(|(i, l)| (l.id, i)).collect();
+    let before_ids: HashSet<u64> = before.iter().map(|l| l.id).collect();
+    let mut out = Vec::with_capacity(before.len() + after.len());
+    let mut ai = 0;
+    for b in before {
+        match after_pos.get(&b.id) {
+            Some(&j) => {
+                // shapes of `after` that sit before this one and are new to it were added there
+                if j >= ai {
+                    out.extend(after[ai..j].iter().filter(|a| !before_ids.contains(&a.id)).map(|a| (None, Some(a.id))));
+                    ai = j + 1;
+                }
+                out.push((Some(b.id), Some(b.id)));
             }
+            None => out.push((Some(b.id), None)),
         }
-        let (mut i, mut j) = (bn, an);
-        let mut rev = Vec::new();
-        while i > 0 || j > 0 {
-            if i > 0 && j > 0 && cost(i - 1, j - 1).is_some_and(|c| dp[i][j] == dp[i - 1][j - 1] + c) { rev.push((Some(pre + i - 1), Some(pre + j - 1))); i -= 1; j -= 1; }
-            else if i > 0 && dp[i][j] == dp[i - 1][j] + 1 { rev.push((Some(pre + i - 1), None)); i -= 1; }
-            else { rev.push((None, Some(pre + j - 1))); j -= 1; }
-        }
-        rev.reverse();
-        rev
-    } else {
-        // too big to align: by position, the rest added or removed
-        let k = b.len().min(a.len());
-        let mut v: Vec<_> = (0..k).map(|i| (Some(pre + i), Some(pre + i))).collect();
-        v.extend((k..b.len()).map(|i| (Some(pre + i), None)));
-        v.extend((k..a.len()).map(|j| (None, Some(pre + j))));
-        v
-    };
-    out.extend(middle);
-    out.extend((0..suf).map(|k| (Some(n - suf + k), Some(m - suf + k))));
+    }
+    out.extend(after[ai..].iter().filter(|a| !before_ids.contains(&a.id)).map(|a| (None, Some(a.id))));
     out
 }
 
@@ -138,7 +114,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
             (None, Some(j)) => push(ShapeEdit::Added, tr_f("{shape} added", &[("shape", &objects::shape_label(after, j))])),
             (Some(i), None) => push(ShapeEdit::Removed, tr_f("{shape} removed", &[("shape", &objects::shape_label(before, i))])),
             (Some(i), Some(j)) => {
-                let (b, a) = (&before.loops[i], &after.loops[j]);
+                let (Some(b), Some(a)) = (before.loops.iter().find(|l| l.id == i), after.loops.iter().find(|l| l.id == j)) else { continue };
                 if b == a { continue; }
                 let name = objects::shape_label(after, j);
                 if b.pts != a.pts || b.c != a.c {
@@ -317,9 +293,9 @@ pub fn diff(before: &ProjectData, after: &ProjectData) -> Vec<Change> {
 }
 
 /// "rectangle" for an unnamed shape (its kind in lower case), the name for a named one.
-fn what(after_or_before: &ProjectData, i: usize) -> String {
-    let l = &after_or_before.loops[i];
-    let row = objects::shape_label(after_or_before, i);
+fn what(after_or_before: &ProjectData, id: u64) -> String {
+    let Some(l) = after_or_before.loops.iter().find(|l| l.id == id) else { return String::new() };
+    let row = objects::shape_label(after_or_before, id);
     if l.name.trim().is_empty() && l.grp.is_none() && l.ug.is_none() { tr_dyn(objects::shape_kind(l)).to_lowercase() } else { row }
 }
 
@@ -444,12 +420,15 @@ pub fn summary(all: &[Change]) -> String {
 
 /// The shapes of `after` that a step back to `before` would change (moved, reshaped, renamed, attached...), plus the shapes of `before`
 /// that it would bring back. Used to emphasise them on the canvas while the pointer is over a history step.
-pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<usize>, Vec<usize>) {
+pub fn affected(before: &ProjectData, after: &ProjectData) -> (Vec<u64>, Vec<u64>) {
     let (mut now, mut back) = (Vec::new(), Vec::new());
     if before.loops == after.loops { return (now, back); }
     for (b, a) in match_shapes(&before.loops, &after.loops) {
         match (b, a) {
-            (Some(i), Some(j)) if before.loops[i] != after.loops[j] => { now.push(j); back.push(i); }
+            (Some(i), Some(j)) => {
+                let (bl, al) = (before.loops.iter().find(|l| l.id == i), after.loops.iter().find(|l| l.id == j));
+                if bl != al { now.push(j); back.push(i); }
+            }
             (Some(i), None) => back.push(i),
             (None, Some(j)) => now.push(j),
             _ => {}
@@ -466,6 +445,7 @@ mod tests {
     fn project() -> ProjectData {
         let mut d = shapes::blank_project().data;
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        crate::ids::normalize(&mut d);
         d
     }
 
@@ -483,10 +463,12 @@ mod tests {
         let ch = diff(&d, &e);
         assert_eq!(ch.len(), 1);
         assert_eq!(ch[0].text, "Rectangle 1 moved 10 mm right, 2.5 mm down");
-        assert_eq!((ch[0].shape, ch[0].was), (Some(0), Some(0)));
+        assert_eq!((ch[0].shape, ch[0].was), (Some(d.loops[0].id), Some(d.loops[0].id)));
 
         let mut e = d.clone();
+        let id = e.loops[0].id;
         e.loops[0] = shapes::new_rect([0.0, 0.0], [120.0, 60.0], 0.0, 0);
+        e.loops[0].id = id;
         assert_eq!(label(&d, &e), "Resize rectangle");
         assert!(diff(&d, &e)[0].text.contains("from 100 × 60 mm to 120 × 60 mm"), "{:?}", diff(&d, &e));
 
@@ -568,14 +550,17 @@ mod tests {
     }
 
     #[test]
-    fn shapes_inserted_in_the_middle_are_matched_by_alignment() {
+    fn shapes_inserted_in_the_middle_are_matched_by_id() {
         let d = project();
+        let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
+        let mut point = shapes::new_point([1.0, 1.0], 0);
+        point.id = 1000;
         let mut e = d.clone();
-        e.loops.insert(1, shapes::new_point([1.0, 1.0], 0));
+        e.loops.insert(1, point);
         shapes::translate(&mut e.loops[3], 5.0, 0.0);
         let m = match_shapes(&d.loops, &e.loops);
-        assert_eq!(m, vec![(Some(0), Some(0)), (None, Some(1)), (Some(1), Some(2)), (Some(2), Some(3))]);
+        assert_eq!(m, vec![(Some(a), Some(a)), (None, Some(1000)), (Some(b), Some(b)), (Some(c), Some(c))]);
         let (now, back) = affected(&d, &e);
-        assert_eq!((now, back), (vec![1, 3], vec![2]));
+        assert_eq!((now, back), (vec![1000, c], vec![c]));
     }
 }
