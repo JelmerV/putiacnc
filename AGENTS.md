@@ -30,7 +30,15 @@ cargo test -p putiacnc-core                   # core only, no GUI build
 cargo run --bin putia-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same two commands; both must pass before a merge.
+CI (`.github/workflows/ci.yml`) runs every command with `--locked` (dependencies pinned to `Cargo.lock`).
+Linux is a two-job matrix:
+
+- `unit`: `cargo test --locked --workspace --lib --bins --no-fail-fast`, then
+  `cargo clippy --locked --workspace --all-targets -- -D warnings` in the same job.
+- `integration`: `cargo test --locked --workspace --test '*' --no-fail-fast`, then the doc tests
+  `cargo test --locked --workspace --doc`.
+
+Doc tests and Clippy also run in the workflow, and all of these checks must pass before a merge.
 
 ## Working rules
 
