@@ -215,7 +215,12 @@ jobs:
           Write-Host "using $($candle.FullName)"
       - name: Build the installer (msi)
         id: package
-        run: bash ./packaging/build-msi.sh
+        run: |
+          if ! bash ./packaging/build-msi.sh 2>&1 | tee "$RUNNER_TEMP/putiacnc-msi-build.log"; then
+            error=$(grep -im1 -E 'error (CNDL|LGHT)[0-9]+' "$RUNNER_TEMP/putiacnc-msi-build.log" || true)
+            printf '::error::%s\n' "${error:-Windows MSI packaging failed. See the build log.}"
+            exit 1
+          fi
       - name: Smoke-test MSI install and uninstall
         shell: pwsh
         run: .github/ci/smoke-msi.ps1
@@ -226,7 +231,7 @@ jobs:
           path: PutiaCNC-*-windows-x86_64.msi
           if-no-files-found: error
       - name: Upload Windows Installer logs
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: windows-msi-logs

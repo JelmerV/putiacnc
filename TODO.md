@@ -142,7 +142,7 @@ Reach and polish
 - [ ] A colour-blind-safe theme.
 - [ ] More languages (right-to-left and CJK out of scope for now; see docs/devlog/i18n/plan.md).
 - [x] Distribution — Linux AppImage, macOS disk image and portable Windows zip.
-- [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. Verify the build and installation on Windows. See [Windows packaging](docs/windows.md).
+- [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Try the interactive installer and first launch before publishing. See [Windows packaging](docs/windows.md).
 - [ ] Distribution — Flatpak. Pin a release tag and submit to Flathub. CI builds the bundle with offline Cargo and smoke-tests the launch. See [Flatpak packaging](docs/flatpak.md).
 - [ ] Distribution — notarized macOS disk image. See [macOS notarization](docs/macos-notarization.md).
 - [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.

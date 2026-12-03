@@ -117,7 +117,7 @@ The program is called `putiacnc`. Your tool and machine libraries are stored per
 
 - Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with C++" workload (the MSVC linker Rust uses), then Rust (the default MSVC toolchain). No other libraries are needed.
 - Libraries are kept in `%APPDATA%\PutiaCNC`.
-- The release carries an `.msi` installer and the portable zip. The installer puts PutiaCNC in the Start menu and in *Apps & features*,
+- Release builds produce an `.msi` installer and a portable zip. The installer puts PutiaCNC in the Start menu and in *Apps & features*,
   where it can be removed again. The zip is portable: unzip it and run `PutiaCNC.exe`. Neither is code-signed, so SmartScreen may warn
   the first time ("More info" → "Run anyway"). Details: [`docs/windows.md`](docs/windows.md).
 
