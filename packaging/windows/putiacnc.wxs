@@ -27,8 +27,8 @@
          and no custom public property has to cross the elevation boundary (the folder the person picks is a
          standard directory property, set by WixUI's SetTargetPath), so no Secure/PublicKey property is needed. -->
 
-    <Icon Id="appIcon" SourceFile="$(var.IconPath)" />
-    <Property Id="ARPPRODUCTICON" Value="appIcon" />
+    <Icon Id="appIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="appIcon.ico" />
     <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/putiacnc" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
@@ -41,8 +41,7 @@
                         Name="PutiaCNC"
                         Description="CNC toolpath studio"
                         Advertise="yes"
-                        WorkingDirectory="APPLICATIONFOLDER"
-                        Icon="appIcon" />
+                        WorkingDirectory="APPLICATIONFOLDER" />
             </File>
             <RegistryValue Root="HKLM" Key="Software\PutiaCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
             <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
