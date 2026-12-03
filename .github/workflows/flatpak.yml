@@ -1,0 +1,61 @@
+name: Flatpak
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/flatpak.yml
+      - .github/ci/smoke-flatpak.sh
+      - Cargo.lock
+      - packaging/cargo-sources.json
+      - packaging/io.github.jelmerv.putiacnc.*
+      - packaging/putiacnc-project.xml
+      - assets/icons/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      APP_ID: io.github.jelmerv.putiacnc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Flatpak and its SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder xvfb xauth xdotool imagemagick
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive flathub \
+            org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
+      - name: Build the package with offline Cargo
+        run: |
+          mkdir -p "$RUNNER_TEMP/flatpak-artifacts"
+          flatpak-builder --user --disable-rofiles-fuse --force-clean \
+            --state-dir="$RUNNER_TEMP/flatpak-state" --repo="$RUNNER_TEMP/flatpak-repo" \
+            "$RUNNER_TEMP/flatpak-build" "packaging/$APP_ID.yml" 2>&1 | tee "$RUNNER_TEMP/flatpak-artifacts/build.log"
+          flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" "$RUNNER_TEMP/flatpak-artifacts/PutiaCNC.flatpak" "$APP_ID"
+      - name: Install and launch the bundle under Xvfb
+        run: |
+          flatpak install --user --noninteractive "$RUNNER_TEMP/flatpak-artifacts/PutiaCNC.flatpak"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \
+            bash .github/ci/smoke-flatpak.sh "$APP_ID" "$RUNNER_TEMP/flatpak-artifacts"
+      - name: Upload bundle, logs and screenshot
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: ${{ runner.temp }}/flatpak-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

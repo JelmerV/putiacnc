@@ -143,7 +143,7 @@ Reach and polish
 - [ ] More languages (right-to-left and CJK out of scope for now; see docs/devlog/i18n/plan.md).
 - [x] Distribution — Linux AppImage, macOS disk image and portable Windows zip.
 - [ ] Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. Verify the build and installation on Windows. See [Windows packaging](docs/windows.md).
-- [ ] Distribution — Flatpak. Build and run the [manifest](packaging/io.github.jelmerv.putiacnc.yml), vendor Cargo sources for offline builds, and pin a release tag before submitting to Flathub. See [Flatpak packaging](docs/flatpak.md).
+- [ ] Distribution — Flatpak. Pin a release tag and submit to Flathub. CI builds the bundle with offline Cargo and smoke-tests the launch. See [Flatpak packaging](docs/flatpak.md).
 - [ ] Distribution — notarized macOS disk image. See [macOS notarization](docs/macos-notarization.md).
 - [ ] More project templates (five samples exist: Generate → Sample projects; the example gallery is on the project page, docs/site/gallery.html); a short manual with videos.
 - [x] Shared tool and machine preset libraries on GitHub (the ready-made libraries are in `libraries/`; removals and corrections are taken as issues).

@@ -4,9 +4,9 @@ A Flatpak is a Linux package that runs the program inside a sandbox: the app see
 copy of the libraries it was built with, plus only the parts of the system it was given
 permission to see. PutiaCNC's Flatpak manifest is `packaging/io.github.jelmerv.putiacnc.yml`.
 
-**It has not been built or run with `flatpak-builder` yet, and it is not on Flathub yet.**
-It was written on a machine that has no `flatpak-builder`, so it is unvalidated: the steps
-below are what a maintainer has to run, not a description of a working package.
+The **Flatpak** GitHub Actions workflow builds the checked-out source, installs
+the bundle, and checks for a PutiaCNC window under Xvfb. The run uploads the
+bundle, build and launch logs, and a screenshot.
 
 ## Installing it (once it is on Flathub)
 
@@ -32,31 +32,36 @@ What the Flatpak cannot do:
 - it has no D-Bus access apart from `org.freedesktop.Flatpak` (which is how the app opens a
   browser for "Help → Check for updates" and the About links). It talks to no other service.
 
-The runtime is `org.freedesktop.Platform` 24.08; it supplies X11, Wayland, XKBcommon, OpenGL
-and fontconfig, which is what the windowing and font code in the app needs. OpenSSL, which
-`ureq`/`native-tls` needs to reach GitHub, comes from the `org.freedesktop.Sdk.openSSL`
-sdk-extension.
+The Freedesktop runtime is 25.08. The manifest uses its SDK and the
+`org.freedesktop.Sdk.Extension.rust-stable` extension to build the app.
 
 ## Building it by hand (maintainers)
 
-    flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml
+Install Flatpak and `flatpak-builder`, then run these commands from the repository root.
 
-That builds the current `main` (the repository has no tags yet; once a release is tagged,
-change `branch: main` to `tag: v<version>` in the manifest) and installs the result as the
-user's copy of `io.github.jelmerv.putiacnc`. The build uses the network to fetch the crates.
-To run the built tree without installing it:
+```sh
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 org.freedesktop.Sdk.Extension.rust-stable//25.08
+flatpak-builder --user --install --force-clean build-dir packaging/io.github.jelmerv.putiacnc.yml
+flatpak run io.github.jelmerv.putiacnc
+```
 
-    flatpak-builder --run build-dir /app/bin/putiacnc
+The manifest uses this checkout. Flatpak Builder downloads the SDK and the
+archives listed in `packaging/cargo-sources.json`. Cargo then builds offline
+from those archives and the pinned versions in `Cargo.lock`.
 
-Flathub requires vendored sources, so before the manifest can be submitted a
-`cargo-sources.json` must be generated with `flatpak-cargo-generator` and added as a source,
-with `offline: true` restored and `--offline` passed to cargo. That file is not in this
-repository yet; without it the build uses the network.
+Regenerate the source list whenever `Cargo.lock` changes. With `curl` and `uv`
+installed, use the same generator revision used for the checked-in file.
 
-`flatpak-builder-lint manifest packaging/io.github.jelmerv.putiacnc.yml` and
-`flatpak-builder-lint repo <repo>` are the checks Flathub runs on submission: they look at the
-manifest's keys, the app id, the finish-args and the AppStream metadata, and the repo for
-unwanted files.
+```sh
+generator=$(mktemp -d)
+curl -fsSL https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py -o "$generator/flatpak-cargo-generator.py"
+uv run --script "$generator/flatpak-cargo-generator.py" Cargo.lock -o packaging/cargo-sources.json
+```
+
+Use `flatpak-builder-lint manifest packaging/io.github.jelmerv.putiacnc.yml`
+and `flatpak-builder-lint repo <repo>` when preparing a Flathub submission.
+Replace the local directory source with a source pinned to the release tag.
 
 Submitting to Flathub is a separate step, done by the maintainer: it means a pull request to
 <https://github.com/flathub/io.github.jelmerv.putiacnc> with this manifest, after it has been
