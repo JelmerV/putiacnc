@@ -263,7 +263,7 @@ impl App {
         if d.is_none() { return; }
         match kind {
             DlgKind::Open | DlgKind::SaveAs => self.ui.prefs.dir_project = d,
-            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap => self.ui.prefs.dir_svg = d,
+            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap | DlgKind::ExportDrawing => self.ui.prefs.dir_svg = d,
             DlgKind::ExportGcode => self.ui.prefs.dir_gcode = d,
             DlgKind::MachExport | DlgKind::MachImport => self.ui.prefs.dir_machine = d,
             _ => {}

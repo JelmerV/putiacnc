@@ -41,6 +41,7 @@ pub mod shapes;
 pub mod sim;
 pub mod split;
 pub mod dxf;
+pub mod drawing_export;
 pub mod svg;
 pub mod feeds;
 pub mod joints;

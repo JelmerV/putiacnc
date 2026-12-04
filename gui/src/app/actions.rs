@@ -4,6 +4,7 @@
 //! `App::edit`, so its undo is the same whichever way it was started.
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use eframe::egui::{self, Key, Modifiers, Ui};
+use putiacnc_core::drawing_export::{self, Format};
 use putiacnc_core::i18n::{n_, tr, tr_f};
 use putiacnc_core::workflow::{self, StepOf};
 
@@ -11,7 +12,9 @@ use putiacnc_core::workflow::{self, StepOf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActionId {
     // File
-    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare, Export, SetupSheet, ToolLibrary, Machines, Recover,
+    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare,
+    ExportDrawingSvg, ExportDrawingDxf, ExportSelectionSvg, ExportSelectionDxf,
+    Export, SetupSheet, ToolLibrary, Machines, Recover,
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
     Undo, Redo, History, SelectAll, Duplicate, Delete, Rename, Group, Ungroup,
@@ -114,6 +117,12 @@ fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
     some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
 }
+fn drawing_export_why(a: &App) -> Option<String> {
+    (!drawing_export::can_export(a.doc.data(), None)).then(|| tr("There are no visible contours to export").into())
+}
+fn selection_export_why(a: &App) -> Option<String> {
+    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
+}
 fn sheet_why(a: &App) -> Option<String> {
     // paused in Design: the click starts the toolpath
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
@@ -159,6 +168,10 @@ pub static ACTIONS: &[Action] = &[
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
     act!(SaveAs, n_("Save as…"), File, Any, keys: [cmd_shift(Key::S)], palette: Some("file write copy"), why: ok, run: |a, _| a.save_as_dialog()),
     act!(Compare, n_("Compare with saved…"), File, Any, keys: [], palette: Some("diff changes file last version"), why: |a| crate::compareui::why_not(a).map(String::from), run: |a, _| a.ui.win.compare = true),
+    act!(ExportDrawingSvg, n_("Export drawing as SVG…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, false), short: n_("SVG…")),
+    act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
+    act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
+    act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
     act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
     act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
     act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
