@@ -2,6 +2,7 @@
 use eframe::egui::{Pos2, Vec2};
 use putiacnc_core::shapes;
 use putiacnc_core::{load_project, save_project, Output, ProjectData, Units};
+pub mod actions;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
 pub use putiacnc_core::document::{Changed, Document};
@@ -24,8 +25,16 @@ pub use putiacnc_core::history::Scope;
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum Mode { Select, Node, Line, Rect, Ellipse, Polygon, Point, Text, Trim, Measure }
 
+/// The tabs of `Export`'s panel.
 #[derive(PartialEq, Clone, Copy, Debug)]
-pub enum RightTab { Ops, Gcode, Info }
+pub enum ExportTab { Export, Gcode, Notes }
+
+impl ExportTab {
+    pub fn as_str(self) -> &'static str { match self { ExportTab::Export => "export", ExportTab::Gcode => "gcode", ExportTab::Notes => "notes" } }
+    /// Reads `as_str`'s names; anything else is the `Export` tab.
+    pub fn parse(s: &str) -> ExportTab { match s { "gcode" => ExportTab::Gcode, "notes" => ExportTab::Notes, _ => ExportTab::Export } }
+}
+pub use putiacnc_core::workflow::Step;
 
 /// Screen <-> world (mm, Y up) mapping.
 #[derive(Clone, Copy)]
@@ -668,9 +677,14 @@ impl App {
 
 
 impl App {
-    /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
-    pub fn show_in_3d(&mut self) {
-        if self.ui.view_tab == crate::view3d::ViewTab::Design { self.ui.view_tab = crate::view3d::ViewTab::Preview; }
+    /// Shows the 3D preview: stays where it is when it is already on screen (`Export`, or `Operations` with the split), and
+    /// otherwise switches to `Export`.
+    pub fn show_in_3d(&mut self) { self.ui.show_in_3d(); }
+
+    /// Frames the stock in the views on screen (the drawing, the 3D preview, or both side by side).
+    pub fn fit_view(&mut self) {
+        if self.ui.shows_3d() { self.canvas.fit3d_pending = true; }
+        if !self.ui.only_3d() { self.canvas.fit_pending = true; }
     }
 
     /// True when the pointer is over the 3D side of the split view: zoom and fit keys then belong to it, not to the drawing.

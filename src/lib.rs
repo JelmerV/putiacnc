@@ -107,6 +107,7 @@ pub mod multiop;
 pub mod why;
 
 pub mod workspace;
+pub mod workflow;
 
 pub mod deps;
 

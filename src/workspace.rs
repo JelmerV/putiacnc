@@ -1,6 +1,6 @@
-//! How the window looked for each project, so reopening a design puts it back: the view's position and zoom, the 2D/3D split and its
-//! orientation, which operation cards were folded, what was shown (toolpaths, rapids, rulers...), the folded side-panel sections and the
-//! right panel's tab. It is the user's own arrangement, so it is kept in the settings folder (`workspaces.json`, keyed by the project's
+//! How the window looked for each project, so reopening a design puts it back: the view's position and zoom, the step, the 2D + 3D split of
+//! `Operations` and its orientation, which operation cards were folded, what was shown (toolpaths, rapids, rulers...), the folded side-panel sections and the
+//! tab of `Export`'s panel. It is the user's own arrangement, so it is kept in the settings folder (`workspaces.json`, keyed by the project's
 //! path), never in the project file that is shared with others. The 40 projects used last are kept.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -26,16 +26,18 @@ pub struct Workspace {
     /// The 2D view: pixels per millimetre and the pan offset.
     pub scale: f32,
     pub offset: [f32; 2],
-    /// "design", "split" or "preview".
-    pub view: String,
+    /// The step (`workflow::Step::as_str`; anything else opens in `Design`).
+    pub step: String,
+    /// The 3D preview beside or below the drawing in `Operations`.
+    pub ops_split: bool,
     pub split_vertical: bool,
     /// The operation cards folded away (operation ids).
     pub collapsed: Vec<i64>,
     pub shown: Shown,
     /// The folded sections of the side panels.
     pub sidebar_collapsed: Vec<String>,
-    /// "ops", "gcode" or "notes".
-    pub right_tab: String,
+    /// The tab of `Export`'s panel: "export", "gcode" or "notes".
+    pub export_tab: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,7 +86,7 @@ mod tests {
     use super::*;
 
     fn ws(scale: f32) -> Workspace {
-        Workspace { scale, offset: [12.0, -40.0], view: "split".into(), split_vertical: true, collapsed: vec![3, 5], shown: Shown { rapids: true, rulers: false, ..Default::default() }, sidebar_collapsed: vec!["stock".into()], right_tab: "gcode".into() }
+        Workspace { scale, offset: [12.0, -40.0], step: "operations".into(), ops_split: true, split_vertical: true, collapsed: vec![3, 5], shown: Shown { rapids: true, rulers: false, ..Default::default() }, sidebar_collapsed: vec!["stock".into()], export_tab: "gcode".into() }
     }
 
     #[test]
@@ -123,5 +125,9 @@ mod tests {
         let w: Workspace = serde_json::from_str(r#"{"scale": 2.0}"#).unwrap();
         assert_eq!(w.scale, 2.0);
         assert!(w.shown.toolpath && !w.shown.rapids);
+        // a workspace from before the steps is not converted: its view and right tab are dropped and it opens in Design
+        let w: Workspace = serde_json::from_str(r#"{"scale": 2.0, "view": "preview", "right_tab": "gcode"}"#).unwrap();
+        assert_eq!(crate::workflow::Step::parse(&w.step), crate::workflow::Step::Design);
+        assert!(w.export_tab.is_empty() && !w.ops_split);
     }
 }

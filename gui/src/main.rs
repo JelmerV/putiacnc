@@ -208,12 +208,18 @@ impl App {
 
         self.housekeeping(ctx);
         self.poll_dialog();
-        if self.ui.pending.is_none() && !self.ui.recovery.prompt() { commands::keyboard(ctx,&mut self.ui.commands);if !self.ui.commands.open && self.ui.delete_ask.is_none(){canvas::handle_keys(ctx, self);} }
+        if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
+            // the shortcuts of the action list first, then the keys of the canvas's modes and drags
+            self.action_keyboard(ctx);
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() { canvas::handle_keys(ctx, self); }
+        }
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
-        let (fit_left, fit_right) = csd::fit_panels(ctx.screen_rect().width(), MIN_CANVAS_W, left_w(), right_w(), self.ui.show_left, self.ui.show_right);
-        self.ui.squeezed = (self.ui.show_left && !fit_left, self.ui.show_right && !fit_right);
+        // the step decides which panels there are (`workflow::panels`); the user's toggles can hide them
+        let (want_left, want_right) = self.ui.panels();
+        let (fit_left, fit_right) = csd::fit_panels(ctx.screen_rect().width(), MIN_CANVAS_W, left_w(), right_w(), want_left, want_right);
+        self.ui.squeezed = (want_left && !fit_left, want_right && !fit_right);
         egui::TopBottomPanel::top("menu").frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, true))).show(ctx, |ui| { ui.set_min_height(csd::HEADER_H); csd::header(ui, self) });
         let r = egui::TopBottomPanel::bottom("status").frame(bar_frame(ctx, self.ui.theme.header()).rounding(csd::corners(ctx, false))).show(ctx, |ui| panels::status_bar(ui, self));
         tour::note(ctx, "status", r.response.rect);
@@ -228,9 +234,7 @@ impl App {
             csd::allow_tab(ctx, r.response.rect);
         }
         egui::TopBottomPanel::bottom("toolbar").frame(bar_frame(ctx, self.ui.theme.header())).show(ctx, |ui| panels::tool_bar(ui, &mut self.canvas, &mut self.ui));
-        let preview = self.ui.view_tab == view3d::ViewTab::Preview;
-        let r = egui::TopBottomPanel::top("viewtabs").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin { left: 8.0, right: 8.0, top: 8.0, bottom: 4.0 })).show(ctx, |ui| view3d::tab_strip(ui, &mut self.ui));
-        tour::note(ctx, "tabs", r.response.rect);
+        let preview = self.ui.only_3d();
         if self.ui.crash_report.is_some() {
             egui::TopBottomPanel::top("crashbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| crash::bar(ui, &mut self.ui.crash_report, self.ui.theme.dark));
         }
@@ -245,7 +249,7 @@ impl App {
             egui::TopBottomPanel::top("checksbar").frame(bar_frame(ctx, self.ui.theme.header()).inner_margin(egui::Margin::symmetric(10.0, 6.0))).show(ctx, |ui| checkui::bar(ui, &self.tp, &mut self.ui));
         }
         // dialogs may go anywhere in what the panels and bars leave, over the 3D half of the split view as well
-        let split = self.ui.view_tab == view3d::ViewTab::Split;
+        let split = self.ui.split_3d();
         self.canvas.split_rect = None;
         if split && self.ui.prefs.split_vertical {
             let h = ctx.available_rect().height();
@@ -264,7 +268,7 @@ impl App {
             .frame(egui::Frame::none().fill(self.ui.theme.view()))
             .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self); if !split { view3d::warm_gl(ui, self); } });
         // the drawing alone on screen: the 3D view is made ready in the background, so that opening it is quick
-        if !self.ui.view_tab.has3d() { view3d::prepare(self, ctx); }
+        if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
         csd::edges(ctx);
         self.ui.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);
@@ -525,11 +529,13 @@ mod layout_tests {
                 for busy_too in [false, true] {
                     if busy_too { busy(&mut app); }
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
-                    // every operation in turn, with all the shapes selected, on each tab of the right panel
+                    // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
+                    // panels are drawn in every step here, so each one is measured with every content it can have)
                     let ops: Vec<i64> = app.doc.data().ops.iter().map(|o| o.id).collect();
                     app.doc.set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
-                    for tab in [app::RightTab::Ops, app::RightTab::Gcode, app::RightTab::Info] {
-                        app.ui.tab = tab;
+                    use app::{ExportTab, Step};
+                    for tab in [(Step::Design, ExportTab::Export), (Step::Operations, ExportTab::Export), (Step::Export, ExportTab::Export), (Step::Export, ExportTab::Gcode), (Step::Export, ExportTab::Notes)] {
+                        (app.ui.step, app.ui.export_tab) = tab;
                         check(&ctx, &mut app, &format!("{what}, no operation, tab {tab:?}"));
                         for id in &ops {
                             app.edit(None, |d| { d.act = *id; });

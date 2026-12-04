@@ -1,7 +1,10 @@
-//! Client-side decorations: our own header bar (menus, title, window buttons), window dragging
+//! Client-side decorations: our own header bar (menus, Undo/Redo, the step tabs, the step action, window buttons), window dragging
 //! and edge resizing, so the window looks like a GNOME/libadwaita app on Wayland and X11 alike.
 use putiacnc_core::i18n::{tr};
-use crate::app::App;
+use crate::app::actions::{self, ActionId};
+use crate::app::{App, Step};
+use crate::icons::Icon;
+use putiacnc_core::workflow::STEPS;
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, ViewportCommand};
 use egui::viewport::ResizeDirection;
 
@@ -22,25 +25,68 @@ pub fn corners(ctx: &egui::Context, top: bool) -> egui::Rounding {
 }
 
 /// The header bar contents: menus on the left, title in the middle, window buttons on the right.
-pub fn header(ui: &mut Ui, app: &mut App) {
+/// Where the header put its parts this frame (`None`: hidden for want of room); the width tests read it.
+#[derive(Clone, Copy, Debug)]
+pub struct HeaderLayout {
+    pub menus: Option<Rect>,
+    /// The `☰` button the menus fold into on a narrow window.
+    pub burger: Option<Rect>,
+    pub undo: Option<Rect>,
+    pub name: Option<Rect>,
+    pub steps: Rect,
+    pub command_center: Option<Rect>,
+    pub action: Option<Rect>,
+    pub controls: Rect,
+}
+
+const GAP: f32 = 8.0;
+const ICON_W: f32 = 30.0;
+const STEP_PAD: f32 = 14.0;
+
+fn text_w(ui: &Ui, s: &str) -> f32 {
+    ui.painter().layout_no_wrap(s.to_string(), egui::TextStyle::Button.resolve(ui.style()), egui::Color32::WHITE).size().x
+}
+
+/// The width of the seven menus in a row (as `panels::menu_bar` lays them out).
+fn menus_w(ui: &Ui) -> f32 {
+    ["File", "Edit", "Draw", "Modify", "Generate", "View", "Help"].iter().map(|m| text_w(ui, tr(m)) + 24.0 + 4.0).sum::<f32>() + 4.0
+}
+
+/// The step action of `step` (OrcaSlicer's *Slice* / *Print*): Generate in `Operations` while the toolpaths are out of date,
+/// Export G-code in `Export`, nothing in `Design`.
+fn step_action(app: &App) -> Option<(ActionId, &'static str)> {
+    match app.ui.step {
+        Step::Design => None,
+        Step::Operations => (app.gen_stale() && !app.doc.data().ops.is_empty()).then_some((ActionId::Generate, "Generate")),
+        Step::Export => Some((ActionId::Export, "Export G-code…")),
+    }
+}
+
+/// The header bar: the menus (or `☰`), project-wide Undo/Redo, the project name, the centred step tabs with the command palette
+/// button, the step action, the toggles of the step's panels and the window buttons. As the window narrows the name goes first,
+/// then Undo/Redo, the palette button and the step action; then the menus fold into `☰`.
+pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let ctx = ui.ctx().clone();
     ui.set_min_height(HEIGHT);
     let rect = ui.max_rect();
     let maximized = is_maximized(&ctx);
+    let mut out = HeaderLayout { menus: None, burger: None, undo: None, name: None, steps: Rect::NOTHING, command_center: None, action: None, controls: Rect::NOTHING };
 
     // empty header space drags the window; double click maximizes
     let drag = ui.interact(rect, egui::Id::new("header_drag"), Sense::click_and_drag());
     if drag.drag_started_by(egui::PointerButton::Primary) { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
     if drag.double_clicked() { ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized)); }
 
-
-    // window buttons
+    // window buttons and the toggles of the panels the step has
     let bw = 30.0;
-    // in a window too narrow for either panel (half a screen, tiled) the panel toggles could not show one, so they make room for the menus
+    let (has_l, has_r) = putiacnc_core::workflow::panels(app.ui.step);
     let (sq_l, sq_r) = app.ui.squeezed;
-    let toggles = !((sq_l || !app.ui.show_left) && (sq_r || !app.ui.show_right) && (sq_l || sq_r));
-    let ctl_w = 3.0 * bw + 8.0 + if toggles { 2.0 * 30.0 + 14.0 } else { 0.0 };
+    // in a window too narrow for either panel (half a screen, tiled) the toggles could not show one, so they make room
+    let toggles = !((sq_l || !app.ui.show_left || !has_l) && (sq_r || !app.ui.show_right || !has_r) && (sq_l || sq_r));
+    let n_toggles = if toggles { has_l as usize + has_r as usize } else { 0 };
+    let ctl_w = 3.0 * bw + 8.0 + if n_toggles > 0 { n_toggles as f32 * 30.0 + 14.0 } else { 0.0 };
     let ctl = Rect::from_min_max(Pos2::new(rect.max.x - ctl_w, rect.min.y), Pos2::new(rect.max.x, rect.min.y + HEADER_H));
+    out.controls = ctl;
     ui.allocate_ui_at_rect(ctl, |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if win_button(ui, WinIcon::Close, tr("Close")) { app.request(crate::app::Action::Quit); }
@@ -48,39 +94,152 @@ pub fn header(ui: &mut Ui, app: &mut App) {
                 ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
             }
             if win_button(ui, WinIcon::Minimize, tr("Minimize")) { ctx.send_viewport_cmd(ViewportCommand::Minimized(true)); }
-            if !toggles { return; }
+            if n_toggles == 0 { return; }
             ui.add_space(10.0);
-            // panel toggles (listed right-to-left: they read left panel, right panel)
-            // a panel hidden because the window is too narrow shows as off; clicking it shows it in place of the other one
-            if panel_toggle(ui, false, app.ui.show_right && !sq_r, if sq_r { tr("Hidden: the window is too narrow. Click to show it instead of the project panel") } else { tr("Show / hide the operations panel") }) {
+            // listed right-to-left: they read left panel, right panel. A panel hidden because the window is too narrow shows as off;
+            // clicking it shows it in place of the other one
+            if has_r && panel_toggle(ui, false, app.ui.show_right && !sq_r, if sq_r { tr("Hidden: the window is too narrow. Click to show it instead of the project panel") } else if app.ui.step == Step::Export { tr("Show / hide the export panel") } else { tr("Show / hide the operations panel") }) {
                 if sq_r { app.ui.show_left = false; } else { app.ui.show_right = !app.ui.show_right; }
             }
-            if panel_toggle(ui, true, app.ui.show_left && !sq_l, if sq_l { tr("Hidden: the window is too narrow. Click to show it instead of the operations panel") } else { tr("Show / hide the project panel") }) {
+            if has_l && panel_toggle(ui, true, app.ui.show_left && !sq_l, if sq_l { tr("Hidden: the window is too narrow. Click to show it instead of the operations panel") } else { tr("Show / hide the project panel") }) {
                 if sq_l { app.ui.show_right = false; } else { app.ui.show_left = !app.ui.show_left; }
             }
         });
     });
 
-    // menus, left
-    let menus = Rect::from_min_max(rect.min, Pos2::new(ctl.min.x, rect.max.y));
-    let menus_right = ui.allocate_ui_at_rect(menus, |ui| {
-        ui.set_min_height(HEADER_H);
-        crate::panels::menu_bar(ui, app)
-    }).inner;
-
-    // title, centred on the window; moved right of the menus when they reach it, and cut short with "…" (or left out) when the window
-    // is too narrow for all of it between the menus and the window buttons
-    let name = if app.doc.file().name.trim().is_empty() { tr("Untitled") } else { app.doc.file().name.trim() };
-    let title = format!("{}{} - PutiaCNC", name, if app.doc.dirty() { " •" } else { "" });
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let (lo, hi) = (menus_right + 16.0, ctl.min.x - 16.0);
-    if hi - lo >= 60.0 {
-        let mut job = egui::text::LayoutJob::single_section(title, egui::TextFormat { font_id: font, color: ui.visuals().strong_text_color(), ..Default::default() });
-        job.wrap = egui::text::TextWrapping { max_width: hi - lo, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
-        let g = ui.painter().layout_job(job);
-        let x = (rect.center().x - g.size().x / 2.0).clamp(lo, (hi - g.size().x).max(lo));
-        ui.painter().galley(Pos2::new(x, rect.center().y - g.size().y / 2.0), g, ui.visuals().strong_text_color());
+    // the widths of the parts, then which of them fit
+    let steps_w: f32 = STEPS.iter().map(|s| text_w(ui, tr(s.label())) + 2.0 * STEP_PAD).sum::<f32>() + 18.0;
+    let menus_full = menus_w(ui);
+    let action = step_action(app);
+    let action_w = action.map_or(0.0, |(_, l)| text_w(ui, tr(l)) + 24.0);
+    let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) = (true, true, true, action.is_some(), true);
+    let name_min = 80.0;
+    let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
+        let left = rect.min.x + if menus_on { menus_full } else { ICON_W + 10.0 } + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 } + if name_on { GAP + name_min } else { 0.0 };
+        let right_need = GAP + if cc_on { ICON_W + GAP } else { 0.0 } + if action_on { action_w + GAP } else { 0.0 };
+        // the tabs are centred on the window, moved right when the left side reaches them
+        let x0 = (rect.center().x - steps_w / 2.0).max(left + GAP);
+        (x0, x0 + steps_w + right_need <= ctl.min.x)
+    };
+    for step in 0..5 {
+        if layout(name_on, undo_on, cc_on, action_on, menus_on).1 { break; }
+        match step { 0 => name_on = false, 1 => undo_on = false, 2 => cc_on = false, 3 => action_on = false, _ => menus_on = false }
     }
+    let (x0, _) = layout(name_on, undo_on, cc_on, action_on, menus_on);
+    let steps = Rect::from_min_size(Pos2::new(x0, rect.min.y + (HEADER_H - 30.0) / 2.0), egui::vec2(steps_w, 30.0));
+    out.steps = steps;
+
+    // left: the menus (or ☰), Undo / Redo, the project name
+    let mut x;
+    let left_r = Rect::from_min_max(rect.min, Pos2::new(steps.min.x - GAP, rect.max.y));
+    if menus_on {
+        let end = ui.allocate_ui_at_rect(left_r, |ui| { ui.set_min_height(HEADER_H); crate::panels::menu_bar(ui, app, false) }).inner;
+        out.menus = Some(Rect::from_min_max(rect.min, Pos2::new(end, rect.max.y)));
+        x = end;
+    } else {
+        let r = Rect::from_min_size(Pos2::new(rect.min.x + 4.0, rect.min.y + (HEADER_H - 30.0) / 2.0), egui::vec2(ICON_W + 6.0, 30.0));
+        ui.allocate_ui_at_rect(r, |ui| crate::panels::menu_bar(ui, app, true));
+        out.burger = Some(r);
+        x = r.max.x;
+    }
+    if undo_on {
+        let r = Rect::from_min_size(Pos2::new(x + GAP, rect.min.y), egui::vec2(2.0 * ICON_W + 4.0, HEADER_H));
+        ui.allocate_ui_at_rect(r, |ui| ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().interact_size.y = 28.0;
+            app.action_icon_button(ui, ActionId::Undo, Icon::Undo);
+            app.action_icon_button(ui, ActionId::Redo, Icon::Redo);
+        }));
+        out.undo = Some(r);
+        x = r.max.x;
+    }
+    let room = steps.min.x - GAP - (x + GAP);
+    if name_on && room >= name_min {
+        let name = if app.doc.file().name.trim().is_empty() { tr("Untitled") } else { app.doc.file().name.trim() };
+        let title = format!("{}{}", name, if app.doc.dirty() { " •" } else { "" });
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let mut job = egui::text::LayoutJob::single_section(title, egui::TextFormat { font_id: font, color: ui.visuals().strong_text_color(), ..Default::default() });
+        job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+        let g = ui.painter().layout_job(job);
+        let at = Pos2::new(x + GAP, rect.center().y - g.size().y / 2.0);
+        out.name = Some(Rect::from_min_size(at, g.size()));
+        ui.painter().galley(at, g, ui.visuals().strong_text_color());
+    }
+
+    // centre: the step tabs, then the command palette button
+    let warnings = crate::checkui::bar_findings(app).len();
+    let updating = app.gen_stale() && !app.doc.data().ops.is_empty();
+    if let Some(id) = step_tabs(ui, steps, app.ui.step, updating, warnings) { app.run_action(&ctx, id); }
+    crate::tour::note(&ctx, "steps", steps);
+    let mut rx = steps.max.x + GAP;
+    if cc_on {
+        let r = Rect::from_min_size(Pos2::new(rx, rect.min.y + (HEADER_H - 28.0) / 2.0), egui::vec2(ICON_W, 28.0));
+        if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) { let ctx = ctx.clone(); app.run_action(&ctx, ActionId::Palette); }
+        out.command_center = Some(r);
+        rx = r.max.x + GAP;
+    }
+    let _ = rx;
+    // right: the step action, before the toggles
+    if let (true, Some((id, label))) = (action_on, action) {
+        let r = Rect::from_min_size(Pos2::new(ctl.min.x - GAP - action_w, rect.min.y + (HEADER_H - 28.0) / 2.0), egui::vec2(action_w, 28.0));
+        ui.allocate_ui_at_rect(r, |ui| {
+            let fill = ui.visuals().selection.bg_fill;
+            let text = egui::RichText::new(tr(label)).color(ui.visuals().selection.stroke.color);
+            app.action_button(ui, id, egui::Button::new(text).fill(fill).min_size(r.size()));
+        });
+        out.action = Some(r);
+    }
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("header_layout"), out));
+    out
+}
+
+/// The segmented control of the three steps, with a spinner on `Operations` while its toolpaths update and the count of warnings
+/// on `Export`. Returns the action of the step clicked (`Ctrl+1/2/3`).
+fn step_tabs(ui: &mut Ui, r: Rect, now: Step, updating: bool, warnings: usize) -> Option<ActionId> {
+    let vis = ui.visuals().clone();
+    ui.painter().rect_filled(r, 8.0, vis.widgets.inactive.bg_fill);
+    let mut x = r.min.x + 3.0;
+    let mut clicked = None;
+    for step in STEPS {
+        let label = tr(step.label());
+        let w = text_w(ui, label) + 2.0 * STEP_PAD + 4.0;
+        let cell = Rect::from_min_size(Pos2::new(x, r.min.y + 3.0), egui::vec2(w, r.height() - 6.0));
+        x += w;
+        let id = match step { Step::Design => ActionId::StepDesign, Step::Operations => ActionId::StepOperations, Step::Export => ActionId::StepExport };
+        let a = actions::action(id);
+        let resp = ui.interact(cell, egui::Id::new(("step_tab", step.as_str())), Sense::click());
+        let resp = resp.on_hover_text(format!("{} ({})", tr(a.tip.unwrap_or(a.label)), actions::key_text(a)));
+        let on = now == step;
+        if on { ui.painter().rect_filled(cell, 6.0, vis.selection.bg_fill); } else if resp.hovered() { ui.painter().rect_filled(cell, 6.0, vis.widgets.hovered.bg_fill); }
+        let col = if on { vis.selection.stroke.color } else { vis.text_color() };
+        ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, label, egui::TextStyle::Button.resolve(ui.style()), col);
+        // the badges sit in the top right corner of the tab
+        let corner = Pos2::new(cell.max.x - 6.0, cell.min.y + 6.0);
+        if step == Step::Operations && updating {
+            let t = ui.input(|i| i.time) as f32;
+            ui.painter().add(egui::Shape::line((0..8).map(|k| { let a = t * 6.0 + k as f32 * 0.6; corner + egui::vec2(a.cos(), a.sin()) * 3.5 }).collect(), Stroke::new(1.5_f32, col)));
+            ui.ctx().request_repaint();
+        }
+        if step == Step::Export && warnings > 0 {
+            let amber = if vis.dark_mode { egui::Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { egui::Color32::from_rgb(0xb5, 0x83, 0x00) };
+            ui.painter().circle_filled(corner, 6.0, amber);
+            ui.painter().text(corner, egui::Align2::CENTER_CENTER, warnings.min(99).to_string(), egui::FontId::proportional(9.0), egui::Color32::BLACK);
+        }
+        if resp.clicked() { clicked = Some(id); }
+    }
+    clicked
+}
+
+/// The command palette button beside the step tabs (VS Code's Command Center): a painted magnifier.
+fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
+    let resp = ui.interact(r, egui::Id::new("command_center"), Sense::click()).on_hover_text(tip);
+    let vis = ui.visuals();
+    if resp.hovered() { ui.painter().rect_filled(r, 7.0, vis.widgets.hovered.bg_fill); }
+    let col = vis.text_color();
+    let c = r.center() + egui::vec2(-2.0, -2.0);
+    ui.painter().circle_stroke(c, 5.5, Stroke::new(1.6_f32, col));
+    ui.painter().line_segment([c + egui::vec2(4.0, 4.0), c + egui::vec2(8.0, 8.0)], Stroke::new(1.8_f32, col));
+    resp.clicked()
 }
 
 /// A small window glyph with the left or right strip filled while that panel is visible.
@@ -124,6 +283,68 @@ mod fit_tests {
         assert_eq!(f(900.0, false, true), (false, false));
         assert_eq!(f(1000.0, true, false), (true, false));
         assert_eq!(f(1000.0, false, false), (false, false), "panels the user hid stay hidden");
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    /// The header laid out in a window `w` wide in the current language, in `step`, with the toolpaths out of date in
+    /// `Operations` (so it has its Generate button).
+    fn layout(w: f32, step: Step) -> HeaderLayout {
+        let ctx = egui::Context::default();
+        let mut app = App::new(None);
+        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
+        app.doc.set_name("A sign with a rather long project name");
+        app.ui.step = step;
+        for n in 0..3 {
+            if step == Step::Operations { app.tp.state.gen_pending = true; }
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 800.0))), time: Some(n as f64 * 0.1), ..Default::default() };
+            let _ = ctx.run(input, |ctx| app.ui_frame(ctx));
+        }
+        ctx.data(|d| d.get_temp::<HeaderLayout>(egui::Id::new("header_layout"))).expect("the header was drawn")
+    }
+
+    fn check_language(code: &str) {
+        putiacnc_core::i18n::set_language(code);
+        for w in [1440.0, 960.0, 760.0, 680.0] {
+            for step in STEPS {
+                let l = layout(w, step);
+                let what = format!("{w} px, {step:?} [{code}]");
+                // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button ... step action | toggles
+                let left_end = [l.menus, l.burger, l.undo, l.name].into_iter().flatten().map(|r| r.max.x).fold(0.0, f32::max);
+                assert!(left_end <= l.steps.min.x, "the left of the header runs into the step tabs at {what}: {l:?}");
+                let mut x = l.steps.max.x;
+                for r in [l.command_center, l.action].into_iter().flatten() { assert!(r.min.x >= x, "overlap right of the steps at {what}: {l:?}"); x = r.max.x; }
+                assert!(x <= l.controls.min.x && l.controls.max.x <= w + 0.5, "the right of the header runs into the window buttons at {what}: {l:?}");
+                assert!(l.menus.is_some() != l.burger.is_some(), "the menus are either in a row or under ☰ at {what}");
+                // the hiding order: the name, Undo/Redo, the palette button, the step action, then the menus fold
+                let has_action = step != Step::Design;
+                if l.name.is_some() { assert!(l.undo.is_some(), "the name outlives Undo/Redo at {what}"); }
+                if l.undo.is_some() { assert!(l.command_center.is_some(), "Undo/Redo outlive the palette button at {what}"); }
+                if l.command_center.is_some() && has_action { assert!(l.action.is_some(), "the palette button outlives the step action at {what}"); }
+                if l.burger.is_some() { assert!(l.action.is_none() && l.command_center.is_none(), "the menus folded before the rest went at {what}"); }
+                if w >= 1440.0 && code == "en" { assert!(l.menus.is_some() && l.undo.is_some() && l.name.is_some() && l.command_center.is_some() && (l.action.is_some() || !has_action), "a wide window has room for everything: {what}: {l:?}"); }
+                // the step tabs stay centred while there is room
+                if l.menus.is_some() && l.name.is_none() && w >= 1440.0 { assert!((l.steps.center().x - w / 2.0).abs() < 1.0, "the steps are centred at {what}"); }
+            }
+        }
+    }
+
+    /// The child process of `the_header_fits_every_width_and_language`.
+    #[test]
+    fn header_in_one_language() {
+        if let Ok(code) = std::env::var("PUTIACNC_HEADER_LANG") { check_language(&code); }
+    }
+
+    #[test]
+    fn the_header_fits_every_width_and_language() {
+        let exe = std::env::current_exe().unwrap();
+        for code in ["en", "it", "pseudo"] {
+            let out = std::process::Command::new(&exe).args(["--exact", "csd::header_tests::header_in_one_language", "--nocapture"]).env("PUTIACNC_HEADER_LANG", code).env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putia-header-test-{code}"))).output().unwrap();
+            assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        }
     }
 }
 

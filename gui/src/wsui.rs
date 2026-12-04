@@ -1,9 +1,9 @@
 //! Reopening a project puts the window back as it was for that project (`putiacnc_core::workspace`): the view's position and zoom, the
-//! split and its orientation, the folded operation cards, what is shown, the folded side-panel sections and the right panel's tab. The
+//! step, the split of `Operations` and its orientation, the folded operation cards, what is shown, the folded side-panel sections and
+//! the tab of `Export`'s panel. The
 //! arrangement is noted while the project is open (written at most every two seconds, and at once before another project opens or the
 //! window closes) and applied when the project is opened again.
-use crate::app::{App, RightTab};
-use crate::view3d::ViewTab;
+use crate::app::{App, ExportTab, Step};
 use putiacnc_core::workspace::{Store, Workspace};
 
 /// Where the remembered workspaces live: the settings folder.
@@ -14,12 +14,13 @@ impl App {
     pub fn capture_workspace(&self) -> Workspace {
         Workspace {
             scale: self.canvas.scale, offset: [self.canvas.offset.x, self.canvas.offset.y],
-            view: match self.ui.view_tab { ViewTab::Design => "design", ViewTab::Split => "split", ViewTab::Preview => "preview" }.into(),
+            step: self.ui.step.as_str().into(),
+            ops_split: self.ui.ops_split,
             split_vertical: self.ui.prefs.split_vertical,
             collapsed: self.ui.collapsed.iter().copied().collect(),
             shown: self.canvas.overlays.shown(),
             sidebar_collapsed: self.ui.prefs.sidebar_collapsed.clone(),
-            right_tab: match self.ui.tab { RightTab::Ops => "ops", RightTab::Gcode => "gcode", RightTab::Info => "notes" }.into(),
+            export_tab: self.ui.export_tab.as_str().into(),
         }
     }
 
@@ -31,12 +32,13 @@ impl App {
             self.canvas.fit_pending = false;
             self.canvas.view_touched = true;
         }
-        self.ui.view_tab = match ws.view.as_str() { "split" => ViewTab::Split, "preview" => ViewTab::Preview, _ => ViewTab::Design };
+        self.ui.step = Step::parse(&ws.step);
+        self.ui.ops_split = ws.ops_split;
         self.ui.prefs.split_vertical = ws.split_vertical;
         self.ui.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id)).collect();
         self.canvas.overlays.set_shown(&ws.shown);
         self.ui.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
-        self.ui.tab = match ws.right_tab.as_str() { "gcode" => RightTab::Gcode, "notes" => RightTab::Info, _ => RightTab::Ops };
+        self.ui.export_tab = ExportTab::parse(&ws.export_tab);
         self.ui.ws_written = Some(ws.clone());
     }
 
@@ -77,11 +79,11 @@ mod tests {
         assert!(a.canvas.fit_pending, "a project seen for the first time is fitted to the view");
         let first = a.doc.data().ops[0].id;
         a.canvas.scale = 4.25; a.canvas.offset = eframe::egui::vec2(-120.0, 33.0);
-        a.ui.view_tab = ViewTab::Split; a.ui.prefs.split_vertical = true;
+        a.ui.step = Step::Operations; a.ui.ops_split = true; a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
         a.canvas.overlays.rapids = true; a.canvas.overlays.rulers = false;
         a.ui.prefs.sidebar_collapsed = vec!["stock".into()];
-        a.ui.tab = RightTab::Gcode;
+        a.ui.export_tab = ExportTab::Gcode;
         a.remember_workspace(true);
         // another project in between, then this one again in a fresh window
         a.perform(crate::app::Action::New);
@@ -90,12 +92,12 @@ mod tests {
         b.open(&path);
         assert!(!b.canvas.fit_pending && b.canvas.view_touched);
         assert_eq!((b.canvas.scale, b.canvas.offset), (4.25, eframe::egui::vec2(-120.0, 33.0)));
-        assert_eq!(b.ui.view_tab, ViewTab::Split);
+        assert_eq!((b.ui.step, b.ui.ops_split), (Step::Operations, true));
         assert!(b.ui.prefs.split_vertical);
         assert_eq!(b.ui.collapsed, [first].into());
         assert!(b.canvas.overlays.rapids && !b.canvas.overlays.rulers);
         assert_eq!(b.ui.prefs.sidebar_collapsed, vec!["stock".to_string()]);
-        assert_eq!(b.ui.tab, RightTab::Gcode);
+        assert_eq!(b.ui.export_tab, ExportTab::Gcode);
         let _ = std::fs::remove_file(&path);
     }
 
@@ -143,9 +145,9 @@ mod tests {
         // move every field off its default, so a forgotten one cannot match by coincidence
         let first = a.doc.data().ops[0].id;
         a.canvas.scale = 3.5; a.canvas.offset = eframe::egui::vec2(-77.0, 12.5);
-        a.ui.view_tab = ViewTab::Preview; a.ui.prefs.split_vertical = true;
+        a.ui.step = Step::Export; a.ui.ops_split = true; a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
-        a.ui.tab = RightTab::Info;
+        a.ui.export_tab = ExportTab::Notes;
         a.ui.prefs.sidebar_collapsed = vec!["stock".into(), "machine".into()];
         a.canvas.overlays = crate::app::Overlays {
             toolpath: false, rapids: true, machine_area: true, rulers: false,

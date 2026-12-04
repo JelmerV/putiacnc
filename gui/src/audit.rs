@@ -27,7 +27,7 @@ pub fn project_for_tests() -> App { project() }
 
 fn project() -> App {
     let mut a = App::new(None);
-    a.ui.tab = crate::app::RightTab::Ops;
+    a.ui.step = crate::app::Step::Operations;
     a.edit(None, |d| { d.loops.clear(); });
     a.edit(None, |d| { d.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1)); });
     a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
@@ -304,10 +304,10 @@ fn every_dialog_is_laid_out_properly() {
 fn long_names_do_not_run_out_of_the_panels() {
     let long = "75739279-nature-4-elements-circle-line-logo-sign-water-fire-earth-air-on-dark-background-and-then-some-more-words".to_string();
     let mut problems = vec![];
-    for (tab, tname) in [(crate::app::RightTab::Ops, "ops"), (crate::app::RightTab::Gcode, "gcode"), (crate::app::RightTab::Info, "notes")] {
+    for (tab, tname) in [(crate::app::ExportTab::Export, "ops"), (crate::app::ExportTab::Export, "export"), (crate::app::ExportTab::Gcode, "gcode"), (crate::app::ExportTab::Notes, "notes")] {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
-            a.ui.tab = tab;
+            if tname == "ops" { a.ui.step = crate::app::Step::Operations; } else { a.ui.show_export_tab(tab); }
             a.doc.set_name(&long);
             a.edit(None, |d| { d.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None }); });
             a.edit(None, |d| { for l in d.loops.iter_mut() { l.grp = Some(77); } });

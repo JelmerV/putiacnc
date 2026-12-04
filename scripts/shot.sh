@@ -8,7 +8,7 @@
 #   -t THEME    light or dark (default light)
 #   -c X,Y,W,H  keep only this part of the screen (default: the whole window)
 #   -s SECONDS  how long to wait before the picture (default 10; toolpath checks need up to 60)
-#   -e VAR=VAL  an extra PUTIACNC_* setting, e.g. -e PUTIACNC_VIEW=3d (can be repeated; see docs/testing.md)
+#   -e VAR=VAL  an extra PUTIACNC_* setting, e.g. -e PUTIACNC_STEP=export (can be repeated; see docs/testing.md)
 #   -b BINARY   the program (default $CARGO_TARGET_DIR/debug/putiacnc, else target/debug/putiacnc)
 #
 # Exits 1 and writes no picture if the program dies before the picture is taken, or if the whole screen is one colour
@@ -16,7 +16,7 @@
 # It always uses its own virtual X11 screen (:99, or $SHOT_DISPLAY), so it works the same under Wayland.
 #
 # Examples:
-#   scripts/shot.sh -e PUTIACNC_VIEW=3d -e PUTIACNC_PLAY=0.6 -o 3d.png tests/data/outside_holes.project.json
+#   scripts/shot.sh -e PUTIACNC_STEP=export -e PUTIACNC_PLAY=0.6 -o 3d.png tests/data/outside_holes.project.json
 #   scripts/shot.sh -t dark -w 1354x800 -c 396,600,534,200 -o bars.png my.project.json
 set -e
 out=shot.png; win=1920x985; theme=light; crop=""; wait=10; bin=""; envs=""

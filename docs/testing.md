@@ -104,7 +104,7 @@ no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, 
 
 ```
 scripts/shot.sh -o 2d.png tests/data/outside_holes.project.json
-scripts/shot.sh -t dark -e PUTIACNC_VIEW=3d -e PUTIACNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
+scripts/shot.sh -t dark -e PUTIACNC_STEP=export -e PUTIACNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
 scripts/shot.sh -w 1354x800 -e PUTIACNC_SHOW_OFFSET=1 -o smallest.png my.project.json
 scripts/shot.sh -h          # all the options
 ```
@@ -120,7 +120,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_THEME=light\|dark` | Overrides the desktop theme. |
 | `PUTIACNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
 | `PUTIACNC_UNITS=in\|mm`, `PUTIACNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
-| `PUTIACNC_VIEW=3d` | Opens the 3D preview. `PUTIACNC_VIEW=split` opens the 2D + 3D split view. |
+| `PUTIACNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PUTIACNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
 | `PUTIACNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PUTIACNC_SPEED=n`, `PUTIACNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
 | `PUTIACNC_PART=n`, `PUTIACNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PUTIACNC_ZOOM=f` | Scales the 3D camera distance. |
@@ -129,7 +129,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
 | `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PUTIACNC_ALIGN` opens Align without changing the selection; `PUTIACNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PUTIACNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
-| `PUTIACNC_TAB_GCODE`, `PUTIACNC_TAB_NOTES`, `PUTIACNC_COLLAPSE=1,2` | Right panel tab; folds operations by number. |
+| `PUTIACNC_TAB_GCODE`, `PUTIACNC_TAB_NOTES`, `PUTIACNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PUTIACNC_STEP` says otherwise); folds operations by number. |
 | `PUTIACNC_IMPORT2=file`, `PUTIACNC_TRACE_MODE=centre` | Opens a bitmap in the Import bitmap dialog (centre line instead of outlines with the second). |
 | `PUTIACNC_OP=n` | Operation n (by position) is active with its shapes selected; all the others are folded. |
 | `PUTIACNC_NODE_EDIT=i`, `PUTIACNC_TAB_EDIT`, `PUTIACNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
@@ -204,7 +204,7 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 ## Setup assistant
 
-`PUTIACNC_SHOW_SAMPLE[=box]` loads a sample project (with `PUTIACNC_VIEW=3d`, `PUTIACNC_AIR`, `PUTIACNC_NO_PATHS`). `PUTIACNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PUTIACNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PUTIACNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PUTIACNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
+`PUTIACNC_SHOW_SAMPLE[=box]` loads a sample project (with `PUTIACNC_STEP=export`, `PUTIACNC_AIR`, `PUTIACNC_NO_PATHS`). `PUTIACNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PUTIACNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PUTIACNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PUTIACNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
 
 `PUTIACNC_SHOW_SETUP=1` opens the assistant as on a first run (`=again` as when run from the Help menu), `PUTIACNC_SETUP_STEP=n` starts at step n (0–3), `PUTIACNC_SETUP_INCHES=1` with inches chosen, `PUTIACNC_SETUP_PICK=n` with the n-th machine of the catalogue picked. `PUTIACNC_SKIP_SETUP=1` keeps it from opening on a fresh config folder; `scripts/shot.sh` sets it by default.
 
