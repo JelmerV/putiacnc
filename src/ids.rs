@@ -23,47 +23,53 @@ fn next_free(from: u64, used: &HashSet<u64>) -> u64 {
     id
 }
 
-/// Gives every shape in `d.loops` a valid, unique id: one that is 0, `>= EXPANDED_ID`, or a repeat of an id an
-/// earlier shape already has is given the next free id, in list order; the first shape with a given valid id
-/// keeps it. Then `sid` is kept below `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never
-/// hands one out again. Deterministic, and a second call changes nothing.
+/// Every id slot of the project that draws from the shape-id counter, in a fixed order: the top-level shapes, then each Part's id
+/// and its shapes, then the instances. Shapes, Parts and instances share one id space, so a selection can carry a plain id.
+fn id_slots(d: &mut ProjectData) -> Vec<&mut u64> {
+    let mut v: Vec<&mut u64> = d.loops.iter_mut().map(|l| &mut l.id).collect();
+    for p in d.parts.iter_mut() {
+        v.push(&mut p.id);
+        v.extend(p.loops.iter_mut().map(|l| &mut l.id));
+    }
+    v.extend(d.instances.iter_mut().map(|i| &mut i.id));
+    v
+}
+
+/// Every valid id in use: shapes, Parts, Part shapes and instances.
+pub fn all_ids(d: &ProjectData) -> HashSet<u64> {
+    let shapes = d.loops.iter().map(|l| l.id);
+    let parts = d.parts.iter().flat_map(|p| std::iter::once(p.id).chain(p.loops.iter().map(|l| l.id)));
+    let insts = d.instances.iter().map(|i| i.id);
+    shapes.chain(parts).chain(insts).filter(|&id| id != 0 && id < EXPANDED_ID).collect()
+}
+
+/// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
+/// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
+/// then Parts with their shapes, then instances); the first slot with a given valid id keeps it. Then `sid` is kept below
+/// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. Deterministic, and a second
+/// call changes nothing.
 pub fn normalize(d: &mut ProjectData) {
-    let mut used: HashSet<u64> = d
-        .loops
-        .iter()
-        .map(|l| l.id)
-        .filter(|&id| id != 0 && id < EXPANDED_ID)
-        .collect();
+    let mut used = all_ids(d);
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
     // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
     let base_sid = if d.sid < EXPANDED_ID { d.sid } else { 0 };
-    let mut next = base_sid;
-    for l in d.loops.iter() {
-        if l.id != 0 && l.id < EXPANDED_ID {
-            next = next.max(l.id);
-        }
-    }
+    let mut next = used.iter().copied().max().unwrap_or(0).max(base_sid);
     let mut seen: HashSet<u64> = HashSet::new();
-    for l in d.loops.iter_mut() {
-        if l.id != 0 && l.id < EXPANDED_ID && seen.insert(l.id) {
+    for id in id_slots(d) {
+        if *id != 0 && *id < EXPANDED_ID && seen.insert(*id) {
             continue;
         }
-        let id = next_free(next, &used);
-        l.id = id;
-        used.insert(id);
-        next = next.max(id);
+        let n = next_free(next, &used);
+        *id = n;
+        used.insert(n);
+        next = next.max(n);
     }
     d.sid = used.iter().copied().max().unwrap_or(0).max(base_sid);
 }
 
-/// Hands out one id no shape uses, below `EXPANDED_ID`, and records it in `d.sid`.
+/// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
 pub fn fresh(d: &mut ProjectData) -> u64 {
-    let used: HashSet<u64> = d
-        .loops
-        .iter()
-        .map(|l| l.id)
-        .filter(|&id| id != 0 && id < EXPANDED_ID)
-        .collect();
+    let used = all_ids(d);
     let id = next_free(d.sid.min(EXPANDED_ID - 1), &used);
     d.sid = id;
     id

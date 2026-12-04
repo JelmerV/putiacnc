@@ -92,15 +92,17 @@ pub struct CanvasPolicy {
     pub start_points: bool,
     /// Moving clamps.
     pub clamps: bool,
+    /// A click on a placed Part picks the feature (the Part's shape, on every instance at once) instead of the whole instance.
+    pub features: bool,
 }
 
 /// The canvas rules of `step`. `Design` draws and moves; `Operations` is pick-safe: a click selects and never moves, unless the
 /// user turns `arrange` on, and its own handles are tabs, start points and clamps; `Export` has no 2D canvas.
 pub fn canvas_policy(step: Step, arrange: bool) -> CanvasPolicy {
     match step {
-        Step::Design => CanvasPolicy { move_shapes: true, draw: true, edit_points: true, tabs: false, start_points: false, clamps: false },
-        Step::Operations => CanvasPolicy { move_shapes: arrange, draw: false, edit_points: false, tabs: true, start_points: true, clamps: true },
-        Step::Export => CanvasPolicy { move_shapes: false, draw: false, edit_points: false, tabs: false, start_points: false, clamps: false },
+        Step::Design => CanvasPolicy { move_shapes: true, draw: true, edit_points: true, tabs: false, start_points: false, clamps: false, features: false },
+        Step::Operations => CanvasPolicy { move_shapes: arrange, draw: false, edit_points: false, tabs: true, start_points: true, clamps: true, features: !arrange },
+        Step::Export => CanvasPolicy { move_shapes: false, draw: false, edit_points: false, tabs: false, start_points: false, clamps: false, features: false },
     }
 }
 
@@ -143,6 +145,7 @@ mod tests {
         assert!(!ops.move_shapes && !ops.draw && !ops.edit_points, "a click in Operations never moves or reshapes");
         assert!(ops.tabs && ops.start_points && ops.clamps, "its own handles stay");
         assert!(canvas_policy(Step::Operations, true).move_shapes, "Arrange moves shapes");
+        assert!(ops.features && !canvas_policy(Step::Operations, true).features, "a click picks a Part's feature, or with Arrange the whole instance");
         let design = canvas_policy(Step::Design, false);
         assert!(design.move_shapes && design.draw && design.edit_points && !design.clamps);
         assert_eq!(canvas_policy(Step::Design, true), design, "Arrange means nothing in Design");

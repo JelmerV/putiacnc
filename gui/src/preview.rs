@@ -59,8 +59,8 @@ impl App {
         self.tp.state.gen_pending = gen_pending; self.ui.note = note; (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.data().loops.len();
-        let before_exp = putiacnc_core::arrays::expand(self.doc.data());
-        let after_exp = putiacnc_core::arrays::expand(&after);
+        let before_exp = putiacnc_core::expand::cutting(self.doc.data());
+        let after_exp = putiacnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
         let mut hide = BTreeSet::new();
         for (i, l) in before_exp.loops.iter().enumerate() {

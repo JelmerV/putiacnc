@@ -218,6 +218,8 @@ impl App {
             self.action_keyboard(ctx);
             if !self.ui.commands.open && self.ui.delete_ask.is_none() { canvas::handle_keys(ctx, self); }
         }
+        // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
+        self.part_edit_guard();
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again

@@ -75,7 +75,7 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
 /// - stock dimensions `(w, h, t)`, job `(safe, air)`, machine limits and rigidity
 /// - relief height map for `"relief"` and `"photo"` operations
 pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> OpKey {
-    let expanded = crate::arrays::expand(data);
+    let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
     let mut w = DualHashWriter::new();
     let Some(o) = data.ops.get(k) else {
@@ -539,8 +539,8 @@ mod tests {
             grown.arrays[0].cols = 3;
             grown.arrays[0].rows = 2;
             assert_eq!(
-                op_key(&crate::arrays::expand(&grown), &Machine::default(), tab_op_idx, Units::Metric),
-                op_key(&crate::arrays::expand(&base), &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&crate::expand::cutting(&grown), &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(&crate::expand::cutting(&base), &Machine::default(), tab_op_idx, Units::Metric),
                 "changing live array 1's copy count must not change manual-tab op's key"
             );
             cache.reset_counts();
