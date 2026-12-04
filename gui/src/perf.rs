@@ -18,7 +18,7 @@ fn busy_project(n: usize) -> App {
     d.tools[0].dia = 1.0; d.tools[0].so = 20.0; d.tools[0].pd = 0.5;
     let tool = d.tools[0].id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = "pocket".into(); p.depth = 6.0;
+    p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 6.0;
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.loops.clear();
     for i in 0..n {
@@ -159,7 +159,7 @@ fn grid_project(n: usize) -> App {
     d.stock.t = 12.0;
     let tool = d.tools[0].id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = "outside".into();
+    p.kind = putiacnc_core::opkind::OpKind::Outside;
     p.depth = 3.0;
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1;

@@ -3,12 +3,13 @@
 //! An operation made from a preset (or saved as one) keeps a link to it by name (`OpParams::preset`). `status` says whether the operation
 //! still matches its preset and, when it does not, which settings differ; `reapply` puts the preset's settings back on the operation and
 //! `Preset::capture` under the same name updates the preset from it.
+use crate::opkind::OpKind;
 use crate::model::{Operation,OpParams,ProjectData,Tool};
 use serde::{Deserialize,Serialize};
 use std::collections::BTreeSet;
 #[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
 pub struct Preset {pub name:String,pub params:OpParams,pub tools:Vec<Tool>}
-pub fn supported(kind:&str)->bool{matches!(kind,"outside"|"inside"|"online"|"pocket"|"drill"|"vcarve"|"draw")}
+pub fn supported(kind:OpKind)->bool{matches!(kind, OpKind::Outside|OpKind::Inside|OpKind::Online|OpKind::Pocket|OpKind::Drill|OpKind::VCarve|OpKind::Draw)}
 
 /// The settings of an operation that belong to its project, not to a preset: they are never compared, copied or overwritten.
 fn reusable(p:&OpParams)->OpParams{let mut p=p.clone();p.tab_pts=None;p.piece=None;p.surf=false;p.pause=None;p.preset=None;p}
@@ -55,7 +56,7 @@ pub fn status(op:&Operation,presets:&[Preset],d:&ProjectData)->Status {
 
 impl Preset {
  pub fn capture(name:String,op:&Operation,d:&ProjectData)->Option<Self>{
-  if !supported(&op.p.kind)||name.trim().is_empty(){return None;}
+  if !supported(op.p.kind)||name.trim().is_empty(){return None;}
   let p=reusable(&op.p);
   let tools=d.tools.iter().filter(|t|t.id==p.tool||p.tool2.as_ref()==Some(&t.id)||p.rest.as_ref()==Some(&t.id)).cloned().collect();
   Some(Self{name:name.trim().into(),params:p,tools})
@@ -78,7 +79,7 @@ impl Preset {
  }
  pub fn apply(&self,d:&mut ProjectData,sel:&BTreeSet<u64>)->Option<i64>{
   let picked=crate::ids::positions(d,sel);
-  if !supported(&self.params.kind)||picked.is_empty(){return None;}
+  if !supported(self.params.kind)||picked.is_empty(){return None;}
   let p=self.settings_for(d)?;
   d.oid=d.oid.max(d.ops.iter().map(|o|o.id).max().unwrap_or(0))+1;let id=d.oid;
   d.ops.push(Operation{id,name:self.name.clone(),p});for i in picked{d.loops[i].add_operation(id);}d.act=id;Some(id)
@@ -153,7 +154,7 @@ pub fn update_from(presets:&mut Vec<Preset>,op:&Operation,d:&ProjectData)->bool{
   let preset=Preset::capture("Rough cut".into(),&d.ops[0],&d).unwrap();
   let (first,second)=(d.loops[0].id,d.loops[1].id);
   preset.apply(&mut d,&BTreeSet::from([first]));
-  crate::shapes::add_operation(&mut d,&BTreeSet::from([second]),"pocket");
+  crate::shapes::add_operation(&mut d,&BTreeSet::from([second]),OpKind::Pocket);
   assert!(d.ops.last().unwrap().p.preset.is_none());
  }
 }

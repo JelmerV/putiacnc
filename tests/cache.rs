@@ -101,7 +101,7 @@ fn cached_matches_uncached_across_samples_and_projects() {
     d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, "inlay").is_none());
+    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
     shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
@@ -187,7 +187,7 @@ fn only_the_edited_operation_is_prepared_again() {
     d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, "inlay").is_none());
+    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
     shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
@@ -257,23 +257,23 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
     for idx in 0..n_ops {
         let id = (idx + 1) as i64;
         d.oid = id;
-        let kind = *r.pick(&["outside", "inside", "online", "pocket", "vcarve", "drill"]);
-        let tool = if kind == "vcarve" { r.pick(&vbits).clone() } else { r.pick(&flats).clone() };
+        let kind = *r.pick(&[putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill]);
+        let tool = if kind == putiacnc_core::opkind::OpKind::VCarve { r.pick(&vbits).clone() } else { r.pick(&flats).clone() };
         let mut p = shapes::default_op_params(&tool);
-        p.kind = kind.into();
+        p.kind = kind;
         p.depth = r.f(1.5, 6.0).round();
         p.ramp = r.chance(0.5);
-        p.tabs = kind == "outside" && r.chance(0.3);
-        p.lead = if matches!(kind, "outside" | "inside") && r.chance(0.3) { Some(2.0) } else { None };
-        p.cslow = if matches!(kind, "outside" | "inside" | "pocket") && r.chance(0.3) { Some(50.0) } else { None };
+        p.tabs = kind == putiacnc_core::opkind::OpKind::Outside && r.chance(0.3);
+        p.lead = if matches!(kind, putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside) && r.chance(0.3) { Some(2.0) } else { None };
+        p.cslow = if matches!(kind, putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside | putiacnc_core::opkind::OpKind::Pocket) && r.chance(0.3) { Some(50.0) } else { None };
         d.ops.push(Operation { id, name: format!("Op {}", idx + 1), p });
-        let max_sz = if matches!(kind, "pocket" | "vcarve") { 26.0 } else { 55.0 };
+        let max_sz = if matches!(kind, putiacnc_core::opkind::OpKind::Pocket | putiacnc_core::opkind::OpKind::VCarve) { 26.0 } else { 55.0 };
         let n_shapes = r.i(1, 2);
         for _ in 0..n_shapes {
-            let l = if kind == "drill" {
+            let l = if kind == putiacnc_core::opkind::OpKind::Drill {
                 shapes::new_point([r.f(15.0, 160.0), r.f(15.0, 120.0)], id)
             } else {
-                random_shape(r, d.stock.w, d.stock.h, id, kind == "online", max_sz)
+                random_shape(r, d.stock.w, d.stock.h, id, kind == putiacnc_core::opkind::OpKind::Online, max_sz)
             };
             d.loops.push(l);
         }

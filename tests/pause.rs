@@ -75,7 +75,7 @@ fn a_new_operation_does_not_inherit_the_pause() {
     let mut f = project();
     f.data.ops[1].p.pause = Some("Flip".into());
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-    putiacnc_core::shapes::add_operation(&mut f.data, &sel, "pocket");
+    putiacnc_core::shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Pocket);
     assert!(f.data.ops.last().unwrap().p.pause.is_none());
 }
 

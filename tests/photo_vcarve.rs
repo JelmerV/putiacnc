@@ -12,7 +12,7 @@ fn project() -> ProjectData {
     let mut b = Vec::new();
     for _ in 0..ny { for i in 0..nx { b.extend(((65535 - i * 65535 / (nx - 1)) as u16).to_le_bytes()); } }
     d.relief = Some(Relief { name: "gradient".into(), nx, ny, res: 0.25, zmax: 3.0, hm: b64(&b).into(), x: 20.0, y: 30.0, scale: 1.0, edge: false });
-    shapes::add_operation(d, &Default::default(), "photo").unwrap();
+    shapes::add_operation(d, &Default::default(), putiacnc_core::opkind::OpKind::Photo).unwrap();
     d.clone()
 }
 
@@ -35,7 +35,7 @@ fn cuts(g: &str) -> Vec<[f64; 3]> {
 fn the_picture_is_cut_deeper_where_it_is_darker_and_the_checks_are_quiet() {
     let d = project();
     let op = &d.ops[0].p;
-    assert_eq!(op.kind, "photo");
+    assert_eq!(op.kind, putiacnc_core::opkind::OpKind::Photo);
     let t = d.tools.iter().find(|t| t.id == op.tool).unwrap();
     assert!(t.shape == "engrave" || t.shape == "vbit", "{}", t.shape);
     let out = generate(&d, Units::Metric).unwrap();

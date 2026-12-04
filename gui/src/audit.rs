@@ -33,7 +33,7 @@ fn project() -> App {
     a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
     a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
     let sel: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
-    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, "outside"));
+    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside));
     a.after_doc_edit();
     let _ = crate::fuzz::settle(&mut a);
     a
@@ -393,12 +393,12 @@ fn cards_in_one_language() {
     let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else { return };
     putiacnc_core::i18n::set_language(&code);
     let mut problems = vec![];
-    for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
+    for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
         for state in 0..5 {
             let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
-            if flat_only && kind != "vcarve" || piece && kind != "plug" { continue; }
+            if flat_only && kind != putiacnc_core::opkind::OpKind::VCarve || piece && kind != putiacnc_core::opkind::OpKind::Plug { continue; }
             for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
@@ -408,15 +408,15 @@ fn cards_in_one_language() {
                         let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                         let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                         let o = &mut d.ops[0];
-                        o.p.kind = kind.into();
-                        o.p.tool = match kind { "vcarve" | "photo" => vbit.clone(), "relief" => ball.clone(), _ => flat.clone() }.unwrap_or_default();
+                        o.p.kind = kind;
+                        o.p.tool = match kind { putiacnc_core::opkind::OpKind::VCarve | putiacnc_core::opkind::OpKind::Photo => vbit.clone(), putiacnc_core::opkind::OpKind::Relief => ball.clone(), _ => flat.clone() }.unwrap_or_default();
                         if busy {
                             o.p.tabs = true; o.p.helix = true; o.p.adaptive = true; o.p.air = true; o.p.pause = Some(String::new());
                             o.p.lead = Some(2.0); o.p.w_leave = Some(0.3); o.p.flat = Some(1.0);
                             o.p.tool2 = flat.clone(); o.p.rest = flat.clone();
                             o.p.custom = Some(putiacnc_core::model::CustomFeeds { rpm: Some(9000.0), feed: Some(700.0), plunge: Some(200.0), so: Some(30.0) });
                             o.p.custom2 = o.p.custom.clone();
-                        } else if flat_only { o.p.flat = Some(1.0); } else if kind == "vcarve" || kind == "inlay" || kind == "plug" { o.p.tool2 = flat.clone(); }
+                        } else if flat_only { o.p.flat = Some(1.0); } else if kind == putiacnc_core::opkind::OpKind::VCarve || kind == putiacnc_core::opkind::OpKind::Inlay || kind == putiacnc_core::opkind::OpKind::Plug { o.p.tool2 = flat.clone(); }
                         if piece {
                             o.p.piece = Some(putiacnc_core::model::PlugPiece { x: 1234.5678, y: -1234.5678, w: 1234.5678, h: 1234.5678, t: 12.3456, mat: "wood".into(), zr: "ll".into(), zm: "top".into(), zh: 0.0, same: state == 4 });
                         }
@@ -515,14 +515,14 @@ fn survey_of_number_fields() {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; setup(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
+            for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches;
                 a.edit(None, |d| {
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                     let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                     let o = &mut d.ops[0];
-                    o.p.kind = kind.into();
-                    o.p.tool = match kind { "vcarve" | "photo" => vbit.clone(), "relief" => ball.clone(), _ => flat.clone() }.unwrap_or_default();
+                    o.p.kind = kind;
+                    o.p.tool = match kind { putiacnc_core::opkind::OpKind::VCarve | putiacnc_core::opkind::OpKind::Photo => vbit.clone(), putiacnc_core::opkind::OpKind::Relief => ball.clone(), _ => flat.clone() }.unwrap_or_default();
                     o.p.tabs = true; o.p.helix = true; o.p.adaptive = true; o.p.air = true; o.p.pause = Some(String::new());
                     o.p.lead = Some(2.0); o.p.w_leave = Some(0.3); o.p.flat = Some(1.0);
                     o.p.tool2 = flat.clone(); o.p.rest = flat.clone();

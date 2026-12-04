@@ -1,4 +1,5 @@
 //! 3D relief operation: roughing layers, finishing lines (X, Y or both) and detail rest machining.
+use crate::opkind::OpKind;
 use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
@@ -57,7 +58,7 @@ struct ReliefPrep {
 }
 
 impl Strategy for Relief {
-    fn kinds(&self) -> &'static [&'static str] { &["relief"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Relief] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::relief::{detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared, Field, Footprint, Rough};

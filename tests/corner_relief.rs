@@ -20,7 +20,7 @@ fn blank_6mm(w: f64, h: f64, t: f64) -> (ProjectData, String) {
 fn pocket_40x20(corners: Option<&str>, ramp: bool) -> ProjectData {
     let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
     let mut p = shapes::default_op_params(&t6);
-    p.kind = "pocket".into();
+    p.kind = putiacnc_core::opkind::OpKind::Pocket;
     p.depth = 4.0;
     p.pass_depth = Some(2.0);
     p.ramp = ramp;
@@ -116,7 +116,7 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
     for style in ["dogbone", "tbone"] {
         let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = "inside".into();
+        p.kind = putiacnc_core::opkind::OpKind::Inside;
         p.depth = 4.0;
         p.pass_depth = Some(2.0);
         p.ramp = false;
@@ -152,7 +152,7 @@ fn outside_profile_relieves_concave_notch_corners_only() {
     for style in ["dogbone", "tbone"] {
         let (mut d, t6) = blank_6mm(80.0, 60.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = "outside".into();
+        p.kind = putiacnc_core::opkind::OpKind::Outside;
         p.depth = 3.0;
         p.pass_depth = Some(3.0);
         p.ramp = false;
@@ -184,7 +184,7 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
     {
         let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = "inside".into();
+        p.kind = putiacnc_core::opkind::OpKind::Inside;
         p.depth = 3.0;
         p.pass_depth = Some(3.0);
         p.ramp = false;
@@ -234,7 +234,7 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
 
 #[test]
 fn non_applicable_operations_ignore_corners_setting() {
-    for kind in ["online", "drill", "vcarve"] {
+    for kind in [putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::VCarve] {
         let mut d = shapes::blank_project().data;
         d.stock.w = 80.0;
         d.stock.h = 60.0;

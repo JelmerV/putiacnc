@@ -121,7 +121,7 @@ fn sheet_why(a: &App) -> Option<String> {
 }
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
-    fn add_operation_for_selection(&mut self, kind: &str) {
+    fn add_operation_for_selection(&mut self, kind: putiacnc_core::opkind::OpKind) {
         if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) { self.ui.note = Some(why.to_string()); return; }
         let sel = self.doc.selection().clone();
         self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, kind); });
@@ -226,8 +226,8 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     // Operations
-    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "pocket")), run: |a, _| a.add_operation_for_selection("pocket")),
-    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "outside")), run: |a, _| a.add_operation_for_selection("outside")),
+    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Pocket)),
+    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Outside)),
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
     act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),

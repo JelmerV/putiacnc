@@ -1,4 +1,5 @@
 //! Draw operation: pen/marker outlines, edge deduplication, hatch fills and stroke joining.
+use crate::opkind::OpKind;
 use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::geom::path_f;
@@ -26,7 +27,7 @@ enum DrawPrep {
 /// A Draw operation: the pen follows the outline of every shape once, down at Z0 (a little below it for a spring-loaded holder),
 /// lifted a few millimetres between strokes. The strokes are ordered nearest first so the pen travels as little as it can.
 impl Strategy for Draw {
-    fn kinds(&self) -> &'static [&'static str] { &["draw"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Draw] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (data, o, k) = (input.data, input.op, input.k);

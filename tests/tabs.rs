@@ -135,7 +135,7 @@ fn on_line_cuts_get_tabs_on_closed_shapes_too() {
     let mut p = load_project(&sample()).unwrap();
     {
         let op = &mut p.data.ops[0].p;
-        op.kind = "online".into();
+        op.kind = putiacnc_core::opkind::OpKind::Online;
         op.depth = 3.0;
         op.tabs = true;
         op.tab_n = Some(4.0);

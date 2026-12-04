@@ -2,6 +2,7 @@
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
 //! the walls, a clamp in the way).
+use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f, tr_n, tr_nf};
 use crate::model::{ProjectData, Stock, Tool};
 use crate::sim::Sim;
@@ -102,7 +103,7 @@ pub fn tool_of(d: &ProjectData, op: usize, which: usize) -> Option<&Tool> {
 }
 
 fn op_name(d: &ProjectData, op: usize) -> String {
-    let kind = d.ops.get(op).map(|o| match o.p.kind.as_str() { "outside" => tr("Profile outside"), "inside" => tr("Profile inside"), "online" => tr("Profile on the line"), "pocket" => tr("Pocket"), "vcarve" => tr("V-carve"), "drill" => tr("Drill"), "inlay" => tr("Inlay pocket"), "plug" => tr("Inlay plug"), "relief" => tr("3D relief"), "photo" => tr("Photo V-carve"), "draw" => tr("Draw (pen)"), _ => tr("Operation") }).unwrap_or(tr("Operation"));
+    let kind = d.ops.get(op).map(|o| match o.p.kind { OpKind::Outside => tr("Profile outside"), OpKind::Inside => tr("Profile inside"), OpKind::Online => tr("Profile on the line"), OpKind::Pocket => tr("Pocket"), OpKind::VCarve => tr("V-carve"), OpKind::Drill => tr("Drill"), OpKind::Inlay => tr("Inlay pocket"), OpKind::Plug => tr("Inlay plug"), OpKind::Relief => tr("3D relief"), OpKind::Photo => tr("Photo V-carve"), OpKind::Draw => tr("Draw (pen)") }).unwrap_or(tr("Operation"));
     tr_f("Operation {n} ({kind})", &[("n", &(op + 1)), ("kind", &kind)])
 }
 
@@ -177,7 +178,7 @@ pub fn run(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut deepest: Vec<Option<(f64, usize)>> = vec![None; data.ops.len()];
     let mut lowest: Option<(f64, usize)> = None;
     for (i, m) in out.moves.iter().enumerate() {
-        if !m.cut || data.ops.get(m.op).is_some_and(|o| o.p.kind == "draw") { continue; }
+        if !m.cut || data.ops.get(m.op).is_some_and(|o| o.p.kind == OpKind::Draw) { continue; }
         let z = m.from[2].min(m.to[2]);
         if let Some(d) = deepest.get_mut(m.op) { if d.is_none_or(|(v, _)| z < v) { *d = Some((z, i)); } }
         if lowest.is_none_or(|(v, _)| z < v) { lowest = Some((z, i)); }
@@ -386,8 +387,8 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             continue;
         }
         // the generator skips open paths in every operation but Profile on-line and Drill
-        let kind = o.p.kind.as_str();
-        if kind == "online" || kind == "drill" { continue; }
+        let kind = o.p.kind;
+        if kind == OpKind::Online || kind == OpKind::Drill { continue; }
         let open: Vec<&&crate::model::LoopData> = mine.iter().filter(|l| !l.closed()).collect();
         if let Some(first) = open.first() {
             out.push(finding(Kind::OpenContour, Some(k), mm(first), open.len(), tr_nf(open.len() as u64, "Operation {op}: {n} open shape is skipped (it needs closed shapes).", "Operation {op}: {n} open shapes are skipped (it needs closed shapes).", &[("op", &(k + 1))])));
@@ -425,7 +426,7 @@ mod tests {
         let d = &mut f.data;
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
-        d.ops[0].p.kind = kind.into();
+        d.ops[0].p.kind = crate::opkind::OpKind::parse(kind).unwrap();
         d.ops[0].p.depth = depth;
         d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([15.0, 10.0], [45.0, 30.0], 0.0, 1));

@@ -412,7 +412,7 @@ pub fn generate_cached_with(
     let mut misses: Vec<(usize, OpKey, &'static dyn strategy::Strategy)> = Vec::new();
 
     for (k, o) in data.ops.iter().enumerate() {
-        let strat = strategy::find(&o.p.kind, k);
+        let strat = strategy::find(o.p.kind, k);
         let input = OpInput {
             k,
             op: o,
@@ -469,7 +469,7 @@ pub fn generate_cached_with(
     for (k, o) in data.ops.iter().enumerate() {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         e.end_op();
-        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
+        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.to_string() });
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
         let strat = strats[k].as_ref().copied().map_err(|s| GenError::Failed(s.clone()))?;
@@ -639,7 +639,7 @@ mod tests {
         d.ops.clear();
         let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
         let mut p = crate::shapes::default_op_params(&tool);
-        p.kind = "outside".into(); p.depth = 9.0; p.pass_depth = Some(3.0); p.w_leave = Some(0.2); p.tabs = false;
+        p.kind = crate::opkind::OpKind::Outside; p.depth = 9.0; p.pass_depth = Some(3.0); p.w_leave = Some(0.2); p.tabs = false;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.stock.t = 12.0;
         // the comment of the finishing pass, the deepest Z it reaches, and how long the program takes
@@ -680,7 +680,7 @@ mod tests {
         d.loops.push(crate::shapes::new_circle([12.0, 30.0], 1.5, 1));
         d.ops.clear();
         let mut p = crate::shapes::default_op_params(&d.tools[0].id);
-        p.kind = "drill".into();
+        p.kind = crate::opkind::OpKind::Drill;
         p.depth = depth;
         p.pass_depth = pass;
         d.ops.push(Operation { name: String::new(), id: 1, p });
@@ -717,7 +717,7 @@ mod tests {
         assert!((plunges[0][0] - 20.0).abs() < 1e-6 && (plunges[1][0] - 40.0).abs() < 1e-6);
         assert!(!o.notes.iter().any(|n| n.contains("not circles")), "{:?}", o.notes);
         // the same points under a pocket are ignored, with a note
-        d.ops[0].p.kind = "pocket".into();
+        d.ops[0].p.kind = crate::opkind::OpKind::Pocket;
         let r = generate(&d, Units::Metric);
         if let Ok(o) = r { assert!(o.notes.iter().any(|n| n.contains("drill point")), "{:?}", o.notes); }
     }
@@ -755,25 +755,27 @@ mod tests {
                 assert!(seen.insert(k), "duplicate strategy registration for kind {k:?}");
             }
         }
-        for &(kind, _) in crate::objects::OP_KINDS {
+        for kind in crate::opkind::OpKind::ALL {
             let matches: Vec<_> = STRATEGIES.iter().filter(|s| s.kinds().contains(&kind)).collect();
-            assert_eq!(matches.len(), 1, "OP_KINDS entry {kind:?} matched {} strategies", matches.len());
+            assert_eq!(matches.len(), 1, "crate::opkind::OpKind::{kind:?} matched {} strategies", matches.len());
+            assert_eq!(matches[0].settings(kind), crate::opkind::settings(kind), "a strategy reads the settings its card shows");
         }
-        assert_eq!(seen.len(), crate::objects::OP_KINDS.len(), "STRATEGIES and OP_KINDS must cover the exact same kinds");
+        assert_eq!(seen.len(), crate::opkind::OpKind::ALL.len(), "STRATEGIES and crate::opkind::OpKind::ALL must cover the exact same kinds");
     }
 
     #[test]
     fn unknown_operation_kind_is_refused_with_its_name() {
-        let mut d = crate::shapes::blank_project().data;
-        d.loops.clear();
-        d.loops.push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
-        d.ops.clear();
-        let tool = d.tools[0].id.clone();
-        let mut p = crate::shapes::default_op_params(&tool);
-        p.kind = "spiral".into();
-        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
-        let err = generate(&d, Units::Metric).expect_err("unknown operation kind must be refused");
-        assert!(err.contains("spiral"), "error must name the unknown kind, got: {err}");
+        // an unknown kind never reaches the generator: the project is refused as it loads, naming the operation and the kind
+        let mut f = crate::shapes::blank_project();
+        f.data.loops.push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
+        let tool = f.data.tools[0].id.clone();
+        for id in 1..=3 { f.data.ops.push(crate::model::Operation { name: String::new(), id, p: crate::shapes::default_op_params(&tool) }); }
+        let json = crate::save_project(&f).unwrap();
+        // the third operation's type
+        let at = json.match_indices("\"type\":\"outside\"").nth(2).map(|(i, _)| i).unwrap();
+        let json = format!("{}\"type\":\"spiral\"{}", &json[..at], &json[at + "\"type\":\"outside\"".len()..]);
+        let err = crate::load_project(&json).map(|_| ()).expect_err("unknown operation kind must be refused");
+        assert_eq!(err, "Operation 3 has an unknown type \"spiral\".");
     }
 
     #[test]
@@ -862,7 +864,7 @@ mod tests {
             let cancel = Cancel::never();
             for (k, o) in data.ops.iter().enumerate() {
                 e.oi = k;
-                let strat = strategy::find(&o.p.kind, k).expect("known kind");
+                let strat = strategy::find(o.p.kind, k).expect("known kind");
                 let input = OpInput {
                     k, op: o,
                     shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),

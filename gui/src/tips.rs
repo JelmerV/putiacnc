@@ -418,7 +418,7 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
 
 #[test]
 fn every_operation_card_shows_help_on_labels_and_fields() {
-    for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "draw"] {
+    for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Draw] {
         let mut a = project();
         a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
@@ -430,7 +430,7 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
 
 #[test]
 fn the_operation_card_with_its_options_open() {
-    for kind in ["pocket", "outside", "plug"] {
+    for kind in [putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Plug] {
         let mut a = project();
         a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
@@ -463,9 +463,9 @@ fn the_text_and_trace_windows_show_help_on_labels_and_fields() {
 #[test]
 fn the_pass_depth_has_help_on_its_label_and_its_field() {
     for (kind, word, tip) in [
-        ("pocket", "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
-        ("outside", "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
-        ("drill", "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
+        (putiacnc_core::opkind::OpKind::Pocket, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
+        (putiacnc_core::opkind::OpKind::Outside, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
+        (putiacnc_core::opkind::OpKind::Drill, "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
     ] {
         let mut a = project();
         a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -516,7 +516,7 @@ fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     let mut a = project();
     a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let sel = a.doc.selection().clone();
-    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, "pocket"));
+    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket));
     open_last_op(&mut a);
     let mut rig = Rig::new();
     let has = |t: &[String], s: &str| t.iter().any(|x| x == s);

@@ -3,6 +3,7 @@
 //! `OpKey` hashes everything a strategy's `prepare` and `plan` read (except the tool's starting position
 //! `from`, which keys the plan memo beside `OpKey`). `stale::stale_ops` builds on the exact same key so
 //! the UI's "updating" marks and cache invalidation cannot disagree.
+use crate::opkind::OpKind;
 use crate::model::{Machine, ProjectData, Units};
 use super::strategy::{Planned, Prepared};
 use std::collections::hash_map::DefaultHasher;
@@ -116,7 +117,7 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
         &machine.rigid,
     ));
 
-    if matches!(o.p.kind.as_str(), "relief" | "photo") {
+    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
         if let Some(rel) = &data.relief {
             write_json(&mut w, &(true, rel.nx, rel.ny, rel.res, rel.zmax, rel.x, rel.y, rel.scale, rel.edge));
             w.feed(rel.hm.as_bytes());
@@ -361,7 +362,7 @@ mod tests {
         let mut d = crate::shapes::blank_project().data;
         let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
         let mut p = crate::shapes::default_op_params(&tool);
-        p.kind = "outside".into();
+        p.kind = OpKind::Outside;
         p.tabs = true;
         p.tab_pts = tabs;
         d.ops.push(Operation { name: String::new(), id: 1, p });
@@ -448,9 +449,9 @@ mod tests {
         d.stock.h = 150.0;
         let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
         let mut p_plain = crate::shapes::default_op_params(&tool);
-        p_plain.kind = "outside".into();
+        p_plain.kind = OpKind::Outside;
         let mut p_tabs = crate::shapes::default_op_params(&tool);
-        p_tabs.kind = "outside".into();
+        p_tabs.kind = OpKind::Outside;
         p_tabs.tabs = true;
         p_tabs.tab_pts = Some(vec![TabPt { s: 2, u: 0.5, v: 0.0 }, TabPt { s: 2, u: 0.5, v: 1.0 }]);
         if tabs_first {

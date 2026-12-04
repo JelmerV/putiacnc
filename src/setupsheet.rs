@@ -1,6 +1,7 @@
 //! The setup sheet: one printable page for the person standing at the machine. The stock and where the work zero goes (with a picture),
 //! the tools in the order they are used, the operations with their depths and times, what to do before starting and what to watch for.
 //! It is a self-contained HTML page (no outside files) laid out for A4 or Letter paper: open it in a browser and print it or save it as PDF.
+use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f};
 use crate::model::{ProjectData, Tool};
 use crate::pieces::PartOutput;
@@ -17,10 +18,7 @@ const COLORS: [&str; 8] = ["#2b6cd4", "#e07b1a", "#2a9d5c", "#b8438f", "#7a5cc7"
 
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }
 
-fn kind_name(k: &str) -> &str {
-    match k { "outside" => tr("Profile outside"), "inside" => tr("Profile inside"), "online" => tr("On line"), "pocket" => tr("Pocket"), "vcarve" => tr("V-carve"), "drill" => tr("Drill"),
-        "inlay" => tr("Inlay pocket"), "plug" => tr("Inlay plug"), "relief" => tr("3D relief"), "photo" => tr("Photo V-carve"), "draw" => tr("Draw (pen)"), other => other }
-}
+fn kind_name(k: crate::opkind::OpKind) -> &'static str { tr(k.name_key()) }
 
 fn shape_name(s: &str) -> &str { crate::toollib::SHAPES.iter().find(|(k, _)| *k == s).map_or(s, |(_, n)| tr(n)) }
 
@@ -57,8 +55,8 @@ fn tools_in_order<'a>(data: &'a ProjectData, moves: &[crate::moves::Move]) -> Ve
         }
     };
     for (i, o) in data.ops.iter().enumerate() {
-        if !data.loops.iter().any(|l| l.uses_operation(o.id)) && !matches!(o.p.kind.as_str(), "relief" | "photo") { continue; }
-        if o.p.kind == "relief" {
+        if !data.loops.iter().any(|l| l.uses_operation(o.id)) && !matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { continue; }
+        if o.p.kind == OpKind::Relief {
             if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
             if !o.p.f_off { add(&o.p.tool, i + 1); }
         } else if let Some(t) = o.p.flat_mill().filter(|_| o.p.vcarve_wall_stock() > 0.0) {
@@ -66,9 +64,9 @@ fn tools_in_order<'a>(data: &'a ProjectData, moves: &[crate::moves::Move]) -> Ve
             add(&o.p.tool, i + 1);
         } else {
             add(&o.p.tool, i + 1);
-            if matches!(o.p.kind.as_str(), "inlay" | "plug") { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
+            if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
             if let Some(t) = o.p.flat_mill() { add(t, i + 1); }
-            if o.p.kind == "pocket" { if let Some(t) = &o.p.rest { add(t, i + 1); } }
+            if o.p.kind == OpKind::Pocket { if let Some(t) = &o.p.rest { add(t, i + 1); } }
         }
     }
     out
@@ -216,7 +214,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
         if crate::pieces::is_piece_op(o) { flags.push(esc(tr("separate piece of stock"))); }
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
         h += &format!("<tr><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
-            COLORS[i % COLORS.len()], i + 1, esc(kind_name(&o.p.kind)), shapes_n, esc(&tool), len(o.p.depth, units), pass, flags.join(", "), duration(t));
+            COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.depth, units), pass, flags.join(", "), duration(t));
     }
     h += "</table>";
 

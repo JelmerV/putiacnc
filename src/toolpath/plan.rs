@@ -1,5 +1,6 @@
 //! Cut planning: job construction (`mk_jobs`), ring/profile ordering (`run_jobs`, `ring_order`),
 //! start points, finishing passes, and cut execution via the fixed dressup slots (`dressup::*`).
+use crate::opkind::OpKind;
 use crate::clip::{self, Path};
 use crate::model::*;
 use super::dressup::{self, corner_relief, entry as d_entry, lead as d_lead, tabs as d_tabs, CornerRelief, DepthEntry, DressupSettings, Role};
@@ -26,7 +27,7 @@ impl Job {
 
 #[derive(Clone)]
 pub(super) struct OpCtx {
-    pub(super) kind: &'static str, pub(super) dia: f64, pub(super) so: f64, pub(super) plunge: f64, pub(super) feed: f64, pub(super) ramp: bool, pub(super) rev: bool,
+    pub(super) kind: OpKind, pub(super) dia: f64, pub(super) so: f64, pub(super) plunge: f64, pub(super) feed: f64, pub(super) ramp: bool, pub(super) rev: bool,
     /// Helical entry: the circle's diameter (% of the tool) and the steepest angle (degrees).
     pub(super) helix: Option<(f64, f64)>,
     /// Adaptive clearing: the inner rings of a pocket have their corners rounded.
@@ -80,11 +81,11 @@ pub(super) fn mk_jobs_cancel(
     let mut jb = Vec::new();
     let r = rm * S;
     match c.kind {
-        "online" => {
+        OpKind::Online => {
             for p in closed { jb.push(Job { p: p.clone(), closed: true, role: Role::Line, iv: None, relief_r: 0.0 }); }
             for p in open { jb.push(Job { p: p.clone(), closed: false, role: Role::Line, iv: None, relief_r: 0.0 }); }
         }
-        "pocket" => {
+        OpKind::Pocket => {
             let st2 = c.dia * c.so / 100.0 * S;
             let mut cur = off_raw(region, -r);
             // trochoidal: the ring along the wall is where the tool is buried in the full width of the slot, so that ring is cut as loops (moved in
@@ -130,7 +131,7 @@ pub(super) fn mk_jobs_cancel(
             }
         }
         _ => {
-            let inside = c.kind != "outside";
+            let inside = c.kind != OpKind::Outside;
             let mut q = off(region, if inside { -r } else { r });
             // Holes first, then ascending size, so a part is never freed before its holes are cut.
             q.sort_by(|a, b| {
@@ -226,7 +227,7 @@ pub(super) fn run_jobs_checked(
     b: &mut PathBuilder, c: &OpCtx, jobs: &mut [Job], region: &[Path], zs: &[f64], guard: &[Path],
     link_check: Option<&d_entry::LinkCheck<'_>>,
 ) {
-    if c.kind == "pocket" {
+    if c.kind == OpKind::Pocket {
         let groups = if jobs.len() > 1 {
             let starts: Vec<[f64; 2]> = jobs.iter().map(|j| entry_pt(j, c.rev)).collect();
             group_by_component(&component_of(region, &starts))
@@ -454,10 +455,10 @@ fn cut_checked(
 /// Why an operation that should cut something produced no toolpath, in words that tell the user what to change. `None` when it is not a case
 /// we can name (the caller then says what it always said).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn no_toolpath_reason(data: &ProjectData, k: usize, kind: &str, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
-    if !matches!(kind, "pocket" | "inside") { return None; }
+pub(super) fn no_toolpath_reason(data: &ProjectData, k: usize, kind: OpKind, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
+    if !matches!(kind, OpKind::Pocket | OpKind::Inside) { return None; }
     let pre = format!("Op {}: ", k + 1);
-    let kname = if kind == "pocket" { "Pocket" } else { "Profile inside" };
+    let kname = if kind == OpKind::Pocket { "Pocket" } else { "Profile inside" };
     let fl = |v: f64| num(to_fixed(v / ku, if ku == 1.0 { 2 } else { 4 }));
     let tname = if tool.name.is_empty() { "tool".to_string() } else { tool_label(&tool.name) };
     if closed.is_empty() || region.is_empty() {

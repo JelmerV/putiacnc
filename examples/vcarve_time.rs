@@ -9,7 +9,7 @@ fn main() {
         v.id = "v90".into(); v.angle = 90.0; v.dia = 40.0;
         d.tools.push(v);
         let mut p = shapes::default_op_params("v90");
-        p.kind = "vcarve".into(); p.depth = depth; p.flat = flat;
+        p.kind = putiacnc_core::opkind::OpKind::VCarve; p.depth = depth; p.flat = flat;
         if flat.is_some() { p.tool2 = d.tools.iter().find(|t| t.shape == "flat" && t.dia < 3.5).map(|t| t.id.clone()); }
         d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;

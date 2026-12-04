@@ -350,7 +350,7 @@ impl App {
                 picrelief::Action::Place(r) => {
                     self.place_relief(r);
                     let sel = Default::default();
-                    self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, "photo"); });
+                    self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Photo); });
                 }
             }
         }
@@ -477,7 +477,8 @@ mod layout_tests {
     use putiacnc_core::backdrop::Backdrop;
     use putiacnc_core::model::{Clamp, Operation};
 
-    const KINDS: [&str; 10] = ["outside", "inside", "online", "pocket", "drill", "vcarve", "relief", "photo", "inlay", "draw"];
+    /// Every kind of operation, the Inlay plug included.
+    const KINDS: [putiacnc_core::opkind::OpKind; 11] = putiacnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {
@@ -509,7 +510,7 @@ mod layout_tests {
         let tool = d.tools[0].id.clone();
         for k in KINDS {
             let mut p = putiacnc_core::shapes::default_op_params(&tool);
-            p.kind = k.into();
+            p.kind = k;
             d.oid += 1;
             let id = d.oid;
             d.ops.push(Operation { name: String::new(), id, p });

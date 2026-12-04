@@ -47,8 +47,8 @@ fn main() {
     let (vbit, engr, mill) = (find(d, "60° V-bit"), find(d, "30° engraving"), find(d, "3 mm flat"));
     let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, tool: &str, depth: f64| {
         let mut p = shapes::default_op_params(tool);
-        p.kind = kind.into(); p.depth = depth;
-        if kind == "outside" { p.tabs = true; p.tab_n = Some(4.0); p.tab_w = Some(6.0); p.tab_h = Some(3.0); p.pass_depth = Some(3.0); }
+        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = depth;
+        if p.kind == putiacnc_core::opkind::OpKind::Outside { p.tabs = true; p.tab_n = Some(4.0); p.tab_w = Some(6.0); p.tab_h = Some(3.0); p.pass_depth = Some(3.0); }
         d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };

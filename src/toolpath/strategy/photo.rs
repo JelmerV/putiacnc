@@ -1,4 +1,5 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
+use crate::opkind::OpKind;
 use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
@@ -20,7 +21,7 @@ struct PhotoPrep {
 
 /// Photo V-carve: the picture etched with a V-bit along parallel lines, deeper where it is darker (see `photo.rs`).
 impl Strategy for Photo {
-    fn kinds(&self) -> &'static [&'static str] { &["photo"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Photo] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::photo::{lines_cancel, Pass, Tones};

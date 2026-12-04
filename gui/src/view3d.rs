@@ -545,7 +545,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         };
         // a pen leaves ink: a line as wide as the pen, on the paper, as far as the replay has got
         let pen_dia: Vec<Option<(f64, Color32)>> = app.v3_data().ops.iter().map(|op| {
-            if op.p.kind != "draw" { return None; }
+            if op.p.kind != putiacnc_core::opkind::OpKind::Draw { return None; }
             app.v3_data().tools.iter().find(|t| t.id == op.p.tool).map(|t| {
                 let c = t.ink_rgb().unwrap_or(crate::toolmgr::DEFAULT_INK);
                 (t.dia, Color32::from_rgb(c[0], c[1], c[2]))
