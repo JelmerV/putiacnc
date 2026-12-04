@@ -1142,6 +1142,7 @@ mod tests {
     #[test]
     fn tab_in_the_main_window_stays_in_the_side_panels() {
         let mut a = App::new(None);
+        a.ui.disp_in = false;
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut run = |a: &mut App, tab: bool, shift: bool, extra: Vec<egui::Event>| {
@@ -1151,19 +1152,23 @@ mod tests {
             if tab { events.push(egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: mods }); }
             let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(t), events, modifiers: mods, ..Default::default() };
             crate::csd::tab_hook(&ctx, &mut input);
-            let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+            ctx.run(input, |ctx| a.ui_frame(ctx)).shapes
         };
         for _ in 0..4 { run(&mut a, false, false, vec![]); }
         // nothing focused: Tab does nothing
         for _ in 0..6 { run(&mut a, true, false, vec![]); run(&mut a, false, false, vec![]); }
         assert!(ctx.memory(|m| m.focused()).is_none(), "Tab with nothing focused must not take the focus anywhere");
-        // a click in the Project name field of the left panel, then Tab round and round: every stop is in a side panel
-        let at = egui::pos2(200.0, 66.0);
+        // Start in the Stock width field, then check every Tab stop is in a side panel.
+        let at = run(&mut a, false, false, vec![]).iter().find_map(|clipped| {
+            let egui::Shape::Text(text) = &clipped.shape else { return None };
+            (text.pos.x < 390.0 && text.galley.text() == "200")
+                .then(|| text.pos + text.galley.size() / 2.0)
+        }).expect("the stock width field is visible");
         let click = |down: bool| vec![egui::Event::PointerMoved(at), egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: down, modifiers: egui::Modifiers::NONE }];
         for down in [true, false] { run(&mut a, false, false, click(down)); }
         run(&mut a, false, false, vec![]);
         let start = ctx.memory(|m| m.focused());
-        assert!(start.is_some(), "the click should have put the focus in the name field");
+        assert!(start.is_some(), "the click should have put focus in the stock width field");
         let mut seen = std::collections::HashSet::new();
         for shift in [false, true] {
             for n in 0..60 {

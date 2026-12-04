@@ -328,7 +328,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut preset_update: Option<putiacnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
     let mut changed = false;
-    let mut name_changed = false;
     let mut open_tools = false;
     // the speed unit the tool library window shows (feeds in the custom feeds block follow it)
     let spd = app.tool_speed();
@@ -426,19 +425,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let App { doc, canvas: crate::app::CanvasState { tab_edit, overlays: crate::app::Overlays { clamps: show_clamps, .. }, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
         if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) { drawing_warnings_card(ui, found); }
-        if !ops && !in_ops {
-        ui.horizontal(|ui| {
-            if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
-            let w = (ui.available_width() - 11.0).max(80.0);
-            let mut name = doc.file().name.clone();
-            name_changed = ui.add(egui::TextEdit::singleline(&mut name).font(egui::TextStyle::Heading).desired_width(w)).changed();
-            if name_changed { doc.set_name(&name); }
-        });
-        }
         if in_ops { edit_in_design = machine_stock_chip(ui, doc.data(), &mach_name); }
         if !ops && !in_ops {
         // ---- machine -----------------------------------------------------------------
-        ui.separator();
         if crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
         ui.horizontal(|ui| {
             let mw = (ui.available_width() - 10.0).max(80.0);

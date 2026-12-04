@@ -3,6 +3,7 @@ use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
 use putiacnc_core::drawing_export::{self, Format};
 use putiacnc_core::i18n::{tr, tr_f};
+use std::path::Path;
 use super::*;
 
 const PROJECT_EXTENSION: &str = "putia";
@@ -34,8 +35,16 @@ impl App {
     }
 
     pub fn file_name(&self) -> String {
-        if self.doc.path().is_empty() { "Untitled".into() }
-        else { std::path::Path::new(self.doc.path()).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| self.doc.path().to_string()) }
+        Path::new(self.doc.path()).file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| tr("Untitled").into())
+    }
+
+    /// Base name for files created from the current project.
+    pub fn file_stem(&self, fallback: &str) -> String {
+        Path::new(self.doc.path()).file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_else(|| fallback.into())
     }
 
     /// Run an action, asking first if there are unsaved changes.
@@ -49,7 +58,7 @@ impl App {
         self.remember_workspace(true);
         match a {
             Action::New => self.new_project(),
-            Action::Open(p) => { self.doc.set_path(p.clone()); self.open(&p); }
+            Action::Open(p) => self.open(&p),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
                 Ok(project)=>{
@@ -115,16 +124,11 @@ impl App {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
             DlgKind::SaveAs => {
-                p = project_save_path(p);
-                // a project that has no name of its own yet takes the file's: the name stays the user's to change later, a name given
-                // before is kept
-                if project_unnamed(&self.doc.file().name) {
-                    if let Some(stem) = p.file_stem().map(|s| s.to_string_lossy().trim().to_string()).filter(|s| !s.is_empty()) { self.doc.set_name(&stem); }
+                let path = project_save_path(p).display().to_string();
+                let saved = self.write_project(&path);
+                if let Some(action) = self.ui.after_save.take().filter(|_| saved) {
+                    self.perform(action);
                 }
-                self.doc.set_path(p.display().to_string());
-                self.write_project();
-                if !self.doc.dirty() { if let Some(a) = self.ui.after_save.take() { self.perform(a); } }
-                self.ui.after_save = None;
             }
             DlgKind::Import => self.import_file(&p.display().to_string()),
             DlgKind::Model => self.import_model(&p.display().to_string()),
@@ -160,7 +164,7 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
-        let name = if self.doc.file().name.trim().is_empty() { "project".to_string() } else { self.doc.file().name.trim().to_string() };
+        let name = self.file_stem("project");
         let dir = if self.doc.path().is_empty() { crate::prefs::existing_dir(&self.ui.prefs.dir_project) } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION]).set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
@@ -171,7 +175,12 @@ impl App {
 
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
-        if self.doc.path().trim().is_empty() { self.save_as_dialog(); } else { self.write_project(); }
+        if self.doc.path().is_empty() {
+            self.save_as_dialog();
+        } else {
+            let path = self.doc.path().to_owned();
+            self.write_project(&path);
+        }
     }
 
     pub fn import_dialog(&mut self) {
@@ -192,8 +201,7 @@ impl App {
             Format::Svg => tr("SVG drawing"),
             Format::Dxf => tr("DXF drawing"),
         };
-        let name = self.doc.file().name.trim();
-        let name = if name.is_empty() { "drawing" } else { name };
+        let name = self.file_stem("drawing");
         let suffix = if selection_only { tr("selection") } else { "" };
         let filename = if suffix.is_empty() { format!("{name}.{ext}") } else { format!("{name} - {suffix}.{ext}") };
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
@@ -431,7 +439,7 @@ impl App {
             data,
             units,
             split,
-            name: self.doc.file().name.clone(),
+            name: self.file_name(),
         })
     }
 
@@ -521,7 +529,7 @@ impl App {
             return;
         };
         self.tp.export.setup_snap = Some(snap);
-        let name = if self.doc.file().name.trim().is_empty() { "job".to_string() } else { self.doc.file().name.trim().to_string() };
+        let name = self.file_stem("job");
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
             .or_else(|| if self.doc.path().is_empty() { None } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) })
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
@@ -556,7 +564,7 @@ impl App {
 
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
-        let name = if self.doc.file().name.trim().is_empty() { "output".to_string() } else { self.doc.file().name.trim().to_string() };
+        let name = self.file_stem("output");
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
             .or_else(|| if self.doc.path().is_empty() { None } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) })
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
@@ -570,23 +578,29 @@ impl App {
         });
     }
 
-    pub(crate) fn write_project(&mut self) {
+    fn write_project(&mut self, path: &str) -> bool {
         let mut p = self.doc.file().clone();
+        // Keep the name in the file format in sync with the filename.
+        p.name = Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         // a project file only carries the tools its operations use (and no embedded G-code)
         let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
         p.data.tools.retain(|t| used.contains(&t.id));
-        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(std::path::Path::new(self.doc.path()), s.as_bytes()).map_err(|e| e.to_string())) {
-            Ok(()) => { self.ui.recovery.clear(); let p = self.doc.path().to_string(); self.doc.mark_saved(&p); self.ui.error = None; crate::prefs::push_recent(&mut self.ui.prefs.recent, &p); self.remember_workspace(true); }
-            Err(e) => self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)])),
+        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(Path::new(path), s.as_bytes()).map_err(|e| e.to_string())) {
+            Ok(()) => {
+                self.ui.recovery.clear();
+                self.doc.mark_saved(path);
+                self.ui.error = None;
+                crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
+                self.remember_workspace(true);
+                true
+            }
+            Err(e) => {
+                self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)]));
+                false
+            }
         }
     }
 
-}
-
-/// Whether a project still has the name a new one starts with (none, or "Untitled" in English or the language shown).
-fn project_unnamed(name: &str) -> bool {
-    let n = name.trim();
-    n.is_empty() || n.eq_ignore_ascii_case("Untitled") || n == tr("Untitled")
 }
 
 /// New saves use a recognizable project extension. Projects saved as `.putiacnc` or `.json` (as earlier versions named them) still
@@ -621,7 +635,7 @@ mod saved_project_tests {
         a.finish_dialog(DlgKind::SaveAs, path.clone());
         let saved = path.with_extension("putia");
         assert_eq!(std::path::Path::new(a.doc.path()), saved);
-        assert_eq!(a.doc.file().name, load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap().name, "a project that has a name keeps it");
+        assert_eq!(a.file_name(), format!("putia-save-{unique}.putia"));
         assert!(!a.doc.dirty());
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
@@ -651,7 +665,7 @@ mod saved_project_tests {
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
         a.doc.set_path(path.display().to_string());
-        a.write_project();
+        a.save();
         let json = std::fs::read_to_string(&path).unwrap();
         let val: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert!(val["data"].get("gcode").is_none(), "saved project must not embed a gcode key");
@@ -690,25 +704,39 @@ mod saved_project_tests {
 mod project_name_tests {
     use super::*;
     #[test]
-    fn first_save_names_an_untitled_project_after_its_file() {
+    fn save_as_switches_to_the_new_filename_and_save_writes_there() {
         let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let dir = std::env::temp_dir();
-        for start in ["", "Untitled"] {
-            let mut a = App::new(None);
-            a.doc.set_name(&String::from(start));
-            let path = dir.join(format!("Garden sign {unique}"));
-            a.finish_dialog(DlgKind::SaveAs, path.clone());
-            assert_eq!(a.doc.file().name, format!("Garden sign {unique}"));
-            let saved = path.with_extension("putia");
-            assert_eq!(load_project(&std::fs::read_to_string(&saved).unwrap()).unwrap().name, a.doc.file().name, "the file carries the name");
-            // renamed afterwards: Save As to another file keeps the name the user gave
-            a.doc.set_name(&String::from("Sign for Anna"));
-            let other = dir.join(format!("copy {unique}"));
-            a.finish_dialog(DlgKind::SaveAs, other.clone());
-            assert_eq!(a.doc.file().name, "Sign for Anna");
-            std::fs::remove_file(saved).unwrap();
-            std::fs::remove_file(other.with_extension("putia")).unwrap();
-        }
+        let dir = std::env::temp_dir().join(format!("putia-save-as-{unique}"));
+        std::fs::create_dir(&dir).unwrap();
+        let original = dir.join("Garden sign.project.json");
+        let legacy = include_str!("../../../tests/data/two_ops_toolchange.project.json");
+        std::fs::write(&original, legacy).unwrap();
+
+        let mut a = App::new(None);
+        assert_eq!(a.file_name(), tr("Untitled"));
+        a.perform(Action::Open(original.display().to_string()));
+        assert_eq!(a.file_name(), "Garden sign.project.json");
+
+        let copy = dir.join("Sign for Anna.putia");
+        a.finish_dialog(DlgKind::SaveAs, dir.join("Sign for Anna"));
+        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        assert_eq!(a.file_stem("output"), "Sign for Anna");
+        assert!(!a.doc.dirty());
+        a.edit(None, |d| d.stock.t += 2.0);
+        a.save();
+        let saved = load_project(&std::fs::read_to_string(&copy).unwrap()).unwrap();
+        assert_eq!(saved.name, "Sign for Anna");
+        assert_eq!(saved.data.stock.t, a.doc.data().stock.t);
+        assert_eq!(std::fs::read_to_string(&original).unwrap(), legacy);
+
+        a.edit(None, |d| d.stock.t += 2.0);
+        a.finish_dialog(DlgKind::SaveAs, dir.join("missing").join("New name"));
+        assert!(a.doc.dirty());
+        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        assert!(a.ui.error.is_some());
+        a.perform(Action::Open(dir.join("missing.putia").display().to_string()));
+        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
