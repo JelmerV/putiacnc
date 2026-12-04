@@ -11,7 +11,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   node editor) only horizontally, vertically or at 45° from where the drag started, and hold `Alt` or `Ctrl` (`Cmd` on a Mac) to move
   it freely, without the grid, object snap or alignment guides. Turning with the rotate handles still steps by 15° with `Shift`. On a
   resize handle, where `Shift` keeps proportions and `Alt` resizes from the centre, `Ctrl` turns snapping off. Help → Keyboard
-  shortcuts lists them.
+  shortcuts lists them, and the hint line at the bottom of the drawing names the keys while a drag is under way.
 - **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
   (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
   points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.

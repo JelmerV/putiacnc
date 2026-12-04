@@ -1701,6 +1701,28 @@ mod interaction_tests {
         }
     }
     #[test]
+    fn the_hint_line_names_the_drag_keys_while_the_selection_moves() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
+        let shown = |r: &mut Rig| {
+            r.t += 0.1;
+            let out = r.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0,800.0))), time: Some(r.t), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut r.app));
+            });
+            out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == hint))
+        };
+        r.app.ui.show_hints = false;
+        assert!(!shown(&mut r));
+        // mid-drag (pressed and moved, not released), even with the navigation hints turned off
+        let (a, b) = (Pos2::new(308.0,348.0), Pos2::new(368.0,348.0));
+        r.frame(vec![egui::Event::PointerMoved(a)], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
+        assert!(shown(&mut r));
+    }
+    #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
         let mut r = Rig::new(); r.app.canvas.mode = Mode::Ellipse; r.app.canvas.shapes.circle_mode = false;
         r.drag(Pos2::new(400.0,400.0),Pos2::new(460.0,440.0),Modifiers::ALT | Modifiers::SHIFT);
