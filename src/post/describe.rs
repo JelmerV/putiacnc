@@ -3,7 +3,7 @@
 use super::{ArcSupport, CommentStyle, DwellUnit, LineEnding, Package, Post, SpindleCtl, ToolChangeMode};
 use crate::i18n::{tr, tr_f};
 use crate::model::ProjectData;
-use crate::program::{Event, NumberFrom};
+use crate::program::{NumberFrom, ToolRef};
 use crate::toolpath::Output;
 use std::collections::BTreeSet;
 
@@ -39,16 +39,11 @@ pub struct ExportInfo {
 }
 
 /// The rack slots used by the generated programs, in numerical order, including any differing length offset register.
-fn slots(outs: &[&Output], with_h: bool) -> String {
-    let mut slots = BTreeSet::new();
-    for o in outs {
-        for e in &o.program.events {
-            if let Event::ToolChange { tool } = e {
-                let offset = tool.offset();
-                slots.insert((tool.number, (with_h && offset != tool.number).then_some(offset)));
-            }
-        }
-    }
+fn slots(tools: &[&ToolRef], with_h: bool) -> String {
+    let slots: BTreeSet<_> = tools.iter().map(|tool| {
+        let offset = tool.offset();
+        (tool.number, (with_h && offset != tool.number).then_some(offset))
+    }).collect();
     slots.into_iter().map(|(number, offset)| match offset {
         Some(offset) => format!("T{number}/H{offset}"),
         None => format!("T{number}"),
@@ -57,7 +52,7 @@ fn slots(outs: &[&Output], with_h: bool) -> String {
 
 /// What the export window says about the project's post before saving: its name, extension and line ending, and the warnings its
 /// capabilities call for (no arcs; a tool changer: check the rack and the measured offsets, with the slots the program uses; a spindle run
-/// by hand; no comments), and, for a tool changer whose tools are numbered by first use, that a split export numbers each file on its own.
+/// by hand; no comments), and, for a tool changer whose tools are numbered by first use, that multiple files are numbered individually.
 /// `outs`: the main program and the plug pieces' (as they are exported); `split`: the program is written as several files.
 pub fn export_info(data: &ProjectData, outs: &[&Output], split: bool) -> Result<ExportInfo, String> {
     let post = super::for_machine(&data.machine_or_default())?;
@@ -65,13 +60,13 @@ pub fn export_info(data: &ProjectData, outs: &[&Output], split: bool) -> Result<
     let mut warnings: Vec<String> = vec![];
     if c.arcs == ArcSupport::None { warnings.push(tr("This post has no arcs: circles and rounded corners are written as short straight moves.").into()); }
     if c.tool_change == ToolChangeMode::Atc {
-        let s = slots(outs, c.length_offset);
+        let tools: Vec<_> = outs.iter().flat_map(|out| out.program.tools_used()).map(|used| used.tool).collect();
+        let s = slots(&tools, c.length_offset);
         let what = if c.length_offset { tr("slots and measured length offsets") } else { tr("slots") };
         warnings.push(if s.is_empty() { tr_f("Tool changer: check the tool rack's {what} on the machine before you run it.", &[("what", &what)]) }
                       else { tr_f("Check the tool rack's {what} before running ({slots}).", &[("what", &what), ("slots", &s)]) });
-        // split files are generated one by one, so a tool numbered by first use can get another number in each file
-        let first_use = outs.iter().any(|o| o.program.events.iter().any(|e| matches!(e, Event::ToolChange { tool } if tool.from == NumberFrom::FirstUse)));
-        if split && first_use {
+        // Split files and separate pieces are generated individually and can reuse first-use numbers.
+        if (split || outs.len() > 1) && tools.iter().any(|tool| tool.from == NumberFrom::FirstUse) {
             warnings.push(tr("Some tools have no rack slot and are numbered by first use, and each file is numbered on its own: a tool can have another number in each file. Give them slots in the tool rack to keep one number.").into());
         }
     }
@@ -154,6 +149,11 @@ mod tests {
         assert_eq!(one.warnings, ["Check the tool rack's slots before running (T1, T2)."]);
         let split = export_info(&m, &[&out], true).unwrap();
         assert!(split.warnings.iter().any(|w| w.contains("numbered by first use")), "{:?}", split.warnings);
+        let files = crate::split::generate_files(&m, Units::Metric, crate::split::Split::PerOperation).unwrap();
+        let outputs: Vec<_> = files.iter().map(|file| &file.out).collect();
+        let multiple = export_info(&m, &outputs, false).unwrap();
+        assert!(multiple.warnings.iter().any(|w| w.ends_with("(T1).")), "{:?}", multiple.warnings);
+        assert!(multiple.warnings.iter().any(|w| w.contains("numbered by first use")), "{:?}", multiple.warnings);
         // Marlin runs no spindle; a post with no arcs says so
         let mut mar = g.clone();
         mar.machine.as_mut().unwrap().post = Some("builtin:marlin".into());
