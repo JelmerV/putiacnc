@@ -171,12 +171,22 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Esc clears"),
         Mode::Trim => if app.canvas.shapes.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
     } };
+    // while something is dragged, the keys that change the drag
+    let dragging = match app.canvas.drag {
+        Drag::Move { .. } => Some(tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")),
+        Drag::Rotate { .. } => Some(tr("Shift: turn in steps of 15°")),
+        Drag::Resize { .. } => Some(tr("Shift: keep proportions \u{b7} Alt: from the centre \u{b7} Ctrl: no snapping")),
+        Drag::Pivot | Drag::Clamp { .. } | Drag::Relief { .. } | Drag::Backdrop { .. } => Some(tr("Alt or Ctrl: no snapping")),
+        _ => None,
+    };
+    let dragging = dragging.or_else(|| matches!(app.canvas.node_drag, NodeDrag::Move { .. }).then(|| tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")));
+    let hint = dragging.unwrap_or(hint);
     if app.tools.trace.open || app.tools.clean.open { return; } // a dialog covers that part of the canvas
     let hint = if app.tools.array.open && app.tools.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
     let hint = if app.canvas.dyn_in.is_some() { tr("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels") } else { hint };
     // the navigation hint (selecting, moving, panning) can be hidden in Preferences; a tool's instructions always show
     let nav = matches!(app.canvas.mode, Mode::Select) && app.canvas.node_edit.is_none() && app.canvas.tab_edit.is_none() && !(app.tools.array.open && app.tools.array.picking) && app.canvas.dyn_in.is_none();
-    if nav && !app.ui.show_hints { return; }
+    if nav && dragging.is_none() && !app.ui.show_hints { return; }
     egui::Area::new(egui::Id::new("hint")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + Vec2::new(12.0, -28.0)).interactable(false).show(ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));
         // wrapped onto more lines in a narrow window, as in the 3D view (it grows upwards from the bottom of the drawing)
