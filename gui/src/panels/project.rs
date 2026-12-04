@@ -246,6 +246,41 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
 }
 
 pub fn left_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, false); }
+
+/// Design's drawing warnings (`checks::drawing`), at the top of the left panel: what is wrong with the drawing, known without a
+/// toolpath.
+fn drawing_warnings_card(ui: &mut Ui, found: &[putiacnc_core::checks::Finding]) {
+    use putiacnc_core::checks::Kind;
+    for f in found {
+        let level = if matches!(f.kind, Kind::NoOperation | Kind::EmptyOperation) { crate::app::Level::Info } else { crate::app::Level::Warning };
+        crate::msg::line(ui, level, &f.msg).on_hover_text(tr(f.kind.title()));
+    }
+    ui.add_space(4.0);
+}
+
+/// Operations' Machine & Stock chip: which machine and stock are on, in two lines, and *Edit in Design*. True when that is clicked.
+fn machine_stock_chip(ui: &mut Ui, d: &putiacnc_core::model::ProjectData, machine: &str) -> bool {
+    let st = &d.stock;
+    let size = format!("{} × {} × {}", crate::widgets::fmt_len(ui, st.w), crate::widgets::fmt_len(ui, st.h), crate::widgets::fmt_len(ui, st.t));
+    let material = putiacnc_core::feeds::material(&st.cut).map(|m| tr(m.label));
+    let z = super::ZMODES.iter().find(|(k, _)| *k == st.zm).map(|(_, l)| tr(l)).unwrap_or_default();
+    let mut edit = false;
+    egui::Frame::group(ui.style()).rounding(8.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.strong(if machine.is_empty() { tr("No machine") } else { machine });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                edit = ui.link(tr("Edit in Design")).on_hover_text(tr("Machine and stock are set in Design")).clicked();
+            });
+        });
+        let mut line = size;
+        if let Some(m) = material { line = format!("{line} · {m}"); }
+        if !z.is_empty() { line = format!("{line} · Z0 {z}"); }
+        ui.weak(line);
+    });
+    ui.add_space(4.0);
+    edit
+}
 /// The Operations tab of the right panel.
 pub fn ops_panel(ui: &mut Ui, app: &mut App) { project_panel(ui, app, true); }
 
@@ -261,13 +296,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         Vec::new()
     };
     let timings_ready=app.tp.state.output.is_some() && !app.gen_stale();
-    let vcarve_notes: Vec<_> = app.tp.state.output.as_ref().filter(|_| ops && timings_ready)
+    // each card shows its operation's notes (its warnings are in the warnings list; an empty operation says so itself)
+    let op_notes: Vec<(usize, String)> = app.tp.state.output.as_ref().filter(|_| ops && timings_ready)
         .into_iter().flat_map(|out| &out.notes)
-        .filter_map(|note| {
-            let (op, message) = note.strip_prefix("Op ")?.split_once(": ")?;
-            let index = op.parse::<usize>().ok()?.checked_sub(1)?;
-            (app.doc.data().ops.get(index)?.p.kind == "vcarve").then(|| (index, message.to_owned()))
-        }).collect();
+        .filter(|note| note.level == putiacnc_core::toolpath::NoteLevel::Info && note.code != putiacnc_core::toolpath::NoteCode::NoShapes)
+        .filter_map(|note| Some((note.op?, note.plain().to_owned()))).collect();
     let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}
     let mut saved_preset=None;
@@ -289,6 +322,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     };
     let mut mach_pick: Option<String> = None;
     let mut open_machines = false;
+    // the left panel of Operations: a Machine & Stock chip instead of the forms, and the Clamps; Design shows the drawing warnings
+    let in_ops = !ops && app.ui.step == crate::app::Step::Operations;
+    let drawing_warnings = (!ops && app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings());
+    let mut edit_in_design = false;
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
     let mut layer_pick: Option<i64> = None;
     // plug moved onto or off a separate piece: (pocket id, plug id, the piece)
@@ -296,7 +333,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the buttons that add operations stay put above the list; only the list scrolls
     let mut add_kind: Option<&str> = None;
     // the eye only changes the 3D preview, so it is only there while that tab is open
-    let in3d = app.ui.view_tab.has3d();
+    let in3d = app.ui.shows_3d();
     if ops {
         let d = app.doc.data();
         let sel = app.doc.selection();
@@ -368,7 +405,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let sel = &mut sel_copy;
         let App { doc, canvas: crate::app::CanvasState { tab_edit, overlays: crate::app::Overlays { clamps: show_clamps, .. }, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
-        if !ops {
+        if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) { drawing_warnings_card(ui, found); }
+        if !ops && !in_ops {
         ui.horizontal(|ui| {
             if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
             let w = (ui.available_width() - 11.0).max(80.0);
@@ -377,7 +415,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if name_changed { doc.set_name(&name); }
         });
         }
-        if !ops {
+        if in_ops { edit_in_design = machine_stock_chip(ui, doc.data(), &mach_name); }
+        if !ops && !in_ops {
         // ---- machine -----------------------------------------------------------------
         ui.separator();
         if crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
@@ -396,10 +435,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         }
         let (_, c) = doc.edit_continuous(None, |d| {
 
-        if !ops {
-        let (stock_w, frame_w) = stock_card(ui, d, &mut changed);
-        clamps_card(ui, d, show_clamps, stock_w, frame_w, &mut changed);
-        }
+        if !ops && !in_ops { let _ = stock_card(ui, d, &mut changed); }
+        // clamps hold the work down and change the toolpath's clearance: they sit beside the operations
+        if in_ops { let aw = ui.available_width(); clamps_card(ui, d, show_clamps, aw - 12.0, aw, &mut changed); }
         if ops {
         // ---- operations --------------------------------------------------------------
         // the operation list, its buttons row and the editor frame all share this width
@@ -1234,11 +1272,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if p.kind == "vcarve" {
-                    for (_, note) in vcarve_notes.iter().filter(|(index, _)| *index == i) {
-                        ui.weak(note);
-                    }
-                }
                 if p.depth > stock_t + 1e-6 && p.kind != "draw" {
                     ui.add_space(2.0);
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
@@ -1545,6 +1578,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             .tip(tr("The G-code uses the limited values. Change the limits in File → Machines, or the tool's values in the tool library."));
                     }
                 }
+                // the generator's notes on this operation come last: they arrive with the toolpath, and nothing above moves then
+                for (_, note) in op_notes.iter().filter(|(index, _)| *index == i) {
+                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap(true));
+                }
             });
             // the border is painted on the header's own width, so the two always match; the operation that owns the
             // selected shapes gets a stronger one in the text colour in its place
@@ -1592,11 +1629,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         if !ops {
         crate::layers::section(ui, d, edit_ver, &mut changed, &mut layer_pick);
         crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
-        imports_section(ui, d, sel, &mut group_act, &mut changed);
+        if !in_ops { imports_section(ui, d, sel, &mut group_act, &mut changed); }
         }
         });
         panel_changed = c;
     });
+    if edit_in_design {
+        // the stock card unfolds, so the click lands on what it named
+        let mut c = crate::widgets::sidebar_collapsed(ui.ctx());
+        c.retain(|k| k != "stock" && k != "machine");
+        crate::widgets::set_sidebar_collapsed(ui.ctx(), c);
+        let ctx = ui.ctx().clone();
+        app.run_action(&ctx, crate::app::actions::ActionId::StepDesign);
+    }
     let _ = changed;
     if panel_changed.any() { app.after_edit(&panel_changed); }
     if sel_copy != *app.doc.selection() { app.doc.set_selection(sel_copy); }

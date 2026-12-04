@@ -3,7 +3,7 @@
 **Status:** proposed implementation plan, not implemented  
 **Audit date:** 2026-12-03  
 **Baseline:** `main` at `4740b6b768700f66616767b55788ea8075413081` (after PR #53 and #54)  
-**Historical source:** `claude/wonderful-mendel-sm13k9` at `bd5faa4a325d01e4f722398be56d6c6e7ecbf095`  
+**Historical source:** `claude/wonderful-mendel-sm13k9` at `bd5faa4a325d01e4f722398be56d6c6e7ecbf095`, archived on `main` as [`archived-toolpath-architecture/`](../archived-toolpath-architecture/README.md) (the same skeleton; the spec differs only in its paths)  
 **Suggested location:** `docs/devlog/toolpath-architecture-followup/spec.md`
 
 ## 1. Decision and scope

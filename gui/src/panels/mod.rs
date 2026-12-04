@@ -1,7 +1,7 @@
 //! Side panels, toolbar and status bar.
 use putiacnc_core::i18n::{n_, tr, tr_f};
 use crate::csd::ShowFollowing;
-use crate::app::{fmt_time, Action, App, Level, RightTab};
+use crate::app::{fmt_time, Action, App, ExportTab, Level, Step};
 use eframe::egui::{self, Color32, Ui};
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
@@ -95,11 +95,13 @@ pub(super) fn combo_w(ui: &mut Ui, w: f32, id: &str, cur: &mut String, opts: &[(
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let theme = app.ui.theme;
-    crate::view3d::tabs_badged(ui, &theme, &mut app.ui.tab, &[(RightTab::Ops, tr("Operations"), 0), (RightTab::Gcode, tr("G-code"), 0), (RightTab::Info, tr("Notes"), 0)]);
+    // `Operations` has the operation cards; `Export` its three tabs
+    if app.ui.step != Step::Export { ops_panel(ui, app); return; }
+    crate::view3d::tabs_badged(ui, &theme, &mut app.ui.export_tab, &[(ExportTab::Export, tr("Export"), 0), (ExportTab::Gcode, tr("G-code"), 0), (ExportTab::Notes, tr("Notes"), 0)]);
     ui.separator();
-    if app.ui.tab == RightTab::Ops { ops_panel(ui, app); return; }
-    if app.ui.tab == RightTab::Info { if notes_panel(ui, &mut app.doc) { app.after_doc_edit(); } return; }
-    if app.ui.tab == RightTab::Gcode {
+    let tab = app.ui.export_tab;
+    if tab == ExportTab::Notes { if notes_panel(ui, &mut app.doc) { app.after_doc_edit(); } return; }
+    {
         let (d, n) = (app.doc.data().post_name(), app.doc.data().numbered());
         ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
         ui.add_space(4.0);
@@ -130,8 +132,11 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let first = cur.as_ref().map(|r| r.start);
     let scroll_to = if first != app.tp.state.gcode_seen { app.tp.state.gcode_seen = first; first } else { None };
     let mut clicked = None;
-    match (&app.tp.state.output, app.ui.tab) {
-        (Some(main), RightTab::Gcode) => {
+    let mut sheet = false;
+    let mut export_ops = app.export_ops();
+    let mut export_checks = ExportChecks::of(&app.tp, app.gen_stale());
+    match (&app.tp.state.output, tab) {
+        (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = app.tp.state.gcode_part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)).map_or(main, |pp| &pp.output);
             let several = !app.tp.state.pieces.is_empty();
             // what the program will do, in plain words; made again only when the G-code was
@@ -140,11 +145,14 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 let units = if app.ui.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
                 app.tp.state.summary = Some((key, putiacnc_core::summary::describe(app.doc.data(), o, units, app.tp.state.gcode_part > 0)));
             }
-            if let Some((_, rows)) = &app.tp.state.summary {
+            // the `Export` tab has what the program will do; the `G-code` tab its lines
+            if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
                 let warn_col = if ui.visuals().dark_mode { Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { Color32::from_rgb(0xb5, 0x83, 0x00) };
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
-                let cap = (ui.available_height() - 210.0).max(90.0);
+                let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical().id_source("gcode_summary_scroll").max_height(cap).auto_shrink([false, true]).show_following(ui, |ui| {
+                egui::CollapsingHeader::new(egui::RichText::new(tr("Operations")).strong()).id_source("export_ops").default_open(true).show(ui, |ui| { export_ops.show(ui); });
+                egui::CollapsingHeader::new(egui::RichText::new(tr("Checks and warnings")).strong()).id_source("export_checks").default_open(true).show(ui, |ui| { export_checks.show(ui, warn_col); });
                 egui::CollapsingHeader::new(egui::RichText::new(tr("What this will do")).strong()).id_source("gcode_summary").default_open(true).show(ui, |ui| {
                     let lw = rows.iter().map(|r| tw(ui, r.label)).fold(0.0_f32, f32::max);
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -159,7 +167,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     }
                 });
                 // what the generator chose or skipped, apart from the summary above (its warnings are in the warnings list)
-                let infos: Vec<&String> = o.notes.iter().filter(|n| !n.starts_with("⚠ ")).collect();
+                let infos: Vec<&str> = o.notes.iter().filter(|n| n.level == putiacnc_core::toolpath::NoteLevel::Info).map(|n| n.text.as_str()).collect();
                 if !infos.is_empty() {
                     ui.add_space(4.0);
                     ui.separator();
@@ -169,14 +177,22 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     });
                 }
                 });
-                ui.add_space(2.0);
-                ui.separator();
+            }
+            if tab == ExportTab::Gcode {
                 ui.label(egui::RichText::new(tr_f("G-code ({n} lines)", &[("n", &o.lines.len())])).strong());
                 ui.add_space(2.0);
             }
             // Copy / Export sit at the bottom; the G-code takes the rest of the height
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.add_space(8.0);
+                if tab == ExportTab::Export {
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                        let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
+                        if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
+                    });
+                    return;
+                }
                 ui.horizontal(|ui| {
                     if ui.button(tr("Copy")).on_hover_text(if several { tr("Copy the G-code shown to the clipboard") } else { tr("Copy the G-code to the clipboard") }).clicked() { copy = Some(o.gcode()); }
                     if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
@@ -205,12 +221,15 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 });
             });
         }
-        (_, RightTab::Ops | RightTab::Info) => {}
+        (_, ExportTab::Notes) => {}
         (None, _) if app.doc.data().ops.is_empty() => { ui.weak(tr("Add an operation to generate G-code.")); }
         (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
+    app.apply_export_ops(&export_ops);
+    if let Some(i) = export_checks.show { crate::checkui::show_in_3d(&app.tp, &mut app.ui, i); }
     if export { app.export_gcode_dialog(); }
+    if sheet { app.setup_sheet_dialog(); }
     if let Some(i) = clicked {
         app.ui.v3.part = app.tp.state.gcode_part;
         app.ui.v3.goto_line = Some(i);
@@ -348,3 +367,71 @@ pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {
 
 /// A number for a one-line summary: no trailing zeros.
 pub(super) fn fnum(v: f64) -> String { let t = format!("{:.1}", v); t.trim_end_matches('0').trim_end_matches('.').to_string() }
+
+/// The `Export` tab's list of operations: read-only names, cutters and times, each with its eye and Solo for the 3D view, and an edit
+/// button that goes to the operation's card in `Operations`.
+struct ExportOps { rows: Vec<(i64, String, String, f64, bool, bool)>, eye: Option<i64>, solo: Option<i64>, edit: Option<i64> }
+
+impl App {
+    /// The rows of the `Export` tab's operations list.
+    fn export_ops(&mut self) -> ExportOps {
+        let app = self;
+        let n = app.doc.data().ops.len();
+        let times: Vec<f64> = crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(|| vec![0.0; n], |t| t.ops.iter().map(|o| o.total()).collect());
+        let d = app.doc.data();
+        let rows = d.ops.iter().enumerate().map(|(k, o)| {
+            let tool = d.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.name.clone()).unwrap_or_default();
+            (o.id, format!("{}. {}", k + 1, putiacnc_core::objects::operation_name(o)), tool, times.get(k).copied().unwrap_or(0.0), d.hidden_ops.contains(&o.id), app.canvas.solo_op == Some(o.id))
+        }).collect();
+        ExportOps { rows, eye: None, solo: None, edit: None }
+    }
+
+    /// What was clicked in the `Export` tab's operations list.
+    fn apply_export_ops(&mut self, e: &ExportOps) {
+        if let Some(id) = e.eye { self.doc.toggle_hidden_op(id); }
+        if let Some(id) = e.solo { self.canvas.solo_op = if self.canvas.solo_op == Some(id) { None } else { Some(id) }; }
+        if let Some(id) = e.edit { self.doc.set_active_op(id); self.ui.show_operations(); }
+    }
+}
+
+impl ExportOps {
+    fn show(&mut self, ui: &mut Ui) {
+        if self.rows.is_empty() { ui.weak(tr("No operations yet: add them in Operations.")); return; }
+        for (id, name, tool, min, off, solo) in &self.rows {
+            ui.horizontal(|ui| {
+                let tip = if *off { tr("Hidden in the 3D preview. Click to show it") } else { tr("Shown in the 3D preview. Click to hide it") };
+                if crate::icons::small_icon_button(ui, if *off { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye }, true, tip).clicked() { self.eye = Some(*id); }
+                if crate::icons::small_toggle_button(ui, crate::icons::Icon::Solo, *solo, tr("Solo this operation in 2D and 3D; click again to show all")).clicked() { self.solo = Some(*id); }
+                let t = egui::RichText::new(name);
+                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate(true)).on_hover_text(tool.as_str());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::icons::small_icon_button(ui, crate::icons::Icon::ChevR, true, tr("Edit it in Operations")).clicked() { self.edit = Some(*id); }
+                    if *min > 0.0 { ui.weak(crate::app::fmt_time(*min)); }
+                });
+            });
+        }
+    }
+}
+
+/// The `Export` tab's checks: the warnings inline with *Show in 3D*, or a green line when there are none.
+struct ExportChecks { rows: Vec<(usize, Level, String, bool)>, done: bool, show: Option<usize> }
+
+impl ExportChecks {
+    fn of(tp: &crate::app::Toolpaths, stale: bool) -> Self {
+        let st = &tp.state;
+        let rows = st.checks.rows().enumerate().map(|(i, (_, f))| (i, if f.kind.about_clamps() { Level::Error } else { Level::Warning }, f.msg.clone(), f.mv.is_some())).collect();
+        ExportChecks { rows, done: !stale && st.output.is_some() && st.checks_ver == st.out_ver, show: None }
+    }
+    fn show(&mut self, ui: &mut Ui, _warn: Color32) {
+        if !self.done { ui.weak(tr("Checking the toolpath…")); return; }
+        if self.rows.is_empty() {
+            let green = if ui.visuals().dark_mode { Color32::from_rgb(0x8f, 0xd1, 0x7f) } else { Color32::from_rgb(0x2e, 0x7d, 0x32) };
+            ui.label(egui::RichText::new(tr("✔ No warnings: nothing too deep, outside the machine or in a clamp's way.")).color(green));
+            return;
+        }
+        for (i, level, msg, at) in &self.rows {
+            let r = crate::msg::line(ui, *level, &crate::widgets::localize(ui, msg));
+            if *at && r.interact(egui::Sense::click()).on_hover_text(tr("Show in 3D")).clicked() { self.show = Some(*i); }
+        }
+    }
+}

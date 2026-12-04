@@ -88,14 +88,14 @@ pub fn generate_parts_cached(
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
     // the plugs that have a piece are not in this part; drop the "no shapes" notes about them
-    out_main.notes.retain(|n| !ids.iter().any(|&k| *n == crate::toolpath::no_shapes_note(k)));
+    out_main.notes.retain(|n| !(n.code == crate::toolpath::NoteCode::NoShapes && n.op.is_some_and(|k| ids.contains(&k))));
     crate::summary::add_header(&mut out_main, &main, units, false);
     let mut parts = vec![PartOutput { piece: None, out: out_main }];
     for pj in pieces {
         if cancel.is_cancelled() { return Err(crate::toolpath::GenError::Cancelled); }
         let mut out = crate::toolpath::generate_cached(&pj.data, units, cache, cancel)?;
         // in a piece's job every other operation has no shapes: not worth a note
-        out.notes.retain(|n| !(crate::toolpath::is_no_shapes_note(n) && *n != crate::toolpath::no_shapes_note(pj.op_index)));
+        out.notes.retain(|n| !(n.code == crate::toolpath::NoteCode::NoShapes && n.op != Some(pj.op_index)));
         // the header says what this file is: the plug's piece, not "the stock"
         let replaces = pj.op_index_piece_same(data);
         // the comment is "(Stock ...)" or, in a post that writes "; " comments (Marlin), "; Stock ..."

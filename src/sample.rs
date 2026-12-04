@@ -528,7 +528,7 @@ mod tests {
         d.machine.as_mut().unwrap().rpm_max = Some(8000.0);
         d.ops[0].p.custom = Some(crate::model::CustomFeeds { rpm: Some(20000.0), feed: None, plunge: None, so: None });
         let o = generate(&d, Units::Metric).unwrap();
-        let held: Vec<&String> = o.notes.iter().filter(|n| n.contains("Custom feeds and speeds")).collect();
+        let held: Vec<&crate::toolpath::Note> = o.notes.iter().filter(|n| n.contains("Custom feeds and speeds")).collect();
         assert!(!held.is_empty(), "{:?}", o.notes);
         for n in o.notes.iter().filter(|n| n.contains('⚠')) { assert!(n.starts_with("⚠ "), "{n}"); }
     }

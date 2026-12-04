@@ -2,6 +2,15 @@
 
 The complete list of what the desktop app does. The README has the short version.
 
+- Three steps: the header's centred tabs `Design` · `Operations` · `Export` (also `Ctrl+1/2/3` and the View menu) replace the old
+  `2D design` / `2D + 3D` / `3D preview` tabs. `Design` has the drawing and the project panel; `Operations` has the drawing, both
+  panels and an optional `2D + 3D` split (bottom bar); `Export` has the 3D preview and a panel with the tabs `Export` (what the
+  program will do, Export G-code…, Setup sheet…), `G-code` and `Notes`. The header also has project-wide Undo/Redo, the project
+  name, a command palette button, the step's main action (Generate while the toolpaths update, Export G-code… in `Export`) and
+  toggles for the step's panels; on a narrow window these hide in that order, and the menus fold into `☰`. A drawing tool or key
+  used in another step switches to `Design`. Every menu item, palette command, shortcut and header button comes from one action
+  list (`gui/src/app/actions.rs`).
+
 - 2D design canvas: rectangles, ellipses, lines and polygons, SVG and DXF import (File → Import vectors), select / move / resize,
   snapping, undo and redo (Edit → Undo steps back through any change; the toolbar buttons only undo drawing changes), align to the stock and to each other, distribute (the Align button in the tool palette; it is greyed out until something is selected). The node tool (N, or double-click a
   shape) edits its points: drag, add, delete and simplify. Modify → Offset grows or shrinks

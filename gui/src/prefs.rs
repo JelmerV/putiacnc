@@ -45,7 +45,7 @@ pub struct Settings {
     pub window: Option<Win>,
     pub show_left: Option<bool>,
     pub show_right: Option<bool>,
-    pub right_tab: Option<String>,
+    pub export_tab: Option<String>,
     pub grid_on: Option<bool>,
     pub snap_on: Option<bool>,
     pub osnap_on: Option<bool>,
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn round_trip_and_recent_list() {
-        let mut s = Settings { snap_mm: Some(0.5), show_left: Some(false), right_tab: Some("gcode".into()), ..Default::default() };
+        let mut s = Settings { snap_mm: Some(0.5), show_left: Some(false), export_tab: Some("gcode".into()), ..Default::default() };
         s.window = Some(Win { w: 1000.0, h: 600.0, x: Some(10.0), y: None, maximized: true });
         let t: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(s, t);

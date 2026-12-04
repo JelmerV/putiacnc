@@ -1,6 +1,6 @@
 //! Window chrome state owned by `App.ui`: preferences, workspaces, theme, side panels, 3D view state,
 //! banners/notes, display units, open modal windows, and lifecycle flags.
-use crate::app::{session, Action, Dlg, Level, NoteUntil, RightTab};
+use crate::app::{session, Action, Dlg, ExportTab, Level, NoteUntil, Step};
 use std::collections::BTreeSet;
 
 /// Which of the app's own windows are open. Every field is a window (or the confirmation before one), and they are
@@ -52,13 +52,20 @@ pub struct Chrome {
     /// The Preferences choice of theme: "system", "light" or "dark".
     pub theme_mode: String,
 
+    /// Operations' Arrange toggle: shapes can be moved there while it is on (`workflow::canvas_policy`).
+    pub arrange: bool,
+
     // Layout, panels & 3D view
     pub show_left: bool,
     pub show_right: bool,
     /// Panels hidden for now because the window is too narrow for them (left, right); `show_left` / `show_right` keep what the user chose.
     pub squeezed: (bool, bool),
-    pub tab: RightTab,
-    pub view_tab: crate::view3d::ViewTab,
+    /// The step of the workflow (`Design`, `Operations`, `Export`): it decides the side panels and the central view.
+    pub step: Step,
+    /// The 3D preview beside or below the drawing in `Operations`.
+    pub ops_split: bool,
+    /// The tab of `Export`'s panel.
+    pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
     /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
     pub collapsed: BTreeSet<i64>,
@@ -151,11 +158,13 @@ impl Chrome {
             theme_job: None,
             theme_mode: "system".into(),
 
+            arrange: false,
             show_left: true,
             show_right: true,
             squeezed: (false, false),
-            tab: RightTab::Ops,
-            view_tab: crate::view3d::ViewTab::Design,
+            step: Step::Design,
+            ops_split: false,
+            export_tab: ExportTab::Export,
             v3: Default::default(),
             collapsed: BTreeSet::new(),
             op_sel: BTreeSet::new(),
@@ -226,4 +235,27 @@ impl Chrome {
     pub fn tool_speed_slot(&mut self) -> &mut usize {
         if self.disp_in { &mut self.tool_speed_in } else { &mut self.tool_speed_mm }
     }
+}
+
+impl Chrome {
+    /// True when the 3D preview is on screen: `Export`, or `Operations` with the split.
+    /// What the canvas may do in this step (`workflow::canvas_policy`).
+    pub fn canvas_policy(&self) -> putiacnc_core::workflow::CanvasPolicy { putiacnc_core::workflow::canvas_policy(self.step, self.arrange) }
+
+    pub fn shows_3d(&self) -> bool { self.step == Step::Export || self.split_3d() }
+    /// True when the 3D preview shares the window with the drawing (`Operations` with the split).
+    pub fn split_3d(&self) -> bool { self.step == Step::Operations && self.ops_split }
+    /// True when the 3D preview fills the window (`Export`).
+    pub fn only_3d(&self) -> bool { self.step == Step::Export }
+    /// The side panels on screen: the step's panels the user has not hidden.
+    pub fn panels(&self) -> (bool, bool) {
+        let (l, r) = putiacnc_core::workflow::panels(self.step);
+        (l && self.show_left, r && self.show_right)
+    }
+    /// Shows the operation cards: switches to `Operations` with its panel open.
+    pub fn show_operations(&mut self) { self.step = Step::Operations; self.show_right = true; }
+    /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
+    pub fn show_export_tab(&mut self, tab: ExportTab) { self.step = Step::Export; self.show_right = true; self.export_tab = tab; }
+    /// Shows the 3D preview, staying in place when it is already on screen.
+    pub fn show_in_3d(&mut self) { if !self.shows_3d() { self.step = Step::Export; } }
 }

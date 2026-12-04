@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{Action, App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
+use crate::app::{App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
 use crate::icons::{icon_button, Icon};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -31,8 +31,6 @@ pub(super) fn finish_poly(app: &mut App, close: bool) {
     if let Some(l) = shapes::new_poly(&pts, close, op) { app.add_loop(l); }
 }
 
-/// The command palette and toolbar share tool-switch cleanup.
-pub fn choose_tool(app:&mut App,mode:Mode){app.canvas.drag=Drag::None;set_mode(app,mode);}
 
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
@@ -40,84 +38,22 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Escape, physical_key: Some(Key::Escape), pressed: true, repeat: false, modifiers: Modifiers::NONE }));
     }
     if ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
-    let (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup) = ctx.input_mut(|i| {
-        let save_as = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
-        let save = i.consume_key(Modifiers::COMMAND, Key::S);
-        let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
-        let redo2 = i.consume_key(Modifiers::COMMAND, Key::Y);
-        let undo = i.consume_key(Modifiers::COMMAND, Key::Z);
-        let all = i.consume_key(Modifiers::COMMAND, Key::A);
-        let dup = i.consume_key(Modifiers::COMMAND, Key::D);
-        let ungroup = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::G);
-        let group = i.consume_key(Modifiers::COMMAND, Key::G);
-        let new = i.consume_key(Modifiers::COMMAND, Key::N);
-        let open = i.consume_key(Modifiers::COMMAND, Key::O);
-        let export = i.consume_key(Modifiers::COMMAND, Key::E);
-        let quit = i.consume_key(Modifiers::COMMAND, Key::Q);
-        let import = i.consume_key(Modifiers::COMMAND, Key::I);
-        (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup)
-    });
-    if save_as { app.save_as_dialog(); }
-    if new { app.request(Action::New); }
-    if open { app.open_dialog(); }
-    if import { app.import_dialog(); }
-    if export { app.export_gcode_dialog(); }
-    if quit { app.request(Action::Quit); }
-    if save { app.save(); }
-    if undo { app.do_undo(); }
-    if redo || redo2 { app.do_redo(); }
-    if ctx.input(|i| i.key_pressed(Key::F1)) { app.ui.win.shortcuts = !app.ui.win.shortcuts; }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.win.history = !app.ui.win.history; }
-    // F2 renames the selected object in the object list
-    if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(app.doc.data(), app.doc.selection()) == 1 {
-        if let Some(&id) = app.doc.selection().iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
-    }
-    if all {
-        let d = app.doc.data();
-        app.doc.set_selection(d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect());
-    }
-    if dup { app.duplicate_selection(); }
-    if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
-
+    // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
+    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows
     // while tabs are being placed the other shortcuts (and Del) are off; Esc ends the mode
     if app.canvas.tab_edit.is_some() {
         if ctx.input(|i| i.key_pressed(Key::Escape)) { app.canvas.tab_edit = None; }
         return;
     }
     if app.canvas.node_edit.is_some() { node_keys(ctx, app); return; }
-    // N: node tool (edits the points of the selected shape, or of the next one you click)
-    if ctx.input(|i| i.key_pressed(Key::N) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Node);
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::T) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Text);
-        // the key that opened the window must not be typed into it
-        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
-        app.tools.text.focus = true;
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::X) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Trim);
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::M) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Measure);
-        return;
-    }
-    let (v, l, r, e, pg, dp, del, esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
+    let (esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
         (
-            free && i.key_pressed(Key::V), free && i.key_pressed(Key::L), free && i.key_pressed(Key::R), free && i.key_pressed(Key::E), free && i.key_pressed(Key::P), free && i.key_pressed(Key::D),
-            free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),
             i.key_pressed(Key::Escape), i.key_pressed(Key::Enter), free && i.key_pressed(Key::C),
             i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight),
             i.modifiers.shift,
         )
     });
-    for (hit, m) in [(v, Mode::Select), (l, Mode::Line), (r, Mode::Rect), (e, Mode::Ellipse), (pg, Mode::Polygon), (dp, Mode::Point)] {
-        if hit { set_mode(app, m); }
-    }
     if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
         if enter { finish_poly(app, false); }
         else if c { finish_poly(app, true); }
@@ -134,10 +70,9 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() { app.doc.sel_mut().clear(); app.ui.op_sel.clear(); }
         else { app.canvas.mode = Mode::Select; }
     }
-    if del && app.canvas.poly.is_empty() { app.request_delete(); }
     let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
-    if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }
+    if (dx != 0.0 || dy != 0.0) && app.ui.canvas_policy().move_shapes { app.nudge(dx, dy); }
 }
 
 /// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
@@ -172,13 +107,19 @@ pub(super) fn zoom_centre(canvas: &mut crate::app::CanvasState, rect: Rect, f: f
 }
 
 impl App {
-    /// Pick a drawing tool, as the palette buttons and the Draw menu do.
-    pub fn choose_tool(&mut self, m: Mode) { set_mode(self, m); }
+    /// Pick a drawing tool, as the palette buttons, the Draw menu, the command palette and the tool keys do (a drag in progress
+    /// is dropped).
+    pub fn choose_tool(&mut self, m: Mode) { self.canvas.drag = Drag::None; set_mode(self, m); }
 }
 
 pub use self::backdrop::scale_dialog;
 pub fn canvas(ui: &mut Ui, app: &mut App) {
     let ctx = ui.ctx().clone();
+    // the step's rules: Operations draws nothing and moves nothing unless Arrange is on
+    let policy = app.ui.canvas_policy();
+    if !policy.draw && !matches!(app.canvas.mode, Mode::Select | Mode::Measure) { app.choose_tool(Mode::Select); }
+    if !policy.edit_points && app.canvas.node_edit.is_some() { app.canvas.node_edit = None; app.canvas.node_drag = NodeDrag::None; }
+    if !policy.tabs && app.canvas.tab_edit.is_some() { app.canvas.tab_edit = None; }
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
 let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
@@ -276,7 +217,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         Some(Mode::Select) => {
             if resp.drag_started_by(prim) {
                 let info = app.sel_info();
-                let sel_bb = info.bbox.filter(|_| info.handles_apply);
+                let sel_bb = info.bbox.filter(|_| info.handles_apply && policy.move_shapes);
                 let locked_sel = info.locked;
                 if let (Some(ps), Some(b), false, true) = (ctx.input(|i| i.pointer.press_origin()), sel_bb, locked_sel, app.canvas.rotate_mode) {
                     let pivot = app.canvas.rot_pivot.unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
@@ -317,25 +258,26 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                             if !app.doc.selection().contains(&h) { let sib = app.text_siblings(h); if !shift { app.doc.sel_mut().clear(); } app.doc.sel_mut().extend(sib); }
                             if let Some(b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
                                 // a locked drawing is selected but stays where it is
-                                app.canvas.drag = if app.sel_locked() { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
+                                // pick-safe (Operations without Arrange): the press selects and moves nothing
+                                app.canvas.drag = if app.sel_locked() || !policy.move_shapes { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
                             }
                         }
                         // empty space over the 3D model drags the model (Shift box-selects instead)
-                        None if !shift && clamp_at(app, w, tol).is_some() => {
+                        None if !shift && policy.clamps && clamp_at(app, w, tol).is_some() => {
                             let idx = clamp_at(app, w, tol).unwrap_or(0);
                             let cl = &app.doc.data().clamps[idx];
                             app.canvas.drag = Drag::Clamp { idx, start: w, orig: [cl.x, cl.y] };
                         }
-                        None if bd_press(app, &view, w, ctx.input(|i| i.pointer.press_origin()).unwrap_or_default(), shift) => {}
+                        None if policy.move_shapes && bd_press(app, &view, w, ctx.input(|i| i.pointer.press_origin()).unwrap_or_default(), shift) => {}
                         None => {
-                            let over_model = app.doc.data().relief.as_ref().filter(|_| !shift).filter(|r| { let (mw, mh) = r.size(); w[0] >= r.x && w[0] <= r.x + mw && w[1] >= r.y && w[1] <= r.y + mh }).map(|r| [r.x, r.y]);
+                            let over_model = app.doc.data().relief.as_ref().filter(|_| !shift && policy.move_shapes).filter(|r| { let (mw, mh) = r.size(); w[0] >= r.x && w[0] <= r.x + mw && w[1] >= r.y && w[1] <= r.y + mh }).map(|r| [r.x, r.y]);
                             app.canvas.drag = match over_model { Some(orig) => Drag::Relief { start: w, orig }, None => Drag::Box { start: w } };
                         }
                     }
                 }
             }
             // the start marker of a profile's shape is grabbed before anything under it
-            if resp.drag_started_by(prim) {
+            if resp.drag_started_by(prim) && policy.start_points {
                 if let Some(id) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { id }; }
             }
             if resp.dragged_by(prim) {
@@ -615,13 +557,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         else if matches!(app.canvas.drag, Drag::BackdropSize { .. }) { ctx.set_cursor_icon(egui::CursorIcon::ResizeNeSw); }
         else if matches!(app.canvas.drag, Drag::Move { .. }) { ctx.set_cursor_icon(egui::CursorIcon::AllScroll); }
         else if let Drag::Clamp { idx, .. } = &app.canvas.drag { clamp_hot = Some(*idx); ctx.set_cursor_icon(egui::CursorIcon::Grabbing); }
-        else if matches!(app.canvas.drag, Drag::None) && resp.hovered() && hover_w.and_then(|w| clamp_at(app, w, tol)).is_some() {
+        else if matches!(app.canvas.drag, Drag::None) && resp.hovered() && policy.clamps && hover_w.and_then(|w| clamp_at(app, w, tol)).is_some() {
             clamp_hot = hover_w.and_then(|w| clamp_at(app, w, tol));
             ctx.set_cursor_icon(egui::CursorIcon::Grab);
         }
         else if matches!(app.canvas.drag, Drag::None) {
             let info = app.sel_info();
-            let sel_bb = info.bbox.filter(|_| info.handles_apply);
+            let sel_bb = info.bbox.filter(|_| info.handles_apply && policy.move_shapes);
             let mut on_handle = false;
             if let (Some(ps), Some(b)) = (ctx.input(|i| i.pointer.latest_pos()), sel_bb) {
                 if app.canvas.rotate_mode {
@@ -896,7 +838,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                 if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, faint, 4.0, 4.0)); }
             }
         }
-        if app.canvas.mode == Mode::Select && sel_info.handles_apply && app.canvas.rotate_mode {
+        if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes && app.canvas.rotate_mode {
             // rotate handles: a round handle with a turning arrow on each corner, and the centre of rotation
             let acc = Stroke::new(1.5_f32, th.accent);
             for h in [0usize, 2, 4, 6] {
@@ -917,7 +859,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             painter.circle_stroke(pv, 5.0, acc);
             painter.line_segment([pv - Vec2::new(8.0, 0.0), pv + Vec2::new(8.0, 0.0)], acc);
             painter.line_segment([pv - Vec2::new(0.0, 8.0), pv + Vec2::new(0.0, 8.0)], acc);
-        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply {
+        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes {
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
@@ -1055,6 +997,19 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
 
     if app.canvas.overlays.toolpath {crate::cutcues::draw(&painter,&view,app);}
     if app.canvas.overlays.toolpath { updating_badge(&painter, &mut app.tp, &app.doc, rect, th.accent); }
+    // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
+    if app.ui.step == crate::app::Step::Design {
+        let found = app.drawing_findings();
+        let mut placed: Vec<Pos2> = Vec::new();
+        for f in found.iter().filter(|f| f.kind != putiacnc_core::checks::Kind::EmptyOperation && f.kind != putiacnc_core::checks::Kind::StockExceedsMachine) {
+            let level = if f.kind == putiacnc_core::checks::Kind::NoOperation { crate::app::Level::Info } else { crate::app::Level::Warning };
+            // two findings about the same shape stand side by side
+            let mut c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
+            while placed.iter().any(|p| p.distance(c) < 16.0) { c.x += 18.0; }
+            placed.push(c);
+            if rect.contains(c) { crate::msg::paint_sign(&painter, c, level, crate::msg::colour(level, dark)); }
+        }
+    }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
     crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
@@ -1593,6 +1548,8 @@ fn draw_toolpath_runs(
 /// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
 /// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
 fn updating_badge(painter: &egui::Painter, tp: &mut Toolpaths, doc: &Document, rect: Rect, accent: Color32) {
+    // paused in Design: nothing is updating
+    if tp.jobs.gen_job.is_none() { return; }
     let key = egui::Id::new("stale_since");
     let ctx = painter.ctx();
     let stale = tp.stale_ops(doc).filter(|s| !s.is_empty());
@@ -1639,6 +1596,33 @@ mod interaction_tests {
             self.frame(vec![egui::Event::PointerMoved(end)],modifiers);
             self.frame(vec![egui::Event::PointerButton {pos:end,button:PointerButton::Primary,pressed:false,modifiers}],Modifiers::NONE);
         }
+    }
+    #[test]
+    fn operations_picks_without_moving_until_arrange_is_on() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let id = r.app.doc.data().loops[0].id;
+        let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        let before = bb(&r);
+        // the left edge (world x 150, y 200) is at screen (308, 308)
+        let (a, b) = (Pos2::new(308.0,308.0), Pos2::new(368.0,308.0));
+        r.app.ui.step = crate::app::Step::Operations;
+        r.app.canvas.mode = Mode::Rect;
+        r.drag(a, b, Modifiers::NONE);
+        assert_eq!(r.app.canvas.mode, Mode::Select, "no drawing tool in Operations");
+        assert_eq!(r.app.doc.data().loops.len(), 1, "nothing drawn");
+        assert!(r.app.doc.selection().contains(&id), "the press selected the shape");
+        assert_eq!(bb(&r), before, "and moved nothing");
+        // a handle of the selection does not resize it either
+        r.drag(Pos2::new(308.0,208.0), Pos2::new(280.0,180.0), Modifiers::NONE);
+        assert_eq!(bb(&r), before, "no handles in Operations");
+        r.app.ui.arrange = true;
+        r.drag(a, b, Modifiers::NONE);
+        assert!((bb(&r)[0] - before[0] - 30.0).abs() < 0.01, "Arrange moves it: {:?}", bb(&r));
+        r.app.ui.step = crate::app::Step::Design;
+        r.app.ui.arrange = false;
+        r.drag(b, a, Modifiers::NONE);
+        assert!((bb(&r)[0] - before[0]).abs() < 0.01, "Design moves it: {:?}", bb(&r));
     }
     #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {

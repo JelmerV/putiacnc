@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(tools.len(), 1, "{tools:?}");
         assert!(tools[0].contains("2 mm"), "{tools:?}");
         assert!(o.moves.iter().any(|m| m.cut && m.alt));
-        let n: Vec<&String> = o.notes.iter().filter(|n| n.contains("whole pocket is cut with the Corners tool")).collect();
+        let n: Vec<&crate::toolpath::Note> = o.notes.iter().filter(|n| n.contains("whole pocket is cut with the Corners tool")).collect();
         assert_eq!(n.len(), 1, "{:?}", o.notes);
         assert!(n[0].contains("about 4 mm") && n[0].contains("2 mm flat end mill"), "{}", n[0]);
         // the information is not a warning

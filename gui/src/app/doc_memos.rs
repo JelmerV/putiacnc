@@ -37,6 +37,8 @@ impl PartialEq<(u64, &BTreeSet<u64>)> for SelKey {
 pub struct DocMemos {
     pub sel_memo: crate::memo::Memo<SelKey, Arc<SelInfo>>,
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
+    /// `checks::drawing`, keyed by `edit_ver`.
+    pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<putiacnc_core::checks::Finding>>>,
 }
 
 fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
@@ -76,6 +78,12 @@ impl App {
     pub fn total_object_count(&mut self) -> usize {
         let (doc, memos) = (&self.doc, &mut self.memos);
         *memos.obj_count_memo.get(doc.edit_ver(), || ProjectData::object_count(&doc.data().loops))
+    }
+
+    /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.
+    pub fn drawing_findings(&mut self) -> Arc<Vec<putiacnc_core::checks::Finding>> {
+        let (doc, memos) = (&self.doc, &mut self.memos);
+        Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || Arc::new(putiacnc_core::checks::drawing(doc.data()))))
     }
 }
 

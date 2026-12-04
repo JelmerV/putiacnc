@@ -27,7 +27,7 @@ pub fn project_for_tests() -> App { project() }
 
 fn project() -> App {
     let mut a = App::new(None);
-    a.ui.tab = crate::app::RightTab::Ops;
+    a.ui.step = crate::app::Step::Operations;
     a.edit(None, |d| { d.loops.clear(); });
     a.edit(None, |d| { d.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1)); });
     a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
@@ -189,7 +189,8 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-    fn first_shape(a: &mut App) { let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
+    // point editing is a Design tool (`workflow::canvas_policy`)
+    fn first_shape(a: &mut App) { a.ui.step = crate::app::Step::Design; let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -243,7 +244,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),
         ("tool library", |a| a.ui.win.tools = true),
-        ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
+        ("text", |a| { a.ui.step = crate::app::Step::Design; a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
             a.tp.state.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);
@@ -304,10 +305,10 @@ fn every_dialog_is_laid_out_properly() {
 fn long_names_do_not_run_out_of_the_panels() {
     let long = "75739279-nature-4-elements-circle-line-logo-sign-water-fire-earth-air-on-dark-background-and-then-some-more-words".to_string();
     let mut problems = vec![];
-    for (tab, tname) in [(crate::app::RightTab::Ops, "ops"), (crate::app::RightTab::Gcode, "gcode"), (crate::app::RightTab::Info, "notes")] {
+    for (tab, tname) in [(crate::app::ExportTab::Export, "ops"), (crate::app::ExportTab::Export, "export"), (crate::app::ExportTab::Gcode, "gcode"), (crate::app::ExportTab::Notes, "notes")] {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
-            a.ui.tab = tab;
+            if tname == "ops" { a.ui.step = crate::app::Step::Operations; } else { a.ui.show_export_tab(tab); }
             a.doc.set_name(&long);
             a.edit(None, |d| { d.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None }); });
             a.edit(None, |d| { for l in d.loops.iter_mut() { l.grp = Some(77); } });
@@ -324,7 +325,8 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                if t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
+                // Export has no left panel: the 3D view's hint line starts at the window edge there
+                if tname == "ops" && t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
                 // (the project name field and a ruler's number are clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty() || t.clip.width() < 1.0 || t.rect.min.y < 70.0 || t.text.starts_with('(') || t.text.parse::<f64>().is_ok() { continue; }
                 if t.rect.max.x > t.clip.max.x + 0.75 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} runs out of its panel ({:.0} > {:.0})", t.text.chars().take(40).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x, t.clip.max.x)); }

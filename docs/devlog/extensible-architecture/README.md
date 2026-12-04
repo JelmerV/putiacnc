@@ -9,14 +9,16 @@ persistence boundary, and one required crate boundary (`putia-verify` reading G-
 dependency graph. It builds on the strategy/post registries, `Job<T>`, `ToolWindows` and the three-step `Document`, and
 replaces none of them.
 
-**Status: proposed; not started.** Every phase is blocked on its P0 prerequisite. Three-step phases 0–1 are on `main`
-(`54b9401`); phase 2 (`Document` in the core) is written on `feat/three-step-phase2` (`f84dad7`: `Document` in the core,
-every GUI edit routed through it) but not merged, and phases 3 onward are open. So this sprint starts only after the
-three-step sprint is finished. See the spec's §2 and §12: one phase per session, no concurrent agents on `Document`,
+**Status: proposed; not started.** Every phase is blocked on its P0 prerequisite. Three-step phases 0–4 are on `main`:
+- phases 0–1 (`54b9401`, #50);
+- phase 2, `Document` in the core (#55);
+- phases 3–4, the three-step shell, the action list and stage ergonomics (#59).
+
+Phases 5 onward are open, so this sprint starts only after the three-step sprint is finished. See the spec's §2 and §12: one phase per session, no concurrent agents on `Document`,
 history, the model or settings serialization.
 
 Prerequisites (see [spec §2](spec.md#2-preconditions-and-sequencing)):
-- [three-step-workflow](../three-step-workflow/README.md) phases 2–10 (**open**; phase 2 on `feat/three-step-phase2`, phases 3–10 next);
+- [three-step-workflow](../three-step-workflow/README.md) phases 5–11 (**open**; phases 0–4 done: #50, #55, #59);
 - [app-architecture](../app-architecture/README.md) 0–6 and [toolpath-pipeline](../toolpath-pipeline/README.md) 0–5 (**done**).
 
 [Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.

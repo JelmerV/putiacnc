@@ -9,7 +9,7 @@ fn project() -> putiacnc_core::model::ProjectFile {
 
 fn gcode(p: &putiacnc_core::model::ProjectFile) -> (Vec<String>, Vec<String>) {
     let o = generate(&p.data, Units::Metric).unwrap();
-    (o.lines, o.notes)
+    (o.lines, o.notes.into_iter().map(|n| n.text).collect())
 }
 
 #[test]

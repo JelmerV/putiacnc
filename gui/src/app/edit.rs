@@ -40,6 +40,8 @@ impl App {
         self.clear_fixed_notes();
         self.note_empty_ops();
         self.tp.state.gen_pending = true;
+        // Design pauses generation: the running job is out of date, and the next one waits until the user leaves Design
+        if !self.wants_toolpaths() { self.cancel_generation(); }
     }
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).

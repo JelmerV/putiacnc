@@ -5,6 +5,23 @@ impl App {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
     pub fn gen_stale(&self) -> bool { self.tp.gen_stale() }
 
+    /// Whether toolpaths are worked out now: in `Operations` and `Export` (`workflow::generates`), and while the export window waits
+    /// for them. `Design` pauses generation, so sketching costs nothing.
+    pub fn wants_toolpaths(&self) -> bool { putiacnc_core::workflow::generates(self.ui.step) || self.ui.win.export }
+
+    /// The toolpaths are out of date and wait for the user to leave `Design` (or to export).
+    pub fn gen_deferred(&self) -> bool { self.tp.state.gen_pending && self.tp.jobs.gen_job.is_none() && !self.wants_toolpaths() }
+
+    /// A toolpath is being worked out (or starts on the next frame).
+    pub fn gen_running(&self) -> bool { self.tp.jobs.gen_job.is_some() || (self.tp.state.gen_pending && self.wants_toolpaths()) }
+
+    /// Stops a running generation without starting another (an edit in `Design`): its result would be out of date anyway.
+    pub fn cancel_generation(&mut self) {
+        if let Some(cancel) = self.tp.jobs.gen_cancel.take() { cancel.cancel(); }
+        self.tp.jobs.gen_job = None;
+        self.tp.jobs.gen_started = None;
+    }
+
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
     /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     pub fn stale_ops(&mut self) -> Option<std::collections::BTreeSet<usize>> { self.tp.stale_ops(&self.doc) }
@@ -158,4 +175,62 @@ impl App {
         }
     }
 
+}
+
+#[cfg(test)]
+mod paused_tests {
+    use crate::app::{App, Step};
+    use eframe::egui;
+
+    fn frame(a: &mut App, ctx: &egui::Context) {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), ..Default::default() };
+        let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
+    }
+
+    #[test]
+    fn design_pauses_generation_and_operations_starts_it() {
+        let ctx = egui::Context::default();
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.finish_generation();
+        assert!(a.tp.state.output.is_some() && !a.gen_stale());
+        a.ui.step = Step::Operations;
+        a.edit(None, |d| d.stock.w += 1.0);
+        frame(&mut a, &ctx);
+        assert!(a.tp.jobs.gen_job.is_some(), "Operations works the toolpath out");
+        // an edit in Design stops the running job, and no new one starts however many frames go by
+        a.ui.step = Step::Design;
+        assert!(a.drawing_findings().is_empty());
+        for k in 0..3 {
+            a.edit(None, |d| d.loops[0].pts.iter_mut().step_by(2).for_each(|x| *x += 300_000 + k));
+            assert!(a.tp.jobs.gen_job.is_none(), "the edit stopped the job (edit {k})");
+            frame(&mut a, &ctx);
+            assert!(a.tp.jobs.gen_job.is_none(), "no job in Design (edit {k})");
+        }
+        assert!(a.gen_deferred() && !a.gen_running());
+        let found = a.drawing_findings();
+        assert!(found.iter().any(|f| f.kind == putiacnc_core::checks::Kind::OutsideStock), "the drawing warnings follow the edits: {found:?}");
+        // entering Operations starts one at once
+        a.ui.step = Step::Operations;
+        frame(&mut a, &ctx);
+        assert!(a.tp.jobs.gen_job.is_some() && !a.gen_deferred(), "one job on entering Operations");
+        a.finish_generation();
+        assert!(!a.gen_stale());
+    }
+
+    #[test]
+    fn export_from_design_works_the_toolpath_out() {
+        let ctx = egui::Context::default();
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.finish_generation();
+        a.ui.step = Step::Design;
+        a.edit(None, |d| d.stock.t += 1.0);
+        frame(&mut a, &ctx);
+        assert!(a.gen_deferred());
+        assert!((crate::app::actions::action(crate::app::actions::ActionId::SetupSheet).why)(&a).is_none(), "Setup sheet can start the paused toolpath");
+        a.ui.win.export = true;
+        frame(&mut a, &ctx);
+        assert!(a.tp.jobs.gen_job.is_some(), "the export window waits for a toolpath, so it starts one");
+    }
 }
