@@ -2,7 +2,7 @@
 
 [Index](README.md) · [Specification](spec.md) · [Previous: phase 4](phase-4-stages.md)
 
-**Status: done, on branch `feat/three-step-phase5` (PR pending review).**
+**Status: done, on branch `feat/three-step-phase5`, in review.**
 
 The operation card stops deciding things. An operation's kind is an enum in the core (`OpKind`), and every rule the card held
 lives in one table in `src/opkind.rs`:
@@ -102,7 +102,23 @@ is unchanged, and so is every G-code golden.
 
 ## Verification
 
-RESULTS
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: clean.
+- `cargo test --locked --workspace --no-fail-fast`: 1229 passed, 15 ignored, one failure:
+  `panels::bottom::bar_tests::the_bottom_bars_fit_in_every_step` ("Copy" runs into the G-code line "G4 P2" in Export, split view).
+  It passed three times out of three on its own. The test draws 4 frames and the Export view differs depending on whether the
+  background generation has finished by then, which it may not have under the load of the full parallel run. It touches no card
+  code; it is a timing-dependent test, not a result of this phase.
+- The dialog audit (`gui/src/audit.rs`), mm and inches, including the card-border test over every kind: passed in that run.
+  `layout_tests` now runs all 11 kinds.
+- Goldens: `git diff --stat origin/main -- tests/golden tests/data examples/projects` shows only the new fixture. `tests/golden.rs`
+  passed, so every G-code golden is byte-identical.
+- The projects load: `putia-gcode` on all 14 `tests/data/*.project.json` and `examples/projects/oval-sign.project.json` exits 0;
+  the oval sign gives its two V-carve depth notes as before. The sample tests (`sample::tests`, including the JSON round trip of
+  every sample) passed. `OpKind` writes the same strings (`kinds_round_trip_through_their_strings`), so the sample JSON is
+  unchanged.
+- Screenshots: every kind's card, open in the Operations step (`PUTIACNC_OP=1..11`, a project with one operation of each kind,
+  1920×1080, the right panel cropped), was taken with the phase 4 binary and with this one, in mm and in inches. All 22 pairs
+  are identical pixel for pixel (`compare -metric AE` gives 0).
 
 ## Open problems carried forward
 
