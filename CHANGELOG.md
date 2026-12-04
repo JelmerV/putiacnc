@@ -3,6 +3,14 @@
 This fork's releases, newest first. PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+### Designing and editing
+
+- **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
+  (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
+  points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.
+
 ## 0.8.0
 
 The G-code is now written by a post processor that belongs to the machine, machines with a tool changer get a tool rack, and

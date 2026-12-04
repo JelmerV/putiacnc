@@ -2,7 +2,7 @@
 
 [Index](README.md) · [Specification](spec.md) · [Previous: phase 4](phase-4-stages.md)
 
-**Status: done, on branch `feat/three-step-phase5`, in review.**
+**Status: done, merged to `main` in #60.**
 
 The operation card stops deciding things. An operation's kind is an enum in the core (`OpKind`), and every rule the card held
 lives in one table in `src/opkind.rs`:

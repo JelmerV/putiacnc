@@ -342,6 +342,18 @@ impl App {
         });
     }
 
+    /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last
+    /// spacing; the copy becomes the selection (Modify menu, right-click menu, palette).
+    pub fn mirror_copy_selection(&mut self, left_right: bool) {
+        let sel = self.doc.selection().clone();
+        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() { return; }
+        self.canvas.rotate_mode = false;
+        let gap = if left_right { self.tools.array.gap_x } else { self.tools.array.gap_y };
+        let label = if left_right { tr("Mirror-copy left to right") } else { tr("Mirror-copy top to bottom") };
+        let fresh = self.edit(Some(label), |d| shapes::mirror_copy_selection(d, &sel, left_right, gap));
+        if !fresh.is_empty() { self.doc.set_selection(fresh.into_iter().collect()); }
+    }
+
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
     pub fn rotate_selection_by(&mut self, deg: f64) {
         if self.doc.selection().is_empty() || self.sel_locked() { return; }
@@ -473,5 +485,28 @@ mod duplicate_tests {
         a.nudge(5.0,0.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
+    }
+
+    #[test]
+    fn mirror_copy_places_the_copy_at_the_array_spacing_selects_it_and_undoes_in_one_step() {
+        let ctx = eframe::egui::Context::default();
+        let mut a = App::new(None);
+        a.edit(None, |d| d.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)]);
+        let orig = a.doc.data().loops[0].id;
+        a.doc.set_selection([orig].into_iter().collect());
+        a.tools.array.gap_x = 7.0;
+        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
+        assert_eq!(a.doc.data().loops.len(), 2);
+        let copy = a.doc.data().loops[1].id;
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
+        assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap(), [37.0, 20.0, 57.0, 60.0]);
+        a.run_action(&ctx, crate::app::actions::ActionId::Undo);
+        assert_eq!(a.doc.data().loops.len(), 1, "one undo step takes the copy away");
+        // a locked selection: the action is greyed out and makes nothing
+        a.edit(None, |d| d.loops[0].lock = true);
+        a.doc.set_selection([orig].into_iter().collect());
+        assert!((crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a).is_some());
+        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyY);
+        assert_eq!(a.doc.data().loops.len(), 1);
     }
 }

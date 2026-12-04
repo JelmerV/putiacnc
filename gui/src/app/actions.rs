@@ -21,7 +21,7 @@ pub enum ActionId {
     // Draw
     ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
     // Modify
-    MirrorX, MirrorY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
+    MirrorX, MirrorY, MirrorCopyX, MirrorCopyY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
     // Generate
     GenBox, GenRelief, Surface, SampleNamePlate, SampleBox, SampleRelief, SampleShapedRelief, SampleOval,
     // Operations
@@ -113,6 +113,7 @@ fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() { return Some(tr("Select a shape first").into()); }
     a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
 }
+fn editable_why(a: &App) -> Option<String> { some(putiacnc_core::why::editable(a.doc.data(), a.doc.selection())) }
 fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
     some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
@@ -218,6 +219,8 @@ pub static ACTIONS: &[Action] = &[
     // Modify
     act!(MirrorX, n_("Mirror horizontally"), Modify, Any, keys: [], palette: Some("flip horizontal x"), why: free_why, run: |a, _| a.mirror_selection(true), short: n_("Left to right")),
     act!(MirrorY, n_("Mirror vertically"), Modify, Any, keys: [], palette: Some("flip vertical y"), why: free_why, run: |a, _| a.mirror_selection(false), short: n_("Top to bottom")),
+    act!(MirrorCopyX, n_("Mirror-copy horizontally"), Modify, Any, keys: [], palette: Some("flip copy duplicate horizontal x symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(true), short: n_("Copy left to right"), tip: n_("A mirrored copy beside the selection, at the Array tool's spacing")),
+    act!(MirrorCopyY, n_("Mirror-copy vertically"), Modify, Any, keys: [], palette: Some("flip copy duplicate vertical y symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(false), short: n_("Copy top to bottom"), tip: n_("A mirrored copy above the selection, at the Array tool's spacing")),
     act!(RotateCcw, n_("Rotate 90° counter-clockwise"), Modify, Any, keys: [], palette: Some("turn left"), why: free_why, run: |a, _| a.rotate_selection_by(90.0), short: n_("90° counter-clockwise")),
     act!(RotateCw, n_("Rotate 90° clockwise"), Modify, Any, keys: [], palette: Some("turn right"), why: free_why, run: |a, _| a.rotate_selection_by(-90.0), short: n_("90° clockwise")),
     act!(RotateAny, n_("Rotate by any angle…"), Modify, Any, keys: [], palette: Some("turn angle"), why: free_why, run: |a, _| a.start_rotate(), short: n_("Any angle…")),

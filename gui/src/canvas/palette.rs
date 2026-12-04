@@ -259,11 +259,8 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             ui.separator();
             if !locked {
                 let short = |id| tr(action(id).short.unwrap_or(action(id).label));
-                match submenu(ctx, ui, "mirror", tr("Mirror"), &[short(A::MirrorX), short(A::MirrorY)]) {
-                    Some(0) => { app.run_action(ctx, A::MirrorX); close = true; }
-                    Some(1) => { app.run_action(ctx, A::MirrorY); close = true; }
-                    _ => {}
-                }
+                let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
+                if let Some(k) = submenu(ctx, ui, "mirror", tr("Mirror"), &mirrors.map(short)) { app.run_action(ctx, mirrors[k]); close = true; }
                 // with more than one layer: move the selection to one of them
                 let layers: Vec<(i64, String)> = app.doc.data().all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
                 if layers.len() > 1 {
