@@ -15,7 +15,7 @@ operation cards ask a settings table in the core. Live grid arrays (#19) and Par
 for manufacturing and `expand::for_display` for 2D display/picking). Operations by layer, the LightBurn way, is an optional last
 phase.
 
-**Status: phases 0–3 done (phase 3 in review, #57, stacked on #55); phase 4 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
+**Status: phases 0–4 done (phases 3 and 4 in review, stacked on #55: #57, then phase 4); phase 5 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
 section is each phase session's work list.
 
 Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
@@ -40,7 +40,7 @@ Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 | 10: polish | Narrow header (`☰` below about 760 px, one row down to 680 px, Italian), the tour, palette and shortcuts complete, Italian translations, full sweep, `audit`, `fuzz`, `ARCHITECTURE.md` | | CI and `shot-sweep.py` clean; no missing translations or tips | open |
 | 11: operations by layer (optional) | `OpParams.layers`: an operation also cuts everything on its layers; the Layers list and card row in `Operations` | | `opt-layer-op`; no existing golden changed | open (may move to the next sprint) |
 
-Next: phase 4 (stage ergonomics).
+Next: phase 5 (cards ask the core).
 
 ## Decisions
 
