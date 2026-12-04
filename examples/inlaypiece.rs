@@ -13,7 +13,7 @@ fn main() {
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
-    shapes::add_operation(d, &sel, "inlay");
+    shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..pieces::default_piece(&d.stock) };
     shapes::put_plug_on_piece(d, pocket, plug, Some(piece));

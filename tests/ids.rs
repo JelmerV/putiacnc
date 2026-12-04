@@ -131,7 +131,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Create an outside operation and place a manual tab on a shape
                 5 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    shapes::add_operation(&mut d, &BTreeSet::from([id]), "outside");
+                    shapes::add_operation(&mut d, &BTreeSet::from([id]), putiacnc_core::opkind::OpKind::Outside);
                     if let Some(op) = d.ops.last_mut() {
                         op.p.tabs = true;
                         let b = shapes::bbox(d.loops.iter().find(|l| l.id == id).unwrap()).unwrap();

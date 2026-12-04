@@ -19,7 +19,7 @@ fn an_outside_profile_of_a_big_ellipse_stays_one_radius_from_it_along_every_chor
         d.loops.push(shapes::new_ellipse(a, b, 0));
         putiacnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        shapes::add_operation(&mut d, &sel, "outside");
+        shapes::add_operation(&mut d, &sel, putiacnc_core::opkind::OpKind::Outside);
         d.ops[0].p.depth = 3.0;
         d.ops[0].p.pass_depth = Some(2.0);
         d.ops[0].p.tool = d.tools.iter().find(|t| (t.dia - 6.0).abs() < 0.01).expect("a 6 mm tool").id.clone();

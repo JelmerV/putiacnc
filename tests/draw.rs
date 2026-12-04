@@ -114,7 +114,7 @@ fn a_pen_and_a_cutter_do_not_mix_in_one_operation() {
     assert!(e.contains("Operation 1") && e.contains("pen"), "{e}");
     // cut with a pen
     let mut g = pen_project();
-    g.data.ops[1].p.kind = "outside".into();
+    g.data.ops[1].p.kind = putiacnc_core::opkind::OpKind::Outside;
     g.data.ops[1].p.depth = 1.0;
     let e = generate(&g.data, Units::Metric).unwrap_err();
     assert!(e.contains("Operation 2") && e.contains("Draw"), "{e}");
@@ -129,9 +129,9 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
     let n = f.data.loops.len();
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     let o = f.data.ops.last().unwrap();
-    assert_eq!(o.p.kind, "draw");
+    assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Draw);
     assert_eq!(o.p.tool, pen.id, "a new Draw operation takes a pen");
     assert_eq!(o.p.depth, 0.0);
     let l = generate(&f.data, Units::Metric).unwrap().lines;
@@ -144,7 +144,7 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
     let n = f.data.loops.len();
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, "outside");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Outside);
     let o = f.data.ops.last().unwrap();
     assert!(f.data.tools.iter().any(|t| t.id == o.p.tool && t.shape != "pen"), "a cutter");
     assert!(o.p.depth > 0.0);
@@ -178,7 +178,7 @@ fn imperial_and_numbered_output_work_too() {
 fn the_pen_test_project_is_all_air_then_paper() {
     let f = pen_project();
     assert_eq!(f.data.ops.len(), 2);
-    assert!(f.data.ops.iter().all(|o| o.p.kind == "draw"));
+    assert!(f.data.ops.iter().all(|o| o.p.kind == putiacnc_core::opkind::OpKind::Draw));
     assert!(f.data.ops[0].p.air && !f.data.ops[1].p.air);
     assert!(f.data.ops[0].p.pause.as_deref().is_some_and(|m| m.len() < 78), "the pause message fits a GRBL line");
     let l = generate(&f.data, Units::Metric).unwrap().lines;
@@ -232,7 +232,7 @@ fn single_line_text_is_followed_by_the_pen_stroke_by_stroke() {
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     let l = generate(&f.data, Units::Metric).unwrap().lines;
     assert!(!l.iter().any(|x| x.starts_with("M3") || x.starts_with("M5")));
     let downs = l.iter().filter(|x| x.starts_with("G1 Z")).count();
@@ -246,7 +246,7 @@ fn hatch_job(shapes_: Vec<putiacnc_core::model::LoopData>, h: putiacnc_core::mod
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.hatch = Some(h);
     generate(&f.data, Units::Metric).unwrap().lines
 }
@@ -354,7 +354,7 @@ fn a_join_distance_keeps_the_pen_down_between_nearby_strokes() {
         putiacnc_core::ids::normalize(&mut f.data);
         let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
         f.data.ops.clear();
-        shapes::add_operation(&mut f.data, &sel, "draw");
+        shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
         f.data.ops[0].p.join = join;
         generate(&f.data, Units::Metric).unwrap().lines
     };
@@ -375,7 +375,7 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     let lines = generate(&f.data, Units::Metric).unwrap().lines;
     // 2 squares of 40 mm round, minus the shared 10 mm
     assert!((ink(&lines) - 70.0).abs() < 1e-6, "{}", ink(&lines));
@@ -385,7 +385,7 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     g.data.ops.clear();
     putiacnc_core::ids::normalize(&mut g.data);
     let sel: std::collections::BTreeSet<u64> = g.data.loops.iter().map(|l| l.id).collect();
-    shapes::add_operation(&mut g.data, &sel, "draw");
+    shapes::add_operation(&mut g.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     assert!((ink(&generate(&g.data, Units::Metric).unwrap().lines) - 80.0).abs() < 1e-6);
 }
 
@@ -417,7 +417,7 @@ fn square_job(repeat: Option<u32>, dwell: Option<f64>) -> Vec<String> {
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.repeat = repeat;
     f.data.ops[0].p.dwell = dwell;
     generate(&f.data, Units::Metric).unwrap().lines
@@ -454,7 +454,7 @@ fn the_pen_rests_after_going_down_when_asked_to() {
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.hatch = Some(putiacnc_core::model::Hatch { angle: 0.0, gap: Some(1.0), cross: false, outline: false });
     f.data.ops[0].p.dwell = Some(0.1);
     let h = generate(&f.data, Units::Metric).unwrap().lines;
@@ -489,7 +489,7 @@ fn sketch_job(loops: Vec<putiacnc_core::model::LoopData>) -> ProjectFile {
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, "draw");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
     f
 }
 

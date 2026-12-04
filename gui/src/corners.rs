@@ -352,7 +352,7 @@ mod tests {
         a.edit(None, |d| { d.tools[0].dia = 6.0; });
         a.edit(None, |d| { d.tools[0].shape = "flat".into(); });
         let sel = a.doc.selection().clone();
-        a.edit(None, |d| { shapes::add_operation(d, &sel, "pocket"); });
+        a.edit(None, |d| { shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket); });
         let id = a.doc.data().tools[0].id.clone();
         a.edit(None, |d| { d.ops[0].p.tool = id; });
         assert_eq!(a.sel_cutter_dia(), Some(6.0));

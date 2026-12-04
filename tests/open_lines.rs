@@ -9,7 +9,7 @@ fn an_open_line_is_cut_back_and_forth_not_retraced() {
     d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
     let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = "online".into();
+    p.kind = putiacnc_core::opkind::OpKind::Online;
     p.depth = 3.0;
     p.pass_depth = Some(1.0);
     // an L-shaped open line: its start and end are far apart

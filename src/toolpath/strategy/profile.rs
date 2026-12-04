@@ -1,4 +1,5 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
+use crate::opkind::OpKind;
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
@@ -12,7 +13,7 @@ use super::{jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Pl
 pub(in crate::toolpath) struct Profile;
 
 struct ProfileReady {
-    kind: &'static str,
+    kind: OpKind,
     tool: Tool,
     geo: ToolGeo,
     ctx: OpCtx,
@@ -27,7 +28,7 @@ struct ProfileReady {
 }
 
 struct NoToolpathInfo {
-    kind: &'static str,
+    kind: OpKind,
     tool: Tool,
     region: Vec<Path>,
     closed: Vec<Path>,
@@ -41,23 +42,23 @@ enum ProfilePrep {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_jobs(
-    o: &Operation, kind: &str, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
+    o: &Operation, kind: OpKind, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
     region: &[Path], closed: &[Path], open: &[Path],
     rr: f64, depth: f64, fz_limited: bool, ku: f64, un: &str, imp: bool, pre: &str, notes: &mut Vec<String>,
     cancel: &Cancel,
 ) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full { geo.r_at(depth) } else { rr };
-    if rm < rr - 1e-6 && kind != "online" { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
+    if rm < rr - 1e-6 && kind != OpKind::Online { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
-    if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, "outside" | "inside" | "pocket")).map(|v| v.min(2.0)) {
+    if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket)).map(|v| v.min(2.0)) {
         let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
             notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
         } else {
-            fin = if kind == "pocket" {
+            fin = if kind == OpKind::Pocket {
                 off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None, relief_r: 0.0 }).collect()
             } else {
                 std::mem::take(&mut jobs)
@@ -96,15 +97,11 @@ pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, regi
 }
 
 impl Strategy for Profile {
-    fn kinds(&self) -> &'static [&'static str] { &["outside", "inside", "online"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Outside, OpKind::Inside, OpKind::Online] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (data, o, k) = (input.data, input.op, input.k);
-        let kind = match o.p.kind.as_str() {
-            "outside" => "outside",
-            "inside" => "inside",
-            _ => "online",
-        };
+        let kind = o.p.kind;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -116,7 +113,7 @@ impl Strategy for Profile {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
 
         let mut by_pass = false;
-        let (mut jobs, mut fin) = if setup.geo.cone && kind != "online" {
+        let (mut jobs, mut fin) = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
             notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(setup.geo.shape.label()))]));
             (Vec::new(), Vec::new())

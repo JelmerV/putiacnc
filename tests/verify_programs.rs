@@ -25,7 +25,7 @@ fn pyramid() -> ProjectData {
     let ball = d.tools.iter().find(|t| t.shape == "ball" && t.dia < 4.0).unwrap().id.clone();
     let flat = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
     let mut p = shapes::default_op_params(&ball);
-    p.kind = "relief".into(); p.depth = 6.0; p.d_man = true; p.pass_depth = Some(1.5); p.tool2 = Some(flat);
+    p.kind = putiacnc_core::opkind::OpKind::Relief; p.depth = 6.0; p.d_man = true; p.pass_depth = Some(1.5); p.tool2 = Some(flat);
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     f.data
@@ -38,7 +38,7 @@ fn inlay() -> ProjectData {
     d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, "inlay").is_none());
+    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
     f.data
 }
 
@@ -85,7 +85,7 @@ fn a_relief_and_the_inlay_operations_are_clean_too() {
 #[test]
 fn a_plug_on_its_own_piece_is_clean() {
     let mut d = inlay();
-    let k = d.ops.iter().position(|o| o.p.kind == "plug").unwrap();
+    let k = d.ops.iter().position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Plug).unwrap();
     d.ops[k].p.piece = Some(putiacnc_core::model::PlugPiece { x: 0.0, y: 0.0, w: 100.0, h: 100.0, t: 12.0, mat: "wood".into(), zr: "ll".into(), zm: "top".into(), zh: 0.0, same: false });
     for part in putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap() {
         let t = trace(&part.out.lines);

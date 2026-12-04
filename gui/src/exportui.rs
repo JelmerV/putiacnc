@@ -296,9 +296,9 @@ mod tests {
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
         let n = a.doc.data().loops.len();
         let sel: std::collections::BTreeSet<u64> = [a.doc.data().loops[n - 1].id].into_iter().collect();
-        let _ = a.edit(None, |d| putiacnc_core::shapes::add_operation(d, &sel, "pocket"));
+        let _ = a.edit(None, |d| putiacnc_core::shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket));
         let o = a.doc.data().ops.last().unwrap();
-        assert_eq!(o.p.kind, "pocket");
+        assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Pocket);
         assert!(a.doc.data().tools.iter().any(|t| t.id == o.p.tool && t.shape != "pen"), "a cutter, not the pen");
     }
 

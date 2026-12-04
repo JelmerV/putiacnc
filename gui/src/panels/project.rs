@@ -3,6 +3,8 @@ use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::icons::small_toggle_button;
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
+use putiacnc_core::model::OpParams;
+use putiacnc_core::opkind::{self, Card, Group, OpKind, PassCount, Setting};
 use super::*;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -93,6 +95,24 @@ fn custom_rows(ui: &mut Ui, id: impl std::hash::Hash, cf: &mut putiacnc_core::mo
 fn custom_accent(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode { let c = ui.visuals().hyperlink_color; let m = |a: u8| a + ((255 - a as u16) / 2) as u8; Color32::from_rgb(m(c.r()), m(c.g()), m(c.b())) } else { ui.visuals().hyperlink_color }
 }
+
+// The rows a card drew in this frame (tests only): `card_rows_follow_the_core_table` checks them against `tests/data/op_card_rows.json`.
+#[cfg(test)]
+thread_local! { pub(crate) static CARD_ROWS: std::cell::RefCell<(Vec<Setting>, Vec<Setting>, usize)> = Default::default(); }
+/// Notes that the card drew the row (tests only).
+fn rec(s: Setting) { #[cfg(test)] CARD_ROWS.with(|r| r.borrow_mut().0.push(s)); let _ = s; }
+/// Notes that the card drew the row, greyed out unless `on` (tests only).
+fn rec_off(s: Setting, on: bool) { rec(s); #[cfg(test)] if !on { CARD_ROWS.with(|r| r.borrow_mut().1.push(s)); } let _ = on; }
+/// Whether the row is on the card: the core's table says so, and an advanced row only with *Advanced options* open or its option on.
+fn row_on(p: &OpParams, s: Setting, tools: &[putiacnc_core::model::Tool], adv: bool) -> bool {
+    opkind::visible(p.kind, s, p, tools) && (adv || opkind::folded(p.kind, s, p))
+}
+/// The row's tip for this kind, translated ("" when it has none).
+fn tip_of(k: OpKind, s: Setting) -> &'static str { opkind::tip(k, s).map(tr).unwrap_or_default() }
+/// The row's label for this kind, translated, else `fallback`.
+fn label_for(k: OpKind, s: Setting, fallback: &'static str) -> &'static str { tr(opkind::label(k, s).unwrap_or(fallback)) }
+/// The row's default value (0 when it has none, which the table never asks for).
+fn dflt(k: OpKind, s: Setting) -> f64 { opkind::default(k, s).unwrap_or_default() }
 
 /// "Custom feeds and speeds" for one step of a 3D relief (roughing or finishing): the checkbox and, when on, the indented block with
 /// Spindle, Feed and Plunge (the stepover has its own field in the step). Returns true when something changed.
@@ -214,7 +234,7 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
         });
     }
     // a picture (for a Photo V-carve) and a 3D model share the relief data; it is a picture when only photo operations use it
-    let is_picture = d.ops.iter().any(|o| o.p.kind == "photo") && !d.ops.iter().any(|o| o.p.kind == "relief");
+    let is_picture = d.ops.iter().any(|o| o.p.kind.is_photo()) && !d.ops.iter().any(|o| o.p.kind.is_relief());
     if let Some(rel) = d.relief.as_mut() {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.set_width(ui.available_width() - 4.0);
@@ -331,7 +351,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // plug moved onto or off a separate piece: (pocket id, plug id, the piece)
     let mut piece_act: Option<(i64, i64, Option<putiacnc_core::model::PlugPiece>)> = None;
     // the buttons that add operations stay put above the list; only the list scrolls
-    let mut add_kind: Option<&str> = None;
+    let mut add_kind: Option<OpKind> = None;
     // the eye only changes the 3D preview, so it is only there while that tab is open
     let in3d = app.ui.shows_3d();
     if ops {
@@ -346,7 +366,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
         let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo")];
         let mut button = |ui: &mut Ui, i: usize| {
-            let (icon, kind, _) = [(Icon::Profile, "outside", has_sel), (Icon::Pocket, "pocket", has_sel), (Icon::VCarve, "vcarve", has_sel), (Icon::Drill, "drill", has_sel), (Icon::Inlay, "inlay", has_sel), (Icon::Pen, "draw", has_sel), (Icon::Relief, "relief", has_model), (Icon::VCarve, "photo", has_model)][i];
+            let (icon, kind, _) = [(Icon::Profile, OpKind::Outside, has_sel), (Icon::Pocket, OpKind::Pocket, has_sel), (Icon::VCarve, OpKind::VCarve, has_sel), (Icon::Drill, OpKind::Drill, has_sel), (Icon::Inlay, OpKind::Inlay, has_sel), (Icon::Pen, OpKind::Draw, has_sel), (Icon::Relief, OpKind::Relief, has_model), (Icon::VCarve, OpKind::Photo, has_model)][i];
             let tip = match i {
                 4 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
                 5 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
@@ -512,20 +532,20 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let text = format!("{}. {}", i + 1, operation_name(o));
             // shapes on a hidden layer are still cut: the subtitle says how many of them are hidden
             let hid = if nh == 0 { String::new() } else if nh == n { tr(", hidden").to_string() } else { tr_f(", {n} hidden", &[("n", &nh)]) };
-            let sub = if matches!(o.p.kind.as_str(), "relief" | "photo") { tool.clone() } else { tr_f("{tool} · {shapes}{hidden}", &[("tool", &tool), ("shapes", &tr_n(n as u64, "{n} shape", "{n} shapes")), ("hidden", &hid)]) };
+            let sub = if !opkind::shows(o.p.kind, Setting::Shapes, &o.p) { tool.clone() } else { tr_f("{tool} · {shapes}{hidden}", &[("tool", &tool), ("shapes", &tr_n(n as u64, "{n} shape", "{n} shapes")), ("hidden", &hid)]) };
             let timing=if timings_ready {op_times.get(i).copied().map(crate::app::fmt_time)} else {None}.unwrap_or_else(||"…".into());
             let details=format!("{text}\n{sub} · {} · {timing}",crate::widgets::fmt_len(ui,o.p.depth));
             let diameter=d.tools.iter().find(|t|t.id==o.p.tool).map(|t|format!("Ø{}",putiacnc_core::toollib::fmt_dia(t.dia,&t.sys,true))).unwrap_or_else(||tr("no tool").into());
             let sub=format!("{diameter} · {} · {timing}",crate::widgets::fmt_len(ui,o.p.depth));
             let id = o.id;
-            let o_kind = o.p.kind.clone();
+            let o_kind = o.p.kind;
             let n_ops = d.ops.len();
             let sy = ui.spacing().item_spacing.y;
             // Tab goes round inside the card it is in (a folded card has little to visit, so it takes no part)
             let trap = (!collapsed.contains(&id)).then(|| crate::csd::card_begin(ui, id));
             let card_hdr: (egui::Rect, bool, Color32);
             {
-                let kind_icon = match o_kind.as_str() { "pocket" => Icon::Pocket, "vcarve" => Icon::VCarve, "drill" => Icon::Drill, "inlay" | "plug" => Icon::Inlay, "draw" => Icon::Pen, _ => Icon::Profile };
+                let kind_icon = crate::icons::kind_icon(o_kind);
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
                 let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(),id);
                 if resp.hovered(){crate::hoverlink::operation(ui.ctx(),Some(id));}
@@ -615,7 +635,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let loops = &d.loops;
             let stock_t = d.stock.t;
             // a relief follows the model's height until a depth is typed in
-            if d.ops[i].p.kind == "relief" && !d.ops[i].p.d_man {
+            if opkind::depth_follows_model(&d.ops[i].p) {
                 let eff = putiacnc_core::toolpath::relief_depth(d, &d.ops[i].p);
                 if (d.ops[i].p.depth - eff).abs() > 1e-9 { d.ops[i].p.depth = eff; changed = true; }
             }
@@ -634,9 +654,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     changed |= ui.add(egui::TextEdit::singleline(&mut o.name).hint_text(tr("Operation name")).desired_width(ui.available_width()-4.0)).changed();
                 });
                 // made from a preset: whether it still matches, and the ways back
+                if !matches!(pstatus, putiacnc_core::op_presets::Status::None) { rec(Setting::Preset); }
                 if let Some(a) = crate::presetui::status_line(ui, &pstatus) { preset_act = Some((id, a)); }
                 let p = &mut o.p;
-                if !matches!(p.kind.as_str(), "relief" | "photo") {
+                if opkind::shows(p.kind, Setting::Shapes, p) {
+                    rec(Setting::Shapes);
                     let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
                     let shared = loops.iter().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
                     let to_add = loops.iter().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
@@ -666,7 +688,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let bf = egui::TextStyle::Body.resolve(ui.style());
                 let tw_of = |ui: &Ui, s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), bf.clone(), Color32::WHITE).size().x);
                 // 2 x 2 grid: Type | Cut  /  Tool | Depth
-                let l1 = tw_of(ui, tr("Type")).max(tw_of(ui, tr("Tool"))).max(tw_of(ui, tr("Depth"))).max(tw_of(ui, tr("Rough"))).max(tw_of(ui, tr("Finish"))).max(tw_of(ui, tr("Spindle"))).max(tw_of(ui, tr("Stepover"))).max(tw_of(ui, tr("Pen down"))).max(tw_of(ui, tr("Corners"))).max(if p.kind == "vcarve" { tw_of(ui, tr("Flat depth")).max(tw_of(ui, tr("Clear with"))) } else { 0.0 });
+                let l1 = tw_of(ui, tr("Type")).max(tw_of(ui, tr("Tool"))).max(tw_of(ui, tr("Depth"))).max(tw_of(ui, tr("Rough"))).max(tw_of(ui, tr("Finish"))).max(tw_of(ui, tr("Spindle"))).max(tw_of(ui, tr("Stepover"))).max(tw_of(ui, tr("Pen down"))).max(tw_of(ui, tr("Corners"))).max(if opkind::shows(p.kind, Setting::Flat, p) { tw_of(ui, tr("Flat depth")).max(tw_of(ui, tr("Clear with"))) } else { 0.0 });
                 let l3 = tw_of(ui, tr("Cut")).max(tw_of(ui, tr("Pass")));
                 // fixed widths: the right column never depends on the selected text, so nothing resizes
                 let cw = tw_of(ui, tr("Conventional")) + 36.0;
@@ -674,32 +696,41 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let grid_w = ui.available_width();
                 egui::Grid::new(("op_grid", id)).num_columns(4).spacing([sp - 2.0, 10.0]).show(ui, |ui| {
                     rlabel(ui, l1, tr("Type"));
-                    let profile = PROFILES.iter().any(|(k, _)| *k == p.kind);
-                    let single: [(&str, &str); 1] = [match p.kind.as_str() { "vcarve" => ("vcarve", tr("V-carve")), "drill" => ("drill", tr("Drill")), "inlay" => ("inlay", tr("Inlay pocket")), "plug" => ("plug", tr("Inlay plug")), "photo" => ("photo", tr("Photo V-carve")), "relief" => ("relief", tr("3D relief")), "draw" => ("draw", tr("Draw (pen)")), _ => ("pocket", tr("Pocket")) }];
+                    // a profile chooses its side here; every other kind shows only its own name
+                    let choices: Vec<(&str, &str)> = p.kind.choices().iter().map(|k| (k.as_str(), k.type_key())).collect();
                     // when the name of the type does not fit beside the Cut box (a language with longer words), Cut goes on a line of its own
-                    let type_w = tw_of(ui, &label_of(if profile { PROFILES } else { &single }, &p.kind)) + 46.0;
+                    let type_w = tw_of(ui, &label_of(&choices, p.kind.as_str())) + 46.0;
                     let split = lc + 10.0 < type_w;
                     let kind_w = if split { type_w.min(grid_w - l1 - 24.0) } else { lc + 10.0 };
-                    changed |= combo_w(ui, kind_w, &format!("kind{id}"), &mut p.kind, if profile { PROFILES } else { &single }, "", if profile { tr("Profile: cut outside, inside or on the line") } else { tr("Operation type") });
+                    let mut kind_s = p.kind.as_str().to_string();
+                    if combo_w(ui, kind_w, &format!("kind{id}"), &mut kind_s, &choices, "", if p.kind.is_profile() { tr("Profile: cut outside, inside or on the line") } else { tr("Operation type") }) {
+                        if let Some(k) = OpKind::parse(&kind_s) { p.kind = k; }
+                        changed = true;
+                    }
                     if split { ui.end_row(); rlabel(ui, l1, tr("Cut")); } else { rlabel(ui, l3, tr("Cut")); }
-                    crate::widgets::why_ui(ui.add_enabled_ui(p.kind != "drill" && p.kind != "relief" && p.kind != "photo" && p.kind != "draw", |ui| {
+                    let dir_off = opkind::why_off(p.kind, Setting::Dir, p);
+                    rec_off(Setting::Dir, dir_off.is_none());
+                    crate::widgets::why_ui(ui.add_enabled_ui(dir_off.is_none(), |ui| {
                         let (c, _) = combo_w2(ui, cw + 2.0, &format!("dir{id}"), &mut p.dir, DIRS, "", tr("Cut direction: climb or conventional"));
                         changed |= c;
-                    }), (!(p.kind != "drill" && p.kind != "relief" && p.kind != "photo" && p.kind != "draw")).then(|| tr("This kind of operation has no cut direction")));
+                    }), dir_off.map(tr));
                     ui.end_row();
                     ui.end_row();
                 });
                 ui.add_space(4.0);
-                if p.kind == "photo" {
+                // the kind as the Type box left it this frame
+                let k = p.kind;
+                if k.card() == Card::Picture {
                     ui.add_space(4.0);
                     // the picture is etched with a V-bit along parallel lines, deeper where it is darker
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         let tool_w = (ui.available_width() - l1 - 2.0 * sp - 8.0).max(100.0);
                         rlabel(ui, l1, tr("Tool"));
+                        rec(Setting::Tool);
                         let cur = tools.iter().find(|t| t.id == p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                         let cur = elide(ui, &cur, tool_w - 30.0);
-                        let (r, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| matches!(t.shape.as_str(), "vbit" | "engrave" | "taper"));
+                        let (r, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| k.tool_fits(t));
                         r.tip(tr("A V-bit or an engraving bit: the narrower its angle, the finer the lines"));
                         match pk { Some(crate::toolpick::Picked::Tool(t)) => { p.tool = t; changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                     });
@@ -707,7 +738,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Depth"));
-                        if dl_w(ui, 58.0, &mut p.depth, 0.05, 50.0, "") { changed = true; }
+                        rec(Setting::Depth);
+                        let (lo, hi) = opkind::range(k, Setting::Depth);
+                        if dl_w(ui, 58.0, &mut p.depth, lo, hi, "") { changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         ui.weak(tr("for black"));
                     });
@@ -715,8 +748,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Spacing"));
-                        let mut v = p.f_so.unwrap_or(100.0);
-                        if dv_w(ui, 48.0, &mut v, 20.0, 400.0, "") { p.f_so = if (v - 100.0).abs() < 1e-9 { None } else { Some(v) }; changed = true; }
+                        rec(Setting::FinishStepover);
+                        let mut v = p.f_so.unwrap_or(dflt(k, Setting::FinishStepover));
+                        let (lo, hi) = opkind::range(k, Setting::FinishStepover);
+                        if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.f_so = Some(v); opkind::on_change(k, Setting::FinishStepover, p); changed = true; }
                         ui.weak("%");
                         ui.weak(tr("of the groove width"));
                         if p.f_so.is_some() && reset_button(ui, tr("Lines as far apart as the grooves are wide at full depth")) { p.f_so = None; changed = true; }
@@ -725,6 +760,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Lines"));
+                        rec(Setting::FinishLines);
                         let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
                         let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
                         egui::ComboBox::from_id_source(("pdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
@@ -733,13 +769,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             }
                         }).response.on_hover_text(tr("The direction of the lines. Both directions (twice the time) give a denser, darker picture"));
                     });
-                } else if p.kind == "relief" {
+                } else if k.card() == Card::Relief {
                     ui.add_space(4.0);
                     // total depth, shared by both steps
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Depth"));
-                        if dl_w(ui, 58.0, &mut p.depth, 0.01, 1000.0, "") { p.d_man = true; changed = true; }
+                        rec(Setting::Depth);
+                        let (lo, hi) = opkind::range(k, Setting::Depth);
+                        if dl_w(ui, 58.0, &mut p.depth, lo, hi, "") { opkind::on_change(k, Setting::Depth, p); changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         if p.d_man {
                             if reset_button(ui, tr("Follow the model's height again")) { p.d_man = false; changed = true; }
@@ -780,11 +818,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let mut on = !p.r_off;
+                        rec(Setting::Rough);
                         if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Roughing")).strong()).tip(tr("Removes the bulk with a flat end mill, leaving a little for the finishing step")).changed() { p.r_off = !on; changed = true; }
-                        if on {
+                        if opkind::shows(k, Setting::Tool2, p) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Tool"));
+                                rec(Setting::Tool2);
                                 let cur = p.tool2.clone().unwrap_or_default();
                                 if let Some(id) = pick(ui, ("optool2", id), tool_w, &cur, true, tr("Flat end mill that removes the bulk (leave empty to skip)")) { p.tool2 = Some(id); changed = true; }
                             });
@@ -793,30 +833,37 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Pass"));
-                                let mut v = p.pass_depth.or(tool_pd).unwrap_or(1.0);
-                                if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, &mut v, 0.01, 1000.0, "").tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached")).changed() { p.pass_depth = Some(v); changed = true; }
+                                rec(Setting::PassDepth);
+                                let mut v = p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth));
+                                let (lo, hi) = opkind::range(k, Setting::PassDepth);
+                                if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 48.0 }, &mut v, lo, hi, "").tip(tr("Maximum depth of a single pass of the clearing and cut-out tool: it goes down in passes of this depth until the full depth is reached")).changed() { p.pass_depth = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
-                                let n = ((p.depth / p.pass_depth.or(tool_pd).unwrap_or(1.0).max(0.001)) - 1e-9).ceil().max(1.0) as usize;
+                                let n = ((p.depth / p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth)).max(0.001)) - 1e-9).ceil().max(1.0) as usize;
                                 ui.weak(tr_n(n as u64, "{n} layer", "{n} layers"));
                                 if p.pass_depth.is_some() && reset_button(ui, tr("Use the tool's pass depth")) { p.pass_depth = None; changed = true; }
                             });
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Stepover"));
-                                let mut v = p.r_so.or(tool_so).unwrap_or(40.0);
-                                if dv_w(ui, 48.0, &mut v, 1.0, 100.0, "") { p.r_so = Some(v); changed = true; }
+                                rec(Setting::RoughStepover);
+                                let mut v = p.r_so.or(tool_so).unwrap_or(dflt(k, Setting::RoughStepover));
+                                let (lo, hi) = opkind::range(k, Setting::RoughStepover);
+                                if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.r_so = Some(v); changed = true; }
                                 ui.weak("%");
                                 if p.r_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.r_so = None; changed = true; }
                             });
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Leave"));
-                                let mut v = p.r_leave.unwrap_or(0.3);
-                                if dl_w(ui, 48.0, &mut v, 0.0, 5.0, "") { p.r_leave = Some(v); changed = true; }
+                                rec(Setting::RoughLeave);
+                                let mut v = p.r_leave.unwrap_or(dflt(k, Setting::RoughLeave));
+                                let (lo, hi) = opkind::range(k, Setting::RoughLeave);
+                                if dl_w(ui, 48.0, &mut v, lo, hi, "") { p.r_leave = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                                 ui.weak(tr("left for the finishing step"));
                             });
                             let t0 = p.tool2.as_deref().and_then(|tid| tools_ref.iter().find(|t| t.id == tid));
+                            rec(Setting::Custom2);
                             changed |= relief_custom(ui, ("rough_cf", id), &mut p.custom2, t0, lw2, sp, spd);
                         }
                     });
@@ -825,11 +872,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     egui::Frame::group(ui.style()).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let mut on = !p.f_off;
+                        rec(Setting::Finish);
                         if crate::widgets::check(ui, &mut on, egui::RichText::new(tr("Finishing")).strong()).tip(tr("Follows the surface line by line, usually with a ball nose")).changed() { p.f_off = !on; changed = true; }
-                        if on {
+                        if opkind::shows(k, Setting::Tool, p) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Tool"));
+                                rec(Setting::Tool);
                                 let cur = p.tool.clone();
                                 if let Some(id) = pick(ui, ("optool", id), tool_w, &cur, false, tr("Tool that carves the final surface (a ball nose works best)")) { p.tool = id; changed = true; }
                             });
@@ -837,8 +886,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Stepover"));
-                                let mut v = p.f_so.or(tool_so).unwrap_or(10.0);
-                                if dv_w(ui, 48.0, &mut v, 1.0, 100.0, "") { p.f_so = Some(v); changed = true; }
+                                rec(Setting::FinishStepover);
+                                let mut v = p.f_so.or(tool_so).unwrap_or(dflt(k, Setting::FinishStepover));
+                                let (lo, hi) = opkind::range(k, Setting::FinishStepover);
+                                if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.f_so = Some(v); changed = true; }
                                 ui.weak("%");
                                 ui.weak(tr("of the tool diameter"));
                                 if p.f_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.f_so = None; changed = true; }
@@ -846,6 +897,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw2, tr("Lines"));
+                                rec(Setting::FinishLines);
                                 let cur = p.f_dir.clone().unwrap_or_else(|| "x".into());
                                 let name = |d: &str| match d { "y" => tr("Along Y"), "xy" => tr("Along X, then Y"), _ => tr("Along X") };
                                 egui::ComboBox::from_id_source(("fdir", id)).width(150.0).selected_text(name(&cur)).show_ui(ui, |ui| {
@@ -856,10 +908,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             });
                             // rest machining: a smaller ball nose that finishes only what the one above could not reach
                             let main_ball = tools_ref.iter().find(|t| t.id == p.tool).filter(|t| t.shape == "ball").map(|t| t.dia);
-                            if let Some(md) = main_ball {
+                            if let (true, Some(md)) = (opkind::visible(k, Setting::Rest, p, tools_ref), main_ball) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = sp;
                                     rlabel(ui, lw2, tr("Detail"));
+                                    rec(Setting::Rest);
                                     let cur = p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                                     let w = (ui.available_width() - 100.0).max(100.0);
                                     let cur = elide(ui, &cur, w - 30.0);
@@ -868,12 +921,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     r2.tip(tr("A smaller ball nose that finishes only the places the finishing tool could not reach: narrow grooves, fine points and inside corners (rest machining)"));
                                     if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Finish everything with the tool above")).clicked() { p.rest = None; changed = true; }
                                 });
-                                if let Some(dt) = p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id)) {
+                                if let (true, Some(dt)) = (opkind::visible(k, Setting::DetailStepover, p, tools_ref), p.rest.as_ref().and_then(|id| tools_ref.iter().find(|t| &t.id == id))) {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = sp;
                                         rlabel(ui, lw2, tr("Stepover"));
+                                        rec(Setting::DetailStepover);
                                         let mut v = p.d_so.unwrap_or(dt.so);
-                                        if dv_w(ui, 48.0, &mut v, 1.0, 100.0, "") { p.d_so = Some(v); changed = true; }
+                                        let (lo, hi) = opkind::range(k, Setting::DetailStepover);
+                                        if dv_w(ui, 48.0, &mut v, lo, hi, "") { p.d_so = Some(v); changed = true; }
                                         ui.weak("%");
                                         ui.weak(tr("of the detail tool"));
                                         if p.d_so.is_some() && reset_button(ui, tr("Use the tool's stepover")) { p.d_so = None; changed = true; }
@@ -881,6 +936,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 }
                             }
                             let t0 = tools_ref.iter().find(|t| t.id == p.tool);
+                            rec(Setting::Custom);
                             changed |= relief_custom(ui, ("finish_cf", id), &mut p.custom, t0, lw2, sp, spd);
                         }
                     });
@@ -889,31 +945,35 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     // Tool row: the selector takes all the room left of the right-aligned "Ramp in"
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
-                        // an inlay ramps with its flat end mill, so the checkbox of the plug is on the Flat row, and the pocket has none
-                        let has_ramp = !matches!(p.kind.as_str(), "vcarve" | "drill" | "relief" | "inlay" | "plug" | "draw");
+                        // an inlay ramps with its flat end mill, so its checkbox is on the Flat row
+                        let has_ramp = opkind::shows(k, Setting::Ramp, p) && !opkind::shows(k, Setting::Tool2, p);
                         // the room for "Ramp in" is kept even when it is not shown, so the selector is the same width in every operation
                         let ramp_w = tw_of(ui, tr("Ramp in")) + 30.0;
                         let tool_w = (ui.available_width() - l1 - ramp_w - 3.0 * sp - 8.0).max(100.0);
-                        rlabel(ui, l1, if p.kind == "relief" { tr("Finish") } else { tr("Tool") });
+                        rlabel(ui, l1, tr("Tool"));
+                        rec(Setting::Tool);
                         let cur = tools.iter().find(|t| t.id == p.tool).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                         let cur = elide(ui, &cur, tool_w - 30.0);
-                        let (_, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| (t.shape == "pen") == (p.kind == "draw"));
+                        let (_, pk) = crate::toolpick::picker(ui, ("optool", id), tool_w, cur, Some(p.tool.as_str()), &rack_tools, &job_tools, &tools, |t| k.tool_fits(t));
                         match pk { Some(crate::toolpick::Picked::Tool(t)) => { p.tool = t; changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                         if has_ramp {
                             let rest = ui.available_width() - ramp_w;
                             if rest > 0.0 { ui.add_space(rest); }
-                            changed |= crate::widgets::check_if(ui, p.lead.is_none() || !["outside", "inside"].contains(&p.kind.as_str()), &mut p.ramp, tr("Ramp in"), tr("A lead-in arc already enters the cut gently: turn off Lead-in / out to ramp instead"))
-                                .tip(if p.kind == "pocket" { tr("Eases the tool down along each ring of the pocket instead of plunging straight down") } else { tr("Eases the tool down along the first pass (not needed with a lead-in arc)") }).changed();
+                            let off = opkind::why_off(k, Setting::Ramp, p);
+                            rec_off(Setting::Ramp, off.is_none());
+                            changed |= crate::widgets::check_if(ui, off.is_none(), &mut p.ramp, tr("Ramp in"), off.map(tr).unwrap_or_default())
+                                .tip(tip_of(k, Setting::Ramp)).changed();
                         }
                     });
                     let main_dia = tools.iter().find(|t| t.id == p.tool).filter(|t| t.shape == "flat").map(|t| t.dia);
-                    if let (true, Some(md)) = (p.kind == "pocket", main_dia) {
+                    if let (true, Some(md)) = (opkind::visible(k, Setting::Rest, p, &tools), main_dia) {
                         // rest machining: a smaller flat cutter that clears the corners and narrow parts the main one could not reach
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             let tool_w = (ui.available_width() - l1 - tw_of(ui, tr("Ramp in")) - 30.0 - 3.0 * sp - 8.0).max(100.0);
                             rlabel(ui, l1, tr("Corners"));
+                            rec(Setting::Rest);
                             let cur = p.rest.as_ref().and_then(|id| tools.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("leave as they are").into());
                             let cur = elide(ui, &cur, tool_w - 30.0);
                             let (r2, pk2) = crate::toolpick::picker(ui, ("optoolrest", id), tool_w, cur, p.rest.as_deref(), &rack_tools, &job_tools, &tools, |t| t.shape == "flat" && t.dia < md - 1e-9);
@@ -922,13 +982,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             if p.rest.is_some() && ui.button(tr("Remove")).on_hover_text(tr("Leave the corners as the main tool cuts them")).clicked() { p.rest = None; changed = true; }
                         });
                     }
-                    if matches!(p.kind.as_str(), "outside" | "inside" | "pocket") {
+                    if opkind::shows(k, Setting::Corners, p) {
                         // corner relief: round (default), dogbone (along the bisector), or T-bone (into the longer wall)
-                        let has_rest_row = p.kind == "pocket" && main_dia.is_some();
+                        let has_rest_row = opkind::visible(k, Setting::Rest, p, &tools);
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             let lbl = rlabel(ui, l1, if has_rest_row { "" } else { tr("Corners") });
+                            rec(Setting::Corners);
                             if !has_rest_row {
                                 lbl.tip(tr("Inside corners: round (default), dogbone or T-bone relief so a square part fits without changing the drawing"));
                             }
@@ -949,26 +1010,29 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             }
                         });
                     }
-                    if matches!(p.kind.as_str(), "outside" | "inside" | "pocket") && tools.iter().find(|t| t.id == p.tool).is_some_and(|t| matches!(t.shape.as_str(), "flat" | "ball")) {
+                    if opkind::visible(k, Setting::WallLeave, p, &tools) {
                         // stock to leave on the walls in the depth passes, cut to size in a last pass
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, l1, tr("Finish"));
+                            rec(Setting::WallLeave);
                             let mut on = p.w_leave.is_some();
-                            if crate::widgets::check(ui, &mut on, tr("Finishing pass")).tip(tr("Cut the walls 0.2 mm oversize in the depth passes, then to size in one last pass: cleaner walls and a more accurate size, especially in hard materials")).changed() { p.w_leave = if on { Some(0.2) } else { None }; changed = true; }
+                            if crate::widgets::check(ui, &mut on, tr("Finishing pass")).tip(tr("Cut the walls 0.2 mm oversize in the depth passes, then to size in one last pass: cleaner walls and a more accurate size, especially in hard materials")).changed() { p.w_leave = if on { opkind::default(k, Setting::WallLeave) } else { None }; changed = true; }
                             if let Some(v) = p.w_leave.as_mut() {
                                 ui.weak(tr("leave"));
-                                if dl_w(ui, 48.0, v, 0.0, 2.0, "") { changed = true; }
+                                let (lo, hi) = opkind::range(k, Setting::WallLeave);
+                                if dl_w(ui, 48.0, v, lo, hi, "") { changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                             }
                         });
                         // how deep each step of the finishing pass goes: it only takes the thin layer left on the walls, so it can go deeper
-                        if p.w_leave.is_some() {
+                        if opkind::visible(k, Setting::FinishPass, p, &tools) {
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, l1, "");
+                                rec(Setting::FinishPass);
                                 let names = [tr("Automatic depth"), tr("Full depth at once"), tr("In steps of")];
                                 let cur = match p.f_pass { None => 0, Some(v) if v <= 1e-6 => 1, Some(_) => 2 };
                                 let mut pick = cur;
@@ -976,32 +1040,37 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut pick, i, *n); }
                                 }).response.on_hover_text(tr("How deep each step of the finishing pass goes. It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did and save time. Automatic: the whole depth at once when the tool's cut length is set and reaches it, otherwise at the depths of the passes before it. Never deeper than the tool's cut length when that is set"));
                                 if pick != cur {
-                                    p.f_pass = match pick { 0 => None, 1 => Some(0.0), _ => Some(p.pass_depth.or_else(|| tools.iter().find(|t| t.id == p.tool).map(|t| t.pd)).unwrap_or(1.0) * 2.0) };
+                                    p.f_pass = match pick { 0 => None, 1 => Some(0.0), _ => Some(opkind::default_finish_step(p, tools.iter().find(|t| t.id == p.tool).map(|t| t.pd))) };
                                     changed = true;
                                 }
                                 if let Some(v) = p.f_pass.as_mut().filter(|v| **v > 1e-6) {
-                                    if dl_w(ui, 58.0, v, 0.1, 1000.0, "") { changed = true; }
+                                    let (lo, hi) = opkind::range(k, Setting::FinishPass);
+                                    if dl_w(ui, 58.0, v, lo, hi, "") { changed = true; }
                                     ui.weak(crate::widgets::len_unit(ui));
                                 }
                             });
                         }
                     }
-                    if p.kind == "draw" {
+                    if opkind::shows(k, Setting::Lift, p) {
                         // a pen: down at the paper (or a little into it, for a spring-loaded holder), up a few millimetres between strokes
                         let lw3 = l1;
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Pen down"));
-                            changed |= dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut p.depth, 0.0, 20.0, "").tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press")).changed();
+                            rec(Setting::Depth);
+                            let (lo, hi) = opkind::range(k, Setting::Depth);
+                            changed |= dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut p.depth, lo, hi, "").tip(tr("How far below Z0 the pen goes. 0 puts the tip on the paper; a spring-loaded pen holder can go a little lower to press")).changed();
                             ui.weak(tr_f("{unit} below Z0", &[("unit", &crate::widgets::len_unit(ui))]));
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Pen up"));
-                            let mut v = p.lift.unwrap_or(2.0);
-                            if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, 0.1, 50.0, "").tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it")).changed() { p.lift = Some(v); changed = true; }
+                            rec(Setting::Lift);
+                            let mut v = p.lift.unwrap_or(dflt(k, Setting::Lift));
+                            let (lo, hi) = opkind::range(k, Setting::Lift);
+                            if dl_r(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, lo, hi, "").tip(tr("How high the pen lifts between strokes. A small lift saves time; it must clear the paper and anything on it")).changed() { p.lift = Some(v); changed = true; }
                             ui.weak(tr_f("{unit} above Z0", &[("unit", &crate::widgets::len_unit(ui))]));
                             if p.lift.is_some() && reset_button(ui, tr("Back to 2 mm")) { p.lift = None; changed = true; }
                         });
@@ -1009,42 +1078,51 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Repeat"));
-                            let mut v = p.repeat.unwrap_or(1) as f64;
-                            if dv_r(ui, 48.0, &mut v, 1.0, 20.0, "").tip(tr("How many times the whole drawing is gone over: a darker, more even line from a thin or dry pen. Passes that do not line up exactly make the line a little wider")).changed() { let n = v.round().clamp(1.0, 20.0) as u32; p.repeat = if n > 1 { Some(n) } else { None }; changed = true; }
+                            rec(Setting::Repeat);
+                            let mut v = p.repeat.map_or(dflt(k, Setting::Repeat), f64::from);
+                            let (lo, hi) = opkind::range(k, Setting::Repeat);
+                            if dv_r(ui, 48.0, &mut v, lo, hi, "").tip(tr("How many times the whole drawing is gone over: a darker, more even line from a thin or dry pen. Passes that do not line up exactly make the line a little wider")).changed() { p.repeat = Some(v.round().clamp(lo, hi) as u32); opkind::on_change(k, Setting::Repeat, p); changed = true; }
                             ui.weak(tr_n(p.repeat.unwrap_or(1) as u64, "time", "times"));
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Rest"));
-                            let mut v = p.dwell.unwrap_or(0.0);
-                            if dv_r(ui, 48.0, &mut v, 0.0, 30.0, "").tip(tr("How long the pen rests on the paper after it goes down, before the line starts: for gel pens and markers whose ink needs a moment to flow, and for a spring-loaded holder to settle. It is added to every stroke, so many strokes take longer")).changed() { p.dwell = if v > 0.0 { Some(v) } else { None }; changed = true; }
+                            rec(Setting::Dwell);
+                            let mut v = p.dwell.unwrap_or(dflt(k, Setting::Dwell));
+                            let (lo, hi) = opkind::range(k, Setting::Dwell);
+                            if dv_r(ui, 48.0, &mut v, lo, hi, "").tip(tr("How long the pen rests on the paper after it goes down, before the line starts: for gel pens and markers whose ink needs a moment to flow, and for a spring-loaded holder to settle. It is added to every stroke, so many strokes take longer")).changed() { p.dwell = Some(v); opkind::on_change(k, Setting::Dwell, p); changed = true; }
                             ui.weak(tr("s after pen down"));
                         });
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             rlabel(ui, lw3, tr("Join gaps"));
+                            rec(Setting::Join);
                             let mut on = p.join.is_some();
-                            if crate::widgets::check(ui, &mut on, tr("under")).tip(tr("When the next stroke starts this close to where the last one ended, the pen stays down and draws a short line across instead of lifting. Saves time with single-line text and dashed lines; the marks it leaves are as long as the gap")).changed() { p.join = if on { Some(0.5) } else { None }; changed = true; }
+                            if crate::widgets::check(ui, &mut on, tr("under")).tip(tr("When the next stroke starts this close to where the last one ended, the pen stays down and draws a short line across instead of lifting. Saves time with single-line text and dashed lines; the marks it leaves are as long as the gap")).changed() { p.join = if on { opkind::default(k, Setting::Join) } else { None }; changed = true; }
                             if let Some(v) = p.join.as_mut() {
-                                changed |= dl_r(ui, 48.0, v, 0.05, 20.0, "").changed();
+                                let (lo, hi) = opkind::range(k, Setting::Join);
+                                changed |= dl_r(ui, 48.0, v, lo, hi, "").changed();
                                 ui.weak(crate::widgets::len_unit(ui));
                             }
                         });
                         ui.add_space(4.0);
                         let mut fill = p.hatch.is_some();
+                        rec(Setting::Hatch);
                         if crate::widgets::check(ui, &mut fill, tr("Fill closed shapes with lines")).tip(tr("Draws parallel lines across every closed shape, as close together as the pen's line width unless you set it. A shape inside another is left empty")).changed() {
                             p.hatch = if fill { Some(putiacnc_core::model::Hatch::default()) } else { None };
                             changed = true;
                         }
                         let pen_w = tools.iter().find(|t| t.id == p.tool).map(|t| t.dia).unwrap_or(0.4);
-                        if let Some(h) = p.hatch.as_mut() {
+                        if let (true, Some(h)) = (opkind::shows(k, Setting::HatchLines, p), p.hatch.as_mut()) {
+                            rec(Setting::HatchLines);
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw3, tr("Angle"));
-                                changed |= crate::widgets::num_kind(ui,[48.0,ui.spacing().interact_size.y],&mut h.angle,-180.0,180.0,1.0,2,"",crate::widgets::NumberKind::Angle).tip(tr("Direction of the lines: 0 runs along X, 90 along Y")).changed();
+                                let (lo, hi) = opkind::range(k, Setting::HatchAngle);
+                                changed |= crate::widgets::num_kind(ui,[48.0,ui.spacing().interact_size.y],&mut h.angle,lo,hi,1.0,2,"",crate::widgets::NumberKind::Angle).tip(tr("Direction of the lines: 0 runs along X, 90 along Y")).changed();
                                 ui.weak(tr("degrees"));
                             });
                             ui.add_space(4.0);
@@ -1052,7 +1130,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, lw3, tr("Spacing"));
                                 let mut v = h.gap.unwrap_or(pen_w);
-                                if dl_r(ui, 48.0, &mut v, 0.05, 20.0, "").tip(tr("Distance between the lines. The pen's own line width makes them just touch; more leaves paper showing (a lighter shade)")).changed() { h.gap = Some(v); changed = true; }
+                                let (lo, hi) = opkind::range(k, Setting::HatchGap);
+                                if dl_r(ui, 48.0, &mut v, lo, hi, "").tip(tr("Distance between the lines. The pen's own line width makes them just touch; more leaves paper showing (a lighter shade)")).changed() { h.gap = Some(v); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui));
                                 if h.gap.is_some() && reset_button(ui, tr("Back to the pen's line width")) { h.gap = None; changed = true; }
                             });
@@ -1066,38 +1145,38 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         if crate::widgets::card_notes(ui) { ui.add_space(2.0); }
                         if crate::widgets::card_notes(ui) { ui.weak(if p.hatch.is_some() { tr("Open lines are drawn as they are. The lines of the fill are joined into a zigzag.") } else { tr("Draws every outline once (an edge two shapes share too). Set Z0 on the surface of the paper.") }); }
                     }
-                    if p.kind == "inlay" || p.kind == "plug" || p.kind == "relief" || p.kind == "vcarve" {
+                    if opkind::shows(k, Setting::Tool2, p) {
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = sp;
                             // the same width as the Tool selector above, so the two dropdowns line up (the room for "Ramp in" is kept in both)
                             let ramp_w = tw_of(ui, tr("Ramp in")) + 30.0;
                             let tool_w = (ui.available_width() - l1 - ramp_w - 3.0 * sp - 8.0).max(100.0);
-                            rlabel(ui, l1, match p.kind.as_str() { "relief" => tr("Rough"), "vcarve" => tr("Clear with"), _ => tr("Flat") });
+                            rlabel(ui, l1, label_for(k, Setting::Tool2, "Flat"));
+                            rec(Setting::Tool2);
                             let cur = p.tool2.as_ref().and_then(|id| tools.iter().find(|t| &t.id == id)).map(|t| clean(&t.name)).unwrap_or_else(|| tr("none").into());
                             let cur = elide(ui, &cur, tool_w - 30.0);
                             let (r2, pk2) = crate::toolpick::picker(ui, ("optool2", id), tool_w, cur, p.tool2.as_deref(), &rack_tools, &job_tools, &tools, |t| t.shape == "flat");
-                            match pk2 { Some(crate::toolpick::Picked::Tool(t)) => {
-                                // a V-carve given a clearing tool gets its flat floor at half the depth right away, so choosing the tool does something
-                                if p.kind == "vcarve" && p.flat.is_none() { p.flat = Some(p.depth / 2.0); }
-                                p.tool2 = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
-                            if p.kind == "vcarve" && p.tool2.is_some() && reset_button(ui, tr("No clearing tool: the V-bit cuts the floor too")) { p.tool2 = None; changed = true; }
-                            r2.tip(match p.kind.as_str() { "vcarve" => tr("Flat end mill that clears the floor inside the V-carved edges, at the flat depth. Leave it empty and the V-bit does the floor too"), "inlay" => tr("Flat end mill that clears the pocket floor"), "relief" => tr("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"), _ => tr("Flat end mill that cuts the plug out of the stock") });
-                            if p.kind == "plug" || p.kind == "inlay" {
+                            // (the follow-up, such as a V-carve's flat floor, comes from the core)
+                            match pk2 { Some(crate::toolpick::Picked::Tool(t)) => { p.tool2 = Some(t); opkind::on_change(k, Setting::Tool2, p); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
+                            if opkind::can_clear(k, Setting::Tool2) && p.tool2.is_some() && reset_button(ui, tr("No clearing tool: the V-bit cuts the floor too")) { p.tool2 = None; opkind::on_change(k, Setting::Tool2, p); changed = true; }
+                            r2.tip(tip_of(k, Setting::Tool2));
+                            if opkind::shows(k, Setting::Ramp, p) {
                                 let rest = ui.available_width() - ramp_w;
                                 if rest > 0.0 { ui.add_space(rest); }
-                                let pocket = p.kind == "inlay";
-                                changed |= crate::widgets::check(ui, &mut p.ramp, tr("Ramp in"))
-                                    .tip(if pocket { tr("Eases the flat end mill down along each ring that clears the pocket floor instead of plunging") } else { tr("Eases the flat end mill down along the cut-out of the plug instead of plunging") }).changed();
+                                rec(Setting::Ramp);
+                                changed |= crate::widgets::check(ui, &mut p.ramp, tr("Ramp in")).tip(tip_of(k, Setting::Ramp)).changed();
                             }
                         });
-                        if p.kind == "plug" {
+                        if opkind::shows(k, Setting::Fit, p) {
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = sp;
                                 rlabel(ui, l1, tr("Gap"));
-                                let mut g = p.fit.unwrap_or(0.05);
-                                if dl_w(ui, 54.0, &mut g, 0.0, 2.0, "") { p.fit = Some(g); changed = true; }
+                                rec(Setting::Fit);
+                                let mut g = p.fit.unwrap_or(dflt(k, Setting::Fit));
+                                let (lo, hi) = opkind::range(k, Setting::Fit);
+                                if dl_w(ui, 54.0, &mut g, lo, hi, "") { p.fit = Some(g); changed = true; }
                                 ui.weak(crate::widgets::len_unit(ui)).tip(tr("How much smaller the plug is than the pocket, sideways. 0 is a press fit; add a little for glue."));
                                 if crate::widgets::card_notes(ui) {
                                     let hint = tr("smaller than the pocket, for glue");
@@ -1106,13 +1185,17 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     if shown != hint { r.on_hover_text(hint); }
                                 }
                             });
+                        }
+                        if opkind::shows(k, Setting::Piece, p) {
                             // the plug can be cut from a piece of its own (a second G-code file, its own work zero)
                             ui.add_space(2.0);
+                            rec(Setting::Piece);
                             let mut on = p.piece.is_some();
                             if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Cut from a separate piece")).tip(tr("The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's.")).changed() }).inner {
                                 piece_act = Some((prev_id, id, if on { Some(putiacnc_core::model::PlugPiece { same: true, ..putiacnc_core::pieces::default_piece(&main_stock) }) } else { None }));
                             }
-                            if let Some(pc) = p.piece.as_mut() {
+                            if let (true, Some(pc)) = (opkind::shows(k, Setting::PieceStock, p), p.piece.as_mut()) {
+                                rec(Setting::PieceStock);
                                 let mut moved = false;
                                 ui.add_space(2.0);
                                 egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
@@ -1174,8 +1257,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     }
                     // depth, per-operation pass depth (no override = the tool's own value) and the resulting pass count
-                    if p.kind != "draw" {
-                    let inlay = p.kind == "inlay" || p.kind == "plug" || p.kind == "relief";
+                    if opkind::shows(k, Setting::PassDepth, p) {
+                    let inlay = k.pass_from_tool2();
                     // an inlay clears and cuts out with its second tool, so the pass depth is that tool's
                     let tool_pd = if inlay { p.tool2.as_deref().and_then(|id| tool_pd_of(&tools, id)).or_else(|| tool_pd_of(&tools, &p.tool)) } else { tool_pd_of(&tools, &p.tool) };
                     ui.add_space(4.0);
@@ -1210,14 +1293,18 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         let fixed = rest + 2.0 * (fw + ex);
                         let gap = (((ui.available_width() - 8.0) - fixed) / 2.0).max(4.0);
                         rlabel(ui, l1, tr("Depth"));
+                        rec(Setting::Depth);
                         if sp < 8.0 { ui.add_space(4.0); }
-                        changed |= dl_w(ui, fw, &mut p.depth, 0.01, 1000.0, "");
+                        let (lo, hi) = opkind::range(k, Setting::Depth);
+                        changed |= dl_w(ui, fw, &mut p.depth, lo, hi, "");
                         ui.weak(crate::widgets::len_unit(ui));
                         ui.add_space(gap);
-                        let pass_tip = if p.kind == "drill" { tr("Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached") } else { tr("Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached") };
-                        ui.label(if p.kind == "drill" { tr("Peck") } else { tr("Pass") }).tip(pass_tip);
-                        let mut v = p.pass_depth.or(tool_pd).unwrap_or(1.0);
-                        if dl_r(ui, fw, &mut v, 0.01, 1000.0, "").tip(pass_tip).changed() {
+                        let pass_tip = tip_of(k, Setting::PassDepth);
+                        ui.label(label_for(k, Setting::PassDepth, "Pass")).tip(pass_tip);
+                        rec(Setting::PassDepth);
+                        let mut v = p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth));
+                        let (lo, hi) = opkind::range(k, Setting::PassDepth);
+                        if dl_r(ui, fw, &mut v, lo, hi, "").tip(pass_tip).changed() {
                             p.pass_depth = if tool_pd.is_some_and(|t| (t - v).abs() < 1e-9) { None } else { Some(v) };
                             changed = true;
                         }
@@ -1226,24 +1313,28 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         ui.allocate_ui_with_layout(egui::vec2(w_rst, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if p.pass_depth.is_some() && reset_button(ui, tr("Use the tool's pass depth")) { p.pass_depth = None; changed = true; }
                         });
-                        let pd = p.pass_depth.or(tool_pd).unwrap_or(1.0).max(0.001);
+                        let pd = p.pass_depth.or(tool_pd).unwrap_or(dflt(k, Setting::PassDepth)).max(0.001);
                         let n = ((p.depth / pd) - 1e-9).ceil().max(1.0) as usize;
                         ui.allocate_ui_with_layout(egui::vec2(w_cnt, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if p.kind != "vcarve" {
-                                ui.weak(if p.kind == "drill" { tr_n(n as u64, "{n} peck", "{n} pecks") } else { tr_n(n as u64, "{n} pass", "{n} passes") });
+                            match k.pass_count() {
+                                Some(PassCount::Pecks) => { ui.weak(tr_n(n as u64, "{n} peck", "{n} pecks")); }
+                                Some(PassCount::Passes) => { ui.weak(tr_n(n as u64, "{n} pass", "{n} passes")); }
+                                None => {}
                             }
                         });
                     });
                     }
                 }
-                if p.kind == "vcarve" {
+                if opkind::shows(k, Setting::Flat, p) {
                     // the flat floor: the V-bit carves the sloped edges down to this depth, the flat end mill clears the floor inside
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sp;
                         rlabel(ui, l1, tr("Flat depth")).tip(tr("How deep the flat floor is. Below it nothing is cut; the V-bit's edges slope down to it"));
+                        rec(Setting::Flat);
                         let mut v = p.flat.unwrap_or(p.depth).min(p.depth);
-                        let r = dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, 0.01, 1000.0, "");
+                        let (lo, hi) = opkind::range(k, Setting::Flat);
+                        let r = dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, &mut v, lo, hi, "");
                         if r { p.flat = Some(v); changed = true; }
                         ui.weak(crate::widgets::len_unit(ui));
                         if p.flat.is_some() && reset_button(ui, tr("Back to the full depth")) { p.flat = None; changed = true; }
@@ -1252,16 +1343,16 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
                     else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
                 }
-                let clearing_tool = p.flat_mill()
-                    .and_then(|id| tools.iter().find(|t| t.id == id))
-                    .filter(|t| t.shape == "flat" && t.pd.is_finite() && t.pd > 0.0);
-                if let Some(tool) = clearing_tool {
+                let clearing_tool = opkind::clearing_tool(p, &tools);
+                if let (true, Some(tool)) = (opkind::visible(k, Setting::FlatPass, p, &tools), clearing_tool) {
                     let tip = tr("Maximum depth per pass for the flat end mill. By default it uses the tool’s limit and any lower V-bit pass override.");
                     let mut pass = p.vcarve_clear_pass(tool);
                     ui.horizontal(|ui| {
                         let label = tr("Clearing pass");
                         rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
-                        if dl_r(ui, 58.0, &mut pass, tool.pd.min(0.01), tool.pd, "").tip(tip).changed() {
+                        rec(Setting::FlatPass);
+                        let (lo, hi) = opkind::range(k, Setting::FlatPass);
+                        if dl_r(ui, 58.0, &mut pass, tool.pd.min(lo), hi.min(tool.pd), "").tip(tip).changed() {
                             p.flat_pass = Some(pass);
                             changed = true;
                         }
@@ -1272,15 +1363,17 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if p.depth > stock_t + 1e-6 && p.kind != "draw" {
+                if p.depth > stock_t + 1e-6 && !k.is_pen() {
                     ui.add_space(2.0);
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
                     crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
                 }
                 ui.add_space(2.0);
-                if ["outside", "inside", "online"].contains(&p.kind.as_str()) {
+                if opkind::shows(k, Setting::Tabs, p) {
+                    rec(Setting::Tabs);
                     changed |= ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut p.tabs, tr("Holding tabs")).changed() }).inner;
-                    if p.tabs {
+                    if opkind::shows(k, Setting::TabLayout, p) {
+                      rec(Setting::TabLayout);
                       ui.indent(("tab_opts", id), |ui| {
                         let manual = p.tab_pts.is_some();
                         ui.horizontal(|ui| {
@@ -1292,12 +1385,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 changed = true;
                             }
                             if c == Some(1) && !manual {
-                                p.tab_pts = Some(shapes::auto_tabs(loops, id, p.tab_n.unwrap_or(4.0).round().max(1.0) as usize));
+                                p.tab_pts = Some(shapes::auto_tabs(loops, id, p.tab_n.unwrap_or(dflt(k, Setting::TabCount)).round().max(1.0) as usize));
                                 changed = true;
                             }
                         });
                         ui.horizontal(|ui| {
-                            let (mut n, mut w, mut h) = (p.tab_n.unwrap_or(4.0), p.tab_w.unwrap_or(5.0), p.tab_h.unwrap_or(2.0));
+                            let (mut n, mut w, mut h) = (p.tab_n.unwrap_or(dflt(k, Setting::TabCount)), p.tab_w.unwrap_or(dflt(k, Setting::TabWidth)), p.tab_h.unwrap_or(dflt(k, Setting::TabHeight)));
+                            let (n_lo, n_hi) = opkind::range(k, Setting::TabCount);
                             // short fields; the spare width is shared out as gaps between the groups
                             let sp = 5.0;
                             ui.spacing_mut().item_spacing.x = sp;
@@ -1314,19 +1408,21 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             let gap = if manual { 24.0 } else { ((ui.available_width() - fixed) / (groups - 1.0)).max(4.0) };
                             if !manual {
                                 ui.label(tr("Count")).tip(tr("Number of holding tabs, spread evenly along the outline"));
-                                if dv_w(ui, 30.0, &mut n, 1.0, 50.0, "") { p.tab_n = Some(n.round()); changed = true; }
+                                if dv_w(ui, 30.0, &mut n, n_lo, n_hi, "") { p.tab_n = Some(n.round()); changed = true; }
                                 ui.spacing_mut().item_spacing.x = 1.0;
-                                if spin_arrows(ui, &mut n, 1.0, 50.0) { p.tab_n = Some(n.round()); changed = true; }
+                                if spin_arrows(ui, &mut n, n_lo, n_hi) { p.tab_n = Some(n.round()); changed = true; }
                                 ui.spacing_mut().item_spacing.x = sp;
                                 ui.add_space(gap);
                             }
                             let wl = ui.label(tr("Width")).tip(tr("Length of each tab along the outline"));
-                            let wr = dl_r(ui, fw, &mut w, 0.5, 100.0, "");
+                            let (lo, hi) = opkind::range(k, Setting::TabWidth);
+                            let wr = dl_r(ui, fw, &mut w, lo, hi, "");
                             if wr.changed() { p.tab_w = Some(w); changed = true; }
                             ui.weak(crate::widgets::len_unit(ui));
                             ui.add_space(gap);
                             let hl = ui.label(tr("Height")).tip(tr("How tall each tab is, measured up from the bottom of the cut"));
-                            let hr = dl_r(ui, fw, &mut h, 0.2, 100.0, "");
+                            let (lo, hi) = opkind::range(k, Setting::TabHeight);
+                            let hr = dl_r(ui, fw, &mut h, lo, hi, "");
                             if hr.changed() { p.tab_h = Some(h); changed = true; }
                             // the helical entry's Circle and Angle sit below as a grid with Width and Height: the right edges of the labels, the left
                             // edges and the widths of the fields
@@ -1353,7 +1449,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 }
                 // the options most jobs never touch sit behind one toggle (one for every card); an option that is on always shows
                 let adv = {
-                    let n_on = [p.helix, p.adaptive || p.troch, p.cslow.is_some(), p.lead.is_some(), p.air, p.pause.is_some(), p.custom.is_some() || p.custom2.is_some(), clearing_tool.is_some() && p.vcarve_wall_stock() > 0.0].iter().filter(|b| **b).count();
+                    let n_on = opkind::advanced_on(p, &tools);
+                    #[cfg(test)] CARD_ROWS.with(|r| r.borrow_mut().2 = n_on);
                     let mut adv = crate::widgets::op_advanced(ui.ctx());
                     let r = ui.horizontal(|ui| {
                         ui.add_space(6.0);
@@ -1367,14 +1464,17 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if r.clicked() { adv = !adv; crate::widgets::set_op_advanced(ui.ctx(), adv); }
                     adv
                 };
-                if adv && clearing_tool.is_some() {
+                if row_on(p, Setting::FlatStock, &tools, adv) {
                     let tip = tr("Sideways stock left at the flat floor edge. A positive value runs the end mill first so the V-bit can finish the walls. The end mill still cuts to the flat depth.");
                     let mut stock = p.vcarve_wall_stock();
                     ui.horizontal(|ui| {
                         let label = tr("Wall stock");
                         rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
-                        if dl_r(ui, 58.0, &mut stock, 0.0, 1000.0, "").tip(tip).changed() {
-                            p.flat_stock = (stock > 0.0).then_some(stock);
+                        rec(Setting::FlatStock);
+                        let (lo, hi) = opkind::range(k, Setting::FlatStock);
+                        if dl_r(ui, 58.0, &mut stock, lo, hi, "").tip(tip).changed() {
+                            p.flat_stock = Some(stock);
+                            opkind::on_change(k, Setting::FlatStock, p);
                             changed = true;
                         }
                         ui.weak(crate::widgets::len_unit(ui));
@@ -1384,14 +1484,16 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                if (adv || p.helix) && ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
+                if row_on(p, Setting::Helix, &tools, adv) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
                         // not with a lead-in arc, which already enters the cut gently
-                        changed |= crate::widgets::check_if(ui, p.lead.is_none() || p.kind == "pocket", &mut p.helix, tr("Helical entry"), tr("A lead-in arc already enters the cut gently: turn off Lead-in / out for a helical entry"))
-                            .tip(if p.kind == "pocket" { tr("Enters the first ring of the pocket in a spiral down instead of ramping along it or plunging: a smoother entry for an end mill that does not cut at its centre. It takes priority over Ramp in on that ring; Ramp in still applies to the rings inside it, and where the spiral does not fit") } else { tr("Enters the cut in a spiral down on the waste side, next to the start of the path, instead of ramping along it or plunging. It takes priority over Ramp in (which is used where the spiral does not fit) and leaves a round hole in the waste about two tool diameters wide: lower the Circle size, or untick this and use Ramp in, if that material matters") }).changed();
+                        let off = opkind::why_off(k, Setting::Helix, p);
+                        rec_off(Setting::Helix, off.is_none());
+                        changed |= crate::widgets::check_if(ui, off.is_none(), &mut p.helix, tr("Helical entry"), off.map(tr).unwrap_or_default())
+                            .tip(tip_of(k, Setting::Helix)).changed();
                         if p.helix {
-                            let (mut d, mut a) = (p.helix_d.unwrap_or(100.0), p.helix_a.unwrap_or(3.0));
+                            let (mut d, mut a) = (p.helix_d.unwrap_or(dflt(k, Setting::HelixCircle)), p.helix_a.unwrap_or(dflt(k, Setting::HelixAngle)));
                             // a label and a field in the column of the tab row's Width or Height (when the tabs are on and the labels before leave room),
                             // else one after the other; returns the field's width
                             let cols = if p.tabs { ui.data(|x| x.get_temp::<[(f32, f32, f32); 2]>(egui::Id::new(("tab_columns", id)))) } else { None };
@@ -1407,18 +1509,21 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 c.2
                             };
                             let cw = column(ui, 0, tr("Circle"), 46.0);
-                            if dv_w(ui, cw, &mut d, 20.0, 400.0, "") { p.helix_d = Some(d); changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::HelixCircle);
+                            if dv_w(ui, cw, &mut d, lo, hi, "") { p.helix_d = Some(d); changed = true; }
                             ui.weak("%");
                             let aw = column(ui, 1, tr("Angle"), 36.0);
-                            if crate::widgets::num_kind(ui,[aw,ui.spacing().interact_size.y],&mut a,0.5,45.0,1.0,2,"",crate::widgets::NumberKind::Angle).changed() { p.helix_a = Some(a); changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::HelixAngle);
+                            if crate::widgets::num_kind(ui,[aw,ui.spacing().interact_size.y],&mut a,lo,hi,1.0,2,"",crate::widgets::NumberKind::Angle).changed() { p.helix_a = Some(a); changed = true; }
                             ui.weak("°");
                         }
                     });
                 }
-                if (adv || p.adaptive || p.troch) && p.kind == "pocket" {
+                if row_on(p, Setting::Clearing, &tools, adv) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);
                         ui.label(tr("Clearing"));
+                        rec(Setting::Clearing);
                         let cur = if p.adaptive { 1 } else if p.troch { 2 } else { 0 };
                         let names = [tr("Rings"), tr("Adaptive"), tr("Trochoidal")];
                         let tips = [tr("Rings from the wall inwards, a stepover apart"), tr("A light stepover and the corners of the inner rings rounded, so the tool meets about the same amount of material all along the path. Gentler on the tool and the machine, and it can cut at full flute depth with a larger pass depth. More rings, so more moves"), tr("The ring along the wall is cut as a string of small loops, so the tool is never buried in the full width of the slot. For narrow slots, hard material and small bits; the file has many short moves")];
@@ -1427,57 +1532,66 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut pick, i, *n).on_hover_text(tips[i]); }
                         });
                         if pick != cur { p.adaptive = pick == 1; p.troch = pick == 2; changed = true; }
-                        if p.adaptive {
-                            let mut a = p.adaptive_so.unwrap_or(12.0);
+                        if opkind::shows(k, Setting::Adaptive, p) {
+                            rec(Setting::Adaptive);
+                            let mut a = p.adaptive_so.unwrap_or(dflt(k, Setting::Adaptive));
                             ui.add_space(10.0);
                             ui.label(tr("Stepover"));
-                            if dv_w(ui, 38.0, &mut a, 2.0, 40.0, "") { p.adaptive_so = Some(a); changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::Adaptive);
+                            if dv_w(ui, 38.0, &mut a, lo, hi, "") { p.adaptive_so = Some(a); changed = true; }
                             ui.weak("%");
                         }
-                        if p.troch {
-                            let mut a = p.troch_so.unwrap_or(20.0);
+                        if opkind::shows(k, Setting::Trochoidal, p) {
+                            rec(Setting::Trochoidal);
+                            let mut a = p.troch_so.unwrap_or(dflt(k, Setting::Trochoidal));
                             ui.add_space(10.0);
                             ui.label(tr("Step"));
-                            if dv_w(ui, 44.0, &mut a, 3.0, 60.0, "") { p.troch_so = Some(a); changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::Trochoidal);
+                            if dv_w(ui, 44.0, &mut a, lo, hi, "") { p.troch_so = Some(a); changed = true; }
                             ui.weak("%");
                         }
                     });
                 }
-                if (adv || p.cslow.is_some()) && ["outside", "inside", "pocket"].contains(&p.kind.as_str()) {
+                if row_on(p, Setting::CornerSlow, &tools, adv) {
                     ui.horizontal(|ui| {
+                        rec(Setting::CornerSlow);
                         let mut on = p.cslow.is_some();
                         ui.add_space(6.0);
                         if crate::widgets::check(ui, &mut on, tr("Slow down in tight corners")).tip(tr("Cuts at a lower feed just before and after a sharp corner, where the tool is buried deeper in the material than along a straight edge: less chatter, gentler on thin bits")).changed() {
-                            p.cslow = if on { Some(60.0) } else { None };
+                            p.cslow = if on { opkind::default(k, Setting::CornerSlow) } else { None };
                             changed = true;
                         }
                         if let Some(v) = p.cslow.as_mut() {
                             ui.add_space(10.0);
                             ui.label(tr("Feed"));
-                            if dv_w(ui, 44.0, v, 10.0, 95.0, "") { changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::CornerSlow);
+                            if dv_w(ui, 44.0, v, lo, hi, "") { changed = true; }
                             ui.weak("%");
                         }
                     });
                 }
-                if (adv || p.lead.is_some()) && ["outside", "inside"].contains(&p.kind.as_str()) {
+                if row_on(p, Setting::Lead, &tools, adv) {
                     ui.horizontal(|ui| {
+                        rec(Setting::Lead);
                         let mut on = p.lead.is_some();
                         ui.add_space(6.0);
                         if crate::widgets::check(ui, &mut on, tr("Lead-in / out")).tip(tr("Enters and leaves the cut along an arc on the waste side, so the tool does not plunge on the line or leave a mark where it stops")).changed() {
-                            let dia = tools.iter().find(|t| t.id == p.tool).map(|t| t.dia).unwrap_or(3.0);
-                            p.lead = if on { Some(dia.max(1.0)) } else { None };
+                            let dia = tools.iter().find(|t| t.id == p.tool).map(|t| t.dia);
+                            p.lead = if on { Some(opkind::default_lead(dia)) } else { None };
                             changed = true;
                         }
                         if let Some(r) = p.lead.as_mut() {
                             ui.add_space(10.0);
                             ui.label(tr("Radius"));
-                            if dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, r, 0.2, 100.0, "") { changed = true; }
+                            let (lo, hi) = opkind::range(k, Setting::Lead);
+                            if dl_w(ui, if crate::widgets::inches(ui) { 56.0 } else { 42.0 }, r, lo, hi, "") { changed = true; }
                             ui.weak(crate::widgets::len_unit(ui));
                         }
                     });
                 }
-                if adv || p.air { changed |= ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut p.air, if p.kind == "draw" { tr("Air run (pen 10 mm above the paper)") } else { tr("Air cut (run without cutting)") }).tip(tr("Runs this operation 10 mm above the stock (more for an operation deeper than 8 mm, so it never touches the stock) to check the movements")).changed() }).inner; }
-                if adv || p.pause.is_some() {
+                if row_on(p, Setting::Air, &tools, adv) { rec(Setting::Air); changed |= ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut p.air, label_for(k, Setting::Air, "Air cut (run without cutting)")).tip(tr("Runs this operation 10 mm above the stock (more for an operation deeper than 8 mm, so it never touches the stock) to check the movements")).changed() }).inner; }
+                if row_on(p, Setting::Pause, &tools, adv) {
+                    rec(Setting::Pause);
                     let mut on = p.pause.is_some();
                     if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Pause afterwards")).tip(tr("When this operation is done the tool lifts, the spindle stops and the program waits until you resume it: flip the stock, move a clamp, clear the chips.")).changed() }).inner {
                         p.pause = if on { Some(String::new()) } else { None };
@@ -1491,12 +1605,14 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     }
                 }
                 // this operation's own spindle speed, feeds and stepover: one block for the tool, and for an inlay (or a V-carve with a flat floor) one for each of its two tools
-                if (adv || p.custom.is_some() || p.custom2.is_some()) && p.kind != "relief" && p.kind != "draw" {
-                    let two = matches!(p.kind.as_str(), "inlay" | "plug") || p.flat_mill().is_some();
+                // (a relief's custom feeds sit in its steps above, not behind Advanced options)
+                if opkind::group(k, Setting::Custom) == Group::Advanced && row_on(p, Setting::Custom, &tools, adv) {
+                    rec(Setting::Custom);
+                    let two = opkind::two_tools(p);
                     let mut on = p.custom.is_some() || p.custom2.is_some();
                     if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed, feeds and stepover than the tool's for this operation only. Values you leave alone keep following the tool.")).changed() }).inner {
                         p.custom = if on { Some(putiacnc_core::model::CustomFeeds::default()) } else { None };
-                        p.custom2 = if on && two { Some(putiacnc_core::model::CustomFeeds::default()) } else { None };
+                        opkind::on_change(k, Setting::Custom, p);
                         changed = true;
                     }
                     if on {
@@ -1519,7 +1635,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     if let Some(t0) = t1.as_ref() {
                                         if let Some(s) = fill(&mut p.custom, t0) {
                                             // the depth per pass belongs to the cutting tool: not to a V-bit or a drill
-                                            if let (Some(v), false) = (s.pass, matches!(p.kind.as_str(), "drill" | "vcarve" | "inlay" | "plug")) { p.pass_depth = Some(v); }
+                                            if let (Some(v), true) = (s.pass, k.suggestion_sets_pass()) { p.pass_depth = Some(v); }
                                         }
                                     }
                                     if let Some(t0) = t2.as_ref() { fill(&mut p.custom2, t0); }
@@ -1554,13 +1670,13 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     }
                 }
                 ui.add_space(4.0);
-                if p.kind == "draw" {
+                if k.is_pen() {
                     if let Some(t0) = tools.iter().find(|t| t.id == p.tool) {
                         ui.weak(tr_f("Pen · line {line} · draws at {feed} · pen down at {plunge}", &[("line", &putiacnc_core::toollib::fmt_dia(t0.dia, &t0.sys, true)), ("feed", &crate::widgets::fmt_speed(ui, t0.feed)), ("plunge", &crate::widgets::fmt_speed(ui, t0.plunge))]));
                     }
                 } else if let Some(t0) = tools.iter().find(|t| t.id == p.tool) {
                     // what the machine will really run (its limits applied, after this operation's own values), with a warning when that differs
-                    let asked = match &p.custom { Some(cf) if !(p.kind == "relief" && p.f_off) => cf.apply(t0), _ => t0.clone() };
+                    let asked = match &p.custom { Some(cf) if opkind::shows(k, Setting::Custom, p) => cf.apply(t0), _ => t0.clone() };
                     let (t, warn) = match &machine_now { Some(m) => (m.hold(&asked), m.hold_text(&asked)), None => (asked.clone(), String::new()) };
                     let ang = if putiacnc_core::toollib::has_angle(&t.shape) { format!(" {}°", t.angle) } else { String::new() };
                     ui.weak(tr_f("{shape}{angle} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass",

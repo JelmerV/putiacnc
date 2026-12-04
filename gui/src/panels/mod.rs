@@ -23,8 +23,6 @@ pub fn operation_name(op:&putiacnc_core::model::Operation)->String { putiacnc_co
 /// The default font has no ″ glyph; show a plain quote instead.
 pub(super) fn clean(s: &str) -> String { s.replace('″', "\"") }
 
-pub const KINDS: &[(&str, &str)] = putiacnc_core::objects::OP_KINDS;
-pub(super) const PROFILES: &[(&str, &str)] = &[("outside", n_("Outside")), ("inside", n_("Inside")), ("online", n_("On"))];
 pub(super) const DIRS: &[(&str, &str)] = &[("climb", n_("Climb")), ("conv", n_("Conventional"))];
 pub(super) const ZEROS: &[(&str, &str)] = &[("ll", n_("Lower-left")), ("lr", n_("Lower-right")), ("ul", n_("Upper-left")), ("ur", n_("Upper-right")), ("c", n_("Center"))];
 pub(super) const MATERIALS: &[(&str, &str)] = &[("wood", n_("Light wood")), ("darkwood", n_("Dark wood")), ("plywood", n_("Plywood")), ("mdf", "MDF"), ("acrylic", n_("Acrylic")), ("metal", n_("Metal")), ("foam", n_("Foam")), ("paper", n_("Paper"))];

@@ -454,7 +454,7 @@ mod tests {
 
     fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> i64 {
         let ids: std::collections::BTreeSet<u64> = sel.iter().map(|&i| d.loops[i].id).collect();
-        shapes::add_operation(d, &ids, "pocket");
+        shapes::add_operation(d, &ids, crate::opkind::OpKind::Pocket);
         d.act
     }
 
@@ -530,7 +530,7 @@ mod tests {
         let mut d = project();
         with_pocket(&mut d, &[1]);
         let first_id = d.loops[0].id;
-        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), "outside");
+        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), crate::opkind::OpKind::Outside);
         let mut e = d.clone();
         for o in &mut e.ops { o.p.depth = 7.0; }
         assert_eq!(label(&d, &e), "Change depth of 2 operations");

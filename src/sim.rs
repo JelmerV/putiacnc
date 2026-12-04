@@ -1,6 +1,7 @@
 //! Material-removal simulation on a height field: the stock top is z = 0, the bottom z = -thickness.
 //! Each cutting move is stamped into the grid with the tool's radial profile, so the result shows
 //! what the finished part looks like (flat pockets, ball and V-bit grooves, through cuts).
+use crate::opkind::OpKind;
 use crate::model::{ProjectData, Tool};
 use crate::toolpath::{Move, ToolGeo};
 
@@ -68,7 +69,7 @@ impl Sim {
                 None => (0.0, vec![0.0]),
             }
         }).collect();
-        Sim { nx, ny, cell, w: st.w, h: st.h, t: st.t, z: vec![0.0; nx * ny], done: 0, tools, tip: [0.0, 0.0, 10.0], rev: 0, part: 0.0, skip: vec![], draws: data.ops.iter().map(|o| o.p.kind == "draw").collect(), checkpoints: vec![], replayed: 0, every: 0 }
+        Sim { nx, ny, cell, w: st.w, h: st.h, t: st.t, z: vec![0.0; nx * ny], done: 0, tools, tip: [0.0, 0.0, 10.0], rev: 0, part: 0.0, skip: vec![], draws: data.ops.iter().map(|o| o.p.kind == OpKind::Draw).collect(), checkpoints: vec![], replayed: 0, every: 0 }
     }
 
     /// Back to the uncut stock. The copies kept along the way stay: they belong to the same program.
@@ -310,7 +311,7 @@ mod tests {
         let d = &mut f.data;
         d.stock.w = 40.0; d.stock.h = 30.0; d.stock.t = 10.0;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
-        d.ops[0].p.kind = "pocket".into();
+        d.ops[0].p.kind = OpKind::Pocket;
         d.ops[0].p.depth = 3.0;
         d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 1));
@@ -383,7 +384,7 @@ mod tests {
         v.id = "v".into(); v.angle = 90.0; v.dia = 20.0;
         d.tools.push(v);
         let mut p = shapes::default_op_params("v");
-        p.kind = "vcarve".into(); p.depth = 5.0;
+        p.kind = OpKind::VCarve; p.depth = 5.0;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
         for z in [-0.4, -3.0, -9.5, -14.0] {
@@ -446,7 +447,7 @@ mod tests {
         let flat = d.tools.iter().find(|t| t.shape == "flat" && t.dia < 3.5).unwrap().id.clone();
         for (id, kind) in [(1, "inlay"), (2, "plug")] {
             let mut p = shapes::default_op_params(&vbit);
-            p.kind = kind.into();
+            p.kind = crate::opkind::OpKind::parse(kind).unwrap();
             p.depth = 3.0;
             p.tool2 = Some(flat.clone());
             d.ops.push(crate::model::Operation { name: String::new(), id, p });
@@ -481,7 +482,7 @@ mod tests {
         let id = tool.id.clone();
         d.tools.push(tool);
         let mut p = shapes::default_op_params(&id);
-        p.kind = "vcarve".into();
+        p.kind = OpKind::VCarve;
         p.depth = 5.0;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.oid = 1; d.act = 1;
@@ -560,7 +561,7 @@ mod skip_tests {
         let d = &mut f.data;
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params(&d.tools[0].id) });
-        d.ops[0].p.kind = "pocket".into();
+        d.ops[0].p.kind = OpKind::Pocket;
         d.ops[0].p.depth = 3.0;
         d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([15.0, 10.0], [45.0, 30.0], 0.0, 1));

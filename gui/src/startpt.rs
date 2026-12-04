@@ -152,7 +152,7 @@ mod tests {
         a.edit(None, |d| { d.loops[0].lock = true; });
         assert_eq!(target(&a), None);
         a.edit(None, |d| { d.loops[0].lock = false; });
-        a.edit(None, |d| { d.ops[0].p.kind = "pocket".into(); });
+        a.edit(None, |d| { d.ops[0].p.kind = putiacnc_core::opkind::OpKind::Pocket; });
         assert_eq!(target(&a), None);
     }
 }

@@ -9,7 +9,7 @@ fn project(flat: Option<f64>, clear: bool) -> putiacnc_core::ProjectData {
     d.tools.push(v);
     let flat_id = d.tools.iter().find(|t| t.shape == "flat" && t.dia < 3.5).expect("a small flat end mill").id.clone();
     let mut p = shapes::default_op_params("v90");
-    p.kind = "vcarve".into();
+    p.kind = putiacnc_core::opkind::OpKind::VCarve;
     p.depth = 5.0;
     p.flat = flat;
     if clear { p.tool2 = Some(flat_id); }
@@ -383,7 +383,7 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
     mill.name = "Clearing end mill".into();
     let mill = mill.clone();
     let mut before = shapes::default_op_params(&mill.id);
-    before.kind = "online".into();
+    before.kind = putiacnc_core::opkind::OpKind::Online;
     before.depth = 1.0;
     d.ops.insert(0, Operation { name: String::new(), id: 2, p: before });
     d.loops.push(shapes::new_rect([1.0, 1.0], [5.0, 5.0], 0.0, 2));

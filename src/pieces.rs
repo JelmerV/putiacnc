@@ -6,11 +6,12 @@
 //!
 //! The parts are made by splitting the project into ordinary projects and running the ordinary generator on each, so
 //! everything the generator checks and writes (zero, safe height, tool limits, notes) works the same for a piece.
+use crate::opkind::OpKind;
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData, Units};
 use crate::toolpath::Output;
 
 /// True for an inlay plug that is cut from a separate piece of stock.
-pub fn is_piece_op(o: &Operation) -> bool { o.p.kind == "plug" && o.p.piece.is_some() }
+pub fn is_piece_op(o: &Operation) -> bool { o.p.kind == OpKind::Plug && o.p.piece.is_some() }
 
 /// One separate piece, as a project of its own.
 #[derive(Debug, Clone)]
@@ -138,7 +139,7 @@ mod tests {
         d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        assert!(add_operation(d, &sel, "inlay").is_none());
+        assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
         let plug_id = d.ops[1].id;
         let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
         crate::shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
@@ -152,7 +153,7 @@ mod tests {
         d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        add_operation(d, &sel, "inlay");
+        add_operation(d, &sel, OpKind::Inlay);
         let parts = generate_parts(d, Units::Metric).unwrap();
         assert_eq!(parts.len(), 1);
         // the same program, under the summary comments

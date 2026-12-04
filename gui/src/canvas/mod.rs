@@ -640,7 +640,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     }
     // separate pieces of stock (inlay plugs), beside the main one
     for (k, o) in d.ops.iter().enumerate() {
-        let Some(pc) = o.p.piece.as_ref().filter(|_| o.p.kind == "plug").map(|p| p.effective(&d.stock)) else { continue };
+        let Some(pc) = o.p.piece.as_ref().filter(|_| o.p.kind == putiacnc_core::opkind::OpKind::Plug).map(|p| p.effective(&d.stock)) else { continue };
         let pm = th.material(&pc.mat);
         let r = Rect::from_two_pos(to_s([pc.x, pc.y]), to_s([pc.x + pc.w, pc.y + pc.h]));
         painter.rect_filled(r, 0.0, pm.fill);
@@ -903,7 +903,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     {
         let hov_tab = editing_tabs.and_then(|id| hover_w.and_then(|w| hovered_tab(app, id, w)));
         for (k, o) in d.ops.iter().enumerate() {
-            if !o.p.tabs || !["outside", "inside", "online"].contains(&o.p.kind.as_str()) { continue; }
+            if !o.p.tabs || !matches!(o.p.kind, putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside | putiacnc_core::opkind::OpKind::Online) { continue; }
             // manual tabs follow their shapes; automatic ones sit at their evenly spaced positions
             let items: Vec<Option<([f64; 2], [f64; 2])>> = match o.p.tab_pts.as_ref() {
                 Some(v) => v.iter().map(|t| shapes::tab_resolve(&d.loops, o.id, t)).collect(),
@@ -954,7 +954,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         if let Some(o) = &app.tp.state.output {
             // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
             let pens: Vec<Option<(f64, Option<Color32>)>> = app.doc.data().ops.iter().map(|op| {
-                if op.p.kind != "draw" { return None; }
+                if op.p.kind != putiacnc_core::opkind::OpKind::Draw { return None; }
                 app.doc.data().tools.iter().find(|t| t.id == op.p.tool).map(|t| (t.dia, t.ink_rgb().map(|c| Color32::from_rgb(c[0], c[1], c[2]))))
             }).collect();
             let n_ops = made_ops.len().max(pens.len()).max(o.moves.iter().map(|m| m.op + 1).max().unwrap_or(0));

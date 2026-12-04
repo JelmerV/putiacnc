@@ -62,7 +62,7 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
             inlay.loops.push(putiacnc_core::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
             putiacnc_core::ids::normalize(&mut inlay);
             let inlay_sel: std::collections::BTreeSet<u64> = [inlay.loops[0].id].into_iter().collect();
-            putiacnc_core::shapes::add_operation(&mut inlay, &inlay_sel, "inlay");
+            putiacnc_core::shapes::add_operation(&mut inlay, &inlay_sel, putiacnc_core::opkind::OpKind::Inlay);
             let (pocket, plug) = (inlay.ops[0].id, inlay.ops[1].id);
             let piece = pieces::default_piece(&inlay.stock);
             putiacnc_core::shapes::put_plug_on_piece(&mut inlay, pocket, plug, Some(piece));

@@ -10,7 +10,6 @@
 //!   COUNT=500 SEED=1 cargo test --release fuzz -- --ignored --nocapture
 use crate::app::*;
 use eframe::egui;
-use crate::panels::KINDS;
 use putiacnc_core::{history::Kind, model::LoopData, shapes};
 
 struct Rng(u64);
@@ -67,7 +66,7 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
     }
     if t0.elapsed().as_secs() >= 5 {
         let d = a.doc.data();
-        eprintln!("SLOW {:?}: stock {}x{}, {} shapes, ops {:?}", t0.elapsed(), d.stock.w, d.stock.h, d.loops.len(), d.ops.iter().map(|o| (o.p.kind.clone(), o.p.depth, o.p.tool.clone())).collect::<Vec<_>>());
+        eprintln!("SLOW {:?}: stock {}x{}, {} shapes, ops {:?}", t0.elapsed(), d.stock.w, d.stock.h, d.loops.len(), d.ops.iter().map(|o| (o.p.kind, o.p.depth, o.p.tool.clone())).collect::<Vec<_>>());
         if let (Some(dir), Ok(j)) = (std::env::var_os("FUZZ_DUMP"), putiacnc_core::save_project(a.doc.file())) { let _ = std::fs::write(std::path::Path::new(&dir).join(format!("slow-{}.json", t0.elapsed().as_secs())), j); }
         for t in &d.tools { eprintln!("  tool {} {} dia {} so {} pd {}", t.id, t.name, t.dia, t.so, t.pd); }
     }
@@ -138,7 +137,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             11 => { a.group_selection(); "group" }
             12 => { a.ungroup_selection(); "ungroup" }
             13 | 14 => {
-                let kinds: Vec<&str> = KINDS.iter().map(|k| k.0).filter(|k| *k != "relief" && *k != "photo").collect(); // not the 3D relief: it needs a model
+                let kinds: Vec<putiacnc_core::opkind::OpKind> = putiacnc_core::opkind::OpKind::ALL.into_iter().filter(|k| !k.cuts_model()).collect(); // not the 3D relief: it needs a model
                 let kind = kinds[r.below(kinds.len())];
                 let sel = a.doc.selection().clone();
                 let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));

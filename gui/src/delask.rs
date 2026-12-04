@@ -80,7 +80,7 @@ mod tests {
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
         a.edit(None, |d| { d.ops.clear(); });
         let ids: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
-        a.edit(None, |d| { shapes::add_operation(d, &ids, "outside"); });
+        a.edit(None, |d| { shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside); });
         a
     }
 

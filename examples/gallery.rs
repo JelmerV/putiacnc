@@ -24,7 +24,7 @@ fn tool<'a>(d: &'a ProjectData, name: &str) -> &'a Tool { d.tools.iter().find(|t
 
 fn op(d: &mut ProjectData, kind: &str, depth: f64, tool_id: &str, pass: f64) -> i64 {
     let mut p = shapes::default_op_params(tool_id);
-    p.kind = kind.into(); p.depth = depth;
+    p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = depth;
     if pass > 0.0 { p.pass_depth = Some(pass); }
     d.oid += 1;
     d.ops.push(Operation { name: String::new(), id: d.oid, p });
@@ -45,7 +45,7 @@ fn coaster(d: &mut ProjectData) {
     d.loops.push(star);
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    shapes::add_operation(d, &sel, "inlay");
+    shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     for o in d.ops.iter_mut() { o.p.depth = 4.0; o.p.tool = vbit.clone(); o.p.tool2 = Some(flat.clone()); }
     let piece = PlugPiece { t: 6.0, w: 100.0, h: 100.0, mat: "darkwood".into(), ..pieces::default_piece(&d.stock) };

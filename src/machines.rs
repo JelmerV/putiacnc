@@ -901,7 +901,7 @@ mod tests_4c {
         let id = l.machines.list[0].id.clone();
         set_prop(l.machines.get_mut(&id).unwrap(), crate::post::LINE_NUMBERS, PropValue::Bool(true));
         let before = { let mut d = crate::shapes::blank_project().data; d.loops.push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 0));
-            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); d };
+            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Outside); d };
         let gcode = |m: &Machine| { let mut d = before.clone(); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
         let was = gcode(l.machines.get(&id).unwrap());
         // the machine has no folder yet: customising gives it one, writes post.toml and switches to it, with the same G-code
@@ -1355,7 +1355,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(other.join("machines/tx35-machine").join(MANIFEST)).unwrap(), GRBL);
         // the same G-code with the copy as with the original
         let out = |m: &Machine| { let mut d = crate::shapes::blank_project().data; d.loops.push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 0));
-            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, "outside"); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
+            crate::ids::normalize(&mut d); let sel = [d.loops[0].id].into_iter().collect(); crate::shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Outside); apply_to_project(&mut d, m); crate::generate(&d, crate::Units::Metric).unwrap().lines };
         assert_eq!(out(got), out(l.machines.get("tx35").unwrap()));
         // imported again: the id and the folder are taken, so both are new, and the name gets a number
         let r2 = o.store.import(&mut o.machines, &zip, "tx35-machine").unwrap();

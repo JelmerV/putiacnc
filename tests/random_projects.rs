@@ -100,43 +100,43 @@ fn random_project(seed: u64) -> ProjectFile {
     d.job.air = r.chance(0.05);
 
     for _ in 0..r.i(1, 3) {
-        let kind = *r.pick(&["outside", "inside", "online", "pocket", "pocket", "vcarve", "drill", "inlay"]);
+        let kind = *r.pick(&[putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay]);
         let cone: Vec<String> = d.tools.iter().filter(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())).map(|t| t.id.clone()).collect();
         let flat: Vec<String> = d.tools.iter().filter(|t| ["flat", "ball", "bull"].contains(&t.shape.as_str())).map(|t| t.id.clone()).collect();
         let first = d.loops.len();
         let id = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
         let n = r.i(1, 3);
         for _ in 0..n {
-            let l = if kind == "drill" { shapes::new_point([r.f(2.0, w - 2.0), r.f(2.0, h - 2.0)], id) } else { random_shape(&mut r, w, h, id, kind == "online", if ["outside", "inside", "online", "drill"].contains(&kind) { 1e9 } else { 60.0 }) };
+            let l = if kind == putiacnc_core::opkind::OpKind::Drill { shapes::new_point([r.f(2.0, w - 2.0), r.f(2.0, h - 2.0)], id) } else { random_shape(&mut r, w, h, id, kind == putiacnc_core::opkind::OpKind::Online, if [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Drill].contains(&kind) { 1e9 } else { 60.0 }) };
             d.loops.push(l);
         }
         // sometimes a shape inside another one of the same operation: a hole or an island
-        if kind != "drill" && kind != "online" && kind != "inlay" && r.chance(0.3) {
+        if kind != putiacnc_core::opkind::OpKind::Drill && kind != putiacnc_core::opkind::OpKind::Online && kind != putiacnc_core::opkind::OpKind::Inlay && r.chance(0.3) {
             if let Some(b) = shapes::bbox(&d.loops[first]) {
                 let (cx, cy, rad) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, (b[2] - b[0]).min(b[3] - b[1]) / 2.0 * r.f(0.2, 0.6));
                 d.loops.push(shapes::new_circle([cx, cy], rad.max(0.3), id));
             }
         }
-        if kind == "inlay" {
+        if kind == putiacnc_core::opkind::OpKind::Inlay {
             let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id).collect();
             for i in &sel { let k = d.loops.iter().position(|l| l.id == *i).unwrap(); d.loops[k].set_operation(0); }
-            shapes::add_operation(d, &sel, "inlay");
+            shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
             let last = d.ops.len();
             for o in &mut d.ops[last - 2..] { o.p.depth = r.f(0.5, t.min(8.0)); }
             continue;
         }
-        let tool = if kind == "vcarve" { r.pick(&cone).clone() } else { r.pick(&flat).clone() };
+        let tool = if kind == putiacnc_core::opkind::OpKind::VCarve { r.pick(&cone).clone() } else { r.pick(&flat).clone() };
         let mut p = shapes::default_op_params(&tool);
-        p.kind = kind.into();
+        p.kind = kind;
         p.dir = if r.chance(0.5) { "climb" } else { "conv" }.into();
         p.depth = if r.chance(0.05) { r.f(t, t * 1.3) } else { r.f(0.2, t) };
         p.ramp = r.chance(0.6);
         p.air = r.chance(0.04);
         if r.chance(0.15) { p.pause = Some(if r.chance(0.5) { String::new() } else { "Flip the (stock)".into() }); }
         p.pass_depth = if r.chance(0.4) { Some(r.f(0.3, 5.0)) } else { None };
-        if kind == "outside" || kind == "inside" {
+        if kind == putiacnc_core::opkind::OpKind::Outside || kind == putiacnc_core::opkind::OpKind::Inside {
             if r.chance(0.2) { p.lead = Some(r.f(1.0, 6.0)); }
-            if kind == "outside" && r.chance(0.3) { p.tabs = true; p.tab_n = Some(r.i(2, 6) as f64); p.tab_w = Some(r.f(2.0, 10.0)); p.tab_h = Some(r.f(0.5, 3.0)); }
+            if kind == putiacnc_core::opkind::OpKind::Outside && r.chance(0.3) { p.tabs = true; p.tab_n = Some(r.i(2, 6) as f64); p.tab_w = Some(r.f(2.0, 10.0)); p.tab_h = Some(r.f(0.5, 3.0)); }
         }
         if r.chance(0.2) {
             p.custom = Some(CustomFeeds { rpm: if r.chance(0.5) { Some(r.f(4000.0, 20000.0).round()) } else { None }, feed: if r.chance(0.5) { Some(r.f(100.0, 1500.0).round()) } else { None }, plunge: if r.chance(0.3) { Some(r.f(50.0, 300.0).round()) } else { None }, so: if r.chance(0.3) { Some(r.f(10.0, 60.0).round()) } else { None } });
@@ -240,7 +240,7 @@ fn run(seeds: std::ops::Range<u64>) {
     for seed in seeds {
         let f = random_project(seed);
         match generate(&f.data, Units::Metric) {
-            Ok(_) => { made += 1; for o in &f.data.ops { *kinds.entry(o.p.kind.clone()).or_default() += 1; } }
+            Ok(_) => { made += 1; for o in &f.data.ops { *kinds.entry(o.p.kind.to_string()).or_default() += 1; } }
             Err(e) => { refused += 1; *why.entry(e.chars().take(70).collect::<String>()).or_default() += 1; }
         }
         let t0 = std::time::Instant::now();
