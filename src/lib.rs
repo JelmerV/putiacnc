@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod i18n_tools;
 pub mod ids;
 pub mod backdrop;
+pub mod backup;
 pub mod bitmap;
 pub mod checks;
 pub mod history;
