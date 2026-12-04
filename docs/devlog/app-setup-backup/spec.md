@@ -284,17 +284,17 @@ Each phase is an independently reviewable PR. The work list of each phase is in 
 
 **Dependencies:** none. **Files:** `src/backup.rs` (new), `src/lib.rs` (the module).
 
-- [ ] The constants (`APP`, `EXTENSION`, `MANIFEST`, `SETTINGS`, `TOOL_LIBS`, `WORKSPACES`, `MACHINES`) and `Manifest` with
+- [x] The constants (`APP`, `EXTENSION`, `MANIFEST`, `SETTINGS`, `TOOL_LIBS`, `WORKSPACES`, `MACHINES`) and `Manifest` with
       `serde` (`app`, `v`, `created`, `app_version`).
-- [ ] `Bundle` (`files: BTreeMap<String, String>`) with `new`, `put`, `get`, `has`, `to_zip`, `from_zip`, `manifest`.
-- [ ] `from_zip` checks the whole file before anything is written: at most 64 entries, at most 4 MB per entry, every path one of ours,
+- [x] `Bundle` (`files: BTreeMap<String, String>`) with `new`, `put`, `get`, `has`, `to_zip`, `from_zip`, `manifest`.
+- [x] `from_zip` checks the whole file before anything is written: at most 64 entries, at most 4 MB per entry, every path one of ours,
       every entry UTF-8 text; a path outside the config folder (`..`, an absolute path, a drive letter, a backslash), a symlink or an
       unknown name refuses the whole file.
-- [ ] `collect(config)` reads `settings.json`, `tool-libraries.json`, `workspaces.json` and the machine folders (with their post files)
+- [x] `collect(config)` reads `settings.json`, `tool-libraries.json`, `workspaces.json` and the machine folders (with their post files)
       when they are there, and leaves out the recovery copies, the crash reports and `machines/.deleted`.
-- [ ] `restore(bundle, config)` writes the parts, keeps the replaced files aside (`settings.json.replaced`, `machines-replaced-<seconds>`)
+- [x] `restore(bundle, config)` writes the parts, keeps the replaced files aside (`settings.json.replaced`, `machines-replaced-<seconds>`)
       and deletes nothing; it refuses a bundle that is not ours before it writes anything.
-- [ ] The tests: a zip round trip, every refused path, the limits, a file that is not a zip, a file without a manifest, `collect`'s
+- [x] The tests: a zip round trip, every refused path, the limits, a file that is not a zip, a file without a manifest, `collect`'s
       omissions, `restore`'s keeping-aside, a restore into an empty folder.
 
 **Gate:** `cargo test -p putiacnc-core` green, only new tests added, clippy green, no golden file changed.
@@ -304,19 +304,19 @@ Each phase is an independently reviewable PR. The work list of each phase is in 
 **Dependencies:** phase 0. **Files:** `gui/src/backup.rs` (new), `gui/src/main.rs`, `gui/src/app/mod.rs` (`DlgKind`),
 `gui/src/panels/menu.rs` (the File menu), `gui/src/prefwin.rs` (the Preferences section), `gui/src/audit.rs`, `locales/*`.
 
-- [ ] *File → Export app setup…* and *File → Import app setup…* in the File menu, next to the machine import and export; the same two
+- [x] *File → Export app setup…* and *File → Import app setup…* in the File menu, next to the machine import and export; the same two
       buttons in a "Backup" section of the Preferences window's Data section.
-- [ ] The export: the tool libraries and the machines are written first, `backup::collect` reads the config folder, the manifest is put
+- [x] The export: the tool libraries and the machines are written first, `backup::collect` reads the config folder, the manifest is put
       in, the zip is written atomically, and the banner says what was written and where.
-- [ ] The import: the file is read and checked with `backup::from_zip` before anything is written; the window shows when the file was
+- [x] The import: the file is read and checked with `backup::from_zip` before anything is written; the window shows when the file was
       made, the settings, the tool libraries with their tools, the machines with their posts and their racks, and the workspaces; it
       says that a restore replaces the current setup and keeps it aside; the buttons are *Restore* and *Cancel*.
-- [ ] The restore: the files are written, the settings are read and applied (theme, language, units, decimals, steps; the window's place
+- [x] The restore: the files are written, the settings are read and applied (theme, language, units, decimals, steps; the window's place
       and size and the recent projects stay the ones of this computer), the tool libraries are loaded and the project's operations are
       pointed at tools that exist, the machine list is read again and the project takes the restored machine, and the toolpath is marked
       as needing a new run.
-- [ ] Every text goes through `tr`; `putia-i18n extract` and `putia-i18n sync it` are run, and `cargo test --test i18n` is green.
-- [ ] The new window is in the dialog audit's list; a screenshot of the Preferences section is looked at.
+- [x] Every text goes through `tr`; `putia-i18n extract` and `putia-i18n sync it` are run, and `cargo test --test i18n` is green.
+- [x] The new window is in the dialog audit's list; a screenshot of the Preferences section is looked at.
 
 **Gate:** `cargo test --workspace` and clippy green, the audit draws the new window, a screenshot of the Preferences section is looked
 at, no golden file changed.
