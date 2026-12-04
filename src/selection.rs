@@ -68,13 +68,42 @@ pub fn can_group(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
     unit_count(d, sel) >= 2 && !is_whole_group(d, sel)
 }
 
-/// Edit > Group. Returns the new selection (the whole unit), or `None` when there was nothing to group.
+/// Distinct layers spanned by the selection (expanded to whole selection units), in sorted order.
+pub fn group_layers(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<i64> {
+    let all: BTreeSet<u64> = unit_of(d, &sel.iter().copied().collect::<Vec<_>>()).into_iter().collect();
+    let mut lays: Vec<i64> = loops_of(d, &all).map(|l| d.layer_of(l)).collect();
+    lays.sort_unstable();
+    lays.dedup();
+    lays
+}
+
+/// Edit > Group. Returns the new selection (the whole unit), or `None` when there is nothing to group
+/// or when the selected shapes span multiple layers (use [`group_on_layer`] with an explicit destination layer).
 pub fn group(d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<BTreeSet<u64>> {
     if !can_group(d, sel) { return None; }
+    if group_layers(d, sel).len() > 1 { return None; }
     let all = unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
     let id = GroupCopies::new(&d.loops).fresh();
     let all_ids: BTreeSet<u64> = all.iter().copied().collect();
     for l in &mut d.loops { if all_ids.contains(&l.id) { l.ug = Some(id); } }
+    Some(all.into_iter().collect())
+}
+
+/// Edit > Group onto an explicit destination `layer_id`. Places every shape of the expanded selection unit
+/// on `layer_id` and assigns them a fresh user group id.
+pub fn group_on_layer(d: &mut ProjectData, sel: &BTreeSet<u64>, layer_id: i64) -> Option<BTreeSet<u64>> {
+    if !can_group(d, sel) { return None; }
+    let target = if layer_id == 0 || d.layers.iter().any(|l| l.id == layer_id) { layer_id } else { 0 };
+    let lay = (target != 0).then_some(target);
+    let all = unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
+    let id = GroupCopies::new(&d.loops).fresh();
+    let all_ids: BTreeSet<u64> = all.iter().copied().collect();
+    for l in &mut d.loops {
+        if all_ids.contains(&l.id) {
+            l.ug = Some(id);
+            l.lay = lay;
+        }
+    }
     Some(all.into_iter().collect())
 }
 
@@ -192,6 +221,24 @@ mod tests {
         let e = d.loops[3].id;
         group(&mut d, &set(&[c, e]));
         assert_ne!(first, d.loops[2].ug);
+    }
+
+    #[test]
+    fn grouping_across_layers_requires_explicit_destination_layer() {
+        let mut d = three_circles();
+        let lay = d.add_layer("Second");
+        d.loops[1].lay = Some(lay);
+        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        let sel = set(&[a, b]);
+        assert_eq!(group_layers(&d, &sel), vec![0, lay]);
+        assert_eq!(group(&mut d, &sel), None, "must not silently reassign layers");
+        assert!(d.loops[0].ug.is_none() && d.loops[1].ug.is_none());
+        assert_eq!(d.layer_of(&d.loops[0]), 0);
+        assert_eq!(d.layer_of(&d.loops[1]), lay);
+        assert_eq!(group_on_layer(&mut d, &sel, lay), Some(sel));
+        assert!(d.loops[0].ug.is_some() && d.loops[0].ug == d.loops[1].ug);
+        assert_eq!(d.layer_of(&d.loops[0]), lay);
+        assert_eq!(d.layer_of(&d.loops[1]), lay);
     }
 }
 

@@ -75,3 +75,16 @@ fn a_hidden_layer_is_still_cut() {
     let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
     assert!(rows.iter().any(|r| r.label == "Hidden layers" && r.warn), "the summary says it");
 }
+
+#[test]
+fn an_individually_hidden_object_is_still_cut_and_warned() {
+    use putiacnc_core::{generate, load_project, Units};
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("outside_ramp.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap()).unwrap().data;
+    let before = generate(&d, Units::Metric).unwrap().gcode();
+    d.loops[0].hide = true;
+    let after = generate(&d, Units::Metric).unwrap();
+    assert_eq!(after.gcode(), before, "hiding an object changes nothing in the program");
+    let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
+    assert!(rows.iter().any(|r| r.label == "Hidden objects" && r.warn), "the summary warns about hidden objects: {rows:?}");
+}

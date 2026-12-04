@@ -265,10 +265,20 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         if !air.is_empty() { rows.push(row(tr("Air cut"), crate::i18n::tr_nf(air.len() as u64, "Operation {ops} runs 10 mm above the stock: nothing is cut.", "Operations {ops} run 10 mm above the stock: nothing is cut.", &[("ops", &air.join(", "))]), true)); }
     }
 
-    // shapes on a hidden layer are cut all the same: say so, so a layer hidden to tidy the drawing is not forgotten
-    if !piece && data.layers.iter().any(|l| l.hidden) {
-        let ops: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && data.shape_hidden(l))).map(|(i, _)| (i + 1).to_string()).collect();
-        if !ops.is_empty() { rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
+    // shapes on a hidden layer or hidden individually are cut all the same: say so, so hidden geometry is not forgotten
+    if !piece {
+        if data.layers.iter().any(|l| l.hidden) {
+            let ops: Vec<String> = data.ops.iter().enumerate()
+                .filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && data.layer_hidden(data.layer_of(l))))
+                .map(|(i, _)| (i + 1).to_string()).collect();
+            if !ops.is_empty() { rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
+        }
+        if data.loops.iter().any(|l| l.hide) {
+            let ops: Vec<String> = data.ops.iter().enumerate()
+                .filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && l.hide && !data.layer_hidden(data.layer_of(l))))
+                .map(|(i, _)| (i + 1).to_string()).collect();
+            if !ops.is_empty() { rows.push(row(tr("Hidden objects"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts hidden objects: hiding an object only hides it from the drawing.", "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
+        }
     }
 
     rows
