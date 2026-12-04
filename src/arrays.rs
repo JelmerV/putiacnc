@@ -153,6 +153,25 @@ pub fn expand(d: &ProjectData) -> Cow<'_, ProjectData> {
     Cow::Owned(e)
 }
 
+/// Where the holding tabs of operation `op` (its index) sit in the drawing, the copies of live arrays included: each tab's point on its
+/// outline and the outline's direction there, `None` for one that has no outline to sit on. Manual tabs come first in the order of the
+/// operation's own list (so an index into that list is an index here), then those of the copies. Automatic tabs sit at `marks`, where
+/// the generated toolpath left them, or at evenly spaced estimates when there is none; each is put on the nearest outline of the
+/// operation in the expanded project, so a copy's tab stays on the copy rather than being pulled onto its original.
+pub fn tab_spots(d: &ProjectData, op: usize, marks: Option<&[[f64; 2]]>) -> Vec<Option<([f64; 2], [f64; 2])>> {
+    let e = expand(d);
+    let Some(o) = e.ops.get(op) else { return vec![] };
+    if let Some(v) = o.p.tab_pts.as_ref() { return v.iter().map(|t| shapes::tab_resolve(&e.loops, o.id, t)).collect(); }
+    let spots = match marks {
+        Some(m) => m.to_vec(),
+        None => shapes::auto_tab_points(&e.loops, o.id, o.p.tab_n.unwrap_or(4.0).round().max(1.0) as usize),
+    };
+    let outlines: Vec<&LoopData> = e.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
+    spots.into_iter().map(|t| {
+        outlines.iter().filter_map(|l| shapes::nearest_on_loop(l, t)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| (n.0, n.2))
+    }).collect()
+}
+
 /// Makes the shapes `src` the originals of a new live array laid out as `g` (its id is chosen here) and returns the id. A shape that was
 /// an original of another array leaves it.
 pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
@@ -286,6 +305,34 @@ mod tests {
         assert_eq!((t[1].u, t[1].v), (0.75, 0.0));
         assert_eq!(t[1].s, e.loops[1].id, "the copied tab is anchored to the copy");
         assert!(shapes::tab_resolve(&e.loops, e.ops[0].id, &t[1]).is_some());
+    }
+
+    #[test]
+    fn automatic_tabs_stay_on_the_copy_they_belong_to() {
+        let mut d = project();
+        d.ops[0].p.tabs = true;
+        d.ops[0].p.tab_n = Some(2.0);
+        create(&mut d, &[0], GridArray { sx: 30.0, ..grid(3, 1) });
+        let e = expand(&d);
+        let boxes: Vec<[f64; 4]> = e.loops.iter().map(|l| shapes::bbox(l).unwrap()).collect();
+        let inside = |p: [f64; 2]| boxes.iter().position(|b| p[0] >= b[0] - 1e-6 && p[0] <= b[2] + 1e-6 && p[1] >= b[1] - 1e-6 && p[1] <= b[3] + 1e-6);
+        let count = |spots: &[Option<([f64; 2], [f64; 2])>]| {
+            let mut n = vec![0; boxes.len()];
+            for s in spots { n[inside(s.unwrap().0).expect("a tab on an outline")] += 1; }
+            n
+        };
+        // where the generated toolpath leaves them: the marks of the copies stay on the copies
+        let out = crate::generate(&d, Units::Metric).unwrap();
+        let marks: Vec<[f64; 2]> = out.tab_marks.iter().filter(|m| m.op == 0).map(|m| m.mid).collect();
+        assert_eq!(marks.len(), 6, "two tabs on each of three outlines");
+        assert_eq!(count(&tab_spots(&d, 0, Some(&marks))), vec![2, 2, 2]);
+        // the estimate made while the toolpath is out of date
+        assert_eq!(count(&tab_spots(&d, 0, None)), vec![2, 2, 2]);
+        // manual tabs: the original's first, in its own list's order, then the copies'
+        d.ops[0].p.tab_pts = Some(vec![TabPt { s: d.loops[0].id, u: 0.5, v: 0.0 }]);
+        let m = tab_spots(&d, 0, None);
+        assert_eq!(count(&m), vec![1, 1, 1]);
+        assert_eq!(inside(m[0].unwrap().0), Some(0));
     }
 
     #[test]
