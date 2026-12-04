@@ -573,7 +573,7 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Ramp, K::Inlay) => n_("Eases the flat end mill down along each ring that clears the pocket floor instead of plunging"),
         (S::Ramp, K::Plug) => n_("Eases the flat end mill down along the cut-out of the plug instead of plunging"),
         (S::Ramp, _) => n_("Eases the tool down along the first pass (not needed with a lead-in arc)"),
-        (S::Tool2, K::VCarve) => n_("Flat end mill that clears the floor inside the V-carved edges, at the flat depth. Leave it empty and the V-bit does the floor too"),
+        (S::Tool2, K::VCarve) => n_("Flat end mill that roughs the wider areas before the V-bit. It clears to the flat depth wherever it fits."),
         (S::Tool2, K::Inlay) => n_("Flat end mill that clears the pocket floor"),
         (S::Tool2, K::Relief) => n_("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"),
         (S::Tool2, _) => n_("Flat end mill that cuts the plug out of the stock"),

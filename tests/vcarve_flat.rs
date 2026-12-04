@@ -59,10 +59,10 @@ fn without_a_flat_end_mill_the_v_bit_carves_the_floor_itself_to_the_same_depth()
 #[test]
 fn a_shape_too_narrow_for_the_flat_floor_is_carved_by_the_v_bit_alone() {
     let mut d = project(Some(5.0), true);
-    d.loops[0] = shapes::new_rect([20.0, 20.0], [80.0, 26.0], 0.0, 1); // 6 mm wide: the V reaches its middle at 3 mm deep
+    d.loops[0] = shapes::new_rect([20.0, 20.0], [80.0, 22.0], 0.0, 1); // Too narrow for the mill at any depth.
     let out = generate(&d, Units::Metric).unwrap();
     assert!(!out.moves.iter().any(|m| m.alt), "nothing for the flat end mill");
-    assert!(out.notes.iter().any(|n| n.contains("flat")), "{:?}", out.notes);
+    assert!(out.notes.iter().any(|n| n.contains("no room")), "{:?}", out.notes);
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
     let html = setupsheet::html(&d, &parts, Units::Metric, &setupsheet::SheetInfo { version: "0".into() }, "t");
     assert!(html.contains("90 deg V-bit") && html.contains(&flat_name), "the sheet names both tools");
     let first = html.find("90 deg V-bit").unwrap();
-    assert!(html.find(&flat_name).unwrap() > first, "the V-bit first");
+    assert!(html.find(&flat_name).unwrap() < first, "the end mill first");
     // so does the summary at the top of the G-code
     let out = generate(&d, Units::Metric).unwrap();
     let tools = summary::describe(&d, &out, Units::Metric, false).into_iter().find(|r| r.label == "Tools").unwrap().text;
@@ -175,7 +175,7 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
     let tool_changes: Vec<_> = out.program.events.iter().filter_map(|event| {
         if let putiacnc_core::program::Event::ToolChange { tool } = event { Some(tool.id.as_str()) } else { None }
     }).collect();
-    assert_eq!(tool_changes, ["v90", d.ops[0].p.tool2.as_deref().unwrap()]);
+    assert_eq!(tool_changes, [d.ops[0].p.tool2.as_deref().unwrap(), "v90"]);
     let replay = putiacnc_core::replay::replay(&out.lines, &d);
     assert!(replay.moves.iter().any(|m| m.alt && m.cut));
     assert!(replay.moves.iter().any(|m| !m.alt && m.cut && m.from[..2] != m.to[..2]
@@ -228,7 +228,7 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
             let t = i as f64 / steps as f64;
             let [x, y, z] = std::array::from_fn(|axis| m.from[axis] + t * (m.to[axis] - m.from[axis]));
             if z >= 0. { continue; }
-            let required = if m.alt { 4. + 5.25 } else { -z };
+            let required = if m.alt { 4. - z } else { -z };
             let clearance = clearance_at(x, y);
             assert!(clearance + 0.002 >= required, "({x:.3}, {y:.3}, {z:.3}): {clearance:.3} < {required:.3}");
         }
@@ -258,13 +258,44 @@ fn the_v_bit_finishes_a_floor_too_narrow_for_the_end_mill() {
     d.loops.push(shapes::new_rect([111., 48.], [143., 61.], 0., 1));
     let out = generate(&d, Units::Metric).unwrap();
     assert!(out.moves.iter().any(|m| m.cut && m.alt));
-    assert!(out.moves.iter().filter(|m| m.cut && m.alt).all(|m| m.to[0] < 108. || m.to[1] < 44.));
+    let roughing: Vec<_> = out.moves.iter().filter(|m| m.cut && m.alt && m.to[0] > 111. && m.to[1] > 48.).collect();
+    assert!(!roughing.is_empty(), "the end mill fits in this pocket at a shallow depth");
+    assert!(roughing.iter().all(|m| m.to[2] > -5.25));
     let mut sim = Sim::new(&d, 500_000);
     sim.advance(&out.moves, out.moves.len());
     for x in [118., 123., 130., 136.] {
         let z = sim.at((x / sim.cell).round() as usize, (54.5 / sim.cell).round() as usize);
         assert!((z + 5.25).abs() < 0.10, "rest floor at x={x}: {z}");
     }
+}
+
+#[test]
+fn the_diamond_is_roughed_shallow_and_engraved_in_one_medial_traverse() {
+    let mut d = project(Some(5.25), true);
+    d.ops[0].p.depth = 10.5;
+    d.ops[0].p.flat_pass = Some(5.);
+    d.tools.iter_mut().find(|t| t.id == "v90").unwrap().pd = 6.;
+    let mill = d.tools.iter_mut().find(|t| Some(&t.id) == d.ops[0].p.tool2.as_ref()).unwrap();
+    mill.dia = 8.;
+    mill.pd = 5.;
+    d.loops[0] = shapes::new_poly(&[[20., 40.], [45., 32.], [70., 40.], [45., 48.]], true, 1).unwrap();
+
+    let out = generate(&d, Units::Metric).unwrap();
+    let moves = putiacnc_core::replay::replay(&out.lines, &d).moves;
+    let first_finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
+    assert!(moves[..first_finish].iter().any(|m| m.cut && m.alt && (m.to[2] + 2.625).abs() < 0.001));
+    assert!(moves[first_finish..].iter().all(|m| !m.cut || !m.alt));
+
+    // The full-depth cut climbs to both original tips along the same route.
+    // Separate floor cleanup paths cannot satisfy this check.
+    let medial = moves[first_finish..].split(|m| !m.cut).any(|run| {
+        let on_spine = |m: &&putiacnc_core::moves::Move| (m.to[1] - 40.).abs() < 0.002;
+        let points: Vec<_> = run.iter().filter(on_spine).map(|m| m.to).collect();
+        points.iter().any(|p| p[0] < 20.01 && p[2].abs() < 0.02)
+            && points.iter().any(|p| p[0] > 69.99 && p[2].abs() < 0.02)
+            && points.iter().any(|p| (p[2] + 5.25).abs() < 0.02)
+    });
+    assert!(medial, "the V-bit must follow the spine through the capped center");
 }
 
 #[test]
@@ -353,12 +384,13 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
     let finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
     assert!(moves[..finish].iter().any(|m| m.cut && m.alt));
     assert!(!moves[finish..].iter().any(|m| m.cut && m.alt));
-    assert!(moves.iter().filter(|m| m.cut && m.alt).all(|m| m.to[0] >= 23.0 + mill.dia / 2.0 - 0.001));
+    assert!(moves.iter().filter(|m| m.cut && m.alt)
+        .all(|m| m.to[0] >= 21.0 + mill.dia / 2.0 - m.to[2] - 0.001));
 
     let mut sim = Sim::new(&d, 500_000);
     let sample = |s: &Sim, x: f64| s.at((x / s.cell).round() as usize, (40.0 / s.cell).round() as usize);
     sim.advance(&moves, finish);
-    assert!(sample(&sim, 22.4) > -0.02);
+    assert!(sample(&sim, 22.4) > -1.5);
     assert!((sample(&sim, 32.0) + 2.0).abs() < 0.05);
     sim.advance(&moves, moves.len());
     assert!((sample(&sim, 22.4) + 2.0).abs() < 0.10);
@@ -388,10 +420,10 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
     d.ops.insert(0, Operation { name: String::new(), id: 2, p: before });
     d.loops.push(shapes::new_rect([1.0, 1.0], [5.0, 5.0], 0.0, 2));
 
-    for stock in [1.0, 100.0] {
+    for stock in [0.0, 1.0, 100.0] {
         d.ops[1].p.flat_stock = Some(stock);
-        let expected = if stock == 1.0 { mill.id.as_str() } else { "v90" };
-        let expected_name = if stock == 1.0 { mill.name.as_str() } else { "90 deg V-bit" };
+        let expected = if stock < 100.0 { mill.id.as_str() } else { "v90" };
+        let expected_name = if stock < 100.0 { mill.name.as_str() } else { "90 deg V-bit" };
         for mode in [split::Split::PerOperation, split::Split::PerTool] {
             let plan = split::plan(&d, mode);
             let files = split::generate_files(&d, Units::Metric, mode).unwrap();

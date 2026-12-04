@@ -1341,7 +1341,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     });
                     // on a line of its own, so it wraps instead of running out of the card
                     if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
-                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
+                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth to use the clearing tool.")); }
                 }
                 let clearing_tool = opkind::clearing_tool(p, &tools);
                 if let (true, Some(tool)) = (opkind::visible(k, Setting::FlatPass, p, &tools), clearing_tool) {
@@ -1465,7 +1465,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     adv
                 };
                 if row_on(p, Setting::FlatStock, &tools, adv) {
-                    let tip = tr("Sideways stock left at the flat floor edge. A positive value runs the end mill first so the V-bit can finish the walls. The end mill still cuts to the flat depth.");
+                    let tip = tr("Sideways stock the end mill leaves for the V-bit to finish along the sloped walls.");
                     let mut stock = p.vcarve_wall_stock();
                     ui.horizontal(|ui| {
                         let label = tr("Wall stock");

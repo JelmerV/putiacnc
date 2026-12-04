@@ -16,12 +16,15 @@ pub(in crate::toolpath) struct VCarve;
 
 struct FlatClear {
     tool: Tool,
-    area: Vec<Path>,
     ctx: OpCtx,
+    layers: Vec<ClearLayer>,
+}
+
+struct ClearLayer {
+    depth: f64,
+    area: Vec<Path>,
     jobs: Vec<Job>,
-    zs: Vec<f64>,
     required_clearance: f64,
-    rough_first: bool,
 }
 
 struct VCarveReady {
@@ -89,6 +92,30 @@ fn floor_area(region: &[Path], inset: f64, cancel: &Cancel) -> Result<Vec<Path>,
         }
     }
     Ok(floor)
+}
+
+/// A flat cutter must fit inside the cross-section at this depth, with
+/// enough room for its radius and stock to leave at the sloped wall.
+fn clear_layer(
+    region: &[Path], boundary: &Boundary, ctx: &OpCtx, inset: f64,
+    offset: f64, depth: f64, cancel: &Cancel,
+) -> Result<ClearLayer, GenError> {
+    let required_clearance = inset + offset;
+    let padding = 0.04; // Thinning, arc chords and post rounding.
+    let mut area = Vec::new();
+    for component in components(region) {
+        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        if Boundary::new(component).may_fit_disk(required_clearance + padding, cancel)? {
+            area.extend(off_raw(component, -inset * S));
+        }
+    }
+    let mut jobs = mk_jobs_cancel(ctx, &area, &[], &[], offset + padding, cancel)?;
+    jobs.retain(|job| {
+        let pts = path_f(&job.p, false, true);
+        boundary.contains(pts[0]) && pts.windows(2)
+            .all(|p| boundary.permits_flat(p[0], p[1], required_clearance))
+    });
+    Ok(ClearLayer { depth, area, jobs, required_clearance })
 }
 
 /// Conservative floor coverage of the planned end-mill rings. A closed
@@ -210,10 +237,8 @@ impl Strategy for VCarve {
             notes.push(tr_f("{pre}V-carve depth limited to {v} {un} (the tool diameter is reached).", &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)]));
         }
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
-        // a flat floor: the V-bit carves only the sloped band down to the flat depth, and a flat end mill clears the floor inside it
+        // Rough from the top down, then finish the slopes and any floor the end mill could not reach.
         let boundary = Boundary::new(region);
-        let mut dmax = f64::INFINITY;
-        let mut left: Vec<Path> = Vec::new();
         if let Some(fd) = o.p.flat.filter(|v| *v > 1e-6) {
             if fd < zmax - 1e-9 { zmax = fd; }
             else if fd > zmax + 1e-9 {
@@ -230,66 +255,81 @@ impl Strategy for VCarve {
                             Some(cf) => custom_tool(cf, rt, machine, &mut notes, &pre, "flat end mill"),
                             None => rt.clone(),
                         };
-                        // how far in from the edge the V-bit's wall reaches the flat depth: from there inwards the floor is flat
                         let df = geo.r_at(zmax);
-                        let area = floor_area(region, df, cancel)?;
+                        // r_at is linear for a sharp cone. Other cutter profiles
+                        // can cut a shallower cross-section from a deeper tool
+                        // position, so leave room for their full-depth envelope too.
+                        let inset_at = |z: f64| geo.r_at(-z).max(df - geo.r_at(zmax + z));
                         let pd = o.p.vcarve_clear_pass(&rt);
                         let nz = (zmax / pd - 1e-9).ceil().max(1.0) as usize;
                         if nz > 5000 {
                             return Err(tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]).into());
                         }
-                        let zs: Vec<f64> = (0..nz).map(|i| -(zmax / nz as f64) * (i as f64 + 1.0)).collect();
-                        let rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: zs.clone(),
+                        let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
+                        let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = o.p.vcarve_wall_stock();
-                        let required_clearance = df + radius + wall_stock;
-                        // Allow for arc chords, path thinning and post rounding.
-                        // Verify the whole swept disk against the original walls.
-                        let mut jobs = mk_jobs_cancel(&rctx, &area, &[], &[], radius + wall_stock + 0.04, cancel)?;
-                        jobs.retain(|job| {
-                            let pts = path_f(&job.p, false, true);
-                            boundary.contains(pts[0]) && pts.windows(2)
-                                .all(|p| boundary.permits_flat(p[0], p[1], required_clearance))
-                        });
-                        if jobs.is_empty() && wall_stock > 0.0 {
-                            notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
-                        } else if jobs.is_empty() {
-                            notes.push(tr_f("{pre}the flat floor is too narrow for the {v} {un} end mill (or there is none): the V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
-                        } else {
-                            dmax = df;
-                            left = remaining_floor(&area, &jobs, radius, cancel)?;
-                            if wall_stock > 0.0 {
-                                notes.push(tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                        let mut layers = Vec::new();
+                        for &z in &zs {
+                            let layer = clear_layer(region, &boundary, &rctx, inset_at(z), radius + wall_stock, z, cancel)?;
+                            if layer.jobs.is_empty() {
+                                // Deeper sections can only get smaller. If the
+                                // first step does not fit, try a shallower cut.
+                                if layers.is_empty() {
+                                    let shallow = clear_layer(region, &boundary, &rctx, inset_at(z / 2.0), radius + wall_stock, z / 2.0, cancel)?;
+                                    if !shallow.jobs.is_empty() { layers.push(shallow); }
+                                }
+                                break;
                             }
-                            flat_clear = Some(FlatClear { tool: rt, area, ctx: rctx, jobs, zs, required_clearance, rough_first: wall_stock > 0.0 });
+                            layers.push(layer);
+                        }
+                        if layers.is_empty() && wall_stock > 0.0 {
+                            notes.push(tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                        } else if layers.is_empty() {
+                            notes.push(tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]));
+                        } else {
+                            if layers.last().is_some_and(|layer| layer.depth > -zmax) {
+                                notes.push(tr_f("{pre}The end mill roughs the wider areas first. The V-bit finishes to the flat depth.", &[("pre", &pre)]));
+                            } else if wall_stock > 0.0 {
+                                notes.push(tr_f("{pre}The end mill clears first, leaving {v} {un} at the floor walls for the V-bit.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]));
+                            } else {
+                                notes.push(tr_f("{pre}The flat end mill clears the reachable floor first.", &[("pre", &pre)]));
+                            }
+                            rctx.zs = layers.iter().map(|layer| layer.depth).collect();
+                            flat_clear = Some(FlatClear { tool: rt, ctx: rctx, layers });
                         }
                     }
                 }
             }
         }
         notes.push(tr_f("{pre}Effective V-carve depth limit: {v} {un}.", &[("pre", &pre), ("v", &num(fl(zmax))), ("un", &un)]));
-        if flat_clear.as_ref().is_some_and(|fc| !fc.rough_first) {
-            notes.push(tr_f("{pre}The flat end mill clears the reachable floor.", &[("pre", &pre)]));
-        } else if o.p.tool2.is_some() && o.p.flat.is_none_or(|v| v <= 1e-6) {
+        if o.p.tool2.is_some() && o.p.flat.is_none_or(|v| v <= 1e-6) {
             notes.push(tr_f("{pre}Set a flat depth to use the clearing tool.", &[("pre", &pre)]));
         }
         let sharp = geo.cone && geo.rt == 0.0;
-        let floor = if sharp {
-            match &flat_clear {
-                Some(fc) => fc.area.clone(),
-                None => floor_area(region, geo.r_at(zmax), cancel)?,
-            }
+        let floor_clear = flat_clear.as_ref().and_then(|fc| {
+            fc.layers.last().filter(|layer| layer.depth == -zmax).map(|layer| (layer, fc.tool.dia / 2.0))
+        });
+        let floor = if sharp || floor_clear.is_some() {
+            floor_area(region, geo.r_at(zmax), cancel)?
         } else {
             Vec::new()
         };
+        let left = match floor_clear {
+            Some((layer, radius)) => remaining_floor(&floor, &layer.jobs, radius, cancel)?,
+            None => Vec::new(),
+        };
         let perimeter = clean_paths(&floor);
-        let medial_paths = if sharp { medial::paths(region, &perimeter, geo, zmax, cancel)? } else { None };
+        let keep_floor_connections = o.p.flat_mill().is_some();
+        let medial_paths = if sharp {
+            medial::paths(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
+        } else { None };
         let paths = if let Some(mut paths) = medial_paths {
             // The skeleton generates the slopes up to the depth cap. Its
             // interior alone cannot level a two-dimensional flat floor.
-            let step = sv.min(if flat_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
-            let rings = if flat_clear.is_some() {
+            let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
+            let rings = if floor_clear.is_some() {
                 let mut rings: Vec<_> = perimeter.into_iter().map(|p| (p, -zmax)).collect();
                 // The perimeter pass already cuts within the floor tolerance in
                 // a thin strip beside the wall. Avoid tracing this strip twice.
@@ -315,10 +355,11 @@ impl Strategy for VCarve {
             } else if !sharp {
                 notes.push(tr_f("{pre}This cutter profile uses offset paths.", &[("pre", &pre)]));
             }
+            let dmax = if floor_clear.is_some() { geo.r_at(zmax) } else { f64::INFINITY };
             let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
             // The absolute floor remains valid if the iterative offsets stop early.
-            if let Some(fc) = &flat_clear {
-                rings.extend(clean_paths(&fc.area).into_iter().map(|p| (p, -zmax)));
+            if floor_clear.is_some() {
+                rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
             }
             rings.into_iter().filter_map(|(p, z)| {
@@ -334,14 +375,18 @@ impl Strategy for VCarve {
         }
 
         let v_bytes = boundary.bytes() + paths.iter().map(|p| 32 + p.len() * std::mem::size_of::<[f64; 3]>()).sum::<usize>();
-        let fc_bytes = flat_clear.as_ref().map_or(0, |fc| jobs_bytes(&fc.jobs) + paths_bytes(&fc.area));
-        let reached = if flat_clear.is_some() { zmax } else {
-            paths.iter().flatten().map(|p| -p[2]).fold(0.0_f64, f64::max)
-        };
+        let fc_bytes = flat_clear.as_ref().map_or(0, |fc| fc.layers.iter()
+            .map(|layer| jobs_bytes(&layer.jobs) + paths_bytes(&layer.area)).sum());
+        let v_depth = paths.iter().flatten().map(|p| -p[2]).fold(0.0_f64, f64::max);
+        let clear_depth = flat_clear.as_ref().and_then(|fc| fc.layers.last()).map_or(0.0, |layer| -layer.depth);
+        let reached = v_depth.max(clear_depth);
         if reached < zmax - 0.02 {
             notes.push(tr_f("{pre}The geometry reaches {v} {un}.", &[("pre", &pre), ("v", &num(fl(reached))), ("un", &un)]));
         }
         let pass_depth = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(setup.tool.pd).min(setup.tool.pd);
+        if o.p.pass_depth.is_some_and(|p| p > pass_depth + 1e-6) && v_depth > pass_depth + 1e-6 {
+            notes.push(tr_f("{pre}The V-bit uses multiple passes where needed to stay within its {v} {un} stepdown limit.", &[("pre", &pre), ("v", &num(fl(pass_depth))), ("un", &un)]));
+        }
         Ok(Prepared::new(
             notes,
             VCarvePrep::Ready(Box::new(VCarveReady {
@@ -373,7 +418,7 @@ impl Strategy for VCarve {
             ready.flat_clear.as_ref().map(|fc| (fc.tool.clone(), Some(4))),
             None,
         ];
-        if let Some(fc) = ready.flat_clear.as_ref().filter(|fc| fc.rough_first) {
+        if let Some(fc) = &ready.flat_clear {
             cut_floor(&mut b, ready, fc, input);
             b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
         }
@@ -434,9 +479,6 @@ impl Strategy for VCarve {
         }
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
-        if let Some(fc) = ready.flat_clear.as_ref().filter(|fc| !fc.rough_first) {
-            cut_floor(&mut b, ready, fc, input);
-        }
         b.pause(o, k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
@@ -448,9 +490,11 @@ fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &O
     let unit = input.units.name();
     b.tool(1, ready.sz);
     b.op_comment(format!("Operation {}: V-carve, flat floor, tool {diameter} {unit}", input.k + 1));
-    let mut jobs = fc.jobs.clone();
-    let safe_link = |a, b| ready.boundary.permits_flat(a, b, fc.required_clearance);
-    run_jobs_checked(b, &fc.ctx, &mut jobs, &fc.area, &fc.zs, &[], Some(&safe_link));
+    for layer in &fc.layers {
+        let mut jobs = layer.jobs.clone();
+        let safe_link = |a, b| ready.boundary.permits_flat(a, b, layer.required_clearance);
+        run_jobs_checked(b, &fc.ctx, &mut jobs, &layer.area, &[layer.depth], &[], Some(&safe_link));
+    }
 }
 
 #[cfg(test)]
