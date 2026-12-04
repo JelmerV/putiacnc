@@ -15,14 +15,14 @@ pub fn panel(ui:&mut egui::Ui,app:&mut App){
 }
 pub fn save_menu(ui:&mut egui::Ui,op:&putiacnc_core::model::Operation,d:&putiacnc_core::ProjectData)->Option<Preset>{
  let mut saved=None;
- crate::widgets::why_ui(ui.add_enabled_ui(putiacnc_core::op_presets::supported(&op.p.kind),|ui|{
+ crate::widgets::why_ui(ui.add_enabled_ui(putiacnc_core::op_presets::supported(op.p.kind),|ui|{
   ui.menu_button(tr("Save as preset…"),|ui|{
    let key=ui.id().with(("preset_name",op.id));let mut name=ui.data(|d|d.get_temp::<String>(key)).unwrap_or_else(||crate::panels::operation_name(op));
    ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Preset name")));
    if ui.add_enabled(!name.trim().is_empty(),egui::Button::new(tr("Save preset"))).on_disabled_hover_text(tr("Type a name for the preset first")).clicked(){saved=Preset::capture(name.clone(),op,d);ui.close_menu();}
    ui.data_mut(|d|d.insert_temp(key,name));
   });
- }), (!putiacnc_core::op_presets::supported(&op.p.kind)).then(|| tr("Presets are available for outline operations.")));saved
+ }), (!putiacnc_core::op_presets::supported(op.p.kind)).then(|| tr("Presets are available for outline operations.")));saved
 }
 
 /// What the preset line of an operation card asked for.

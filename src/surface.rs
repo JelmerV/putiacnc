@@ -2,6 +2,7 @@
 //! It is made of the things the program already has: a rectangle as big as the stock, and a Pocket operation over it with the wide cutter,
 //! a light cut and a wide stepover. The rectangle is a cutter radius larger than the stock on every side, so the cutter's edge (not its
 //! centre) reaches the stock's edge and the whole surface is cleared.
+use crate::opkind::OpKind;
 use crate::i18n::{tr};
 use crate::model::{Operation, ProjectData, Tool};
 use crate::shapes;
@@ -42,7 +43,7 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
     let r = tool.dia / 2.0;
     let id = d.ops.iter().map(|o| o.id).max().unwrap_or(0).max(d.oid) + 1;
     let mut p = shapes::default_op_params(&tool.id);
-    p.kind = "pocket".into();
+    p.kind = OpKind::Pocket;
     p.depth = s.depth;
     p.pass_depth = Some(s.pass.min(s.depth));
     p.air = s.air;

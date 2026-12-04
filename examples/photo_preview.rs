@@ -16,7 +16,7 @@ fn main() {
     let (mw, mh) = rel.size();
     rel.x = (d.stock.w - mw) / 2.0; rel.y = (d.stock.h - mh) / 2.0;
     d.relief = Some(rel);
-    shapes::add_operation(d, &Default::default(), "photo").unwrap();
+    shapes::add_operation(d, &Default::default(), putiacnc_core::opkind::OpKind::Photo).unwrap();
     if std::env::var("XY").is_ok() { d.ops[0].p.f_dir = Some("xy".into()); }
     let out = generate(d, Units::Metric).unwrap();
     std::fs::write(&a[2], out.gcode()).unwrap();

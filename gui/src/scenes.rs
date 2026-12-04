@@ -4,9 +4,8 @@
 //! stays pure and tests never pick up ambient screenshot hooks. `main()` reads [`Scenes::from_env`]
 //! once and passes it to [`App::with`]; `App::new` passes [`Scenes::default`].
 
-use crate::app::{Action, App, Mode, RightTab, ToolWin};
+use crate::app::{Action, App, ExportTab, Mode, Step, ToolWin};
 use crate::machmgr::MachTab;
-use crate::view3d::ViewTab;
 use putiacnc_core::shapes;
 
 /// Start-up overrides and screenshot scenes read from `PUTIACNC_*` environment variables.
@@ -46,9 +45,9 @@ pub struct Scenes {
     pub show_checks: bool,
     /// `PUTIACNC_SHOW_TIME`: open the Estimated time window.
     pub show_time: bool,
-    /// `PUTIACNC_TAB_GCODE`: select the G-code tab on the right panel.
+    /// `PUTIACNC_TAB_GCODE`: select the G-code tab of `Export`'s panel (in `Export`, unless `PUTIACNC_STEP` says otherwise).
     pub tab_gcode: bool,
-    /// `PUTIACNC_TAB_NOTES`: select the Notes tab on the right panel.
+    /// `PUTIACNC_TAB_NOTES`: select the Notes tab of `Export`'s panel (in `Export`, unless `PUTIACNC_STEP` says otherwise).
     pub tab_notes: bool,
     /// `PUTIACNC_SHOW_EXPORT`: open the Export G-code window.
     pub show_export: bool,
@@ -60,8 +59,10 @@ pub struct Scenes {
     pub hide: Option<String>,
     /// `PUTIACNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
     pub show_confirm: bool,
-    /// `PUTIACNC_VIEW=3d|split`: switch to the 3D preview or 2D + 3D split view.
-    pub view: Option<String>,
+    /// `PUTIACNC_STEP=design|operations|export`: the step of the workflow.
+    pub step: Option<String>,
+    /// `PUTIACNC_OPS_SPLIT`: the 3D preview beside the drawing in `Operations` (in `Operations`, unless `PUTIACNC_STEP` says otherwise).
+    pub ops_split: bool,
     /// `PUTIACNC_PART=n`: stock piece shown in the 3D view (0 = main stock, 1+ = plug pieces).
     pub part: Option<usize>,
     /// `PUTIACNC_GCODE_PART=n`: stock piece shown in the G-code tab.
@@ -211,6 +212,12 @@ pub struct Scenes {
 }
 
 impl Scenes {
+    /// Puts the window in the step `PUTIACNC_STEP` / `PUTIACNC_OPS_SPLIT` ask for (nothing when neither is set). Also run after a
+    /// scene that loads a project, since loading a sample chooses its own step.
+    pub(crate) fn apply_step(&self, ui: &mut crate::app::Chrome) {
+        if self.ops_split { ui.ops_split = true; ui.step = Step::Operations; }
+        if let Some(v) = &self.step { ui.step = Step::parse(v); }
+    }
     /// Reads all start-up scene hooks from the process environment.
     pub fn from_env() -> Self {
         let var = |k: &str| std::env::var(k).ok();
@@ -265,7 +272,8 @@ impl Scenes {
             mach_tab,
             hide: var("PUTIACNC_HIDE"),
             show_confirm: flag("PUTIACNC_SHOW_CONFIRM"),
-            view: var("PUTIACNC_VIEW"),
+            step: var("PUTIACNC_STEP"),
+            ops_split: flag("PUTIACNC_OPS_SPLIT"),
             part: parse("PUTIACNC_PART"),
             gcode_part: parse("PUTIACNC_GCODE_PART"),
             play: parse("PUTIACNC_PLAY"),
@@ -349,8 +357,8 @@ impl App {
         if s.show_history.is_some() { a.ui.win.history = true; }
         if s.show_checks { a.ui.win.checks = true; }
         if s.show_time { a.ui.win.time = true; }
-        if s.tab_gcode { a.ui.tab = RightTab::Gcode; }
-        else if s.tab_notes { a.ui.tab = RightTab::Info; }
+        if s.tab_gcode { a.ui.show_export_tab(ExportTab::Gcode); }
+        else if s.tab_notes { a.ui.show_export_tab(ExportTab::Notes); }
         if s.show_export { a.ui.win.export = true; }
         if let Some(v) = &s.export_split { a.ui.export_split = putiacnc_core::split::Split::from_id(v); }
         if let Some(tab) = s.mach_tab { a.libs.mach_tab = tab; }
@@ -361,11 +369,7 @@ impl App {
             if h.contains("toolpaths") { a.canvas.overlays.toolpath = false; }
         }
         if s.show_confirm { a.doc.mark_dirty(); a.ui.pending = Some(Action::Quit); }
-        match s.view.as_deref() {
-            Some("3d") => a.ui.view_tab = ViewTab::Preview,
-            Some("split") => a.ui.view_tab = ViewTab::Split,
-            _ => {}
-        }
+        s.apply_step(&mut a.ui);
         if let Some(n) = s.part { a.ui.v3.part = n; }
         if let Some(n) = s.gcode_part { a.tp.state.gcode_part = n; }
         if let Some(f) = s.play { a.ui.v3.init_frac = Some(f); }
@@ -404,7 +408,7 @@ impl App {
         if s.relief && a.doc.data().relief.is_some() {
             a.edit(None, |d| {
             let mut p = shapes::default_op_params(&d.tools[0].id);
-            p.kind = "relief".into();
+            p.kind = putiacnc_core::opkind::OpKind::Relief;
             if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
             p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|x, y| (x.dia - 6.0).abs().total_cmp(&(y.dia - 6.0).abs())).map(|t| t.id.clone());
             p.depth = d.relief.as_ref().map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
@@ -565,7 +569,7 @@ impl App {
                 "oval" => putiacnc_core::sample::Kind::Oval,
                 _ => putiacnc_core::sample::Kind::NamePlate,
             });
-            if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
+            s.apply_step(&mut a.ui);
             if s.air { a.edit(None, |d| for o in &mut d.ops { o.p.air = true; }); }
             if s.no_paths { a.canvas.overlays.toolpath = false; }
         }
@@ -573,7 +577,7 @@ impl App {
             let by = |a: &App, n: &str| a.doc.data().tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
             if let (Some(big), Some(small)) = (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill")) {
                 let mut p = shapes::default_op_params(&big);
-                p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(small);
+                p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 4.0; p.rest = Some(small);
                 let narrow = kind == "narrow";
                 if narrow { p.rest = None; }
                 a.edit(None, |d| {
@@ -581,7 +585,7 @@ impl App {
                 d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
                 d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
                 });
-                if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
+                s.apply_step(&mut a.ui);
             }
         }
         if let Some(v) = &s.show_surface {
@@ -589,7 +593,7 @@ impl App {
                 if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.data().tools).cloned() {
                     a.edit(None, |d| { let _ = putiacnc_core::surface::add_surfacing(d, &putiacnc_core::surface::defaults(&t, false)); });
                 }
-                if s.view.as_deref() == Some("3d") { a.ui.view_tab = ViewTab::Preview; }
+                s.apply_step(&mut a.ui);
             } else {
                 a.open_tool_window(ToolWin::Surface);
             }

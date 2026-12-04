@@ -23,14 +23,14 @@ fn tools() -> Vec<(String, Tool)> {
     ].into_iter().map(|(n, t)| (n.to_string(), t)).collect()
 }
 
-fn base(t: &Tool, kind: &str, depth: f64) -> ProjectData {
+fn base(t: &Tool, kind: putiacnc_core::opkind::OpKind, depth: f64) -> ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.stock.w = 200.0; d.stock.h = 150.0; d.stock.t = 12.0;
     d.tools = vec![t.clone()];
     d.ops.clear();
     d.ops.push(Operation { name: String::new(), id: 1, p: shapes::default_op_params(&t.id) });
-    d.ops[0].p.kind = kind.into(); d.ops[0].p.depth = depth;
+    d.ops[0].p.kind = kind; d.ops[0].p.depth = depth;
     d.oid = 1; d.act = 1; d.machine = None;
     f.data
 }
@@ -57,7 +57,7 @@ fn bad(d: &ProjectData) -> Option<Vec<(Kind, String)>> {
 fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
     let (mut runs, mut skipped, mut fails) = (0, 0, vec![]);
     for (tn, t) in tools() {
-        for kind in ["outside", "inside", "pocket"] {
+        for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Pocket] {
             for depth in [0.5, 1.0, 2.0, 4.0] {
                 for (on, lp) in outlines(1, 0.0) {
                     let mut d = base(&t, kind, depth);
@@ -66,7 +66,7 @@ fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
                     runs += 1;
                     if let Some(f) = bad(&d) { fails.push(format!("{tn} {kind} depth {depth} {on}: {:?}", f)); }
                     // two separate parts with a gap wider than the tool: still fine
-                    if kind == "outside" {
+                    if kind == putiacnc_core::opkind::OpKind::Outside {
                         let gap = t.dia + 3.0;
                         let mut d2 = base(&t, kind, depth);
                         d2.ops.push(Operation { name: String::new(), id: 2, p: d2.ops[0].p.clone() }); d2.oid = 2;
@@ -94,7 +94,7 @@ fn parts_packed_closer_than_the_tool_are_reported() {
     for (tn, t) in tools() {
         // a flat, ball or bull cutter reaches its full width at these depths; cones reach it only as deep as their height
         for depth in [3.0, 5.0] {
-            let mut d = base(&t, "outside", depth);
+            let mut d = base(&t, putiacnc_core::opkind::OpKind::Outside, depth);
             d.ops.push(Operation { name: String::new(), id: 2, p: d.ops[0].p.clone() }); d.oid = 2;
             d.loops.push(shapes::new_rect([50.0, 40.0], [100.0, 80.0], 0.0, 1));
             // second part 1 mm away, much closer than any of the tools is wide

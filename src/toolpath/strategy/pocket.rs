@@ -1,4 +1,5 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
+use crate::opkind::OpKind;
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
@@ -87,7 +88,7 @@ fn prepare_rest(
     let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd).min(rt.pd);
     let nz = (o.p.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
     let zs: Vec<f64> = (0..nz).map(|i| -(o.p.depth / nz as f64) * (i as f64 + 1.0)).collect();
-    let rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: main.ramp, rev: main.rev, helix: None, adapt: false, z0: main.z0, sz: main.sz, zs: zs.clone(),
+    let rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: main.ramp, rev: main.rev, helix: None, adapt: false, z0: main.z0, sz: main.sz, zs: zs.clone(),
         tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
     if jobs.is_empty() {
@@ -109,7 +110,7 @@ fn emit_rest(b: &mut PathBuilder, k: usize, rp: &RestPlan, sz: f64, units: Units
 }
 
 impl Strategy for Pocket {
-    fn kinds(&self) -> &'static [&'static str] { &["pocket"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Pocket] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (o, k) = (input.op, input.k);
@@ -118,7 +119,7 @@ impl Strategy for Pocket {
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, "pocket", "", &mut notes)? else {
+        let Some(setup) = prepare_cut(input, OpKind::Pocket, "", &mut notes)? else {
             return Ok(Prepared::new(notes, PocketPrep::Empty, 0));
         };
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
@@ -130,7 +131,7 @@ impl Strategy for Pocket {
             notes.push(tr_f("{pre}a pocket cut with a cone tool has a ridged floor (try V-carve or a flat tool).", &[("pre", &pre)]));
             (Vec::new(), Vec::new())
         } else {
-            prepare_jobs(o, "pocket", &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes, cancel)?
+            prepare_jobs(o, OpKind::Pocket, &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes, cancel)?
         };
 
         if !by_pass && jobs.is_empty() {
@@ -191,7 +192,7 @@ impl Strategy for Pocket {
                 let pre = format!("Op {}: ", k + 1);
                 let mut planned = Planned::empty(from);
                 planned.notes.push(
-                    no_toolpath_reason(input.data, k, "pocket", &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
+                    no_toolpath_reason(input.data, k, OpKind::Pocket, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
                         .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
                 );
                 Ok(planned)
@@ -209,7 +210,7 @@ impl Strategy for Pocket {
                 let mut b = PathBuilder::new(k, from);
                 let mut tools: ResolvedTools = [Some((ready.tool.clone(), None)), None, None];
                 b.tool(0, ready.ctx.sz);
-                b.op_comment(op_header_comment(k, "pocket", &ready.tool, &ready.geo, input.units));
+                b.op_comment(op_header_comment(k, OpKind::Pocket, &ready.tool, &ready.geo, input.units));
                 if ready.by_pass {
                     emit_by_pass(&mut b, &ready.ctx, &ready.geo, &ready.region, &ready.closed, &ready.open, &ready.zs);
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);

@@ -3,7 +3,7 @@
 //! pointer over a shape's change emphasises the shape on the canvas and draws dashed where it was; a click selects it, or opens the
 //! operation a change is about. The changes are worked out by `putiacnc_core::changes` against the project as it was at the last open or
 //! save (`App::saved_data`), so tools and machine data the app adds on loading do not show as changes.
-use crate::app::{App, RightTab};
+use crate::app::App;
 use eframe::egui;
 use putiacnc_core::changes::{self, Area};
 use putiacnc_core::i18n::{tr, tr_f};
@@ -59,7 +59,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         crate::hoverlink::ghosts(ctx, was.and_then(|k| saved.loops.iter().find(|l| l.id == k).cloned()).into_iter().collect());
     }
     if let Some(id) = pick { if !app.loop_hidden(id) { app.doc.set_selection(app.doc.text_siblings(id).into_iter().collect()); } }
-    if let Some(id) = open_op { app.ui.show_right = true; app.ui.tab = RightTab::Ops; app.ui.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
+    if let Some(id) = open_op { app.ui.show_operations(); app.ui.collapsed.remove(&id); ctx.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id)); }
     if close { app.ui.win.compare = false; }
 }
 

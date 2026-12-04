@@ -7,13 +7,6 @@ use eframe::glow::{self, HasContext};
 use putiacnc_core::sim::Sim;
 use putiacnc_core::toolpath::Move;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ViewTab { Design, Split, Preview }
-
-impl ViewTab {
-    /// True when the 3D preview is on screen (alone or beside the drawing).
-    pub fn has3d(self) -> bool { self != ViewTab::Design }
-}
 
 pub const SPEEDS: [(f64, &str); 6] = [(1.0, "1×"), (5.0, "5×"), (20.0, "20×"), (60.0, "60×"), (200.0, "200×"), (1000.0, "1000×")];
 const MAX_CELLS: usize = 800_000;
@@ -130,6 +123,19 @@ impl Cam {
         if z < 1.0 { return None; }
         Some(Pos2::new(self.c.x + dot(d, self.r) / z * self.focal, self.c.y - dot(d, self.u) / z * self.focal))
     }
+}
+
+fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32) {
+    st.anim = None;
+    if distance == st.dist || rect.height() <= 0.0 { return; }
+    let cam = Cam::new(st, rect);
+    // Move the perspective eye along the cursor ray. In orthographic mode the
+    // same sideways shift compensates for the change in scale.
+    let offset = (pointer - cam.c) * ((st.dist - distance) / cam.focal);
+    for (i, target) in st.target.iter_mut().enumerate() {
+        *target += cam.r[i] * offset.x - cam.u[i] * offset.y;
+    }
+    st.dist = distance;
 }
 
 impl App {
@@ -328,13 +334,8 @@ pub(crate) fn frame(st: &mut State, stock: &putiacnc_core::model::Stock) {
     st.framed = true;
 }
 
-/// Underlined tab row, shared by the view tabs and the right panel's tabs.
-pub fn tabs<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme, cur: &mut T, items: &[(T, &str)]) {
-    let plain: Vec<(T, &str, usize)> = items.iter().map(|(t, l)| (*t, *l, 0)).collect();
-    tabs_badged(ui, theme, cur, &plain);
-}
-
-/// Like `tabs`, with a small amber count after the label of any tab whose number is not zero (warnings waiting there).
+/// An underlined tab row (`Export`'s panel), with a small amber count after the label of any tab whose number is not zero (warnings
+/// waiting there).
 pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme, cur: &mut T, items: &[(T, &str, usize)]) {
     let (accent, strong) = (theme.accent, theme.text());
     let weak = ui.visuals().weak_text_color();
@@ -361,19 +362,6 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
             }
             if sel { ui.painter().rect_filled(Rect::from_min_max(Pos2::new(rect.left() + 8.0, rect.bottom() - 2.0), Pos2::new(rect.right() - 8.0, rect.bottom())), 1.0, accent); }
             if resp.clicked() { *cur = *tab; }
-        }
-    });
-}
-
-pub fn tab_strip(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
-    let theme = chrome.theme;
-    ui.horizontal(|ui| {
-    tabs(ui, &theme, &mut chrome.view_tab, &[(ViewTab::Design, tr("2D design")), (ViewTab::Split, tr("2D + 3D")), (ViewTab::Preview, tr("3D preview"))]);
-        if chrome.view_tab == ViewTab::Split {
-            egui::ComboBox::from_id_source("split_orientation").selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
-                ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
-            }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
         }
     });
 }
@@ -451,7 +439,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let stock = app.v3_data().stock.clone();
         let st = &mut app.ui.v3;
-        if resp.dragged() || (resp.hovered() && ctx.input(|i| i.smooth_scroll_delta.y != 0.0)) { st.anim = None; }
+        if resp.dragged() { st.anim = None; }
         let pan = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary)
             || (resp.dragged_by(egui::PointerButton::Primary) && ctx.input(|i| i.modifiers.shift));
         if pan {
@@ -464,12 +452,16 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             st.yaw -= d.x * 0.008;
             st.pitch = (st.pitch + d.y * 0.008).clamp(0.0, 1.57);
         }
-        if resp.hovered() {
+        if let Some(pointer) = resp.hover_pos() {
             let s = ctx.input(|i| i.smooth_scroll_delta.y);
-            if s != 0.0 { st.dist = (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0); }
+            if s != 0.0 {
+                zoom_at(st, rect, pointer, (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0));
+            }
             // a pinch on a trackpad, or Ctrl and the wheel
             let z = crate::zoomcard::pinch(&ctx);
-            if (z - 1.0).abs() > 1e-4 { st.anim = None; st.dist = (st.dist / z).clamp(5.0, 20000.0); }
+            if (z - 1.0).abs() > 1e-4 {
+                zoom_at(st, rect, pointer, (st.dist / z).clamp(5.0, 20000.0));
+            }
         }
         if resp.double_clicked() { st.framed = false; st.yaw = -1.15; st.pitch = 0.62; frame(st, &stock); }
     }
@@ -570,7 +562,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         };
         // a pen leaves ink: a line as wide as the pen, on the paper, as far as the replay has got
         let pen_dia: Vec<Option<(f64, Color32)>> = app.v3_data().ops.iter().map(|op| {
-            if op.p.kind != "draw" { return None; }
+            if op.p.kind != putiacnc_core::opkind::OpKind::Draw { return None; }
             app.v3_data().tools.iter().find(|t| t.id == op.p.tool).map(|t| {
                 let c = t.ink_rgb().unwrap_or(crate::toolmgr::DEFAULT_INK);
                 (t.dia, Color32::from_rgb(c[0], c[1], c[2]))
@@ -1079,12 +1071,34 @@ fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: 
 }
 
 #[cfg(test)]
+mod camera_tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_projected_point_under_the_cursor() {
+        let rect = Rect::from_min_size(Pos2::new(700.0, 40.0), Vec2::new(520.0, 680.0));
+        let point = [40.0, 25.0, -6.0];
+        for ortho in [false, true] {
+            let mut st = State { ortho, ..Default::default() };
+            let cursor = Cam::new(&st, rect).p(point).unwrap();
+            assert!(rect.contains(cursor) && cursor.distance(rect.center()) > 10.0);
+            for distance in [210.0, 400.0] {
+                zoom_at(&mut st, rect, cursor, distance);
+                assert_eq!(st.dist, distance);
+                let projected = Cam::new(&st, rect).p(point).unwrap();
+                assert!(projected.distance(cursor) < 0.01, "ortho={ortho}: {projected:?} vs {cursor:?}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod split_layout_tests {
     use super::*;
     #[test]
     fn both_split_orientations_render_and_keep_their_preference() {
         for vertical in [false,true] {
-            let mut a = App::new(None); a.ui.view_tab = ViewTab::Split; a.ui.prefs.split_vertical = vertical;
+            let mut a = App::new(None); a.ui.step = crate::app::Step::Operations; a.ui.ops_split = true; a.ui.prefs.split_vertical = vertical;
             let ctx = egui::Context::default();
             for n in 0..4 { let _ = ctx.run(egui::RawInput { screen_rect:Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0,1000.0))), time:Some(n as f64 * 0.1), ..Default::default() }, |ctx| a.ui_frame(ctx)); }
             let r = a.canvas.split_rect.expect("3D has a separate panel");
@@ -1104,7 +1118,7 @@ mod solo_tests {
         app.regenerate();
         let id=app.doc.data().ops[0].id;
         app.doc.set_hidden_ops(vec![id]);
-        app.ui.view_tab=ViewTab::Split;
+        app.ui.step=crate::app::Step::Operations;app.ui.ops_split=true;
         let ctx=egui::Context::default();
         let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
         for _ in 0..4 {frame(&mut app);}
@@ -1129,7 +1143,7 @@ mod scrub_tests {
         let mut app = App::new(None);
         app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
         app.regenerate();
-        app.ui.view_tab = ViewTab::Preview;
+        app.ui.step = crate::app::Step::Export;
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };

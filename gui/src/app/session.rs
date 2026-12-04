@@ -74,8 +74,8 @@ impl App {
                 // the sample is a new project: a new document, which counts as changed (it has never been saved)
                 let path = self.doc.path().to_string();
                 self.doc.replace(f, path);
-                self.ui.view_tab = crate::view3d::ViewTab::Split;
-                self.ui.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
+                // the 3D finished preview beside the Notes that explain the sample
+                self.ui.show_export_tab(if self.scenes.tab_gcode { ExportTab::Gcode } else { ExportTab::Notes });
                 self.doc.sel_mut().clear();
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
@@ -111,7 +111,7 @@ impl App {
         self.canvas.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
         if let Some(v) = p.show_left { self.ui.show_left = v; }
         if let Some(v) = p.show_right { self.ui.show_right = v; }
-        match p.right_tab.as_deref() { Some("gcode") => self.ui.tab = RightTab::Gcode, Some("notes") => self.ui.tab = RightTab::Info, Some("ops") => self.ui.tab = RightTab::Ops, _ => {} }
+        if let Some(t) = p.export_tab.as_deref() { self.ui.export_tab = ExportTab::parse(t); }
         if let Some(v) = p.grid_on { self.canvas.snap.grid_on = v; }
         if let Some(v) = p.snap_on { self.canvas.snap.snap_on = v; }
         if let Some(v) = p.osnap_on { self.canvas.snap.osnap_on = v; }
@@ -201,7 +201,7 @@ impl App {
         s.selection_anchor = Some(self.canvas.selection_anchor);
         s.show_left = Some(self.ui.show_left);
         s.show_right = Some(self.ui.show_right);
-        s.right_tab = Some(match self.ui.tab { RightTab::Ops => "ops", RightTab::Gcode => "gcode", RightTab::Info => "notes" }.to_string());
+        s.export_tab = Some(self.ui.export_tab.as_str().to_string());
         s.grid_on = Some(self.canvas.snap.grid_on);
         s.snap_on = Some(self.canvas.snap.snap_on);
         s.osnap_on = Some(self.canvas.snap.osnap_on);
@@ -263,7 +263,7 @@ impl App {
         if d.is_none() { return; }
         match kind {
             DlgKind::Open | DlgKind::SaveAs => self.ui.prefs.dir_project = d,
-            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap => self.ui.prefs.dir_svg = d,
+            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap | DlgKind::ExportDrawing => self.ui.prefs.dir_svg = d,
             DlgKind::ExportGcode => self.ui.prefs.dir_gcode = d,
             DlgKind::MachExport | DlgKind::MachImport => self.ui.prefs.dir_machine = d,
             _ => {}

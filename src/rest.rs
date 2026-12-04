@@ -88,7 +88,7 @@ mod tests {
         let (big, small) = (by("6 mm flat end mill"), by("2 mm flat end mill"));
         f.data.stock.w = 100.0; f.data.stock.h = 80.0; f.data.stock.t = 10.0;
         let mut p = crate::shapes::default_op_params(&big);
-        p.kind = "pocket".into(); p.depth = 4.0;
+        p.kind = crate::opkind::OpKind::Pocket; p.depth = 4.0;
         if rest { p.rest = Some(small); }
         f.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         f.data.oid = 1; f.data.act = 1;
@@ -183,7 +183,7 @@ mod tests {
         assert_eq!(tools.len(), 1, "{tools:?}");
         assert!(tools[0].contains("2 mm"), "{tools:?}");
         assert!(o.moves.iter().any(|m| m.cut && m.alt));
-        let n: Vec<&String> = o.notes.iter().filter(|n| n.contains("whole pocket is cut with the Corners tool")).collect();
+        let n: Vec<&crate::toolpath::Note> = o.notes.iter().filter(|n| n.contains("whole pocket is cut with the Corners tool")).collect();
         assert_eq!(n.len(), 1, "{:?}", o.notes);
         assert!(n[0].contains("about 4 mm") && n[0].contains("2 mm flat end mill"), "{}", n[0]);
         // the information is not a warning

@@ -1,4 +1,5 @@
 //! Drill operation: nearest-first hole ordering and peck drilling.
+use crate::opkind::OpKind;
 use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
@@ -23,13 +24,13 @@ enum DrillPrep {
 }
 
 impl Strategy for Drill {
-    fn kinds(&self) -> &'static [&'static str] { &["drill"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Drill] }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
         let (data, k) = (input.data, input.k);
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, "drill", "", &mut notes)? else {
+        let Some(setup) = prepare_cut(input, OpKind::Drill, "", &mut notes)? else {
             return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         };
         let mut holes: Vec<[f64; 2]> = Vec::new();
@@ -86,7 +87,7 @@ impl Strategy for Drill {
 
         let mut b = PathBuilder::new(k, from);
         b.tool(0, ready.sz);
-        b.op_comment(op_header_comment(k, "drill", &ready.tool, &ready.geo, input.units));
+        b.op_comment(op_header_comment(k, OpKind::Drill, &ready.tool, &ready.geo, input.units));
         for (idx, h) in ordered.iter().enumerate() {
             b.pn = 0;
             b.rapid(None, None, Some(if idx > 0 { ready.z0 + ready.hop } else { ready.sz }), MoveKind::Retract);

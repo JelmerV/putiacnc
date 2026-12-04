@@ -1226,7 +1226,7 @@ mod tests {
         let v = d.tools.iter().find(|t| t.shape == "vbit" && t.angle == 90.0).unwrap().id.clone();
         let flat = d.tools.iter().find(|t| t.shape == "flat" && (t.dia - 1.0).abs() < 0.01).unwrap().id.clone();
         let mut p = putiacnc_core::shapes::default_op_params(&v);
-        p.kind = "vcarve".into(); p.depth = 3.0; p.flat = Some(1.0); p.tool2 = Some(flat);
+        p.kind = putiacnc_core::opkind::OpKind::VCarve; p.depth = 3.0; p.flat = Some(1.0); p.tool2 = Some(flat);
         d.ops.clear();
         d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;

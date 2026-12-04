@@ -880,7 +880,7 @@ mod generated {
         d.loops.push(crate::shapes::new_circle([12.0, 30.0], 1.5, 1));
         d.ops.clear();
         let mut p = crate::shapes::default_op_params(&d.tools[0].id);
-        p.kind = "drill".into();
+        p.kind = crate::opkind::OpKind::Drill;
         p.depth = depth;
         p.pass_depth = pass;
         d.ops.push(Operation { name: String::new(), id: 1, p });
@@ -942,7 +942,7 @@ mod generated {
         // a second operation with a different tool
         let t2 = d.tools[1].id.clone();
         let mut p = crate::shapes::default_op_params(&t2);
-        p.kind = "drill".into();
+        p.kind = crate::opkind::OpKind::Drill;
         p.depth = 3.0;
         d.ops.push(Operation { name: String::new(), id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
@@ -974,7 +974,7 @@ mod generated {
         let mut d = drill_project(3.0, None);
         let t2 = d.tools[1].id.clone();
         let mut p = crate::shapes::default_op_params(&t2);
-        p.kind = "drill".into();
+        p.kind = crate::opkind::OpKind::Drill;
         p.depth = 3.0;
         d.ops.push(Operation { name: String::new(), id: 2, p });
         d.loops.push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));

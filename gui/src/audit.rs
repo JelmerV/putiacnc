@@ -27,13 +27,13 @@ pub fn project_for_tests() -> App { project() }
 
 fn project() -> App {
     let mut a = App::new(None);
-    a.ui.tab = crate::app::RightTab::Ops;
+    a.ui.step = crate::app::Step::Operations;
     a.edit(None, |d| { d.loops.clear(); });
     a.edit(None, |d| { d.loops.push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1)); });
     a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
     a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
     let sel: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
-    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, "outside"));
+    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside));
     a.after_doc_edit();
     let _ = crate::fuzz::settle(&mut a);
     a
@@ -189,7 +189,8 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-    fn first_shape(a: &mut App) { let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
+    // point editing is a Design tool (`workflow::canvas_policy`)
+    fn first_shape(a: &mut App) { a.ui.step = crate::app::Step::Design; let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -243,7 +244,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),
         ("tool library", |a| a.ui.win.tools = true),
-        ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
+        ("text", |a| { a.ui.step = crate::app::Step::Design; a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
             a.tp.state.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);
@@ -304,10 +305,10 @@ fn every_dialog_is_laid_out_properly() {
 fn long_names_do_not_run_out_of_the_panels() {
     let long = "75739279-nature-4-elements-circle-line-logo-sign-water-fire-earth-air-on-dark-background-and-then-some-more-words".to_string();
     let mut problems = vec![];
-    for (tab, tname) in [(crate::app::RightTab::Ops, "ops"), (crate::app::RightTab::Gcode, "gcode"), (crate::app::RightTab::Info, "notes")] {
+    for (tab, tname) in [(crate::app::ExportTab::Export, "ops"), (crate::app::ExportTab::Export, "export"), (crate::app::ExportTab::Gcode, "gcode"), (crate::app::ExportTab::Notes, "notes")] {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
-            a.ui.tab = tab;
+            if tname == "ops" { a.ui.step = crate::app::Step::Operations; } else { a.ui.show_export_tab(tab); }
             a.doc.set_name(&long);
             a.edit(None, |d| { d.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None }); });
             a.edit(None, |d| { for l in d.loops.iter_mut() { l.grp = Some(77); } });
@@ -324,7 +325,8 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                if t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
+                // Export has no left panel: the 3D view's hint line starts at the window edge there
+                if tname == "ops" && t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
                 // (the project name field and a ruler's number are clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty() || t.clip.width() < 1.0 || t.rect.min.y < 70.0 || t.text.starts_with('(') || t.text.parse::<f64>().is_ok() { continue; }
                 if t.rect.max.x > t.clip.max.x + 0.75 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} runs out of its panel ({:.0} > {:.0})", t.text.chars().take(40).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x, t.clip.max.x)); }
@@ -391,12 +393,12 @@ fn cards_in_one_language() {
     let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else { return };
     putiacnc_core::i18n::set_language(&code);
     let mut problems = vec![];
-    for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
+    for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
         for state in 0..5 {
             let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
-            if flat_only && kind != "vcarve" || piece && kind != "plug" { continue; }
+            if flat_only && kind != putiacnc_core::opkind::OpKind::VCarve || piece && kind != putiacnc_core::opkind::OpKind::Plug { continue; }
             for inches in [false, true] {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
@@ -406,15 +408,15 @@ fn cards_in_one_language() {
                         let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                         let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                         let o = &mut d.ops[0];
-                        o.p.kind = kind.into();
-                        o.p.tool = match kind { "vcarve" | "photo" => vbit.clone(), "relief" => ball.clone(), _ => flat.clone() }.unwrap_or_default();
+                        o.p.kind = kind;
+                        o.p.tool = match kind { putiacnc_core::opkind::OpKind::VCarve | putiacnc_core::opkind::OpKind::Photo => vbit.clone(), putiacnc_core::opkind::OpKind::Relief => ball.clone(), _ => flat.clone() }.unwrap_or_default();
                         if busy {
                             o.p.tabs = true; o.p.helix = true; o.p.adaptive = true; o.p.air = true; o.p.pause = Some(String::new());
                             o.p.lead = Some(2.0); o.p.w_leave = Some(0.3); o.p.flat = Some(1.0);
                             o.p.tool2 = flat.clone(); o.p.rest = flat.clone();
                             o.p.custom = Some(putiacnc_core::model::CustomFeeds { rpm: Some(9000.0), feed: Some(700.0), plunge: Some(200.0), so: Some(30.0) });
                             o.p.custom2 = o.p.custom.clone();
-                        } else if flat_only { o.p.flat = Some(1.0); } else if kind == "vcarve" || kind == "inlay" || kind == "plug" { o.p.tool2 = flat.clone(); }
+                        } else if flat_only { o.p.flat = Some(1.0); } else if kind == putiacnc_core::opkind::OpKind::VCarve || kind == putiacnc_core::opkind::OpKind::Inlay || kind == putiacnc_core::opkind::OpKind::Plug { o.p.tool2 = flat.clone(); }
                         if piece {
                             o.p.piece = Some(putiacnc_core::model::PlugPiece { x: 1234.5678, y: -1234.5678, w: 1234.5678, h: 1234.5678, t: 12.3456, mat: "wood".into(), zr: "ll".into(), zm: "top".into(), zh: 0.0, same: state == 4 });
                         }
@@ -513,14 +515,14 @@ fn survey_of_number_fields() {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; setup(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            for kind in ["outside", "inside", "online", "pocket", "vcarve", "drill", "inlay", "plug", "relief", "photo", "draw"] {
+            for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches;
                 a.edit(None, |d| {
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());
                     let (flat, vbit, ball) = (id("flat"), id("vbit"), id("ball"));
                     let o = &mut d.ops[0];
-                    o.p.kind = kind.into();
-                    o.p.tool = match kind { "vcarve" | "photo" => vbit.clone(), "relief" => ball.clone(), _ => flat.clone() }.unwrap_or_default();
+                    o.p.kind = kind;
+                    o.p.tool = match kind { putiacnc_core::opkind::OpKind::VCarve | putiacnc_core::opkind::OpKind::Photo => vbit.clone(), putiacnc_core::opkind::OpKind::Relief => ball.clone(), _ => flat.clone() }.unwrap_or_default();
                     o.p.tabs = true; o.p.helix = true; o.p.adaptive = true; o.p.air = true; o.p.pause = Some(String::new());
                     o.p.lead = Some(2.0); o.p.w_leave = Some(0.3); o.p.flat = Some(1.0);
                     o.p.tool2 = flat.clone(); o.p.rest = flat.clone();

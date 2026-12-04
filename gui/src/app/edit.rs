@@ -40,6 +40,8 @@ impl App {
         self.clear_fixed_notes();
         self.note_empty_ops();
         self.tp.state.gen_pending = true;
+        // Design pauses generation: the running job is out of date, and the next one waits until the user leaves Design
+        if !self.wants_toolpaths() { self.cancel_generation(); }
     }
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).
@@ -70,7 +72,7 @@ impl App {
     /// A 3D relief works on the model, not on shapes, so it is never counted.
     pub(super) fn note_empty_ops(&mut self) {
         let d = self.doc.data();
-        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
+        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != putiacnc_core::opkind::OpKind::Relief && o.p.kind != putiacnc_core::opkind::OpKind::Photo && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
         let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.ui.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
             let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::operation_name(&d.ops[k]))).unwrap_or_default();

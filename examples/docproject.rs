@@ -31,7 +31,7 @@ fn main() {
     let tool = d.tools.iter().find(|t| t.shape == "flat" && (t.dia - 3.175).abs() < 0.01).or_else(|| d.tools.iter().find(|t| t.shape == "flat")).map(|t| t.id.clone()).unwrap();
     let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, depth: f64| {
         let mut p = shapes::default_op_params(&tool);
-        p.kind = kind.into(); p.depth = depth;
+        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = depth;
         if inch { p.pass_depth = Some(0.0625 * k); }
         d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;

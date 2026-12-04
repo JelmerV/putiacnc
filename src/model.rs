@@ -1,6 +1,7 @@
 //! Data model. The structs mirror the JSON that the browser app exports, so existing
 //! project files (`"app": "putia-cnc"`) load unchanged. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
+use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -12,7 +13,6 @@ fn d_ll() -> String { "ll".into() }
 fn d_top() -> String { "top".into() }
 fn d_wood() -> String { "wood".into() }
 fn d_climb() -> String { "climb".into() }
-fn d_outside() -> String { "outside".into() }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ProjectFile {
@@ -458,9 +458,9 @@ pub struct Operation {
 
 impl OpParams {
     /// The operation's second tool: the flat end mill of an inlay or relief (`tool2`), or the cleanup cutter of a pocket (`rest`).
-    pub fn second_tool(&self) -> Option<&str> { if self.kind == "pocket" { self.rest.as_deref() } else { self.tool2.as_deref() } }
+    pub fn second_tool(&self) -> Option<&str> { if self.kind == OpKind::Pocket { self.rest.as_deref() } else { self.tool2.as_deref() } }
     /// The flat end mill of a V-carve with a flat depth ("Clear with"): it roughs the carve before the V-bit.
-    pub fn flat_mill(&self) -> Option<&str> { if self.kind == "vcarve" && self.flat.is_some_and(|f| f > 1e-6) { self.tool2.as_deref() } else { None } }
+    pub fn flat_mill(&self) -> Option<&str> { if self.kind == OpKind::VCarve && self.flat.is_some_and(|f| f > 1e-6) { self.tool2.as_deref() } else { None } }
     /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
     /// while older projects keep using the smaller of the operation and tool limits.
     pub fn vcarve_clear_pass(&self, tool: &Tool) -> f64 {
@@ -473,13 +473,13 @@ impl OpParams {
         self.flat_stock.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0)
     }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
-    pub fn detail_tool(&self) -> Option<&str> { if self.kind == "relief" { self.rest.as_deref() } else { None } }
+    pub fn detail_tool(&self) -> Option<&str> { if self.kind == OpKind::Relief { self.rest.as_deref() } else { None } }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct OpParams {
     /// outside, inside, online, pocket, vcarve, drill, inlay (pocket), plug (inlay plug), relief or draw (a pen).
-    #[serde(rename = "type", default = "d_outside")] pub kind: String,
+    #[serde(rename = "type", default)] pub kind: crate::opkind::OpKind,
     #[serde(default = "d_climb")] pub dir: String,
     pub depth: f64,
     #[serde(default = "d_true")] pub ramp: bool,

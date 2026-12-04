@@ -3,9 +3,10 @@ use putiacnc_core::i18n::{tr};
 use super::*;
 
 /// Modal-style prompt shown when an action would discard unsaved changes.
-/// Fixed toolbar under the menu: undo/redo and view options.
+/// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
+/// options and playback beside it; `Design`: the drawing's options).
 pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut crate::app::Chrome) {
-    if chrome.view_tab == crate::view3d::ViewTab::Preview {
+    if chrome.only_3d() {
         // the bar beside the drawing (2D + 3D) without the drawing's own options: every control in the same spot in both views (the place of
         // Guides is kept empty), on one row or on two in the same windows, so switching views moves nothing
         let slot = guides_size(ui).x;
@@ -29,18 +30,21 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
         }
         return;
     }
-    let split = chrome.view_tab == crate::view3d::ViewTab::Split;
+    let split = chrome.split_3d();
     // beside the 3D view one bar does both jobs: the drawing's options on the left, playback in the middle, the view toggles on the right
     // (when the window is too narrow for that, playback gets a row of its own under them)
     let two_rows = split && bar_two_rows(ui);
     ui.horizontal(|ui| {
-        crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
-        { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
-        dropup(ui, "snap_menu", tr("Snap"), |ui| {
-            ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
-            crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
-            crate::widgets::check(ui, &mut canvas.snap.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
-        });
+        // Operations draws nothing: its bar has Arrange and the 2D + 3D split where Design has the grid and snapping (the spec's table)
+        if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome); } else {
+            crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
+            { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
+            dropup(ui, "snap_menu", tr("Snap"), |ui| {
+                ui.set_width(checks_width(ui, &[tr("To the grid"), tr("To shapes")]));
+                crate::widgets::check(ui, &mut canvas.snap.snap_on, tr("To the grid")).on_hover_text(tr("The pointer jumps to the grid; the grid size is the snap step"));
+                crate::widgets::check(ui, &mut canvas.snap.osnap_on, tr("To shapes")).on_hover_text(tr("The pointer jumps to the corners, midpoints, centres and crossings of shapes, and to the stock"));
+            });
+        }
         // view toggles on the right (right-to-left, so listed in reverse)
         let h = ui.spacing().interact_size.y;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -134,4 +138,61 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
         if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) { open_now = false; }
     }
     if open_now != open { ui.data_mut(|d| d.insert_temp(id, open_now)); ui.ctx().request_repaint(); }
+}
+
+/// The `2D + 3D` toggle of `Operations` and, while it is on, the orientation of the split.
+fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    crate::widgets::check(ui, &mut chrome.arrange, tr("Arrange")).on_hover_text(tr("Move, rotate and resize shapes here (A). Off, a click only selects, so operations, tabs and start points are safe to pick"));
+    ui.separator();
+    crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D")).on_hover_text(tr("Show the 3D preview beside the drawing"));
+    if chrome.ops_split {
+        egui::ComboBox::from_id_source("split_orientation").width(0.0).selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
+            ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
+            ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
+        }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+    }
+}
+
+#[cfg(test)]
+mod bar_tests {
+    use crate::app::{App, Step};
+    use eframe::egui;
+
+    /// The texts of the bottom bars (the tool bar and the status bar) of a window `w` wide: none runs into another.
+    fn overlaps(step: Step, split: bool, w: f32) -> Vec<String> {
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.ui.step = step;
+        a.ui.ops_split = split;
+        let ctx = egui::Context::default();
+        crate::theme::apply_style(&ctx, &a.ui.theme);
+        let h = 640.0;
+        let mut out = None;
+        for i in 0..4 {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), time: Some(0.1 * i as f64), ..Default::default() };
+            out = Some(ctx.run(input, |ctx| a.ui_frame(ctx)));
+        }
+        let texts: Vec<(String, egui::Rect)> = out.unwrap().shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => Some((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()).intersect(s.clip_rect))),
+            _ => None,
+        }).filter(|(_, r)| r.min.y > h - 80.0 && r.width() > 0.0).collect();
+        let mut bad = vec![];
+        for (i, (ta, ra)) in texts.iter().enumerate() {
+            for (tb, rb) in &texts[i + 1..] {
+                if ra.shrink(1.0).intersects(rb.shrink(1.0)) { bad.push(format!("{step:?} split={split} {w}px: \"{ta}\" {ra:?} runs into \"{tb}\" {rb:?}")); }
+            }
+        }
+        bad
+    }
+
+    #[test]
+    fn the_bottom_bars_fit_in_every_step() {
+        let mut bad = vec![];
+        for w in [1354.0, 1920.0] {
+            for step in putiacnc_core::workflow::STEPS {
+                for split in [false, true] { bad.extend(overlaps(step, split, w)); }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
 }

@@ -4,19 +4,16 @@
 //! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
+use crate::opkind::OpKind;
 use crate::model::{LoopData, Operation, ProjectData};
 
-/// The kinds of operation and their names (the Operations panel uses the same list).
-pub const OP_KINDS: &[(&str, &str)] = &[("outside", n_("Profile outside")), ("inside", n_("Profile inside")), ("online", n_("On line")), ("pocket", n_("Pocket")), ("vcarve", n_("V-carve")), ("drill", n_("Drill")), ("inlay", n_("Inlay pocket")), ("plug", n_("Inlay plug")), ("relief", n_("3D relief")), ("photo", n_("Photo V-carve")), ("draw", n_("Draw (pen)"))];
-
-/// The name of an operation kind, translated ("pocket" → "Pocket"); an unknown kind as it is written.
-pub fn op_kind_label(kind: &str) -> String {
-    OP_KINDS.iter().find(|(k, _)| *k == kind).map_or_else(|| kind.to_string(), |(_, l)| tr_dyn(l))
-}
+/// The name of a stored operation kind, translated ("pocket" → "Pocket"); a string that names no kind as it is written.
+/// (`OpKind::label` names a kind.)
+pub fn op_kind_label(kind: &str) -> String { OpKind::parse(kind).map_or_else(|| kind.to_string(), OpKind::label) }
 
 /// What an operation is called: its own name, else its kind.
 pub fn operation_name(op: &Operation) -> String {
-    if op.name.trim().is_empty() { op_kind_label(&op.p.kind) } else { op.name.trim().to_string() }
+    if op.name.trim().is_empty() { op.p.kind.label() } else { op.name.trim().to_string() }
 }
 
 /// The operation with this id, by name.
@@ -223,7 +220,7 @@ mod tests {
         let mut d = project();
         let first = vec![d.loops[0].id];
         set_name(&mut d, &first, "Outer edge");
-        crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), "outside");
+        crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), OpKind::Outside);
         let id = d.act;
         let lay = d.add_layer("Hardware");
         d.loops[1].lay = Some(lay);

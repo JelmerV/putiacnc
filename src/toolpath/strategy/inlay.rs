@@ -1,4 +1,5 @@
 //! Inlay pocket and inlay plug operations: V-bit sloped walls paired with a flat end mill clearing / cutout pass.
+use crate::opkind::OpKind;
 use crate::clip::Path;
 use crate::i18n::tr_f;
 use crate::model::*;
@@ -45,12 +46,12 @@ fn emit_rings(b: &mut PathBuilder, rings: &[(Path, f64)], rev: bool, z0: f64, sz
 }
 
 impl Strategy for Inlay {
-    fn kinds(&self) -> &'static [&'static str] { &["inlay", "plug"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Inlay, OpKind::Plug] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
-        let female = o.p.kind == "inlay";
-        let kind = if female { "inlay" } else { "plug" };
+        let female = o.p.kind == OpKind::Inlay;
+        let kind = o.p.kind;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -100,7 +101,7 @@ impl Strategy for Inlay {
         let fpd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
         let conv = o.p.dir == "conv";
         let mkzs = |d: f64| -> Vec<f64> { let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize; (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect() };
-        let fctx = |kind: &'static str, zs: Vec<f64>, rev: bool| OpCtx {
+        let fctx = |kind: OpKind, zs: Vec<f64>, rev: bool| OpCtx {
             kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.p.ramp, rev, helix: None, adapt: false, z0, sz, zs,
             tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None, corners: None,
         };
@@ -149,7 +150,7 @@ impl Strategy for Inlay {
         let (flat_ctx, flat_zs, flat_jobs) = if female {
             let floor = off(region, -total * S);
             let zsf = mkzs(pdepth);
-            let c = fctx("pocket", zsf.clone(), !conv);
+            let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
             let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
                 notes.push(tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]));
@@ -158,7 +159,7 @@ impl Strategy for Inlay {
         } else {
             let base = if fit > 0.0 { off(region, -fit * S) } else { region.to_vec() };
             let zso = mkzs(st.t);
-            let c = fctx("outside", zso.clone(), conv);
+            let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
                 notes.push(tr_f("{pre}nothing to cut out.", &[("pre", &pre)]));

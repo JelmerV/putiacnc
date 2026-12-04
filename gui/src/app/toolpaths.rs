@@ -189,16 +189,14 @@ impl Toolpaths {
     /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.
     pub fn add_setting_warnings(&mut self) {
         let Some(out) = &self.state.output else { return };
-        let notes: Vec<String> = out.notes.iter().filter_map(|n| n.strip_prefix("⚠ ")).map(|n| n.to_string()).collect();
-        for n in notes {
-            // "Op 3: ..." names the operation
-            let op = n.strip_prefix("Op ").and_then(|r| r.split(':').next()).and_then(|k| k.trim().parse::<usize>().ok()).and_then(|k| k.checked_sub(1));
-            // the generator's own note for this, in the language in use (the text after the operation's name)
-            let deep = putiacnc_core::i18n::tr("⚠ {pre}depth exceeds stock thickness.");
-            let same_as_check = n.contains(deep.split_once("{pre}").map_or(deep, |(_, tail)| tail))
+        use putiacnc_core::toolpath::{NoteCode, NoteLevel};
+        let notes: Vec<(Option<usize>, NoteCode, String)> = out.notes.iter().filter(|n| n.level == NoteLevel::Warning).map(|n| (n.op, n.code, n.plain().to_string())).collect();
+        for (op, code, text) in notes {
+            // the toolpath checks say "too deep" themselves (with a place to show)
+            let same_as_check = code == NoteCode::DepthExceedsStock
                 && self.state.checks.rows().any(|(p, f)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
             if same_as_check { continue; }
-            let msg = match n.split_once(": ") { Some((a, rest)) if op.is_some() && a.starts_with("Op ") => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &a.trim_start_matches("Op ")), ("rest", &rest)]), _ => n.clone() };
+            let msg = match op { Some(k) => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &(k + 1)), ("rest", &text)]), None => text };
             self.state.checks.push(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
         }
     }
@@ -309,5 +307,40 @@ mod memo_key_tests {
         assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [1]);
         f.clear();
         assert!(f.is_empty() && f.part(0).is_none());
+    }
+}
+
+#[cfg(test)]
+mod setting_warning_tests {
+    use crate::app::App;
+
+    /// The child process of `the_generators_warnings_join_the_list_in_any_language`.
+    #[test]
+    fn setting_warnings_in_one_language() {
+        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else { return };
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        // after the app's start, which sets the language of the preferences
+        putiacnc_core::i18n::set_language(&code);
+        let t = a.doc.data().stock.t;
+        a.edit(None, |d| d.ops[1].p.depth = t + 2.0);
+        a.regenerate();
+        a.tp.state.checks.clear();
+        a.tp.add_setting_warnings();
+        let rows: Vec<_> = a.tp.state.checks.rows().map(|(_, f)| (f.kind, f.op, f.msg.clone())).collect();
+        let deep = rows.iter().find(|r| r.1 == Some(1)).unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
+        assert_eq!(deep.0, putiacnc_core::checks::Kind::Setting);
+        let want = if code == "it" { "Lavorazione 2: la profondità supera lo spessore del materiale." } else { "Operation 2: depth exceeds stock thickness." };
+        assert_eq!(deep.2, want, "read from the note's op and level, whatever the language");
+    }
+
+    #[test]
+    fn the_generators_warnings_join_the_list_in_any_language() {
+        let exe = std::env::current_exe().unwrap();
+        for code in ["en", "it"] {
+            let out = std::process::Command::new(&exe).args(["--exact", "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language", "--nocapture"]).env("PUTIACNC_NOTES_LANG", code)
+                .env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putiacnc-notes-{code}"))).output().unwrap();
+            assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        }
     }
 }

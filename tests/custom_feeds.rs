@@ -9,7 +9,7 @@ fn project() -> putiacnc_core::model::ProjectFile {
 
 fn gcode(p: &putiacnc_core::model::ProjectFile) -> (Vec<String>, Vec<String>) {
     let o = generate(&p.data, Units::Metric).unwrap();
-    (o.lines, o.notes)
+    (o.lines, o.notes.into_iter().map(|n| n.text).collect())
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn custom_stepover_changes_the_pocket() {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/pocket_island.project.json");
     let mut p = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
     let a = generate(&p.data, Units::Metric).unwrap();
-    let k = p.data.ops.iter().position(|o| o.p.kind == "pocket").expect("a pocket operation");
+    let k = p.data.ops.iter().position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Pocket).expect("a pocket operation");
     p.data.ops[k].p.custom = Some(CustomFeeds { so: Some(15.0), ..Default::default() });
     let b = generate(&p.data, Units::Metric).unwrap();
     assert!(b.lines.len() > a.lines.len(), "a smaller stepover means more passes: {} vs {}", b.lines.len(), a.lines.len());
@@ -87,7 +87,7 @@ fn inlay() -> putiacnc_core::model::ProjectData {
     d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(add_operation(d, &sel, "inlay").is_none());
+    assert!(add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
     f.data
 }
 

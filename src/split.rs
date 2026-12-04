@@ -6,6 +6,7 @@
 //! A pause after the last operation of a file is the end of that file: it is not written as `M0`, the file ends with a comment that
 //! says it, and the next file says what to do before starting it (change the tool, touch off Z0). A plug on a separate piece is its
 //! own file already (see [`crate::pieces`]) and stays out.
+use crate::opkind::OpKind;
 use std::collections::BTreeSet;
 
 use crate::model::{ProjectData, Units};
@@ -43,7 +44,7 @@ pub struct SplitFile {
 
 /// An operation that takes two tools in one go (an inlay clears with a flat mill and cuts with a V-bit, a relief roughs and finishes, a V-carve with a flat depth clears the floor with a flat mill):
 /// it cannot be cut in two, so it stands as a file of its own whatever the split.
-fn two_tools(o: &crate::model::Operation) -> bool { (o.p.tool2.is_some() && matches!(o.p.kind.as_str(), "inlay" | "plug" | "relief")) || o.p.flat_mill().is_some() }
+fn two_tools(o: &crate::model::Operation) -> bool { (o.p.tool2.is_some() && matches!(o.p.kind, OpKind::Inlay | OpKind::Plug | OpKind::Relief)) || o.p.flat_mill().is_some() }
 
 /// The operations (positions in the project's list) that go in each file, in order. Only operations that cut something count: those with
 /// shapes (or a relief), without the plugs that have a piece of their own. `Split::One` is one group.
@@ -51,7 +52,7 @@ pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
     let (main, _) = pieces::split(data);
     let active: Vec<usize> = (0..main.ops.len()).filter(|&k| {
         let o = &main.ops[k];
-        !pieces::is_piece_op(o) && (if matches!(o.p.kind.as_str(), "relief" | "photo") { main.relief.is_some() } else { main.loops.iter().any(|l| l.uses_operation(o.id)) })
+        !pieces::is_piece_op(o) && (if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { main.relief.is_some() } else { main.loops.iter().any(|l| l.uses_operation(o.id)) })
     }).collect();
     match mode {
         Split::One => if active.is_empty() { vec![] } else { vec![active] },
@@ -98,7 +99,7 @@ fn name(main: &ProjectData, g: &[usize], gi: usize, n: usize, mode: Split, start
     let configured_tool = tool_name(main, &first.p.tool);
     let tool_first = starting_tool.map(|id| tool_name(main, id)).unwrap_or_else(|| configured_tool.clone());
     match mode {
-        Split::PerOperation => (format!("Operation {}: {}", g[0] + 1, first.p.kind), format!("-{:0w$}-{}", g[0] + 1, slug(&first.p.kind), w = width)),
+        Split::PerOperation => (format!("Operation {}: {}", g[0] + 1, first.p.kind), format!("-{:0w$}-{}", g[0] + 1, slug(first.p.kind.as_str()), w = width)),
         Split::PerTool => {
             let ops: Vec<String> = g.iter().map(|k| (k + 1).to_string()).collect();
             (format!("{} (operation{} {})", tool_first, if g.len() == 1 { "" } else { "s" }, ops.join(", ")), format!("-{:0w$}-{}", gi + 1, slug(&configured_tool), w = n.to_string().len()))
@@ -127,13 +128,13 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
         if std::env::var("DBG_SPLIT").is_ok() { eprintln!("DBG keep={keep:?} loops={:?} g={g:?} ops={:?}", main.loops.iter().map(|l| (&l.id, &l.ops)).collect::<Vec<_>>(), main.ops.iter().map(|o| (&o.id,&o.p.kind)).collect::<Vec<_>>()); }
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
         crate::shapes::retain_operation_geometry(&mut d,&keep.iter().copied().collect::<Vec<_>>(),false);
-        for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = "online".into(); o.p.pause = None; }
+        for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = OpKind::Online; o.p.pause = None; }
         // a pause after the last operation is the end of the file. `groups` never yields an empty group (each one is
         // built from at least one operation), so there is nothing to generate for one that somehow is.
         let Some(&last) = g.last() else { continue };
         let after = d.ops[last].p.pause.take().map(|m| if m.trim().is_empty() { format!("Operation {} done: resume when ready", last + 1) } else { m });
         let mut out = generate(&d, units)?;
-        out.notes.retain(|x| !crate::toolpath::is_no_shapes_note(x));
+        out.notes.retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
 
         let first = &main.ops[g[0]];
         let starting_tool = out.program.events.iter().find_map(|event| match event {
@@ -230,7 +231,7 @@ mod tests {
         let files = generate_files(&d, Units::Metric, Split::PerTool).unwrap();
         assert_eq!(files.len(), 2, "one file per tool");
         for (i, f) in files.iter().enumerate() {
-            assert!(f.out.notes.iter().all(|n| !crate::toolpath::is_no_shapes_note(n)), "file {} kept its shape: {:?}", i + 1, f.out.notes);
+            assert!(f.out.notes.iter().all(|n| n.code != crate::toolpath::NoteCode::NoShapes), "file {} kept its shape: {:?}", i + 1, f.out.notes);
             assert!(f.out.moves.iter().any(|m| m.cut), "file {} cuts something", i + 1);
         }
     }

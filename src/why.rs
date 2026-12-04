@@ -1,6 +1,7 @@
 //! Why an action is unavailable, in words the greyed-out control shows on hover: "Select a closed outline", "Choose a compatible
 //! cutter", "Nothing to undo yet". Each function returns `None` when the action can be done, else the reason (an untranslated key for
 //! `tr`). The window greys a control out exactly when its function here gives a reason, so the two cannot disagree.
+use crate::opkind::OpKind;
 use crate::i18n::n_;
 use crate::model::ProjectData;
 use std::collections::BTreeSet;
@@ -74,13 +75,13 @@ pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
 }
 
 /// Adding an operation of `kind` to the selection: the shapes, a model or picture, and a cutter that can do it.
-pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: &str) -> Reason {
+pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reason {
     match kind {
-        "relief" => if d.relief.is_none() { return Some(n_("Import a 3D model first (File > Import 3D model)")) },
-        "photo" => if d.relief.is_none() { return Some(n_("Import a picture first (File > Import picture)")) },
+        OpKind::Relief => if d.relief.is_none() { return Some(n_("Import a 3D model first (File > Import 3D model)")) },
+        OpKind::Photo => if d.relief.is_none() { return Some(n_("Import a picture first (File > Import picture)")) },
         _ => {
             if let Some(r) = selection(d, sel) { return Some(r); }
-            if matches!(kind, "pocket" | "inlay" | "vcarve") && !picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
+            if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve) && !picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
                 return Some(n_("Select a closed outline: this operation cuts inside one"));
             }
         }
@@ -90,9 +91,9 @@ pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: &str) -> Reason
 
 /// A cutter in the project that can do an operation of `kind`: a pen for drawing, anything but a pen for cutting (the rule
 /// `shapes::tool_missing` refuses by; a V-carve with an end mill is allowed and explained by the generator's notes).
-pub fn compatible_cutter(d: &ProjectData, kind: &str) -> Reason {
+pub fn compatible_cutter(d: &ProjectData, kind: OpKind) -> Reason {
     let pen = |t: &crate::model::Tool| t.shape == "pen";
-    if kind == "draw" { (!d.tools.iter().any(pen)).then_some(n_("Choose a compatible cutter: add a pen to the tool library")) }
+    if kind == OpKind::Draw { (!d.tools.iter().any(pen)).then_some(n_("Choose a compatible cutter: add a pen to the tool library")) }
     else { d.tools.iter().all(pen).then_some(n_("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit")) }
 }
 
@@ -137,14 +138,14 @@ mod tests {
         let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
         assert!(editable(&d, &at(&[0, 1])).unwrap().starts_with("The selection is locked"));
         assert_eq!(editable(&d, &at(&[1])), None);
-        assert_eq!(add_operation(&d, &at(&[0]), "pocket"), None);
-        assert_eq!(add_operation(&d, &at(&[3]), "pocket"), Some("Select a closed outline: this operation cuts inside one"));
-        assert_eq!(add_operation(&d, &at(&[0]), "relief"), Some("Import a 3D model first (File > Import 3D model)"));
+        assert_eq!(add_operation(&d, &at(&[0]), OpKind::Pocket), None);
+        assert_eq!(add_operation(&d, &at(&[3]), OpKind::Pocket), Some("Select a closed outline: this operation cuts inside one"));
+        assert_eq!(add_operation(&d, &at(&[0]), OpKind::Relief), Some("Import a 3D model first (File > Import 3D model)"));
         d.tools.retain(|t| t.shape == "flat");
-        assert_eq!(add_operation(&d, &at(&[0]), "draw"), Some("Choose a compatible cutter: add a pen to the tool library"));
-        assert_eq!(compatible_cutter(&d, "outside"), None);
+        assert_eq!(add_operation(&d, &at(&[0]), OpKind::Draw), Some("Choose a compatible cutter: add a pen to the tool library"));
+        assert_eq!(compatible_cutter(&d, OpKind::Outside), None);
         for t in &mut d.tools { t.shape = "pen".into(); }
-        assert_eq!(compatible_cutter(&d, "pocket"), Some("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit"));
-        assert_eq!(compatible_cutter(&d, "draw"), None);
+        assert_eq!(compatible_cutter(&d, OpKind::Pocket), Some("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit"));
+        assert_eq!(compatible_cutter(&d, OpKind::Draw), None);
     }
 }

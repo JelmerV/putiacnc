@@ -2,6 +2,7 @@
 use eframe::egui::{Pos2, Vec2};
 use putiacnc_core::shapes;
 use putiacnc_core::{load_project, save_project, Output, ProjectData, Units};
+pub mod actions;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
 pub use putiacnc_core::document::{Changed, Document};
@@ -24,8 +25,16 @@ pub use putiacnc_core::history::Scope;
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum Mode { Select, Node, Line, Rect, Ellipse, Polygon, Point, Text, Trim, Measure }
 
+/// The tabs of `Export`'s panel.
 #[derive(PartialEq, Clone, Copy, Debug)]
-pub enum RightTab { Ops, Gcode, Info }
+pub enum ExportTab { Export, Gcode, Notes }
+
+impl ExportTab {
+    pub fn as_str(self) -> &'static str { match self { ExportTab::Export => "export", ExportTab::Gcode => "gcode", ExportTab::Notes => "notes" } }
+    /// Reads `as_str`'s names; anything else is the `Export` tab.
+    pub fn parse(s: &str) -> ExportTab { match s { "gcode" => ExportTab::Gcode, "notes" => ExportTab::Notes, _ => ExportTab::Export } }
+}
+pub use putiacnc_core::workflow::Step;
 
 /// Screen <-> world (mm, Y up) mapping.
 #[derive(Clone, Copy)]
@@ -80,9 +89,9 @@ pub enum Drag {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
+pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportDrawing, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
 
-pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Option<std::path::PathBuf>> }
+pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>> }
 
 /// A separate piece of stock of the job (see `putiacnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
 #[derive(Clone)]
@@ -366,7 +375,7 @@ mod history_tests {
         a.edit(None, |d| d.stock.w = w0 + 20.0); // pure project step
         a.doc.set_selection([id].into_iter().collect());
         let sel = a.doc.selection().clone();
-        a.edit(None, |d| { shapes::add_operation(d, &sel, "outside"); }); // the shape joins the operation: drawing and project change together
+        a.edit(None, |d| { shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside); }); // the shape joins the operation: drawing and project change together
         // the toolbar takes back the compound step atomically (shape link AND operation together), leaving the earlier stock step alone
         a.do_undo_drawing();
         assert_eq!(a.doc.data().stock.w, w0 + 20.0, "the earlier pure-project stock step stays");
@@ -436,7 +445,7 @@ mod gen_tests {
         a.edit(None, |d| {
             let tool = d.tools[0].id.clone();
             let mut p = shapes::default_op_params(&tool);
-            p.kind = "outside".into(); p.depth = 3.0;
+            p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 3.0;
             d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
             d.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
         });
@@ -461,7 +470,7 @@ mod gen_tests {
         // a second operation on a second shape
         let tool = a.doc.data().tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = "pocket".into();
+        p.kind = putiacnc_core::opkind::OpKind::Pocket;
         a.edit(None, |d| { d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p }); });
         a.edit(None, |d| { d.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2)); });
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
@@ -668,9 +677,14 @@ impl App {
 
 
 impl App {
-    /// Shows the 3D preview: switches to it from the drawing, and leaves the split view as it is.
-    pub fn show_in_3d(&mut self) {
-        if self.ui.view_tab == crate::view3d::ViewTab::Design { self.ui.view_tab = crate::view3d::ViewTab::Preview; }
+    /// Shows the 3D preview: stays where it is when it is already on screen (`Export`, or `Operations` with the split), and
+    /// otherwise switches to `Export`.
+    pub fn show_in_3d(&mut self) { self.ui.show_in_3d(); }
+
+    /// Frames the stock in the views on screen (the drawing, the 3D preview, or both side by side).
+    pub fn fit_view(&mut self) {
+        if self.ui.shows_3d() { self.canvas.fit3d_pending = true; }
+        if !self.ui.only_3d() { self.canvas.fit_pending = true; }
     }
 
     /// True when the pointer is over the 3D side of the split view: zoom and fit keys then belong to it, not to the drawing.

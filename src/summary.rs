@@ -4,6 +4,7 @@
 //! The text is read word by word, with or without spaces between the words (`G0 X10 Y-2.5` as the built-ins write it, `G0X78.413Y21.588`,
 //! `M06T10`, `S18000M03` and `M3S14000` as a tool-changer post such as the TX-35 writes it), lines that continue the last motion
 //! without a G (`X23.000`), comments and the message of a stop left out.
+use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
 use crate::toolpath::Output;
@@ -98,7 +99,7 @@ pub fn duration(min: f64) -> String {
 /// Whether the operation writes anything: it has shapes, or it is a relief. An operation with no shapes is skipped by the generator (as it is
 /// in a file of a split program, where the other operations keep their place in the list but have no shapes), so the summary leaves it out.
 fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
-    if matches!(o.p.kind.as_str(), "relief" | "photo") { data.relief.is_some() } else { data.loops.iter().any(|l| l.uses_operation(o.id)) }
+    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { data.relief.is_some() } else { data.loops.iter().any(|l| l.uses_operation(o.id)) }
 }
 
 /// The tools of a program for a tool changer that writes length offsets, as its text loads them: for every `M6` followed by a `G43`,
@@ -179,7 +180,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     if !piece {
         let mut add = |id: &str| { if let Some(t) = data.tools.iter().find(|t| t.id == id) { if !names.contains(&t.name) { names.push(t.name.clone()); } } };
         for (i, o) in data.ops.iter().enumerate().filter(|(_, o)| runs(data, o)) {
-            if o.p.kind == "relief" {
+            if o.p.kind == OpKind::Relief {
                 if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t); } }
                 if !o.p.f_off { add(&o.p.tool); }
             } else if let Some(t) = o.p.flat_mill() {
@@ -187,8 +188,8 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
                 add(&o.p.tool);
             } else {
                 add(&o.p.tool);
-                if matches!(o.p.kind.as_str(), "inlay" | "plug") { if let Some(t) = &o.p.tool2 { add(t); } }
-                if o.p.kind == "pocket" { if let Some(t) = &o.p.rest { add(t); } }
+                if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) { if let Some(t) = &o.p.tool2 { add(t); } }
+                if o.p.kind == OpKind::Pocket { if let Some(t) = &o.p.rest { add(t); } }
             }
         }
     }
@@ -266,7 +267,7 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
 
     // shapes on a hidden layer are cut all the same: say so, so a layer hidden to tidy the drawing is not forgotten
     if !piece && data.layers.iter().any(|l| l.hidden) {
-        let ops: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| o.p.kind != "relief" && data.loops.iter().any(|l| l.uses_operation(o.id) && data.shape_hidden(l))).map(|(i, _)| (i + 1).to_string()).collect();
+        let ops: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && data.shape_hidden(l))).map(|(i, _)| (i + 1).to_string()).collect();
         if !ops.is_empty() { rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
     }
 

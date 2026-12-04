@@ -319,7 +319,6 @@ fn mut_app_functions_allowlist() {
         ("canvas/handles.rs", "rotate_popup"),
         ("canvas/handles.rs", "selection_bar"),
         ("canvas/mod.rs", "canvas"),
-        ("canvas/mod.rs", "choose_tool"),
         ("canvas/mod.rs", "finish_poly"),
         ("canvas/mod.rs", "handle_keys"),
         ("canvas/nodes.rs", "enter_node_edit"),
@@ -335,7 +334,6 @@ fn mut_app_functions_allowlist() {
         ("checkui.rs", "export_gate"),
         ("cleanup.rs", "dialog"),
         ("combine.rs", "dialog"),
-        ("commands.rs", "execute"),
         ("commands.rs", "window"),
         ("compareui.rs", "window"),
         ("corners.rs", "dialog"),
@@ -665,4 +663,24 @@ fn the_deny_attribute_covers_every_crate_root() {
         assert!(repo_root.join(expected).is_file(), "{expected} does not exist");
     }
     assert!(roots.iter().all(|r| repo_root.join(r).is_file()), "crate_roots invented a path: {roots:?}");
+}
+
+/// The menus and the command palette take every item from the action list (`app::actions`): `menu.rs` builds its rows with
+/// `App::menu_item` (the list of recent projects is the one exception), and `commands.rs` lists only `ACTIONS`.
+#[test]
+fn menus_and_the_palette_are_built_from_actions() {
+    let menu = prod_code(&std::fs::read_to_string(gui_src().join("panels/menu.rs")).unwrap());
+    // the recent projects (each file, and "Clear list") and the greyed row of a submenu that does not apply
+    assert_eq!(find_pattern(&menu, "ui.button(").len(), 2, "panels/menu.rs: a menu row that is not an action");
+    assert_eq!(find_pattern(&menu, "Button::new(").len(), 1, "panels/menu.rs: a menu row that is not an action");
+    for pat in ["shortcut_text(", "widgets::check(", ".clicked()"] {
+        let lines = find_pattern(&menu, pat);
+        let allowed = if pat == ".clicked()" { 2 } else { 0 };
+        assert_eq!(lines.len(), allowed, "panels/menu.rs: `{pat}` outside the action list (lines {lines:?})");
+    }
+    let palette = prod_code(&std::fs::read_to_string(gui_src().join("commands.rs")).unwrap());
+    for pat in ["enum Command", "fn execute", "Button::new(", "shortcut_text("] {
+        assert!(find_pattern(&palette, pat).is_empty(), "commands.rs: `{pat}`: the palette lists the action list only");
+    }
+    assert!(!find_pattern(&palette, "ACTIONS").is_empty(), "commands.rs reads the action list");
 }

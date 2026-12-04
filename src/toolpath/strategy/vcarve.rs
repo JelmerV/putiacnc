@@ -1,6 +1,7 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
 mod medial;
 
+use crate::opkind::OpKind;
 use medial::{Boundary, CutPath};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
@@ -209,7 +210,7 @@ fn offset_paths(region: &[Path], geo: &ToolGeo, sv: f64, zmax: f64, dmax: f64, c
 }
 
 impl Strategy for VCarve {
-    fn kinds(&self) -> &'static [&'static str] { &["vcarve"] }
+    fn kinds(&self) -> &'static [OpKind] { &[OpKind::VCarve] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (machine, o, k) = (input.machine, input.op, input.k);
@@ -219,7 +220,7 @@ impl Strategy for VCarve {
         let imp = input.units == Units::Imperial;
         let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
         let mut notes = Vec::new();
-        let Some(setup) = prepare_cut(input, "vcarve", "", &mut notes)? else {
+        let Some(setup) = prepare_cut(input, OpKind::VCarve, "", &mut notes)? else {
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         };
         let geo = &setup.geo;
@@ -265,7 +266,7 @@ impl Strategy for VCarve {
                             return Err(tr_f("Operation {n}: the flat end mill would need {passes} passes; raise its pass depth.", &[("n", &(k + 1)), ("passes", &nz)]).into());
                         }
                         let zs: Vec<f64> = (1..=nz).map(|i| -zmax * (i as f64 / nz as f64)).collect();
-                        let mut rctx = OpCtx { kind: "pocket", dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
+                        let mut rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: ctx.ramp, rev: o.p.dir != "conv", helix: None, adapt: false, z0: ctx.z0, sz: ctx.sz, zs: Vec::new(),
                             tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
                         let radius = rt.dia / 2.0;
                         let wall_stock = o.p.vcarve_wall_stock();
@@ -423,7 +424,7 @@ impl Strategy for VCarve {
         }
 
         b.tool(0, ready.sz);
-        b.op_comment(op_header_comment(k, "vcarve", &ready.tool, &ready.geo, input.units));
+        b.op_comment(op_header_comment(k, OpKind::VCarve, &ready.tool, &ready.geo, input.units));
         let order = if ready.paths.len() <= 2000 {
             let starts: Vec<_> = ready.paths.iter().map(|p| [p[0][0], p[0][1]]).collect();
             nearest_order(&starts, [b.cur[0], b.cur[1]])

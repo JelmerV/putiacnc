@@ -1,5 +1,6 @@
 //! The sample projects (Generate → Sample projects): a small name plate made to fit the user's own machine, tools and units.
 //! The Notes tab explains it and how to try it as an air cut first.
+use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f};
 use crate::linetext::line_text_loops;
 use crate::model::{Operation, ProjectData, ShapeGroup, TextSpec, Tool};
@@ -56,18 +57,18 @@ Before cutting for real
 - Check the Estimated time and the warnings bar under the view tabs, then Export the G-code from the File menu.", &[("pw", &u(w)), ("ph", &u(h)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h)), ("st", &u(d.stock.t))]);
     // the operations: cut-out with tabs, a shallow recess, the lettering
     d.ops.clear(); d.loops.clear(); d.groups.clear();
-    let op = |d: &mut ProjectData, id: i64, kind: &str, depth: f64, tool: &Tool, tabs: bool| {
+    let op = |d: &mut ProjectData, id: i64, kind: OpKind, depth: f64, tool: &Tool, tabs: bool| {
         let mut p = shapes::default_op_params(&tool.id);
-        p.kind = kind.into(); p.depth = depth; p.tabs = tabs;
-        if kind != "online" { p.pass_depth = Some(d.stock.t / 6.0); } // a short first run
+        p.kind = kind; p.depth = depth; p.tabs = tabs;
+        if kind != OpKind::Online { p.pass_depth = Some(d.stock.t / 6.0); } // a short first run
         d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };
-    op(d, 1, "outside", d.stock.t, &flat, true);
+    op(d, 1, OpKind::Outside, d.stock.t, &flat, true);
     let recess = (d.stock.t * 0.2).clamp(0.5, 2.0);
-    op(d, 2, "pocket", recess, &flat, false);
+    op(d, 2, OpKind::Pocket, recess, &flat, false);
     // the lettering sits on the floor of the recess, so its depth is measured from the top of the stock: the recess plus 1 mm
-    op(d, 3, "online", (recess + 1.0).min(d.stock.t), &engr, false);
+    op(d, 3, OpKind::Online, (recess + 1.0).min(d.stock.t), &engr, false);
     d.loops.push(shapes::new_rect([x0, y0], [x0 + w, y0 + h], r, 1));
     let (px0, py0, px1, py1) = (x0 + inset, y0 + inset, x0 + w - inset, y0 + h - inset);
     if px1 - px0 > flat.dia * 2.0 && py1 - py0 > flat.dia * 2.0 { d.loops.push(shapes::new_rect([px0, py0], [px1, py1], 0.0, 2)); }
@@ -194,7 +195,7 @@ pub fn fill_relief(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     let u = |mm: f64| if inches { format!("{} in", (mm / 25.4 * 1000.0).round() / 1000.0) } else { format!("{} mm", (mm * 100.0).round() / 100.0) };
     d.ops.clear(); d.loops.clear(); d.groups.clear();
     let mut p = shapes::default_op_params(&ball.id);
-    p.kind = "relief".into();
+    p.kind = OpKind::Relief;
     p.depth = zmax; p.d_man = true;
     p.pass_depth = Some((zmax / 4.0).max(0.5));
     p.f_so = Some(20.0); p.d_so = Some(35.0); // a sample favours speed over a perfect surface
@@ -306,7 +307,7 @@ pub fn fill_box(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     let Some((spec, panels, pos, margin)) = found else { return Err(tr("The stock is too small for the sample box.").into()) };
     d.ops.clear(); d.loops.clear(); d.groups.clear();
     let mut p = shapes::default_op_params(&flat.id);
-    p.kind = "outside".into(); p.depth = t; p.tabs = true;
+    p.kind = OpKind::Outside; p.depth = t; p.tabs = true;
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1; d.act = 1;
     for (pn, o) in panels.iter().zip(&pos) {
@@ -422,7 +423,7 @@ mod tests {
             assert_eq!(r.name, "Shapes");
             let (w, h) = r.size();
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + w <= d.stock.w + 1e-6 && r.y + h <= d.stock.h + 1e-6, "{x}x{y}: the relief leaves the stock");
-            assert!(d.notes.contains("RELIEF FROM SHAPES") && d.ops.len() == 1 && d.ops[0].p.kind == "relief");
+            assert!(d.notes.contains("RELIEF FROM SHAPES") && d.ops.len() == 1 && d.ops[0].p.kind == OpKind::Relief);
             // the middle of the button is the top of the model, the groove is lower
             let hm = r.heights();
             let at = |fx: f64, fy: f64| hm[((fy * r.ny as f64) as usize).min(r.ny - 1) * r.nx + ((fx * r.nx as f64) as usize).min(r.nx - 1)];
@@ -478,7 +479,7 @@ mod tests {
             let rel = d.relief.as_ref().unwrap();
             let (w, h) = rel.size();
             assert!(rel.x >= 0.0 && rel.y >= 0.0 && rel.x + w <= d.stock.w + 1e-9 && rel.y + h <= d.stock.h + 1e-9, "{x}x{y}: the model leaves the stock");
-            assert!(d.ops.len() == 1 && d.ops[0].p.kind == "relief" && d.ops[0].p.tool2.is_some() && d.ops[0].p.rest.is_some());
+            assert!(d.ops.len() == 1 && d.ops[0].p.kind == OpKind::Relief && d.ops[0].p.tool2.is_some() && d.ops[0].p.rest.is_some());
             assert!(d.ops[0].p.depth <= d.stock.t + 1e-9 && d.stock.t <= z * 0.4 + 1e-9);
             assert!(d.notes.contains("SAMPLE 3D RELIEF") && d.notes.contains("Detail"));
             let o = generate(&d, if inch { Units::Imperial } else { Units::Metric }).unwrap_or_else(|e| panic!("{x}x{y}: {e}"));
@@ -528,7 +529,7 @@ mod tests {
         d.machine.as_mut().unwrap().rpm_max = Some(8000.0);
         d.ops[0].p.custom = Some(crate::model::CustomFeeds { rpm: Some(20000.0), feed: None, plunge: None, so: None });
         let o = generate(&d, Units::Metric).unwrap();
-        let held: Vec<&String> = o.notes.iter().filter(|n| n.contains("Custom feeds and speeds")).collect();
+        let held: Vec<&crate::toolpath::Note> = o.notes.iter().filter(|n| n.contains("Custom feeds and speeds")).collect();
         assert!(!held.is_empty(), "{:?}", o.notes);
         for n in o.notes.iter().filter(|n| n.contains('⚠')) { assert!(n.starts_with("⚠ "), "{n}"); }
     }

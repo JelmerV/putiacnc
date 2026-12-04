@@ -6,11 +6,12 @@
 //!
 //! The parts are made by splitting the project into ordinary projects and running the ordinary generator on each, so
 //! everything the generator checks and writes (zero, safe height, tool limits, notes) works the same for a piece.
+use crate::opkind::OpKind;
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData, Units};
 use crate::toolpath::Output;
 
 /// True for an inlay plug that is cut from a separate piece of stock.
-pub fn is_piece_op(o: &Operation) -> bool { o.p.kind == "plug" && o.p.piece.is_some() }
+pub fn is_piece_op(o: &Operation) -> bool { o.p.kind == OpKind::Plug && o.p.piece.is_some() }
 
 /// One separate piece, as a project of its own.
 #[derive(Debug, Clone)]
@@ -88,14 +89,14 @@ pub fn generate_parts_cached(
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;
     // the plugs that have a piece are not in this part; drop the "no shapes" notes about them
-    out_main.notes.retain(|n| !ids.iter().any(|&k| *n == crate::toolpath::no_shapes_note(k)));
+    out_main.notes.retain(|n| !(n.code == crate::toolpath::NoteCode::NoShapes && n.op.is_some_and(|k| ids.contains(&k))));
     crate::summary::add_header(&mut out_main, &main, units, false);
     let mut parts = vec![PartOutput { piece: None, out: out_main }];
     for pj in pieces {
         if cancel.is_cancelled() { return Err(crate::toolpath::GenError::Cancelled); }
         let mut out = crate::toolpath::generate_cached(&pj.data, units, cache, cancel)?;
         // in a piece's job every other operation has no shapes: not worth a note
-        out.notes.retain(|n| !(crate::toolpath::is_no_shapes_note(n) && *n != crate::toolpath::no_shapes_note(pj.op_index)));
+        out.notes.retain(|n| !(n.code == crate::toolpath::NoteCode::NoShapes && n.op != Some(pj.op_index)));
         // the header says what this file is: the plug's piece, not "the stock"
         let replaces = pj.op_index_piece_same(data);
         // the comment is "(Stock ...)" or, in a post that writes "; " comments (Marlin), "; Stock ..."
@@ -138,7 +139,7 @@ mod tests {
         d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        assert!(add_operation(d, &sel, "inlay").is_none());
+        assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
         let plug_id = d.ops[1].id;
         let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
         crate::shapes::put_plug_on_piece(d, d.ops[0].id, plug_id, Some(piece));
@@ -152,7 +153,7 @@ mod tests {
         d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        add_operation(d, &sel, "inlay");
+        add_operation(d, &sel, OpKind::Inlay);
         let parts = generate_parts(d, Units::Metric).unwrap();
         assert_eq!(parts.len(), 1);
         // the same program, under the summary comments

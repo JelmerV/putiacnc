@@ -10,11 +10,13 @@ pub mod cache;
 mod dressup;
 mod emit;
 mod geom;
+pub mod note;
 pub mod oppath;
 mod plan;
 mod strategy;
 
 pub use cache::{op_key, Cache, CacheStats, OpKey};
+pub use note::{Note, NoteCode, NoteLevel};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
 pub use strategy::relief::relief_depth;
@@ -22,7 +24,6 @@ pub use strategy::STRATEGIES;
 pub(crate) use emit::{zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
 use emit::{Em, ToolSt};
-use geom::S;
 use strategy::{OpInput, OpTools};
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
@@ -42,12 +43,7 @@ pub struct TabMark {
 }
 
 /// The note for an operation without shapes, and whether a note is one (in the language in use: `pieces` and `split` drop them).
-pub fn no_shapes_note(k: usize) -> String { tr_f("Op {n} has no shapes.", &[("n", &(k + 1))]) }
-pub fn is_no_shapes_note(note: &str) -> bool {
-    let t = tr("Op {n} has no shapes.");
-    let (a, b) = t.split_once("{n}").unwrap_or((t, ""));
-    note.len() > a.len() + b.len() && note.starts_with(a) && note.ends_with(b) && note[a.len()..note.len() - b.len()].chars().all(|c| c.is_ascii_digit())
-}
+pub use note::no_shapes_note;
 
 #[derive(Debug, Clone)]
 pub struct Output {
@@ -65,7 +61,7 @@ pub struct Output {
     pub time_min: f64,
     pub cut_time_min: f64,
     pub cut_len_mm: f64,
-    pub notes: Vec<String>,
+    pub notes: Vec<Note>,
     pub tab_marks: Vec<TabMark>,
     /// The lines are numbered (`N10 …`; the post's `line_numbers` property): `summary::add_header` numbers its header too.
     pub numbered: bool,
@@ -380,15 +376,15 @@ pub fn generate_cached_with(
     let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
                     length_offset: caps.length_offset, rearm: false, stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
                     change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![], known: [false; 2] };
-    let mut notes: Vec<String> = limit_notes;
+    let mut notes: Vec<Note> = limit_notes.into_iter().map(|t| Note::warning(t).code(NoteCode::MachineLimits)).collect();
     let mut marks: Vec<TabMark> = Vec::new();
 
-    if data.loops.iter().filter(|l| l.ops.is_empty() || !l.ops.iter().all(|id|data.ops.iter().any(|o|o.id==*id && o.p.surf))).any(|l| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * S || (p[1] as f64) > st.h * S)) {
-        notes.push(tr("⚠ Shapes extend beyond the stock.").into());
+    if !crate::checks::shapes_outside_stock(data).is_empty() {
+        notes.push(Note::warning(tr("⚠ Shapes extend beyond the stock.")).code(NoteCode::OutsideStock));
     }
-    if data.loops.iter().any(|l| !data.ops.iter().any(|o| l.uses_operation(o.id))) { notes.push(tr("Some shapes have no operation (not machined).").into()); }
-    if st.w > machine.x + 1e-6 || st.h > machine.y + 1e-6 || st.t > machine.z + 1e-6 {
-        notes.push(tr_f("⚠ The stock is larger than the machine work area ({v} × {v2} × {v3} {un}).", &[("v", &num(fl(machine.x))), ("v2", &num(fl(machine.y))), ("v3", &num(fl(machine.z))), ("un", &un)]));
+    if data.loops.iter().any(|l| !data.ops.iter().any(|o| l.uses_operation(o.id))) { notes.push(Note::info(tr("Some shapes have no operation (not machined).")).code(NoteCode::NoOperation)); }
+    if crate::checks::stock_exceeds_machine(st, &machine) {
+        notes.push(Note::warning(tr_f("⚠ The stock is larger than the machine work area ({v} × {v2} × {v3} {un}).", &[("v", &num(fl(machine.x))), ("v2", &num(fl(machine.y))), ("v3", &num(fl(machine.z))), ("un", &un)])).code(NoteCode::StockExceedsMachine));
     }
     e.comment(CommentKind::Info, format!("PutiaCNC - {}", post.name()));
     e.comment(CommentKind::Info, format!("Stock {} x {} x {} {}; {}", num(fl(st.w)), num(fl(st.h)), num(fl(st.t)), un, zero_text(st, units)));
@@ -416,7 +412,7 @@ pub fn generate_cached_with(
     let mut misses: Vec<(usize, OpKey, &'static dyn strategy::Strategy)> = Vec::new();
 
     for (k, o) in data.ops.iter().enumerate() {
-        let strat = strategy::find(&o.p.kind, k);
+        let strat = strategy::find(o.p.kind, k);
         let input = OpInput {
             k,
             op: o,
@@ -473,7 +469,7 @@ pub fn generate_cached_with(
     for (k, o) in data.ops.iter().enumerate() {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         e.end_op();
-        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.clone() });
+        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.to_string() });
         e.oi = k;
         let pre = format!("Op {}: ", k + 1);
         let strat = strats[k].as_ref().copied().map_err(|s| GenError::Failed(s.clone()))?;
@@ -491,13 +487,12 @@ pub fn generate_cached_with(
             cache.insert_plan(key, from, std::sync::Arc::clone(&p));
             p
         };
-        notes.extend(prep.notes.iter().cloned());
-        notes.extend(planned.notes.iter().cloned());
+        notes.extend(prep.notes.iter().chain(&planned.notes).map(|t| Note::of_op(k, t.clone())));
         if planned.helix_skipped > 0 {
-            notes.push(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)]));
+            notes.push(Note::info(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)])).op(k));
         }
         if planned.lead_skipped > 0 {
-            notes.push(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)]));
+            notes.push(Note::info(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)])).op(k));
         }
         marks.extend(planned.marks.iter().cloned());
         e.emit_op(&mut ts, &planned.path, &planned.tools);
@@ -508,16 +503,17 @@ pub fn generate_cached_with(
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     if !any {
         // say why, operation by operation, when we know; the general advice only when nothing more specific is known
-        let why: Vec<&String> = notes.iter().filter(|n| n.starts_with("Op ")).collect();
-        return Err(GenError::Failed(if why.is_empty() { tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &notes.join(" "))]) }
-            else { tr_f("No toolpath. {why}", &[("why", &why.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" "))]) }));
+        let why: Vec<&str> = notes.iter().filter(|n| n.starts_with("Op ")).map(|n| n.text.as_str()).collect();
+        let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
+        return Err(GenError::Failed(if why.is_empty() { tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))]) }
+            else { tr_f("No toolpath. {why}", &[("why", &why.join(" "))]) }));
     }
     if ts.spun && e.manual_spindle { e.stop("Stop the spindle, then resume"); } else if ts.spun { e.ev.push(Event::SpindleOff); }
     // the park: X0 Y0, at the post's park height when it has one (`park_z`, work coordinates), never below the last lift
     let park_z = crate::post::number_prop(post, props, crate::post::PARK_Z).map(|pz| {
         let last = e.cur[2] + zt;
         if pz < last - 1e-9 {
-            notes.push(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))]));
+            notes.push(Note::info(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))])));
         }
         pz.max(last)
     });
@@ -533,7 +529,7 @@ pub fn generate_cached_with(
         }
     }
     if caps.tool_change == ToolChangeMode::Atc && !caps.length_offset && caps.tool_numbers == ToolNumbers::Required && used.len() > 1 {
-        notes.push(tr("This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.").into());
+        notes.push(Note::info(tr("This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.")));
     }
     let cut_len: f64 = e.moves.iter().filter(|m| m.cut).map(|m| ((m.to[0] - m.from[0]).powi(2) + (m.to[1] - m.from[1]).powi(2) + (m.to[2] - m.from[2]).powi(2)).sqrt()).sum();
     let program = Program {
@@ -543,20 +539,20 @@ pub fn generate_cached_with(
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
     let r = post.render(&program, &PostCtx { machine: &machine, props, safe_z: data.job.safe }).map_err(|e| GenError::Failed(e.to_string()))?;
-    if r.troch_arcs > 0 { notes.push(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)])); }
-    if r.arcs > 0 { notes.push(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.")); }
-    notes.extend(r.notes.iter().cloned());
+    if r.troch_arcs > 0 { notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)]))); }
+    if r.arcs > 0 { notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."))); }
+    notes.extend(r.notes.iter().map(|t| Note::signed(t.clone())));
     if r.start_lines > 0 || r.end_lines > 0 {
-        notes.push(tr_f("{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.", &[("machine", &machine.name),
-            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))]));
+        notes.push(Note::info(tr_f("{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.", &[("machine", &machine.name),
+            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))])));
     }
     let (lines, source, numbered) = (r.lines, r.source, r.numbered);
     let (extension, line_ending) = (r.extension, r.line_ending);
-    if e.capped > 0 { notes.push(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does.")); }
+    if e.capped > 0 { notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does."))); }
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // last of all, the text itself is read back by a checker that shares nothing with the code above: its hazards are notes, and its
     // moves must be the program's (the cross-check), and on a tool changer its tool changes safe (the ATC checks); those stop the export
-    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units).map_err(GenError::Failed)?);
+    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units).map_err(GenError::Failed)?.into_iter().map(Note::signed));
     // with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were)
     if let Some(m) = machine.motion() {
         let before: f64 = e.moves.iter().map(|mv| mv.dt).sum();
@@ -643,7 +639,7 @@ mod tests {
         d.ops.clear();
         let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
         let mut p = crate::shapes::default_op_params(&tool);
-        p.kind = "outside".into(); p.depth = 9.0; p.pass_depth = Some(3.0); p.w_leave = Some(0.2); p.tabs = false;
+        p.kind = crate::opkind::OpKind::Outside; p.depth = 9.0; p.pass_depth = Some(3.0); p.w_leave = Some(0.2); p.tabs = false;
         d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         d.stock.t = 12.0;
         // the comment of the finishing pass, the deepest Z it reaches, and how long the program takes
@@ -684,7 +680,7 @@ mod tests {
         d.loops.push(crate::shapes::new_circle([12.0, 30.0], 1.5, 1));
         d.ops.clear();
         let mut p = crate::shapes::default_op_params(&d.tools[0].id);
-        p.kind = "drill".into();
+        p.kind = crate::opkind::OpKind::Drill;
         p.depth = depth;
         p.pass_depth = pass;
         d.ops.push(Operation { name: String::new(), id: 1, p });
@@ -721,7 +717,7 @@ mod tests {
         assert!((plunges[0][0] - 20.0).abs() < 1e-6 && (plunges[1][0] - 40.0).abs() < 1e-6);
         assert!(!o.notes.iter().any(|n| n.contains("not circles")), "{:?}", o.notes);
         // the same points under a pocket are ignored, with a note
-        d.ops[0].p.kind = "pocket".into();
+        d.ops[0].p.kind = crate::opkind::OpKind::Pocket;
         let r = generate(&d, Units::Metric);
         if let Ok(o) = r { assert!(o.notes.iter().any(|n| n.contains("drill point")), "{:?}", o.notes); }
     }
@@ -759,25 +755,27 @@ mod tests {
                 assert!(seen.insert(k), "duplicate strategy registration for kind {k:?}");
             }
         }
-        for &(kind, _) in crate::objects::OP_KINDS {
+        for kind in crate::opkind::OpKind::ALL {
             let matches: Vec<_> = STRATEGIES.iter().filter(|s| s.kinds().contains(&kind)).collect();
-            assert_eq!(matches.len(), 1, "OP_KINDS entry {kind:?} matched {} strategies", matches.len());
+            assert_eq!(matches.len(), 1, "crate::opkind::OpKind::{kind:?} matched {} strategies", matches.len());
+            assert_eq!(matches[0].settings(kind), crate::opkind::settings(kind), "a strategy reads the settings its card shows");
         }
-        assert_eq!(seen.len(), crate::objects::OP_KINDS.len(), "STRATEGIES and OP_KINDS must cover the exact same kinds");
+        assert_eq!(seen.len(), crate::opkind::OpKind::ALL.len(), "STRATEGIES and crate::opkind::OpKind::ALL must cover the exact same kinds");
     }
 
     #[test]
     fn unknown_operation_kind_is_refused_with_its_name() {
-        let mut d = crate::shapes::blank_project().data;
-        d.loops.clear();
-        d.loops.push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
-        d.ops.clear();
-        let tool = d.tools[0].id.clone();
-        let mut p = crate::shapes::default_op_params(&tool);
-        p.kind = "spiral".into();
-        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
-        let err = generate(&d, Units::Metric).expect_err("unknown operation kind must be refused");
-        assert!(err.contains("spiral"), "error must name the unknown kind, got: {err}");
+        // an unknown kind never reaches the generator: the project is refused as it loads, naming the operation and the kind
+        let mut f = crate::shapes::blank_project();
+        f.data.loops.push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
+        let tool = f.data.tools[0].id.clone();
+        for id in 1..=3 { f.data.ops.push(crate::model::Operation { name: String::new(), id, p: crate::shapes::default_op_params(&tool) }); }
+        let json = crate::save_project(&f).unwrap();
+        // the third operation's type
+        let at = json.match_indices("\"type\":\"outside\"").nth(2).map(|(i, _)| i).unwrap();
+        let json = format!("{}\"type\":\"spiral\"{}", &json[..at], &json[at + "\"type\":\"outside\"".len()..]);
+        let err = crate::load_project(&json).map(|_| ()).expect_err("unknown operation kind must be refused");
+        assert_eq!(err, "Operation 3 has an unknown type \"spiral\".");
     }
 
     #[test]
@@ -866,7 +864,7 @@ mod tests {
             let cancel = Cancel::never();
             for (k, o) in data.ops.iter().enumerate() {
                 e.oi = k;
-                let strat = strategy::find(&o.p.kind, k).expect("known kind");
+                let strat = strategy::find(o.p.kind, k).expect("known kind");
                 let input = OpInput {
                     k, op: o,
                     shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),

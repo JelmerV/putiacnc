@@ -1,6 +1,7 @@
 //! Editing several operations at once: which settings the selected operations share, the value they share or "Mixed" when their values
 //! differ, and setting one value on all of them. The Operations panel shows the card; what applies to which kind and how a value is read
 //! and written are decided here.
+use crate::opkind::OpKind;
 use crate::model::{OpParams, ProjectData, Tool};
 
 /// The value of a setting across the selected operations.
@@ -25,24 +26,24 @@ pub enum Field { Tool, Depth, PassDepth, Direction, Ramp, Tabs, Helix, Air }
 impl Field {
     pub const ALL: [Field; 8] = [Field::Tool, Field::Depth, Field::PassDepth, Field::Direction, Field::Ramp, Field::Tabs, Field::Helix, Field::Air];
     /// The setting means the same thing for an operation of this kind.
-    pub fn applies(self, kind: &str) -> bool {
-        let cut = matches!(kind, "outside" | "inside" | "online" | "pocket");
+    pub fn applies(self, kind: OpKind) -> bool {
+        let cut = matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Online | OpKind::Pocket);
         match self {
             Field::Tool => true,
-            Field::Depth => cut || matches!(kind, "drill" | "inlay" | "plug"),
+            Field::Depth => cut || matches!(kind, OpKind::Drill | OpKind::Inlay | OpKind::Plug),
             Field::PassDepth | Field::Direction | Field::Ramp => cut,
-            Field::Tabs => matches!(kind, "outside" | "inside"),
-            Field::Helix => matches!(kind, "outside" | "inside" | "pocket"),
-            Field::Air => kind != "draw",
+            Field::Tabs => matches!(kind, OpKind::Outside | OpKind::Inside),
+            Field::Helix => matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket),
+            Field::Air => kind != OpKind::Draw,
         }
     }
 }
 
 /// The settings every one of these operations has.
 pub fn fields(d: &ProjectData, ids: &[i64]) -> Vec<Field> {
-    let kinds: Vec<&str> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind.as_str()).collect();
+    let kinds: Vec<OpKind> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind).collect();
     if kinds.is_empty() { return vec![]; }
-    Field::ALL.into_iter().filter(|f| kinds.iter().all(|k| f.applies(k))).collect()
+    Field::ALL.into_iter().filter(|f| kinds.iter().all(|k| f.applies(*k))).collect()
 }
 
 /// A setting's value on each selected operation, as one value or Mixed. `None` when no selected operation exists.
@@ -70,16 +71,16 @@ pub fn set(d: &mut ProjectData, ids: &[i64], f: impl Fn(&mut OpParams)) -> bool 
 
 /// The cutters that can do every one of these operations: a pen for drawing operations only, a cutter for the others.
 pub fn tools_for<'a>(d: &'a ProjectData, ids: &[i64]) -> Vec<&'a Tool> {
-    let kinds: Vec<&str> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind.as_str()).collect();
-    let draw = kinds.iter().filter(|k| **k == "draw").count();
+    let kinds: Vec<OpKind> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind).collect();
+    let draw = kinds.iter().filter(|k| **k == OpKind::Draw).count();
     if draw > 0 && draw < kinds.len() { return vec![]; }
     d.tools.iter().filter(|t| (t.shape == "pen") == (draw > 0)).collect()
 }
 
 /// Why the selected operations cannot share a cutter, if they cannot.
 pub fn tools_note(d: &ProjectData, ids: &[i64]) -> Option<&'static str> {
-    let kinds: Vec<&str> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind.as_str()).collect();
-    let draw = kinds.iter().filter(|k| **k == "draw").count();
+    let kinds: Vec<OpKind> = d.ops.iter().filter(|o| ids.contains(&o.id)).map(|o| o.p.kind).collect();
+    let draw = kinds.iter().filter(|k| **k == OpKind::Draw).count();
     (draw > 0 && draw < kinds.len()).then_some(crate::i18n::n_("A pen and a cutter cannot be shared: select only drawing operations, or none"))
 }
 
@@ -92,7 +93,7 @@ mod tests {
         let mut d = crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
         let (a, b) = (d.ops[0].id, d.ops[1].id);
         let first_id = d.loops[0].id;
-        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), "drill");
+        shapes::add_operation(&mut d, &[first_id].into_iter().collect(), OpKind::Drill);
         (d.clone(), a, b, d.act)
     }
 
@@ -122,8 +123,8 @@ mod tests {
     #[test]
     fn only_the_settings_every_kind_has_are_offered() {
         let (d, a, b, c) = project();
-        let kinds: Vec<&str> = [a, b].iter().map(|id| d.ops.iter().find(|o| o.id == *id).unwrap().p.kind.as_str()).collect();
-        assert_eq!(kinds, ["pocket", "outside"]);
+        let kinds: Vec<OpKind> = [a, b].iter().map(|id| d.ops.iter().find(|o| o.id == *id).unwrap().p.kind).collect();
+        assert_eq!(kinds, [OpKind::Pocket, OpKind::Outside]);
         let f = fields(&d, &[a, b]);
         assert!(f.contains(&Field::Depth) && f.contains(&Field::Direction) && f.contains(&Field::PassDepth));
         assert!(!f.contains(&Field::Tabs), "a pocket has no holding tabs");

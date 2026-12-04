@@ -18,7 +18,7 @@ fn busy_project(n: usize) -> App {
     d.tools[0].dia = 1.0; d.tools[0].so = 20.0; d.tools[0].pd = 0.5;
     let tool = d.tools[0].id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = "pocket".into(); p.depth = 6.0;
+    p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 6.0;
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.loops.clear();
     for i in 0..n {
@@ -73,7 +73,7 @@ fn measure(n_circles: usize) -> Run {
     let moves = a.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
-    a.ui.view_tab = crate::view3d::ViewTab::Preview;
+    a.ui.step = crate::app::Step::Export;
     // the preview builds the cut simulation of the whole program in slices; every one of those frames counts
     let mut catch = vec![];
     let c0 = std::time::Instant::now();
@@ -124,15 +124,16 @@ fn the_split_view_with_a_busy_toolpath_costs_about_the_two_views_together() {
     crate::fuzz::settle(&mut a).expect("the toolpath settles");
     let ctx = egui::Context::default();
     let mut clock = 0.0;
-    let mut median_of = |a: &mut App, tab| {
-        a.ui.view_tab = tab;
+    // (step, split): the drawing alone, the 3D preview alone, and the two side by side
+    let mut median_of = |a: &mut App, tab: (crate::app::Step, bool)| {
+        (a.ui.step, a.ui.ops_split) = tab;
         for _ in 0..20000 {
             frame(&ctx, a, &mut clock);
-            if tab == crate::view3d::ViewTab::Design || (a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.state.out_ver) { break; }
+            if tab.0 == crate::app::Step::Design || (a.ui.v3.sim.is_some() && !a.ui.v3.catching_up && a.ui.v3.ver == a.tp.state.out_ver) { break; }
         }
         stats((0..40).map(|_| frame(&ctx, a, &mut clock)).collect()).median
     };
-    let (d, p, sp) = (median_of(&mut a, crate::view3d::ViewTab::Design), median_of(&mut a, crate::view3d::ViewTab::Preview), median_of(&mut a, crate::view3d::ViewTab::Split));
+    let (d, p, sp) = (median_of(&mut a, (crate::app::Step::Design, false)), median_of(&mut a, (crate::app::Step::Export, false)), median_of(&mut a, (crate::app::Step::Operations, true)));
     eprintln!("idle frame, median: 2D {d:.1} ms, 3D {p:.1} ms, split {sp:.1} ms");
     assert!(a.canvas.split_rect.is_some(), "the split view was drawn");
     if release { assert!(sp < 1.5 * (d + p) + 20.0, "the split view costs {sp:.0} ms where the two views alone cost {d:.0} and {p:.0}"); }
@@ -158,7 +159,7 @@ fn grid_project(n: usize) -> App {
     d.stock.t = 12.0;
     let tool = d.tools[0].id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = "outside".into();
+    p.kind = putiacnc_core::opkind::OpKind::Outside;
     p.depth = 3.0;
     d.ops.push(Operation { name: String::new(), id: 1, p });
     d.oid = 1;
@@ -191,7 +192,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
     let moves = a.tp.state.output.as_ref().map_or(0, |o| o.moves.len());
     let ctx = egui::Context::default();
     let mut clock = 0.0;
-    a.ui.view_tab = crate::view3d::ViewTab::Design;
+    a.ui.step = crate::app::Step::Design;
     // warm up layout & fit
     for _ in 0..3 { frame(&ctx, &mut a, &mut clock); }
 

@@ -215,7 +215,7 @@ mod matrix {
     fn case_files(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
         let d = on_machine(d, post, units, arcs, o);
         let base = format!("{}-{}-{}", post.key(), units_slug(units), if arcs { "arcs" } else { "noarcs" });
-        let notes = |n: &[String]| n.iter().map(|x| format!("{x}\n")).collect::<String>();
+        let notes = |n: &[putiacnc_core::toolpath::Note]| n.iter().map(|x| format!("{}\n", x.text)).collect::<String>();
         let mut out = vec![];
         // one file: what `putia-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
         let parts = generate_parts(&d, units).unwrap_or_else(|e| panic!("{base}: {e}"));
@@ -513,7 +513,7 @@ mod matrix {
         let tool = |d: &ProjectData, n: &str| d.tools.iter().find(|t| t.name == n).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {n}"));
         let op = |id: i64, tool: String, kind: &str| {
             let mut p = shapes::default_op_params(&tool);
-            p.kind = kind.into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
+            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
             Operation { name: String::new(), id, p }
         };
         let (t3, t6) = (tool(&d, "3 mm flat end mill"), tool(&d, "6 mm flat end mill"));
@@ -546,7 +546,7 @@ mod matrix {
         let mut d = blank();
         let by = |d: &ProjectData, n: &str| d.tools.iter().find(|t| t.name == n).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {n}"));
         let mut p = shapes::default_op_params(&by(&d, "6 mm flat end mill"));
-        p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(by(&d, "2 mm flat end mill"));
+        p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 4.0; p.rest = Some(by(&d, "2 mm flat end mill"));
         d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
         d.ops.push(Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
         d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
@@ -571,7 +571,7 @@ mod matrix {
         let mut b = Vec::new();
         for _ in 0..ny { for i in 0..nx { b.extend(((65535 - i * 65535 / (nx - 1)) as u16).to_le_bytes()); } }
         d.relief = Some(Relief { name: "gradient".into(), nx, ny, res: 0.25, zmax: 3.0, hm: b64(&b).into(), x: 20.0, y: 30.0, scale: 1.0, edge: false });
-        shapes::add_operation(&mut d, &Default::default(), "photo").expect("a photo operation");
+        shapes::add_operation(&mut d, &Default::default(), putiacnc_core::opkind::OpKind::Photo).expect("a photo operation");
         d
     }
 
@@ -607,7 +607,7 @@ mod matrix {
         let t3 = d.tools.iter().find(|t| t.name == "3 mm flat end mill").map(|t| t.id.clone()).expect("the 3 mm end mill");
         let op = |id: i64| {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = "outside".into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
+            p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
             Operation { name: String::new(), id, p }
         };
         d.ops.push(op(1));
@@ -625,7 +625,7 @@ mod matrix {
         d.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         putiacnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        assert!(shapes::add_operation(&mut d, &sel, "inlay").is_none());
+        assert!(shapes::add_operation(&mut d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..default_piece(&d.stock) };
         shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
@@ -643,7 +643,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind) in [(1, "outside"), (2, "inside")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = kind.into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.lead = Some(2.0);
+            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.lead = Some(2.0);
             d.ops.push(Operation { name: String::new(), id, p });
         }
         d.loops.push(shapes::new_rect([10.0, 10.0], [35.0, 35.0], 0.0, 1));
@@ -661,7 +661,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind) in [(1, "outside"), (2, "pocket"), (3, "inside")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = kind.into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.helix = true;
+            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = 3.0; p.pass_depth = Some(1.5); p.ramp = false; p.helix = true;
             d.ops.push(Operation { name: String::new(), id, p });
         }
         d.loops.push(shapes::new_rect([10.0, 10.0], [35.0, 32.0], 0.0, 1));
@@ -686,9 +686,9 @@ mod matrix {
         d.stock.w = 100.0; d.stock.h = 60.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p1 = shapes::default_op_params(&t3);
-        p1.kind = "outside".into(); p1.depth = 6.0; p1.d_man = true; p1.pass_depth = Some(2.0); p1.w_leave = Some(0.3); p1.ramp = false;
+        p1.kind = putiacnc_core::opkind::OpKind::Outside; p1.depth = 6.0; p1.d_man = true; p1.pass_depth = Some(2.0); p1.w_leave = Some(0.3); p1.ramp = false;
         let mut p2 = shapes::default_op_params(&t3);
-        p2.kind = "pocket".into(); p2.depth = 6.0; p2.d_man = true; p2.pass_depth = Some(2.0); p2.w_leave = Some(0.3); p2.f_pass = Some(0.0); p2.ramp = false;
+        p2.kind = putiacnc_core::opkind::OpKind::Pocket; p2.depth = 6.0; p2.d_man = true; p2.pass_depth = Some(2.0); p2.w_leave = Some(0.3); p2.f_pass = Some(0.0); p2.ramp = false;
         d.ops.push(Operation { name: String::new(), id: 1, p: p1 });
         d.ops.push(Operation { name: String::new(), id: 2, p: p2 });
         d.loops.push(shapes::new_rect([10.0, 15.0], [40.0, 45.0], 0.0, 1));
@@ -703,7 +703,7 @@ mod matrix {
         d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
         let t6 = tool_id(&d, "6 mm flat end mill");
         let mut p = shapes::default_op_params(&t6);
-        p.kind = "pocket".into(); p.depth = 3.0; p.pass_depth = Some(1.5); p.adaptive = true; p.adaptive_so = Some(18.0);
+        p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 3.0; p.pass_depth = Some(1.5); p.adaptive = true; p.adaptive_so = Some(18.0);
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([10.0, 10.0], [65.0, 48.0], 0.0, 1));
         d.loops.push(shapes::new_rect([30.0, 23.0], [44.0, 35.0], 0.0, 1));
@@ -732,7 +732,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind, dir) in [(1, "outside", "climb"), (2, "inside", "conv")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = kind.into(); p.dir = dir.into(); p.depth = 2.0; p.pass_depth = Some(1.0); p.ramp = false;
+            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.dir = dir.into(); p.depth = 2.0; p.pass_depth = Some(1.0); p.ramp = false;
             d.ops.push(Operation { name: String::new(), id, p });
         }
         let mut r1 = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
@@ -751,7 +751,7 @@ mod matrix {
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = "online".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.kind = putiacnc_core::opkind::OpKind::Online; p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]], false, 1).unwrap());
         d.oid = 1; d.act = 1;
@@ -764,7 +764,7 @@ mod matrix {
         d.stock.w = 120.0; d.stock.h = 60.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = "drill".into(); p.depth = 6.0; p.pass_depth = Some(2.0);
+        p.kind = putiacnc_core::opkind::OpKind::Drill; p.depth = 6.0; p.pass_depth = Some(2.0);
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_circle([100.0, 20.0], 1.5, 1));
         d.loops.push(shapes::new_circle([10.0, 10.0], 1.5, 1));
@@ -785,7 +785,7 @@ mod matrix {
         d.tools.push(v);
         let flat_id = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params("v90");
-        p.kind = "vcarve".into(); p.depth = 5.0; p.flat = Some(2.0); p.tool2 = Some(flat_id);
+        p.kind = putiacnc_core::opkind::OpKind::VCarve; p.depth = 5.0; p.flat = Some(2.0); p.tool2 = Some(flat_id);
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
         d.oid = 1; d.act = 1;
@@ -798,7 +798,7 @@ mod matrix {
         d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = "outside".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
         p.tabs = true; p.tab_h = Some(1.5); p.tab_w = Some(5.0); p.tab_n = Some(4.0); p.lead = Some(2.0);
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
@@ -812,7 +812,7 @@ mod matrix {
         d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = "outside".into(); p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 3.0; p.pass_depth = Some(1.0); p.ramp = false;
         p.tabs = true; p.tab_h = Some(1.5); p.tab_w = Some(5.0); p.tab_n = Some(4.0); p.helix = true;
         d.ops.push(Operation { name: String::new(), id: 1, p });
         d.loops.push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
@@ -838,7 +838,7 @@ mod matrix {
         let t6 = tool_id(&d, "6 mm flat end mill");
         for (id, kind) in [(1, "pocket"), (2, "inside")] {
             let mut p = shapes::default_op_params(&t6);
-            p.kind = kind.into(); p.depth = 4.0; p.pass_depth = Some(2.0); p.ramp = false;
+            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = 4.0; p.pass_depth = Some(2.0); p.ramp = false;
             p.corners = Some(style.into());
             d.ops.push(Operation { name: String::new(), id, p });
         }
@@ -859,7 +859,7 @@ mod matrix {
         d.stock.w = 60.0; d.stock.h = 40.0; d.stock.t = 6.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = "outside".into(); p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
+        p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 1.0; p.pass_depth = Some(1.0); p.ramp = false;
         d.ops.push(Operation { name: String::new(), id: 1, p });
         let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
         r.start = Some(0.2);
@@ -878,10 +878,10 @@ mod matrix {
         d.stock.w = 120.0; d.stock.h = 100.0; d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut prof = shapes::default_op_params(&t3);
-        prof.kind = "outside".into(); prof.depth = 3.0; prof.pass_depth = Some(1.5); prof.ramp = false;
+        prof.kind = putiacnc_core::opkind::OpKind::Outside; prof.depth = 3.0; prof.pass_depth = Some(1.5); prof.ramp = false;
         prof.tabs = true; prof.tab_n = Some(4.0); prof.tab_w = Some(5.0); prof.tab_h = Some(2.0);
         let mut pocket = shapes::default_op_params(&t3);
-        pocket.kind = "pocket".into(); pocket.depth = 2.0; pocket.pass_depth = Some(2.0); pocket.ramp = false;
+        pocket.kind = putiacnc_core::opkind::OpKind::Pocket; pocket.depth = 2.0; pocket.pass_depth = Some(2.0); pocket.ramp = false;
         d.ops.push(Operation { name: String::new(), id: 1, p: prof });
         d.ops.push(Operation { name: String::new(), id: 2, p: pocket });
         let mut r = shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1);

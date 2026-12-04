@@ -5,7 +5,7 @@ impl Rig {
     fn new()->Self {
         let mut app=App::new(None);
         app.doc.replace(putiacnc_core::load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
-        app.edit(None, |d| d.loops.truncate(1));let first=app.doc.data().loops[0].id;app.doc.set_selection([first].into_iter().collect());app.ui.show_left=true;app.ui.show_right=true;
+        app.edit(None, |d| d.loops.truncate(1));let first=app.doc.data().loops[0].id;app.doc.set_selection([first].into_iter().collect());app.ui.show_left=true;app.ui.show_right=true;app.ui.step=Step::Operations;
         app.ui.collapsed.insert(1);app.regenerate();
         let mut r=Self{app,ctx:egui::Context::default(),t:0.0,text:vec![]};r.settle();r
     }

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn project(name: &str, adaptive: bool) -> putiacnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join(format!("{name}.project.json"));
     let mut d = load_project(&fs::read_to_string(p).unwrap()).unwrap().data;
-    for o in &mut d.ops { if o.p.kind == "pocket" { o.p.adaptive = adaptive; } }
+    for o in &mut d.ops { if o.p.kind == putiacnc_core::opkind::OpKind::Pocket { o.p.adaptive = adaptive; } }
     d
 }
 

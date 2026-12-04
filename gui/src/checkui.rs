@@ -78,7 +78,7 @@ pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i
     chrome.check_sel = Some(i);
     chrome.v3.part = tp.state.checks.part(i).unwrap_or(0);
     chrome.v3.goto_mv = Some(mv);
-    if chrome.view_tab == crate::view3d::ViewTab::Design { chrome.view_tab = crate::view3d::ViewTab::Preview; }
+    chrome.show_in_3d();
     chrome.v3.playing = false;
 }
 
@@ -130,7 +130,7 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, tp: &crate::a
     }));
     if let Some(i) = show { show_in_3d(tp, chrome, i); }
     if let Some(i) = goto {
-        if let Some(op) = tp.state.checks.get(i).and_then(|f| f.op) { if let Some(id) = doc.data().ops.get(op).map(|o| o.id) { doc.set_active_op(id); chrome.tab = crate::app::RightTab::Ops; } }
+        if let Some(op) = tp.state.checks.get(i).and_then(|f| f.op) { if let Some(id) = doc.data().ops.get(op).map(|o| o.id) { doc.set_active_op(id); chrome.show_operations(); } }
     }
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { chrome.win.checks = false; }
 }
