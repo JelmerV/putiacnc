@@ -76,6 +76,34 @@ pub fn panels(step: Step) -> (bool, bool) {
     }
 }
 
+/// What a press on the canvas may start in a step: the canvas asks before it starts a drag or a mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasPolicy {
+    /// Moving, resizing and rotating shapes (and the imported model and the backdrop) by dragging them or their handles, and
+    /// nudging them with the arrow keys.
+    pub move_shapes: bool,
+    /// Drawing tools (line, rectangle, text…).
+    pub draw: bool,
+    /// Editing the points of a shape.
+    pub edit_points: bool,
+    /// Placing and dragging manual holding tabs.
+    pub tabs: bool,
+    /// Dragging a profile's start marker.
+    pub start_points: bool,
+    /// Moving clamps.
+    pub clamps: bool,
+}
+
+/// The canvas rules of `step`. `Design` draws and moves; `Operations` is pick-safe: a click selects and never moves, unless the
+/// user turns `arrange` on, and its own handles are tabs, start points and clamps; `Export` has no 2D canvas.
+pub fn canvas_policy(step: Step, arrange: bool) -> CanvasPolicy {
+    match step {
+        Step::Design => CanvasPolicy { move_shapes: true, draw: true, edit_points: true, tabs: false, start_points: false, clamps: false },
+        Step::Operations => CanvasPolicy { move_shapes: arrange, draw: false, edit_points: false, tabs: true, start_points: true, clamps: true },
+        Step::Export => CanvasPolicy { move_shapes: false, draw: false, edit_points: false, tabs: false, start_points: false, clamps: false },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +135,17 @@ mod tests {
         assert_eq!(panels(Step::Design), (true, false));
         assert_eq!(panels(Step::Operations), (true, true));
         assert_eq!(panels(Step::Export), (false, true));
+    }
+
+    #[test]
+    fn operations_is_pick_safe_until_arrange_is_on() {
+        let ops = canvas_policy(Step::Operations, false);
+        assert!(!ops.move_shapes && !ops.draw && !ops.edit_points, "a click in Operations never moves or reshapes");
+        assert!(ops.tabs && ops.start_points && ops.clamps, "its own handles stay");
+        assert!(canvas_policy(Step::Operations, true).move_shapes, "Arrange moves shapes");
+        let design = canvas_policy(Step::Design, false);
+        assert!(design.move_shapes && design.draw && design.edit_points && !design.clamps);
+        assert_eq!(canvas_policy(Step::Design, true), design, "Arrange means nothing in Design");
+        assert!(!canvas_policy(Step::Export, true).move_shapes);
     }
 }

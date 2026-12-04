@@ -52,6 +52,9 @@ pub struct Chrome {
     /// The Preferences choice of theme: "system", "light" or "dark".
     pub theme_mode: String,
 
+    /// Operations' Arrange toggle: shapes can be moved there while it is on (`workflow::canvas_policy`).
+    pub arrange: bool,
+
     // Layout, panels & 3D view
     pub show_left: bool,
     pub show_right: bool,
@@ -155,6 +158,7 @@ impl Chrome {
             theme_job: None,
             theme_mode: "system".into(),
 
+            arrange: false,
             show_left: true,
             show_right: true,
             squeezed: (false, false),
@@ -235,6 +239,9 @@ impl Chrome {
 
 impl Chrome {
     /// True when the 3D preview is on screen: `Export`, or `Operations` with the split.
+    /// What the canvas may do in this step (`workflow::canvas_policy`).
+    pub fn canvas_policy(&self) -> putiacnc_core::workflow::CanvasPolicy { putiacnc_core::workflow::canvas_policy(self.step, self.arrange) }
+
     pub fn shows_3d(&self) -> bool { self.step == Step::Export || self.split_3d() }
     /// True when the 3D preview shares the window with the drawing (`Operations` with the split).
     pub fn split_3d(&self) -> bool { self.step == Step::Operations && self.ops_split }
