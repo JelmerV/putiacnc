@@ -1,6 +1,7 @@
 //! The dialog of a Photo V-carve picture: the picture is read as a tone map (light = not cut, dark = cut deep) and shown as the 3D model dialog
 //! does; it has the few settings that decide how the tones are read. Importing places the picture and adds a Photo V-carve operation.
 use putiacnc_core::i18n::{tr, tr_f};
+use crate::imagechoice::Picture;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 use putiacnc_core::model::{Relief, Tool};
@@ -28,18 +29,15 @@ pub struct PicRelief {
     info: Option<(String, f64, f64)>,
     err: Option<String>,
     dirty: bool,
-    /// Pending message for the main window (a file that could not be read).
-    pub error: Option<String>,
 }
 
 impl PicRelief {
     /// `stock` is the width, height and thickness of the stock, for the first size and height offered.
-    pub fn load(&mut self, path: &str, stock: (f64, f64, f64)) {
-        let bytes = match std::fs::read(path) { Ok(b) => b, Err(e) => { self.error = Some(tr_f("Could not read {path}: {e}", &[("path", &path), ("e", &e)])); return; } };
-        let bytes = match shrink_picture(&bytes, 1500) { Ok(b) => b, Err(e) => { self.error = Some(tr_f("Could not import {path}: {e}", &[("path", &path), ("e", &e)])); return; } };
-        let probe = match Relief::from_picture(&bytes, "", &PicParams { width_mm: 100.0, ..Default::default() }, 400) { Ok(r) => r, Err(e) => { self.error = Some(tr_f("Could not import {path}: {e}", &[("path", &path), ("e", &e)])); return; } };
+    pub fn load(&mut self, picture: &Picture, stock: (f64, f64, f64)) -> Result<(), String> {
+        let bytes = shrink_picture(&picture.bytes, 1500)?;
+        let probe = Relief::from_picture(&bytes, "", &PicParams { width_mm: 100.0, ..Default::default() }, 400)?;
         self.aspect = probe.ny as f64 / probe.nx as f64;
-        self.name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "picture".into());
+        self.name.clone_from(&picture.name);
         self.bytes = bytes;
         if !self.used { self.p = PicParams { smooth_mm: 0.15, zmax: 1.0, ..PicParams::default() }; }
         // as large as the stock allows with 5 mm all round, so the finishing cutter, which runs past the edge of the relief, stays on the stock
@@ -48,12 +46,12 @@ impl PicRelief {
         self.err = None;
         self.dirty = true;
         self.open = true;
+        Ok(())
     }
     fn close(&mut self) { self.open = false; self.bytes = Vec::new(); self.tex = None; }
 }
 
 pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<Action> {
-    if let Some(e) = t.error.take() { return Some(Action::Error(e)); }
     if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
     let tool_name = putiacnc_core::shapes::photo_tool(tools).map(|t| t.name.clone()).unwrap_or_else(|| tr("a 30° V-bit").to_string());

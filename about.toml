@@ -5,3 +5,6 @@ accepted = [
 workarounds = ["ring"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
+
+[smartstring]
+accepted = ["MPL-2.0"]

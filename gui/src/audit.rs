@@ -250,8 +250,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.tp.state.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);
             a.tp.state.checks_ver = a.tp.state.out_ver; a.ui.win.export_warn = true;
         }),
-        ("import bitmap", |a| a.import_trace(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), None)),
-        ("V-carve picture as photo", |a| a.import_picture_photo(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"))),
+        ("import bitmap", |a| a.import_picture_as(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), crate::imagechoice::Pick::Trace)),
+        ("V-carve picture as photo", |a| a.import_picture_as(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png"), crate::imagechoice::Pick::Photo)),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
             let p = std::env::temp_dir().join("putiacnc_audit_pyramid.stl");
