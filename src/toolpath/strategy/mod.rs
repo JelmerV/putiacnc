@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub(super) mod draw;
 pub(super) mod drill;
+pub(super) mod flute;
 pub(super) mod inlay;
 pub(super) mod photo;
 pub(super) mod pocket;
@@ -123,6 +124,7 @@ pub static STRATEGIES: &[&dyn Strategy] = &[
     &drill::Drill,
     &inlay::Inlay,
     &draw::Draw,
+    &flute::Flute,
     &relief::Relief,
     &photo::Photo,
 ];
