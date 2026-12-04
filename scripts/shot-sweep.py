@@ -32,13 +32,14 @@ OUT = os.path.join(ROOT, "shot-sweep")
 STATES = [
     ("design", "outside_holes", {}, 4),
     ("design-selected", "outside_holes", {"PUTIACNC_SELECT_ALL": "1"}, 4),
-    ("design-ops-folded", "two_ops_toolchange", {"PUTIACNC_COLLAPSE": "1,2"}, 4),
-    ("design-pocket-island", "pocket_island", {"PUTIACNC_OP": "1"}, 4),
-    ("design-tabs", "tabs", {"PUTIACNC_TAB_EDIT": "1"}, 4),
-    ("3d", "outside_holes", {"PUTIACNC_VIEW": "3d", "PUTIACNC_PLAY": "0.5"}, 7),
-    ("3d-vbit", "vbit_profile", {"PUTIACNC_VIEW": "3d", "PUTIACNC_PLAY": "1"}, 7),
-    ("3d-paused", "two_ops_toolchange", {"PUTIACNC_VIEW": "3d", "PUTIACNC_PLAY": "-1"}, 7),
-    ("3d-holder-hit", "holder_clamp.json", {"PUTIACNC_VIEW": "3d", "PUTIACNC_PLAY": "0.24"}, 7),
+    ("ops-folded", "two_ops_toolchange", {"PUTIACNC_STEP": "operations", "PUTIACNC_COLLAPSE": "1,2"}, 4),
+    ("ops-pocket-island", "pocket_island", {"PUTIACNC_STEP": "operations", "PUTIACNC_OP": "1"}, 4),
+    ("ops-tabs", "tabs", {"PUTIACNC_STEP": "operations", "PUTIACNC_TAB_EDIT": "1"}, 4),
+    ("ops-split", "two_ops_toolchange", {"PUTIACNC_OPS_SPLIT": "1", "PUTIACNC_PLAY": "0.5"}, 7),
+    ("3d", "outside_holes", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "0.5"}, 7),
+    ("3d-vbit", "vbit_profile", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "1"}, 7),
+    ("3d-paused", "two_ops_toolchange", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "-1"}, 7),
+    ("3d-holder-hit", "holder_clamp.json", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "0.24"}, 7),
     ("tab-gcode", "two_ops_toolchange", {"PUTIACNC_TAB_GCODE": "1"}, 5),
     ("tab-notes", "outside_holes", {"PUTIACNC_TAB_NOTES": "1"}, 4),
     ("banner-error", "outside_holes", {"PUTIACNC_SHOW_ERR": "1"}, 4),
@@ -64,7 +65,7 @@ STATES = [
     ("dialog-tools-slots", "tx35_two_tools", {"PUTIACNC_SHOW_TOOLS": "1", "PUTIACNC_TOOL_SEL": "id:tx35-6mm-flat"}, 5),
     ("dialog-export-tx35", "tx35_two_tools", {"PUTIACNC_SHOW_EXPORT": "1"}, 6),
     ("dialog-import-machine", "outside_holes", {"PUTIACNC_IMPORT_MACHINE": "@tx35.putiamachine"}, 5),
-    ("3d-gcode-line-tx35", "tx35_two_tools", {"PUTIACNC_VIEW": "3d", "PUTIACNC_TAB_GCODE": "1", "PUTIACNC_GCODE_LINE": "20"}, 8),
+    ("3d-gcode-line-tx35", "tx35_two_tools", {"PUTIACNC_STEP": "export", "PUTIACNC_TAB_GCODE": "1", "PUTIACNC_GCODE_LINE": "20"}, 8),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]
@@ -83,8 +84,22 @@ def flat(img, box):
     return max(n for n, _ in colours) / (c.size[0] * c.size[1])
 
 
-def problems(path, size, state):
+def step_of(env):
+    """The step a state opens in, as the program decides it (scenes.rs)."""
+    if "PUTIACNC_STEP" in env:
+        return env["PUTIACNC_STEP"]
+    if "PUTIACNC_OPS_SPLIT" in env:
+        return "operations"
+    if "PUTIACNC_TAB_GCODE" in env or "PUTIACNC_TAB_NOTES" in env:
+        return "export"
+    return "design"
+
+
+def problems(path, size, state, env):
+    """What looks wrong in a picture. The step decides the panels: Design has the left one, Operations both, Export the right one."""
     img, w, h = window(path, size)
+    step = step_of(env)
+    has_left, has_right = step != "export", step != "design"
     bad = []
     full = Image.open(path).convert("RGB")
     # outside the window: the virtual screen is black there. Inside, the bottom row is the status bar, never black.
@@ -95,15 +110,16 @@ def problems(path, size, state):
     if flat(bottom, (0, 0, w, 24)) > 0.995 and bottom.getpixel((w // 2, 12)) == (0, 0, 0):
         bad.append("the bottom bar is black (the window is smaller than asked, or not drawn)")
     left_panel = (8, 120, 380, h - 60)
-    if "hidden-panels" not in state and flat(img, left_panel) > 0.985:
+    if has_left and "hidden-panels" not in state and flat(img, left_panel) > 0.985:
         bad.append("the left panel is empty")
     # the Notes tab of a project without notes is empty on purpose
-    if "hidden-panels" not in state and "tab-notes" not in state:
+    if has_right and "hidden-panels" not in state and "tab-notes" not in state:
         right_panel = (w - 420, 120, w - 20, h - 60)
         if flat(img, right_panel) > 0.985:
             bad.append("the right panel is empty")
-    if "3d" not in state:
-        canvas = (410, 100, w - 450, h - 70)
+    if step != "export":
+        # the canvas sits between the panels the step has
+        canvas = (410 if has_left else 20, 100, w - (450 if has_right else 40), h - 70)
         if flat(img, canvas) > 0.998 and not state.startswith("dialog"):
             bad.append("the canvas is empty")
     # egui marks two widgets with the same ID by a red box and a "🔥" text; count strictly red pixels (pure error red)
@@ -181,7 +197,7 @@ def main():
                 if r.returncode != 0 or not os.path.exists(out):
                     wrong.append((tag, [f"the screenshot failed: {r.stderr.strip()[:200]}"]))
                     continue
-                bad = problems(out, size, name)
+                bad = problems(out, size, name, env)
                 img, w, h = window(out, size)
                 img.save(out)  # keep only the window
                 if bad:
