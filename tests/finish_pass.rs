@@ -7,7 +7,7 @@ fn project(kind: &str, leave: Option<f64>, w: f64) -> putiacnc_core::ProjectData
     d.stock.w = 80.0; d.stock.h = 60.0; d.stock.t = 12.0;
     let tool = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = kind.into();
+    p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
     p.depth = 6.0; p.d_man = true;
     p.pass_depth = Some(2.0);
     p.w_leave = leave;

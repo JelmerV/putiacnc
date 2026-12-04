@@ -88,7 +88,7 @@ mod tests {
         let (big, small) = (by("6 mm flat end mill"), by("2 mm flat end mill"));
         f.data.stock.w = 100.0; f.data.stock.h = 80.0; f.data.stock.t = 10.0;
         let mut p = crate::shapes::default_op_params(&big);
-        p.kind = "pocket".into(); p.depth = 4.0;
+        p.kind = crate::opkind::OpKind::Pocket; p.depth = 4.0;
         if rest { p.rest = Some(small); }
         f.data.ops.push(crate::model::Operation { name: String::new(), id: 1, p });
         f.data.oid = 1; f.data.act = 1;

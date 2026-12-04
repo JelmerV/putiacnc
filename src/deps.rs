@@ -53,9 +53,9 @@ mod tests {
         d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
         crate::ids::normalize(&mut d);
         let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
-        shapes::add_operation(&mut d, &[ids[0]].into_iter().collect(), "outside");
+        shapes::add_operation(&mut d, &[ids[0]].into_iter().collect(), crate::opkind::OpKind::Outside);
         let profile = d.act;
-        shapes::add_operation(&mut d, &[ids[1], ids[2]].into_iter().collect(), "drill");
+        shapes::add_operation(&mut d, &[ids[1], ids[2]].into_iter().collect(), crate::opkind::OpKind::Drill);
         let drill = d.act;
         // the first circle is shared with the profile too
         shapes::edit_operation_shapes(&mut d, &[ids[1]].into_iter().collect(), profile, shapes::Membership::Add);

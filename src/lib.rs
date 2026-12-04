@@ -41,6 +41,7 @@ pub mod shapes;
 pub mod sim;
 pub mod split;
 pub mod dxf;
+pub mod drawing_export;
 pub mod svg;
 pub mod feeds;
 pub mod joints;
@@ -66,9 +67,13 @@ pub use toolpath::{generate, generate_with, Output};
 /// Load a project file. Keys this version does not know are ignored. A project from a version before 0.8.0 keeps its machine copy as
 /// it was (not converted): its post is not a reference, so it cannot export until its machine is chosen again
 /// (`machines::old_machine_note` says so). One that has no machine copy but whose job names a dialect or line numbers (those versions
-/// kept them there) gets a machine copy with no post, for the same reason: it is never read as GRBL.
+/// kept them there) gets a machine copy with no post, for the same reason: it is never read as GRBL. An operation whose type names no
+/// kind refuses the file with a message that names the operation and the type.
 pub fn load_project(json: &str) -> Result<ProjectFile, String> {
-    let f: ProjectFile = serde_json::from_str(json).map_err(|e| i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]))?;
+    let f: ProjectFile = serde_json::from_str(json).map_err(|e| match opkind::first_unknown_type(json) {
+        Some((n, kind)) => i18n::tr_f("Operation {n} has an unknown type \"{kind}\".", &[("n", &n), ("kind", &kind)]),
+        None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
+    })?;
     if f.app != "putia-cnc" { return Err(i18n::tr("This is not a PutiaCNC project file.").into()); }
     let mut f = f;
     // the project-wide air-cut switch of older projects goes onto each operation: dropping it would cut what was meant as an air cut
@@ -99,6 +104,8 @@ pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_strin
 pub mod alignment;
 
 pub mod objects;
+
+pub mod opkind;
 
 pub mod changes;
 

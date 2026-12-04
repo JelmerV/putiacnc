@@ -2,6 +2,12 @@
 //! Adwaita symbolic icons: 1.8 px strokes in the current text colour.
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
+/// The icon of an operation kind in the operation list.
+pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
+    use putiacnc_core::opkind::OpKind as K;
+    match k { K::Pocket => Icon::Pocket, K::VCarve => Icon::VCarve, K::Drill => Icon::Drill, K::Inlay | K::Plug => Icon::Inlay, K::Draw => Icon::Pen, _ => Icon::Profile }
+}
+
 #[derive(Clone, Copy)]
 pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, Rect, Ellipse, Text, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array }
 

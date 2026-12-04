@@ -17,7 +17,7 @@ fn main() {
     let small = "t_1mm".to_string();
     let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, depth: f64, tool: &str| {
         let mut p = shapes::default_op_params(tool);
-        p.kind = kind.into(); p.depth = depth;
+        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap(); p.depth = depth;
         d.ops.push(Operation { name: String::new(), id, p });
         d.oid = id; d.act = id;
     };

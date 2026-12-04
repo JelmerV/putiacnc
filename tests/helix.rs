@@ -7,7 +7,7 @@ use std::path::PathBuf;
 fn project(name: &str, helix: bool) -> putiacnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join(format!("{name}.project.json"));
     let mut d = load_project(&fs::read_to_string(p).unwrap()).unwrap().data;
-    for o in &mut d.ops { if matches!(o.p.kind.as_str(), "outside" | "inside" | "pocket") { o.p.helix = helix; o.p.lead = None; } }
+    for o in &mut d.ops { if matches!(o.p.kind, putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside | putiacnc_core::opkind::OpKind::Pocket) { o.p.helix = helix; o.p.lead = None; } }
     d
 }
 

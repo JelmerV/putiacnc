@@ -408,7 +408,7 @@ impl App {
         if s.relief && a.doc.data().relief.is_some() {
             a.edit(None, |d| {
             let mut p = shapes::default_op_params(&d.tools[0].id);
-            p.kind = "relief".into();
+            p.kind = putiacnc_core::opkind::OpKind::Relief;
             if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
             p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|x, y| (x.dia - 6.0).abs().total_cmp(&(y.dia - 6.0).abs())).map(|t| t.id.clone());
             p.depth = d.relief.as_ref().map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
@@ -577,7 +577,7 @@ impl App {
             let by = |a: &App, n: &str| a.doc.data().tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
             if let (Some(big), Some(small)) = (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill")) {
                 let mut p = shapes::default_op_params(&big);
-                p.kind = "pocket".into(); p.depth = 4.0; p.rest = Some(small);
+                p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 4.0; p.rest = Some(small);
                 let narrow = kind == "narrow";
                 if narrow { p.rest = None; }
                 a.edit(None, |d| {

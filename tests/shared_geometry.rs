@@ -72,7 +72,7 @@ fn split_exports_do_not_accidentally_include_the_other_shared_operation() {
 fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
     let mut p=project();
     let sid=p.data.loops[0].id;
-    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind="outside".into();o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2+i as f64*0.6,v:0.0}]);}
+    for (i,o) in p.data.ops.iter_mut().enumerate() {o.p.kind=putiacnc_core::opkind::OpKind::Outside;o.p.tabs=true;o.p.tab_h=Some(0.3);o.p.tab_pts=Some(vec![TabPt{s:sid,u:0.2+i as f64*0.6,v:0.0}]);}
     let out=generate(&p.data,Units::Metric).unwrap();
     assert_eq!(out.lines,generate(&independent_geometry(&p).data,Units::Metric).unwrap().lines);
     for (i,op) in p.data.ops.iter().enumerate() {
@@ -98,7 +98,7 @@ fn geometry_tools_keep_every_reference_and_repair_drops_only_missing_ids() {
 
 #[test]
 fn separate_stock_and_plug_regeneration_preserve_main_operation_references() {
-    let mut p=project();p.data.ops[1].p.kind="plug".into();
+    let mut p=project();p.data.ops[1].p.kind=putiacnc_core::opkind::OpKind::Plug;
     p.data.ops[1].p.piece=Some(putiacnc_core::model::PlugPiece{x:0.0,y:0.0,..putiacnc_core::pieces::default_piece(&p.data.stock)});
     let (main,pieces)=putiacnc_core::pieces::split(&p.data);
     assert_eq!(main.loops.len(),1);assert_eq!(main.loops[0].ops,vec![1]);

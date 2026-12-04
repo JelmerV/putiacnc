@@ -39,7 +39,7 @@ fn an_inlay_with_its_second_tool_and_a_relief_replay_too() {
     f.data.loops.push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, "inlay");
+    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Inlay);
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.moves.iter().any(|m| m.alt), "the inlay uses its flat end mill");
     let bad = common::replay_problems(&f.data, &o, Units::Metric);

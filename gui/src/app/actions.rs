@@ -4,6 +4,7 @@
 //! `App::edit`, so its undo is the same whichever way it was started.
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use eframe::egui::{self, Key, Modifiers, Ui};
+use putiacnc_core::drawing_export::{self, Format};
 use putiacnc_core::i18n::{n_, tr, tr_f};
 use putiacnc_core::workflow::{self, StepOf};
 
@@ -11,7 +12,9 @@ use putiacnc_core::workflow::{self, StepOf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActionId {
     // File
-    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare, Export, SetupSheet, ToolLibrary, Machines, Recover,
+    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare,
+    ExportDrawingSvg, ExportDrawingDxf, ExportSelectionSvg, ExportSelectionDxf,
+    Export, SetupSheet, ToolLibrary, Machines, Recover,
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
     Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
@@ -114,6 +117,12 @@ fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
     some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
 }
+fn drawing_export_why(a: &App) -> Option<String> {
+    (!drawing_export::can_export(a.doc.data(), None)).then(|| tr("There are no visible contours to export").into())
+}
+fn selection_export_why(a: &App) -> Option<String> {
+    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
+}
 fn sheet_why(a: &App) -> Option<String> {
     // paused in Design: the click starts the toolpath
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
@@ -121,7 +130,7 @@ fn sheet_why(a: &App) -> Option<String> {
 }
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
-    fn add_operation_for_selection(&mut self, kind: &str) {
+    fn add_operation_for_selection(&mut self, kind: putiacnc_core::opkind::OpKind) {
         if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) { self.ui.note = Some(why.to_string()); return; }
         let sel = self.doc.selection().clone();
         self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, kind); });
@@ -159,6 +168,10 @@ pub static ACTIONS: &[Action] = &[
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
     act!(SaveAs, n_("Save as…"), File, Any, keys: [cmd_shift(Key::S)], palette: Some("file write copy"), why: ok, run: |a, _| a.save_as_dialog()),
     act!(Compare, n_("Compare with saved…"), File, Any, keys: [], palette: Some("diff changes file last version"), why: |a| crate::compareui::why_not(a).map(String::from), run: |a, _| a.ui.win.compare = true),
+    act!(ExportDrawingSvg, n_("Export drawing as SVG…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, false), short: n_("SVG…")),
+    act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
+    act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
+    act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
     act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
     act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
     act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
@@ -227,8 +240,8 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     // Operations
-    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "pocket")), run: |a, _| a.add_operation_for_selection("pocket")),
-    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "outside")), run: |a, _| a.add_operation_for_selection("outside")),
+    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Pocket)),
+    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Outside)),
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
     act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),

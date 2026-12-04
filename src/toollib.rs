@@ -362,7 +362,7 @@ mod tests {
     use crate::model::OpParams;
 
     fn op(id: i64, tool: &str) -> Operation {
-        Operation { name: String::new(), id, p: OpParams { kind: "outside".into(), dir: "climb".into(), depth: 1.0, ramp: true, tool: tool.into(), tabs: false, air: false, surf: false, rest: None, corners: None, tab_n: None, tab_w: None, tab_h: None, tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None } }
+        Operation { name: String::new(), id, p: OpParams { kind: crate::opkind::OpKind::Outside, dir: "climb".into(), depth: 1.0, ramp: true, tool: tool.into(), tabs: false, air: false, surf: false, rest: None, corners: None, tab_n: None, tab_w: None, tab_h: None, tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None } }
     }
 
     #[test]

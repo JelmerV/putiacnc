@@ -1,6 +1,7 @@
 //! Shape construction and editing helpers used by the GUI. Everything here is UI-free so it
 //! can be unit-tested. Coordinates in the API are millimetres (`[f64; 2]`); the stored
 //! loop points are integers in 1/1000 mm.
+use crate::opkind::OpKind;
 use crate::i18n::{tr};
 use crate::model::*;
 use std::f64::consts::PI;
@@ -787,7 +788,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
 
 pub fn default_op_params(tool: &str) -> OpParams {
     OpParams {
-        kind: "outside".into(), dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
+        kind: OpKind::Outside, dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
         tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None,
     }
 }
@@ -813,9 +814,9 @@ pub fn with_fresh_ids(d: &mut ProjectData, f: impl FnOnce(&mut ProjectData)) {
 
 /// Why an operation of this kind cannot be made with the tools in the project: Draw needs a pen, everything else a cutter.
 /// `None` when the right kind of tool is there.
-pub fn tool_missing(d: &ProjectData, kind: &str) -> Option<&'static str> {
+pub fn tool_missing(d: &ProjectData, kind: OpKind) -> Option<&'static str> {
     let pens = d.tools.iter().filter(|t| t.shape == "pen").count();
-    if kind == "draw" {
+    if kind == OpKind::Draw {
         if pens == 0 { return Some(tr("There is no pen in the tool list. Add one in Manage tools, or switch to a library that has pens (File → Tool library).")); }
     } else if pens == d.tools.len() {
         return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutters (File → Tool library)."));
@@ -832,43 +833,38 @@ pub fn photo_tool(tools: &[Tool]) -> Option<&Tool> {
     tools.iter().filter(cone).min_by(|a, b| a.angle.total_cmp(&b.angle))
 }
 
-pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>, kind: &str) -> Option<Vec<i64>> {
-    if kind == "inlay" { add_inlay(d, sel); return None; }
+pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>, kind: OpKind) -> Option<Vec<i64>> {
+    if kind == OpKind::Inlay { add_inlay(d, sel); return None; }
     let base = d.ops.last().map(|o| o.p.clone());
     let mut p = base.unwrap_or_else(|| default_op_params(d.tools.first().map(|t| t.id.as_str()).unwrap_or("")));
     p.pause = None;
     // a new operation is not the preset the last one came from
     p.preset = None;
-    let base_was_draw = p.kind == "draw";
+    let base_was_draw = p.kind == OpKind::Draw;
     p.kind = match kind {
-        "relief" => "relief".into(),
-        "photo" => "photo".into(),
-        "pocket" => "pocket".into(),
-        "vcarve" => "vcarve".into(),
-        "drill" => "drill".into(),
-        "draw" => "draw".into(),
-        _ => if ["outside", "inside", "online"].contains(&p.kind.as_str()) { p.kind.clone() } else { "outside".into() },
+        OpKind::Relief | OpKind::Photo | OpKind::Pocket | OpKind::VCarve | OpKind::Drill | OpKind::Draw => kind,
+        _ => if p.kind.is_profile() { p.kind } else { OpKind::Outside },
     };
     // a pen only draws and a cutter only cuts: the new operation starts with the right kind of tool, and without what belongs to the other
     let is_pen = |id: &str| d.tools.iter().any(|t| t.id == id && t.shape == "pen");
-    if kind == "draw" {
+    if kind == OpKind::Draw {
         if !is_pen(&p.tool) { if let Some(t) = d.tools.iter().find(|t| t.shape == "pen") { p.tool = t.id.clone(); } }
         p.depth = 0.0; p.tabs = false; p.lead = None; p.tool2 = None; p.custom = None; p.custom2 = None; p.pass_depth = None; p.air = false;
     } else if is_pen(&p.tool) || base_was_draw {
         if let Some(t) = d.tools.iter().find(|t| t.shape != "pen") { p.tool = t.id.clone(); }
         p.depth = 3.0; p.lift = None;
     }
-    if kind == "relief" {
+    if kind == OpKind::Relief {
         // a ball nose to finish, a flat end mill to rough, and the model's height as the depth
         if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
         p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|a, b| (a.dia - 6.0).abs().total_cmp(&(b.dia - 6.0).abs())).map(|t| t.id.clone());
         p.pass_depth = Some(2.0);
         p.tabs = false; p.lead = None;
     }
-    if kind == "vcarve" {
+    if kind == OpKind::VCarve {
         if let Some(t) = d.tools.iter().find(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())) { p.tool = t.id.clone(); }
     }
-    if kind == "photo" {
+    if kind == OpKind::Photo {
         // the narrowest V-bit makes the finest lines; a depth that gives lines about a millimetre apart
         if let Some(t) = photo_tool(&d.tools) { p.tool = t.id.clone(); }
         p.depth = 1.5; p.pass_depth = None; p.tabs = false; p.lead = None; p.tool2 = None; p.rest = None; p.flat = None; p.flat_pass = None; p.flat_stock = None;
@@ -878,7 +874,7 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     let id = d.oid;
     d.ops.push(Operation { name: String::new(), id, p });
     let mut from = Vec::new();
-    if kind != "relief" && kind != "photo" {
+    if kind != OpKind::Relief && kind != OpKind::Photo {
         let picked = crate::ids::positions(d, sel);
         from = picked.iter().filter_map(|&i| d.loops.get(i)).flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
         for &i in &picked { d.loops[i].add_operation(id); }
@@ -895,11 +891,11 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     let flats: Vec<&Tool> = d.tools.iter().filter(|t| t.shape == "flat").collect();
     let flat = flats.iter().find(|t| t.dia <= 3.5).or(flats.first()).map(|t| t.id.clone());
     let mut base = default_op_params(&vbit);
-    base.kind = "inlay".into();
+    base.kind = OpKind::Inlay;
     base.depth = 3.0;
     base.tool2 = flat;
     let mut plug = base.clone();
-    plug.kind = "plug".into();
+    plug.kind = OpKind::Plug;
     plug.fit = Some(0.05);
     let first = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
     d.oid = first + 1;
@@ -1481,10 +1477,10 @@ mod add_operation_tests {
     fn a_new_operation_references_the_selected_shapes() {
         let mut f = two_shapes();
         let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-        let from = add_operation(&mut f.data, &sel, "pocket").unwrap();
+        let from = add_operation(&mut f.data, &sel, OpKind::Pocket).unwrap();
         assert!(from.is_empty()); // the shape had no operation before
         let op = f.data.ops.last().unwrap();
-        assert_eq!(op.p.kind, "pocket");
+        assert_eq!(op.p.kind, OpKind::Pocket);
         assert_eq!(f.data.loops[0].first_operation(), op.id);
         assert_eq!(f.data.loops[1].first_operation(), 0); // the other shape is untouched
         assert_eq!(f.data.act, op.id);
@@ -1494,9 +1490,9 @@ mod add_operation_tests {
     fn existing_operation_references_are_reported_when_reusing_shapes() {
         let mut f = two_shapes();
         let all: std::collections::BTreeSet<u64> = ids(&f);
-        add_operation(&mut f.data, &all, "outside");
+        add_operation(&mut f.data, &all, OpKind::Outside);
         let first = f.data.ops[0].id;
-        let from = add_operation(&mut f.data, &all, "pocket").unwrap();
+        let from = add_operation(&mut f.data, &all, OpKind::Pocket).unwrap();
         assert_eq!(from, vec![first, first]);
         let second = f.data.ops[1].id;
         assert_ne!(first, second);
@@ -1508,7 +1504,7 @@ mod add_operation_tests {
     fn operation_ids_never_repeat() {
         let mut f = two_shapes();
         let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-        for _ in 0..3 { add_operation(&mut f.data, &sel, "outside"); }
+        for _ in 0..3 { add_operation(&mut f.data, &sel, OpKind::Outside); }
         let mut ids: Vec<i64> = f.data.ops.iter().map(|o| o.id).collect();
         ids.sort();
         ids.dedup();
@@ -1519,11 +1515,11 @@ mod add_operation_tests {
     fn a_relief_operation_leaves_the_shapes_alone_and_picks_a_ball_nose() {
         let mut f = two_shapes();
         let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-        let from = add_operation(&mut f.data, &sel, "relief").unwrap();
+        let from = add_operation(&mut f.data, &sel, OpKind::Relief).unwrap();
         assert!(from.is_empty());
         assert_eq!(f.data.loops[0].first_operation(), 0);
         let op = f.data.ops.last().unwrap();
-        assert_eq!(op.p.kind, "relief");
+        assert_eq!(op.p.kind, OpKind::Relief);
         assert!(f.data.tools.iter().find(|t| t.id == op.p.tool).is_some_and(|t| t.shape == "ball") || !f.data.tools.iter().any(|t| t.shape == "ball"));
         assert_eq!(op.p.pass_depth, Some(2.0));
     }
@@ -1532,7 +1528,7 @@ mod add_operation_tests {
     fn a_vcarve_operation_picks_a_cone_tool() {
         let mut f = two_shapes();
         let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-        add_operation(&mut f.data, &sel, "vcarve");
+        add_operation(&mut f.data, &sel, OpKind::VCarve);
         let op = f.data.ops.last().unwrap();
         assert!(f.data.tools.iter().find(|t| t.id == op.p.tool).is_some_and(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())));
     }
@@ -1542,7 +1538,7 @@ mod add_operation_tests {
         let mut f = two_shapes();
         let sel: std::collections::BTreeSet<u64> = ids(&f);
         let d = &mut f.data;
-        assert!(add_operation(d, &sel, "inlay").is_none());
+        assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
         assert_eq!(d.ops.len(), 2);
         assert_eq!((d.ops[0].p.kind.as_str(), d.ops[1].p.kind.as_str()), ("inlay", "plug"));
         assert_eq!(d.ops[0].p.depth, 3.0);
@@ -1564,14 +1560,14 @@ mod add_operation_tests {
     #[test]
     fn a_tool_list_of_only_pens_or_only_cutters_cannot_make_the_other_operations() {
         let mut d = blank_project().data;
-        assert!(tool_missing(&d, "outside").is_none());
-        assert!(tool_missing(&d, "draw").is_some(), "a cutter-only list has no pen");
+        assert!(tool_missing(&d, OpKind::Outside).is_none());
+        assert!(tool_missing(&d, OpKind::Draw).is_some(), "a cutter-only list has no pen");
         let mut pen = d.tools[0].clone();
         pen.shape = "pen".into();
-        assert!(tool_missing(&{ let mut e = d.clone(); e.tools = vec![pen.clone()]; e }, "pocket").unwrap().contains("only pens"));
-        assert!(tool_missing(&{ let mut e = d.clone(); e.tools = vec![pen.clone()]; e }, "draw").is_none());
+        assert!(tool_missing(&{ let mut e = d.clone(); e.tools = vec![pen.clone()]; e }, OpKind::Pocket).unwrap().contains("only pens"));
+        assert!(tool_missing(&{ let mut e = d.clone(); e.tools = vec![pen.clone()]; e }, OpKind::Draw).is_none());
         d.tools.push(pen);
-        assert!(tool_missing(&d, "draw").is_none() && tool_missing(&d, "outside").is_none());
+        assert!(tool_missing(&d, OpKind::Draw).is_none() && tool_missing(&d, OpKind::Outside).is_none());
     }
 }
 
@@ -1680,9 +1676,9 @@ mod membership_tests {
         d.loops = (0..3).map(|_| new_rect([0.0,0.0],[10.0,10.0],0.0,0)).collect();
         crate::ids::normalize(&mut d);
         let (id0, id1, id2) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        add_operation(&mut d, &[id0].into_iter().collect(), "pocket");
+        add_operation(&mut d, &[id0].into_iter().collect(), OpKind::Pocket);
         let first = d.ops.last().unwrap().id;
-        add_operation(&mut d, &[id1].into_iter().collect(), "inside");
+        add_operation(&mut d, &[id1].into_iter().collect(), OpKind::Inside);
         let second = d.ops.last().unwrap().id;
         assert!(edit_operation_shapes(&mut d, &[id1, id2].into_iter().collect(), first, Membership::Add));
         assert!(d.loops.iter().all(|l| l.first_operation() == first));

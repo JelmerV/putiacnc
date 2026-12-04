@@ -212,7 +212,7 @@ mod tests {
         f.data.loops.push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 0));
         crate::ids::normalize(&mut f.data);
         let sel: BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-        assert!(add_operation(&mut f.data, &sel, "outside").is_some());
+        assert!(add_operation(&mut f.data, &sel, crate::opkind::OpKind::Outside).is_some());
         f.data
     }
 

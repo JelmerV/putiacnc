@@ -12,7 +12,7 @@ fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
     v.dia = 12.0;
     v.pd = 2.0;
     let mut p = shapes::default_op_params(&v.id);
-    p.kind = "vcarve".into();
+    p.kind = putiacnc_core::opkind::OpKind::VCarve;
     p.depth = 2.0;
     p.flat = Some(2.0);
     d.ops.push(Operation { name: String::new(), id: 1, p });

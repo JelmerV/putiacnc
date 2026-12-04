@@ -25,7 +25,7 @@ pub fn draw(painter:&egui::Painter,view:&View,app:&App){
         let color=crate::theme::op_color(cue.op,app.ui.theme.dark);let d=Vec2::new(cue.direction[0] as f32,-cue.direction[1] as f32);let n=Vec2::new(-d.y,d.x);
         if cue.start{
             painter.circle_filled(p,5.0,Color32::WHITE);painter.circle_stroke(p,5.0,Stroke::new(2.0_f32,color));
-            let kind=crate::panels::label_of(crate::panels::KINDS,&op.p.kind);let direction=if op.p.dir=="climb"{tr("Climb")}else{tr("Conventional")};
+            let kind=op.p.kind.label();let direction=if op.p.dir=="climb"{tr("Climb")}else{tr("Conventional")};
             let label=tr_f("Start {n} · {kind} · {direction}",&[("n",&(cue.op+1)),("kind",&kind),("direction",&direction)]);
             let g=painter.layout_no_wrap(label,egui::FontId::proportional(11.0),color);let rect=painter.clip_rect();let mut at=egui::pos2((p.x+9.0).min(rect.right()-g.size().x-4.0).max(rect.left()+4.0),(p.y+9.0).min(rect.bottom()-g.size().y-4.0));
             for _ in 0..12 {

@@ -89,9 +89,9 @@ pub enum Drag {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
+pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportDrawing, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
 
-pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Option<std::path::PathBuf>> }
+pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>> }
 
 /// A separate piece of stock of the job (see `putiacnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
 #[derive(Clone)]
@@ -375,7 +375,7 @@ mod history_tests {
         a.edit(None, |d| d.stock.w = w0 + 20.0); // pure project step
         a.doc.set_selection([id].into_iter().collect());
         let sel = a.doc.selection().clone();
-        a.edit(None, |d| { shapes::add_operation(d, &sel, "outside"); }); // the shape joins the operation: drawing and project change together
+        a.edit(None, |d| { shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside); }); // the shape joins the operation: drawing and project change together
         // the toolbar takes back the compound step atomically (shape link AND operation together), leaving the earlier stock step alone
         a.do_undo_drawing();
         assert_eq!(a.doc.data().stock.w, w0 + 20.0, "the earlier pure-project stock step stays");
@@ -445,7 +445,7 @@ mod gen_tests {
         a.edit(None, |d| {
             let tool = d.tools[0].id.clone();
             let mut p = shapes::default_op_params(&tool);
-            p.kind = "outside".into(); p.depth = 3.0;
+            p.kind = putiacnc_core::opkind::OpKind::Outside; p.depth = 3.0;
             d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
             d.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
         });
@@ -470,7 +470,7 @@ mod gen_tests {
         // a second operation on a second shape
         let tool = a.doc.data().tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = "pocket".into();
+        p.kind = putiacnc_core::opkind::OpKind::Pocket;
         a.edit(None, |d| { d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 2, p }); });
         a.edit(None, |d| { d.loops.push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2)); });
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });

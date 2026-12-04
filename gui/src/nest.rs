@@ -60,7 +60,7 @@ impl App {
                     if depth == 0 { part.outline.push(poly); }
                     else if depth % 2 == 1 {
                         // only a hole cut right through is room for another part: an inside profile as deep as the stock is thick
-                        let through = self.tools.nest.holes && d.ops.iter().any(|o| l.uses_operation(o.id) && o.p.kind == "inside" && o.p.depth >= d.stock.t - 1e-6);
+                        let through = self.tools.nest.holes && d.ops.iter().any(|o| l.uses_operation(o.id) && o.p.kind == putiacnc_core::opkind::OpKind::Inside && o.p.depth >= d.stock.t - 1e-6);
                         if through { part.holes.push(poly); }
                     } else if self.tools.nest.holes { part.islands.push(poly); }
                 }
@@ -272,8 +272,8 @@ mod tests {
             shapes::new_rect([400.0, 400.0], [430.0, 430.0], 0.0, 0),
         ]);
         a.edit(None, |d| { for l in d.loops.iter_mut().take(2) { l.ug = Some(1); } });
-        a.edit(None, |d| { shapes::add_operation(d, &[1].into_iter().collect(), "inside"); });
-        let id = a.edit(None, |d| { let op = d.ops.last_mut().expect("an operation"); op.p.kind = "inside".into(); op.p.depth = 6.0; op.id });
+        a.edit(None, |d| { shapes::add_operation(d, &[1].into_iter().collect(), putiacnc_core::opkind::OpKind::Inside); });
+        let id = a.edit(None, |d| { let op = d.ops.last_mut().expect("an operation"); op.p.kind = putiacnc_core::opkind::OpKind::Inside; op.p.depth = 6.0; op.id });
         a.edit(None, |d| { d.loops[1].set_operation(id); });
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
         a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());

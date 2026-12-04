@@ -125,6 +125,19 @@ impl Cam {
     }
 }
 
+fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32) {
+    st.anim = None;
+    if distance == st.dist || rect.height() <= 0.0 { return; }
+    let cam = Cam::new(st, rect);
+    // Move the perspective eye along the cursor ray. In orthographic mode the
+    // same sideways shift compensates for the change in scale.
+    let offset = (pointer - cam.c) * ((st.dist - distance) / cam.focal);
+    for (i, target) in st.target.iter_mut().enumerate() {
+        *target += cam.r[i] * offset.x - cam.u[i] * offset.y;
+    }
+    st.dist = distance;
+}
+
 impl App {
     /// The lines of the G-code the preview is at, for the G-code tab to highlight: every line of the event that wrote the line of the step
     /// in progress (through the source map, `gcodelink::lines_for_step`, whatever the post writes); `None` while the preview is not in step
@@ -426,7 +439,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     {
         let stock = app.v3_data().stock.clone();
         let st = &mut app.ui.v3;
-        if resp.dragged() || (resp.hovered() && ctx.input(|i| i.smooth_scroll_delta.y != 0.0)) { st.anim = None; }
+        if resp.dragged() { st.anim = None; }
         let pan = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary)
             || (resp.dragged_by(egui::PointerButton::Primary) && ctx.input(|i| i.modifiers.shift));
         if pan {
@@ -439,12 +452,16 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             st.yaw -= d.x * 0.008;
             st.pitch = (st.pitch + d.y * 0.008).clamp(0.0, 1.57);
         }
-        if resp.hovered() {
+        if let Some(pointer) = resp.hover_pos() {
             let s = ctx.input(|i| i.smooth_scroll_delta.y);
-            if s != 0.0 { st.dist = (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0); }
+            if s != 0.0 {
+                zoom_at(st, rect, pointer, (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0));
+            }
             // a pinch on a trackpad, or Ctrl and the wheel
             let z = crate::zoomcard::pinch(&ctx);
-            if (z - 1.0).abs() > 1e-4 { st.anim = None; st.dist = (st.dist / z).clamp(5.0, 20000.0); }
+            if (z - 1.0).abs() > 1e-4 {
+                zoom_at(st, rect, pointer, (st.dist / z).clamp(5.0, 20000.0));
+            }
         }
         if resp.double_clicked() { st.framed = false; st.yaw = -1.15; st.pitch = 0.62; frame(st, &stock); }
     }
@@ -545,7 +562,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         };
         // a pen leaves ink: a line as wide as the pen, on the paper, as far as the replay has got
         let pen_dia: Vec<Option<(f64, Color32)>> = app.v3_data().ops.iter().map(|op| {
-            if op.p.kind != "draw" { return None; }
+            if op.p.kind != putiacnc_core::opkind::OpKind::Draw { return None; }
             app.v3_data().tools.iter().find(|t| t.id == op.p.tool).map(|t| {
                 let c = t.ink_rgb().unwrap_or(crate::toolmgr::DEFAULT_INK);
                 (t.dia, Color32::from_rgb(c[0], c[1], c[2]))
@@ -1051,6 +1068,28 @@ fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: 
         if v.len() == N { painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge))); }
     }
     for i in (0..N).step_by(N / 4) { if let (Some(a), Some(b)) = (lo[i], hi[i]) { painter.line_segment([a, b], Stroke::new(1.0_f32, edge)); } }
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+
+    #[test]
+    fn zoom_keeps_the_projected_point_under_the_cursor() {
+        let rect = Rect::from_min_size(Pos2::new(700.0, 40.0), Vec2::new(520.0, 680.0));
+        let point = [40.0, 25.0, -6.0];
+        for ortho in [false, true] {
+            let mut st = State { ortho, ..Default::default() };
+            let cursor = Cam::new(&st, rect).p(point).unwrap();
+            assert!(rect.contains(cursor) && cursor.distance(rect.center()) > 10.0);
+            for distance in [210.0, 400.0] {
+                zoom_at(&mut st, rect, cursor, distance);
+                assert_eq!(st.dist, distance);
+                let projected = Cam::new(&st, rect).p(point).unwrap();
+                assert!(projected.distance(cursor) < 0.01, "ortho={ortho}: {projected:?} vs {cursor:?}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

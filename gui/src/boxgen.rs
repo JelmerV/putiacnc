@@ -49,13 +49,13 @@ impl App {
             putiacnc_core::ids::normalize(d);
             let sel: std::collections::BTreeSet<u64> = d.loops[start..].iter().map(|l| l.id).collect();
             let mut note = if dogs == 0 { tr_f("{n} plates added", &[("n", &n_panels)]) } else if matches!(dogbone, Some((_, Relief::TBone))) { tr_f("{n} plates added, with {dogs} T-bones", &[("n", &n_panels), ("dogs", &dogs)]) } else { tr_f("{n} plates added, with {dogs} dogbones", &[("n", &n_panels), ("dogs", &dogs)]) };
-            if cut && shapes::tool_missing(d, "outside").is_some() {
+            if cut && shapes::tool_missing(d, putiacnc_core::opkind::OpKind::Outside).is_some() {
                 note.push_str(tr(", but no outside cut: the tool list has only pens"));
             } else if cut {
                 // one operation round the outside of every plate, as deep as the material is thick and a little more so it cuts through
-                shapes::add_operation(d, &sel, "outside");
+                shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside);
                 if let Some(o) = d.ops.last_mut() {
-                    o.p.kind = "outside".into();
+                    o.p.kind = putiacnc_core::opkind::OpKind::Outside;
                     o.p.depth = b.t + 0.2;
                 }
                 note.push_str(&tr_f(" and an outside cut {depth} mm deep", &[("depth", &(b.t + 0.2))]));
@@ -216,7 +216,7 @@ mod tests {
         let d = a.doc.data();
         assert_eq!(d.ops.len(), n_ops + 1);
         let o = d.ops.last().unwrap();
-        assert_eq!(o.p.kind, "outside");
+        assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Outside);
         assert!((o.p.depth - 3.2).abs() < 1e-9);
         assert_eq!(d.loops.len(), 6);
         assert!(d.loops.iter().all(|l| l.uses_operation(o.id)));

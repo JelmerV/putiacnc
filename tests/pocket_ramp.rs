@@ -15,7 +15,7 @@ fn min_z(l: &[String]) -> f64 {
 #[test]
 fn a_ramped_pocket_reaches_the_same_depth_and_ramp_in_is_the_only_switch() {
     let mut p = pocket();
-    let k = p.data.ops.iter().position(|o| o.p.kind == "pocket").unwrap();
+    let k = p.data.ops.iter().position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Pocket).unwrap();
     p.data.ops[k].p.ramp = false;
     let plunge = lines(&p);
     p.data.ops[k].p.ramp = true;
@@ -34,8 +34,8 @@ fn the_inlay_pocket_ramps_its_flat_mill_with_ramp_in() {
     d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(add_operation(d, &sel, "inlay").is_none());
-    let k = d.ops.iter().position(|o| o.p.kind == "inlay").unwrap();
+    assert!(add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
+    let k = d.ops.iter().position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Inlay).unwrap();
     d.ops[k].p.ramp = false;
     let off = generate(d, Units::Metric).unwrap().lines;
     d.ops[k].p.ramp = true;
@@ -55,7 +55,7 @@ fn ramp_moves(l: &[String]) -> usize {
 fn only_the_rings_next_to_the_walls_ramp_when_the_stepover_allows_it() {
     use putiacnc_core::model::CustomFeeds;
     let mut p = pocket();
-    let k = p.data.ops.iter().position(|o| o.p.kind == "pocket").unwrap();
+    let k = p.data.ops.iter().position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Pocket).unwrap();
     p.data.ops[k].p.ramp = true;
     let with_so = |p: &mut putiacnc_core::model::ProjectFile, so: f64| {
         p.data.ops[k].p.custom = Some(CustomFeeds { rpm: None, feed: None, plunge: None, so: Some(so) });
