@@ -73,7 +73,9 @@ undo step and nothing is left out of history. Goldens and the sample JSON are un
 - **Widgets edit the project inside a lazy continuous edit, not a copy.** The spec asks the operations panel, stock card, layers and
   objects lists to edit a copy and commit it. Cloning the panel's data every frame costs a full project clone at 5,000 shapes.
   `edit_continuous` now opens its gesture lazily instead:
-  - A frame that changes nothing costs two fingerprints. It takes no snapshot and opens no gesture.
+  - A frame that changes nothing costs one fingerprint. It takes no snapshot and opens no gesture. The fingerprint from before the
+    frame is kept per edit version (`edit_fp`, cleared by `bump` like `edit_snap`), so it is the one the last frame or undo/redo
+    left.
   - The first frame that changes something opens the gesture. The state from before that frame comes from the shared
     `edit_snapshot()` when it is current, so a gesture costs at most one clone.
 
@@ -89,7 +91,43 @@ undo step and nothing is left out of history. Goldens and the sample JSON are un
 
 ## Tests and verification
 
-Filled in below by the verification run.
+Run on the PR branch after merging main (Linux 6.12, Intel i5-9500, 6 cores; builds in the ai-dev Rust image with 3 jobs).
+
+- `cargo test --workspace --locked`: 1,195 passed, 0 failed, 15 ignored (the release perf gates), including `golden`,
+  `history_fields`, `document_lint`, `docs_links`, `independence`, and in the GUI `fuzz`, `audit`, `walkthrough`, `app_lint`,
+  `layout_tests`, `preview` and `memo_key_tests`.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: no warnings.
+- Goldens and sample JSON: `git diff --stat main -- tests/golden tests/data examples/projects` is empty.
+- `app_lint`'s `&mut App` allowlist is unchanged against main.
+- CLI flow: `putia-gcode` on every `tests/data/*.project.json` and `examples/projects/*.project.json` exits 0. The only `note:`
+  lines are the expected ones (the old tab anchors in `old_tab_anchors`, the relief detail-tool share, G2/G3 arcs on the TX-35,
+  V-bit walls and V-carve depth limits).
+- `--release` perf (`cargo test -p putiacnc-gui --release frame_times_2d_at_scale -- --ignored --nocapture`), 5,000 shapes /
+  505,000 moves, medians of 3:
+
+  | | at rest | updating | all selected |
+  |---|---|---|---|
+  | main (phase 1 + #53/#54) | 11.8 ms | 11.4 ms | 12.6 ms |
+  | branch before the fix below | 14.1 ms | 13.7 ms | 15.6 ms |
+  | branch | 12.1 ms | 11.4 ms | 12.9 ms |
+  | interleaved rerun, main / branch | 13.3 / 9.3 ms | 12.0 / 10.6 ms | 13.8 / 12.8 ms |
+
+  The first branch run missed the `max(5%, 1.0 ms)` budget by 1.3 to 2.0 ms. The breakdown put it in the left panel (0.3 → 1.8 ms)
+  and the objects list (0.1 → 1.4 ms): both run through `edit_continuous` every frame, and each call fingerprinted the whole project
+  twice. Two fixes, both in the core:
+  - `Document` keeps the fingerprints per edit version, so a frame hashes the project once
+    (`the_kept_fingerprint_follows_every_kind_of_change` checks it after edits, syncs, undo, redo, view changes, scratch and
+    replace).
+  - `Fp` hashes into four lanes that take the words in turn, so neighbouring multiplies run in parallel
+    (`the_order_of_words_counts_in_every_lane`).
+
+  After that, left is 0.7 ms and the objects list 0.4 ms, and all three medians are within budget of main. Single runs on this host
+  vary by 2 to 4 ms (tessellation and `updating` jitter), so the table gives medians of three.
+- 20-frame continuous drag on 5,000 shapes through `Document::edit_continuous` (`a_5000_shape_drag_is_one_snapshot_and_one_undo_step`,
+  release): 24.5 ms in all, one retained snapshot, one undo step.
+- Screenshot sweep (`scripts/shot-sweep.py`, quick, 66 states): baseline taken with the main binary, then the
+  branch: no problems in the pictures, and one state over 0.3 % (`dialog-test-post` at 1354x640, 0.4 %), where the only difference
+  is the random `/tmp/tmp.*` folder of the test machine in the dialog text. Otherwise identical.
 
 ## Next
 
