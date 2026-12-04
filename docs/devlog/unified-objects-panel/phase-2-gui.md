@@ -13,17 +13,18 @@ Replaced the separate Layers and Objects sidebar sections with a single virtuali
   - Visually dimmed/muted inherited eye and lock toggles (`icons::row_toggle_button`) when hidden/locked by the parent layer or a locked import.
   - Consistent double-click-to-rename for both layers and objects, right-click context menus (*Set as active drawing layer*, *Select all objects on layer*, *Rename*, *Move to layer ▸*, *Hide/Show*, *Lock/Unlock*, *Group/Ungroup*, *Delete layer*), Shift-range & Ctrl-toggle multi-selection, and undoable drag-and-drop between layers (supporting single units, multi-selections, dropping onto layer headers or any child row inside a layer, edge auto-scroll, and `Esc` cancel).
   - Explicit **Mixed layers** bucket (with right-click *Move all to layer*) shown only when legacy/hand-edited cross-layer groups exist.
-  - Search auto-expands matching layers and restores previous collapse state when cleared.
+  - Integrated `three-step-workflow` Linked Parts (`TreeItem::PartsHeader`, collapsible `Parts` section with nested `Part` / `PartInstance` rows, `Icon::Scissors` skip-cutting toggle, distinct Part vs. instance inline renaming, `Objects & Parts (N)` title) and layer-based operation badges (`Cut by {ops}` + hover explanation on layer headers).
+  - Search auto-expands matching layers and Parts and restores previous collapse state when cleared.
 - **`gui/src/groupask.rs`:**
   - Destination-layer modal dialog triggered by `App::group_selection` when selected shapes span multiple layers, committing `selection::group_on_layer` as one undo step.
 - **`gui/src/icons.rs` & `gui/src/colorpick.rs`:**
   - Added `Icon::Circle`, `Icon::OpenPath`, `Icon::Group`, `row_kind_icon`, compact 22 px `row_toggle_button`, and compact 18 px `colorpick::swatch`.
 - **`gui/src/layers.rs`, `gui/src/panels/project.rs`, `gui/src/app/doc_memos.rs`, `gui/src/scenes.rs`:**
-  - Removed the legacy separate Layers panel section, wired unified `objlist::section` and `PanelAction`, aligned status bar and operation counts via `ProjectData::unit_count_of`, and added `PUTIACNC_OBJ_QUERY` for screenshot testing.
+  - Removed the legacy separate Layers panel section, wired unified `objlist::section` and `PanelAction`, aligned status bar and operation counts via `ProjectData::unit_count_of` (including placed Part instances), and added `PUTIACNC_OBJ_QUERY` for screenshot testing.
 
 ## Visual verification and polish
 
-Captured and inspected 8 screenshots via `scripts/shot.sh` covering:
+Captured and inspected 9 screenshots via `scripts/shot.sh` covering:
 1. Simple 1-layer project (light).
 2. Multiple layers with empty and populated layers (light).
 3. Selected objects on Layer 1 with Layer 2 as active drawing layer (light).
@@ -32,13 +33,14 @@ Captured and inspected 8 screenshots via `scripts/shot.sh` covering:
 6. Search results (`PUTIACNC_OBJ_QUERY=mounting`) auto-expanding matching layers (light).
 7. Large imported drawing (625 shapes across 4 layers) confirming virtualization and count consistency (light).
 8. Operations step in dark mode with selected object and different active drawing layer.
+9. Linked Parts fixture (`tests/data/parts.project.json`) showing the `Parts` section, indented Part instances, scissors skip toggle, and `Objects & Parts` title.
 
 Visual inspection caught and led directly to fixes for:
-- Status bar count mismatch on imported SVG/DXF drawings (`unit_count_of` fix: `"1 shape"` → `"625 shapes"`).
-- Search clear `×` button alignment, `Mixed layers` count alignment with layer counts, right-side scrollbar clearance, selected-row secondary text/icon contrast in dark and light modes, and keeping placed-text labels upright.
+- Status bar count mismatch on imported SVG/DXF drawings (`unit_count_of` fix: `"1 shape"` → `"625 shapes"`) and Parts-only drawings (`total_object_count` includes `d.instances.len()`).
+- Search clear `×` button alignment, `Mixed layers` / `Parts` count alignment with layer counts, right-side scrollbar clearance, selected-row secondary text/icon contrast in dark and light modes, and keeping placed-text labels upright.
 
 ## Follow-up items (out of scope)
 
 - Operation enable/disable toggle (`Operation.enabled`) separate from 3D-preview `hidden_ops`.
 - Optional canvas color-by-layer display mode in the Operations step.
-- Future integration of `PartInstance` and layer-based operations (`three-step-workflow` Phases 7–11) into `objects::TreeItem`.
+- Broader sidebar layout restructuring (e.g., folding `Imported` into the Objects hierarchy).

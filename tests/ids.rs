@@ -170,7 +170,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 }
                 // Expand live arrays and verify expanded ids are in the reserved range while project stays clean
                 _ => {
-                    let exp = arrays::expand(&d);
+                    let exp = putiacnc_core::expand::cutting(&d);
                     for l in &exp.loops[d.loops.len()..] {
                         assert!(l.id >= EXPANDED_ID, "seed {seed} step {step}: expanded shape id must be >= EXPANDED_ID");
                     }

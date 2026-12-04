@@ -34,7 +34,14 @@ fn broken(a: &App) -> Vec<String> {
     let d = a.doc.data();
     let mut bad = vec![];
     let n = d.loops.len();
-    if let Some(id) = a.doc.selection().iter().find(|id| !d.loops.iter().any(|l| l.id == **id)) { bad.push(format!("the selection holds shape {id} which does not exist, and there are {n} shapes")); }
+    if let Some(id) = a.doc.selection().iter().find(|id| !d.loops.iter().any(|l| l.id == **id) && !d.instances.iter().any(|i| i.id == **id)) { bad.push(format!("the selection holds shape {id} which does not exist, and there are {n} shapes")); }
+    // Parts: ids unique across shapes, Parts, Part shapes and instances; every instance places a Part; every Part is placed; a Part's
+    // tabs sit on its own shapes
+    let total = d.loops.len() + d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>() + d.instances.len();
+    if putiacnc_core::ids::all_ids(d).len() != total { bad.push(format!("ids repeat across shapes, parts and instances ({total} things)")); }
+    if let Some(i) = d.instances.iter().find(|i| !d.parts.iter().any(|p| p.id == i.part)) { bad.push(format!("instance {} places part {} which does not exist", i.id, i.part)); }
+    if let Some(p) = d.parts.iter().find(|p| !d.instances.iter().any(|i| i.part == p.id)) { bad.push(format!("part {} has no instance", p.id)); }
+    if let Some(p) = d.parts.iter().find(|p| p.tabs.iter().any(|t| !p.loops.iter().any(|l| l.id == t.s))) { bad.push(format!("part {} has a tab on a shape it does not hold", p.id)); }
     if d.sid >= putiacnc_core::ids::EXPANDED_ID { bad.push(format!("sid {} reached EXPANDED_ID", d.sid)); }
     let mut seen_sids = std::collections::HashSet::with_capacity(n);
     for (i, l) in d.loops.iter().enumerate() {
@@ -117,7 +124,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
         if skip.contains(&step) { continue; }
         let (w, h) = (a.doc.data().stock.w.max(10.0), a.doc.data().stock.h.max(10.0));
         let nloops = a.doc.data().loops.len();
-        let act = r.below(30);
+        let act = r.below(36);
         let mut undoing = false;
         let desc = match act {
             0..=3 => {
@@ -192,6 +199,21 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
             27 => { let k = if r.below(2) == 0 { shapes::CornerKind::Fillet } else { shapes::CornerKind::Chamfer }; let size = r.f(0.2, 12.0); let _ = a.corner_selection(k, size); "round or bevel corners" }
             28 => { let _ = a.clean_drawing(); "clean up the drawing" }
             29 => { let (each, k) = (r.below(2) == 0, r.below(9) as u8); if crate::align::align_selection(&mut a.doc, each, k) { a.after_doc_edit(); } "align" }
+            // linked Parts: make one, select instances, open and close the Part editor, skip, make unique, break
+            30 => { a.ui.step = crate::app::Step::Design; a.make_part_from_selection(); "make a part" }
+            31 => {
+                let n = a.doc.data().instances.len();
+                a.doc.set_selection((0..1 + r.below(2)).filter_map(|_| a.doc.data().instances.get(r.below(n.max(1))).map(|i| i.id)).collect());
+                "select instances"
+            }
+            32 => {
+                if a.part_editing() { a.finish_part_edit(); "close the part editor" }
+                else if let Some(i) = a.doc.data().instances.get(r.below(a.doc.data().instances.len().max(1))).map(|i| i.id) { a.ui.step = crate::app::Step::Design; a.enter_part_edit(i); "open the part editor" }
+                else { "open the part editor (no part)" }
+            }
+            33 => { a.toggle_skip_selection(); "skip or cut instances" }
+            34 => { a.make_unique_selection(); "make unique" }
+            35 => { a.break_selection(); "break into shapes" }
             _ => {
                 a.ui.step = putiacnc_core::workflow::STEPS[r.below(3)];
                 a.ui.export_tab = [ExportTab::Export, ExportTab::Gcode, ExportTab::Notes][r.below(3)];
@@ -219,6 +241,8 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
         }
         if step % 10 == 9 { settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?; }
     }
+    // an open Part editor holds a history of its own: close it (one step in the project) before going back through the project's
+    a.finish_part_edit();
     settle(&mut a).map_err(|e| format!("{e}\n  after: {}", log.join(" | ")))?;
     // undo everything, then redo everything
     let last = serde_json::to_string(a.doc.data()).unwrap();

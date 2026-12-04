@@ -30,10 +30,28 @@ impl Impact {
 /// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
 pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
     d.ops.iter().filter_map(|o| {
-        let total = d.unit_count_of(d.loops.iter().filter(|l| l.uses_operation(o.id)));
-        let losing = d.unit_count_of(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| l.uses_operation(o.id)));
+        let total = d.unit_count_of(d.loops.iter().filter(|l| d.op_cuts(o, l)));
+        let losing = d.unit_count_of(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| d.op_cuts(o, l)));
         (losing > 0).then(|| Impact { op: o.id, name: crate::objects::operation_name(o), losing, total })
     }).collect()
+}
+
+/// What deleting the Part instances `insts` takes from the operations, one sentence per operation that cuts their Part: "Pocket
+/// loses 1 instance (2 remain)", or, for the last instances, that the operation loses the Part (which goes with them).
+pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
+    use crate::i18n::{tr_f, tr_nf};
+    let mut out = Vec::new();
+    for o in &d.ops {
+        for p in d.parts.iter().filter(|p| p.loops.iter().any(|l| d.op_cuts(o, l))) {
+            let total = d.instances.iter().filter(|i| i.part == p.id).count();
+            let losing = d.instances.iter().filter(|i| i.part == p.id && insts.contains(&i.id)).count();
+            if losing == 0 { continue; }
+            let op = crate::objects::operation_name(o);
+            out.push(if losing >= total { tr_f("{op} loses the part {part}", &[("op", &op), ("part", &p.name)]) }
+                else { tr_nf(losing as u64, "{op} loses {n} instance ({k} remain)", "{op} loses {n} instances ({k} remain)", &[("op", &op), ("k", &(total - losing))]) });
+        }
+    }
+    out
 }
 
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when

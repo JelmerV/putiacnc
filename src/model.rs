@@ -52,8 +52,12 @@ pub struct ProjectData {
     /// The layer new shapes go on.
     #[serde(default, skip_serializing_if = "is_zero_i64")] pub active_layer: i64,
     /// Live grid arrays: their originals are the shapes with `arr` set to the array's id; the copies are made from them when needed
-    /// (`arrays::expand`), never stored.
+    /// (`expand::for_cutting`), never stored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub arrays: Vec<GridArray>,
+    /// Linked Parts: reusable designs in local coordinates (`parts`), and their placed copies (`instances`). The shapes a Part cuts
+    /// are made from them when needed (`expand::for_cutting`), never stored; ids come from the same counter as shapes (`sid`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub parts: Vec<PartDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub instances: Vec<PartInstance>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
     #[serde(default, skip_serializing_if = "is_zero_u64")] pub sid: u64,
@@ -155,6 +159,12 @@ impl ProjectData {
         let id = l.lay.unwrap_or(0);
         if id == 0 || self.layers.iter().any(|x| x.id == id) { id } else { 0 }
     }
+    /// Whether operation `o` cuts shape `l`: linked to it, or on one of its layers (`OpParams.layers`).
+    pub fn op_cuts(&self, o: &Operation, l: &LoopData) -> bool { l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l))) }
+    /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
+    pub fn cut_by(&self, l: &LoopData) -> Vec<i64> { self.ops.iter().filter(|o| self.op_cuts(o, l)).map(|o| o.id).collect() }
+    /// The layers operation `id` cuts by (empty when it has none, or is not there).
+    pub fn op_layers(&self, id: i64) -> &[i64] { self.ops.iter().find(|o| o.id == id).map(|o| o.p.layers.as_slice()).unwrap_or(&[]) }
     pub fn layer_hidden(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.hidden) }
     pub fn layer_locked(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.locked) }
     /// Hidden by its own eye in the object list or by its layer's.
@@ -173,6 +183,18 @@ impl ProjectData {
         self.layers.push(Layer { id, name: name.to_string(), color: String::new(), hidden: false, locked: false });
         id
     }
+    /// Deletes layer `id` (never the first): its shapes, Part shapes included, move to the first layer, and the operations that cut
+    /// it stop cutting it (a later layer that gets the same id is not cut by them). True when it was there.
+    pub fn remove_layer(&mut self, id: i64) -> bool {
+        if id == 0 || !self.layers.iter().any(|x| x.id == id) { return false; }
+        for l in self.loops.iter_mut().chain(self.parts.iter_mut().flat_map(|p| p.loops.iter_mut())).filter(|l| l.lay == Some(id)) { l.lay = None; }
+        for o in &mut self.ops { o.p.layers.retain(|x| *x != id); }
+        self.layers.retain(|x| x.id != id);
+        if self.active_layer == id { self.active_layer = 0; }
+        true
+    }
+    /// The operations that cut layer `id` as a whole, in the order of the operation list.
+    pub fn ops_cutting_layer(&self, id: i64) -> Vec<&Operation> { self.ops.iter().filter(|o| o.p.layers.contains(&id)).collect() }
 }
 
 /// A rectangle on the table, in mm from the stock's lower-left corner, standing `height` mm above the stock top.
@@ -182,6 +204,61 @@ pub struct Clamp {
     #[serde(default = "d_clamp_h")] pub height: f64,
 }
 fn d_clamp_h() -> f64 { 20.0 }
+
+/// A reusable design in local coordinates (origin at the centre of its shapes' bounding box when it was made). Its shapes carry
+/// operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
+/// is cut with them.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+pub struct PartDef {
+    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
+    #[serde(default)] pub name: String,
+    /// Shapes of this part, in local coordinates (1/1000 mm integers).
+    #[serde(default)] pub loops: Vec<LoopData>,
+    /// Placed texts or imported groups inside this part (its shapes' `grp`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<ShapeGroup>,
+    /// Manual holding tabs anchored to shapes of this part.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub tabs: Vec<PartTabPt>,
+}
+
+/// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding
+/// box `(u, v)` would change shape under a rotation).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct PartTabPt {
+    /// The operation the tab belongs to.
+    pub op: i64,
+    /// The shape, by id.
+    pub s: u64,
+    /// Local position in mm, projected onto the transformed outline when expanded.
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One placed copy of a `PartDef` on the stock.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+pub struct PartInstance {
+    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
+    pub part: u64,
+    /// Optional label; empty shows `<PartDef.name> #N` when there are several instances.
+    #[serde(default, skip_serializing_if = "String::is_empty")] pub name: String,
+    /// Where the Part's local origin goes, in mm.
+    pub x: f64,
+    pub y: f64,
+    /// Counter-clockwise rotation in degrees about the local origin, after the mirror, kept in [0, 360).
+    #[serde(default, skip_serializing_if = "is_zero")] pub rot_deg: f64,
+    /// Flip left to right (across the local Y axis) before the rotation. A top-to-bottom flip is `mirror` plus 180° − rotation, so
+    /// one placement has one encoding.
+    #[serde(default, skip_serializing_if = "is_false")] pub mirror: bool,
+    /// The live grid array this instance is an original of (as `LoopData.arr`).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub arr: Option<i64>,
+    /// Hidden from the 2D canvas; operations still cut it (like `LoopData.hide`).
+    #[serde(default, skip_serializing_if = "is_false")] pub hide: bool,
+    /// Not cut: every operation leaves this instance out of the toolpath, the 3D simulation and the G-code, while it stays drawn
+    /// (greyed, with a "not cut" mark). Separate from `hide`, so a hidden instance is never skipped by accident and a skipped one is
+    /// never invisible.
+    #[serde(default, skip_serializing_if = "is_false")] pub skip: bool,
+    /// Locked against move, rotate, mirror and delete.
+    #[serde(default, skip_serializing_if = "is_false")] pub lock: bool,
+}
 
 /// A file of shapes imported as one unit.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -594,6 +671,9 @@ pub struct OpParams {
     /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
     /// operation's own, and `op_presets::status` says whether they still match the preset.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
+    /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
+    /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<i64>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

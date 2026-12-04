@@ -673,6 +673,140 @@ pub fn mirror_selection(loops: &mut [LoopData], ops: &mut [Operation], sel: &std
     true
 }
 
+/// Mirror-copy: copies of the shapes whose ids are in `sel`, mirrored beside them, and their new ids (which become the selection).
+/// `left_right` mirrors about a vertical line `gap / 2` beyond the selection's right edge, otherwise about a horizontal line `gap / 2`
+/// above its top edge, so the copy sits `gap` mm from the original and never overlaps it. The copies keep their operations, layer and
+/// start points (which follow through `mirror_x` / `mirror_y`); grouped shapes make a group of their own (`GroupCopies`). Manual tabs
+/// are copied with `u → 1 − u` (left to right) or `v → 1 − v` (top to bottom). A mirrored copy of a placed text is loose shapes: its
+/// letters read backwards, which the text settings cannot say. Nothing happens (and no ids come back) when the selection is empty or
+/// locked (`why::editable`).
+pub fn mirror_copy_selection(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>, left_right: bool, gap: f64) -> Vec<u64> {
+    if crate::why::editable(d, sel).is_some() { return vec![]; }
+    let Some(b) = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))) else { return vec![] };
+    let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
+    let axis = if left_right { b[2] + gap / 2.0 } else { b[3] + gap / 2.0 };
+    let mut gc = GroupCopies::new(&d.loops);
+    let copies: Vec<(u64, LoopData)> = crate::ids::positions(d, sel).into_iter().map(|i| {
+        let orig = d.loops[i].id;
+        let mut l = d.loops[i].clone();
+        gc.apply(&mut l);
+        l.grp = None;
+        if left_right { mirror_x(&mut l, axis) } else { mirror_y(&mut l, axis) }
+        (orig, l)
+    }).collect();
+    let mut fresh = Vec::with_capacity(copies.len());
+    for (orig, mut l) in copies {
+        let to = crate::ids::fresh(d);
+        l.id = to;
+        d.loops.push(l);
+        for o in d.ops.iter_mut() {
+            let Some(v) = o.p.tab_pts.as_mut() else { continue };
+            let extra: Vec<TabPt> = v.iter().filter(|t| t.s == orig)
+                .map(|t| TabPt { s: to, u: if left_right { 1.0 - t.u } else { t.u }, v: if left_right { t.v } else { 1.0 - t.v } }).collect();
+            v.extend(extra);
+        }
+        fresh.push(to);
+    }
+    fresh
+}
+
+#[cfg(test)]
+mod mirror_copy_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// An L-shaped outline (so a mirror is not the shape itself) and a circle beside it, in one group, both in a profile operation
+    /// with two manual tabs on the L, and a start point on the L.
+    fn project() -> (ProjectData, BTreeSet<u64>, i64) {
+        let mut d = blank_project().data;
+        d.loops.clear();
+        d.loops.push(new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 20.0], [20.0, 20.0], [20.0, 40.0], [10.0, 40.0]], true, 0).unwrap());
+        d.loops.push(new_circle([30.0, 32.0], 4.0, 0));
+        d.loops.push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, 0));
+        crate::ids::normalize(&mut d);
+        for l in &mut d.loops[..2] { l.ug = Some(1); }
+        d.loops[0].start = Some(0.3);
+        let sel: BTreeSet<u64> = [d.loops[0].id, d.loops[1].id].into_iter().collect();
+        add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
+        let op = d.oid;
+        let s = d.loops[0].id;
+        let o = d.ops.iter_mut().find(|o| o.id == op).unwrap();
+        o.p.tabs = true;
+        o.p.tab_pts = Some(vec![TabPt { s, u: 0.1, v: 0.0 }, TabPt { s, u: 1.0, v: 0.6 }]);
+        (d, sel, op)
+    }
+
+    fn point(l: &LoopData, f: f64) -> [f64; 2] { point_at_fraction(l, f).unwrap() }
+
+    #[test]
+    fn copies_sit_beside_the_original_mirrored_with_their_operations_tabs_and_start() {
+        for left_right in [true, false] {
+            let (mut d, sel, op) = project();
+            let before = bbox_many(d.loops.iter().filter(|l| sel.contains(&l.id))).unwrap();
+            let n = d.loops.len();
+            let ids = mirror_copy_selection(&mut d, &sel, left_right, 5.0);
+            assert_eq!(ids.len(), 2);
+            assert_eq!(d.loops.len(), n + 2);
+            // fresh, unique ids that are the new shapes'
+            let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+            assert_eq!(all.len(), d.loops.len(), "ids stay unique");
+            assert!(ids.iter().all(|i| !sel.contains(i) && d.loops[n..].iter().any(|l| l.id == *i)));
+            let (l, c) = (&d.loops[n], &d.loops[n + 1]);
+            // beside, gap mm away, never overlapping
+            let after = bbox_many([l, c]).unwrap();
+            if left_right {
+                assert!((after[0] - (before[2] + 5.0)).abs() < 1e-6, "{after:?}");
+                assert!((after[1] - before[1]).abs() < 1e-6 && (after[3] - before[3]).abs() < 1e-6);
+            } else {
+                assert!((after[1] - (before[3] + 5.0)).abs() < 1e-6, "{after:?}");
+                assert!((after[0] - before[0]).abs() < 1e-6 && (after[2] - before[2]).abs() < 1e-6);
+            }
+            // mirrored: each point of the original has its mirror image on the copy
+            let axis = if left_right { before[2] + 2.5 } else { before[3] + 2.5 };
+            let m = |p: [f64; 2]| if left_right { [2.0 * axis - p[0], p[1]] } else { [p[0], 2.0 * axis - p[1]] };
+            let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
+            for p in points(&d.loops[0]) { assert!(points(l).iter().any(|q| near(*q, m(p))), "{p:?} has no mirror image"); }
+            // the start point is the mirror image of the original's
+            assert!(near(point(l, l.start.unwrap()), m(point(&d.loops[0], 0.3))));
+            // operations, layer, a group of their own
+            assert!(l.uses_operation(op) && c.uses_operation(op));
+            assert_eq!(l.lay, d.loops[0].lay);
+            assert!(l.ug.is_some() && l.ug == c.ug && l.ug != Some(1), "the copies are a group of their own");
+            assert!(l.arr.is_none() && l.grp.is_none());
+            // the tabs follow, flipped across the mirror
+            let tabs = d.ops.iter().find(|o| o.id == op).unwrap().p.tab_pts.clone().unwrap();
+            let copied: Vec<&TabPt> = tabs.iter().filter(|t| t.s == l.id).collect();
+            assert_eq!(copied.len(), 2);
+            if left_right { assert_eq!((copied[0].u, copied[0].v, copied[1].u, copied[1].v), (0.9, 0.0, 0.0, 0.6)); }
+            else { assert_eq!((copied[0].u, copied[0].v, copied[1].u), (0.1, 1.0, 1.0)); assert!((copied[1].v - 0.4).abs() < 1e-12); }
+            assert_eq!(tabs.iter().filter(|t| t.s == d.loops[0].id).count(), 2, "the original keeps its tabs");
+        }
+    }
+
+    #[test]
+    fn a_locked_or_empty_selection_makes_no_copy() {
+        let (mut d, sel, _) = project();
+        assert!(mirror_copy_selection(&mut d, &BTreeSet::new(), true, 5.0).is_empty());
+        d.groups.push(crate::model::ShapeGroup { id: 7, name: "file.dxf".into(), locked: true, text: None });
+        d.loops[0].grp = Some(7);
+        let n = d.loops.len();
+        assert!(mirror_copy_selection(&mut d, &sel, true, 5.0).is_empty());
+        assert_eq!(d.loops.len(), n);
+    }
+
+    #[test]
+    fn a_mirrored_text_is_loose_shapes() {
+        let (mut d, sel, _) = project();
+        let spec: crate::model::TextSpec = serde_json::from_str(r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left"}"#).unwrap();
+        d.groups.push(crate::model::ShapeGroup { id: 4, name: "Text: ab".into(), locked: false, text: Some(spec) });
+        d.loops[0].grp = Some(4);
+        let groups = d.groups.len();
+        let ids = mirror_copy_selection(&mut d, &sel, false, 0.0);
+        assert!(d.loops.iter().filter(|l| ids.contains(&l.id)).all(|l| l.grp.is_none()));
+        assert_eq!(d.groups.len(), groups, "no text group is made for letters that read backwards");
+    }
+}
+
 /// Makes every reference inside a project point at something that exists: a shape of an operation that is gone belongs to none, hidden
 /// and active operations that are gone are forgotten, and tabs on shapes that are gone are dropped. Undo and redo can bring back a step
 /// that was made when an operation still existed (Edit > Redo of a drawing step after the operation was removed), so it runs after them.
@@ -686,6 +820,7 @@ pub fn repair_refs(d: &mut ProjectData) {
         let Some(v) = o.p.tab_pts.as_mut() else { continue };
         v.retain(|t| t.s != 0 && t.s < crate::ids::EXPANDED_ID && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
     }
+    crate::parts::repair_refs(d, &ids);
     crate::arrays::prune(d);
 }
 
@@ -789,7 +924,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
 pub fn default_op_params(tool: &str) -> OpParams {
     OpParams {
         kind: OpKind::Outside, dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
-        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None,
+        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None, layers: vec![],
     }
 }
 
@@ -799,7 +934,7 @@ pub fn blank_project() -> ProjectFile {
         data: ProjectData {
             stock: Stock { w: 200.0, h: 150.0, t: 12.0, mat: "wood".into(), cut: String::new(), zr: "ll".into(), zm: "top".into(), zh: 0.0 },
             job: Job { safe: 5.0, ..Job::default() },
-            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![], sid: 0,
+            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![], parts: vec![], instances: vec![], sid: 0,
         },
     }
 }
@@ -840,6 +975,8 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     p.pause = None;
     // a new operation is not the preset the last one came from
     p.preset = None;
+    // nor does it cut the layers the last one cuts
+    p.layers.clear();
     let base_was_draw = p.kind == OpKind::Draw;
     p.kind = match kind {
         OpKind::Relief | OpKind::Photo | OpKind::Pocket | OpKind::VCarve | OpKind::Drill | OpKind::Draw => kind,
@@ -876,8 +1013,11 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     let mut from = Vec::new();
     if kind != OpKind::Relief && kind != OpKind::Photo {
         let picked = crate::ids::positions(d, sel);
-        from = picked.iter().filter_map(|&i| d.loops.get(i)).flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
+        let features = crate::parts::feature_ids(d, sel);
+        from = picked.iter().filter_map(|&i| d.loops.get(i)).chain(d.parts.iter().flat_map(|p| p.loops.iter()).filter(|l| features.contains(&l.id)))
+            .flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
         for &i in &picked { d.loops[i].add_operation(id); }
+        for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()).filter(|l| features.contains(&l.id)) { l.add_operation(id); }
     }
     d.act = id;
     Some(from)
@@ -904,10 +1044,12 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     d.act = first;
     let picked: Vec<usize> = crate::ids::positions(d, sel);
     for &i in &picked { d.loops[i].add_operation(first); }
-    if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
+    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part
+    for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()).filter(|l| sel.contains(&l.id)) { l.add_operation(first); }
+    let pocket = pocket_shapes(d, first);
+    if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
-        let copies: Vec<LoopData> = picked.iter().filter(|&&i| d.loops[i].closed()).map(|&i| {
-            let mut l = d.loops[i].clone();
+        let copies: Vec<LoopData> = pocket.into_iter().filter(|l| l.closed()).map(|mut l| {
             mirror_x(&mut l, cx);
             translate(&mut l, w + 10.0, 0.0);
             l.set_operation(first + 1);
@@ -915,6 +1057,13 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
         }).collect();
         with_fresh_ids(d, |d| d.loops.extend(copies));
     }
+}
+
+/// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
+/// instances that are cut, but not the copies of live arrays (an inlay has one placement).
+fn pocket_shapes(d: &ProjectData, op: i64) -> Vec<LoopData> {
+    let e = crate::expand::for_cutting(d);
+    e.as_ref().loops.iter().zip(&e.provenance).filter(|(l, r)| r.cell.is_none() && l.uses_operation(op)).map(|(l, _)| l.clone()).collect()
 }
 
 
@@ -929,12 +1078,12 @@ pub fn put_plug_on_piece(d: &mut ProjectData, pocket_id: i64, plug_id: i64, piec
     for l in &mut d.loops {l.remove_operation(plug_id);}
     for &i in gone_pos.iter().rev() { d.loops.remove(i); }
     for o in &mut d.ops { if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| !gone.contains(&t.s)); } }
-    let picked: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(pocket_id)).map(|(i, _)| i).collect();
-    if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
+    // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
+    let pocket = pocket_shapes(d, pocket_id);
+    if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
         let (dx, dy) = match &piece { Some(pc) => (pc.x, pc.y), None => (w + 10.0, 0.0) };
-        let copies: Vec<LoopData> = picked.iter().filter(|&&i| d.loops[i].closed()).map(|&i| {
-            let mut l = d.loops[i].clone();
+        let copies: Vec<LoopData> = pocket.into_iter().filter(|l| l.closed()).map(|mut l| {
             mirror_x(&mut l, cx);
             translate(&mut l, dx, dy);
             l.set_operation(plug_id);
@@ -1660,8 +1809,20 @@ pub fn edit_operation_shapes(d: &mut crate::model::ProjectData, sel: &std::colle
             _=>false,
         };
     }
+    // the features of placed Parts: the Part shapes in `sel`, and every shape of a selected instance's Part
+    let features = crate::parts::feature_ids(d, sel);
+    for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()) {
+        changed |= match how {
+            Membership::Add if features.contains(&l.id) => l.add_operation(op),
+            Membership::Remove if features.contains(&l.id) => l.remove_operation(op),
+            Membership::Replace if features.contains(&l.id) => l.add_operation(op),
+            Membership::Replace => l.remove_operation(op),
+            _ => false,
+        };
+    }
     if changed {
         for o in d.ops.iter_mut().filter(|o|o.id==op) { if let Some(tabs) = &mut o.p.tab_pts { tabs.retain(|t| d.loops.iter().any(|l| l.id == t.s && l.uses_operation(o.id))); } }
+        for p in &mut d.parts { let ls = &p.loops; p.tabs.retain(|t| t.op != op || ls.iter().any(|l| l.id == t.s && l.uses_operation(op))); }
         d.act = op;
     }
     changed

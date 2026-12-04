@@ -10,6 +10,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Synthetic layer id used to track collapse state for the Mixed-layers bucket (legacy/hand-edited cross-layer groups).
 pub const MIXED_LAYER_ID: i64 = i64::MIN;
+/// Synthetic section id used to track collapse state for the Linked Parts section.
+pub const PARTS_SECTION_ID: i64 = i64::MIN + 1;
 
 /// The name of a stored operation kind, translated ("pocket" → "Pocket"); a string that names no kind as it is written.
 /// (`OpKind::label` names a kind.)
@@ -18,6 +20,17 @@ pub fn op_kind_label(kind: &str) -> String { OpKind::parse(kind).map_or_else(|| 
 /// What an operation is called: its own name, else its kind.
 pub fn operation_name(op: &Operation) -> String {
     if op.name.trim().is_empty() { op.p.kind.label() } else { op.name.trim().to_string() }
+}
+
+/// What a placed Part instance is called: its own name, else its Part's name, numbered ("Side panel #2") when the Part has more than
+/// one instance.
+pub fn instance_label(d: &ProjectData, inst: &crate::model::PartInstance) -> String {
+    if !inst.name.trim().is_empty() { return inst.name.trim().to_string(); }
+    let part = d.parts.iter().find(|p| p.id == inst.part).map(|p| p.name.clone()).unwrap_or_default();
+    let siblings: Vec<u64> = d.instances.iter().filter(|i| i.part == inst.part).map(|i| i.id).collect();
+    if siblings.len() < 2 { return part; }
+    let n = siblings.iter().position(|&id| id == inst.id).map_or(0, |k| k + 1);
+    tr_f("{part} #{n}", &[("part", &part), ("n", &n)])
 }
 
 /// The operation with this id, by name.
@@ -35,6 +48,8 @@ pub enum RowKind {
     Shape,
     Text,
     Group,
+    Part,
+    PartInstance,
 }
 
 /// Which layer(s) a row's shapes belong to.
@@ -102,6 +117,14 @@ pub struct Row {
     pub layer_locked: bool,
     /// The operations that use any of its shapes, by id, in the order of the operation list.
     pub ops: Vec<i64>,
+    /// A Part's row (its id): `shapes` are its instances, and renaming it renames the Part.
+    pub part: Option<u64>,
+    /// An instance's row: `shapes` is the instance.
+    pub instance: bool,
+    /// Every instance of the row is not cut (`PartInstance::skip`).
+    pub skipped: bool,
+    /// Indented under its Part.
+    pub depth: u8,
 }
 
 /// One visible entry in the flattened Objects tree, ready for virtualized rendering (`ScrollArea::show_rows`).
@@ -114,6 +137,8 @@ pub enum TreeItem {
         total_count: usize,
         /// Matching object units under this layer (equals `total_count` when query is empty).
         shown_count: usize,
+        /// Operations that cut this whole layer (`OpParams::layers`).
+        layer_ops: Vec<i64>,
         /// Whether this layer's children are currently shown.
         expanded: bool,
         /// Whether new shapes are drawn on this layer (`ProjectData::active_layer`).
@@ -124,7 +149,12 @@ pub enum TreeItem {
         count: usize,
         expanded: bool,
     },
-    /// An object row nested under its layer (or under `MixedHeader`), indexing into [`Tree::rows`].
+    /// Collapsible section header for Linked Parts and their instances (shown when `ProjectData::parts` is non-empty).
+    PartsHeader {
+        count: usize,
+        expanded: bool,
+    },
+    /// An object, Part, or Part instance row nested under its header, indexing into [`Tree::rows`].
     Object {
         row_index: usize,
     },
@@ -168,7 +198,9 @@ pub fn rows(d: &ProjectData) -> Vec<Row> {
         };
         units.push(unit);
     }
-    rows_for(d, &units)
+    let mut out = rows_for(d, &units);
+    out.extend(part_rows(d));
+    out
 }
 
 fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
@@ -228,7 +260,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
             [only] => LayerRef::Single(*only),
             _ => LayerRef::Mixed(lay_ids),
         };
-        let ops = d.ops.iter().map(|o| o.id).filter(|id| loops.iter().any(|l| l.uses_operation(*id))).collect();
+        let ops = d.ops.iter().filter(|o| loops.iter().any(|l| d.op_cuts(o, l))).map(|o| o.id).collect();
         Some(Row {
             shapes: unit.clone(),
             named: own.is_some(),
@@ -242,8 +274,60 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
             layer_locked: (!locked_layers.is_empty() && loops.iter().any(|l| locked_layers.contains(&layer_of(l))))
                 || (!locked_groups.is_empty() && loops.iter().any(|l| l.grp.is_some_and(|g| locked_groups.contains(&g)))),
             ops,
+            part: None,
+            instance: false,
+            skipped: false,
+            depth: 0,
         })
     }).collect()
+}
+
+/// The rows of the Parts: one per Part ("Side panel", "Part · 3 instances", which selects every instance), then one per instance
+/// under it, in project order.
+fn part_rows(d: &ProjectData) -> Vec<Row> {
+    let mut out = Vec::new();
+    for p in &d.parts {
+        let insts: Vec<&crate::model::PartInstance> = d.instances.iter().filter(|i| i.part == p.id).collect();
+        if insts.is_empty() { continue; }
+        let ops: Vec<i64> = d.ops.iter().filter(|o| p.loops.iter().any(|l| d.op_cuts(o, l))).map(|o| o.id).collect();
+        out.push(Row {
+            shapes: insts.iter().map(|i| i.id).collect(),
+            label: p.name.clone(),
+            named: true,
+            kind: crate::i18n::tr_n(insts.len() as u64, "Part · {n} instance", "Part · {n} instances"),
+            row_kind: RowKind::Part,
+            layer: LayerRef::Single(0),
+            hidden: insts.iter().all(|i| i.hide),
+            locked: insts.iter().all(|i| i.lock),
+            layer_hidden: false,
+            layer_locked: false,
+            ops: ops.clone(),
+            part: Some(p.id),
+            instance: false,
+            skipped: insts.iter().all(|i| i.skip),
+            depth: 0,
+        });
+        for i in insts {
+            out.push(Row {
+                shapes: vec![i.id],
+                label: instance_label(d, i),
+                named: !i.name.trim().is_empty(),
+                kind: tr("Instance").to_string(),
+                row_kind: RowKind::PartInstance,
+                layer: LayerRef::Single(0),
+                hidden: i.hide,
+                locked: i.lock,
+                layer_hidden: false,
+                layer_locked: false,
+                ops: ops.clone(),
+                part: None,
+                instance: true,
+                skipped: i.skip,
+                depth: 1,
+            });
+        }
+    }
+    out
 }
 
 fn words_match(hay: &str, words: &[String]) -> bool {
@@ -263,18 +347,20 @@ fn row_matches_with(
     for id in &row.ops {
         if let Some(n) = op_names.get(id) { hay.push(' '); hay.push_str(n); }
     }
-    match &row.layer {
-        LayerRef::Single(id) => {
-            if let Some(n) = layer_names.get(id) { hay.push(' '); hay.push_str(n); }
-        }
-        LayerRef::Mixed(ids) => {
-            for id in ids {
+    if row.part.is_none() && !row.instance {
+        match &row.layer {
+            LayerRef::Single(id) => {
                 if let Some(n) = layer_names.get(id) { hay.push(' '); hay.push_str(n); }
             }
+            LayerRef::Mixed(ids) => {
+                for id in ids {
+                    if let Some(n) = layer_names.get(id) { hay.push(' '); hay.push_str(n); }
+                }
+            }
         }
-    }
-    if let Some(first) = row.shapes.first() {
-        if let Some(n) = loop_import_names.get(first) { hay.push(' '); hay.push_str(n); }
+        if let Some(first) = row.shapes.first() {
+            if let Some(n) = loop_import_names.get(first) { hay.push(' '); hay.push_str(n); }
+        }
     }
     words_match(&hay, words)
 }
@@ -296,7 +382,7 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
 }
 
 /// Builds the flattened Objects hierarchy for `d`, filtered by `query` and respecting `collapsed_layers`.
-/// When `query` is non-empty, layers with matching objects auto-expand and non-matching empty layers are omitted.
+/// When `query` is non-empty, layers and sections with matching items auto-expand and empty non-matching ones are omitted.
 pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tree {
     let rows = rows(d);
     let all_layers = d.all_layers();
@@ -314,9 +400,14 @@ pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tr
 
     let mut by_layer: HashMap<i64, Vec<usize>> = HashMap::with_capacity(all_layers.len());
     let mut mixed: Vec<usize> = Vec::new();
+    let mut part_indices: Vec<usize> = Vec::new();
     let mut hidden_objects = 0usize;
     for (idx, row) in rows.iter().enumerate() {
-        if row.hidden { hidden_objects += 1; }
+        if row.hidden && row.part.is_none() { hidden_objects += 1; }
+        if row.part.is_some() || row.instance {
+            part_indices.push(idx);
+            continue;
+        }
         match &row.layer {
             LayerRef::Single(id) => by_layer.entry(*id).or_default().push(idx),
             LayerRef::Mixed(_) => mixed.push(idx),
@@ -329,12 +420,13 @@ pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tr
         0
     };
 
-    let mut items = Vec::with_capacity(all_layers.len() + rows.len());
+    let mut items = Vec::with_capacity(all_layers.len() + rows.len() + 2);
     let mut matched_rows = Vec::new();
 
     for layer in all_layers {
         let all_on_layer = by_layer.remove(&layer.id).unwrap_or_default();
         let total_count = all_on_layer.len();
+        let layer_ops: Vec<i64> = d.ops_cutting_layer(layer.id).into_iter().map(|o| o.id).collect();
         let shown: Vec<usize> = if searching {
             all_on_layer.into_iter().filter(|&idx| row_matches_with(&rows[idx], &words, &op_names, &layer_names, &loop_import_names)).collect()
         } else {
@@ -346,7 +438,7 @@ pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tr
         let expanded = if searching { !shown.is_empty() } else { !collapsed_layers.contains(&layer.id) };
         let shown_count = shown.len();
         let active = active_layer == layer.id;
-        items.push(TreeItem::Layer { layer, total_count, shown_count, expanded, active });
+        items.push(TreeItem::Layer { layer, total_count, shown_count, layer_ops, expanded, active });
         matched_rows.extend(shown.iter().copied());
         if expanded {
             for row_index in shown {
@@ -373,13 +465,32 @@ pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tr
         }
     }
 
+    if !part_indices.is_empty() {
+        let shown_parts: Vec<usize> = if searching {
+            part_indices.into_iter().filter(|&idx| row_matches_with(&rows[idx], &words, &op_names, &layer_names, &loop_import_names)).collect()
+        } else {
+            part_indices
+        };
+        if !shown_parts.is_empty() {
+            let expanded = if searching { true } else { !collapsed_layers.contains(&PARTS_SECTION_ID) };
+            let part_count = shown_parts.iter().filter(|&&idx| rows[idx].part.is_some()).count().max(shown_parts.len());
+            items.push(TreeItem::PartsHeader { count: part_count, expanded });
+            matched_rows.extend(shown_parts.iter().copied());
+            if expanded {
+                for row_index in shown_parts {
+                    items.push(TreeItem::Object { row_index });
+                }
+            }
+        }
+    }
+
     let any_layer_hidden = d.layers.iter().any(|l| l.hidden);
     Tree { rows, items, matched_rows, hidden_objects, any_layer_hidden }
 }
 
 /// Number of object units on layer `layer_id` (matching the unified Objects tree).
 pub fn layer_object_count(d: &ProjectData, layer_id: i64) -> usize {
-    rows(d).into_iter().filter(|r| r.layer == LayerRef::Single(layer_id)).count()
+    rows(d).into_iter().filter(|r| r.part.is_none() && !r.instance && r.layer == LayerRef::Single(layer_id)).count()
 }
 
 /// Moves `shapes` (expanded to whole selection units so groups and placed texts stay intact) onto `layer_id`.
@@ -403,7 +514,7 @@ pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool
 pub fn select_layer(d: &ProjectData, layer_id: i64) -> BTreeSet<u64> {
     let mut out = BTreeSet::new();
     for row in rows(d) {
-        if row.hidden || row.layer_hidden { continue; }
+        if row.part.is_some() || row.instance || row.hidden || row.layer_hidden { continue; }
         let on_layer = match &row.layer {
             LayerRef::Single(id) => *id == layer_id,
             LayerRef::Mixed(ids) => ids.contains(&layer_id),
@@ -413,16 +524,10 @@ pub fn select_layer(d: &ProjectData, layer_id: i64) -> BTreeSet<u64> {
     out
 }
 
-/// Deletes layer `layer_id` (refusing Layer 0), moving its shapes to Layer 0 and updating `active_layer` if needed.
-/// Returns `true` when the layer was removed.
+/// Deletes layer `layer_id` (refusing Layer 0), moving its shapes to Layer 0, cleaning layer-based operations,
+/// and updating `active_layer` if needed. Returns `true` when the layer was removed.
 pub fn delete_layer(d: &mut ProjectData, layer_id: i64) -> bool {
-    if layer_id == 0 || !d.layers.iter().any(|l| l.id == layer_id) { return false; }
-    for l in &mut d.loops {
-        if l.lay == Some(layer_id) { l.lay = None; }
-    }
-    d.layers.retain(|l| l.id != layer_id);
-    if d.active_layer == layer_id { d.active_layer = 0; }
-    true
+    d.remove_layer(layer_id)
 }
 
 /// Names the shapes of a row (the whole unit carries the name). An empty name takes it away. The text is kept as typed (a field being
@@ -438,7 +543,14 @@ pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
         let want = if Some(l.id) == first { name } else { "" };
         if l.name != want { l.name = want.to_string(); changed = true; }
     }
+    for i in d.instances.iter_mut().filter(|i| set.contains(&i.id)) { if i.name != name { i.name = name.to_string(); changed = true; } }
     changed
+}
+
+/// Renames a Part (its row in the list); an empty name is refused, since a Part is always called something. True when it changed.
+pub fn rename_part(d: &mut ProjectData, part: u64, name: &str) -> bool {
+    if name.trim().is_empty() { return false; }
+    match d.parts.iter_mut().find(|p| p.id == part) { Some(p) if p.name != name => { p.name = name.to_string(); true } _ => false }
 }
 
 /// Hides or shows, locks or unlocks the shapes of a row. True when something changed.
@@ -446,12 +558,14 @@ pub fn set_hidden(d: &mut ProjectData, shapes: &[u64], hidden: bool) -> bool {
     let set: HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops { if set.contains(&l.id) { changed |= l.hide != hidden; l.hide = hidden; } }
+    for i in &mut d.instances { if set.contains(&i.id) { changed |= i.hide != hidden; i.hide = hidden; } }
     changed
 }
 pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
     let set: HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops { if set.contains(&l.id) { changed |= l.lock != locked; l.lock = locked; } }
+    for i in &mut d.instances { if set.contains(&i.id) { changed |= i.lock != locked; i.lock = locked; } }
     changed
 }
 
@@ -459,6 +573,28 @@ pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
 mod tests {
     use super::*;
     use crate::shapes;
+
+    #[test]
+    fn parts_are_listed_with_their_instances_under_them() {
+        let mut d = project();
+        let sel = [d.loops[1].id, d.loops[2].id].into_iter().collect();
+        let a = crate::parts::make_part(&mut d, &sel, "Holes").unwrap();
+        let b = crate::parts::duplicate_instance(&mut d, a, 0.0, 30.0).unwrap();
+        let r = rows(&d);
+        let labels: Vec<&str> = r.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Rectangle 1", "Point 1", "Holes", "Holes #1", "Holes #2"]);
+        assert_eq!((r[2].part, r[2].kind.as_str(), r[2].shapes.clone()), (d.parts.first().map(|p| p.id), "Part · 2 instances", vec![a, b]));
+        assert!(r[3].instance && r[3].depth == 1 && !r[3].skipped);
+        assert!(set_hidden(&mut d, &[b], true) && set_locked(&mut d, &[b], true));
+        assert!(crate::parts::set_skip(&mut d, &[b].into_iter().collect(), true));
+        let r = rows(&d);
+        assert!(r[4].hidden && r[4].locked && r[4].skipped && !r[2].skipped, "the Part row is skipped only when all are");
+        assert!(set_name(&mut d, &[b], "Spare"));
+        assert_eq!(rows(&d)[4].label, "Spare");
+        let part = d.parts[0].id;
+        assert!(rename_part(&mut d, part, "Bracket") && !rename_part(&mut d, part, " "));
+        assert_eq!(rows(&d)[3].label, "Bracket #1");
+    }
 
     fn project() -> ProjectData {
         let mut d = shapes::blank_project().data;
@@ -574,8 +710,8 @@ mod tests {
         let t = tree(&d, "", &collapsed);
         // Layer 1 (collapsed, 2 shapes), Cut (expanded, active, 2 shapes + 2 object items)
         assert_eq!(t.items.len(), 4);
-        assert!(matches!(&t.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: false, active: false } if layer.id == 0));
-        assert!(matches!(&t.items[1], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: true, active: true } if layer.id == cut));
+        assert!(matches!(&t.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: false, active: false, .. } if layer.id == 0));
+        assert!(matches!(&t.items[1], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: true, active: true, .. } if layer.id == cut));
         assert!(matches!(t.items[2], TreeItem::Object { row_index: 1 }));
         assert!(matches!(t.items[3], TreeItem::Object { row_index: 2 }));
 

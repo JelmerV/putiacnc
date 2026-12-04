@@ -16,8 +16,8 @@ pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Optio
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
     if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine { return all(); }
-    let made_exp = crate::arrays::expand(made_from);
-    let now_exp = crate::arrays::expand(now);
+    let made_exp = crate::expand::cutting(made_from);
+    let now_exp = crate::expand::cutting(now);
     let (made_from, now) = (made_exp.as_ref(), now_exp.as_ref());
     let mut machine = now.machine_or_default().into_owned();
     crate::machines::normalize(&mut machine);

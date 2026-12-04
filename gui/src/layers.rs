@@ -19,6 +19,7 @@ impl crate::app::App {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use crate::app::App;

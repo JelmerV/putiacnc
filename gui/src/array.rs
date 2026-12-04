@@ -130,7 +130,32 @@ impl App {
         let a = self.tools.array.clone();
         let src: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection());
         let src_ids: Vec<u64> = self.doc.selection().iter().copied().collect();
-        let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.data().loops[i])) else { return Some(tr("Nothing to copy.").into()) };
+        let sel = self.doc.selection().clone();
+        let insts = putiacnc_core::parts::selected_instances(self.doc.data(), &sel);
+        let Some(b) = putiacnc_core::parts::selection_bbox(self.doc.data(), &sel) else { return Some(tr("Nothing to copy.").into()) };
+        // placed Parts are copied as placements of their Part, in a grid; a circle or a path needs shapes
+        if !insts.is_empty() && (a.along || a.circular) { return Some(tr("Placed parts are copied in a grid: break them into shapes to copy them round a circle or along a path.").into()); }
+        if !insts.is_empty() && !a.along && !a.circular {
+            let g = a.grid();
+            let total = g.cell_count();
+            if total <= 1 && a.editing.is_none() { return Some(tr("Nothing to copy: use more than one column, row or copy.").into()); }
+            if let Some(id) = a.editing.filter(|id| self.doc.data().arrays.iter().any(|x| x.id == *id)) {
+                if total <= 1 { self.edit(Some(tr("Remove grid array")), |d| arrays::remove(d, id)); }
+                else if a.virtual_array { self.edit(Some(tr("Grid array")), |d| if let Some(slot) = d.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }); }
+                else {
+                    let added = self.edit(Some(tr("Flatten grid array")), |d| { if let Some(slot) = d.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; } arrays::flatten(d, id) });
+                    self.doc.sel_mut().extend(added);
+                }
+                return None;
+            }
+            if a.virtual_array { self.edit(Some(tr("Grid array")), |d| { arrays::create_for(d, &sel, g); }); }
+            else {
+                // copies of their own: a live grid made and flattened at once
+                let added = self.edit(Some(tr("Array and copy")), |d| { let id = arrays::create_for(d, &sel, g); arrays::flatten(d, id) });
+                self.doc.sel_mut().extend(added);
+            }
+            return None;
+        }
         if !a.along && !a.circular {
             let g = a.grid();
             let total = g.cell_count();
@@ -441,12 +466,12 @@ mod tests {
         assert_eq!(a.doc.data().arrays.len(), 1);
         assert_eq!(a.doc.data().loops.len(), 1);
         let id = a.doc.data().arrays[0].id;
-        assert_eq!(arrays::expand(a.doc.data()).loops.len(), 4);
+        assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), 4);
         a.tools.array.load_from(a.doc.data(), a.doc.selection());
         assert_eq!(a.tools.array.editing, Some(id));
         a.tools.array.cols = 3.0;
         assert!(a.run_tool("array", |x| x.array_selection()));
-        assert_eq!(arrays::expand(a.doc.data()).loops.len(), 6);
+        assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), 6);
         a.flatten_array(id);
         assert!(a.doc.data().arrays.is_empty());
         assert_eq!(a.doc.data().loops.len(), 6);
