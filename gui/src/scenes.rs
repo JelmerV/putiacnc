@@ -557,8 +557,8 @@ impl App {
             if let Some(i) = s.setup_pick { a.ui.setup.pick_machine(i); }
             a.ui.setup.step = s.setup_step.unwrap_or(0);
         }
-        if let Some(p) = &s.show_photo { a.import_picture_photo(p); }
-        if let Some(p) = &s.show_picchoice { a.tools.pic.load(p); }
+        if let Some(p) = &s.show_photo { a.import_picture_as(p, crate::imagechoice::Pick::Photo); }
+        if let Some(p) = &s.show_picchoice { a.import_bitmap(p); }
         if s.no_paths { a.canvas.overlays.toolpath = false; }
         if let Some(step) = s.show_tour { a.ui.tour.start(); a.ui.tour.step = step; }
         if let Some(kind) = &s.show_sample {

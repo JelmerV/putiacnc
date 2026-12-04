@@ -14,7 +14,7 @@ pub enum ActionId {
     New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare, Export, SetupSheet, ToolLibrary, Machines, Recover,
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
-    Undo, Redo, History, SelectAll, Duplicate, Delete, Rename, Group, Ungroup,
+    Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
     // Draw
     ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
     // Modify
@@ -178,6 +178,7 @@ pub static ACTIONS: &[Action] = &[
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
+    act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
     act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (putiacnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
         // the object list is in the left panel, which `Export` does not have

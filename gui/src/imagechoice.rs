@@ -7,37 +7,40 @@ use putiacnc_core::i18n::tr;
 
 #[derive(Default)]
 pub struct ImageChoice {
-    pub open: bool,
-    pub path: String,
-    pub size: (usize, usize),
+    picture: Option<Picture>,
+    size: (usize, usize),
     pixels: Option<Vec<u8>>,
     tex: Option<egui::TextureHandle>,
-    err: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Pick { Trace, Backdrop, Photo }
 
-pub enum Action {
-    Error(String),
-    Pick(Pick, String),
+pub struct Picture {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Picture {
+    pub fn from_file(path: &str) -> std::io::Result<Self> {
+        let name = std::path::Path::new(path).file_stem()
+            .map_or_else(|| "picture".into(), |stem| stem.to_string_lossy().into_owned());
+        Ok(Self { name, bytes: std::fs::read(path)? })
+    }
 }
 
 impl ImageChoice {
-    pub fn load(&mut self, path: &str) {
-        let r = std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| Backdrop::preview(&b, 640));
-        match r {
-            Ok((w, h, px)) => { self.path = path.to_string(); self.size = (w, h); self.pixels = Some(px); self.tex = None; self.err = None; self.open = true; }
-            Err(e) => { self.err = Some(putiacnc_core::i18n::tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); }
-        }
+    pub fn is_open(&self) -> bool { self.picture.is_some() }
+
+    pub fn load(&mut self, picture: Picture) -> Result<(), String> {
+        let (w, h, pixels) = Backdrop::preview(&picture.bytes, 640)?;
+        *self = Self { picture: Some(picture), size: (w, h), pixels: Some(pixels), tex: None };
+        Ok(())
     }
-    pub fn take_error(&mut self) -> Option<String> { self.err.take() }
-    fn close(&mut self) { self.open = false; self.tex = None; self.pixels = None; }
 }
 
-pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<Action> {
-    if let Some(e) = pic.take_error() { return Some(Action::Error(e)); }
-    if !pic.open { return None; }
+pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Picture)> {
+    if !pic.is_open() { return None; }
     if pic.tex.is_none() {
         if let Some(px) = &pic.pixels {
             let (w, h) = pic.size;
@@ -83,12 +86,9 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<Action> {
         ui.add_space(4.0);
         if ui.button(tr("Cancel")).clicked() { cancel = true; }
     }));
-    if let Some(p) = pick {
-        let path = pic.path.clone();
-        pic.close();
-        Some(Action::Pick(p, path))
-    } else {
-        if cancel { pic.close(); }
-        None
+    if cancel || pick.is_some() {
+        let picture = std::mem::take(pic).picture;
+        return pick.zip(picture);
     }
+    None
 }

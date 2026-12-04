@@ -1,4 +1,6 @@
 //! Opening, saving, importing and exporting files.
+use crate::clipboard::{read_artwork, Artwork};
+use crate::imagechoice::{Pick, Picture};
 use putiacnc_core::i18n::{tr, tr_f};
 use super::*;
 
@@ -191,38 +193,61 @@ impl App {
 
     pub fn is_bitmap(path: &str) -> bool { let p = path.to_lowercase(); p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp") }
 
-    /// A picture was chosen: ask what it is for (trace, backdrop or both).
-    pub fn import_bitmap(&mut self, path: &str) { self.tools.pic.load(path); }
-
-    /// Open the picture dialog of a Photo V-carve: the picture is the tone map of a Photo V-carve operation.
-    pub fn import_picture_photo(&mut self, path: &str) {
-        let st = &self.doc.data().stock;
-        let stock = (st.w, st.h, st.t);
-        self.tools.picrelief.load(path, stock);
+    pub fn paste_artwork(&mut self) {
+        let result = match read_artwork() {
+            Ok(Some(Artwork::Svg(bytes))) => putiacnc_core::svg::import(&bytes)
+                .map(|drawing| self.place_import(drawing, "Clipboard drawing".into())),
+            Ok(Some(Artwork::Picture(bytes))) => self.tools.pic.load(Picture {
+                name: "Clipboard picture".into(),
+                bytes,
+            }),
+            Ok(None) => {
+                self.say(Level::Info, tr("Copy an SVG or picture to the clipboard first.").into());
+                return;
+            }
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(e) = result {
+            self.say(Level::Error, tr_f("Could not paste from the clipboard: {e}", &[("e", &e)]));
+        }
     }
 
-    /// Open the picture in the trace dialog; the shapes are placed when the user accepts.
-    pub fn import_trace(&mut self, path: &str, link: Option<(f64, f64, f64)>) {
-        let st = (self.doc.data().stock.w, self.doc.data().stock.h);
-        let saved = self.ui.prefs.trace.clone();
-        self.tools.trace.load(path, st, saved);
-        self.tools.trace.link = link;
+    /// Ask whether to trace the picture, show it as a backdrop, or V-carve it.
+    pub fn import_bitmap(&mut self, path: &str) {
+        let result = Picture::from_file(path).map_err(|e| e.to_string()).and_then(|picture| self.tools.pic.load(picture));
+        if let Err(e) = result {
+            self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]));
+        }
     }
 
-    /// Put the picture behind the drawing, as large as fits on the stock and centred. Returns where it went (x, y, width).
-    pub fn place_backdrop(&mut self, path: &str) -> Option<(f64, f64, f64)> {
-        let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "picture".into());
-        let bytes = match std::fs::read(path) { Ok(b) => b, Err(e) => { self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); return None } };
+    pub fn finish_picture_import(&mut self, pick: Pick, picture: Picture) {
         let st = &self.doc.data().stock;
-        let probe = match putiacnc_core::backdrop::Backdrop::from_bytes(&name, &bytes, st.w, 0.0, 0.0) { Ok(b) => b, Err(e) => { self.say(Level::Error, e); return None } };
-        let w = ((st.w).min(st.h / probe.aspect) * 10.0).floor() / 10.0;
-        let mut bd = probe;
-        bd.w = w;
-        bd.x = ((st.w - w) / 2.0 * 10.0).round() / 10.0;
+        let result = match pick {
+            Pick::Trace => self.tools.trace.load(&picture, (st.w, st.h), self.ui.prefs.trace.clone()),
+            Pick::Photo => self.tools.picrelief.load(&picture, (st.w, st.h, st.t)),
+            Pick::Backdrop => self.place_backdrop(&picture),
+        };
+        if let Err(e) = result {
+            self.say(Level::Error, tr_f("Could not import {path}: {e}", &[("path", &picture.name), ("e", &e)]));
+        }
+    }
+
+    pub fn import_picture_as(&mut self, path: &str, pick: Pick) {
+        match Picture::from_file(path) {
+            Ok(picture) => self.finish_picture_import(pick, picture),
+            Err(e) => self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])),
+        }
+    }
+
+    /// Put the picture behind the drawing, as large as fits on the stock and centred.
+    fn place_backdrop(&mut self, picture: &Picture) -> Result<(), String> {
+        let st = &self.doc.data().stock;
+        let mut bd = putiacnc_core::backdrop::Backdrop::from_bytes(&picture.name, &picture.bytes, st.w, 0.0, 0.0)?;
+        bd.w = (st.w.min(st.h / bd.aspect) * 10.0).floor() / 10.0;
+        bd.x = ((st.w - bd.w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
-        let at = (bd.x, bd.y, bd.w);
         self.edit(Some(tr("Place backdrop picture")), |d| d.backdrop = Some(bd));
-        Some(at)
+        Ok(())
     }
 
     pub fn is_model(path: &str) -> bool { let p = path.to_lowercase(); p.ends_with(".stl") || p.ends_with(".obj") }
