@@ -109,12 +109,10 @@ pub struct ToolpathJobs {
     pub checks_job: Option<Job<ChecksResult>>,
 }
 
-/// What Export and Setup sheet took a picture of, and the export running from it.
+/// What G-code export took a picture of, and the export running from it.
 #[derive(Default)]
 pub struct ExportJobs {
-    /// Snapshots taken when starting Export or Setup sheet, and the active background export job.
     pub export_snap: Option<ExportSnapshot>,
-    pub setup_snap: Option<ExportSnapshot>,
     pub export_job: Option<Job<Result<ExportDone, String>>>,
 }
 
