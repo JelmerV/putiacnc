@@ -221,7 +221,8 @@ impl Document {
         let fp0 = self.fingerprints();
         if !self.hist.step(&mut self.file.data, scope, undo) { return None; }
         Self::fix_up(&mut self.file.data);
-        let live: BTreeSet<u64> = self.file.data.loops.iter().map(|l| l.id).collect();
+        // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
+        let live = crate::ids::all_ids(&self.file.data);
         self.sel.retain(|id| live.contains(id));
         self.bump();
         self.modified = true;
@@ -292,6 +293,26 @@ impl Document {
         std::mem::replace(self, scratch)
     }
 
+    /// In-place Part editing: a document over `data` (`parts::edit_session`) with its own empty history and selection, the same path
+    /// and save state, and an edit version past this one's, so memos keyed on it never mistake one project for the other. The real
+    /// document waits beside it and takes the result back with [`Document::follow`] and one `edit`.
+    pub fn session(&self, data: ProjectData) -> Document {
+        let mut file = self.file.clone();
+        file.data = data;
+        let mut d = Document::new(file, self.path.clone());
+        d.edit_ver = self.edit_ver;
+        d.modified = self.modified;
+        d.bump();
+        d
+    }
+
+    /// Moves this document's edit version past `other`'s (a session document coming back), so nothing keyed on the session's
+    /// versions is taken for this project.
+    pub fn follow(&mut self, other: &Document) {
+        self.edit_ver = self.edit_ver.max(other.edit_ver & !SCRATCH_VER);
+        self.bump();
+    }
+
     /// Puts back the document [`Document::take_scratch`] returned and gives the data the preview left in the scratch copy.
     pub fn restore_scratch(&mut self, orig: Document) -> ProjectData { std::mem::replace(self, orig).file.data }
 
@@ -333,6 +354,7 @@ impl Document {
         if self.sel.is_empty() { return false; }
         let d = &self.file.data;
         d.loops.iter().filter(|l| self.sel.contains(&l.id)).any(|l| loop_locked_ref_in(d, l))
+            || d.instances.iter().any(|i| self.sel.contains(&i.id) && i.lock)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
@@ -356,10 +378,18 @@ impl Document {
     /// Puts new shapes on the layer new shapes go on.
     pub fn stamp_layer(&self, ls: &mut [LoopData]) { stamp_layer_in(&self.file.data, ls) }
 
-    /// The shape under a point of the drawing, hidden layers left out.
+    /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
         let d = &self.file.data;
         shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
+            .or_else(|| crate::parts::pick_instance(d, p, tol))
+    }
+
+    /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
+    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+        let d = &self.file.data;
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
+            .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.

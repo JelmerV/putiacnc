@@ -23,7 +23,7 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 ui.label(tr("Rotate"));
                 ui.add_space(4.0); // as far from its field as the labels in the selection bar
                 let r = crate::widgets::num_kind(ui, [54.0, 24.0], &mut v, -360.0, 360.0, 0.5, 1, "", crate::widgets::NumberKind::Angle)
-                    .on_hover_text(tr("Turn the selection by this many degrees about the centre mark (counter-clockwise is positive). Drag a corner handle to turn it with the mouse; Shift snaps to 15°."));
+                    .on_hover_text(tr("Turn the selection by this many degrees about the centre mark (counter-clockwise is positive). Drag a corner handle to turn it with the mouse; hold Shift to turn in steps of 15°."));
                 if r.changed() && live.is_none() && v != 0.0 { delta = Some(v); typed = !r.dragged(); }
                 ui.weak("°");
             });
@@ -76,11 +76,27 @@ pub(super) fn handle_cursor(h: usize) -> egui::CursorIcon {
 }
 
 /// New bounding box while dragging handle `handle`. Shift keeps the aspect ratio (corners),
-/// Alt scales symmetrically about the centre; the moving edge snaps to the grid.
-pub(super) fn resized_bbox(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2], cur: [f64; 2], shift: bool, alt: bool) -> [f64; 4] {
+/// Alt scales symmetrically about the centre; the moving edge snaps to the grid unless `free` (Ctrl or Cmd held).
+#[allow(clippy::too_many_arguments)] // the drag state and the three modifier keys
+#[cfg(test)]
+pub(super) fn resized_bbox_keys(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2], cur: [f64; 2], shift: bool, alt: bool, free: bool) -> [f64; 4] {
+    resize_box(app, handle, sb, grab, cur, shift, alt, free).0
+}
+
+/// The resize of the selection with the keys of the frame (`Policy::CentreBox`: Alt resizes from the centre and keeps snapping, Ctrl
+/// suspends it), and the object snap point the dragged handle ends on, if it really ends on it (a constrained handle that missed the
+/// point it was snapped towards claims nothing).
+pub(super) fn resized_bbox(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2], cur: [f64; 2], keys: snap::Keys) -> ([f64; 4], Option<crate::osnap::Hit>) {
+    resize_box(app, handle, sb, grab, cur, keys.shift, keys.alt, keys.bypass(snap::Policy::CentreBox))
+}
+
+#[allow(clippy::too_many_arguments)] // the drag state and the three modifier keys
+fn resize_box(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2], cur: [f64; 2], shift: bool, alt: bool, free: bool) -> ([f64; 4], Option<crate::osnap::Hit>) {
     let (mx0, mx1) = (matches!(handle, 0 | 6 | 7), matches!(handle, 2..=4));
     let (my0, my1) = (matches!(handle, 4..=6), matches!(handle, 0..=2));
-    let p = app.snap([cur[0] + grab[0], cur[1] + grab[1]]);
+    let p = [cur[0] + grab[0], cur[1] + grab[1]];
+    let r = snap::resolve_point(app, p, free);
+    let p = r.p;
     let (cx, cy) = ((sb[0] + sb[2]) / 2.0, (sb[1] + sb[3]) / 2.0);
     let (ow, oh) = (sb[2] - sb[0], sb[3] - sb[1]);
     let mut n = sb;
@@ -109,7 +125,8 @@ pub(super) fn resized_bbox(app: &App, handle: usize, sb: [f64; 4], grab: [f64; 2
     // never flip or collapse
     if ow > 1e-6 && n[2] - n[0] < 0.01 { let m = (n[0] + n[2]) / 2.0; n[0] = m - 0.005; n[2] = m + 0.005; }
     if oh > 1e-6 && n[3] - n[1] < 0.01 { let m = (n[1] + n[3]) / 2.0; n[1] = m - 0.005; n[3] = m + 0.005; }
-    n
+    let hit = r.hit.filter(|h| snap::same_point(handle_world(n, handle), h.p));
+    (n, hit)
 }
 
 /// The X/Y/W/H fields of the selection bar: wider than the 66 of a stock length field and closer to their labels and to each other, so
@@ -123,7 +140,8 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if app.doc.selection().is_empty() || app.canvas.mode != Mode::Select { return; }
     let mut info = app.sel_info();
     if info.valid_sel_count != app.doc.selection().len() {
-        let live: std::collections::HashSet<u64> = app.doc.data().loops.iter().map(|l| l.id).collect();
+        // every id that still exists stays: shapes, placed instances and the features of Parts
+        let live: std::collections::HashSet<u64> = putiacnc_core::ids::all_ids(app.doc.data()).into_iter().collect();
         app.doc.sel_mut().retain(|id| live.contains(id));
         if app.doc.selection().is_empty() { return; }
         info = app.sel_info();
@@ -220,50 +238,109 @@ mod tests {
         a.doc.set_selection([2u64].into_iter().collect());
         a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
-        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4]);
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4], snap::Keys::default());
         // the box (20 x 10) must end with its upper right on (100,100): lower left at (80,90)
         assert!((t[0] - 80.0).abs() < 1e-9 && (t[1] - 90.0).abs() < 1e-9, "{t:?}");
         assert_eq!(a.canvas.snap_hit.get().map(|h| h.kind), Some(crate::osnap::Kind::Corner));
         // far from everything: plain drag
-        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [40.0, 30.0]);
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [40.0, 30.0], snap::Keys::default());
         assert!((t[0] - 50.0).abs() < 1e-9 && (t[1] - 40.0).abs() < 1e-9, "{t:?}");
         assert!(a.canvas.snap_hit.get().is_none());
     }
 
     #[test]
+    fn shift_constrains_a_move_and_alt_or_ctrl_suspends_snapping() {
+        let mut a = app();
+        a.canvas.snap.tol_mm = 1.0;
+        a.edit(None, |d| d.loops = vec![
+            shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
+            shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
+        ]);
+        let moving = a.doc.data().loops[1].id;
+        a.doc.set_selection([moving].into_iter().collect());
+        a.canvas.snap.skip = vec![1];
+        let shift = snap::Keys { shift: true, ..Default::default() };
+        let free = snap::Keys { alt: true, ..Default::default() };
+        // mostly sideways: only X changes, and X still follows the 1 mm grid
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [40.3, 7.0], shift);
+        assert!((t[0] - 50.0).abs() < 1e-9 && (t[1] - 10.0).abs() < 1e-9, "{t:?}");
+        // mostly up
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [-3.0, 25.6], shift);
+        assert!((t[0] - 10.0).abs() < 1e-9 && (t[1] - 36.0).abs() < 1e-9, "{t:?}");
+        // a diagonal: both move by the same amount
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [20.0, 18.0], shift);
+        assert!((t[0] - t[1]).abs() < 1e-9 && (t[0] - 29.0).abs() < 1e-9, "{t:?}");
+        // the same drag that snapped corner to corner above (70.3, 80.4) moves exactly with the pointer when snapping is held off
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4], free);
+        assert!((t[0] - 80.3).abs() < 1e-9 && (t[1] - 90.4).abs() < 1e-9, "{t:?}");
+        assert!(a.canvas.snap_hit.get().is_none());
+        // both: a straight line, off the grid
+        let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [40.3, 7.0], snap::Keys { shift: true, ctrl: true, ..Default::default() });
+        assert!((t[0] - 50.3).abs() < 1e-9 && (t[1] - 10.0).abs() < 1e-9, "{t:?}");
+    }
+
+    #[test]
+    fn ctrl_resizes_off_the_grid() {
+        let n = resized_bbox_keys(&app(), 3, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [130.4, 0.0], false, false, true);
+        assert!(close(n, [0.0, 0.0, 130.4, 50.0]), "{n:?}");
+    }
+
+    #[test]
+    fn a_resize_claims_the_snap_point_only_when_the_handle_reaches_it() {
+        let mut a = app();
+        a.canvas.snap.osnap_on = true;
+        a.canvas.snap.tol_mm = 1.0;
+        a.edit(None, |d| d.loops = vec![shapes::new_point([150.3, -19.7], 0)]);
+        // a free corner lands on the drill point: the marker is true
+        let (n, hit) = resized_bbox(&a, 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -20.0], snap::Keys::default());
+        assert!(close(n, [0.0, -19.7, 150.3, 50.0]) && hit.is_some(), "{n:?}");
+        // Shift keeps the proportions: the corner misses the point, so no marker
+        let (_, hit) = resized_bbox(&a, 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -20.0], snap::Keys { shift: true, ..Default::default() });
+        assert!(hit.is_none());
+        // an edge handle uses only one coordinate of the point
+        let (_, hit) = resized_bbox(&a, 3, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -20.0], snap::Keys::default());
+        assert!(hit.is_none());
+        // Alt resizes from the centre and keeps snapping; Ctrl (also with Alt) suspends it
+        let (_, hit) = resized_bbox(&a, 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -20.0], snap::Keys { alt: true, ..Default::default() });
+        assert!(hit.is_some());
+        let (n, hit) = resized_bbox(&a, 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -20.0], snap::Keys { alt: true, ctrl: true, ..Default::default() });
+        assert!(hit.is_none() && close(n, [-50.0, -20.0, 150.0, 70.0]), "{n:?}");
+    }
+
+    #[test]
     fn drag_corner_free() {
-        let n = resized_bbox(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.2, -19.9], false, false);
+        let n = resized_bbox_keys(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.2, -19.9], false, false, false);
         assert!(close(n, [0.0, -20.0, 150.0, 50.0]), "{n:?}"); // bottom-right: the bottom edge moves down
     }
 
     #[test]
     fn drag_corner_proportional() {
-        let n = resized_bbox(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -30.0], true, false);
+        let n = resized_bbox_keys(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, -30.0], true, false, false);
         assert!(close(n, [0.0, -30.0, 160.0, 50.0]), "{n:?}"); // ratio 2:1 kept, larger scale wins
-        let n = resized_bbox(&app(), 0, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [-50.0, 100.0], true, false);
+        let n = resized_bbox_keys(&app(), 0, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [-50.0, 100.0], true, false, false);
         assert!(close(n, [-100.0, 0.0, 100.0, 100.0]), "{n:?}"); // top-left moves, bottom-right fixed
     }
 
     #[test]
     fn drag_from_centre() {
-        let n = resized_bbox(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, 70.0], false, true);
+        let n = resized_bbox_keys(&app(), 4, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [150.0, 70.0], false, true, false);
         assert!(close(n, [-50.0, -20.0, 150.0, 70.0]), "{n:?}");
     }
 
     #[test]
     fn edge_handles_move_one_axis_and_never_flip() {
-        let n = resized_bbox(&app(), 3, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [130.0, 999.0], false, false);
+        let n = resized_bbox_keys(&app(), 3, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [130.0, 999.0], false, false, false);
         assert!(close(n, [0.0, 0.0, 130.0, 50.0]), "{n:?}");
-        let n = resized_bbox(&app(), 7, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [120.0, 0.0], false, false);
+        let n = resized_bbox_keys(&app(), 7, [0.0, 0.0, 100.0, 50.0], [0.0, 0.0], [120.0, 0.0], false, false, false);
         assert!(n[2] - n[0] >= 0.0099 && n[0] < n[2], "{n:?}");
     }
 
     #[test]
     fn grab_offset_prevents_jump_and_degenerate_axes_stay() {
         // handle sits 4 px outside the box: pressing 3 mm beyond the edge must not shift it
-        let n = resized_bbox(&app(), 3, [0.0, 0.0, 100.0, 50.0], [-3.0, 0.0], [103.0, 0.0], false, false);
+        let n = resized_bbox_keys(&app(), 3, [0.0, 0.0, 100.0, 50.0], [-3.0, 0.0], [103.0, 0.0], false, false, false);
         assert!(close(n, [0.0, 0.0, 100.0, 50.0]), "{n:?}");
-        let n = resized_bbox(&app(), 4, [0.0, 10.0, 100.0, 10.0], [0.0, 0.0], [150.0, 40.0], false, false);
+        let n = resized_bbox_keys(&app(), 4, [0.0, 10.0, 100.0, 10.0], [0.0, 0.0], [150.0, 40.0], false, false, false);
         assert!(close(n, [0.0, 10.0, 150.0, 10.0]), "{n:?}"); // a horizontal line keeps its height
     }
 }

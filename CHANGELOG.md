@@ -3,6 +3,58 @@
 This fork's releases, newest first. PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+### Designing and editing
+
+- **Modifier keys while dragging**, as in LightBurn, PowerPoint and Figma: hold `Shift` to move the selection (or a point in the
+  node editor) only horizontally, vertically or at 45° from where the drag started, and hold `Alt` or `Ctrl` (`Cmd` on a Mac) to move
+  it freely, without the grid, object snap or alignment guides. Turning with the rotate handles still steps by 15° with `Shift`. On a
+  resize handle, where `Shift` keeps proportions and `Alt` resizes from the centre, `Ctrl` turns snapping off. Help → Keyboard
+  shortcuts lists them, and the hint line at the bottom of the drawing names the keys while a drag is under way.
+- **Snapping is the same in every drawing tool.** The bolt circle, grid of points, polygon, star, circle, rectangle, ellipse, drill
+  point, line, text start and Measure all take `Alt` or `Ctrl` (`Cmd`) to place off the grid and the shapes; rectangles and ellipses
+  keep `Alt` for drawing from the centre, so there `Ctrl` turns snapping off. `Shift` now points the first hole of a bolt circle, the
+  first corner of a polygon or star and a circle's radius horizontally, vertically or at 45° (before, `Shift` pointed a bolt circle
+  or polygon straight up while the radius still came from the snapped pointer, so the first hole was not where the snap marker was);
+  it keeps the next segment of a line at those angles, and makes the footprint of a grid of points square. The preview, the size
+  readout, the coordinates and the shape made come from one reading of the drag, the start snaps with the keys held when the button
+  went down, and the release position and keys make the shape. The snap marker shows only a snap point that is used: none while
+  `Alt` or `Ctrl` is held, none for a resize corner or a square shape that misses it, none while hovering in the node editor. The
+  alignment guides disappear while the selection is moved freely. Hidden shapes are no longer snapped to; the shapes of placed Parts
+  are. A node, a resize, a clamp, the model, the backdrop and the pivot also follow the release position, and the pivot, clamps, model
+  and backdrop move in a straight line with `Shift`.
+- **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
+  (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
+  points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.
+- **Linked Parts, in the core**: a project can hold Parts (shapes defined once) and instances that place them, moved, turned,
+  mirrored, skipped or hidden, also inside a live array. They are cut exactly as their shapes would be, and drawn as live copies.
+- **Parts in the Design step**:
+  - Select shapes and press `Ctrl+Shift+P` (Edit → Make part) to make them a Part. An imported drawing has *Convert to Part* on
+    its card.
+  - Instances are moved, turned, mirrored, mirror-copied, duplicated, aligned, nested and arrayed in a grid like shapes.
+  - Double-click an instance to edit its Part in place. The other placements follow each change live. Done or `Esc` applies
+    the edit to every instance as one undo step.
+  - The object list becomes *Objects & Parts*: each Part with its instances, and a scissors toggle to leave one out of the cut
+    (*Skip cutting*).
+  - *Make unique* gives an instance its own copy of the Part. *Break into shapes* turns it back into plain shapes.
+- **Parts in the Operations step**:
+  - A click on a placed Part picks its feature, the Part's shape on every instance at once ("Part feature · 3 instances").
+  - Adding an operation, editing an operation's shapes, dragging the start point and placing manual tabs then apply to every
+    instance, mirrored and turned ones included.
+  - The operation cards count every placement ("4 shapes").
+  - Deleting an instance says what each operation keeps.
+  - With *Arrange* on, a click picks the whole instance.
+- **Operations by layer**: an operation can cut whole layers (Edit shapes… → *Cut whole layers* on its card). Everything on a ticked
+  layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
+  cut once. The Layers list says which operations cut each layer.
+
+### Changed
+
+- **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
+  one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
+  message names the operation and the way out.
+
 ## 0.8.0
 
 The G-code is now written by a post processor that belongs to the machine, machines with a tool changer get a tool rack, and

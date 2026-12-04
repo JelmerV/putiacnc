@@ -4,7 +4,6 @@ use putiacnc_core::i18n::{tr};
 use crate::app::App;
 use crate::icons::Icon;
 use eframe::egui::{self, Vec2};
-use putiacnc_core::shapes;
 
 /// Aligns the selection. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right, 3 top, 4 centre
 /// vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7 distribute
@@ -15,7 +14,8 @@ pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
     let d = doc.data();
     let mut out: Vec<Vec<u64>> = Vec::new();
     let mut seen: std::collections::BTreeSet<u64> = Default::default();
-    for id in doc.selection().iter().copied().filter(|&id| d.loops.iter().any(|l| l.id == id)) {
+    // a placed Part instance is a unit of its own
+    for id in doc.selection().iter().copied().filter(|&id| d.loops.iter().any(|l| l.id == id) || d.instances.iter().any(|i| i.id == id)) {
         if seen.contains(&id) { continue; }
         let u = doc.unit_of(&[id]);
         seen.extend(u.iter().copied());
@@ -30,14 +30,14 @@ pub fn units(app: &App) -> Vec<Vec<u64>> { units_doc(&app.doc) }
 pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> bool {
     if doc.selection().is_empty() || doc.sel_locked() { return false; }
     let units = units_doc(doc);
-    let ubox = |d: &putiacnc_core::model::ProjectData, u: &[u64]| shapes::bbox_many(d.loops.iter().filter(|l| u.contains(&l.id)));
-    let Some(b) = shapes::bbox_many(doc.data().loops.iter().filter(|l| doc.selection().contains(&l.id))) else { return false };
+    let ubox = |d: &putiacnc_core::model::ProjectData, u: &[u64]| putiacnc_core::parts::selection_bbox(d, &u.iter().copied().collect());
+    let Some(b) = putiacnc_core::parts::selection_bbox(doc.data(), doc.selection()) else { return false };
     if each && units.len() < 2 { return false; }
     if each && k >= 6 && units.len() < 3 { return false; }
     let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
     let (_, c) = doc.edit(Some(putiacnc_core::i18n::tr("Align")), |d| {
     let mv = |d: &mut putiacnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
-        for l in d.loops.iter_mut().filter(|l| u.contains(&l.id)) { shapes::translate(l, dx, dy); }
+        putiacnc_core::parts::translate_selection(d, &u.iter().copied().collect(), dx, dy);
     };
     if !each {
         let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
@@ -141,6 +141,7 @@ pub fn popover(ctx: &egui::Context, doc: &mut crate::app::Document, align: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use putiacnc_core::shapes;
 
     fn app3() -> App {
         let mut a = App::new(None);

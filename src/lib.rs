@@ -5,6 +5,9 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 pub mod arcs;
 pub mod arrays;
+pub mod flute;
+pub mod expand;
+pub mod parts;
 pub mod i18n;
 pub mod i18n_tools;
 pub mod ids;

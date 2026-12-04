@@ -59,11 +59,14 @@ pub struct SnapGrid {
     pub tol_mm: f64,
     /// Shapes the pointer must not snap to (the ones being moved or edited).
     pub skip: Vec<usize>,
+    /// The shapes of the visible placed Parts, in the drawing's coordinates, as further snap targets (set every frame; the instances
+    /// being moved are left out).
+    pub extra: Vec<putiacnc_core::model::LoopData>,
 }
 
 impl Default for SnapGrid {
     fn default() -> Self {
-        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new() }
+        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new(), extra: Vec::new() }
     }
 }
 
@@ -96,6 +99,14 @@ impl Default for ShapeOptions {
     fn default() -> Self {
         Self { circle_mode: false, circle_diam: false, rect_radius: 0.0, poly_sides: 6.0, poly_star: false, poly_inner: 50.0, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, trim_extend: false }
     }
+}
+
+/// A manual holding tab: one of the operation's own (`OpParams.tab_pts`, by index), or one a Part holds (`PartDef.tabs`), which every
+/// instance of the Part shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabRef {
+    Own(usize),
+    Part { part: u64, index: usize },
 }
 
 pub struct CanvasState {
@@ -134,7 +145,7 @@ pub struct CanvasState {
     pub measure: Vec<[f64; 2]>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
     pub tab_edit: Option<i64>,
-    pub tab_drag: Option<usize>,
+    pub tab_drag: Option<TabRef>,
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<u64>,
     pub node_sel: BTreeSet<usize>,
@@ -151,8 +162,11 @@ pub struct CanvasState {
     pub ctx_menu: Option<eframe::egui::Pos2>,
     /// Typed values for the shape being drawn (see `dynin.rs`).
     pub dyn_in: Option<crate::dynin::DynIn>,
-    /// While dragging a selection: the snap point it jumped to, for the marker.
+    /// The object snap point the active gesture (or the pointer of a drawing tool) is on in this frame, for the marker. Set only by
+    /// the code that used the point, so the marker never claims a snap that did not happen.
     pub snap_hit: std::cell::Cell<Option<crate::osnap::Hit>>,
+    /// Where the primary button went down (drawing coordinates) and the keys held then, until it is released.
+    pub press: Option<([f64; 2], eframe::egui::Modifiers)>,
     /// Setting the backdrop scale from two clicked points: the real distance typed so far (mm). Active while Some.
     pub bd_scale: Option<f64>,
     pub selection_aspect_lock: bool,
@@ -166,6 +180,10 @@ pub struct CanvasState {
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
+    /// The in-place Part editor, when it is open (`app::part_edit`).
+    pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
+    /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
+    pub feature_inst: Option<u64>,
 }
 
 impl Default for CanvasState {
@@ -205,6 +223,7 @@ impl Default for CanvasState {
             ctx_menu: None,
             dyn_in: None,
             snap_hit: std::cell::Cell::new(None),
+            press: None,
             bd_scale: None,
             selection_aspect_lock: false,
             selection_anchor: 6,
@@ -213,6 +232,8 @@ impl Default for CanvasState {
             snap: SnapGrid::default(),
             overlays: Overlays::default(),
             relief_tex: None,
+            part_edit: None,
+            feature_inst: None,
             backdrop_tex: None,
         }
     }

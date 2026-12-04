@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
+use crate::app::{App, Document, Drag, DrawKind, Mode, NodeDrag, Toolpaths, View};
 use crate::icons::{icon_button, Icon};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -11,6 +11,9 @@ mod backdrop;
 mod nodes;
 mod palette;
 mod rulers;
+mod snap;
+#[cfg(test)]
+mod snap_tests;
 #[cfg(test)]
 pub(crate) fn rulers_tick_step(scale: f32, k: f64) -> (f64, usize) { rulers::tick_step(scale, k) }
 mod tabs;
@@ -22,6 +25,7 @@ use self::handles::*;
 use self::nodes::*;
 use self::palette::*;
 use self::rulers::*;
+use self::snap::*;
 use self::tabs::*;
 use self::trim::*;
 
@@ -68,6 +72,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !matches!(app.canvas.drag, Drag::None) { app.canvas.drag = Drag::None; }
         else if app.canvas.rotate_mode { app.canvas.rotate_mode = false; app.canvas.rot_pivot = None; } // leaves rotate handles, keeps the selection
         else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() { app.doc.sel_mut().clear(); app.ui.op_sel.clear(); }
+        else if app.part_editing() && app.canvas.mode == Mode::Select { app.finish_part_edit(); } // Esc with nothing left to cancel: Done
         else { app.canvas.mode = Mode::Select; }
     }
     let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
@@ -163,16 +168,16 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     if app.doc.selection() != &app.canvas.rot_sel { app.canvas.rotate_mode = false; app.canvas.rot_pivot = None; app.canvas.rot_sel = app.doc.selection().clone(); }
     if app.canvas.mode != Mode::Select { app.canvas.rotate_mode = false; }
     let view = View { scale: app.canvas.scale, offset: app.canvas.offset, origin: rect.min };
-    let pointer_w = ctx.input(|i| i.pointer.latest_pos()).map(|p| view.s2w(p));
     let hover_w = resp.hover_pos().map(|p| view.s2w(p));
-    // Pointer events retain their modifiers even when key-up arrives in the same frame.
-    let modifiers=ctx.input(|i|i.events.iter().rev().find_map(|event|match event {
-        egui::Event::PointerButton{button:PointerButton::Primary,modifiers,..}=>Some(*modifiers),_=>None,
-    }).unwrap_or(i.modifiers));
-    let (shift,alt)=(modifiers.shift,modifiers.alt);
-    let cycle_pick=alt || modifiers.ctrl;
+    // one reading of the pointer and the keys for the whole frame: the press (anchors), the release (commits) and the live keys
+    let input = FrameInput::read(&ctx, app, &view, rect);
+    // the pointer of a gesture: on the frame of the release, where the button came up
+    let pointer_w = input.pointer;
+    let keys = input.keys;
+    let shift = keys.shift;
+    let cycle_pick = input.mods.alt || input.mods.ctrl;
     let tol = 6.0 / app.canvas.scale as f64;
-    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|app.doc.data().loops.iter().find(|l| l.id == h)).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
+    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|{let d=app.doc.data();d.loops.iter().chain(d.parts.iter().flat_map(|p|p.loops.iter())).find(|l| l.id == h)}).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
     crate::hoverlink::shape(&ctx,hover_ids);
     let hover_ops=crate::hoverlink::ids(&ctx);
     let hover_op=crate::hoverlink::hovered_operation(&ctx);
@@ -181,11 +186,17 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     // object snap: ten pixels of reach, never to the shapes that are being moved or edited
     app.canvas.snap.tol_mm = 10.0 / app.canvas.scale as f64;
     app.canvas.snap_hit.set(None);
+    let moving_sel = matches!(app.canvas.drag, Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. });
     app.canvas.snap.skip = match (&app.canvas.drag, app.canvas.node_edit) {
         (Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }, _) => putiacnc_core::ids::positions(app.doc.data(), app.doc.selection()),
         (_, Some(id)) => app.doc.data().loops.iter().position(|l| l.id == id).into_iter().collect(),
         _ => Vec::new(),
     };
+    // the placed Parts are snap targets too (not the ones being moved): worked out once per frame
+    app.canvas.snap.extra = if app.canvas.snap.osnap_on && !app.doc.data().instances.is_empty() {
+        let skip = if moving_sel { app.doc.selection().clone() } else { Default::default() };
+        app.instance_snap_shapes(&skip)
+    } else { Vec::new() };
 
     // ---------------------------------------------------------------- interaction
     // tab placement only makes sense for a manual-tab operation that still exists
@@ -200,8 +211,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) { app.tools.array.path = Some(h); app.tools.array.picking = false; }
     }
     let interaction_mode = if editing_tabs.is_some() || editing_nodes.is_some() || picking_path { None } else { Some(app.canvas.mode) };
-    if let Some(op_id) = editing_tabs { tab_interaction(&ctx, app, &resp, &view, op_id, hover_w); }
-    if let Some(li) = editing_nodes { node_interaction(&ctx, app, &resp, &view, li, hover_w, pointer_w, tol); }
+    if let Some(op_id) = editing_tabs { tab_interaction(&ctx, app, &resp, &view, op_id, hover_w, pointer_w); }
+    if let Some(li) = editing_nodes { node_interaction(&ctx, app, &resp, &view, li, hover_w, &input, tol); }
     // a right-click (not a right-drag, which pans) is Esc; the line tool and tab placement have their own use of it, handled where they are
     // in the Select tool a right-click on a shape opens the menu of the selection (selecting the shape first if it is not selected)
     let on_shape = if resp.clicked_by(PointerButton::Secondary) && app.canvas.mode == Mode::Select && editing_tabs.is_none() && editing_nodes.is_none() && matches!(app.canvas.drag, Drag::None) {
@@ -212,10 +223,15 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         app.canvas.ctx_menu = resp.interact_pointer_pos();
     } else if resp.clicked_by(PointerButton::Secondary) && editing_tabs.is_none() && app.canvas.mode != Mode::Line { app.canvas.ctx_menu = None; app.ui.esc_request = true; }
     selection_menu(&ctx, app);
+    // the tool or its options changed in the middle of a drawing drag: drop it rather than make another shape
+    if let Drag::Draw { kind, .. } = app.canvas.drag { if interaction_mode.is_none() || draw_kind(app) != Some(kind) { app.canvas.drag = Drag::None; } }
     match interaction_mode {
         None => {}
         Some(Mode::Select) => {
             if resp.drag_started_by(prim) {
+                // what the press takes (box-select with Shift, or the shape, clamp, model or backdrop under it) follows the keys held
+                // when the button went down; Shift pressed later constrains the drag that was taken
+                let shift = input.drag_origin(&ctx, &view).map_or(shift, |p| p.keys.shift);
                 let info = app.sel_info();
                 let sel_bb = info.bbox.filter(|_| info.handles_apply && policy.move_shapes);
                 let locked_sel = info.locked;
@@ -223,7 +239,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     let pivot = app.canvas.rot_pivot.unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
                     let w = view.s2w(ps);
                     if view.w2s(pivot).distance(ps) <= 10.0 {
-                        app.canvas.drag = Drag::Pivot;
+                        app.canvas.drag = Drag::Pivot { start: w, orig: pivot };
                     } else if let Some(h) = hit_handle(&view, b, ps).filter(|h| h % 2 == 0) {
                         let _ = h;
                         let orig = app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id)).map(|l| (l.id, l.clone())).collect();
@@ -245,18 +261,19 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         };
                     }
                 }
-                if let (Some(w), false) = (ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)), matches!(app.canvas.drag, Drag::Resize { .. } | Drag::Rotate { .. } | Drag::Pivot)) {
+                if let (Some(w), false) = (ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)), matches!(app.canvas.drag, Drag::Resize { .. } | Drag::Rotate { .. } | Drag::Pivot { .. })) {
                     let loops = &app.doc.data().loops;
                     let edge = loops.iter()
                         .map(|l| (l.id, shapes::dist_to_loop(l, w)))
                         .filter(|(_, d)| *d <= tol)
                         .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| app.doc.selection().contains(&b.0).cmp(&app.doc.selection().contains(&a.0))))
                         .map(|(id, _)| id);
-                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id));
+                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id))
+                        .or_else(|| app.pick_shape(w, tol));
                     match hit {
                         Some(h) => {
                             if !app.doc.selection().contains(&h) { let sib = app.text_siblings(h); if !shift { app.doc.sel_mut().clear(); } app.doc.sel_mut().extend(sib); }
-                            if let Some(b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
+                            if let Some(b) = putiacnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection()) {
                                 // a locked drawing is selected but stays where it is
                                 // pick-safe (Operations without Arrange): the press selects and moves nothing
                                 app.canvas.drag = if app.sel_locked() || !policy.move_shapes { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
@@ -280,13 +297,16 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             if resp.drag_started_by(prim) && policy.start_points {
                 if let Some(id) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { id }; }
             }
-            if resp.dragged_by(prim) {
-                if let (Drag::Start { id }, Some(cur)) = (&app.canvas.drag, pointer_w) { let id = *id; if crate::startpt::drag_to(&mut app.doc, id, cur) { app.after_doc_edit(); } }
+            // a drag follows the pointer while it moves and once more where the button comes up (which can be a new position)
+            let live = resp.dragged_by(prim) || resp.drag_stopped_by(prim);
+            if live {
+                if let (Drag::Start { id }, Some(cur)) = (&app.canvas.drag, pointer_w) { let id = *id; let inst = crate::startpt::instance_of(app, id); if crate::startpt::drag_to(&mut app.doc, id, inst, cur) { app.after_doc_edit(); } }
             }
-            if resp.dragged_by(prim) {
+            if live {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let alt = ctx.input(|i| i.modifiers.alt);
-                    let nb = resized_bbox(app, *handle, *start_bbox, *grab, cur, shift, alt);
+                    // Alt already scales about the centre here, so only Ctrl (Cmd) suspends the snapping
+                    let (nb, hit) = resized_bbox(app, *handle, *start_bbox, *grab, cur, keys);
+                    app.canvas.snap_hit.set(hit);
                     let (sb, orig) = (*start_bbox, orig.clone());
                     let sel = app.doc.selection().clone();
                     app.edit_continuous(None, |d| {
@@ -302,7 +322,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     // keep the turn within -180..180 so it does not jump at the half turn
                     while deg > 180.0 { deg -= 360.0; }
                     while deg < -180.0 { deg += 360.0; }
-                    if shift { deg = (deg / 15.0).round() * 15.0; }
+                    if keys.constrain() { deg = putiacnc_core::alignment::snap_angle(deg, 15.0); }
                     let sel = app.doc.selection().clone();
                     app.edit_continuous(None, |d| {
                         let orig_map: std::collections::HashMap<u64, &putiacnc_core::model::LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
@@ -312,45 +332,54 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     app.canvas.drag = Drag::Rotate { pivot, a0, orig, tabs0, total: deg };
                 }
                 if let (Drag::Backdrop { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let t = app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]);
+                    let r = resolve_translation(app, *orig, *start, cur, keys);
+                    app.canvas.snap_hit.set(r.hit);
+                    let t = r.p;
                     if app.doc.data().backdrop.as_ref().is_some_and(|b| (b.x - t[0]).abs() > 1e-9 || (b.y - t[1]).abs() > 1e-9) {
                         app.edit_continuous(None, |d| if let Some(b) = d.backdrop.as_mut() { b.x = t[0]; b.y = t[1]; });
                     }
                 }
                 if let (Drag::BackdropSize { anchor, sx, sy }, Some(cur)) = (&app.canvas.drag, pointer_w) {
                     let (anchor, sx, sy) = (*anchor, *sx, *sy);
-                    let t = app.snap(cur);
                     if let Some(aspect) = app.doc.data().backdrop.as_ref().map(|b| b.aspect) {
-                        let w = ((t[0] - anchor[0]) * sx).max((t[1] - anchor[1]) * sy / aspect).max(1.0);
-                        let (x, y) = (if sx > 0.0 { anchor[0] } else { anchor[0] - w }, if sy > 0.0 { anchor[1] } else { anchor[1] - w * aspect });
+                        let (x, y, w, hit) = backdrop_resize(app, anchor, sx, sy, aspect, cur, keys);
+                        app.canvas.snap_hit.set(hit);
                         if app.doc.data().backdrop.as_ref().is_some_and(|b| (b.w - w).abs() > 1e-9 || (b.x - x).abs() > 1e-9 || (b.y - y).abs() > 1e-9) {
                             app.edit_continuous(None, |d| if let Some(b) = d.backdrop.as_mut() { b.w = w; b.x = x; b.y = y; });
                         }
                     }
                 }
                 if let (Drag::Relief { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let t = app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]);
+                    let r = resolve_translation(app, *orig, *start, cur, keys);
+                    app.canvas.snap_hit.set(r.hit);
+                    let t = r.p;
                     let moved = app.doc.data().relief.as_ref().is_some_and(|r| (r.x - t[0]).abs() > 1e-9 || (r.y - t[1]).abs() > 1e-9);
                     if moved {
                         app.edit_continuous(None, |d| if let Some(r) = d.relief.as_mut() { r.x = t[0]; r.y = t[1]; });
                     }
                 }
                 if let (Drag::Clamp { idx, start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let (idx, t) = (*idx, app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]));
+                    let r = resolve_translation(app, *orig, *start, cur, keys);
+                    app.canvas.snap_hit.set(r.hit);
+                    let (idx, t) = (*idx, r.p);
                     let moved = app.doc.data().clamps.get(idx).is_some_and(|c| (c.x - t[0]).abs() > 1e-9 || (c.y - t[1]).abs() > 1e-9);
                     if moved {
                         app.edit_continuous(None, |d| if let Some(c) = d.clamps.get_mut(idx) { c.x = t[0]; c.y = t[1]; });
                     }
                 }
-                if let (Drag::Pivot, Some(cur)) = (&app.canvas.drag, pointer_w) { app.canvas.rot_pivot = Some(app.snap(cur)); }
+                if let (Drag::Pivot { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
+                    let r = resolve_translation(app, *orig, *start, cur, keys);
+                    app.canvas.snap_hit.set(r.hit);
+                    app.canvas.rot_pivot = Some(r.p);
+                }
                 if let (Drag::Move { start, anchor, applied }, Some(cur)) = (&app.canvas.drag, pointer_w) {
                     let (start, anchor, applied) = (*start, *anchor, *applied);
-                    let t = move_target(app, start, anchor, applied, cur);
+                    let t = move_target(app, start, anchor, applied, cur, keys);
                     let desired = [t[0] - anchor[0], t[1] - anchor[1]];
                     let step = [desired[0] - applied[0], desired[1] - applied[1]];
                     if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                         let sel = app.doc.selection().clone();
-                        app.edit_continuous(None, |d| for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { shapes::translate(l, step[0], step[1]); });
+                        app.edit_continuous(None, |d| putiacnc_core::parts::translate_selection(d, &sel, step[0], step[1]));
                         if let Some(p) = app.canvas.rot_pivot.as_mut() { p[0] += step[0]; p[1] += step[1]; }
                         app.canvas.drag = Drag::Move { start, anchor, applied: desired };
                     }
@@ -365,6 +394,9 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         .filter(|l| (if end[0] < start[0] { shapes::touches_box(l, r) } else { shapes::inside_box(l, r) }) && !d.shape_hidden(l) && !d.shape_locked(l))
                         .map(|l| l.id).collect();
                     app.doc.sel_mut().extend(boxed);
+                    // placed Parts: whole instances, or in Operations their features
+                    let insts = if policy.features { putiacnc_core::parts::features_in_box(app.doc.data(), r, end[0] < start[0]) } else { putiacnc_core::parts::instances_in_box(app.doc.data(), r, end[0] < start[0]) };
+                    app.doc.sel_mut().extend(insts);
                     app.expand_text_selection();
                 }
                 app.canvas.drag = Drag::None;
@@ -373,9 +405,16 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|id| { if crate::startpt::reset(&mut app.doc, id) { app.after_doc_edit(); } }).is_some();
             if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                    // placed text opens in the Text window; everything else in the node editor
-                    let text = app.doc.data().loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.data().groups.iter().any(|x| x.id == *g && x.text.is_some()));
-                    match text { Some(g) => { app.doc.set_selection(app.text_siblings(h).into_iter().collect()); app.edit_text(g); } None => enter_node_edit(app, h) }
+                    // a placed Part opens in the Part editor (Design)
+                    if app.doc.data().instances.iter().any(|i| i.id == h) {
+                        if policy.move_shapes { app.enter_part_edit(h); }
+                    } else if putiacnc_core::parts::part_of_shape(app.doc.data(), h).is_some() {
+                        // a Part's feature in Operations: its shape is edited in the Part editor (Design)
+                    } else {
+                        // placed text opens in the Text window; everything else in the node editor
+                        let text = app.doc.data().loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.data().groups.iter().any(|x| x.id == *g && x.text.is_some()));
+                        match text { Some(g) => { app.doc.set_selection(app.text_siblings(h).into_iter().collect()); app.edit_text(g); } None => enter_node_edit(app, h) }
+                    }
                 }
             }
             if resp.clicked_by(prim) && (!resp.double_clicked() || cycle_pick) {
@@ -389,6 +428,10 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         app.canvas.pick_cycle = Some((w,hits,next));
                         hit
                     } else { app.canvas.pick_cycle=None; app.pick_shape(w,tol) };
+                    // a feature remembers the instance it was clicked on (its start marker and tabs are shown there)
+                    if let Some(h) = hit.filter(|_| policy.features) {
+                        if let Some((_, i)) = putiacnc_core::parts::pick_feature(app.doc.data(), w, tol).filter(|(s, _)| *s == h) { app.canvas.feature_inst = Some(i); }
+                    }
                     match hit {
                         Some(h) => {
                             if shift {
@@ -423,12 +466,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         }
         Some(Mode::Measure) => {
             if resp.clicked_by(prim) {
-                if let Some(w) = hover_w {
-                    let mut q = app.snap(w);
-                    if let (true, Some(a)) = (shift, app.canvas.measure.first().filter(|_| app.canvas.measure.len() == 1)) {
-                        // Shift locks the second point to the horizontal or the vertical through the first
-                        if (q[0] - a[0]).abs() >= (q[1] - a[1]).abs() { q[1] = a[1]; } else { q[0] = a[0]; }
-                    }
+                if let Some(w) = pointer_w {
+                    let q = measure_point(app, w, keys).p;
                     if app.canvas.measure.len() >= 2 { app.canvas.measure.clear(); }
                     app.canvas.measure.push(q);
                 }
@@ -447,95 +486,45 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     if let Some(p) = crate::text::shape_path(app.doc.data(), h) { app.doc.set_selection([h].into_iter().collect()); app.tools.text.path = p; }
                 }
             } else if resp.clicked_by(prim) {
-                if let Some(w) = hover_w { app.tools.text.pos = Some(app.snap(w)); app.tools.text.open = true; app.tools.text.focus = true; }
+                if let Some(w) = pointer_w { app.tools.text.pos = Some(resolve_point(app, w, keys.free()).p); app.tools.text.open = true; app.tools.text.focus = true; }
             }
         }
-        Some(Mode::Point) => {
-            if app.canvas.shapes.point_ring || app.canvas.shapes.point_grid {
-                // bolt circle: drag from the centre; the first hole follows the pointer. Grid: drag a box.
-                if resp.drag_started_by(prim) {
-                    if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) {
-                        app.canvas.drag = Drag::Draw { start: app.snap(w) };
+        Some(Mode::Point | Mode::Polygon | Mode::Rect | Mode::Ellipse) => {
+            match draw_kind(app) {
+                // shapes drawn by dragging: bolt circle (centre to first hole), grid of points (corner to corner), polygon, circle,
+                // rectangle, ellipse. The anchor is snapped with the keys held when the button went down; the preview and the shape
+                // made on release are the same reading of the drag (`draw::evaluate`).
+                Some(kind) => {
+                    if resp.drag_started_by(prim) {
+                        if let Some(press) = input.drag_origin(&ctx, &view) { app.canvas.drag = Drag::Draw { start: draw_anchor(app, kind, press), kind }; }
                     }
-                }
-                if resp.drag_stopped_by(prim) {
-                    if let (Drag::Draw { start }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                        let op = 0;
-                        let v = ring_from_drag(app, *start, app.snap(cur), shift, op);
-                        if !v.is_empty() {
-                            let mut v = v;
-                            app.stamp_layer(&mut v);
-                            app.edit(None, |d| d.loops.extend(v));
-                            app.doc.sel_mut().clear();
+                    if resp.drag_stopped_by(prim) {
+                        if let (Drag::Draw { start, kind }, Some(cur)) = (&app.canvas.drag, pointer_w) {
+                            let e = evaluate(app, *kind, *start, cur, keys);
+                            commit_draw(app, e);
                         }
-                    }
-                    app.canvas.drag = Drag::None;
-                }
-            } else if resp.clicked_by(prim) {
-                if let Some(w) = hover_w {
-                    // points stay in the tool, so a row of holes is a row of clicks
-                    let p = app.snap(w);
-                    let op = 0;
-                    let mut pt = [shapes::new_point(p, op)];
-                    app.stamp_layer(&mut pt);
-                    app.edit(None, |d| d.loops.extend(pt));
-                    app.doc.sel_mut().clear();
-                }
-            }
-        }
-        Some(Mode::Polygon) => {
-            if resp.drag_started_by(prim) {
-                if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) {
-                    app.canvas.drag = Drag::Draw { start: app.snap(w) };
-                }
-            }
-            if resp.drag_stopped_by(prim) {
-                if let (Drag::Draw { start }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let op = 0;
-                    if let Some(l) = poly_from_drag(app, *start, app.snap(cur), shift, op) { app.add_loop(l); }
-                }
-                app.canvas.drag = Drag::None;
-            }
-        }
-        Some(Mode::Rect) | Some(Mode::Ellipse) => {
-            if resp.drag_started_by(prim) {
-                if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) {
-                    app.canvas.drag = Drag::Draw { start: app.snap(w) };
-                }
-            }
-            if resp.drag_stopped_by(prim) {
-                if let (Drag::Draw { start }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    // Modifier key-up can arrive in the same frame as mouse-up. Commit using the release event,
-                    // so the finished shape matches the preview even when the keys are released immediately.
-                    let mods = ctx.input(|i| i.events.iter().rev().find_map(|e| match e {
-                        egui::Event::PointerButton { button: PointerButton::Primary, pressed: false, modifiers, .. } => Some(*modifiers), _ => None,
-                    }).unwrap_or(i.modifiers));
-                    let (a, b) = draw_corners(app, *start, app.snap(cur), mods.shift, mods.alt);
-                    if app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode {
-                        // a circle: the drag starts at its centre
-                        let c = app.snap(cur);
-                        let r = (c[0] - a[0]).hypot(c[1] - a[1]);
-                        if r > 0.01 { let op = 0; app.add_loop(shapes::new_circle(a, r, op)); }
-                    } else if (b[0] - a[0]).abs() > 0.01 && (b[1] - a[1]).abs() > 0.01 {
-                        let op = 0;
-                        let l = if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, op) } else { shapes::new_ellipse(a, b, op) };
-                        app.add_loop(l);
+                        app.canvas.drag = Drag::None;
                     }
                 }
-                app.canvas.drag = Drag::None;
+                None => if resp.clicked_by(prim) {
+                    if let Some(w) = pointer_w {
+                        // points stay in the tool, so a row of holes is a row of clicks
+                        let p = resolve_point(app, w, keys.free()).p;
+                        let mut pt = [shapes::new_point(p, 0)];
+                        app.stamp_layer(&mut pt);
+                        app.edit(None, |d| d.loops.extend(pt));
+                        app.doc.sel_mut().clear();
+                    }
+                },
             }
         }
         Some(Mode::Line) => {
             if resp.clicked_by(prim) {
-                if let Some(w) = hover_w {
-                    let p = app.snap(w);
-                    let close = app.canvas.poly.len() >= 3 && {
-                        let f = view.w2s(app.canvas.poly[0]);
-                        f.distance(view.w2s(p)) < 10.0
-                    };
+                if let Some(w) = pointer_w {
+                    let (r, close) = line_point(app, &view, w, keys);
                     if close { finish_poly(app, true); }
                     else {
-                        app.canvas.poly.push(p);
+                        if app.canvas.poly.last().is_none_or(|l| !same_point(*l, r.p)) { app.canvas.poly.push(r.p); }
                         if resp.double_clicked() { finish_poly(app, false); }
                     }
                 }
@@ -545,15 +534,28 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             }
         }
     }
+    // a drawing drag that egui no longer reports (the button came up outside, the window lost the pointer) makes nothing
+    if matches!(app.canvas.drag, Drag::Draw { .. }) && !resp.dragged() && !resp.drag_stopped() && app.canvas.press.is_none() { app.canvas.drag = Drag::None; }
+    // the drawing drag, read once for the preview, the size readout, the marker and the coordinates
+    let draw_eval = match (&app.canvas.drag, pointer_w) {
+        (Drag::Draw { start, kind }, Some(cur)) => Some(evaluate(app, *kind, *start, cur, keys)),
+        _ => None,
+    };
+    // where a placing tool would put a point now (before any click or drag): marker, coordinates, typed values
+    let hover_target = if matches!(app.canvas.drag, Drag::None) && editing_nodes.is_none() && editing_tabs.is_none() && !picking_path {
+        hover_w.and_then(|w| hover_target(app, &view, w, keys))
+    } else { None };
+    if let Some(e) = &draw_eval { app.canvas.snap_hit.set(e.active.hit); }
+    if let Some(t) = &hover_target { app.canvas.snap_hit.set(t.hit); }
 
     // typed values: a click on the drawing drops them, a number typed over it opens the panel
     if resp.clicked() || resp.drag_started() { app.canvas.dyn_in = None; }
-    let typed_at = pointer_w.map(|p| app.snap(p));
+    let typed_at = hover_target.map(|t| t.p).or_else(|| pointer_w.map(|p| resolve_point(app, p, keys.free()).p));
     crate::dynin::drive(&ctx, app, resp.hovered(), typed_at, zero, rect);
 
     if app.canvas.mode == Mode::Select && editing_tabs.is_none() && editing_nodes.is_none() {
         if let Drag::Resize { handle, .. } = &app.canvas.drag { ctx.set_cursor_icon(handle_cursor(*handle)); }
-        else if matches!(app.canvas.drag, Drag::Rotate { .. } | Drag::Pivot | Drag::Relief { .. } | Drag::Backdrop { .. }) { ctx.set_cursor_icon(egui::CursorIcon::Grabbing); }
+        else if matches!(app.canvas.drag, Drag::Rotate { .. } | Drag::Pivot { .. } | Drag::Relief { .. } | Drag::Backdrop { .. }) { ctx.set_cursor_icon(egui::CursorIcon::Grabbing); }
         else if matches!(app.canvas.drag, Drag::BackdropSize { .. }) { ctx.set_cursor_icon(egui::CursorIcon::ResizeNeSw); }
         else if matches!(app.canvas.drag, Drag::Move { .. }) { ctx.set_cursor_icon(egui::CursorIcon::AllScroll); }
         else if let Drag::Clamp { idx, .. } = &app.canvas.drag { clamp_hot = Some(*idx); ctx.set_cursor_icon(egui::CursorIcon::Grabbing); }
@@ -590,6 +592,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let dark = th.dark;
     // taken before `d` is borrowed: the memo behind `sel_info` needs `&mut app`, and `d` outlives this block
     let sel_info = app.sel_info();
+    let part_ghosts = app.part_edit_ghosts();
     let d = app.doc.data();
     let to_s = |p: [f64; 2]| view.w2s(p);
     if app.canvas.snap.grid_on {
@@ -621,6 +624,17 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let mat = th.material(&d.stock.mat);
     painter.rect_filled(sr, 0.0, mat.fill);
     painter.rect_stroke(sr, 0.0, Stroke::new(1.5_f32, mat.stroke));
+    // the Part editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
+    if let Some(g) = &part_ghosts {
+        painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
+        let col = th.shape_idle().gamma_multiply(0.4);
+        for l in g.iter() {
+            let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            if pts.len() > 1 { painter.add(egui::Shape::line(pts, Stroke::new(1.2_f32, col))); }
+            else if let Some(p) = pts.first() { painter.circle_stroke(*p, 3.0, Stroke::new(1.2_f32, col)); }
+        }
+    }
     // the backdrop: a picture to draw over, on the stock and under everything else
     if let Some(bd) = d.backdrop.as_ref().filter(|b| b.visible) {
         let key = std::sync::Arc::as_ptr(&bd.img) as *const u8 as usize ^ bd.img.len();
@@ -736,7 +750,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     if app.canvas.overlays.badges && d.loops.len() <= 600 {
         let boxes: Vec<Option<(Vec<usize>, Rect)>> = d.loops.iter().map(|l| {
             if d.shape_hidden(l) { return None; }
-            let k:Vec<usize>=d.ops.iter().enumerate().filter(|(_,o)|l.uses_operation(o.id)).map(|(k,_)|k).collect();
+            let k:Vec<usize>=d.ops.iter().enumerate().filter(|(_,o)|d.op_cuts(o,l)).map(|(k,_)|k).collect();
             if k.is_empty(){return None;}
             let b = shapes::bbox(l)?;
             Some((k, Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]]))))
@@ -775,20 +789,27 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             painter.galley(badge.center()-text.size()/2.0,text,ink);
         }
     }
-    // live ("virtual") array copies: drawn dashed and muted, following every change to their originals
-    if !d.arrays.is_empty() {
+    // live ("virtual") array copies and the shapes of placed Part instances (`expand::for_display`): drawn dashed and muted,
+    // following every change to their originals; an instance that is not cut is fainter still
+    if !d.arrays.is_empty() || !d.instances.is_empty() {
         let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        for cp in putiacnc_core::arrays::copies(d) {
-            if d.shape_hidden(&cp.shape) { continue; }
-            if previewing && app.tools.array.editing == Some(cp.array) { continue; }
+        let shown = putiacnc_core::expand::for_display(d);
+        for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
+            if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) { continue; }
             let preferred = app.canvas.solo_op.unwrap_or(d.act);
-            let opi = d.ops.iter().position(|o| o.id == preferred && cp.shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| cp.shape.uses_operation(o.id)));
-            let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(&cp.shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
-            let base = if app.doc.selection().contains(&cp.src) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
-            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !cp.shape.uses_operation(id)) { 0.12 } else { 1.0 };
-            let col = base.gamma_multiply(0.55 * solo_fade);
-            if shapes::is_point(&cp.shape) {
-                if let Some(b) = shapes::bbox(&cp.shape) {
+            let opi = d.ops.iter().position(|o| o.id == preferred && d.op_cuts(o, shape)).or_else(|| d.ops.iter().position(|o| d.op_cuts(o, shape)));
+            let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
+            let base = if app.doc.selection().contains(&r.shape) || r.instance.is_some_and(|i| app.doc.selection().contains(&i)) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
+            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, shape))) { 0.12 } else { 1.0 };
+            // in Operations a placed Part's shapes are features to pick: drawn like shapes, lit by the operation under the pointer
+            let feature = policy.features && r.instance.is_some() && r.cell.is_none();
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, shape)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, shape)));
+            let base = hot_op.map_or(base, |k| op_color(k, dark));
+            let strength = if hot_op.is_some() || feature { 1.0 } else { 0.55 };
+            let col = base.gamma_multiply(strength * solo_fade * if r.skipped { 0.45 } else { 1.0 });
+            if shapes::is_point(shape) {
+                if let Some(b) = shapes::bbox(shape) {
                     let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
                     let st = Stroke::new(1.4_f32, col);
                     painter.circle_stroke(s, 4.0, st);
@@ -797,9 +818,11 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                 }
                 continue;
             }
-            let mut pts: Vec<Pos2> = cp.shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-            if cp.shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
-            if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
+            let mut pts: Vec<Pos2> = shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            if pts.len() < 2 { continue; }
+            if feature && !r.skipped { painter.add(egui::Shape::line(pts, Stroke::new(if hot_op.is_some() { 2.4_f32 } else { 1.6_f32 }, col))); }
+            else { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
         }
     }
     // the preview of the tool whose dialog is open: what it would add or change
@@ -912,10 +935,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let editing = editing_tabs == Some(o.id);
             let col = op_color(k, dark);
             let half = o.p.tab_w.unwrap_or(5.0) / 2.0;
-            for (ti, item) in items.iter().enumerate() {
+            // the operation's own tabs, then (manual tabs only) those its Parts hold, on every instance
+            let mut marks: Vec<(crate::app::TabRef, Option<TabSpot>)> = items.into_iter().enumerate().map(|(i, it)| (crate::app::TabRef::Own(i), it)).collect();
+            if o.p.tab_pts.is_some() { marks.extend(tabs::part_tab_marks(d, o.id).into_iter().map(|(r, q, t)| (r, Some((q, t))))); }
+            for (tref, item) in marks.iter() {
                 let Some((t, tang)) = item else { continue };
                 let (a, b) = (to_s([t[0] - tang[0] * half, t[1] - tang[1] * half]), to_s([t[0] + tang[0] * half, t[1] + tang[1] * half]));
-                let hot = editing && hov_tab == Some(ti);
+                let hot = editing && hov_tab == Some(*tref);
                 painter.line_segment([a, b], Stroke::new(if editing { 10.0_f32 } else { 9.0 }, Color32::WHITE.gamma_multiply(0.95)));
                 painter.line_segment([a, b], Stroke::new(if editing { 6.0_f32 } else { 5.5 }, if hot { th.accent } else { col }));
                 if editing { painter.circle(to_s(*t), 4.0, Color32::WHITE, Stroke::new(1.5_f32, if hot { th.accent } else { col })); }
@@ -992,7 +1018,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     if app.ui.step == crate::app::Step::Design {
         let found = app.drawing_findings();
         let mut placed: Vec<Pos2> = Vec::new();
-        for f in found.iter().filter(|f| f.kind != putiacnc_core::checks::Kind::EmptyOperation && f.kind != putiacnc_core::checks::Kind::StockExceedsMachine) {
+        for f in found.iter().filter(|f| !matches!(f.kind, putiacnc_core::checks::Kind::EmptyOperation | putiacnc_core::checks::Kind::StockExceedsMachine | putiacnc_core::checks::Kind::AllSkipped)) {
             let level = if f.kind == putiacnc_core::checks::Kind::NoOperation { crate::app::Level::Info } else { crate::app::Level::Warning };
             // two findings about the same shape stand side by side
             let mut c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
@@ -1008,46 +1034,39 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);
     let mut hud: Option<String> = None;
     if let Drag::Rotate { total, .. } = &app.canvas.drag { hud = Some(format!("{:.1}°", total)); }
-    if let (Drag::Draw { start }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-        let (a, b) = draw_corners(app, *start, app.snap(cur), shift, alt);
-        if app.canvas.mode == Mode::Point {
-            let v = ring_from_drag(app, a, app.snap(cur), shift, 0);
-            for l in &v {
-                if let Some(bb) = shapes::bbox(l) {
-                    let s = to_s([(bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0]);
+    if let Some(e) = &draw_eval {
+        let (a, b) = (e.a, e.b);
+        let faint = Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4));
+        let outline = |l: &putiacnc_core::model::LoopData| {
+            let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if let Some(f) = pts.first().copied() { pts.push(f); }
+            egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col))
+        };
+        match e.kind {
+            DrawKind::PointGrid | DrawKind::BoltCircle => {
+                for c in e.loops.iter().filter_map(point_centre) {
+                    let s = to_s(c);
                     let st = Stroke::new(2.0_f32, prev_col);
                     painter.circle_stroke(s, 4.0, st);
                     painter.line_segment([s - Vec2::new(8.0, 0.0), s + Vec2::new(8.0, 0.0)], st);
                     painter.line_segment([s - Vec2::new(0.0, 8.0), s + Vec2::new(0.0, 8.0)], st);
                 }
+                if e.kind == DrawKind::PointGrid { painter.rect_stroke(Rect::from_two_pos(to_s(a), to_s(b)), 0.0, faint); }
+                else { painter.circle_stroke(to_s(a), (b[0] - a[0]).hypot(b[1] - a[1]) as f32 * app.canvas.scale, faint); }
             }
-            if app.canvas.shapes.point_grid {
-                painter.rect_stroke(Rect::from_two_pos(to_s(a), to_s(app.snap(cur))), 0.0, Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4)));
-                let to = app.snap(cur);
-                hud = Some(format!("{} holes, {} × {}", v.len(), crate::widgets::fmt_len(ui, (to[0] - a[0]).abs()), crate::widgets::fmt_len(ui, (to[1] - a[1]).abs())));
-            } else {
-                painter.circle_stroke(to_s(a), ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt() as f32 * app.canvas.scale, Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4)));
-                hud = Some(format!("{} holes, radius {}", v.len(), crate::widgets::fmt_len(ui, ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt())));
+            _ => {
+                for l in &e.loops { painter.add(outline(l)); }
+                if e.kind == DrawKind::Circle { let s = to_s(a); let st = Stroke::new(1.0_f32, prev_col); painter.line_segment([s - Vec2::new(6.0, 0.0), s + Vec2::new(6.0, 0.0)], st); painter.line_segment([s - Vec2::new(0.0, 6.0), s + Vec2::new(0.0, 6.0)], st); }
             }
-        } else if app.canvas.mode == Mode::Polygon {
-            if let Some(l) = poly_from_drag(app, a, app.snap(cur), shift, 0) {
-                let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-                if let Some(f) = pts.first().copied() { pts.push(f); }
-                painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col)));
-                hud = Some(format!("radius {}", crate::widgets::fmt_len(ui, ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt())));
-            }
-        } else {
-        let circle = app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode;
-        let cr = { let e = app.snap(cur); (e[0] - a[0]).hypot(e[1] - a[1]) };
-        let l = if circle { shapes::new_circle(a, cr.max(1e-6), 0) } else if app.canvas.mode == Mode::Rect { shapes::new_rect(a, b, app.canvas.shapes.rect_radius, 0) } else { shapes::new_ellipse(a, b, 0) };
-        let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-        if let Some(f) = pts.first().copied() { pts.push(f); }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, prev_col)));
-        hud = Some(if circle {
-            if app.canvas.shapes.circle_diam { format!("diameter {}", crate::widgets::fmt_len(ui, cr * 2.0)) } else { format!("radius {}", crate::widgets::fmt_len(ui, cr)) }
-        } else { format!("{} × {}", crate::widgets::fmt_len(ui, (b[0] - a[0]).abs()), crate::widgets::fmt_len(ui, (b[1] - a[1]).abs())) });
-        if circle { let s = to_s(a); let st = Stroke::new(1.0_f32, prev_col); painter.line_segment([s - Vec2::new(6.0, 0.0), s + Vec2::new(6.0, 0.0)], st); painter.line_segment([s - Vec2::new(0.0, 6.0), s + Vec2::new(0.0, 6.0)], st); }
         }
+        let l = |v: f64| crate::widgets::fmt_len(ui, v);
+        hud = Some(match e.hud {
+            DrawHud::Holes { n, radius } => format!("{} holes, radius {}", n, l(radius)),
+            DrawHud::Grid { n, w, h } => format!("{} holes, {} × {}", n, l(w), l(h)),
+            DrawHud::Radius(r) => format!("radius {}", l(r)),
+            DrawHud::Diameter(d) => format!("diameter {}", l(d)),
+            DrawHud::Size(w, h) => format!("{} × {}", l(w), l(h)),
+        });
     }
     if app.tools.text.open {
         for l in &app.tools.text.preview {
@@ -1071,15 +1090,15 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             else { painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, color)); }
         }
     }
-    if let Some(p) = pointer_w {
-        if let Some(all) = crate::dynin::preview(app, app.snap(p), zero) {
+    if let Some(p) = typed_at {
+        if let Some(all) = crate::dynin::preview(app, p, zero) {
             for v in all { painter.add(egui::Shape::line(v.iter().map(|q| to_s(*q)).collect(), Stroke::new(2.0_f32, prev_col))); }
         }
     }
     if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
         let mut pts: Vec<Pos2> = app.canvas.poly.iter().map(|p| to_s(*p)).collect();
-        if let (Some(h), Some(&last), true) = (hover_w, app.canvas.poly.last(), app.canvas.dyn_in.is_none()) {
-            let c = app.snap(h);
+        if let (Some(t), Some(&last), true) = (hover_target, app.canvas.poly.last(), app.canvas.dyn_in.is_none()) {
+            let c = t.p;
             hud = Some(crate::widgets::fmt_len(ui, (c[0] - last[0]).hypot(c[1] - last[1])));
             pts.push(to_s(c));
         }
@@ -1111,14 +1130,9 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             }
         }
     }
-    paint_alignment(ui,app,&painter,&view);
-    // the snap marker: what the pointer (or the dragged shape) is locked onto
-    let marker = match &app.canvas.drag {
-        Drag::Move { .. } => app.canvas.snap_hit.get(),
-        Drag::Resize { .. } => hover_w.and_then(|h| app.object_snap(h)),
-        Drag::None | Drag::Draw { .. } if !matches!(app.canvas.mode, Mode::Select) || app.canvas.node_edit.is_some() => hover_w.and_then(|h| app.object_snap(h)),
-        _ => None,
-    };
+    paint_alignment(ui,app,&painter,&view,keys.free());
+    // the snap marker: the object snap point the active gesture or the placing tool actually used in this frame, nothing else
+    let marker = app.canvas.snap_hit.get();
     if let Some(m) = marker {
         let c = to_s(m.p);
         let st = Stroke::new(2.0_f32, th.shape_selected());
@@ -1133,7 +1147,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         }
         painter.text(c + Vec2::new(10.0, 10.0), egui::Align2::LEFT_TOP, m.kind.label(), egui::FontId::proportional(11.0), th.shape_selected());
     }
-    if app.canvas.mode == Mode::Measure { paint_measure(app, &painter, &view, hover_w, shift); }
+    if app.canvas.mode == Mode::Measure { paint_measure(app, &painter, &view, hover_target.map(|t| t.p)); }
     if app.canvas.mode == Mode::Trim {
         if let Some(w) = hover_w {
             match trim_hover(app, w, 8.0 / app.canvas.scale as f64) {
@@ -1153,8 +1167,10 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         }
     }
     if let Some(h) = hover_w {
-        let c = app.snap(h);
-        if app.canvas.mode != Mode::Select && app.canvas.mode != Mode::Node && marker.is_none() { painter.circle_stroke(to_s(c), 5.0, Stroke::new(1.0_f32, th.shape_selected())); }
+        // the point a tool would use (the end of a drawing drag, the placing tool's point), else the pointer itself
+        let target = draw_eval.as_ref().map(|e| e.active.p).or(hover_target.map(|t| t.p));
+        let c = target.unwrap_or(h);
+        if target.is_some() && marker.is_none() { painter.circle_stroke(to_s(c), 5.0, Stroke::new(1.0_f32, th.shape_selected())); }
         if let Some(t) = hud {
             painter.text(to_s(c) + Vec2::new(12.0, -12.0), egui::Align2::LEFT_BOTTOM, t, egui::FontId::monospace(12.0), th.hud());
         }
@@ -1168,6 +1184,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         draw_rulers(&painter, rect, &view, app.canvas.scale, zero, hover_w, sel_bb, th.accent, ui);
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
     }
+    if part_edit_bar(&ctx, app, rect) { app.finish_part_edit(); }
     if !app.ui.win.tools && !app.ui.win.machines {
         let frac = app.canvas.scale / crate::zoomcard::actual_scale(crate::zoomcard::display_dpi(&ctx, app.ui.prefs.display_dpi), ctx.pixels_per_point());
         overlays(&ctx, app, orect, frac);
@@ -1181,6 +1198,27 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         }
     }
 }
+
+/// The bar of the Part editor, over the top of the canvas: "Editing part: Side panel (3 instances)" and *Done* (Esc does the same).
+/// True when Done was pressed.
+fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool {
+    let Some(title) = app.part_edit_title() else { return false };
+    let th = app.ui.theme;
+    let mut done = false;
+    egui::Area::new(egui::Id::new("part_edit_bar")).order(egui::Order::Foreground).pivot(egui::Align2::CENTER_TOP)
+        .fixed_pos(Pos2::new(rect.center().x, rect.top() + 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).fill(th.accent.gamma_multiply(0.18)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(title).strong());
+                if ui.button(putiacnc_core::i18n::tr("Done")).on_hover_text(putiacnc_core::i18n::tr("Close the part and keep its changes (Esc)")).clicked() { done = true; }
+            });
+        });
+    });
+    done
+}
+
+/// Where a holding tab is drawn: its point on the outline and the outline's direction there.
+type TabSpot = ([f64; 2], [f64; 2]);
 
 #[derive(Clone, PartialEq, Eq)]
 struct ShapesMeshKey {
@@ -1271,17 +1309,17 @@ fn draw_shapes_mesh(
         let to_s = |p: [f64; 2]| view.w2s(p);
         for (i, l) in d.loops.iter().enumerate() {
             if d.shape_hidden(l) { continue; }
-            let opi = d.ops.iter().position(|o| o.id == preferred && l.uses_operation(o.id))
-                .or_else(|| d.ops.iter().position(|o| l.uses_operation(o.id)));
+            let opi = d.ops.iter().position(|o| o.id == preferred && d.op_cuts(o, l))
+                .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, l)));
             let selected = app.doc.selection().contains(&l.id);
             let layer_col = if opi.is_none() {
                 d.layers.iter().find(|x| x.id == d.layer_of(l)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2]))
             } else { None };
             let col = if selected { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
             let faded = preview_dimming && app.dimmed_by_preview(i);
-            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !l.uses_operation(id)) { 0.12 } else { 1.0 };
-            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
-                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
+            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, l))) { 0.12 } else { 1.0 };
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, l)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, l)));
             let hot = hot_op.is_some() || listed.contains(&l.id);
             let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot { th.accent } else if faded { col.gamma_multiply(0.3 * solo_fade) } else { col.gamma_multiply(solo_fade) };
             if shapes::is_point(l) {
@@ -1616,6 +1654,49 @@ mod interaction_tests {
         assert!((bb(&r)[0] - before[0]).abs() < 0.01, "Design moves it: {:?}", bb(&r));
     }
     #[test]
+    fn shift_drags_in_a_straight_line_and_alt_or_ctrl_drags_off_the_grid() {
+        let mut r = Rig::new();
+        r.app.canvas.snap.snap_on = true; r.app.canvas.snap.snap_mm = 1.0;
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        // 2 px per mm: world (x, y) is at screen (2x + 8, 708 - 2y). The left edge is grabbed at y 180, clear of its middle handle.
+        let at = |x: f64, y: f64| Pos2::new((2.0 * x + 8.0) as f32, (708.0 - 2.0 * y) as f32);
+        r.drag(at(150.0, 180.0), at(180.0, 169.0), Modifiers::SHIFT);
+        let b = bb(&r);
+        assert!((b[0] - 180.0).abs() < 1e-6 && (b[1] - 150.0).abs() < 1e-6 && (b[2] - b[0] - 100.0).abs() < 1e-6, "Shift keeps it level: {b:?}");
+        // without a key the same drag moves it down as well
+        r.drag(at(180.0, 180.0), at(210.0, 169.0), Modifiers::NONE);
+        let b = bb(&r);
+        assert!((b[0] - 210.0).abs() < 1e-6 && (b[1] - 139.0).abs() < 1e-6, "{b:?}");
+        // 10.4 mm: the grid rounds the 0.4 mm away, Alt and Ctrl keep it
+        for (m, from, want) in [(Modifiers::NONE, 210.0, 220.0), (Modifiers::ALT, 220.0, 230.4), (Modifiers::COMMAND, 230.4, 240.8)] {
+            r.drag(at(from, 170.0), at(from + 10.4, 170.0), m);
+            assert!((bb(&r)[0] - want).abs() < 1e-3, "{m:?}: {:?}", bb(&r));
+        }
+    }
+    #[test]
+    fn the_hint_line_names_the_drag_keys_while_the_selection_moves() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
+        let shown = |r: &mut Rig| {
+            r.t += 0.1;
+            let out = r.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0,800.0))), time: Some(r.t), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut r.app));
+            });
+            out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == hint))
+        };
+        r.app.ui.show_hints = false;
+        assert!(!shown(&mut r));
+        // mid-drag (pressed and moved, not released), even with the navigation hints turned off
+        let (a, b) = (Pos2::new(308.0,348.0), Pos2::new(368.0,348.0));
+        r.frame(vec![egui::Event::PointerMoved(a)], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
+        assert!(shown(&mut r));
+    }
+    #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
         let mut r = Rig::new(); r.app.canvas.mode = Mode::Ellipse; r.app.canvas.shapes.circle_mode = false;
         r.drag(Pos2::new(400.0,400.0),Pos2::new(460.0,440.0),Modifiers::ALT | Modifiers::SHIFT);
@@ -1661,4 +1742,3 @@ mod interaction_tests {
         assert_ne!(r.app.doc.data().loops[0].pts,r.app.doc.data().loops[1].pts);
     }
 }
-

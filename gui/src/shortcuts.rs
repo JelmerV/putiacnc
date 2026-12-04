@@ -21,8 +21,14 @@ const DRAWING: HandRows = &[
     (n_("Shift+Click"), n_("Add to or remove from the selection")),
     (n_("Alt+Click"), n_("Cycle overlapping objects (also Ctrl-click)")),
     (n_("Drag"), n_("Box-select, or move the selection")),
+    (n_("Shift+Drag"), n_("Move only horizontally, vertically or at 45°")),
+    (n_("Alt+Drag"), n_("Move without snapping to the grid or shapes (also Ctrl-drag)")),
     (n_("Shift+Handle"), n_("Resize keeping proportions")),
     (n_("Alt+Handle"), n_("Resize from the centre")),
+    (n_("Ctrl+Handle"), n_("Resize without snapping")),
+    (n_("Shift+Rotate"), n_("Turn in steps of 15°")),
+    (n_("Shift+Drag (drawing)"), n_("Draw at 45° steps, or a square box")),
+    (n_("Alt+Drag (drawing)"), n_("Draw without snapping (also Ctrl; rectangle, ellipse: from the centre)")),
     (n_("Double-click"), n_("Edit the points of a shape")),
     (n_("Enter / C"), n_("Line: finish / close the shape")),
     (n_("Right-click"), n_("Line: finish. Tabs: remove one")),
@@ -31,6 +37,7 @@ const DRAWING: HandRows = &[
 ];
 const POINTS: HandRows = &[
     (n_("Drag"), n_("Move a point, or box-select several")),
+    (n_("Shift / Alt+Drag"), n_("Move it in a straight line / without snapping")),
     (n_("Click an edge"), n_("Add a point")),
     (n_("Del"), n_("Remove the selected points")),
     (n_("Arrows"), n_("Nudge the selected points")),
@@ -117,4 +124,16 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
         ui.add_space(6.0);
     }));
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_action_with_a_key_is_in_the_window() {
+        let shown: Vec<String> = left().into_iter().chain(right()).flat_map(|(_, rows)| rows.into_iter().map(|(_, d)| d)).collect();
+        let missing: Vec<&str> = ACTIONS.iter().filter(|a| !a.keys.is_empty() && !shown.contains(&tr(a.label).to_string())).map(|a| a.label).collect();
+        assert!(missing.is_empty(), "keys not in the shortcut window: {missing:?}");
+    }
 }

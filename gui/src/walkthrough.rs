@@ -11,8 +11,11 @@ use std::path::{Path, PathBuf};
 fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
 
 /// A few frames of the whole window, as the person would see them (panics and egui's own checks would show here).
+/// The tool library is never written: the tests of this process share one config folder, and a project's own tools merged into
+/// the library (`sync_tools`) would lengthen the tool list the other tests draw.
 fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
     for i in 0..n {
+        a.libs.libs_dirty = false;
         let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500.0, 1000.0))), time: Some(0.1 * (i + 1) as f64), ..Default::default() };
         let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
     }
@@ -131,4 +134,167 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     assert_eq!(text.matches("\r\n").count(), text.matches('\n').count(), "CR LF after every line");
     assert!(text.ends_with("\r\n") && text.contains("M06T11\r\nG43H11\r\n") && text.contains("G0Z31.500\r\nG0X0.000Y0.000\r\nM30\r\n"), "{}", &text[text.len().saturating_sub(120)..]);
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+/// Export G-code… as one file, and the bytes written.
+fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
+    a.start_generation();
+    a.finish_generation();
+    assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
+    a.ui.export_split = putiacnc_core::split::Split::One;
+    a.finish_dialog(DlgKind::ExportGcode, path.to_path_buf());
+    for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
+    std::fs::read(path).expect("the app wrote the file")
+}
+
+#[test]
+fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_shapes() {
+    use crate::app::Step;
+    use std::collections::BTreeSet;
+    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.open(root().join("tests/data/two_ops_toolchange.project.json").to_str().unwrap());
+    a.ui.step = Step::Design;
+    frames(&mut a, &ctx, 2);
+    let shapes = a.doc.data().loops.len();
+
+    // 1. select everything and Make part (Ctrl+Shift+P): one instance, selected, where the shapes were
+    let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(all);
+    a.make_part_from_selection();
+    let first = a.selected_instance().expect("the new instance is selected");
+    assert!(a.doc.data().loops.is_empty() && a.doc.data().parts.len() == 1);
+    frames(&mut a, &ctx, 2);
+
+    // 2. Duplicate: a second instance, which the object list shows under the Part
+    a.duplicate_selection();
+    let second = a.selected_instance().expect("the copy is selected");
+    assert_ne!(first, second);
+    assert_eq!(a.doc.data().instances.len(), 2);
+    frames(&mut a, &ctx, 2);
+
+    // 3. double-click the first: the Part opens in place; nudge a shape 1 mm; Done
+    a.enter_part_edit(first);
+    assert!(a.part_editing());
+    frames(&mut a, &ctx, 3);
+    let one = a.doc.data().loops[0].id;
+    a.doc.set_selection(BTreeSet::from([one]));
+    a.nudge(1.0, 0.0);
+    frames(&mut a, &ctx, 2);
+    a.finish_part_edit();
+    assert!(!a.part_editing());
+    assert_eq!(a.doc.history().undo.last().and_then(|s| s.label.clone()), Some(format!("Edit part {}", a.doc.data().parts[0].name)));
+    frames(&mut a, &ctx, 2);
+
+    // 4. Skip cutting on the copy: it is left out of the cut, then put back
+    a.doc.set_selection(BTreeSet::from([second]));
+    a.toggle_skip_selection();
+    assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), shapes, "only the first instance is cut");
+    frames(&mut a, &ctx, 2);
+    a.toggle_skip_selection();
+
+    // 5. Save as, open again: the Part and both instances come back
+    a.finish_dialog(DlgKind::SaveAs, tmp.join("parts"));
+    let mut b = App::new(None);
+    b.open(tmp.join("parts.putia").to_str().unwrap());
+    assert_eq!((b.doc.data().parts.len(), b.doc.data().instances.len()), (1, 2));
+    assert_eq!(b.doc.data().parts, a.doc.data().parts);
+
+    // 6. the exported G-code is, byte for byte, the G-code of the same instances broken into plain shapes
+    a.ui.step = Step::Export;
+    frames(&mut a, &ctx, 2);
+    let with_parts = export_bytes(&mut a, &tmp.join("parts.nc"));
+    a.ui.step = Step::Design;
+    for i in [first, second] {
+        a.doc.set_selection(BTreeSet::from([i]));
+        a.break_selection();
+    }
+    assert!(a.doc.data().parts.is_empty() && a.doc.data().loops.len() == 2 * shapes);
+    a.ui.step = Step::Export;
+    frames(&mut a, &ctx, 2);
+    let plain = export_bytes(&mut a, &tmp.join("plain.nc"));
+    assert!(!with_parts.is_empty());
+    assert_eq!(String::from_utf8_lossy(&with_parts), String::from_utf8_lossy(&plain));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_every_instance() {
+    use crate::app::Step;
+    use putiacnc_core::{parts, shapes};
+    use std::collections::BTreeSet;
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.open(root().join("tests/data/parts.project.json").to_str().unwrap());
+    a.ui.step = Step::Operations;
+    frames(&mut a, &ctx, 2);
+    let generate = |a: &mut App| { a.start_generation(); a.finish_generation(); a.tp.state.output.clone().expect("a toolpath") };
+    let outline = 1u64;
+    let cut_out = a.doc.data().ops.iter().position(|o| o.id == 1).unwrap();
+    // the four placements of the outline as they are cut: three instances and the grid's copy of the first
+    let placed = |a: &App| -> Vec<putiacnc_core::model::LoopData> { putiacnc_core::expand::cutting(a.doc.data()).loops.iter().filter(|l| l.uses_operation(1)).cloned().collect() };
+    assert_eq!(placed(&a).len(), 4);
+
+    // 1. a click on the turned instance's outline picks the feature, not the instance; it is lit on every instance
+    let turned = 7u64;
+    let w = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), outline, turned).unwrap(), 0.3).unwrap();
+    let tol = 6.0 / a.canvas.scale as f64;
+    assert_eq!(a.pick_shape(w, tol), Some(outline));
+    a.doc.set_selection(BTreeSet::from([outline]));
+    a.canvas.feature_inst = Some(turned);
+    assert_eq!(parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(), Some("Part feature · 3 instances"));
+    frames(&mut a, &ctx, 2);
+    // with Arrange on, the same click picks the whole instance
+    a.ui.arrange = true;
+    assert_eq!(a.pick_shape(w, tol), Some(turned));
+    a.ui.arrange = false;
+
+    // 2. the start marker sits on the turned instance; dragged there, every placement starts at the same place of its outline
+    assert_eq!(crate::startpt::target(&a), Some(outline));
+    let to = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), outline, turned).unwrap(), 0.62).unwrap();
+    assert!(crate::startpt::drag_to(&mut a.doc, outline, Some(turned), to));
+    a.doc.end_continuous();
+    assert!(crate::startpt::position(&a, outline).is_some_and(|p| (p[0] - to[0]).hypot(p[1] - to[1]) < 1e-3));
+    frames(&mut a, &ctx, 2);
+    let out = generate(&mut a);
+    let dia = 6.0;
+    let plunges: Vec<[f64; 2]> = out.moves.iter().filter(|m| m.op == cut_out && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6).map(|m| [m.to[0], m.to[1]]).collect();
+    for l in placed(&a) {
+        let s = shapes::point_at_fraction(&l, l.start.expect("every placement has the start")).unwrap();
+        assert!(plunges.iter().any(|p| (p[0] - s[0]).hypot(p[1] - s[1]) < dia), "a plunge beside {s:?}: {plunges:?}");
+    }
+    assert!(putiacnc_core::verify::hazards(&out.lines).is_empty());
+
+    // 3. a tab placed on the turned instance: the Part holds it, so all four placements get it in the cut
+    // a tab lifts the cutter on the passes through it: count the lifts while cutting
+    let lifts = |out: &putiacnc_core::Output| out.moves.iter().filter(|m| m.op == cut_out && m.cut && m.to[2] > m.from[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6).count();
+    let before = lifts(&out);
+    // the middle of the Part's top edge, away from its two tabs, where the turned instance places it
+    let at = parts::to_world(parts::instance(a.doc.data(), turned).unwrap(), [10.0, 20.0]);
+    assert!(a.edit(None, |d| parts::add_part_tab(d, 1, outline, turned, at)));
+    frames(&mut a, &ctx, 2);
+    let out = generate(&mut a);
+    let more = lifts(&out) - before;
+    assert!(more > 0 && more % 4 == 0, "the new tab lifts the cutter on each of the four placements alike: {before} → {}", lifts(&out));
+    assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).ops[cut_out].p.tab_pts.as_ref().map(|v| v.len()), Some(3 * 4));
+
+    // 4. the pocket feature, picked on the mirrored instance and detached from its operation: no instance pockets it any more
+    let mirrored = 8u64;
+    let pocket = 2u64;
+    let wp = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), pocket, mirrored).unwrap(), 0.5).unwrap();
+    assert_eq!(a.pick_shape(wp, tol), Some(pocket));
+    a.doc.set_selection(BTreeSet::from([pocket]));
+    let steps = a.doc.history().undo.len();
+    assert!(a.edit(None, |d| putiacnc_core::deps::detach(d, &BTreeSet::from([pocket]), 2)));
+    assert_eq!(a.doc.history().undo.len(), steps + 1);
+    let out = generate(&mut a);
+    let pocket_op = a.doc.data().ops.iter().position(|o| o.id == 2).unwrap();
+    assert!(!out.moves.iter().any(|m| m.op == pocket_op && m.cut), "nothing pocketed");
+    a.do_undo();
+    let out = generate(&mut a);
+    assert!(out.moves.iter().any(|m| m.op == pocket_op && m.cut), "undo brings the pockets back");
+    frames(&mut a, &ctx, 2);
 }

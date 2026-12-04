@@ -76,6 +76,7 @@ fn compare_with_tolerance(name: &str, units: Units, lines: &[String], want: &str
 #[test] fn vbit_profile() { check("vbit_profile", Units::Metric); }
 #[test] fn two_ops_toolchange() { check("two_ops_toolchange", Units::Metric); }
 #[test] fn imperial_center() { check("imperial_center", Units::Imperial); }
+#[test] fn flute_column() { check("flute_column", Units::Metric); }
 
 #[test]
 fn rejects_other_files() {
@@ -416,8 +417,14 @@ mod matrix {
             // shape, not the old fraction, decides where the cut begins)
             Case { slug: "opt-mirror-start", make: mirror_start, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             // three-step-workflow phase 0: a 2 x 2 live grid array of a rectangle with a profile (evenly spaced tabs) and a pocket;
-            // the second column is mirrored left to right, so `arrays::expand` pins both the tab and the start-point mirroring
+            // the second column is mirrored left to right, so `expand::for_cutting` pins both the tab and the start-point mirroring
             Case { slug: "live-array", make: live_array, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // three-step-workflow phase 7: `parts.project.json`, a linked Part (profile with two manual tabs, a pocket, two holes) placed
+            // three times (as drawn, turned 90 degrees, mirrored) with the first in a live 1 x 2 grid: four placements cut as shapes
+            Case { slug: "parts", make: |_| load("parts"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // three-step-workflow phase 11: operations by layer. A profile cuts the "Cut out" layer: two rectangles on it that are linked to
+            // nothing, and a third also linked to the profile by hand (cut once); a pocket on a circle by its link only
+            Case { slug: "opt-layer-op", make: |_| layer_op(true), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
         ]
     }
 
@@ -459,6 +466,15 @@ mod matrix {
     #[test] fn golden_opt_corners_tbone() { check_case("opt-corners-tbone"); }
     #[test] fn golden_opt_mirror_start() { check_case("opt-mirror-start"); }
     #[test] fn golden_live_array() { check_case("live-array"); }
+    #[test] fn golden_parts() { check_case("parts"); }
+    #[test] fn golden_opt_layer_op() { check_case("opt-layer-op"); }
+
+    /// Cutting by layer is the same as linking every shape of the layer by hand, byte for byte.
+    #[test] fn an_operation_by_layer_cuts_as_the_same_shapes_linked_by_hand() {
+        let by_layer = files_in(&|_| layer_op(true), &PLAIN, METRIC, NOARCS, &[ALL[0]]);
+        let by_hand = files_in(&|_| layer_op(false), &PLAIN, METRIC, NOARCS, &[ALL[0]]);
+        assert_eq!(by_layer, by_hand);
+    }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
@@ -871,7 +887,7 @@ mod matrix {
     }
 
     /// A 2 x 2 live grid of a 40 x 30 mm rectangle with a profile (four evenly spaced tabs) and a pocket, the second column mirrored
-    /// left to right, and a start point on the rectangle. The copies are made by `arrays::expand`, so the mirrored column pins that a
+    /// left to right, and a start point on the rectangle. The copies are made by `expand::for_cutting`, so the mirrored column pins that a
     /// copy's tabs and start point go with it.
     fn live_array(_: Units) -> ProjectData {
         let mut d = blank();
@@ -889,6 +905,33 @@ mod matrix {
         r.start = Some(0.1);
         d.loops.push(r);
         putiacnc_core::arrays::create(&mut d, &[0], GridArray { cols: 2, rows: 2, sx: 10.0, sy: 10.0, mir_col_x: true, ..GridArray::default() });
+        d.oid = 2; d.act = 1;
+        d
+    }
+
+    /// A 120 x 80 mm stock with a "Cut out" layer holding three 30 x 20 mm rectangles, the last also linked to the profile, and a circle
+    /// on the first layer in a pocket. With `by_layer` the profile cuts the layer (`OpParams.layers`); without, the rectangles are
+    /// linked to it by hand.
+    fn layer_op(by_layer: bool) -> ProjectData {
+        let mut d = blank();
+        d.stock.w = 120.0; d.stock.h = 80.0; d.stock.t = 6.0;
+        let t3 = tool_id(&d, "3 mm flat end mill");
+        let mut prof = shapes::default_op_params(&t3);
+        prof.kind = putiacnc_core::opkind::OpKind::Outside; prof.depth = 2.0; prof.pass_depth = Some(2.0); prof.ramp = false;
+        let mut pocket = shapes::default_op_params(&t3);
+        pocket.kind = putiacnc_core::opkind::OpKind::Pocket; pocket.depth = 1.0; pocket.pass_depth = Some(1.0); pocket.ramp = false;
+        if by_layer { prof.layers = vec![1]; }
+        d.ops.push(Operation { name: String::new(), id: 1, p: prof });
+        d.ops.push(Operation { name: String::new(), id: 2, p: pocket });
+        d.layers.push(putiacnc_core::model::Layer { id: 1, name: "Cut out".into(), color: String::new(), hidden: false, locked: false });
+        for (k, x) in [10.0, 45.0, 80.0].into_iter().enumerate() {
+            let linked = !by_layer || k == 2;
+            let mut r = shapes::new_rect([x, 10.0], [x + 30.0, 30.0], 0.0, if linked { 1 } else { 0 });
+            r.lay = Some(1);
+            d.loops.push(r);
+        }
+        d.loops.push(shapes::new_circle([60.0, 55.0], 10.0, 2));
+        putiacnc_core::ids::normalize(&mut d);
         d.oid = 2; d.act = 1;
         d
     }

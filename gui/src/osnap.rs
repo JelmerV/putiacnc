@@ -66,7 +66,13 @@ fn seg_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<[f64;
 
 /// The snap point nearest to `p` within `tol` mm, ignoring the shapes listed in `skip`
 /// (the ones being moved or edited). `stock` is the stock's width and height.
+#[cfg(test)]
 pub fn find(loops: &[LoopData], skip: &[usize], stock: (f64, f64), p: [f64; 2], tol: f64) -> Option<Hit> {
+    find_in(loops.iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, l)| l), stock, p, tol)
+}
+
+/// The snap point near `p` among `loops` (the shapes that may be snapped to) and the stock.
+pub fn find_in<'a>(loops: impl Iterator<Item = &'a LoopData>, stock: (f64, f64), p: [f64; 2], tol: f64) -> Option<Hit> {
     let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
     let mut cand: Vec<Hit> = Vec::new();
     let (w, h) = stock;
@@ -74,8 +80,7 @@ pub fn find(loops: &[LoopData], skip: &[usize], stock: (f64, f64), p: [f64; 2], 
     for q in [[w / 2.0, 0.0], [w, h / 2.0], [w / 2.0, h], [0.0, h / 2.0], [w / 2.0, h / 2.0]] { cand.push(Hit { p: q, kind: Kind::Stock }); }
     // segments close enough to the pointer, for crossings
     let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
-    for (i, l) in loops.iter().enumerate() {
-        if skip.contains(&i) { continue; }
+    for l in loops {
         let Some(b) = shapes::bbox(l) else { continue };
         if p[0] < b[0] - tol || p[0] > b[2] + tol || p[1] < b[1] - tol || p[1] > b[3] + tol {
             // the pointer is outside this shape's box: its corners and centre can still be near, a crossing cannot

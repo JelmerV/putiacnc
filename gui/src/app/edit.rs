@@ -142,7 +142,7 @@ impl App {
             if self.doc.selection().is_empty() { self.doc.set_selection(kept.into_iter().collect()); return; }
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| shapes::delete_shapes(d, &sel));
+        self.edit(None, |d| { shapes::delete_shapes(d, &sel); putiacnc_core::parts::delete_instances(d, &sel); });
         self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -239,7 +239,8 @@ impl App {
                 l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(d, g)));
                 new.push((orig, l));
             }
-            let mut fresh = std::collections::BTreeSet::new();
+            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
+            let mut fresh: std::collections::BTreeSet<u64> = putiacnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0).into_iter().collect();
             for (orig, mut l) in new {
                 let to = putiacnc_core::ids::fresh(d);
                 l.id = to;
@@ -339,21 +340,40 @@ impl App {
         self.edit(Some(label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
             shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
+            putiacnc_core::parts::mirror_instances(d, &sel, left_right);
         });
+    }
+
+    /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last
+    /// spacing; the copy becomes the selection (Modify menu, right-click menu, palette).
+    pub fn mirror_copy_selection(&mut self, left_right: bool) {
+        let sel = self.doc.selection().clone();
+        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() { return; }
+        self.canvas.rotate_mode = false;
+        let gap = if left_right { self.tools.array.gap_x } else { self.tools.array.gap_y };
+        let label = if left_right { tr("Mirror-copy left to right") } else { tr("Mirror-copy top to bottom") };
+        let fresh = self.edit(Some(label), |d| {
+            let mut f = shapes::mirror_copy_selection(d, &sel, left_right, gap);
+            f.extend(putiacnc_core::parts::mirror_copy_instances(d, &sel, left_right, gap));
+            f
+        });
+        if !fresh.is_empty() { self.doc.set_selection(fresh.into_iter().collect()); }
     }
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
     pub fn rotate_selection_by(&mut self, deg: f64) {
         if self.doc.selection().is_empty() || self.sel_locked() { return; }
         let d = self.doc.data();
-        let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| self.doc.selection().contains(&l.id))) else { return };
+        let Some(b) = putiacnc_core::parts::selection_bbox(d, self.doc.selection()) else { return };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
         let label = putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
         let sel = self.doc.selection().clone();
         self.edit(Some(&label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], deg, &tabs0);
+            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, c, deg, &tabs0);
+            putiacnc_core::parts::rotate_instances(d, &sel, c, deg);
         });
     }
 
@@ -370,7 +390,7 @@ impl App {
         if self.doc.selection().is_empty() || self.sel_locked() { return; }
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { shapes::translate(l, dx, dy); });
+        self.edit(None, |d| putiacnc_core::parts::translate_selection(d, &sel, dx, dy));
     }
 
     /// The layer a new shape goes on (none = the first layer).
@@ -379,7 +399,10 @@ impl App {
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
     pub fn loop_hidden(&self, id: u64) -> bool { self.doc.loop_hidden(id) }
     /// The shape under a point of the drawing, hidden layers left out.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> { self.doc.pick_shape(p, tol) }
+    /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+        if self.ui.canvas_policy().features { self.doc.pick_feature(p, tol) } else { self.doc.pick_shape(p, tol) }
+    }
 
     pub fn add_loop(&mut self, mut l: putiacnc_core::model::LoopData) {
         l.lay = self.new_shape_layer();
@@ -395,16 +418,21 @@ impl App {
         self.doc.set_selection([id].into_iter().collect());
     }
 
-    /// The object snap point near `p`, if object snap is on and one is close.
+    /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
+    /// (`snap.skip`) are left out; the shapes of visible placed Parts (`snap.extra`) count like any other.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
         if !self.canvas.snap.osnap_on { return None; }
-        let st = &self.doc.data().stock;
-        crate::osnap::find(&self.doc.data().loops, &self.canvas.snap.skip, (st.w, st.h), p, self.canvas.snap.tol_mm)
+        let d = self.doc.data();
+        let st = &d.stock;
+        let own = d.loops.iter().enumerate().filter(|(i, l)| !self.canvas.snap.skip.contains(i) && !d.shape_hidden(l)).map(|(_, l)| l);
+        crate::osnap::find_in(own.chain(self.canvas.snap.extra.iter()), (st.w, st.h), p, self.canvas.snap.tol_mm)
     }
 
-    pub fn snap(&self, p: [f64; 2]) -> [f64; 2] {
-        if let Some(h) = self.object_snap(p) { return h.p; }
-        self.grid_snap(p)
+    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
+    pub fn instance_snap_shapes(&self, skip: &std::collections::BTreeSet<u64>) -> Vec<putiacnc_core::model::LoopData> {
+        let d = self.doc.data();
+        d.instances.iter().filter(|i| !i.hide && !skip.contains(&i.id)).filter_map(|i| putiacnc_core::parts::part_of(d, i).map(|p| (i, p)))
+            .flat_map(|(i, p)| p.loops.iter().filter(|l| !l.hide).map(move |l| putiacnc_core::parts::shape_world(i, l))).collect()
     }
 
     pub fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
@@ -473,5 +501,28 @@ mod duplicate_tests {
         a.nudge(5.0,0.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
         assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
+    }
+
+    #[test]
+    fn mirror_copy_places_the_copy_at_the_array_spacing_selects_it_and_undoes_in_one_step() {
+        let ctx = eframe::egui::Context::default();
+        let mut a = App::new(None);
+        a.edit(None, |d| d.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)]);
+        let orig = a.doc.data().loops[0].id;
+        a.doc.set_selection([orig].into_iter().collect());
+        a.tools.array.gap_x = 7.0;
+        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
+        assert_eq!(a.doc.data().loops.len(), 2);
+        let copy = a.doc.data().loops[1].id;
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
+        assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap(), [37.0, 20.0, 57.0, 60.0]);
+        a.run_action(&ctx, crate::app::actions::ActionId::Undo);
+        assert_eq!(a.doc.data().loops.len(), 1, "one undo step takes the copy away");
+        // a locked selection: the action is greyed out and makes nothing
+        a.edit(None, |d| d.loops[0].lock = true);
+        a.doc.set_selection([orig].into_iter().collect());
+        assert!((crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a).is_some());
+        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyY);
+        assert_eq!(a.doc.data().loops.len(), 1);
     }
 }

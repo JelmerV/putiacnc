@@ -178,6 +178,16 @@ pub(super) fn imports_section(ui: &mut Ui, d: &mut putiacnc_core::model::Project
                 return;
             }
             let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g.id))) else { return };
+            // Convert to Part: the drawing becomes a Part named after its file, with one instance where it is
+            ui.horizontal(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
+                if ui.add_enabled(!lock_now, egui::Button::new(tr("Convert to Part"))).on_disabled_hover_text(tr("The drawing is locked: unlock it first"))
+                    .tip(tr("The drawing becomes a part: duplicate or mirror it, and every copy changes when the part is edited")).clicked() {
+                    let sel: std::collections::BTreeSet<u64> = d.loops.iter().filter(|l| l.grp == Some(g.id)).map(|l| l.id).collect();
+                    let name = std::path::Path::new(&g.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| g.name.clone());
+                    if putiacnc_core::parts::make_part(d, &sel, &name).is_some() { *changed = true; }
+                }
+            });
             if let Some(nb) = placement_fields(ui, egui::Id::new(("grp", g.id)), b, zero, false, lock_now) {
                 let new = [nb[0], nb[1], nb[0] + nb[2], nb[1] + nb[3]];
                 let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
@@ -363,14 +373,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
         let has_model = d.relief.is_some();
         // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
-        let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo")];
+        let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo"), tr("Flute")];
         let mut button = |ui: &mut Ui, i: usize| {
-            let (icon, kind, _) = [(Icon::Profile, OpKind::Outside, has_sel), (Icon::Pocket, OpKind::Pocket, has_sel), (Icon::VCarve, OpKind::VCarve, has_sel), (Icon::Drill, OpKind::Drill, has_sel), (Icon::Inlay, OpKind::Inlay, has_sel), (Icon::Pen, OpKind::Draw, has_sel), (Icon::Relief, OpKind::Relief, has_model), (Icon::VCarve, OpKind::Photo, has_model)][i];
+            let (icon, kind, _) = [(Icon::Profile, OpKind::Outside, has_sel), (Icon::Pocket, OpKind::Pocket, has_sel), (Icon::VCarve, OpKind::VCarve, has_sel), (Icon::Drill, OpKind::Drill, has_sel), (Icon::Inlay, OpKind::Inlay, has_sel), (Icon::Pen, OpKind::Draw, has_sel), (Icon::Relief, OpKind::Relief, has_model), (Icon::VCarve, OpKind::Photo, has_model), (Icon::Flute, OpKind::Flute, has_sel)][i];
             let tip = match i {
                 4 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
                 5 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
                 6 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
                 7 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
+                8 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
             // greyed out with the reason: nothing selected, no model or picture, or no cutter that can do it
@@ -393,7 +404,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let fold_w = if d.ops.is_empty() { 0.0 } else { 22.0 };
         let group_fits = |r: std::ops::Range<usize>, reserve: f32| widths[r].iter().map(|w| w + sp).sum::<f32>() + reserve <= avail + 6.0;
         // the usual two lines; when either does not fit, all eight buttons are packed line by line instead (full lines first, the last one partly filled)
-        let groups: Vec<(std::ops::Range<usize>, bool)> = if group_fits(0..4, fold_w) && group_fits(4..8, 0.0) { vec![(0..4, true), (4..8, false)] } else { vec![(0..8, true)] };
+        let groups: Vec<(std::ops::Range<usize>, bool)> = if group_fits(0..4, fold_w) && group_fits(4..9, 0.0) { vec![(0..4, true), (4..9, false)] } else { vec![(0..9, true)] };
         for (group, with_fold) in groups {
             let reserve = if with_fold { fold_w } else { 0.0 };
             let mut lines: Vec<Vec<usize>> = vec![vec![]];
@@ -477,6 +488,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let mut act_remove: Option<usize> = None;
         let mut act_move: Option<(usize, i32)> = None;
         let mut act_use: Option<(i64, shapes::Membership)> = None;
+        // the manual tabs the Parts hold for an operation: cleared (None) or seeded with n evenly spaced tabs per shape
+        let mut part_tabs_act: Option<(i64, Option<usize>)> = None;
         // the eye: Some((id, only)) toggles that operation in the 3D preview; with Alt it is shown alone
         let mut act_eye: Option<(i64, bool)> = None;
         let hidden_now = d.hidden_ops.clone();
@@ -484,7 +497,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let sel_ops: std::collections::HashSet<i64> = if sel.is_empty() {
             std::collections::HashSet::new()
         } else {
-            d.loops.iter().filter(|l| sel.contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect()
+            d.loops.iter().chain(d.parts.iter().flat_map(|p| p.loops.iter())).filter(|l| sel.contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect()
         };
         let hi_ids: Vec<i64> = d.ops.iter().filter(|o| sel_ops.contains(&o.id)).map(|o| o.id).collect();
         let hi_key = egui::Id::new("op_highlight_prev");
@@ -503,9 +516,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             match ui.data(|x| x.get_temp::<(u64, std::sync::Arc<Vec<(usize, usize)>>)>(cid)) {
                 Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
                 _ => {
+                    // the shapes as they are cut: live-array copies and every placement of a Part count
+                    let cut = putiacnc_core::expand::cutting(d);
                     let counts: Vec<(usize, usize)> = d.ops.iter().map(|o| {
-                        let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
-                        let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
+                        let n = putiacnc_core::model::ProjectData::object_count(cut.loops.iter().filter(|l| l.uses_operation(o.id)));
+                        let nh = putiacnc_core::model::ProjectData::object_count(cut.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
                         (n, nh)
                     }).collect();
                     let arc = std::sync::Arc::new(counts);
@@ -622,6 +637,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             if collapsed.contains(&id) { ui.add_space(2.0); } else { ui.spacing_mut().item_spacing.y = 0.0; }
             if !collapsed.contains(&id) {
             let loops = &d.loops;
+            // the shapes of Parts: features that operations attach to like shapes
+            let features: Vec<&putiacnc_core::model::LoopData> = d.parts.iter().flat_map(|p| p.loops.iter()).collect();
+            let held_tabs = putiacnc_core::parts::part_tab_count(d, id);
             let stock_t = d.stock.t;
             // a relief follows the model's height until a depth is typed in
             if opkind::depth_follows_model(&d.ops[i].p) {
@@ -632,6 +650,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
             let main_stock = d.stock.clone();
             let pstatus = putiacnc_core::op_presets::status(&d.ops[i], &presets, d);
+            // the length a flute's previews show: its longest path
+            let flute_len = putiacnc_core::flute::longest_path(d, id);
+            // the layers, for cutting a whole layer (phase 11): id and name
+            let layer_names: Vec<(i64, String)> = d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
+            // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
+            let by_layer: Vec<u64> = if d.ops[i].p.layers.is_empty() { vec![] } else { d.loops.iter().filter(|l| !l.uses_operation(id) && d.op_cuts(&d.ops[i], l)).map(|l| l.id).collect() };
             let o = &mut d.ops[i];
             // one card with the header: the same colour all round, flat where the two meet
             let card_col = if card_hdr.1 { card_hdr.2 } else { card_hdr.2.gamma_multiply(0.66) };
@@ -648,17 +672,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 let p = &mut o.p;
                 if opkind::shows(p.kind, Setting::Shapes, p) {
                     rec(Setting::Shapes);
-                    let mine = loops.iter().filter(|l| l.uses_operation(id)).count();
-                    let shared = loops.iter().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
-                    let to_add = loops.iter().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
-                    let to_remove = loops.iter().any(|l| sel.contains(&l.id) && l.uses_operation(id));
+                    let all = || loops.iter().chain(features.iter().copied());
+                    let mine = all().filter(|l| l.uses_operation(id)).count() + by_layer.len();
+                    let shared = all().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
+                    let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
+                    let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
                     if shared>0 {ui.weak(tr_n(shared as u64,"{n} shared shape: edits update every linked operation","{n} shared shapes: edits update every linked operation"));}
                     ui.push_id(("membership", id), |ui| { ui.horizontal(|ui| {
-                        ui.weak(tr_n(mine as u64, "{n} shape", "{n} shapes"));
+                        // as they are cut: every placement of a Part and every live-array copy counts
+                        ui.weak(tr_n(op_counts[i].0 as u64, "{n} shape", "{n} shapes"));
                         ui.menu_button(tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id).collect(); ui.close_menu();
+                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).chain(by_layer.iter().copied()).collect(); ui.close_menu();
                             }
                             ui.separator();
                             for (label, enabled, action) in [
@@ -670,7 +696,30 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             }
                             ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
                             ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));
+                            ui.separator();
+                            // operations by layer: everything on a ticked layer is cut too, also what is drawn on it later
+                            ui.menu_button(tr("Cut whole layers"), |ui| {
+                                for (lid, name) in &layer_names {
+                                    let mut on = p.layers.contains(lid);
+                                    if ui.checkbox(&mut on, name.as_str()).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
+                                        if on { p.layers.push(*lid); p.layers.sort_unstable(); } else { p.layers.retain(|x| x != lid); }
+                                        changed = true;
+                                    }
+                                }
+                            });
                         });
+                    }); });
+                }
+                if opkind::shows(p.kind, Setting::Layers, p) {
+                    rec(Setting::Layers);
+                    ui.push_id(("by_layer", id), |ui| { ui.horizontal_wrapped(|ui| {
+                        ui.weak(tr("Also cuts layers:")).on_hover_text(tr("Every shape on these layers is cut by this operation, once, whether it is linked or not"));
+                        let mut gone = None;
+                        for lid in p.layers.iter() {
+                            let name = layer_names.iter().find(|(x, _)| x == lid).map(|(_, n)| n.clone()).unwrap_or_else(|| tr("(deleted layer)").to_string());
+                            if ui.small_button(format!("{name} ×")).on_hover_text(tr("Stop cutting this layer (shapes linked by hand stay)")).clicked() { gone = Some(*lid); }
+                        }
+                        if let Some(g) = gone { p.layers.retain(|x| *x != g); changed = true; }
                     }); });
                 }
                 let sp = ui.spacing().item_spacing.x;
@@ -1357,6 +1406,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
                     crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
                 }
+                if opkind::shows(k, Setting::FluteProfile, p) {
+                    ui.add_space(4.0);
+                    rec(Setting::FluteProfile);
+                    let pass = p.pass_depth.or_else(|| tool_pd_of(&tools, &p.tool)).unwrap_or(dflt(k, Setting::PassDepth));
+                    changed |= super::flutecard::profile(ui, id, p, flute_len, pass, l1, sp);
+                }
                 ui.add_space(2.0);
                 if opkind::shows(k, Setting::Tabs, p) {
                     rec(Setting::Tabs);
@@ -1370,11 +1425,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             let (c, _) = crate::zoomcard::seg2(ui, [tr("Automatic"), tr("Manual")], ["", tr("Starts from the evenly spaced tabs, which you can then move, add or remove")], manual as usize);
                             if c == Some(0) && manual {
                                 p.tab_pts = None;
+                                part_tabs_act = Some((id, None));
                                 if *tab_edit == Some(id) { *tab_edit = None; }
                                 changed = true;
                             }
                             if c == Some(1) && !manual {
-                                p.tab_pts = Some(shapes::auto_tabs(loops, id, p.tab_n.unwrap_or(dflt(k, Setting::TabCount)).round().max(1.0) as usize));
+                                let n = p.tab_n.unwrap_or(dflt(k, Setting::TabCount)).round().max(1.0) as usize;
+                                p.tab_pts = Some(shapes::auto_tabs(loops, id, n));
+                                // the Parts' shapes start from evenly spaced tabs too, held by the Part for every instance
+                                part_tabs_act = Some((id, Some(n)));
                                 changed = true;
                             }
                         });
@@ -1426,10 +1485,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                     *tab_edit = if editing { None } else { Some(id) };
                                     d.act = id;
                                 }
-                                ui.weak(tr_n(tp.len() as u64, "{n} tab", "{n} tabs"));
+                                ui.weak(tr_n((tp.len() + held_tabs) as u64, "{n} tab", "{n} tabs"));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     ui.add_space(6.0);
-                                    if !tp.is_empty() && ui.button(tr("Clear")).tip(tr("Remove all tabs of this operation")).clicked() { tp.clear(); changed = true; }
+                                    if (!tp.is_empty() || held_tabs > 0) && ui.button(tr("Clear")).tip(tr("Remove all tabs of this operation")).clicked() { tp.clear(); part_tabs_act = Some((id, None)); changed = true; }
                                 });
                             });
                         }
@@ -1453,6 +1512,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if r.clicked() { adv = !adv; crate::widgets::set_op_advanced(ui.ctx(), adv); }
                     adv
                 };
+                if row_on(p, Setting::FlutePattern, &tools, adv) {
+                    rec(Setting::FlutePattern);
+                    let t0 = tools.iter().find(|t| t.id == p.tool);
+                    changed |= super::flutecard::pattern(ui, id, p, t0, flute_len, l1, sp);
+                }
                 if row_on(p, Setting::FlatStock, &tools, adv) {
                     let tip = tr("Sideways stock the end mill leaves for the V-bit to finish along the sloped walls.");
                     let mut stock = p.vcarve_wall_stock();
@@ -1713,6 +1777,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         }
         eye_out = act_eye;
         if let Some((id, action)) = act_use { changed |= shapes::edit_operation_shapes(d, sel, id, action); }
+        if let Some((id, seed)) = part_tabs_act {
+            changed |= putiacnc_core::parts::clear_part_tabs(d, id);
+            if let Some(n) = seed { changed |= putiacnc_core::parts::seed_part_tabs(d, id, n); }
+        }
         if let Some((id, a)) = preset_act {
             let name = d.ops.iter().find(|o| o.id == id).and_then(|o| o.p.preset.clone());
             match a {

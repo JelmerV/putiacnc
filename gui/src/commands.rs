@@ -108,4 +108,10 @@ mod tests {
         let why = |id| (actions::action(id).why)(&app);
         assert!(why(ActionId::MirrorX).is_some() && why(ActionId::AddPocket).is_some() && why(ActionId::Stock).is_none());
     }
+
+    #[test]
+    fn every_action_but_the_palette_itself_is_in_the_palette() {
+        let missing: Vec<ActionId> = ACTIONS.iter().filter(|a| a.palette.is_none() && a.id != ActionId::Palette).map(|a| a.id).collect();
+        assert!(missing.is_empty(), "no palette words: {missing:?}");
+    }
 }

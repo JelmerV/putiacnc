@@ -98,14 +98,15 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, edit_ver: u64, changed: &mut bo
                     }
                 });
             });
+            // the operations that cut the whole layer (Edit shapes… → Cut whole layers on their cards)
+            let feeds: Vec<String> = d.ops_cutting_layer(l.id).into_iter().map(putiacnc_core::objects::operation_name).collect();
+            if !feeds.is_empty() {
+                ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut by {ops}", &[("ops", &feeds.join(", "))])).weak().small()).wrap(true))
+                    .on_hover_text(tr("These operations cut every shape on this layer, also the ones drawn on it later"));
+            }
         });
     }
-    if let Some(id) = remove {
-        for l in d.loops.iter_mut().filter(|l| l.lay == Some(id)) { l.lay = None; }
-        d.layers.retain(|x| x.id != id);
-        if d.active_layer == id { d.active_layer = 0; }
-        *changed = true;
-    }
+    if let Some(id) = remove { *changed |= d.remove_layer(id); }
     if d.layers.iter().any(|l| l.hidden) { ui.add(egui::Label::new(egui::RichText::new(tr("A hidden layer is still cut by the operations that use its shapes.")).weak().small()).wrap(true)); }
 }
 

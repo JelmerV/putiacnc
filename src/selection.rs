@@ -5,6 +5,33 @@ use crate::model::ProjectData;
 use crate::shapes::GroupCopies;
 use std::collections::BTreeSet;
 
+/// What a selected id stands for. Shapes, Parts' shapes and instances share one id space (`ids::all_ids`), so the selection
+/// (`Document::selection`) holds plain ids and the kind of each follows from the project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SelItem {
+    /// A top-level shape, by id.
+    Shape(u64),
+    /// A whole placed instance, by id: Design, and Operations with Arrange on.
+    Instance(u64),
+    /// A shape inside a Part, by the Part's and the shape's ids: Operations picking and in-place Part editing.
+    PartShape { part: u64, shape: u64 },
+}
+
+impl SelItem {
+    /// The id the selection holds for it.
+    pub fn id(self) -> u64 { match self { SelItem::Shape(id) | SelItem::Instance(id) => id, SelItem::PartShape { shape, .. } => shape } }
+}
+
+/// What the selected id `id` stands for, or `None` when nothing in the project has it.
+pub fn item(d: &ProjectData, id: u64) -> Option<SelItem> {
+    if d.loops.iter().any(|l| l.id == id) { return Some(SelItem::Shape(id)); }
+    if d.instances.iter().any(|i| i.id == id) { return Some(SelItem::Instance(id)); }
+    d.parts.iter().find(|p| p.loops.iter().any(|l| l.id == id)).map(|p| SelItem::PartShape { part: p.id, shape: id })
+}
+
+/// The items of a selection, in id order; ids nothing has are left out.
+pub fn items(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<SelItem> { sel.iter().filter_map(|&id| item(d, id)).collect() }
+
 fn loops_of<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
     d.loops.iter().filter(|l| sel.contains(&l.id))
 }
@@ -221,5 +248,27 @@ mod precision_tests {
         let layer=d.add_layer("hidden"); d.layer_mut(layer).unwrap().hidden=true; d.loops[3].lay=Some(layer);
         assert_eq!(pick_stack(&d,[20.0,20.0],1.0),vec![two,one]);
         assert!(pick_stack(&d,[200.0,200.0],1.0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sel_item_tests {
+    use super::*;
+    use crate::shapes::{blank_project, new_rect};
+
+    #[test]
+    fn a_selected_id_says_what_it_is() {
+        let mut d = blank_project().data;
+        d.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        d.loops.push(new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0));
+        crate::ids::normalize(&mut d);
+        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        let inst = crate::parts::make_part(&mut d, &BTreeSet::from([b]), "").unwrap();
+        let part = d.parts[0].id;
+        assert_eq!(item(&d, a), Some(SelItem::Shape(a)));
+        assert_eq!(item(&d, inst), Some(SelItem::Instance(inst)));
+        assert_eq!(item(&d, b), Some(SelItem::PartShape { part, shape: b }));
+        assert_eq!(item(&d, part), None, "a Part itself is not selected, its instances are");
+        assert_eq!(items(&d, &BTreeSet::from([a, b, inst, 99_999])).iter().map(|i| i.id()).collect::<Vec<_>>(), vec![a, b, inst]);
     }
 }

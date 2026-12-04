@@ -14,6 +14,15 @@ fn project() -> ProjectData {
     d
 }
 
+/// A Part of one circle, id `id`, and an instance of it, `id + 2`.
+fn part_with_instance(d: &mut ProjectData, id: u64) {
+    let mut l = shapes::new_circle([0.0, 0.0], 5.0, 0);
+    l.id = id + 1;
+    d.parts.push(PartDef { id, name: format!("Part {id}"), loops: vec![l], ..PartDef::default() });
+    d.instances.push(PartInstance { id: id + 2, part: id, x: 50.0, y: 50.0, ..PartInstance::default() });
+    d.sid = d.sid.max(id + 2);
+}
+
 type FieldEdit = (&'static str, Kind, fn(&mut ProjectData));
 
 /// Every compared field of `ProjectData`, once, with an edit that changes only that field and the part it belongs to.
@@ -26,7 +35,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
     // Every field of ProjectData, named. The `_` ones are not compared by the history.
     let ProjectData {
         stock: _, job: _, machine: _, ops: _, tools: _, loops: _, groups: _, clamps: _, backdrop: _, relief: _, notes: _,
-        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _, sid: _,
+        act: _, oid: _, hidden_ops: _, layers: _, active_layer: _, arrays: _, parts: _, instances: _, sid: _,
     } = &d;
 
     vec![
@@ -40,6 +49,10 @@ fn one_field_edits() -> Vec<FieldEdit> {
             d.arrays.push(GridArray { id: 1, ..GridArray::default() });
             if let Some(l) = d.loops.first_mut() { l.arr = Some(1); }
         }),
+        // a Part is kept only while one of its instances is (`parts::repair_refs`), and an instance needs its Part: each edit makes
+        // both, with its own ids, so the two compose in the restore test below
+        ("parts", Kind::Drawing, |d| part_with_instance(d, 100)),
+        ("instances", Kind::Drawing, |d| part_with_instance(d, 200)),
         ("backdrop", Kind::Drawing, |d| {
             d.backdrop = Some(Backdrop {
                 name: "photo.png".into(), x: 0.0, y: 0.0, w: 100.0, aspect: 0.5, opacity: 0.4, visible: true, locked: false,
@@ -88,7 +101,7 @@ fn doc() -> Document {
 #[test]
 fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
-    assert_eq!(covered.len(), 15, "one edit per compared field: loops, groups, layers, active_layer, arrays, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
+    assert_eq!(covered.len(), 17, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
     assert_eq!(view_edits().len(), 3, "and one per view field: act, hidden_ops, sid");
 
     for (name, kind, edit) in one_field_edits() {
