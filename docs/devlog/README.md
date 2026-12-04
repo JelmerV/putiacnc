@@ -14,6 +14,7 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | [`three-step-workflow/`](three-step-workflow/README.md) | The document underneath (stable shape ids, `Document` in core with no `&mut ProjectData` accessor), then the three-step UI (`Design` / `Operations` / `Export` and topbar Undo/Redo in the header bar, paused sketching generation, pick-safe Operations, one action list, operation cards from the core), then Mirror-copy and linked Parts (`PartDef` + `PartInstance`, in-place edit, one expansion with live arrays); operations by layer optional | proposed 2026-12-01, updated 2026-12-02 | phases 0–1 done; phase 2 written on `feat/three-step-phase2` | | [`spec.md`](three-step-workflow/spec.md) |
 | [`vcarve/`](vcarve/README.md) | Floor eligibility, pass depth, segment Voronoi carving and residual floor coverage | 2026-12-03 | phases 1–3 | | [Phase 1](vcarve/phase-1-baseline.md) |
 | [`extensible-architecture/`](extensible-architecture/README.md) | Extending PutiaCNC without a second architecture: a typed reversible edit journal instead of undo snapshots, explicit tool/canvas tool/importer/generator/check/overlay registries, dependency-driven generators, typed operation payloads on the existing `OpKind` table, compatibility isolated at the persistence boundary, the independent G-code reader as a crate boundary | proposed 2026-12-03 | proposed; blocked on the three-step sprint (phase 2 on `feat/three-step-phase2`) | | [`spec.md`](extensible-architecture/spec.md) |
+| [`toolpath-architecture-followup/`](toolpath-architecture-followup/README.md) | Hardening the merged medial-axis V-carve with analytical, replayed-G-code tests, then a curve representation that keeps circular arcs through import, design editing and selected CAM operations: the optional medial graph seam, strategy descriptors and typed notes, restricted strategy context and cache dependencies, curve primitives and bounded flattening, curve-aware DXF/SVG import and one authoritative geometry, a native arc pilot through the existing pipeline, and a geometry-kernel decision gate | proposed 2026-12-03; baseline `4740b6b` | proposed; phase 0–1 next, phases 3–4 land with the three-step and extensible-architecture sprints, phase 6c waits for stable `Document`/Parts, phase 7 for Bore | | [`spec.md`](toolpath-architecture-followup/spec.md) |
 
 The sprint on the architecture's pluggability is [`toolpath-pipeline/`](toolpath-pipeline/README.md): the toolpath stage's
 strategies and dressups. Plugin systems that run user code (Rhai post handlers, generator scripts) build on it and on the post sprint's
@@ -23,6 +24,13 @@ sprint ([`three-step-workflow/`](three-step-workflow/README.md)) builds on both 
 `toolpath-pipeline` 0–5); its spec says why. The sprint after it,
 [`extensible-architecture/`](extensible-architecture/README.md), makes extension points explicit on top of the same `Document`,
 registries and settings table; it starts from `main` once the three-step sprint has finished, one phase per session.
+
+[`toolpath-architecture-followup/`](toolpath-architecture-followup/README.md) continues the V-carve work from `main` at `4740b6b`
+without a second architecture. Phase 0 changes no production behaviour, phase 1 is the only recommended immediate V-carve-specific
+work, and the curve-preserving geometry (phases 5 onward) proceeds separately from the document and settings migrations. Phases 3–4
+are contribution checklists for the three-step and extensible-architecture sprints, phase 6c waits for stable `Document`/Parts
+contracts and phase 7 for the toolpath-pipeline Bore phase; it starts from `main` (or the assigned integration branch), one phase
+per session.
 
 ## Writing an entry
 
