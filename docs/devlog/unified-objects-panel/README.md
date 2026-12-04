@@ -6,8 +6,8 @@ Merges the separate **Layers** and **Objects** sections in the left sidebar into
 
 | Phase | What it did | PR | Gate | Status |
 |---|---|---|---|---|
-| 1: Core tree model and bug fixes | Flat-virtualizable `objects::Tree`, explicit cross-layer group API, `object_count` & import naming fixes, hidden-object export warning | | Core tests, `tests/layers.rs`, golden unchanged | in progress |
-| 2: Unified Objects panel | Expandable layer/object tree in left panel, distinct active-layer indicator, geometry icons, drag-and-drop, context menus, cross-layer group dialog, screenshot verification | | Workspace tests, `disabled_lint`, `i18n`, perf check, visual screenshot review | open |
+| [1: Core tree model and bug fixes](phase-1-core.md) | Flat-virtualizable `objects::Tree`, explicit cross-layer group API, `object_count`/`unit_count_of` & import naming fixes, hidden-object export warning | | Core tests, `tests/layers.rs`, golden unchanged | done |
+| [2: Unified Objects panel](phase-2-gui.md) | Expandable layer/object tree in left panel, distinct active-layer indicator, geometry icons, drag-and-drop, context menus, cross-layer group dialog, screenshot verification | | Workspace tests, `disabled_lint`, `i18n`, perf check, visual screenshot review | done |
 
 ## Decisions
 
