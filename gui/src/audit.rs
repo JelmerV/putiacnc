@@ -309,7 +309,7 @@ fn long_names_do_not_run_out_of_the_panels() {
         for (sw, sh) in [(1500.0, 1000.0), (1354.0, 640.0)] {
             let mut a = project();
             if tname == "ops" { a.ui.step = crate::app::Step::Operations; } else { a.ui.show_export_tab(tab); }
-            a.doc.set_name(&long);
+            a.doc.set_path(format!("{long}.putia"));
             a.edit(None, |d| { d.groups.push(putiacnc_core::model::ShapeGroup { id: 77, name: long.clone(), locked: false, text: None }); });
             a.edit(None, |d| { for l in d.loops.iter_mut() { l.grp = Some(77); } });
             a.edit(None, |d| { for t in d.tools.iter_mut() { t.name = long.clone(); } });
@@ -327,7 +327,7 @@ fn long_names_do_not_run_out_of_the_panels() {
             for t in texts(&out.shapes) {
                 // Export has no left panel: the 3D view's hint line starts at the window edge there
                 if tname == "ops" && t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
-                // (the project name field and a ruler's number are clipped by design, and the G-code view scrolls)
+                // (a ruler's number is clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty() || t.clip.width() < 1.0 || t.rect.min.y < 70.0 || t.text.starts_with('(') || t.text.parse::<f64>().is_ok() { continue; }
                 if t.rect.max.x > t.clip.max.x + 0.75 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} runs out of its panel ({:.0} > {:.0})", t.text.chars().take(40).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x, t.clip.max.x)); }
             }

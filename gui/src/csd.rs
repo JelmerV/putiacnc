@@ -155,14 +155,18 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     }
     let room = steps.min.x - GAP - (x + GAP);
     if name_on && room >= name_min {
-        let name = if app.doc.file().name.trim().is_empty() { tr("Untitled") } else { app.doc.file().name.trim() };
+        let name = app.file_name();
         let title = format!("{}{}", name, if app.doc.dirty() { " •" } else { "" });
         let font = egui::TextStyle::Body.resolve(ui.style());
         let mut job = egui::text::LayoutJob::single_section(title, egui::TextFormat { font_id: font, color: ui.visuals().strong_text_color(), ..Default::default() });
         job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
         let g = ui.painter().layout_job(job);
         let at = Pos2::new(x + GAP, rect.center().y - g.size().y / 2.0);
-        out.name = Some(Rect::from_min_size(at, g.size()));
+        let name_rect = Rect::from_min_size(at, g.size());
+        out.name = Some(name_rect);
+        if g.elided {
+            ui.interact(name_rect, egui::Id::new("header_filename"), Sense::hover()).on_hover_text(name);
+        }
         ui.painter().galley(at, g, ui.visuals().strong_text_color());
     }
 
@@ -310,7 +314,7 @@ mod header_tests {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
         app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
-        app.doc.set_name("A sign with a rather long project name");
+        app.doc.set_path("A sign with a rather long project name.putia".into());
         app.ui.step = step;
         for n in 0..3 {
             if step == Step::Operations { app.tp.state.gen_pending = true; }

@@ -362,7 +362,7 @@ impl App {
         self.schedule_generation(ctx, busy);
         if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
 
-        let title = format!("{}{} - PutiaCNC", self.doc.file().name, if self.doc.dirty() { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.file_name(), if self.doc.dirty() { " *" } else { "" });
         if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.ui.last_title = title;

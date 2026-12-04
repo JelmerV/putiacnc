@@ -101,7 +101,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
     if app.tp.export.export_job.is_some() { app.poll_export(); }
     if !app.ui.win.export { return; }
-    let name = if app.doc.file().name.trim().is_empty() { "output".to_string() } else { app.doc.file().name.trim().to_string() };
+    let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {

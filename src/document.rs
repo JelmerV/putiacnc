@@ -99,14 +99,6 @@ impl Document {
         snap
     }
 
-    /// Renames the project (the name is saved, but is not part of an undo step).
-    pub fn set_name(&mut self, name: &str) {
-        if self.file.name != name {
-            self.file.name = name.to_string();
-            self.modified = true;
-        }
-    }
-
     fn bump(&mut self) {
         self.edit_ver = self.edit_ver.wrapping_add(1);
         self.edit_snap = None;
