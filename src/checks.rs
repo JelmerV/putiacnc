@@ -364,6 +364,9 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 /// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
 /// first point of the first shape concerned (mm, stock coordinates).
 pub fn drawing(d: &ProjectData) -> Vec<Finding> {
+    // the shapes as they are cut: live-array copies and the shapes of placed Part instances count, skipped instances do not
+    let cut = crate::expand::cutting(d);
+    let d: &ProjectData = &cut;
     let mm = |l: &crate::model::LoopData| l.pts.get(..2).map_or([0.0; 3], |p| [p[0] as f64 / S, p[1] as f64 / S, 0.0]);
     let finding = |kind: Kind, op: Option<usize>, at: [f64; 3], count: usize, msg: String| Finding { kind, op, mv: None, at, count, msg, clamps: vec![] };
     let mut out = Vec::new();

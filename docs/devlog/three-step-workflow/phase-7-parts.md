@@ -136,10 +136,29 @@ copies and exports.
 
 ## Verification
 
-VERIFICATION
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: clean.
+- `cargo test --locked --workspace --no-fail-fast`: 1262 passed, 15 ignored, 1 failed: `tests/hostile.rs`, seed 134. The new
+  fixture in `tests/data/` shifts which project each seed picks, and seed 134 now sets `dSo = 1e300` on `relief-ledges`. That
+  overflowed `relief::detail_lines` (`j + step_cells`), a bug that was already there. `finish_lines` had the same flaw, with
+  `usize::MAX as i64` going negative, which would loop forever. Both now saturate and stop at the last row. A unit test
+  (`a_step_wider_than_the_field_cuts_the_first_and_last_rows_only`) covers them, and `hostile_values_in_sample_projects` passes.
+- Goldens: `cargo test --test golden` (60 cases) passes, and `git diff --stat origin/main -- tests/golden tests/data` shows only the
+  new `tests/golden/parts/` and `tests/data/parts.project.json`. Every existing snapshot is byte-identical.
+- CLI: `putia-gcode tests/data/parts.project.json` exits 0 with no `note:` line (801 lines, 3383.8 mm of cutting, 3.2 min).
+  Operation 1 has two passes for each of the four placements.
+- Screenshots (`scripts/shot.sh` on the fixture):
+  - Design: the four placements drawn dashed: the grid pair, the turned one and the mirrored one, with the pocket on the mirrored
+    side.
+  - Operations: the profiles with their tabs, the pockets and the holes cut on every placement, the start-point arrows running the
+    mirrored profile in the climb direction.
+
+  The first Design shot showed "Operation 1 has no shapes" for all three operations: `checks::drawing` counted top-level shapes
+  only. It now reads `expand::cutting`, tested by `design_counts_the_shapes_of_placed_parts_as_shapes_of_their_operations`.
 
 ## Open problems carried forward
 
 - No interface for Parts yet: Make Part, the Objects & Parts list, Skip cutting and the edit mode are phase 8. Picking an instance
   on the canvas, and tabs and start points on placed instances, are phase 9.
 - The "every instance skipped" drawing check waits for the Skip cutting control (phase 8).
+- The operation cards count top-level shapes and tabs only ("0 shapes", "0 tabs" for an operation on a Part): phase 9, with the
+  picking of Part features.

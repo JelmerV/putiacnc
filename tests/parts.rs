@@ -247,3 +247,16 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     assert_eq!(changes::label(&g0, &f), "Make Part");
     let _ = (PartInstance::default(), TabPt { s: 0, u: 0.0, v: 0.0 });
 }
+
+#[test]
+fn design_counts_the_shapes_of_placed_parts_as_shapes_of_their_operations() {
+    // the operations of the fixture use only Part shapes: none of them is empty, and no shape lacks an operation
+    let d = fixture().data;
+    let kinds: Vec<_> = putiacnc_core::checks::drawing(&d).into_iter().map(|f| f.kind).collect();
+    assert!(kinds.is_empty(), "{kinds:?}");
+    // skipping every instance leaves the operations without anything to cut
+    let mut s = d.clone();
+    s.instances.iter_mut().for_each(|i| i.skip = true);
+    let empty = putiacnc_core::checks::drawing(&s).into_iter().filter(|f| f.kind == putiacnc_core::checks::Kind::EmptyOperation).count();
+    assert_eq!(empty, 3);
+}
