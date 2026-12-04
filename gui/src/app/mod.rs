@@ -89,9 +89,9 @@ pub enum Drag {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
+pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportDrawing, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
 
-pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Option<std::path::PathBuf>> }
+pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>> }
 
 /// A separate piece of stock of the job (see `putiacnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
 #[derive(Clone)]

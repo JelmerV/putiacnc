@@ -53,6 +53,16 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.separator();
             for id in [A::Save, A::SaveAs, A::Compare] { app.menu_item(ui, id); }
             ui.separator();
+            for (label, svg, dxf) in [
+                (tr("Export drawing"), A::ExportDrawingSvg, A::ExportDrawingDxf),
+                (tr("Export selection"), A::ExportSelectionSvg, A::ExportSelectionDxf),
+            ] {
+                let why = (crate::app::actions::action(svg).why)(app);
+                sub(ui, why, label, |ui| {
+                    app.menu_item_short(ui, svg);
+                    app.menu_item_short(ui, dxf);
+                });
+            }
             for id in [A::Export, A::SetupSheet] { app.menu_item(ui, id); }
             ui.separator();
             for id in [A::ToolLibrary, A::Machines, A::Recover, A::ImportMachine, A::ExportMachine, A::Preferences] { app.menu_item(ui, id); }

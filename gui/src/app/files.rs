@@ -1,4 +1,5 @@
 //! Opening, saving, importing and exporting files.
+use putiacnc_core::drawing_export::{self, Format};
 use putiacnc_core::i18n::{tr, tr_f};
 use super::*;
 
@@ -62,6 +63,10 @@ impl App {
 
     /// Run a blocking file dialog on a worker thread; `poll_dialog` picks up the answer.
     pub fn spawn_dialog(&mut self, kind: DlgKind, f: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
+        self.spawn_file_job(kind, move || Ok(f()));
+    }
+
+    fn spawn_file_job(&mut self, kind: DlgKind, f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static) {
         if self.ui.dlg.is_some() { return; }
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         self.ui.dlg = Some(Dlg { kind, job });
@@ -75,12 +80,13 @@ impl App {
             crate::jobs::Poll::Ready(res) => {
                 self.ui.dlg = None;
                 match res {
-                    Some(p) => self.finish_dialog(kind, p),
-                    None => {
+                    Ok(Some(p)) => self.finish_dialog(kind, p),
+                    Ok(None) => {
                         self.ui.after_save = None;
                         if kind == DlgKind::ExportGcode { self.tp.export.export_snap = None; }
                         if kind == DlgKind::SetupSheet { self.tp.export.setup_snap = None; }
                     }
+                    Err(e) => self.say(Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
                 }
             }
             crate::jobs::Poll::Running => {}
@@ -121,6 +127,10 @@ impl App {
             DlgKind::Import => self.import_file(&p.display().to_string()),
             DlgKind::Model => self.import_model(&p.display().to_string()),
             DlgKind::Bitmap => self.import_bitmap(&p.display().to_string()),
+            DlgKind::ExportDrawing => {
+                let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+                self.ui.note = Some(tr_f("Exported \"{name}\".", &[("name", &name)]));
+            }
             DlgKind::ExportGcode => {
                 // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
                 if p.extension().is_none() { p.set_extension(crate::exportui::post_extension(self)); }
@@ -168,6 +178,42 @@ impl App {
             let mut dlg = rfd::FileDialog::new().add_filter(tr("Drawings (SVG, DXF)"), &["svg", "svgz", "dxf"]).add_filter(tr("SVG drawing"), &["svg", "svgz"]).add_filter(tr("DXF drawing"), &["dxf"]).add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
             dlg.pick_file()
+        });
+    }
+
+    pub fn export_drawing_dialog(&mut self, format: Format, selection_only: bool) {
+        if self.ui.dlg.is_some() { return; }
+        let selection = selection_only.then(|| self.doc.selection().clone());
+        let project = self.doc.edit_snapshot();
+        let ext = format.extension();
+        let filter = match format {
+            Format::Svg => tr("SVG drawing"),
+            Format::Dxf => tr("DXF drawing"),
+        };
+        let name = self.doc.file().name.trim();
+        let name = if name.is_empty() { "drawing" } else { name };
+        let suffix = if selection_only { tr("selection") } else { "" };
+        let filename = if suffix.is_empty() { format!("{name}.{ext}") } else { format!("{name} - {suffix}.{ext}") };
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
+            .or_else(|| std::path::Path::new(self.doc.path()).parent().filter(|p| p.is_dir()).map(|p| p.to_path_buf()))
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        self.spawn_file_job(DlgKind::ExportDrawing, move || {
+            let mut dialog = rfd::FileDialog::new().add_filter(filter, &[ext]).set_file_name(filename);
+            if let Some(dir) = dir { dialog = dialog.set_directory(dir); }
+            let Some(mut path) = dialog.save_file() else { return Ok(None) };
+            if path.extension().is_none() {
+                path.set_extension(ext);
+                if path.try_exists().map_err(|e| e.to_string())? {
+                    return Err(tr_f("Choose {path} in the save dialog to confirm replacing it.", &[("path", &path.display())]));
+                }
+            } else if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+                return Err(tr_f("Use a .{ext} file extension.", &[("ext", &ext)]));
+            }
+            let data = drawing_export::encode(&project, selection.as_ref(), format)
+                .ok_or_else(|| tr("There are no contours to export.").to_string())?;
+            putiacnc_core::persist::write_atomic(&path, data.as_bytes())
+                .map_err(|e| tr_f("Could not write {path}: {e}", &[("path", &path.display()), ("e", &e)]))?;
+            Ok(Some(path))
         });
     }
 
