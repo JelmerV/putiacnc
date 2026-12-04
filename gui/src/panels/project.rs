@@ -1768,7 +1768,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let all_hidden = others.iter().all(|x| app.doc.data().hidden_ops.contains(x));
             app.doc.set_hidden_ops(if all_hidden { vec![] } else { others });
         } else { app.doc.toggle_hidden_op(id); }
-        app.tp.state.gen_pending = true;
     }
     // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
     if let Some((id,p))=saved_preset{

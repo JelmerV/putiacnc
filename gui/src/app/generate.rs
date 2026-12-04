@@ -1,25 +1,48 @@
 //! Generating the toolpath in the background and running the checks.
 use super::*;
+use eframe::egui;
 
 impl App {
     /// True while the toolpath on hand does not match the drawing yet (a change waits, or the new toolpath is being worked out).
     pub fn gen_stale(&self) -> bool { self.tp.gen_stale() }
 
-    /// Whether toolpaths are worked out now: in `Operations` and `Export` (`workflow::generates`), and while the export window waits
-    /// for them. `Design` pauses generation, so sketching costs nothing.
+    /// Whether to start generation immediately when the pointer is released.
     pub fn wants_toolpaths(&self) -> bool { putiacnc_core::workflow::generates(self.ui.step) || self.ui.win.export }
 
-    /// The toolpaths are out of date and wait for the user to leave `Design` (or to export).
+    /// The toolpaths are out of date and waiting for idle time in Design.
     pub fn gen_deferred(&self) -> bool { self.tp.state.gen_pending && self.tp.jobs.gen_job.is_none() && !self.wants_toolpaths() }
 
     /// A toolpath is being worked out (or starts on the next frame).
     pub fn gen_running(&self) -> bool { self.tp.jobs.gen_job.is_some() || (self.tp.state.gen_pending && self.wants_toolpaths()) }
 
-    /// Stops a running generation without starting another (an edit in `Design`): its result would be out of date anyway.
+    /// Stops a running generation whose result would be out of date.
     pub fn cancel_generation(&mut self) {
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() { cancel.cancel(); }
         self.tp.jobs.gen_job = None;
         self.tp.jobs.gen_started = None;
+    }
+
+    /// Start after the pointer is released, or after a short quiet period in Design.
+    pub fn schedule_generation(&mut self, ctx: &egui::Context, busy: bool) {
+        if busy || !self.tp.state.gen_pending {
+            self.tp.jobs.design_idle = None;
+            return;
+        }
+        if !self.wants_toolpaths() {
+            // An empty drawing has no toolpath to warm up.
+            if self.doc.data().ops.is_empty() && self.tp.state.output.is_none() { return; }
+            let now = ctx.input(|i| i.time);
+            let version = self.doc.edit_ver();
+            let (_, since) = self.tp.jobs.design_idle.filter(|&(v, _)| v == version).unwrap_or((version, now));
+            self.tp.jobs.design_idle = Some((version, since));
+            let remaining = 0.4 - (now - since);
+            if remaining > 0.0 {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+                return;
+            }
+        }
+        self.tp.jobs.design_idle = None;
+        self.start_generation();
     }
 
     /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
@@ -188,7 +211,7 @@ mod paused_tests {
     }
 
     #[test]
-    fn design_pauses_generation_and_operations_starts_it() {
+    fn design_waits_for_idle_and_operations_starts_generation_immediately() {
         let ctx = egui::Context::default();
         let mut a = App::new(None);
         a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
@@ -198,7 +221,7 @@ mod paused_tests {
         a.edit(None, |d| d.stock.w += 1.0);
         frame(&mut a, &ctx);
         assert!(a.tp.jobs.gen_job.is_some(), "Operations works the toolpath out");
-        // an edit in Design stops the running job, and no new one starts however many frames go by
+        // Edits in Design cancel older work and postpone generation while editing continues.
         a.ui.step = Step::Design;
         assert!(a.drawing_findings().is_empty());
         for k in 0..3 {
@@ -210,11 +233,36 @@ mod paused_tests {
         assert!(a.gen_deferred() && !a.gen_running());
         let found = a.drawing_findings();
         assert!(found.iter().any(|f| f.kind == putiacnc_core::checks::Kind::OutsideStock), "the drawing warnings follow the edits: {found:?}");
-        // entering Operations starts one at once
+        // Entering Operations skips the idle delay.
         a.ui.step = Step::Operations;
         frame(&mut a, &ctx);
         assert!(a.tp.jobs.gen_job.is_some() && !a.gen_deferred(), "one job on entering Operations");
         a.finish_generation();
+        assert!(!a.gen_stale());
+    }
+
+    #[test]
+    fn idle_design_prepares_the_latest_edit_without_a_tab_switch() {
+        let ctx = egui::Context::default();
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.ui.step = Step::Design;
+        let schedule = |a: &mut App, time, busy| {
+            let _ = ctx.run(egui::RawInput { time: Some(time), ..Default::default() }, |ctx| a.schedule_generation(ctx, busy));
+        };
+        schedule(&mut a, 0.0, false);
+        a.edit(None, |d| d.stock.t += 1.0);
+        schedule(&mut a, 0.3, false);
+        schedule(&mut a, 0.6, false);
+        assert!(a.gen_deferred(), "the latest edit resets the idle delay");
+        schedule(&mut a, 0.8, true);
+        schedule(&mut a, 0.9, false);
+        assert!(a.gen_deferred(), "the pointer release starts a new idle period");
+        schedule(&mut a, 1.4, false);
+        assert!(a.tp.jobs.gen_job.is_some(), "generation starts while still in Design");
+        a.finish_generation();
+        let generated = a.tp.state.out_from.as_ref().unwrap();
+        assert_eq!(generated.stock.t, a.doc.data().stock.t);
         assert!(!a.gen_stale());
     }
 

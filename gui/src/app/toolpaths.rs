@@ -99,6 +99,8 @@ impl ToolpathState {
 /// The workers working out the toolpath and its warnings.
 #[derive(Default)]
 pub struct ToolpathJobs {
+    /// The edit version and time from which the Design tab has been idle.
+    pub design_idle: Option<(u64, f64)>,
     /// Cancellation flag for the currently running generation worker, if any.
     pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
     /// The toolpath being worked out on a worker thread (a newer edit cancels the old worker and starts at once), with when it started.
@@ -175,6 +177,7 @@ impl Toolpaths {
         }
         self.jobs.gen_job = None;
         self.jobs.gen_started = None;
+        self.jobs.design_idle = None;
         self.state.output = None;
         self.state.pieces.clear();
         self.state.gen_error = None;

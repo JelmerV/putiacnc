@@ -2444,7 +2444,7 @@
   "Playback speed relative to the machine's real time": "Velocità di riproduzione rispetto al tempo reale della macchina",
   "Drag: orbit  ·  Right-drag or Shift-drag: pan  ·  Scroll or pinch: zoom  ·  F: fit  ·  Double-click: reset": "Trascina: ruota  ·  Trascina col destro o con Maiusc: sposta  ·  Rotella o pizzico: zoom  ·  F: adatta  ·  Doppio clic: ripristina",
   "Preparing the 3D preview…": "Preparo l'anteprima 3D…",
-  "Cutting the stock…": "Taglio il materiale…",
+  "Could not prepare the 3D preview": "Impossibile preparare l'anteprima 3D",
   "Pass {pass} of {passes}": "Passata {pass} di {passes}",
   "Levelling lap": "Giro di livellamento",
   "Operation {n} · {name}  ·  {what}  ·  to Z {z}": "Lavorazione {n} · {name}  ·  {what}  ·  fino a Z {z}",
