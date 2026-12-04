@@ -574,6 +574,9 @@ pub struct OpParams {
     /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
     /// operation's own, and `op_presets::status` says whether they still match the preset.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
+    /// Flute: how the depth changes along the path and the pattern woven over it (`crate::flute`); `None` = the default flute
+    /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub flute: Option<crate::flute::Flute>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

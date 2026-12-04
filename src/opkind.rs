@@ -39,13 +39,15 @@ pub enum OpKind {
     Photo,
     /// A pen.
     Draw,
+    /// Follows a path at a depth that changes along it, optionally weaving a pattern (`crate::flute`).
+    Flute,
 }
 
 impl OpKind {
     /// Every kind, in the order of the lists the user sees.
-    pub const ALL: [OpKind; 11] = [
-        OpKind::Outside, OpKind::Inside, OpKind::Online, OpKind::Pocket, OpKind::VCarve, OpKind::Drill, OpKind::Inlay, OpKind::Plug,
-        OpKind::Relief, OpKind::Photo, OpKind::Draw,
+    pub const ALL: [OpKind; 12] = [
+        OpKind::Outside, OpKind::Inside, OpKind::Online, OpKind::Pocket, OpKind::VCarve, OpKind::Flute, OpKind::Drill, OpKind::Inlay,
+        OpKind::Plug, OpKind::Relief, OpKind::Photo, OpKind::Draw,
     ];
 
     /// The string projects store (`"outside"`, `"vcarve"`, …).
@@ -62,6 +64,7 @@ impl OpKind {
             OpKind::Relief => "relief",
             OpKind::Photo => "photo",
             OpKind::Draw => "draw",
+            OpKind::Flute => "flute",
         }
     }
 
@@ -82,6 +85,7 @@ impl OpKind {
             OpKind::Relief => n_("3D relief"),
             OpKind::Photo => n_("Photo V-carve"),
             OpKind::Draw => n_("Draw (pen)"),
+            OpKind::Flute => n_("Flute"),
         }
     }
 
@@ -114,6 +118,7 @@ impl OpKind {
                 OpKind::Plug => &OpKind::Plug,
                 OpKind::Relief => &OpKind::Relief,
                 OpKind::Photo => &OpKind::Photo,
+                OpKind::Flute => &OpKind::Flute,
                 _ => &OpKind::Draw,
             }),
         }
@@ -162,6 +167,7 @@ impl OpKind {
         match self {
             OpKind::Photo => Card::Picture,
             OpKind::Relief => Card::Relief,
+            OpKind::Flute => Card::Flute,
             _ => Card::Cut,
         }
     }
@@ -209,9 +215,10 @@ pub fn first_unknown_type(json: &str) -> Option<(usize, String)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PassCount { Passes, Pecks }
 
-/// The body of an operation card: the picture of a photo V-carve, the two steps of a relief, or the rows of a cut.
+/// The body of an operation card: the picture of a photo V-carve, the two steps of a relief, the depth profile and pattern of a flute,
+/// or the rows of a cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Card { Picture, Relief, Cut }
+pub enum Card { Picture, Relief, Flute, Cut }
 
 /// One row of an operation card, or a field within one. Rows are listed in [`Setting::ROWS`]; the rest are fields with a range or a
 /// default of their own inside a row (the helix's circle and angle, the tabs' count, width and height, the hatch's angle and spacing).
@@ -303,6 +310,10 @@ pub enum Setting {
     FinishLines,
     /// Relief: the detail tool's stepover.
     DetailStepover,
+    /// Flute: how the depth changes along the path (constant, ramp, taper in and out).
+    FluteProfile,
+    /// Flute: the pattern woven over the path (rise and sideways waves).
+    FlutePattern,
     /// Field of [`Setting::Helix`]: the circle, % of the tool diameter.
     HelixCircle,
     /// Field of [`Setting::Helix`]: the steepest angle, degrees.
@@ -321,14 +332,14 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 43] = [
+    pub const ROWS: [Setting; 45] = [
         Setting::Shapes, Setting::Preset, Setting::Dir, Setting::Tool, Setting::Ramp, Setting::Rest, Setting::Corners, Setting::WallLeave,
         Setting::FinishPass, Setting::Depth, Setting::PassDepth, Setting::Lift, Setting::Repeat, Setting::Dwell, Setting::Join,
         Setting::Hatch, Setting::HatchLines, Setting::Tool2, Setting::Fit, Setting::Piece, Setting::PieceStock, Setting::Flat,
         Setting::FlatPass, Setting::FlatStock, Setting::Tabs, Setting::TabLayout, Setting::Helix, Setting::Clearing, Setting::Adaptive,
         Setting::Trochoidal, Setting::CornerSlow, Setting::Lead, Setting::Air, Setting::Pause, Setting::Custom, Setting::Custom2,
         Setting::Rough, Setting::RoughStepover, Setting::RoughLeave, Setting::Finish, Setting::FinishStepover, Setting::FinishLines,
-        Setting::DetailStepover,
+        Setting::DetailStepover, Setting::FluteProfile, Setting::FlutePattern,
     ];
 
     /// The name the rows fixture uses (the variant's name).
@@ -389,6 +400,7 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::RoughStepover | S::RoughLeave => kind == K::Relief && !p.r_off,
         S::FinishStepover | S::FinishLines => kind == K::Photo || (kind == K::Relief && !p.f_off),
         S::DetailStepover => kind == K::Relief && !p.f_off && p.rest.is_some(),
+        S::FluteProfile | S::FlutePattern => kind == K::Flute,
         _ => false,
     }
 }
@@ -420,7 +432,7 @@ pub fn clearing_tool<'a>(p: &OpParams, tools: &'a [Tool]) -> Option<&'a Tool> {
 /// Why the row is greyed out, untranslated (a key for `tr`); `None` when it can be changed.
 pub fn why_off(kind: OpKind, s: Setting, p: &OpParams) -> Option<&'static str> {
     match s.row() {
-        S::Dir if matches!(kind, K::Drill | K::Relief | K::Photo | K::Draw) => Some(n_("This kind of operation has no cut direction")),
+        S::Dir if matches!(kind, K::Drill | K::Relief | K::Photo | K::Draw | K::Flute) => Some(n_("This kind of operation has no cut direction")),
         S::Ramp if p.lead.is_some() && matches!(kind, K::Outside | K::Inside) => {
             Some(n_("A lead-in arc already enters the cut gently: turn off Lead-in / out to ramp instead"))
         }
@@ -437,7 +449,7 @@ pub fn group(kind: OpKind, s: Setting) -> Group {
     match s.row() {
         S::Custom | S::Custom2 if kind == K::Relief => Group::Basic,
         S::Helix | S::Clearing | S::Adaptive | S::Trochoidal | S::CornerSlow | S::Lead | S::Air | S::Pause | S::Custom | S::Custom2
-        | S::FlatStock => Group::Advanced,
+        | S::FlatStock | S::FlutePattern => Group::Advanced,
         _ => Group::Basic,
     }
 }
@@ -455,6 +467,7 @@ pub fn is_on(s: Setting, p: &OpParams) -> bool {
         S::Pause => p.pause.is_some(),
         S::Custom | S::Custom2 => p.custom.is_some() || p.custom2.is_some(),
         S::FlatStock => p.vcarve_wall_stock() > 0.0,
+        S::FlutePattern => p.flute.as_ref().is_some_and(|f| f.rise.is_some() || f.side.is_some()),
         _ => false,
     }
 }
@@ -480,6 +493,7 @@ pub fn advanced_on(p: &OpParams, tools: &[Tool]) -> usize {
         p.pause.is_some(),
         p.custom.is_some() || p.custom2.is_some(),
         clearing_tool(p, tools).is_some() && p.vcarve_wall_stock() > 0.0,
+        p.kind == K::Flute && is_on(S::FlutePattern, p),
     ]
     .iter()
     .filter(|b| **b)

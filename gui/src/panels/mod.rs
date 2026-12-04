@@ -10,6 +10,7 @@ mod menu;
 mod bottom;
 mod dialogs;
 mod project;
+mod flutecard;
 mod stock;
 pub use self::menu::*;
 pub use self::bottom::*;

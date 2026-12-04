@@ -103,7 +103,7 @@ pub fn tool_of(d: &ProjectData, op: usize, which: usize) -> Option<&Tool> {
 }
 
 fn op_name(d: &ProjectData, op: usize) -> String {
-    let kind = d.ops.get(op).map(|o| match o.p.kind { OpKind::Outside => tr("Profile outside"), OpKind::Inside => tr("Profile inside"), OpKind::Online => tr("Profile on the line"), OpKind::Pocket => tr("Pocket"), OpKind::VCarve => tr("V-carve"), OpKind::Drill => tr("Drill"), OpKind::Inlay => tr("Inlay pocket"), OpKind::Plug => tr("Inlay plug"), OpKind::Relief => tr("3D relief"), OpKind::Photo => tr("Photo V-carve"), OpKind::Draw => tr("Draw (pen)") }).unwrap_or(tr("Operation"));
+    let kind = d.ops.get(op).map(|o| match o.p.kind { OpKind::Outside => tr("Profile outside"), OpKind::Inside => tr("Profile inside"), OpKind::Online => tr("Profile on the line"), OpKind::Pocket => tr("Pocket"), OpKind::VCarve => tr("V-carve"), OpKind::Drill => tr("Drill"), OpKind::Inlay => tr("Inlay pocket"), OpKind::Plug => tr("Inlay plug"), OpKind::Relief => tr("3D relief"), OpKind::Photo => tr("Photo V-carve"), OpKind::Draw => tr("Draw (pen)"), OpKind::Flute => tr("Flute") }).unwrap_or(tr("Operation"));
     tr_f("Operation {n} ({kind})", &[("n", &(op + 1)), ("kind", &kind)])
 }
 

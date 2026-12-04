@@ -473,7 +473,7 @@ mod layout_tests {
     use putiacnc_core::model::{Clamp, Operation};
 
     /// Every kind of operation, the Inlay plug included.
-    const KINDS: [putiacnc_core::opkind::OpKind; 11] = putiacnc_core::opkind::OpKind::ALL;
+    const KINDS: [putiacnc_core::opkind::OpKind; 12] = putiacnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {

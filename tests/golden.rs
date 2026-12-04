@@ -76,6 +76,7 @@ fn compare_with_tolerance(name: &str, units: Units, lines: &[String], want: &str
 #[test] fn vbit_profile() { check("vbit_profile", Units::Metric); }
 #[test] fn two_ops_toolchange() { check("two_ops_toolchange", Units::Metric); }
 #[test] fn imperial_center() { check("imperial_center", Units::Imperial); }
+#[test] fn flute_column() { check("flute_column", Units::Metric); }
 
 #[test]
 fn rejects_other_files() {

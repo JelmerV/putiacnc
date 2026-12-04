@@ -594,7 +594,7 @@ pub(crate) fn detail_lines_cancel(f: &Field, small: &Footprint, need: &[bool], s
     while j <= j1 {
         rows.push(j);
         if j == j1 { break; }
-        j = (j + step_cells.max(1)).min(j1);
+        j = j.saturating_add(step_cells.max(1)).min(j1);
     }
     let out: Vec<Vec<Vec<[f64; 3]>>> = rows.par_iter().map(|&j| {
         if cancel.load(Ordering::Relaxed) { return Vec::new(); }
