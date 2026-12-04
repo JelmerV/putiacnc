@@ -44,6 +44,8 @@ pub struct Document {
     sel: BTreeSet<u64>,
     edit_ver: u64,
     edit_snap: Option<(u64, Arc<ProjectData>)>,
+    /// `history::part_fingerprints` of the data at an edit version, so a continuous frame hashes the project once, not twice.
+    edit_fp: Option<(u64, (u64, u64))>,
     continuous: Option<ContinuousEdit>,
     path: String,
     modified: bool,
@@ -67,6 +69,7 @@ impl Document {
             sel: BTreeSet::new(),
             edit_ver: 0,
             edit_snap: None,
+            edit_fp: None,
             continuous: None,
             path,
             modified: false,
@@ -107,6 +110,20 @@ impl Document {
     fn bump(&mut self) {
         self.edit_ver = self.edit_ver.wrapping_add(1);
         self.edit_snap = None;
+        self.edit_fp = None;
+    }
+
+    /// The fingerprints of the data as it is now, worked out at most once per edit version (every change of the fingerprinted
+    /// data bumps the version, as the memos keyed on it rely on; view state is not fingerprinted).
+    fn fingerprints(&mut self) -> (u64, u64) {
+        match self.edit_fp {
+            Some((v, fp)) if v == self.edit_ver => fp,
+            _ => {
+                let fp = history::part_fingerprints(&self.file.data);
+                self.edit_fp = Some((self.edit_ver, fp));
+                fp
+            }
+        }
     }
 
     fn fix_up(d: &mut ProjectData) {
@@ -140,13 +157,14 @@ impl Document {
     /// closes the gesture into one undo step, or none when it ended where it began.
     ///
     /// The gesture opens at its first frame that changes something, so a panel can run its widgets through this every frame: a
-    /// frame that changes nothing costs two fingerprints, takes no snapshot and opens no gesture. The snapshot of the state before
-    /// the gesture is the shared [`Document::edit_snapshot`] when it is current, so it is cloned at most once per edit version.
+    /// frame that changes nothing costs one fingerprint (the one from before the frame is kept per edit version), takes no
+    /// snapshot and opens no gesture. The snapshot of the state before the gesture is the shared [`Document::edit_snapshot`] when
+    /// it is current, so it is cloned at most once per edit version.
     pub fn edit_continuous<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed) {
         let ver = self.edit_ver;
         // the state before this frame, kept only when this frame may open the gesture
         let before = if self.continuous.is_none() { Some(self.take_snapshot()) } else { None };
-        let fp0 = history::part_fingerprints(&self.file.data);
+        let fp0 = self.fingerprints();
         let r = f(&mut self.file.data);
         let mut fp1 = history::part_fingerprints(&self.file.data);
         if fp1 != fp0 {
@@ -168,6 +186,7 @@ impl Document {
         if changed.any() {
             self.bump();
             self.modified = true;
+            self.edit_fp = Some((self.edit_ver, fp1));
         }
         (r, changed)
     }
@@ -207,14 +226,15 @@ impl Document {
 
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
-        let fp0 = history::part_fingerprints(&self.file.data);
+        let fp0 = self.fingerprints();
         if !self.hist.step(&mut self.file.data, scope, undo) { return None; }
         Self::fix_up(&mut self.file.data);
         let live: BTreeSet<u64> = self.file.data.loops.iter().map(|l| l.id).collect();
         self.sel.retain(|id| live.contains(id));
         self.bump();
         self.modified = true;
-        Some(Self::changed_between(fp0, history::part_fingerprints(&self.file.data)))
+        let fp1 = self.fingerprints();
+        Some(Self::changed_between(fp0, fp1))
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
@@ -271,6 +291,7 @@ impl Document {
             sel: self.sel.clone(),
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
+            edit_fp: None,
             continuous: None,
             path: self.path.clone(),
             modified: self.modified,
@@ -438,6 +459,45 @@ mod tests {
         assert_eq!(d.history().undo[0].label.as_deref(), Some("Move"));
         d.undo(Scope::All);
         assert_eq!(*d.data(), original, "one undo takes the whole gesture back");
+    }
+
+    #[test]
+    fn the_kept_fingerprint_follows_every_kind_of_change() {
+        // after any write, a continuous frame must still see exactly what it changed (the kept fingerprint is never stale)
+        fn frame_sees(d: &mut Document, f: impl FnOnce(&mut ProjectData)) -> Changed {
+            let before = d.data().clone();
+            let (_, c) = d.edit_continuous(None, f);
+            assert_eq!(c.drawing, !history::drawing_eq(&before, d.data()), "drawing");
+            assert_eq!(c.rest, !history::rest_eq(&before, d.data()), "rest");
+            d.end_continuous();
+            c
+        }
+        let nudge = |p: &mut ProjectData| shapes::translate(&mut p.loops[0], 1.0, 0.0);
+        let mut d = doc();
+        assert!(!frame_sees(&mut d, |_| {}).any());
+        assert!(frame_sees(&mut d, nudge).drawing);
+        d.edit(None, |p| p.stock.t += 1.0);
+        assert!(frame_sees(&mut d, |p| p.stock.t -= 1.0).rest);
+        d.undo(Scope::All);
+        assert!(!frame_sees(&mut d, |_| {}).any());
+        d.redo(Scope::All);
+        assert!(frame_sees(&mut d, nudge).drawing);
+        let tools = d.data().tools.iter().skip(1).cloned().collect::<Vec<_>>();
+        d.sync_tools(tools, false);
+        assert!(!frame_sees(&mut d, |_| {}).any());
+        d.set_active_op(7);
+        d.toggle_hidden_op(3);
+        assert!(!frame_sees(&mut d, |_| {}).any(), "view state is not fingerprinted");
+        let orig = d.take_scratch();
+        assert!(frame_sees(&mut d, nudge).drawing);
+        d.restore_scratch(orig);
+        assert!(!frame_sees(&mut d, |_| {}).any());
+        assert!(frame_sees(&mut d, nudge).drawing);
+        let mut f = d.file().clone();
+        f.data.loops.truncate(1);
+        d.replace(f, String::new());
+        assert!(frame_sees(&mut d, nudge).drawing);
+        assert!(!frame_sees(&mut d, |_| {}).any());
     }
 
     #[test]

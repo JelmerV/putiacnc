@@ -7,19 +7,27 @@ use std::fmt;
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
 
-/// The running hash.
+/// The running hash: four lanes that take the words in turn, so the multiplies of neighbouring words do not wait on each other
+/// (a 5,000-shape drawing is about a million words, hashed every frame of a panel's continuous edit).
 #[derive(Clone, Copy)]
-pub struct Fp(u64);
+pub struct Fp([u64; 4]);
 
 impl Default for Fp {
-    fn default() -> Self { Fp(OFFSET) }
+    fn default() -> Self { Fp([OFFSET, OFFSET ^ 1, OFFSET ^ 2, OFFSET ^ 3]) }
+}
+
+#[inline(always)]
+fn mix(h: u64, v: u64) -> u64 {
+    let h = (h ^ v).wrapping_mul(PRIME);
+    h ^ (h >> 29)
 }
 
 impl Fp {
+    #[inline(always)]
     pub fn u64(&mut self, v: u64) {
-        // eight bytes at a time: one multiply per word keeps a 5,000-shape drawing well under a millisecond
-        self.0 = (self.0 ^ v).wrapping_mul(PRIME);
-        self.0 ^= self.0 >> 29;
+        // the word goes into the oldest lane, which then becomes the newest: the lanes rotate, so the order of words still counts
+        let [a, b, c, d] = self.0;
+        self.0 = [b, c, d, mix(a, v)];
     }
     pub fn bytes(&mut self, b: &[u8]) {
         self.u64(b.len() as u64);
@@ -39,7 +47,7 @@ impl Fp {
         // the serializer never fails: every `Error` path below is unreachable, so the result can be dropped
         let _ = v.serialize(&mut *self);
     }
-    pub fn finish(self) -> u64 { self.0 }
+    pub fn finish(self) -> u64 { self.0.iter().fold(OFFSET, |h, &l| mix(h, l)) }
 }
 
 /// The fingerprint of one value.
@@ -183,6 +191,21 @@ mod tests {
         assert_ne!(of(&a), of(&(vec![1.0f64, 2.0, 0.0], Some("x".to_string()), 3i64)));
         // -0.0 and 0.0 are different bits: a value typed back to the other zero is a change (rare, and harmless)
         assert_ne!(of(&0.0f64), of(&-0.0f64));
+    }
+
+    #[test]
+    fn the_order_of_words_counts_in_every_lane() {
+        let a = [1i64, 2, 3, 4, 5, 6, 7, 8, 9];
+        let mut seen = std::collections::BTreeSet::new();
+        assert!(seen.insert(of(&a)));
+        // swaps between the same lane (four apart) and between neighbouring lanes
+        for (i, j) in [(0, 4), (4, 8), (0, 1), (2, 3), (7, 8)] {
+            let mut b = a;
+            b.swap(i, j);
+            assert!(seen.insert(of(&b)), "swapping words {i} and {j} must change the fingerprint");
+        }
+        assert_ne!(of(&[0i64; 4]), of(&[0i64; 8]));
+        assert_ne!(of(&vec![0i64; 3]), of(&vec![0i64; 7]));
     }
 
     #[test]
