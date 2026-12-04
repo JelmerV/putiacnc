@@ -140,6 +140,8 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
 
 /// The `2D + 3D` toggle of `Operations` and, while it is on, the orientation of the split.
 fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    crate::widgets::check(ui, &mut chrome.arrange, tr("Arrange")).on_hover_text(tr("Move, rotate and resize shapes here (A). Off, a click only selects, so operations, tabs and start points are safe to pick"));
+    ui.separator();
     crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D")).on_hover_text(tr("Show the 3D preview beside the drawing"));
     if chrome.ops_split {
         egui::ComboBox::from_id_source("split_orientation").width(0.0).selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {

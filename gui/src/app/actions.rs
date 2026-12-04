@@ -25,7 +25,7 @@ pub enum ActionId {
     AddPocket, AddProfile, Generate,
     // View
     Fit, ShowToolpaths, ShowRapids, ShowBadges, ShowGuides, ShowCutCues, ShowMachineArea, ShowClamps, ShowGrid, ShowRulers, ShowAxes,
-    ShowOpenEnds, ShowLeft, ShowRight, Stock,
+    ShowOpenEnds, ShowLeft, ShowRight, Arrange, Stock,
     // Steps
     StepDesign, StepOperations, StepExport,
     // Help
@@ -242,6 +242,8 @@ pub static ACTIONS: &[Action] = &[
     toggle!(ShowOpenEnds, n_("Loose ends of open contours"), "show hide view toggle", |a| a.canvas.overlays.open_ends),
     toggle!(ShowLeft, n_("Project panel"), "show hide side panel left", |a| a.ui.show_left),
     toggle!(ShowRight, n_("Operations / Export panel"), "show hide side panel right", |a| a.ui.show_right),
+    act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
+        run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
     act!(Stock, n_("Change stock"), View, Design, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
         a.ui.show_left = true;
         let mut folded = crate::widgets::sidebar_collapsed(ctx);

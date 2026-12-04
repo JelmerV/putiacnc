@@ -72,7 +72,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     }
     let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
-    if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }
+    if (dx != 0.0 || dy != 0.0) && app.ui.canvas_policy().move_shapes { app.nudge(dx, dy); }
 }
 
 /// The clamp under `w`, unless a drawing shape is there (shapes win: their edge, or the inside of a selected one).
@@ -115,6 +115,11 @@ impl App {
 pub use self::backdrop::scale_dialog;
 pub fn canvas(ui: &mut Ui, app: &mut App) {
     let ctx = ui.ctx().clone();
+    // the step's rules: Operations draws nothing and moves nothing unless Arrange is on
+    let policy = app.ui.canvas_policy();
+    if !policy.draw && !matches!(app.canvas.mode, Mode::Select | Mode::Measure) { app.choose_tool(Mode::Select); }
+    if !policy.edit_points && app.canvas.node_edit.is_some() { app.canvas.node_edit = None; app.canvas.node_drag = NodeDrag::None; }
+    if !policy.tabs && app.canvas.tab_edit.is_some() { app.canvas.tab_edit = None; }
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
 let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
@@ -212,7 +217,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         Some(Mode::Select) => {
             if resp.drag_started_by(prim) {
                 let info = app.sel_info();
-                let sel_bb = info.bbox.filter(|_| info.handles_apply);
+                let sel_bb = info.bbox.filter(|_| info.handles_apply && policy.move_shapes);
                 let locked_sel = info.locked;
                 if let (Some(ps), Some(b), false, true) = (ctx.input(|i| i.pointer.press_origin()), sel_bb, locked_sel, app.canvas.rotate_mode) {
                     let pivot = app.canvas.rot_pivot.unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
@@ -253,25 +258,26 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                             if !app.doc.selection().contains(&h) { let sib = app.text_siblings(h); if !shift { app.doc.sel_mut().clear(); } app.doc.sel_mut().extend(sib); }
                             if let Some(b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
                                 // a locked drawing is selected but stays where it is
-                                app.canvas.drag = if app.sel_locked() { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
+                                // pick-safe (Operations without Arrange): the press selects and moves nothing
+                                app.canvas.drag = if app.sel_locked() || !policy.move_shapes { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
                             }
                         }
                         // empty space over the 3D model drags the model (Shift box-selects instead)
-                        None if !shift && clamp_at(app, w, tol).is_some() => {
+                        None if !shift && policy.clamps && clamp_at(app, w, tol).is_some() => {
                             let idx = clamp_at(app, w, tol).unwrap_or(0);
                             let cl = &app.doc.data().clamps[idx];
                             app.canvas.drag = Drag::Clamp { idx, start: w, orig: [cl.x, cl.y] };
                         }
-                        None if bd_press(app, &view, w, ctx.input(|i| i.pointer.press_origin()).unwrap_or_default(), shift) => {}
+                        None if policy.move_shapes && bd_press(app, &view, w, ctx.input(|i| i.pointer.press_origin()).unwrap_or_default(), shift) => {}
                         None => {
-                            let over_model = app.doc.data().relief.as_ref().filter(|_| !shift).filter(|r| { let (mw, mh) = r.size(); w[0] >= r.x && w[0] <= r.x + mw && w[1] >= r.y && w[1] <= r.y + mh }).map(|r| [r.x, r.y]);
+                            let over_model = app.doc.data().relief.as_ref().filter(|_| !shift && policy.move_shapes).filter(|r| { let (mw, mh) = r.size(); w[0] >= r.x && w[0] <= r.x + mw && w[1] >= r.y && w[1] <= r.y + mh }).map(|r| [r.x, r.y]);
                             app.canvas.drag = match over_model { Some(orig) => Drag::Relief { start: w, orig }, None => Drag::Box { start: w } };
                         }
                     }
                 }
             }
             // the start marker of a profile's shape is grabbed before anything under it
-            if resp.drag_started_by(prim) {
+            if resp.drag_started_by(prim) && policy.start_points {
                 if let Some(id) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { id }; }
             }
             if resp.dragged_by(prim) {
@@ -551,13 +557,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         else if matches!(app.canvas.drag, Drag::BackdropSize { .. }) { ctx.set_cursor_icon(egui::CursorIcon::ResizeNeSw); }
         else if matches!(app.canvas.drag, Drag::Move { .. }) { ctx.set_cursor_icon(egui::CursorIcon::AllScroll); }
         else if let Drag::Clamp { idx, .. } = &app.canvas.drag { clamp_hot = Some(*idx); ctx.set_cursor_icon(egui::CursorIcon::Grabbing); }
-        else if matches!(app.canvas.drag, Drag::None) && resp.hovered() && hover_w.and_then(|w| clamp_at(app, w, tol)).is_some() {
+        else if matches!(app.canvas.drag, Drag::None) && resp.hovered() && policy.clamps && hover_w.and_then(|w| clamp_at(app, w, tol)).is_some() {
             clamp_hot = hover_w.and_then(|w| clamp_at(app, w, tol));
             ctx.set_cursor_icon(egui::CursorIcon::Grab);
         }
         else if matches!(app.canvas.drag, Drag::None) {
             let info = app.sel_info();
-            let sel_bb = info.bbox.filter(|_| info.handles_apply);
+            let sel_bb = info.bbox.filter(|_| info.handles_apply && policy.move_shapes);
             let mut on_handle = false;
             if let (Some(ps), Some(b)) = (ctx.input(|i| i.pointer.latest_pos()), sel_bb) {
                 if app.canvas.rotate_mode {
@@ -832,7 +838,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                 if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, faint, 4.0, 4.0)); }
             }
         }
-        if app.canvas.mode == Mode::Select && sel_info.handles_apply && app.canvas.rotate_mode {
+        if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes && app.canvas.rotate_mode {
             // rotate handles: a round handle with a turning arrow on each corner, and the centre of rotation
             let acc = Stroke::new(1.5_f32, th.accent);
             for h in [0usize, 2, 4, 6] {
@@ -853,7 +859,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             painter.circle_stroke(pv, 5.0, acc);
             painter.line_segment([pv - Vec2::new(8.0, 0.0), pv + Vec2::new(8.0, 0.0)], acc);
             painter.line_segment([pv - Vec2::new(0.0, 8.0), pv + Vec2::new(0.0, 8.0)], acc);
-        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply {
+        } else if app.canvas.mode == Mode::Select && sel_info.handles_apply && policy.move_shapes {
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
@@ -1575,6 +1581,33 @@ mod interaction_tests {
             self.frame(vec![egui::Event::PointerMoved(end)],modifiers);
             self.frame(vec![egui::Event::PointerButton {pos:end,button:PointerButton::Primary,pressed:false,modifiers}],Modifiers::NONE);
         }
+    }
+    #[test]
+    fn operations_picks_without_moving_until_arrange_is_on() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let id = r.app.doc.data().loops[0].id;
+        let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        let before = bb(&r);
+        // the left edge (world x 150, y 200) is at screen (308, 308)
+        let (a, b) = (Pos2::new(308.0,308.0), Pos2::new(368.0,308.0));
+        r.app.ui.step = crate::app::Step::Operations;
+        r.app.canvas.mode = Mode::Rect;
+        r.drag(a, b, Modifiers::NONE);
+        assert_eq!(r.app.canvas.mode, Mode::Select, "no drawing tool in Operations");
+        assert_eq!(r.app.doc.data().loops.len(), 1, "nothing drawn");
+        assert!(r.app.doc.selection().contains(&id), "the press selected the shape");
+        assert_eq!(bb(&r), before, "and moved nothing");
+        // a handle of the selection does not resize it either
+        r.drag(Pos2::new(308.0,208.0), Pos2::new(280.0,180.0), Modifiers::NONE);
+        assert_eq!(bb(&r), before, "no handles in Operations");
+        r.app.ui.arrange = true;
+        r.drag(a, b, Modifiers::NONE);
+        assert!((bb(&r)[0] - before[0] - 30.0).abs() < 0.01, "Arrange moves it: {:?}", bb(&r));
+        r.app.ui.step = crate::app::Step::Design;
+        r.app.ui.arrange = false;
+        r.drag(b, a, Modifiers::NONE);
+        assert!((bb(&r)[0] - before[0]).abs() < 0.01, "Design moves it: {:?}", bb(&r));
     }
     #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
