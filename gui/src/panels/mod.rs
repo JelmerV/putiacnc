@@ -163,7 +163,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     }
                 });
                 // what the generator chose or skipped, apart from the summary above (its warnings are in the warnings list)
-                let infos: Vec<&String> = o.notes.iter().filter(|n| !n.starts_with("⚠ ")).collect();
+                let infos: Vec<&str> = o.notes.iter().filter(|n| n.level == putiacnc_core::toolpath::NoteLevel::Info).map(|n| n.text.as_str()).collect();
                 if !infos.is_empty() {
                     ui.add_space(4.0);
                     ui.separator();

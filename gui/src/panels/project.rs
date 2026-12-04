@@ -263,10 +263,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let timings_ready=app.tp.state.output.is_some() && !app.gen_stale();
     let vcarve_notes: Vec<_> = app.tp.state.output.as_ref().filter(|_| ops && timings_ready)
         .into_iter().flat_map(|out| &out.notes)
+        .filter(|note| note.level == putiacnc_core::toolpath::NoteLevel::Info && note.text.starts_with("Op "))
         .filter_map(|note| {
-            let (op, message) = note.strip_prefix("Op ")?.split_once(": ")?;
-            let index = op.parse::<usize>().ok()?.checked_sub(1)?;
-            (app.doc.data().ops.get(index)?.p.kind == "vcarve").then(|| (index, message.to_owned()))
+            let index = note.op?;
+            (app.doc.data().ops.get(index)?.p.kind == "vcarve").then(|| (index, note.plain().to_owned()))
         }).collect();
     let dark = app.ui.theme.dark;
     if ops {crate::presetui::panel(ui,app);}

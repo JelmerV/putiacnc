@@ -215,7 +215,7 @@ mod matrix {
     fn case_files(d: &ProjectData, post: Dialect, units: Units, arcs: bool, o: &Opts) -> Vec<(String, String)> {
         let d = on_machine(d, post, units, arcs, o);
         let base = format!("{}-{}-{}", post.key(), units_slug(units), if arcs { "arcs" } else { "noarcs" });
-        let notes = |n: &[String]| n.iter().map(|x| format!("{x}\n")).collect::<String>();
+        let notes = |n: &[putiacnc_core::toolpath::Note]| n.iter().map(|x| format!("{}\n", x.text)).collect::<String>();
         let mut out = vec![];
         // one file: what `putia-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
         let parts = generate_parts(&d, units).unwrap_or_else(|e| panic!("{base}: {e}"));

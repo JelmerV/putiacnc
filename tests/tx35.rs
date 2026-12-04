@@ -394,7 +394,7 @@ fn the_program_is_safe_at_every_tool_change() {
         assert_eq!(&t[t.len() - 4..], ["M5", "G0Z29.520", "G0X0.000Y0.000", "M30"]);
         match o.program.events.last() { Some(Event::ProgramEnd { park: Some(p) }) => assert_eq!((p.x(), p.y(), p.z()), (Some(0.0), Some(0.0), Some(29.52))), e => panic!("{e:?}") }
         // the export's notes: only the arcs
-        assert_eq!(o.notes, ["2 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."]);
+        assert_eq!(o.notes.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), ["2 arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."]);
     }
 }
 
