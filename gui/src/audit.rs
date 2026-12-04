@@ -324,7 +324,8 @@ fn long_names_do_not_run_out_of_the_panels() {
             let out = last.unwrap();
             // a long name used to push text out of the left panel (the panel itself has a fixed width, so the text ran over the drawing)
             for t in texts(&out.shapes) {
-                if t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
+                // Export has no left panel: the 3D view's hint line starts at the window edge there
+                if tname == "ops" && t.rect.min.y >= 70.0 && t.rect.min.x < 390.0 && t.rect.max.x > 396.0 && t.rect.min.y < sh - 60.0 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} reaches {:.0}, past the left panel's edge (394)", t.text.chars().take(30).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x)); }
                 // (the project name field and a ruler's number are clipped by design, and the G-code view scrolls)
                 if t.text.trim().is_empty() || t.clip.width() < 1.0 || t.rect.min.y < 70.0 || t.text.starts_with('(') || t.text.parse::<f64>().is_ok() { continue; }
                 if t.rect.max.x > t.clip.max.x + 0.75 { problems.push(format!("{tname} {sw}x{sh}: \"{}\" at {:.0},{:.0} runs out of its panel ({:.0} > {:.0})", t.text.chars().take(40).collect::<String>(), t.rect.min.x, t.rect.min.y, t.rect.max.x, t.clip.max.x)); }
