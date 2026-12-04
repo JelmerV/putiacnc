@@ -5,6 +5,14 @@
 <!-- Kept up to date as phases land: a phase that builds something differently says so in an "As built (phase n)" paragraph
      where it applies, and in its own phase file. -->
 
+**As built (phase 0):** as planned. `src/backup.rs` holds the bundle, the manifest, the zip, `collect` and `restore`, with a test for
+every rule. The bundle's paths are checked with `setup_path`, which the restore also uses, so a path that could point outside the
+config folder is refused twice: once when the file is read, once before anything is written.
+
+**As built (phase 1):** as planned, with two additions. The import window is drawn by the dialog audit (`gui/src/audit.rs`), so the
+audit checks its layout like every other window. A scene hook, `PUTIACNC_SHOW_SETUP_IMPORT=file`, opens the import window with a
+setup backup, so a screenshot of the window can be taken without a file dialog.
+
 ## Summary
 
 PutiaCNC keeps everything that belongs to the *person* rather than to a project in one config folder: the settings (units, theme,
@@ -263,8 +271,8 @@ The phases land in order, each when its gate passes (`AGENTS.md`).
 
 | Phase | What | Gate | Status |
 |---|---|---|---|
-| [0: the format and the core module](phase-0-core.md) | `src/backup.rs`: the bundle, the zip, the manifest, `collect`, `restore`, and the tests for every rule | `cargo test -p putiacnc-core` green; only new tests; no other file changes; clippy green | open |
-| [1: the app](phase-1-app.md) | The File menu rows, the Preferences section, the import window, applying the restore to the running app, the i18n texts, the dialog audit | `cargo test --workspace` and clippy green; the audit draws the new window; a screenshot of the Preferences section; no golden changed | open |
+| [0: the format and the core module](phase-0-core.md) | `src/backup.rs`: the bundle, the zip, the manifest, `collect`, `restore`, and the tests for every rule | `cargo test -p putiacnc-core` green; only new tests; no other file changes; clippy green | landed |
+| [1: the app](phase-1-app.md) | The File menu rows, the Preferences section, the import window, applying the restore to the running app, the i18n texts, the dialog audit | `cargo test --workspace` and clippy green; the audit draws the new window; a screenshot of the Preferences section; no golden changed | landed |
 | [2: the docs](phase-2-docs.md) | The phase logs, `docs/features.md`, the sprint's README and the devlog table | `cargo test --test docs_links` green; every relative link points at a file | open |
 
 ## Implementation plan
