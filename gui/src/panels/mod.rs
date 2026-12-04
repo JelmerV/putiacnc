@@ -133,8 +133,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let scroll_to = if first != app.tp.state.gcode_seen { app.tp.state.gcode_seen = first; first } else { None };
     let mut clicked = None;
     let mut sheet = false;
-    let mut export_ops = ExportOps::of(app);
-    let mut export_checks = ExportChecks::of(app);
+    let mut export_ops = app.export_ops();
+    let mut export_checks = ExportChecks::of(&app.tp, app.gen_stale());
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = app.tp.state.gcode_part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)).map_or(main, |pp| &pp.output);
@@ -226,8 +226,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
-    export_ops.apply(app);
-    export_checks.apply(app);
+    app.apply_export_ops(&export_ops);
+    if let Some(i) = export_checks.show { crate::checkui::show_in_3d(&app.tp, &mut app.ui, i); }
     if export { app.export_gcode_dialog(); }
     if sheet { app.setup_sheet_dialog(); }
     if let Some(i) = clicked {
@@ -372,8 +372,10 @@ pub(super) fn fnum(v: f64) -> String { let t = format!("{:.1}", v); t.trim_end_m
 /// button that goes to the operation's card in `Operations`.
 struct ExportOps { rows: Vec<(i64, String, String, f64, bool, bool)>, eye: Option<i64>, solo: Option<i64>, edit: Option<i64> }
 
-impl ExportOps {
-    fn of(app: &mut App) -> Self {
+impl App {
+    /// The rows of the `Export` tab's operations list.
+    fn export_ops(&mut self) -> ExportOps {
+        let app = self;
         let n = app.doc.data().ops.len();
         let times: Vec<f64> = crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(|| vec![0.0; n], |t| t.ops.iter().map(|o| o.total()).collect());
         let d = app.doc.data();
@@ -383,6 +385,16 @@ impl ExportOps {
         }).collect();
         ExportOps { rows, eye: None, solo: None, edit: None }
     }
+
+    /// What was clicked in the `Export` tab's operations list.
+    fn apply_export_ops(&mut self, e: &ExportOps) {
+        if let Some(id) = e.eye { self.doc.toggle_hidden_op(id); }
+        if let Some(id) = e.solo { self.canvas.solo_op = if self.canvas.solo_op == Some(id) { None } else { Some(id) }; }
+        if let Some(id) = e.edit { self.doc.set_active_op(id); self.ui.show_operations(); }
+    }
+}
+
+impl ExportOps {
     fn show(&mut self, ui: &mut Ui) {
         if self.rows.is_empty() { ui.weak(tr("No operations yet: add them in Operations.")); return; }
         for (id, name, tool, min, off, solo) in &self.rows {
@@ -399,21 +411,16 @@ impl ExportOps {
             });
         }
     }
-    fn apply(&self, app: &mut App) {
-        if let Some(id) = self.eye { app.doc.toggle_hidden_op(id); }
-        if let Some(id) = self.solo { app.canvas.solo_op = if app.canvas.solo_op == Some(id) { None } else { Some(id) }; }
-        if let Some(id) = self.edit { app.doc.set_active_op(id); app.ui.show_operations(); }
-    }
 }
 
 /// The `Export` tab's checks: the warnings inline with *Show in 3D*, or a green line when there are none.
 struct ExportChecks { rows: Vec<(usize, Level, String, bool)>, done: bool, show: Option<usize> }
 
 impl ExportChecks {
-    fn of(app: &App) -> Self {
-        let st = &app.tp.state;
+    fn of(tp: &crate::app::Toolpaths, stale: bool) -> Self {
+        let st = &tp.state;
         let rows = st.checks.rows().enumerate().map(|(i, (_, f))| (i, if f.kind.about_clamps() { Level::Error } else { Level::Warning }, f.msg.clone(), f.mv.is_some())).collect();
-        ExportChecks { rows, done: !app.gen_stale() && st.output.is_some() && st.checks_ver == st.out_ver, show: None }
+        ExportChecks { rows, done: !stale && st.output.is_some() && st.checks_ver == st.out_ver, show: None }
     }
     fn show(&mut self, ui: &mut Ui, _warn: Color32) {
         if !self.done { ui.weak(tr("Checking the toolpath…")); return; }
@@ -426,8 +433,5 @@ impl ExportChecks {
             let r = crate::msg::line(ui, *level, &crate::widgets::localize(ui, msg));
             if *at && r.interact(egui::Sense::click()).on_hover_text(tr("Show in 3D")).clicked() { self.show = Some(*i); }
         }
-    }
-    fn apply(&self, app: &mut App) {
-        if let Some(i) = self.show { crate::checkui::show_in_3d(&app.tp, &mut app.ui, i); }
     }
 }
