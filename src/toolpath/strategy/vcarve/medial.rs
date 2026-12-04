@@ -450,6 +450,7 @@ pub(super) fn paths(
     floor_paths: &[Path],
     geo: &ToolGeo,
     depth: f64,
+    keep_floor_connections: bool,
     cancel: &Cancel,
 ) -> Result<Option<Vec<CutPath>>, GenError> {
     let floor = Boundary::new(floor_paths);
@@ -461,7 +462,7 @@ pub(super) fn paths(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let Some(mut out) = component_paths(component, &floor, geo, depth, cancel)? else {
+        let Some(mut out) = component_paths(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
             return Ok(None);
         };
         paths.append(&mut out);
@@ -474,6 +475,7 @@ fn component_paths(
     floor: &Boundary,
     geo: &ToolGeo,
     depth: f64,
+    keep_floor_connections: bool,
     cancel: &Cancel,
 ) -> Result<Option<Vec<CutPath>>, GenError> {
     let sites: Vec<[i64; 4]> = region
@@ -581,7 +583,10 @@ fn component_paths(
         };
         let covered_by_neighbor =
             leaf_junction.is_some_and(|&p| covered_by_disk(&path, xy(p), p[2] + tolerance));
+        // Preserve the centerline through a capped floor between branches.
+        // Dropping it would split one variable-depth route into separate cuts.
         let covered_by_floor = !floor.walls.is_empty()
+            && (!keep_floor_connections || degrees[a] == 1 || degrees[b] == 1)
             && path
                 .windows(2)
                 .all(|p| covered_by_floor(p[0], p[1], floor, &sampling, tolerance));

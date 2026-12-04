@@ -1044,7 +1044,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                                 if p.kind == "vcarve" && p.flat.is_none() { p.flat = Some(p.depth / 2.0); }
                                 p.tool2 = Some(t); changed = true; } Some(crate::toolpick::Picked::Manage) => open_tools = true, None => {} }
                             if p.kind == "vcarve" && p.tool2.is_some() && reset_button(ui, tr("No clearing tool: the V-bit cuts the floor too")) { p.tool2 = None; changed = true; }
-                            r2.tip(match p.kind.as_str() { "vcarve" => tr("Flat end mill that clears the floor inside the V-carved edges, at the flat depth. Leave it empty and the V-bit does the floor too"), "inlay" => tr("Flat end mill that clears the pocket floor"), "relief" => tr("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"), _ => tr("Flat end mill that cuts the plug out of the stock") });
+                            r2.tip(match p.kind.as_str() { "vcarve" => tr("Flat end mill that roughs the wider areas before the V-bit. It clears to the flat depth wherever it fits."), "inlay" => tr("Flat end mill that clears the pocket floor"), "relief" => tr("Flat end mill that removes the bulk before the finishing pass (leave empty to finish only)"), _ => tr("Flat end mill that cuts the plug out of the stock") });
                             if p.kind == "plug" || p.kind == "inlay" {
                                 let rest = ui.available_width() - ramp_w;
                                 if rest > 0.0 { ui.add_space(rest); }
@@ -1212,7 +1212,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     });
                     // on a line of its own, so it wraps instead of running out of the card
                     if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
-                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
+                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth to use the clearing tool.")); }
                 }
                 let clearing_tool = p.flat_mill()
                     .and_then(|id| tools.iter().find(|t| t.id == id))
@@ -1335,7 +1335,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     adv
                 };
                 if adv && clearing_tool.is_some() {
-                    let tip = tr("Sideways stock left at the flat floor edge. A positive value runs the end mill first so the V-bit can finish the walls. The end mill still cuts to the flat depth.");
+                    let tip = tr("Sideways stock the end mill leaves for the V-bit to finish along the sloped walls.");
                     let mut stock = p.vcarve_wall_stock();
                     ui.horizontal(|ui| {
                         let label = tr("Wall stock");

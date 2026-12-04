@@ -61,13 +61,12 @@ fn tools_in_order<'a>(data: &'a ProjectData, moves: &[crate::moves::Move]) -> Ve
         if o.p.kind == "relief" {
             if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
             if !o.p.f_off { add(&o.p.tool, i + 1); }
-        } else if let Some(t) = o.p.flat_mill().filter(|_| o.p.vcarve_wall_stock() > 0.0) {
+        } else if let Some(t) = o.p.flat_mill() {
             if moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t, i + 1); }
             add(&o.p.tool, i + 1);
         } else {
             add(&o.p.tool, i + 1);
             if matches!(o.p.kind.as_str(), "inlay" | "plug") { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
-            if let Some(t) = o.p.flat_mill() { add(t, i + 1); }
             if o.p.kind == "pocket" { if let Some(t) = &o.p.rest { add(t, i + 1); } }
         }
     }
