@@ -309,3 +309,38 @@ mod memo_key_tests {
         assert!(f.is_empty() && f.part(0).is_none());
     }
 }
+
+#[cfg(test)]
+mod setting_warning_tests {
+    use crate::app::App;
+
+    /// The child process of `the_generators_warnings_join_the_list_in_any_language`.
+    #[test]
+    fn setting_warnings_in_one_language() {
+        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else { return };
+        let mut a = App::new(None);
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        // after the app's start, which sets the language of the preferences
+        putiacnc_core::i18n::set_language(&code);
+        let t = a.doc.data().stock.t;
+        a.edit(None, |d| d.ops[1].p.depth = t + 2.0);
+        a.regenerate();
+        a.tp.state.checks.clear();
+        a.tp.add_setting_warnings();
+        let rows: Vec<_> = a.tp.state.checks.rows().map(|(_, f)| (f.kind, f.op, f.msg.clone())).collect();
+        let deep = rows.iter().find(|r| r.1 == Some(1)).unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
+        assert_eq!(deep.0, putiacnc_core::checks::Kind::Setting);
+        let want = if code == "it" { "Lavorazione 2: la profondità supera lo spessore del materiale." } else { "Operation 2: depth exceeds stock thickness." };
+        assert_eq!(deep.2, want, "read from the note's op and level, whatever the language");
+    }
+
+    #[test]
+    fn the_generators_warnings_join_the_list_in_any_language() {
+        let exe = std::env::current_exe().unwrap();
+        for code in ["en", "it"] {
+            let out = std::process::Command::new(&exe).args(["--exact", "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language", "--nocapture"]).env("PUTIACNC_NOTES_LANG", code)
+                .env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putiacnc-notes-{code}"))).output().unwrap();
+            assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        }
+    }
+}

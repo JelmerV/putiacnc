@@ -997,6 +997,15 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
 
     if app.canvas.overlays.toolpath {crate::cutcues::draw(&painter,&view,app);}
     if app.canvas.overlays.toolpath { updating_badge(&painter, &mut app.tp, &app.doc, rect, th.accent); }
+    // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
+    if app.ui.step == crate::app::Step::Design {
+        let found = app.drawing_findings();
+        for f in found.iter().filter(|f| f.kind != putiacnc_core::checks::Kind::EmptyOperation && f.kind != putiacnc_core::checks::Kind::StockExceedsMachine) {
+            let level = if f.kind == putiacnc_core::checks::Kind::NoOperation { crate::app::Level::Info } else { crate::app::Level::Warning };
+            let c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
+            if rect.contains(c) { crate::msg::paint_sign(&painter, c, level, crate::msg::colour(level, dark)); }
+        }
+    }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
     crate::startpt::draw(&painter, &view, app, th.accent, resp.hover_pos());
 
@@ -1535,6 +1544,8 @@ fn draw_toolpath_runs(
 /// While a new toolpath is worked out after an edit, a badge at the bottom right of the drawing says which operations are updating: their
 /// previous paths are drawn grey meanwhile. It shows after a quarter of a second, so a quick update does not flash it.
 fn updating_badge(painter: &egui::Painter, tp: &mut Toolpaths, doc: &Document, rect: Rect, accent: Color32) {
+    // paused in Design: nothing is updating
+    if tp.jobs.gen_job.is_none() { return; }
     let key = egui::Id::new("stale_since");
     let ctx = painter.ctx();
     let stale = tp.stale_ops(doc).filter(|s| !s.is_empty());

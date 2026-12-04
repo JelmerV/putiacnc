@@ -115,6 +115,8 @@ fn export_why(a: &App) -> Option<String> {
     some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
 }
 fn sheet_why(a: &App) -> Option<String> {
+    // paused in Design: the click starts the toolpath
+    if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
     some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
 }
 impl App {

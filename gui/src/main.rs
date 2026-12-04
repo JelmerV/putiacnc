@@ -366,7 +366,8 @@ impl App {
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
-        if self.tp.state.gen_pending && !busy {
+        // Design pauses generation (`workflow::generates`); entering Operations or Export, or exporting, starts it at once
+        if self.tp.state.gen_pending && !busy && self.wants_toolpaths() {
             self.start_generation();
         }
 

@@ -133,6 +133,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let scroll_to = if first != app.tp.state.gcode_seen { app.tp.state.gcode_seen = first; first } else { None };
     let mut clicked = None;
     let mut sheet = false;
+    let mut export_ops = ExportOps::of(app);
+    let mut export_checks = ExportChecks::of(app);
     match (&app.tp.state.output, tab) {
         (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = app.tp.state.gcode_part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)).map_or(main, |pp| &pp.output);
@@ -149,6 +151,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical().id_source("gcode_summary_scroll").max_height(cap).auto_shrink([false, true]).show_following(ui, |ui| {
+                egui::CollapsingHeader::new(egui::RichText::new(tr("Operations")).strong()).id_source("export_ops").default_open(true).show(ui, |ui| { export_ops.show(ui); });
+                egui::CollapsingHeader::new(egui::RichText::new(tr("Checks and warnings")).strong()).id_source("export_checks").default_open(true).show(ui, |ui| { export_checks.show(ui, warn_col); });
                 egui::CollapsingHeader::new(egui::RichText::new(tr("What this will do")).strong()).id_source("gcode_summary").default_open(true).show(ui, |ui| {
                     let lw = rows.iter().map(|r| tw(ui, r.label)).fold(0.0_f32, f32::max);
                     ui.spacing_mut().item_spacing.y = 4.0;
@@ -222,6 +226,8 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
+    export_ops.apply(app);
+    export_checks.apply(app);
     if export { app.export_gcode_dialog(); }
     if sheet { app.setup_sheet_dialog(); }
     if let Some(i) = clicked {
@@ -361,3 +367,67 @@ pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {
 
 /// A number for a one-line summary: no trailing zeros.
 pub(super) fn fnum(v: f64) -> String { let t = format!("{:.1}", v); t.trim_end_matches('0').trim_end_matches('.').to_string() }
+
+/// The `Export` tab's list of operations: read-only names, cutters and times, each with its eye and Solo for the 3D view, and an edit
+/// button that goes to the operation's card in `Operations`.
+struct ExportOps { rows: Vec<(i64, String, String, f64, bool, bool)>, eye: Option<i64>, solo: Option<i64>, edit: Option<i64> }
+
+impl ExportOps {
+    fn of(app: &mut App) -> Self {
+        let n = app.doc.data().ops.len();
+        let times: Vec<f64> = crate::timeui::total_timing(&mut app.tp, &app.doc).map_or_else(|| vec![0.0; n], |t| t.ops.iter().map(|o| o.total()).collect());
+        let d = app.doc.data();
+        let rows = d.ops.iter().enumerate().map(|(k, o)| {
+            let tool = d.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.name.clone()).unwrap_or_default();
+            (o.id, format!("{}. {}", k + 1, putiacnc_core::objects::operation_name(o)), tool, times.get(k).copied().unwrap_or(0.0), d.hidden_ops.contains(&o.id), app.canvas.solo_op == Some(o.id))
+        }).collect();
+        ExportOps { rows, eye: None, solo: None, edit: None }
+    }
+    fn show(&mut self, ui: &mut Ui) {
+        if self.rows.is_empty() { ui.weak(tr("No operations yet: add them in Operations.")); return; }
+        for (id, name, tool, min, off, solo) in &self.rows {
+            ui.horizontal(|ui| {
+                let tip = if *off { tr("Hidden in the 3D preview. Click to show it") } else { tr("Shown in the 3D preview. Click to hide it") };
+                if crate::icons::small_icon_button(ui, if *off { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye }, true, tip).clicked() { self.eye = Some(*id); }
+                if crate::icons::small_toggle_button(ui, crate::icons::Icon::Solo, *solo, tr("Solo this operation in 2D and 3D; click again to show all")).clicked() { self.solo = Some(*id); }
+                let t = egui::RichText::new(name);
+                ui.add(egui::Label::new(if *off { t.weak() } else { t }).truncate(true)).on_hover_text(tool.as_str());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::icons::small_icon_button(ui, crate::icons::Icon::ChevR, true, tr("Edit it in Operations")).clicked() { self.edit = Some(*id); }
+                    if *min > 0.0 { ui.weak(crate::app::fmt_time(*min)); }
+                });
+            });
+        }
+    }
+    fn apply(&self, app: &mut App) {
+        if let Some(id) = self.eye { app.doc.toggle_hidden_op(id); }
+        if let Some(id) = self.solo { app.canvas.solo_op = if app.canvas.solo_op == Some(id) { None } else { Some(id) }; }
+        if let Some(id) = self.edit { app.doc.set_active_op(id); app.ui.show_operations(); }
+    }
+}
+
+/// The `Export` tab's checks: the warnings inline with *Show in 3D*, or a green line when there are none.
+struct ExportChecks { rows: Vec<(usize, Level, String, bool)>, done: bool, show: Option<usize> }
+
+impl ExportChecks {
+    fn of(app: &App) -> Self {
+        let st = &app.tp.state;
+        let rows = st.checks.rows().enumerate().map(|(i, (_, f))| (i, if f.kind.about_clamps() { Level::Error } else { Level::Warning }, f.msg.clone(), f.mv.is_some())).collect();
+        ExportChecks { rows, done: !app.gen_stale() && st.output.is_some() && st.checks_ver == st.out_ver, show: None }
+    }
+    fn show(&mut self, ui: &mut Ui, _warn: Color32) {
+        if !self.done { ui.weak(tr("Checking the toolpath…")); return; }
+        if self.rows.is_empty() {
+            let green = if ui.visuals().dark_mode { Color32::from_rgb(0x8f, 0xd1, 0x7f) } else { Color32::from_rgb(0x2e, 0x7d, 0x32) };
+            ui.label(egui::RichText::new(tr("✔ No warnings: nothing too deep, outside the machine or in a clamp's way.")).color(green));
+            return;
+        }
+        for (i, level, msg, at) in &self.rows {
+            let r = crate::msg::line(ui, *level, &crate::widgets::localize(ui, msg));
+            if *at && r.interact(egui::Sense::click()).on_hover_text(tr("Show in 3D")).clicked() { self.show = Some(*i); }
+        }
+    }
+    fn apply(&self, app: &mut App) {
+        if let Some(i) = self.show { crate::checkui::show_in_3d(&app.tp, &mut app.ui, i); }
+    }
+}
