@@ -222,15 +222,20 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Tool libraries")).strong());
                 if s.libs.is_empty() { ui.weak(tr("none")); } else {
-                    ui.vertical(|ui| { for (name, n) in &s.libs { ui.add(egui::Label::new(tr_f("{name} ({n} tools)", &[("name", name), ("n", &n.to_string())])).wrap(true)); } });
+                    ui.vertical(|ui| {
+                        for (name, n) in &s.libs {
+                            let tools = tr_n(*n as u64, "{n} tool", "{n} tools");
+                            ui.add(egui::Label::new(format!("{name} ({tools})")).wrap(true));
+                        }
+                    });
                 }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Machines")).strong());
                 if s.machines.is_empty() { ui.weak(tr("none")); } else {
                     ui.vertical(|ui| {
                         for (name, post, rack) in &s.machines {
-                            let rack = if *rack == 0 { String::new() } else { tr_f(", {n} slots in its rack", &[("n", &rack.to_string())]) };
-                            ui.add(egui::Label::new(tr_f("{name} ({post}{rack})", &[("name", name), ("post", post), ("rack", &rack)])).wrap(true));
+                            let rack = if *rack == 0 { String::new() } else { format!(", {}", tr_n(*rack as u64, "{n} slot in its rack", "{n} slots in its rack")) };
+                            ui.add(egui::Label::new(format!("{name} ({post}{rack})")).wrap(true));
                         }
                     });
                 }

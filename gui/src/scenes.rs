@@ -127,6 +127,8 @@ pub struct Scenes {
     pub show_about: bool,
     /// `PUTIACNC_SHOW_PREFS`: open the Preferences window.
     pub show_prefs: bool,
+    /// `PUTIACNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
+    pub show_setup_import: Option<String>,
     /// `PUTIACNC_SHOW_ARRAY`: open the Array tool window with all shapes selected.
     pub show_array: bool,
     /// `PUTIACNC_ARRAY_PATH=i`: set Array-along-path mode using shape `i` as the path and shape 0 selected.
@@ -309,6 +311,7 @@ impl Scenes {
             show_shortcuts: flag("PUTIACNC_SHOW_SHORTCUTS"),
             show_about: flag("PUTIACNC_SHOW_ABOUT"),
             show_prefs: flag("PUTIACNC_SHOW_PREFS"),
+            show_setup_import: var("PUTIACNC_SHOW_SETUP_IMPORT"),
             show_array: flag("PUTIACNC_SHOW_ARRAY"),
             array_path: parse("PUTIACNC_ARRAY_PATH"),
             show_corners: flag("PUTIACNC_SHOW_CORNERS"),
@@ -447,6 +450,7 @@ impl App {
         if s.show_shortcuts { a.ui.win.shortcuts = true; }
         if s.show_about { a.ui.win.about = true; }
         if s.show_prefs { a.ui.win.prefs = true; }
+        if let Some(f) = &s.show_setup_import { a.read_setup_import(std::path::PathBuf::from(f)); }
         if s.show_array { a.tools.array.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
         if let Some(i) = s.array_path {
             a.tools.array.along = true; a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id);
