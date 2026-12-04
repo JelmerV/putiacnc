@@ -2,11 +2,13 @@
 //! A layer only organizes the drawing. Hiding one hides its shapes from the canvas (they cannot be picked either), but
 //! operations still cut them; locking one keeps its shapes where they are.
 use putiacnc_core::i18n::n_;
+#[cfg(test)]
 use putiacnc_core::model::ProjectData;
 
 pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations still cut its shapes: the eye changes what you see, never what is cut.");
 
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
+#[cfg(test)]
 pub fn count(d: &ProjectData, id: i64) -> usize { putiacnc_core::objects::layer_object_count(d, id) }
 
 impl crate::app::App {

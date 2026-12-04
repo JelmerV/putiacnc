@@ -504,8 +504,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
                 _ => {
                     let counts: Vec<(usize, usize)> = d.ops.iter().map(|o| {
-                        let n = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id)));
-                        let nh = putiacnc_core::model::ProjectData::object_count(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
+                        let n = d.unit_count_of(d.loops.iter().filter(|l| l.uses_operation(o.id)));
+                        let nh = d.unit_count_of(d.loops.iter().filter(|l| l.uses_operation(o.id) && d.shape_hidden(l)));
                         (n, nh)
                     }).collect();
                     let arc = std::sync::Arc::new(counts);

@@ -161,14 +161,14 @@ pub fn section(
     if !d.loops.is_empty() || d.layers.len() > 1 {
         let mut clear_search = false;
         let search_resp = ui.horizontal(|ui| {
-            let clear_w = if query.is_empty() { 0.0 } else { 22.0 };
+            let clear_w = if query.is_empty() { 0.0 } else { 26.0 };
             let w = (ui.available_width() - clear_w).max(60.0);
             let r = ui.add(
                 egui::TextEdit::singleline(&mut query)
                     .hint_text(tr("Find by name, kind, operation or layer"))
                     .desired_width(w),
             );
-            if !query.is_empty() && small_icon_button(ui, Icon::Close, true, tr("Clear search")).clicked() {
+            if !query.is_empty() && row_toggle_button(ui, Icon::Close, false, false, tr("Clear search")).clicked() {
                 clear_search = true;
             }
             r
@@ -317,6 +317,7 @@ pub fn section(
                                     // Right-aligned controls: Lock, Eye, subtle count, active pen indicator
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.add_space(4.0);
                                         if row_toggle_button(
                                             ui,
                                             Icon::Lock,
@@ -354,11 +355,12 @@ pub fn section(
                                         } else {
                                             total_count.to_string()
                                         };
-                                        ui.add_space(2.0);
+                                        ui.add_space(3.0);
                                         ui.label(egui::RichText::new(count_str).weak().small());
 
                                         // Subtle active drawing layer pen indicator (always visible when active, faint on hover when inactive)
                                         if active || (row_hovered && multi_layers) {
+                                            ui.add_space(2.0);
                                             let (pen_rect, pen_resp) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), Sense::click());
                                             let pen_col = if active {
                                                 ui.visuals().selection.bg_fill
@@ -511,7 +513,8 @@ pub fn section(
                                         });
                                     });
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        ui.add_space(6.0);
+                                        // Reserve eye + lock column width so the count aligns vertically with layer counts
+                                        ui.add_space(55.0);
                                         ui.label(egui::RichText::new(count.to_string()).color(warn).small());
                                     });
                                 },
@@ -563,6 +566,8 @@ pub fn section(
                                     let (icon_rect, _) = ui.allocate_exact_size(Vec2::new(16.0, ROW_H), Sense::hover());
                                     let icon_col = if row.hidden || row.layer_hidden {
                                         ui.visuals().weak_text_color().gamma_multiply(0.55)
+                                    } else if selected {
+                                        ui.visuals().text_color().gamma_multiply(0.85)
                                     } else {
                                         ui.visuals().weak_text_color()
                                     };
@@ -571,6 +576,7 @@ pub fn section(
                                     // Right-aligned Lock & Eye buttons (inherited states clearly muted)
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         ui.spacing_mut().item_spacing.x = 2.0;
+                                        ui.add_space(4.0);
                                         let lock_inherited = row.layer_locked && !row.locked;
                                         let lock_tip = if lock_inherited {
                                             tr("Locked by its layer or its imported drawing; unlock it there")
@@ -624,18 +630,23 @@ pub fn section(
                                                 } else {
                                                     ui.visuals().text_color()
                                                 };
+                                                let detail_col = if selected {
+                                                    ui.visuals().text_color().gamma_multiply(0.75)
+                                                } else {
+                                                    ui.visuals().weak_text_color()
+                                                };
                                                 let font = egui::TextStyle::Body.resolve(ui.style());
                                                 let mut job = egui::text::LayoutJob::default();
                                                 job.append(&row.label, 0.0, egui::TextFormat {
                                                     font_id: font.clone(),
                                                     color: col,
-                                                    italics: !row.named,
+                                                    italics: !row.named && row.row_kind != RowKind::Text,
                                                     ..Default::default()
                                                 });
                                                 if !detail.is_empty() {
                                                     job.append(&format!("  {detail}"), 0.0, egui::TextFormat {
                                                         font_id: egui::FontId::new(font.size * 0.85, font.family.clone()),
-                                                        color: ui.visuals().weak_text_color(),
+                                                        color: detail_col,
                                                         ..Default::default()
                                                     });
                                                 }

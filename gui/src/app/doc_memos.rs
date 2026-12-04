@@ -49,7 +49,7 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     let locked = picked.iter().any(|l| loop_locked_ref_in(data, l));
     let handles_apply = !locked && picked.iter().any(|l| !shapes::is_point(l));
     let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).collect();
-    let obj_count = ProjectData::object_count(picked.iter().copied());
+    let obj_count = data.unit_count_of(picked.iter().copied());
     let single_unit = if obj_count == 1 {
         let sel_vec: Vec<u64> = sel.iter().copied().collect();
         let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
@@ -77,7 +77,7 @@ impl App {
     /// Cached total number of objects in the drawing, keyed by `edit_ver`.
     pub fn total_object_count(&mut self) -> usize {
         let (doc, memos) = (&self.doc, &mut self.memos);
-        *memos.obj_count_memo.get(doc.edit_ver(), || ProjectData::object_count(&doc.data().loops))
+        *memos.obj_count_memo.get(doc.edit_ver(), || doc.data().unit_count_of(&doc.data().loops))
     }
 
     /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.
