@@ -133,7 +133,7 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
         let Some(&last) = g.last() else { continue };
         let after = d.ops[last].p.pause.take().map(|m| if m.trim().is_empty() { format!("Operation {} done: resume when ready", last + 1) } else { m });
         let mut out = generate(&d, units)?;
-        out.notes.retain(|x| !crate::toolpath::is_no_shapes_note(x));
+        out.notes.retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
 
         let first = &main.ops[g[0]];
         let starting_tool = out.program.events.iter().find_map(|event| match event {
@@ -230,7 +230,7 @@ mod tests {
         let files = generate_files(&d, Units::Metric, Split::PerTool).unwrap();
         assert_eq!(files.len(), 2, "one file per tool");
         for (i, f) in files.iter().enumerate() {
-            assert!(f.out.notes.iter().all(|n| !crate::toolpath::is_no_shapes_note(n)), "file {} kept its shape: {:?}", i + 1, f.out.notes);
+            assert!(f.out.notes.iter().all(|n| n.code != crate::toolpath::NoteCode::NoShapes), "file {} kept its shape: {:?}", i + 1, f.out.notes);
             assert!(f.out.moves.iter().any(|m| m.cut), "file {} cuts something", i + 1);
         }
     }

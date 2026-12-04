@@ -2,8 +2,8 @@
 //! moves and the settings alone (too deep for the tool, outside the machine); the others replay the moves on
 //! the height-field simulation and look at what the tool touches (a rapid through material, a shank rubbing
 //! the walls, a clamp in the way).
-use crate::i18n::{tr, tr_f};
-use crate::model::{ProjectData, Tool};
+use crate::i18n::{tr, tr_f, tr_n, tr_nf};
+use crate::model::{ProjectData, Stock, Tool};
 use crate::sim::Sim;
 use crate::clip::{self, Path};
 use crate::shapes::S;
@@ -47,11 +47,17 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind { TooDeep, Spoilboard, OutOfArea, ZTravel, RapidCut, Shank, Clamp, Holder, TooSmall, Overcut, Setting }
+pub enum Kind {
+    TooDeep, Spoilboard, OutOfArea, ZTravel, RapidCut, Shank, Clamp, Holder, TooSmall, Overcut, Setting,
+    // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
+    OutsideStock, StockExceedsMachine, NoOperation, OpenContour, EmptyOperation,
+}
 
 impl Kind {
     /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
     pub fn about_clamps(self) -> bool { matches!(self, Kind::Clamp | Kind::Holder) }
+    /// The findings of [`drawing`]: about the drawing, not the toolpath.
+    pub fn about_drawing(self) -> bool { matches!(self, Kind::OutsideStock | Kind::StockExceedsMachine | Kind::NoOperation | Kind::OpenContour | Kind::EmptyOperation) }
     pub fn title(self) -> &'static str {
         match self {
             Kind::TooDeep => tr("Deeper than the cutting length"),
@@ -65,6 +71,11 @@ impl Kind {
             Kind::TooSmall => tr("Shape smaller than the tool"),
             Kind::Overcut => tr("Tool cuts past the design"),
             Kind::Setting => tr("Check the settings"),
+            Kind::OutsideStock => tr("Shapes outside the stock"),
+            Kind::StockExceedsMachine => tr("Stock larger than the machine"),
+            Kind::NoOperation => tr("Shapes without an operation"),
+            Kind::OpenContour => tr("Open shapes in an operation"),
+            Kind::EmptyOperation => tr("Operations without shapes"),
         }
     }
 }
@@ -332,6 +343,58 @@ pub fn clamp_hits(findings: &[(usize, Finding)]) -> Vec<(usize, Vec<usize>)> {
     hits
 }
 
+
+/// The shapes that reach beyond the stock (indices into `loops`): the generator's own test, which leaves out the shapes that only
+/// surface operations use (they may run off the stock on purpose). Positions are in µm, as the loops store them.
+pub fn shapes_outside_stock(d: &ProjectData) -> Vec<usize> {
+    let s = S;
+    let st = &d.stock;
+    d.loops.iter().enumerate()
+        .filter(|(_, l)| l.ops.is_empty() || !l.ops.iter().all(|id| d.ops.iter().any(|o| o.id == *id && o.p.surf)))
+        .filter(|(_, l)| l.pts.chunks_exact(2).any(|p| (p[0] as f64) < 0.0 || (p[1] as f64) < 0.0 || (p[0] as f64) > st.w * s || (p[1] as f64) > st.h * s))
+        .map(|(i, _)| i).collect()
+}
+
+/// The stock is larger than the machine's work area in any direction: the generator's own test.
+pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
+    st.w > m.x + 1e-6 || st.h > m.y + 1e-6 || st.t > m.z + 1e-6
+}
+
+/// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
+/// first point of the first shape concerned (mm, stock coordinates).
+pub fn drawing(d: &ProjectData) -> Vec<Finding> {
+    let mm = |l: &crate::model::LoopData| l.pts.get(..2).map_or([0.0; 3], |p| [p[0] as f64 / S, p[1] as f64 / S, 0.0]);
+    let finding = |kind: Kind, op: Option<usize>, at: [f64; 3], count: usize, msg: String| Finding { kind, op, mv: None, at, count, msg, clamps: vec![] };
+    let mut out = Vec::new();
+    let outside = shapes_outside_stock(d);
+    if let Some(&first) = outside.first() {
+        out.push(finding(Kind::OutsideStock, None, mm(&d.loops[first]), outside.len(), tr_n(outside.len() as u64, "{n} shape reaches beyond the stock.", "{n} shapes reach beyond the stock.")));
+    }
+    let machine = d.machine.clone().unwrap_or_default();
+    if stock_exceeds_machine(&d.stock, &machine) {
+        let f = |v: f64| crate::toolpath::num(crate::toolpath::to_fixed(v, 1));
+        out.push(finding(Kind::StockExceedsMachine, None, [0.0; 3], 1, tr_f("The stock is larger than the machine work area ({x} × {y} × {z} mm).", &[("x", &f(machine.x)), ("y", &f(machine.y)), ("z", &f(machine.z))])));
+    }
+    let unused: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| !d.ops.iter().any(|o| l.uses_operation(o.id))).map(|(i, _)| i).collect();
+    if let Some(&first) = unused.first() {
+        out.push(finding(Kind::NoOperation, None, mm(&d.loops[first]), unused.len(), tr_n(unused.len() as u64, "{n} shape has no operation, so it is not cut.", "{n} shapes have no operation, so they are not cut.")));
+    }
+    for (k, o) in d.ops.iter().enumerate() {
+        let mine: Vec<&crate::model::LoopData> = d.loops.iter().filter(|l| l.uses_operation(o.id)).collect();
+        if mine.is_empty() {
+            out.push(finding(Kind::EmptyOperation, Some(k), [0.0; 3], 1, tr_f("Operation {n} has no shapes.", &[("n", &(k + 1))])));
+            continue;
+        }
+        // the generator skips open paths in every operation but Profile on-line and Drill
+        let kind = o.p.kind.as_str();
+        if kind == "online" || kind == "drill" { continue; }
+        let open: Vec<&&crate::model::LoopData> = mine.iter().filter(|l| !l.closed()).collect();
+        if let Some(first) = open.first() {
+            out.push(finding(Kind::OpenContour, Some(k), mm(first), open.len(), tr_nf(open.len() as u64, "Operation {op}: {n} open shape is skipped (it needs closed shapes).", "Operation {op}: {n} open shapes are skipped (it needs closed shapes).", &[("op", &(k + 1))])));
+        }
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,5 +656,59 @@ mod tests {
             with_tool(&mut d, shape, dia);
             assert_eq!(kinds(&d), vec![], "{shape} {k}");
         }
+    }
+}
+
+#[cfg(test)]
+mod drawing_tests {
+    use super::*;
+
+    fn project() -> ProjectData { crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data }
+
+    fn kinds(d: &ProjectData) -> Vec<Kind> { drawing(d).into_iter().map(|f| f.kind).collect() }
+
+    #[test]
+    fn a_tidy_drawing_has_no_findings() {
+        assert!(drawing(&project()).is_empty(), "{:?}", drawing(&project()));
+    }
+
+    #[test]
+    fn each_kind_is_found() {
+        let mut d = project();
+        // a shape off the stock's right edge
+        let w = (d.stock.w * S) as i64;
+        for p in d.loops[0].pts.chunks_exact_mut(2) { p[0] += w; }
+        assert_eq!(kinds(&d), vec![Kind::OutsideStock]);
+
+        let mut d = project();
+        let mut m = d.machine.clone().unwrap_or_default();
+        m.x = d.stock.w - 1.0;
+        d.machine = Some(m);
+        assert_eq!(kinds(&d), vec![Kind::StockExceedsMachine], "the generator's own test");
+
+        let mut d = project();
+        d.loops[0].ops.clear();
+        let f = drawing(&d);
+        assert_eq!(f.iter().map(|f| f.kind).collect::<Vec<_>>(), vec![Kind::NoOperation, Kind::EmptyOperation]);
+        assert_eq!(f[1].op, Some(0), "the pocket lost its only shape");
+
+        let mut d = project();
+        let pocket = d.ops[0].id;
+        let k = d.loops.iter().position(|l| l.uses_operation(pocket)).unwrap();
+        d.loops[k].c = 0;
+        let f = drawing(&d);
+        assert_eq!(f.iter().map(|f| (f.kind, f.op)).collect::<Vec<_>>(), vec![(Kind::OpenContour, Some(0))]);
+        assert!(f[0].msg.contains("Operation 1"), "{}", f[0].msg);
+    }
+
+    #[test]
+    fn the_generator_says_the_same_about_the_stock() {
+        let mut d = project();
+        let mut m = d.machine.clone().unwrap_or_default();
+        m.y = d.stock.h - 1.0;
+        d.machine = Some(m);
+        let out = crate::toolpath::generate(&d, crate::model::Units::Metric).unwrap();
+        assert!(out.notes.iter().any(|n| n.code == crate::toolpath::NoteCode::StockExceedsMachine));
+        assert!(kinds(&d).contains(&Kind::StockExceedsMachine));
     }
 }
