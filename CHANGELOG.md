@@ -12,6 +12,18 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   it freely, without the grid, object snap or alignment guides. Turning with the rotate handles still steps by 15° with `Shift`. On a
   resize handle, where `Shift` keeps proportions and `Alt` resizes from the centre, `Ctrl` turns snapping off. Help → Keyboard
   shortcuts lists them, and the hint line at the bottom of the drawing names the keys while a drag is under way.
+- **Snapping is the same in every drawing tool.** The bolt circle, grid of points, polygon, star, circle, rectangle, ellipse, drill
+  point, line, text start and Measure all take `Alt` or `Ctrl` (`Cmd`) to place off the grid and the shapes; rectangles and ellipses
+  keep `Alt` for drawing from the centre, so there `Ctrl` turns snapping off. `Shift` now points the first hole of a bolt circle, the
+  first corner of a polygon or star and a circle's radius horizontally, vertically or at 45° (before, `Shift` pointed a bolt circle
+  or polygon straight up while the radius still came from the snapped pointer, so the first hole was not where the snap marker was);
+  it keeps the next segment of a line at those angles, and makes the footprint of a grid of points square. The preview, the size
+  readout, the coordinates and the shape made come from one reading of the drag, the start snaps with the keys held when the button
+  went down, and the release position and keys make the shape. The snap marker shows only a snap point that is used: none while
+  `Alt` or `Ctrl` is held, none for a resize corner or a square shape that misses it, none while hovering in the node editor. The
+  alignment guides disappear while the selection is moved freely. Hidden shapes are no longer snapped to; the shapes of placed Parts
+  are. A node, a resize, a clamp, the model, the backdrop and the pivot also follow the release position, and the pivot, clamps, model
+  and backdrop move in a straight line with `Shift`.
 - **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
   (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
   points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.

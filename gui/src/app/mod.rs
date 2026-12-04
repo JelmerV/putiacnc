@@ -70,13 +70,15 @@ pub enum Drag {
     None,
     Box { start: [f64; 2] },
     Move { start: [f64; 2], anchor: [f64; 2], applied: [f64; 2] },
-    Draw { start: [f64; 2] },
+    /// Drawing a shape by dragging: `start` is the anchor, resolved (snapped) when the button went down; `kind` the shape the
+    /// drag started as (a change of tool mid-drag cancels it instead of turning it into another shape).
+    Draw { start: [f64; 2], kind: DrawKind },
     /// Resizing the selection by one of its eight handles (0 = top-left, clockwise).
     Resize { handle: usize, start_bbox: [f64; 4], grab: [f64; 2], orig: Vec<(u64, putiacnc_core::model::LoopData)> },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate { pivot: [f64; 2], a0: f64, orig: Vec<(u64, putiacnc_core::model::LoopData)>, tabs0: Vec<(usize, usize, [f64; 2])>, total: f64 },
-    /// Dragging the centre of rotation.
-    Pivot,
+    /// Dragging the centre of rotation: where the pointer and the centre were at the start.
+    Pivot { start: [f64; 2], orig: [f64; 2] },
     /// Sliding the start marker of shape `id` along its outline.
     Start { id: u64 },
     /// Moving clamp `idx`: where the pointer and the clamp's lower-left corner were at the start.
@@ -87,6 +89,21 @@ pub enum Drag {
     Backdrop { start: [f64; 2], orig: [f64; 2] },
     /// Resizing the backdrop from a corner (the opposite corner stays); signs say where the dragged corner is relative to it.
     BackdropSize { anchor: [f64; 2], sx: f64, sy: f64 },
+}
+
+/// The shapes drawn by dragging, each with its own reading of the drag (see `canvas::draw::evaluate`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DrawKind {
+    /// A grid of drill points between two corners.
+    PointGrid,
+    /// Drill points on a circle: the drag goes from the centre to the first hole.
+    BoltCircle,
+    /// A polygon or star: from the centre to the first outer corner.
+    Polygon,
+    /// A circle from its centre (the Ellipse tool in circle mode).
+    Circle,
+    Rect,
+    Ellipse,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

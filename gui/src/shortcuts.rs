@@ -27,6 +27,8 @@ const DRAWING: HandRows = &[
     (n_("Alt+Handle"), n_("Resize from the centre")),
     (n_("Ctrl+Handle"), n_("Resize without snapping")),
     (n_("Shift+Rotate"), n_("Turn in steps of 15°")),
+    (n_("Shift+Drag (drawing)"), n_("Draw at 45° steps, or a square box")),
+    (n_("Alt+Drag (drawing)"), n_("Draw without snapping (also Ctrl; rectangle, ellipse: from the centre)")),
     (n_("Double-click"), n_("Edit the points of a shape")),
     (n_("Enter / C"), n_("Line: finish / close the shape")),
     (n_("Right-click"), n_("Line: finish. Tabs: remove one")),

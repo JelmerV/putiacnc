@@ -418,16 +418,21 @@ impl App {
         self.doc.set_selection([id].into_iter().collect());
     }
 
-    /// The object snap point near `p`, if object snap is on and one is close.
+    /// The object snap point near `p`, if object snap is on and one is close. Hidden shapes and the shapes being moved or edited
+    /// (`snap.skip`) are left out; the shapes of visible placed Parts (`snap.extra`) count like any other.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
         if !self.canvas.snap.osnap_on { return None; }
-        let st = &self.doc.data().stock;
-        crate::osnap::find(&self.doc.data().loops, &self.canvas.snap.skip, (st.w, st.h), p, self.canvas.snap.tol_mm)
+        let d = self.doc.data();
+        let st = &d.stock;
+        let own = d.loops.iter().enumerate().filter(|(i, l)| !self.canvas.snap.skip.contains(i) && !d.shape_hidden(l)).map(|(_, l)| l);
+        crate::osnap::find_in(own.chain(self.canvas.snap.extra.iter()), (st.w, st.h), p, self.canvas.snap.tol_mm)
     }
 
-    pub fn snap(&self, p: [f64; 2]) -> [f64; 2] {
-        if let Some(h) = self.object_snap(p) { return h.p; }
-        self.grid_snap(p)
+    /// The shapes of the visible placed Parts in the drawing's coordinates, leaving out the instances in `skip` (being moved).
+    pub fn instance_snap_shapes(&self, skip: &std::collections::BTreeSet<u64>) -> Vec<putiacnc_core::model::LoopData> {
+        let d = self.doc.data();
+        d.instances.iter().filter(|i| !i.hide && !skip.contains(&i.id)).filter_map(|i| putiacnc_core::parts::part_of(d, i).map(|p| (i, p)))
+            .flat_map(|(i, p)| p.loops.iter().filter(|l| !l.hide).map(move |l| putiacnc_core::parts::shape_world(i, l))).collect()
     }
 
     pub fn grid_snap(&self, p: [f64; 2]) -> [f64; 2] {
