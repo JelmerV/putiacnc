@@ -3,9 +3,10 @@ use putiacnc_core::i18n::{tr};
 use super::*;
 
 /// Modal-style prompt shown when an action would discard unsaved changes.
-/// Fixed toolbar under the menu: undo/redo and view options.
+/// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
+/// options and playback beside it; `Design`: the drawing's options).
 pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut crate::app::Chrome) {
-    if chrome.view_tab == crate::view3d::ViewTab::Preview {
+    if chrome.only_3d() {
         // the bar beside the drawing (2D + 3D) without the drawing's own options: every control in the same spot in both views (the place of
         // Guides is kept empty), on one row or on two in the same windows, so switching views moves nothing
         let slot = guides_size(ui).x;
@@ -29,11 +30,12 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
         }
         return;
     }
-    let split = chrome.view_tab == crate::view3d::ViewTab::Split;
+    let split = chrome.split_3d();
     // beside the 3D view one bar does both jobs: the drawing's options on the left, playback in the middle, the view toggles on the right
     // (when the window is too narrow for that, playback gets a row of its own under them)
     let two_rows = split && bar_two_rows(ui);
     ui.horizontal(|ui| {
+        if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome); ui.separator(); }
         crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
         { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
         dropup(ui, "snap_menu", tr("Snap"), |ui| {
@@ -134,4 +136,15 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
         if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) { open_now = false; }
     }
     if open_now != open { ui.data_mut(|d| d.insert_temp(id, open_now)); ui.ctx().request_repaint(); }
+}
+
+/// The `2D + 3D` toggle of `Operations` and, while it is on, the orientation of the split.
+fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D")).on_hover_text(tr("Show the 3D preview beside the drawing"));
+    if chrome.ops_split {
+        egui::ComboBox::from_id_source("split_orientation").width(0.0).selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
+            ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
+            ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
+        }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+    }
 }

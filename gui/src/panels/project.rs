@@ -296,7 +296,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     // the buttons that add operations stay put above the list; only the list scrolls
     let mut add_kind: Option<&str> = None;
     // the eye only changes the 3D preview, so it is only there while that tab is open
-    let in3d = app.ui.view_tab.has3d();
+    let in3d = app.ui.shows_3d();
     if ops {
         let d = app.doc.data();
         let sel = app.doc.selection();

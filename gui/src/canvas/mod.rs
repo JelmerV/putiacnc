@@ -1,5 +1,5 @@
 //! The 2D drawing canvas: view control, drawing tools, selection and keyboard shortcuts.
-use crate::app::{Action, App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
+use crate::app::{App, Document, Drag, Mode, NodeDrag, Toolpaths, View};
 use crate::icons::{icon_button, Icon};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -31,8 +31,6 @@ pub(super) fn finish_poly(app: &mut App, close: bool) {
     if let Some(l) = shapes::new_poly(&pts, close, op) { app.add_loop(l); }
 }
 
-/// The command palette and toolbar share tool-switch cleanup.
-pub fn choose_tool(app:&mut App,mode:Mode){app.canvas.drag=Drag::None;set_mode(app,mode);}
 
 pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // a right-click on the drawing counts as Esc: it is fed in as the key, so every place that listens for Esc answers it
@@ -40,84 +38,22 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         ctx.input_mut(|i| i.events.push(egui::Event::Key { key: Key::Escape, physical_key: Some(Key::Escape), pressed: true, repeat: false, modifiers: Modifiers::NONE }));
     }
     if ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
-    let (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup) = ctx.input_mut(|i| {
-        let save_as = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
-        let save = i.consume_key(Modifiers::COMMAND, Key::S);
-        let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
-        let redo2 = i.consume_key(Modifiers::COMMAND, Key::Y);
-        let undo = i.consume_key(Modifiers::COMMAND, Key::Z);
-        let all = i.consume_key(Modifiers::COMMAND, Key::A);
-        let dup = i.consume_key(Modifiers::COMMAND, Key::D);
-        let ungroup = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::G);
-        let group = i.consume_key(Modifiers::COMMAND, Key::G);
-        let new = i.consume_key(Modifiers::COMMAND, Key::N);
-        let open = i.consume_key(Modifiers::COMMAND, Key::O);
-        let export = i.consume_key(Modifiers::COMMAND, Key::E);
-        let quit = i.consume_key(Modifiers::COMMAND, Key::Q);
-        let import = i.consume_key(Modifiers::COMMAND, Key::I);
-        (save_as, save, redo, redo2, undo, all, dup, new, open, export, quit, import, group, ungroup)
-    });
-    if save_as { app.save_as_dialog(); }
-    if new { app.request(Action::New); }
-    if open { app.open_dialog(); }
-    if import { app.import_dialog(); }
-    if export { app.export_gcode_dialog(); }
-    if quit { app.request(Action::Quit); }
-    if save { app.save(); }
-    if undo { app.do_undo(); }
-    if redo || redo2 { app.do_redo(); }
-    if ctx.input(|i| i.key_pressed(Key::F1)) { app.ui.win.shortcuts = !app.ui.win.shortcuts; }
-    if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::H)) { app.ui.win.history = !app.ui.win.history; }
-    // F2 renames the selected object in the object list
-    if ctx.input(|i| i.key_pressed(Key::F2)) && putiacnc_core::selection::unit_count(app.doc.data(), app.doc.selection()) == 1 {
-        if let Some(&id) = app.doc.selection().iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
-    }
-    if all {
-        let d = app.doc.data();
-        app.doc.set_selection(d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect());
-    }
-    if dup { app.duplicate_selection(); }
-    if ungroup { app.ungroup_selection(); } else if group { app.group_selection(); }
-
+    // the shortcuts of the action list (`app::actions`, run by `App::action_keyboard`) are taken before this; what is left here
+    // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows
     // while tabs are being placed the other shortcuts (and Del) are off; Esc ends the mode
     if app.canvas.tab_edit.is_some() {
         if ctx.input(|i| i.key_pressed(Key::Escape)) { app.canvas.tab_edit = None; }
         return;
     }
     if app.canvas.node_edit.is_some() { node_keys(ctx, app); return; }
-    // N: node tool (edits the points of the selected shape, or of the next one you click)
-    if ctx.input(|i| i.key_pressed(Key::N) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Node);
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::T) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Text);
-        // the key that opened the window must not be typed into it
-        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
-        app.tools.text.focus = true;
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::X) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Trim);
-        return;
-    }
-    if ctx.input(|i| i.key_pressed(Key::M) && !i.modifiers.command && !i.modifiers.alt) {
-        set_mode(app, Mode::Measure);
-        return;
-    }
-    let (v, l, r, e, pg, dp, del, esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
+    let (esc, enter, c, up, down, left, right, shift) = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
         (
-            free && i.key_pressed(Key::V), free && i.key_pressed(Key::L), free && i.key_pressed(Key::R), free && i.key_pressed(Key::E), free && i.key_pressed(Key::P), free && i.key_pressed(Key::D),
-            free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),
             i.key_pressed(Key::Escape), i.key_pressed(Key::Enter), free && i.key_pressed(Key::C),
             i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight),
             i.modifiers.shift,
         )
     });
-    for (hit, m) in [(v, Mode::Select), (l, Mode::Line), (r, Mode::Rect), (e, Mode::Ellipse), (pg, Mode::Polygon), (dp, Mode::Point)] {
-        if hit { set_mode(app, m); }
-    }
     if app.canvas.mode == Mode::Line && !app.canvas.poly.is_empty() {
         if enter { finish_poly(app, false); }
         else if c { finish_poly(app, true); }
@@ -134,7 +70,6 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() { app.doc.sel_mut().clear(); app.ui.op_sel.clear(); }
         else { app.canvas.mode = Mode::Select; }
     }
-    if del && app.canvas.poly.is_empty() { app.request_delete(); }
     let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
     let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
     if dx != 0.0 || dy != 0.0 { app.nudge(dx, dy); }
@@ -172,8 +107,9 @@ pub(super) fn zoom_centre(canvas: &mut crate::app::CanvasState, rect: Rect, f: f
 }
 
 impl App {
-    /// Pick a drawing tool, as the palette buttons and the Draw menu do.
-    pub fn choose_tool(&mut self, m: Mode) { set_mode(self, m); }
+    /// Pick a drawing tool, as the palette buttons, the Draw menu, the command palette and the tool keys do (a drag in progress
+    /// is dropped).
+    pub fn choose_tool(&mut self, m: Mode) { self.canvas.drag = Drag::None; set_mode(self, m); }
 }
 
 pub use self::backdrop::scale_dialog;

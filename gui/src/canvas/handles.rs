@@ -183,7 +183,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         });
     });
     app.canvas.bars_bottom = app.canvas.bars_bottom.max(_bar.response.rect.bottom());
-    if let Some(id)=navigate {app.ui.show_right=true;app.ui.tab=crate::app::RightTab::Ops;app.ui.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
+    if let Some(id)=navigate {app.ui.show_operations();app.ui.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
     if locked { geom = false; }
     if geom || new_name.is_some() || action.is_some() {
         let sel = app.doc.selection().clone();

@@ -249,20 +249,19 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             { let w = &mut ui.style_mut().visuals.widgets; w.inactive.weak_bg_fill = egui::Color32::TRANSPARENT; w.inactive.bg_stroke = egui::Stroke::NONE; }
             ui.set_width(ui.min_rect().width().max(190.0));
             ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            // the rows that are actions of the action list (`app::actions`); a row that does not apply is left out
+            use crate::app::actions::{action, ActionId as A};
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
-            if row(ui, tr("Duplicate"), "Ctrl+D") { app.duplicate_selection(); close = true; }
-            if row(ui, tr("Delete"), "Del") { app.request_delete(); close = true; }
-            if putiacnc_core::selection::unit_count(app.doc.data(), app.doc.selection()) == 1 && row(ui, tr("Rename…"), "F2") {
-                if let Some(&i) = app.doc.selection().iter().next() { app.ui.show_left = true; crate::objlist::start_rename(ctx, i); }
-                close = true;
+            let fits = |app: &App, id| (action(id).why)(app).is_none();
+            for id in [A::Duplicate, A::Delete, A::Rename, A::Group, A::Ungroup] {
+                if fits(app, id) && app.menu_item(ui, id) { close = true; }
             }
-            if putiacnc_core::selection::can_group(app.doc.data(), app.doc.selection()) && row(ui, tr("Group"), "Ctrl+G") { app.group_selection(); close = true; }
-            if app.sel_in_group() && row(ui, tr("Ungroup"), "Ctrl+Shift+G") { app.ungroup_selection(); close = true; }
             ui.separator();
             if !locked {
-                match submenu(ctx, ui, "mirror", tr("Mirror"), &[tr("Left to right"), tr("Top to bottom")]) {
-                    Some(0) => { app.mirror_selection(true); close = true; }
-                    Some(1) => { app.mirror_selection(false); close = true; }
+                let short = |id| tr(action(id).short.unwrap_or(action(id).label));
+                match submenu(ctx, ui, "mirror", tr("Mirror"), &[short(A::MirrorX), short(A::MirrorY)]) {
+                    Some(0) => { app.run_action(ctx, A::MirrorX); close = true; }
+                    Some(1) => { app.run_action(ctx, A::MirrorY); close = true; }
                     _ => {}
                 }
                 // with more than one layer: move the selection to one of them
@@ -271,22 +270,22 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                     let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
                     if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) { app.move_selection_to_layer(layers[k].0); close = true; }
                 }
-                if row(ui, tr("Align…"), "") { app.open_tool_window(ToolWin::Align); close = true; }
+                if app.menu_item(ui, A::Align) { close = true; }
             }
             if let Some(arr_id) = putiacnc_core::arrays::array_of(app.doc.data(), app.doc.selection()).map(|g| g.id) {
                 if row(ui, tr("Edit grid array\u{2026}"), "") { app.open_tool_window(ToolWin::Array); close = true; }
                 if row(ui, tr("Flatten grid array"), "") { app.flatten_array(arr_id); close = true; }
                 if row(ui, tr("Remove grid array"), "") { app.remove_array(arr_id); close = true; }
-            } else if row(ui, tr("Array and copy\u{2026}"), "") {
-                app.open_tool_window(ToolWin::Array); close = true;
+            } else if app.menu_item(ui, A::Array) {
+                close = true;
             }
             ui.separator();
-            if row(ui, tr("Offset…"), "") { app.open_tool_window(ToolWin::Offset); close = true; }
-            if app.selection_has_corners() && row(ui, tr("Fillet and chamfer…"), "") { app.open_tool_window(ToolWin::Corners); close = true; }
-            if app.doc.selection().len() >= 2 && row(ui, tr("Combine shapes…"), "") { app.open_tool_window(ToolWin::Combine); close = true; }
+            if app.menu_item(ui, A::Offset) { close = true; }
+            if app.selection_has_corners() && app.menu_item(ui, A::Corners) { close = true; }
+            if app.doc.selection().len() >= 2 && app.menu_item(ui, A::Combine) { close = true; }
             if app.doc.selection().len() == 1 || app.closed_selection() > 0 { ui.separator(); }
-            if app.doc.selection().len() == 1 && row(ui, tr("Edit points"), "N") { app.choose_tool(Mode::Node); close = true; }
-            if app.closed_selection() > 0 && row(ui, tr("Relief from shapes…"), "") { app.open_tool_window(ToolWin::Relief); close = true; }
+            if app.doc.selection().len() == 1 && app.menu_item(ui, A::ToolNode) { close = true; }
+            if app.closed_selection() > 0 && app.menu_item(ui, A::GenRelief) { close = true; }
             });
         });
     });

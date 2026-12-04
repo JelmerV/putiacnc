@@ -1,0 +1,440 @@
+//! Every user action, once: the menus, the command palette (`Ctrl+K`), the right-click menu, the shortcut window, the header's
+//! Undo/Redo, step tabs and step action, and the global keys all read [`ACTIONS`]. An action belongs to a step
+//! (`workflow::StepOf`): run from another step, it switches there first (`workflow::step_for`). It changes the project only through
+//! `App::edit`, so its undo is the same whichever way it was started.
+use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
+use eframe::egui::{self, Key, Modifiers, Ui};
+use putiacnc_core::i18n::{n_, tr, tr_f};
+use putiacnc_core::workflow::{self, StepOf};
+
+/// One action. The order of the variants is the order of [`ACTIONS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ActionId {
+    // File
+    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare, Export, SetupSheet, ToolLibrary, Machines, Recover,
+    ImportMachine, ExportMachine, Preferences, Quit,
+    // Edit
+    Undo, Redo, History, SelectAll, Duplicate, Delete, Rename, Group, Ungroup,
+    // Draw
+    ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
+    // Modify
+    MirrorX, MirrorY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
+    // Generate
+    GenBox, GenRelief, Surface, SampleNamePlate, SampleBox, SampleRelief, SampleShapedRelief, SampleOval,
+    // Operations
+    AddPocket, AddProfile, Generate,
+    // View
+    Fit, ShowToolpaths, ShowRapids, ShowBadges, ShowGuides, ShowCutCues, ShowMachineArea, ShowClamps, ShowGrid, ShowRulers, ShowAxes,
+    ShowOpenEnds, ShowLeft, ShowRight, Stock,
+    // Steps
+    StepDesign, StepOperations, StepExport,
+    // Help
+    Palette, Tour, SetupAssistant, Shortcuts, Updates, About,
+}
+
+/// The menu an action is listed under; the shortcut window groups its keys the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group { File, Edit, Draw, Modify, Generate, Operations, View, Steps, Help }
+
+impl Group {
+    /// The heading of the group's keys in the shortcut window.
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::File => n_("Project"),
+            Group::Edit => n_("Editing"),
+            Group::Draw => n_("Tools"),
+            Group::Modify => n_("Modify"),
+            Group::Generate => n_("Generate"),
+            Group::Operations => n_("Operations"),
+            Group::View => n_("View"),
+            Group::Steps => n_("Steps"),
+            Group::Help => n_("Help"),
+        }
+    }
+}
+
+/// A key combination (`Ctrl` is `Cmd` on a Mac, as everywhere in the app).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut { pub mods: Modifiers, pub key: Key }
+
+const fn plain(key: Key) -> Shortcut { Shortcut { mods: Modifiers::NONE, key } }
+const fn cmd(key: Key) -> Shortcut { Shortcut { mods: Modifiers::COMMAND, key } }
+const fn cmd_shift(key: Key) -> Shortcut { Shortcut { mods: Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: true }, key } }
+
+impl Shortcut {
+    /// As the menus and the shortcut window write it: "Ctrl+Shift+Z", "Del", "F1".
+    pub fn text(self) -> String {
+        let mut s = String::new();
+        if self.mods.command { s.push_str("Ctrl+"); }
+        if self.mods.shift { s.push_str("Shift+"); }
+        s.push_str(match self.key {
+            Key::Delete => "Del",
+            Key::Backspace => "Backspace",
+            Key::Num1 => "1",
+            Key::Num2 => "2",
+            Key::Num3 => "3",
+            k => k.name(),
+        });
+        s
+    }
+    /// A plain letter or Delete: off while tabs are placed or points edited (those modes have keys of their own).
+    fn is_plain(self) -> bool { !self.mods.command && !self.mods.alt && !matches!(self.key, Key::F1 | Key::F2) }
+}
+
+/// One user action.
+pub struct Action {
+    pub id: ActionId,
+    /// The label (an `n_` key, translated where shown).
+    pub label: &'static str,
+    /// A shorter label for a submenu that already names the action ("Left to right" under "Mirror").
+    pub short: Option<&'static str>,
+    /// What it does, shown on hover in the menus (an `n_` key).
+    pub tip: Option<&'static str>,
+    /// The keys, the first one shown in the menus; all of them work.
+    pub keys: &'static [Shortcut],
+    pub step: StepOf,
+    pub group: Group,
+    /// `Some(search words)` when the command palette lists it.
+    pub palette: Option<&'static str>,
+    /// Why it cannot run now (already translated), or `None` when it can.
+    pub why: fn(&App) -> Option<String>,
+    pub run: fn(&mut App, &egui::Context),
+    /// For a toggle: whether it is on (the menus show a check box).
+    pub checked: Option<fn(&App) -> bool>,
+}
+
+fn ok(_: &App) -> Option<String> { None }
+fn some(r: Option<&'static str>) -> Option<String> { r.map(|k| tr(k).to_string()) }
+fn sel_why(a: &App) -> Option<String> { some(putiacnc_core::why::selection(a.doc.data(), a.doc.selection())) }
+fn free_why(a: &App) -> Option<String> {
+    if a.doc.selection().is_empty() { return Some(tr("Select a shape first").into()); }
+    a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
+}
+fn export_why(a: &App) -> Option<String> {
+    let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
+    some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
+}
+fn sheet_why(a: &App) -> Option<String> {
+    some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
+}
+impl App {
+    /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
+    fn add_operation_for_selection(&mut self, kind: &str) {
+        if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) { self.ui.note = Some(why.to_string()); return; }
+        let sel = self.doc.selection().clone();
+        self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, kind); });
+        self.ui.show_operations();
+    }
+}
+
+macro_rules! act {
+    ($id:ident, $label:expr, $group:ident, $step:ident, keys: [$($k:expr),*], palette: $pal:expr, why: $why:expr, run: $run:expr $(, short: $short:expr)? $(, tip: $tip:expr)? $(, checked: $checked:expr)?) => {
+        Action {
+            id: ActionId::$id, label: $label, short: act!(@opt $($short)?), tip: act!(@opt $($tip)?), keys: &[$($k),*],
+            step: StepOf::$step, group: Group::$group, palette: $pal, why: $why, run: $run, checked: act!(@optf $($checked)?),
+        }
+    };
+    (@opt) => { None };
+    (@opt $v:expr) => { Some($v) };
+    (@optf) => { None };
+    (@optf $v:expr) => { Some($v) };
+}
+
+macro_rules! toggle {
+    ($id:ident, $label:expr, $pal:expr, |$a:ident| $field:expr) => {
+        act!($id, $label, View, Any, keys: [], palette: Some($pal), why: ok, run: |$a, _| { let v = !$field; $field = v; }, checked: |$a| $field)
+    };
+}
+
+/// Every action.
+pub static ACTIONS: &[Action] = &[
+    // File
+    act!(New, n_("New project"), File, Any, keys: [cmd(Key::N)], palette: Some("file blank"), why: ok, run: |a, _| a.request(Request::New)),
+    act!(Open, n_("Open project…"), File, Any, keys: [cmd(Key::O)], palette: Some("file load"), why: ok, run: |a, _| a.open_dialog()),
+    act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf file"), why: ok, run: |a, _| a.import_dialog()),
+    act!(ImportBitmap, n_("Import bitmap…"), File, Design, keys: [], palette: Some("picture photo image png jpg"), why: ok, run: |a, _| a.import_bitmap_dialog()),
+    act!(ImportModel, n_("Import 3D model…"), File, Design, keys: [], palette: Some("stl relief mesh"), why: ok, run: |a, _| a.import_model_dialog()),
+    act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
+    act!(SaveAs, n_("Save as…"), File, Any, keys: [cmd_shift(Key::S)], palette: Some("file write copy"), why: ok, run: |a, _| a.save_as_dialog()),
+    act!(Compare, n_("Compare with saved…"), File, Any, keys: [], palette: Some("diff changes file last version"), why: |a| crate::compareui::why_not(a).map(String::from), run: |a, _| a.ui.win.compare = true),
+    act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
+    act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
+    act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
+    act!(Machines, n_("Machines…"), File, Any, keys: [], palette: Some("post processor router"), why: ok, run: |a, _| a.ui.win.machines = true),
+    act!(Recover, n_("Recover autosave…"), File, Any, keys: [], palette: Some("crash backup"), why: |a| (a.ui.recovery.candidates.is_empty()).then(|| tr("No recovery copy: nothing was left unsaved by an earlier session").into()), run: |a, _| a.ui.recovery.open = true),
+    act!(ImportMachine, n_("Import machine…"), File, Any, keys: [], palette: Some("post"), why: ok, run: |a, _| a.import_machine_dialog()),
+    act!(ExportMachine, n_("Export machine…"), File, Any, keys: [], palette: Some("post share"), why: ok, run: |a, _| a.export_machine_dialog()),
+    act!(Preferences, n_("Preferences…"), File, Any, keys: [], palette: Some("settings options language units theme"), why: ok, run: |a, _| a.ui.win.prefs = true),
+    act!(Quit, n_("Quit"), File, Any, keys: [cmd(Key::Q)], palette: Some("exit close"), why: ok, run: |a, _| a.request(Request::Quit)),
+    // Edit
+    act!(Undo, n_("Undo"), Edit, Any, keys: [cmd(Key::Z)], palette: Some("edit back"), why: |a| some(putiacnc_core::why::undo(a.doc.history().can_undo(Scope::All))), run: |a, _| a.do_undo()),
+    act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(putiacnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
+    act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
+    act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
+        let d = a.doc.data();
+        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect();
+        a.doc.set_selection(all);
+    }),
+    act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
+    act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
+    act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (putiacnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
+        // the object list is in the left panel, which `Export` does not have
+        if a.ui.step == Step::Export { a.ui.step = Step::Design; }
+        if let Some(&id) = a.doc.selection().iter().next() { a.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
+    }),
+    act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(putiacnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
+    act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(putiacnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
+    // Draw
+    act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
+    act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
+    act!(ToolLine, n_("Line / polyline"), Draw, Design, keys: [plain(Key::L)], palette: Some("tool draw"), why: ok, run: |a, _| a.choose_tool(Mode::Line)),
+    act!(ToolRect, n_("Rectangle"), Draw, Design, keys: [plain(Key::R)], palette: Some("tool draw square shape"), why: ok, run: |a, _| a.choose_tool(Mode::Rect)),
+    act!(ToolEllipse, n_("Ellipse / circle"), Draw, Design, keys: [plain(Key::E)], palette: Some("tool draw round shape"), why: ok, run: |a, _| a.choose_tool(Mode::Ellipse)),
+    act!(ToolPolygon, n_("Polygon / star"), Draw, Design, keys: [plain(Key::P)], palette: Some("tool draw hexagon"), why: ok, run: |a, _| a.choose_tool(Mode::Polygon)),
+    act!(ToolPoint, n_("Drill point, bolt circle, grid"), Draw, Design, keys: [plain(Key::D)], palette: Some("tool hole"), why: ok, run: |a, _| a.choose_tool(Mode::Point)),
+    act!(ToolText, n_("Text"), Draw, Design, keys: [plain(Key::T)], palette: Some("tool letters font"), why: ok, run: |a, ctx| {
+        a.choose_tool(Mode::Text);
+        // the key that opened the window must not be typed into it
+        ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
+        a.tools.text.focus = true;
+    }),
+    act!(ToolTrim, n_("Trim / extend"), Draw, Design, keys: [plain(Key::X)], palette: Some("tool cut lines"), why: ok, run: |a, _| a.choose_tool(Mode::Trim)),
+    act!(ToolMeasure, n_("Measure"), Draw, Any, keys: [plain(Key::M)], palette: Some("distance angle"), why: ok, run: |a, _| { if a.ui.step == Step::Export { a.ui.step = Step::Design; } a.choose_tool(Mode::Measure) }),
+    // Modify
+    act!(MirrorX, n_("Mirror horizontally"), Modify, Any, keys: [], palette: Some("flip horizontal x"), why: free_why, run: |a, _| a.mirror_selection(true), short: n_("Left to right")),
+    act!(MirrorY, n_("Mirror vertically"), Modify, Any, keys: [], palette: Some("flip vertical y"), why: free_why, run: |a, _| a.mirror_selection(false), short: n_("Top to bottom")),
+    act!(RotateCcw, n_("Rotate 90° counter-clockwise"), Modify, Any, keys: [], palette: Some("turn left"), why: free_why, run: |a, _| a.rotate_selection_by(90.0), short: n_("90° counter-clockwise")),
+    act!(RotateCw, n_("Rotate 90° clockwise"), Modify, Any, keys: [], palette: Some("turn right"), why: free_why, run: |a, _| a.rotate_selection_by(-90.0), short: n_("90° clockwise")),
+    act!(RotateAny, n_("Rotate by any angle…"), Modify, Any, keys: [], palette: Some("turn angle"), why: free_why, run: |a, _| a.start_rotate(), short: n_("Any angle…")),
+    act!(Align, n_("Align…"), Modify, Any, keys: [], palette: Some("centre distribute"), why: |a| if a.doc.selection().is_empty() { Some(tr("Select a shape first").into()) } else if a.sel_locked() { Some(tr("This drawing is locked").into()) } else { None }, run: |a, _| a.open_tool_window(ToolWin::Align)),
+    act!(Array, n_("Array and copy…"), Modify, Any, keys: [], palette: Some("grid copies repeat"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Array)),
+    act!(Nest, n_("Nest on the stock…"), Modify, Any, keys: [], palette: Some("pack layout"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Nest)),
+    act!(Offset, n_("Offset…"), Modify, Design, keys: [], palette: Some("grow shrink outline"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Offset)),
+    act!(Corners, n_("Fillet and chamfer…"), Modify, Design, keys: [], palette: Some("round bevel corners"), why: |a| (!a.selection_has_corners()).then(|| tr("Select a shape with corners (not a circle or an ellipse)").into()), run: |a, _| a.open_tool_window(ToolWin::Corners)),
+    act!(Combine, n_("Combine shapes…"), Modify, Design, keys: [], palette: Some("boolean union subtract intersect"), why: |a| if a.doc.selection().len() >= 2 { None } else { some(putiacnc_core::why::combine(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select two or more closed shapes").into())) }, run: |a, _| a.open_tool_window(ToolWin::Combine)),
+    act!(Fingers, n_("Finger joint…"), Modify, Design, keys: [], palette: Some("joinery box"), why: |a| (!a.selection_has_rect()).then(|| tr("Select a rectangle").into()), run: |a, _| a.open_tool_window(ToolWin::Fingers)),
+    act!(Clean, n_("Clean up drawing…"), Modify, Design, keys: [], palette: Some("duplicates join tidy"), why: |a| a.doc.data().loops.is_empty().then(|| tr("The drawing is empty").into()), run: |a, _| a.open_tool_window(ToolWin::Clean)),
+    // Generate
+    act!(GenBox, n_("Box with finger joints…"), Generate, Design, keys: [], palette: Some("joinery plates"), why: ok, run: |a, _| a.open_tool_window(ToolWin::Box)),
+    act!(GenRelief, n_("Relief from shapes…"), Generate, Design, keys: [], palette: Some("3d height raise"), why: |a| (a.closed_selection() == 0).then(|| tr("Select one or more closed shapes").into()), run: |a, _| a.open_tool_window(ToolWin::Relief)),
+    act!(Surface, n_("Surface the stock…"), Generate, Any, keys: [], palette: Some("flatten spoilboard facing"), why: ok, run: |a, _| a.open_tool_window(ToolWin::Surface)),
+    act!(SampleNamePlate, n_("Name plate"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::NamePlate)), tip: n_("A plate with a recess and engraved lettering, made to fit your machine and tools; the Notes tab explains it")),
+    act!(SampleBox, n_("Finger-joint box"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Box)), tip: n_("The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it")),
+    act!(SampleRelief, n_("3D relief"), Generate, Any, keys: [], palette: Some("sample project example rosette"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Relief)), tip: n_("A six-petal rosette carved with roughing, finishing and detail tools, made to fit your machine and tools; the Notes tab explains it")),
+    act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
+    act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
+    // Operations
+    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "pocket")), run: |a, _| a.add_operation_for_selection("pocket")),
+    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), "outside")), run: |a, _| a.add_operation_for_selection("outside")),
+    act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
+    // View
+    act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
+    toggle!(ShowToolpaths, n_("Toolpaths"), "show hide view toggle", |a| a.canvas.overlays.toolpath),
+    toggle!(ShowRapids, n_("Rapid moves"), "show hide view toggle", |a| a.canvas.overlays.rapids),
+    toggle!(ShowBadges, n_("Operation badges on shapes"), "show hide view toggle", |a| a.canvas.overlays.badges),
+    act!(ShowGuides, n_("Alignment guides and spacing"), View, Any, keys: [], palette: Some("show hide view toggle snap"), why: ok, run: |a, _| a.ui.prefs.alignment_guides = Some(!a.ui.prefs.alignment_guides.unwrap_or(true)), checked: |a| a.ui.prefs.alignment_guides.unwrap_or(true)),
+    act!(ShowCutCues, n_("Cut direction and start markers"), View, Any, keys: [], palette: Some("show hide view toggle arrows"), why: ok, run: |a, _| a.ui.prefs.show_cut_cues = Some(!a.ui.prefs.show_cut_cues.unwrap_or(true)), checked: |a| a.ui.prefs.show_cut_cues.unwrap_or(true)),
+    toggle!(ShowMachineArea, n_("Machine work area"), "show hide view toggle bed", |a| a.canvas.overlays.machine_area),
+    toggle!(ShowClamps, n_("Clamps"), "show hide view toggle hold-down", |a| a.canvas.overlays.clamps),
+    toggle!(ShowGrid, n_("Grid"), "show hide view toggle", |a| a.canvas.snap.grid_on),
+    toggle!(ShowRulers, n_("Rulers"), "show hide view toggle", |a| a.canvas.overlays.rulers),
+    toggle!(ShowAxes, n_("Axes"), "show hide view toggle", |a| a.canvas.overlays.axes),
+    toggle!(ShowOpenEnds, n_("Loose ends of open contours"), "show hide view toggle", |a| a.canvas.overlays.open_ends),
+    toggle!(ShowLeft, n_("Project panel"), "show hide side panel left", |a| a.ui.show_left),
+    toggle!(ShowRight, n_("Operations / Export panel"), "show hide side panel right", |a| a.ui.show_right),
+    act!(Stock, n_("Change stock"), View, Design, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
+        a.ui.show_left = true;
+        let mut folded = crate::widgets::sidebar_collapsed(ctx);
+        folded.retain(|s| s != "stock");
+        crate::widgets::set_sidebar_collapsed(ctx, folded);
+    }),
+    // Steps
+    act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
+    act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),
+    act!(StepExport, n_("Export"), Steps, Export, keys: [cmd(Key::Num3)], palette: Some("step 3d preview simulation gcode"), why: ok, run: |_, _| {}, tip: n_("Check the 3D simulation and the warnings, and export the G-code")),
+    // Help
+    act!(Palette, n_("Command palette"), Help, Any, keys: [cmd(Key::K)], palette: None, why: ok, run: |a, _| { let c = &mut a.ui.commands; c.toggle(); }),
+    act!(Tour, n_("Quick tour"), Help, Any, keys: [], palette: Some("help introduction"), why: ok, run: |a, _| a.ui.tour.start(), tip: n_("A two-minute look at where things are")),
+    act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
+    act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
+    act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
+    act!(About, n_("About PutiaCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
+];
+
+/// The action `id`.
+pub fn action(id: ActionId) -> &'static Action {
+    // ACTIONS is in the order of ActionId (a test checks it)
+    &ACTIONS[id as usize]
+}
+
+/// The label of `a` as the menus and the palette show it, translated: Undo and Redo name the step they take back.
+pub fn label(app: &App, a: &Action) -> String {
+    let step = |undo| app.doc.history().next_label(app.doc.data(), Scope::All, undo);
+    match a.id {
+        ActionId::Undo => step(true).map_or_else(|| tr("Undo").to_string(), |l| tr_f("Undo {step}", &[("step", &l)])),
+        ActionId::Redo => step(false).map_or_else(|| tr("Redo").to_string(), |l| tr_f("Redo {step}", &[("step", &l)])),
+        _ => tr(a.label).to_string(),
+    }
+}
+
+/// The first key of `a`, as the menus show it ("" when it has none).
+pub fn key_text(a: &Action) -> String { a.keys.first().map(|k| k.text()).unwrap_or_default() }
+
+impl App {
+    /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
+    pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
+        let a = action(id);
+        if (a.why)(self).is_some() { return; }
+        if let Some(step) = workflow::step_for(a.step, self.ui.step) { self.ui.step = step; }
+        (a.run)(self, ctx);
+    }
+
+    /// Takes every action's keys from this frame's input and runs them. `Ctrl+K` always works; the rest wait while a text field has
+    /// the keyboard, the palette or the delete prompt is open. Plain letter keys are off while tabs are placed or points edited.
+    /// Combinations with more modifiers are tried first, since egui's `consume_key` ignores an extra Shift.
+    pub fn action_keyboard(&mut self, ctx: &egui::Context) {
+        let palette = action(ActionId::Palette);
+        if palette.keys.iter().any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key))) { self.run_action(ctx, ActionId::Palette); }
+        if self.ui.commands.open || self.ui.delete_ask.is_some() || ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
+        let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
+        let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS.iter().filter(|a| a.id != ActionId::Palette).flat_map(|a| a.keys.iter().map(move |k| (*k, a.id))).collect();
+        keys.sort_by_key(|(k, _)| std::cmp::Reverse(k.mods.command as u8 + k.mods.shift as u8 + k.mods.alt as u8));
+        for (k, id) in keys {
+            if modal && k.is_plain() { continue; }
+            let hit = ctx.input_mut(|i| {
+                // a plain key with Ctrl or Alt held is another shortcut (or none)
+                if k.mods.is_none() && (i.modifiers.command || i.modifiers.alt) { return false; }
+                i.consume_key(k.mods, k.key)
+            });
+            if hit {
+                // F (fit) belongs to whichever view the pointer is over beside the 3D view; `fit_view` frames both
+                self.run_action(ctx, id);
+            }
+        }
+    }
+}
+
+impl App {
+    /// A menu row for `id`: its label, first key, hover text, and why it is greyed out (a toggle is a check box). True when it
+    /// was clicked (the menu is closed and the action run).
+    pub fn menu_item(&mut self, ui: &mut Ui, id: ActionId) -> bool { self.menu_row(ui, id, false) }
+
+    /// Like [`App::menu_item`], with the action's short label (inside a submenu that names it).
+    pub fn menu_item_short(&mut self, ui: &mut Ui, id: ActionId) -> bool { self.menu_row(ui, id, true) }
+
+    fn menu_row(&mut self, ui: &mut Ui, id: ActionId, short: bool) -> bool {
+        let a = action(id);
+        let text = match (short, a.short) { (true, Some(s)) => tr(s).to_string(), _ => label(self, a) };
+        if let Some(checked) = a.checked {
+            let mut on = checked(self);
+            if crate::widgets::check(ui, &mut on, &text).changed() { (a.run)(self, ui.ctx()); }
+            return false;
+        }
+        let why = (a.why)(self);
+        let r = ui.add_enabled(why.is_none(), egui::Button::new(text).shortcut_text(key_text(a))).on_disabled_hover_text(why.unwrap_or_default());
+        let r = match a.tip { Some(t) => r.on_hover_text(tr(t)), None => r };
+        if r.clicked() {
+            ui.close_menu();
+            let ctx = ui.ctx().clone();
+            self.run_action(&ctx, id);
+            return true;
+        }
+        false
+    }
+
+    /// A button for `id` (the header's step action): greyed out with its reason when it cannot run. True when it was clicked and
+    /// run.
+    pub fn action_button(&mut self, ui: &mut Ui, id: ActionId, button: egui::Button) -> bool {
+        let a = action(id);
+        let why = (a.why)(self);
+        let k = key_text(a);
+        let what = a.tip.map_or_else(|| label(self, a), |t| tr(t).to_string());
+        let tip = if k.is_empty() { what } else { format!("{what} ({k})") };
+        let r = ui.add_enabled(why.is_none(), button).on_disabled_hover_text(why.unwrap_or_default()).on_hover_text(tip);
+        if r.clicked() { let ctx = ui.ctx().clone(); self.run_action(&ctx, id); return true; }
+        false
+    }
+
+    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)").
+    pub fn action_icon_button(&mut self, ui: &mut Ui, id: ActionId, icon: crate::icons::Icon) -> bool {
+        let a = action(id);
+        let why = (a.why)(self);
+        let k = key_text(a);
+        let tip = if k.is_empty() { label(self, a) } else { format!("{} ({k})", label(self, a)) };
+        let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
+        if r.clicked() && why.is_none() { let ctx = ui.ctx().clone(); self.run_action(&ctx, id); return true; }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_is_in_the_order_of_its_ids() {
+        for (i, a) in ACTIONS.iter().enumerate() { assert_eq!(a.id as usize, i, "{:?} is out of place", a.id); }
+        assert_eq!(ACTIONS.last().map(|a| a.id), Some(ActionId::About));
+    }
+
+    #[test]
+    fn no_two_actions_share_a_key() {
+        let mut seen: std::collections::BTreeMap<String, ActionId> = Default::default();
+        for a in ACTIONS {
+            for k in a.keys {
+                if let Some(other) = seen.insert(k.text(), a.id) { panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id); }
+            }
+        }
+        // the steps are on Ctrl+1/2/3, Make Part keeps Ctrl+Shift+P free
+        assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
+        assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
+        assert!(!seen.contains_key("Ctrl+Shift+P"));
+    }
+
+    #[test]
+    fn every_label_and_tip_is_a_translation_key() {
+        let src = include_str!("actions.rs");
+        let keys: std::collections::BTreeSet<String> = putiacnc_core::i18n_tools::scan_source(src, "actions.rs").into_iter().map(|f| f.key).collect();
+        for a in ACTIONS {
+            for t in [Some(a.label), a.short, a.tip].into_iter().flatten() { assert!(keys.contains(t), "{t:?} of {:?} is not marked with n_()", a.id); }
+        }
+    }
+
+    #[test]
+    fn an_action_of_another_step_switches_there_and_a_disabled_one_does_nothing() {
+        let ctx = egui::Context::default();
+        let mut a = App::new(None);
+        a.ui.step = Step::Operations;
+        a.run_action(&ctx, ActionId::ToolRect);
+        assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
+        a.ui.step = Step::Export;
+        a.run_action(&ctx, ActionId::MirrorX); // nothing selected
+        assert_eq!(a.ui.step, Step::Export, "a disabled action does not switch step");
+        a.run_action(&ctx, ActionId::Fit);
+        assert_eq!(a.ui.step, Step::Export, "Any does not switch");
+        a.run_action(&ctx, ActionId::StepOperations);
+        assert_eq!(a.ui.step, Step::Operations);
+    }
+
+    #[test]
+    fn keys_run_their_action_and_letters_wait_while_tabs_are_placed() {
+        let ctx = egui::Context::default();
+        let mut a = App::new(None);
+        let press = |a: &mut App, key: Key, mods: Modifiers| {
+            let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }], modifiers: mods, ..Default::default() };
+            let _ = ctx.run(input, |ctx| a.action_keyboard(ctx));
+        };
+        press(&mut a, Key::Num3, Modifiers::COMMAND);
+        assert_eq!(a.ui.step, Step::Export);
+        press(&mut a, Key::R, Modifiers::NONE);
+        assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
+        a.canvas.tab_edit = Some(1);
+        press(&mut a, Key::E, Modifiers::NONE);
+        assert_eq!(a.canvas.mode, Mode::Rect, "letters are off while tabs are placed");
+        press(&mut a, Key::Num2, Modifiers::COMMAND);
+        assert_eq!(a.ui.step, Step::Operations, "Ctrl keys still work");
+        a.canvas.tab_edit = None;
+        press(&mut a, Key::K, Modifiers::COMMAND);
+        assert!(a.ui.commands.open);
+    }
+}

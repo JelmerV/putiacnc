@@ -24,8 +24,8 @@ const STEPS: [Step; 8] = [
     Step { target: Some("tools"), title: n_("Draw or import"), body: n_("Draw lines, rectangles, circles, polygons and text here, or bring in an SVG, DXF, bitmap or 3D model from the File menu. Select shapes to move, resize or edit their points, and right-click a selection for Mirror, Move to layer, Fillet and more. The Draw, Modify and Generate menus hold the rest (arrays, offsets, boxes, finger joints).") },
     Step { target: Some("left"), title: n_("Your material"), body: n_("Set the size and thickness of the stock, where zero is, and add clamps for the places the tool must keep out of. Layers (hide, lock, colour) and the imported drawings and text are listed below.") },
     Step { target: Some("right"), title: n_("Make operations"), body: n_("Select shapes in the drawing, then add an operation: Profile cuts along or round them, Pocket clears the inside, V-carve engraves, Drill makes holes, and 3D relief carves a model or shapes you raised to a height. Each operation has its own tool, depth and options.") },
-    Step { target: Some("tabs"), title: n_("2D, 3D and split"), body: n_("Switch between the drawing, a 3D preview and a split view. The preview replays the real G-code, so you see what the machine will do before it does it.") },
-    Step { target: Some("status"), title: n_("Time and checks"), body: n_("The estimated time and the cut length are here. Warnings about the toolpath (too deep, a clamp in the way, a part too small for the tool) appear in a bar under the view tabs.") },
+    Step { target: Some("steps"), title: n_("Design, Operations, Export"), body: n_("The three steps of a job, also on Ctrl+1, 2 and 3. Design is for drawing and the stock, Operations for the cuts, and Export shows the 3D preview, which replays the real G-code so you see what the machine will do before it does it.") },
+    Step { target: Some("status"), title: n_("Time and checks"), body: n_("The estimated time and the cut length are here. Warnings about the toolpath (too deep, a clamp in the way, a part too small for the tool) appear in a bar under the header.") },
     Step { target: Some("right"), title: n_("G-code"), body: n_("The G-code tab shows the program. File \u{2192} Export G-code\u{2026} saves it, split per tool or per operation if you like. Do an air cut first.") },
     Step { target: None, title: n_("That's it"), body: n_("Help \u{2192} Keyboard shortcuts (F1) lists the keys. The setup assistant and this tour are both in the Help menu.") },
 ];
@@ -62,9 +62,9 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
     let step = chrome.tour.step.min(STEPS.len() - 1);
     let s = &STEPS[step];
     // what the step points at must be on screen
-    if step == 0 { chrome.show_left = true; chrome.show_right = true; chrome.tab = crate::app::RightTab::Ops; chrome.view_tab = crate::view3d::ViewTab::Design; }
-    if s.target == Some("tools") { chrome.view_tab = crate::view3d::ViewTab::Design; }
-    if s.target == Some("right") { chrome.tab = if step == 6 { crate::app::RightTab::Gcode } else { crate::app::RightTab::Ops }; }
+    if step == 0 { chrome.show_left = true; chrome.show_right = true; chrome.step = crate::app::Step::Design; }
+    if matches!(s.target, Some("tools" | "left")) { chrome.step = crate::app::Step::Design; }
+    if s.target == Some("right") { if step == 6 { chrome.show_export_tab(crate::app::ExportTab::Gcode); } else { chrome.show_operations(); } }
     let target = s.target.and_then(|n| rect_of(ctx, n)).map(|r| r.intersect(screen));
     let acc = chrome.theme.accent;
     // the dimming: one area over everything, taking the clicks, with the outlined part left clear

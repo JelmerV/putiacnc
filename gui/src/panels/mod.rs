@@ -1,7 +1,7 @@
 //! Side panels, toolbar and status bar.
 use putiacnc_core::i18n::{n_, tr, tr_f};
 use crate::csd::ShowFollowing;
-use crate::app::{fmt_time, Action, App, Level, RightTab};
+use crate::app::{fmt_time, Action, App, ExportTab, Level, Step};
 use eframe::egui::{self, Color32, Ui};
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
@@ -95,11 +95,13 @@ pub(super) fn combo_w(ui: &mut Ui, w: f32, id: &str, cur: &mut String, opts: &[(
 
 pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let theme = app.ui.theme;
-    crate::view3d::tabs_badged(ui, &theme, &mut app.ui.tab, &[(RightTab::Ops, tr("Operations"), 0), (RightTab::Gcode, tr("G-code"), 0), (RightTab::Info, tr("Notes"), 0)]);
+    // `Operations` has the operation cards; `Export` its three tabs
+    if app.ui.step != Step::Export { ops_panel(ui, app); return; }
+    crate::view3d::tabs_badged(ui, &theme, &mut app.ui.export_tab, &[(ExportTab::Export, tr("Export"), 0), (ExportTab::Gcode, tr("G-code"), 0), (ExportTab::Notes, tr("Notes"), 0)]);
     ui.separator();
-    if app.ui.tab == RightTab::Ops { ops_panel(ui, app); return; }
-    if app.ui.tab == RightTab::Info { if notes_panel(ui, &mut app.doc) { app.after_doc_edit(); } return; }
-    if app.ui.tab == RightTab::Gcode {
+    let tab = app.ui.export_tab;
+    if tab == ExportTab::Notes { if notes_panel(ui, &mut app.doc) { app.after_doc_edit(); } return; }
+    {
         let (d, n) = (app.doc.data().post_name(), app.doc.data().numbered());
         ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
         ui.add_space(4.0);
@@ -130,8 +132,9 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     let first = cur.as_ref().map(|r| r.start);
     let scroll_to = if first != app.tp.state.gcode_seen { app.tp.state.gcode_seen = first; first } else { None };
     let mut clicked = None;
-    match (&app.tp.state.output, app.ui.tab) {
-        (Some(main), RightTab::Gcode) => {
+    let mut sheet = false;
+    match (&app.tp.state.output, tab) {
+        (Some(main), ExportTab::Gcode | ExportTab::Export) => {
             let o = app.tp.state.gcode_part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)).map_or(main, |pp| &pp.output);
             let several = !app.tp.state.pieces.is_empty();
             // what the program will do, in plain words; made again only when the G-code was
@@ -140,10 +143,11 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 let units = if app.ui.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
                 app.tp.state.summary = Some((key, putiacnc_core::summary::describe(app.doc.data(), o, units, app.tp.state.gcode_part > 0)));
             }
-            if let Some((_, rows)) = &app.tp.state.summary {
+            // the `Export` tab has what the program will do; the `G-code` tab its lines
+            if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
                 let warn_col = if ui.visuals().dark_mode { Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { Color32::from_rgb(0xb5, 0x83, 0x00) };
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
-                let cap = (ui.available_height() - 210.0).max(90.0);
+                let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical().id_source("gcode_summary_scroll").max_height(cap).auto_shrink([false, true]).show_following(ui, |ui| {
                 egui::CollapsingHeader::new(egui::RichText::new(tr("What this will do")).strong()).id_source("gcode_summary").default_open(true).show(ui, |ui| {
                     let lw = rows.iter().map(|r| tw(ui, r.label)).fold(0.0_f32, f32::max);
@@ -169,14 +173,22 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                     });
                 }
                 });
-                ui.add_space(2.0);
-                ui.separator();
+            }
+            if tab == ExportTab::Gcode {
                 ui.label(egui::RichText::new(tr_f("G-code ({n} lines)", &[("n", &o.lines.len())])).strong());
                 ui.add_space(2.0);
             }
             // Copy / Export sit at the bottom; the G-code takes the rest of the height
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.add_space(8.0);
+                if tab == ExportTab::Export {
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
+                        let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
+                        if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
+                    });
+                    return;
+                }
                 ui.horizontal(|ui| {
                     if ui.button(tr("Copy")).on_hover_text(if several { tr("Copy the G-code shown to the clipboard") } else { tr("Copy the G-code to the clipboard") }).clicked() { copy = Some(o.gcode()); }
                     if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
@@ -205,12 +217,13 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 });
             });
         }
-        (_, RightTab::Ops | RightTab::Info) => {}
+        (_, ExportTab::Notes) => {}
         (None, _) if app.doc.data().ops.is_empty() => { ui.weak(tr("Add an operation to generate G-code.")); }
         (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
     if export { app.export_gcode_dialog(); }
+    if sheet { app.setup_sheet_dialog(); }
     if let Some(i) = clicked {
         app.ui.v3.part = app.tp.state.gcode_part;
         app.ui.v3.goto_line = Some(i);
