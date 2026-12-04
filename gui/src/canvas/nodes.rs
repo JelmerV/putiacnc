@@ -78,6 +78,14 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+/// A constrained point on the grid: the coordinate that moves snaps, the one held by the constraint stays.
+fn constrained_grid(app: &App, t: [f64; 2], base: [f64; 2]) -> [f64; 2] {
+    let g = app.grid_snap(t);
+    if (t[1] - base[1]).abs() < 1e-12 { [g[0], t[1]] }
+    else if (t[0] - base[0]).abs() < 1e-12 { [t[0], g[1]] }
+    else { let m = g[0] - t[0]; let s = if (t[0] - base[0]).signum() == (t[1] - base[1]).signum() { 1.0 } else { -1.0 }; [g[0], t[1] + s * m] }
+}
+
 #[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
 pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, id: u64, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
     let prim = PointerButton::Primary;
@@ -100,7 +108,12 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
     if resp.dragged_by(prim) {
         if let (NodeDrag::Move { start, base, applied }, Some(cur)) = (&app.canvas.node_drag, pointer_w) {
             let (start, base, applied) = (*start, *base, *applied);
-            let t = app.snap([base[0] + cur[0] - start[0], base[1] + cur[1] - start[1]]);
+            // Shift: along the horizontal, the vertical or a diagonal through where the point was; Alt or Ctrl: no snapping
+            let keys = DragKeys::of(ctx.input(|i| i.modifiers));
+            let mut delta = [cur[0] - start[0], cur[1] - start[1]];
+            if keys.constrain { delta = putiacnc_core::alignment::constrain(delta).0; }
+            let t = [base[0] + delta[0], base[1] + delta[1]];
+            let t = if keys.constrain || keys.free { if keys.free { t } else { constrained_grid(app, t, base) } } else { app.snap(t) };
             let desired = [t[0] - base[0], t[1] - base[1]];
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {

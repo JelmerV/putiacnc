@@ -171,6 +171,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         egui::Event::PointerButton{button:PointerButton::Primary,modifiers,..}=>Some(*modifiers),_=>None,
     }).unwrap_or(i.modifiers));
     let (shift,alt)=(modifiers.shift,modifiers.alt);
+    let keys=DragKeys::of(modifiers);
     let cycle_pick=alt || modifiers.ctrl;
     let tol = 6.0 / app.canvas.scale as f64;
     let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|{let d=app.doc.data();d.loops.iter().chain(d.parts.iter().flat_map(|p|p.loops.iter())).find(|l| l.id == h)}).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
@@ -288,7 +289,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             if resp.dragged_by(prim) {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
                     let alt = ctx.input(|i| i.modifiers.alt);
-                    let nb = resized_bbox(app, *handle, *start_bbox, *grab, cur, shift, alt);
+                    // Alt already scales about the centre here, so only Ctrl (Cmd) suspends the snapping
+                    let nb = resized_bbox(app, *handle, *start_bbox, *grab, cur, shift, alt, modifiers.command);
                     let (sb, orig) = (*start_bbox, orig.clone());
                     let sel = app.doc.selection().clone();
                     app.edit_continuous(None, |d| {
@@ -304,7 +306,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     // keep the turn within -180..180 so it does not jump at the half turn
                     while deg > 180.0 { deg -= 360.0; }
                     while deg < -180.0 { deg += 360.0; }
-                    if shift { deg = (deg / 15.0).round() * 15.0; }
+                    if keys.constrain { deg = putiacnc_core::alignment::snap_angle(deg, 15.0); }
                     let sel = app.doc.selection().clone();
                     app.edit_continuous(None, |d| {
                         let orig_map: std::collections::HashMap<u64, &putiacnc_core::model::LoopData> = orig.iter().map(|(id, l)| (*id, l)).collect();
@@ -314,14 +316,14 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     app.canvas.drag = Drag::Rotate { pivot, a0, orig, tabs0, total: deg };
                 }
                 if let (Drag::Backdrop { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let t = app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]);
+                    let t = drag_snap(app, [orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]], keys);
                     if app.doc.data().backdrop.as_ref().is_some_and(|b| (b.x - t[0]).abs() > 1e-9 || (b.y - t[1]).abs() > 1e-9) {
                         app.edit_continuous(None, |d| if let Some(b) = d.backdrop.as_mut() { b.x = t[0]; b.y = t[1]; });
                     }
                 }
                 if let (Drag::BackdropSize { anchor, sx, sy }, Some(cur)) = (&app.canvas.drag, pointer_w) {
                     let (anchor, sx, sy) = (*anchor, *sx, *sy);
-                    let t = app.snap(cur);
+                    let t = drag_snap(app, cur, keys);
                     if let Some(aspect) = app.doc.data().backdrop.as_ref().map(|b| b.aspect) {
                         let w = ((t[0] - anchor[0]) * sx).max((t[1] - anchor[1]) * sy / aspect).max(1.0);
                         let (x, y) = (if sx > 0.0 { anchor[0] } else { anchor[0] - w }, if sy > 0.0 { anchor[1] } else { anchor[1] - w * aspect });
@@ -331,23 +333,23 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     }
                 }
                 if let (Drag::Relief { start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let t = app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]);
+                    let t = drag_snap(app, [orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]], keys);
                     let moved = app.doc.data().relief.as_ref().is_some_and(|r| (r.x - t[0]).abs() > 1e-9 || (r.y - t[1]).abs() > 1e-9);
                     if moved {
                         app.edit_continuous(None, |d| if let Some(r) = d.relief.as_mut() { r.x = t[0]; r.y = t[1]; });
                     }
                 }
                 if let (Drag::Clamp { idx, start, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
-                    let (idx, t) = (*idx, app.snap([orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]]));
+                    let (idx, t) = (*idx, drag_snap(app, [orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]], keys));
                     let moved = app.doc.data().clamps.get(idx).is_some_and(|c| (c.x - t[0]).abs() > 1e-9 || (c.y - t[1]).abs() > 1e-9);
                     if moved {
                         app.edit_continuous(None, |d| if let Some(c) = d.clamps.get_mut(idx) { c.x = t[0]; c.y = t[1]; });
                     }
                 }
-                if let (Drag::Pivot, Some(cur)) = (&app.canvas.drag, pointer_w) { app.canvas.rot_pivot = Some(app.snap(cur)); }
+                if let (Drag::Pivot, Some(cur)) = (&app.canvas.drag, pointer_w) { app.canvas.rot_pivot = Some(drag_snap(app, cur, keys)); }
                 if let (Drag::Move { start, anchor, applied }, Some(cur)) = (&app.canvas.drag, pointer_w) {
                     let (start, anchor, applied) = (*start, *anchor, *applied);
-                    let t = move_target(app, start, anchor, applied, cur);
+                    let t = move_target(app, start, anchor, applied, cur, keys);
                     let desired = [t[0] - anchor[0], t[1] - anchor[1]];
                     let step = [desired[0] - applied[0], desired[1] - applied[1]];
                     if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
@@ -1676,6 +1678,49 @@ mod interaction_tests {
         r.app.ui.arrange = false;
         r.drag(b, a, Modifiers::NONE);
         assert!((bb(&r)[0] - before[0]).abs() < 0.01, "Design moves it: {:?}", bb(&r));
+    }
+    #[test]
+    fn shift_drags_in_a_straight_line_and_alt_or_ctrl_drags_off_the_grid() {
+        let mut r = Rig::new();
+        r.app.canvas.snap.snap_on = true; r.app.canvas.snap.snap_mm = 1.0;
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        // 2 px per mm: world (x, y) is at screen (2x + 8, 708 - 2y). The left edge is grabbed at y 180, clear of its middle handle.
+        let at = |x: f64, y: f64| Pos2::new((2.0 * x + 8.0) as f32, (708.0 - 2.0 * y) as f32);
+        r.drag(at(150.0, 180.0), at(180.0, 169.0), Modifiers::SHIFT);
+        let b = bb(&r);
+        assert!((b[0] - 180.0).abs() < 1e-6 && (b[1] - 150.0).abs() < 1e-6 && (b[2] - b[0] - 100.0).abs() < 1e-6, "Shift keeps it level: {b:?}");
+        // without a key the same drag moves it down as well
+        r.drag(at(180.0, 180.0), at(210.0, 169.0), Modifiers::NONE);
+        let b = bb(&r);
+        assert!((b[0] - 210.0).abs() < 1e-6 && (b[1] - 139.0).abs() < 1e-6, "{b:?}");
+        // 10.4 mm: the grid rounds the 0.4 mm away, Alt and Ctrl keep it
+        for (m, from, want) in [(Modifiers::NONE, 210.0, 220.0), (Modifiers::ALT, 220.0, 230.4), (Modifiers::COMMAND, 230.4, 240.8)] {
+            r.drag(at(from, 170.0), at(from + 10.4, 170.0), m);
+            assert!((bb(&r)[0] - want).abs() < 1e-3, "{m:?}: {:?}", bb(&r));
+        }
+    }
+    #[test]
+    fn the_hint_line_names_the_drag_keys_while_the_selection_moves() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0,150.0],[250.0,250.0],0.0,0)]);
+        let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
+        let shown = |r: &mut Rig| {
+            r.t += 0.1;
+            let out = r.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0,800.0))), time: Some(r.t), ..Default::default() }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| canvas(ui, &mut r.app));
+            });
+            out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == hint))
+        };
+        r.app.ui.show_hints = false;
+        assert!(!shown(&mut r));
+        // mid-drag (pressed and moved, not released), even with the navigation hints turned off
+        let (a, b) = (Pos2::new(308.0,348.0), Pos2::new(368.0,348.0));
+        r.frame(vec![egui::Event::PointerMoved(a)], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerMoved(b)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Move { .. }));
+        assert!(shown(&mut r));
     }
     #[test]
     fn drawing_with_alt_and_shift_commits_a_centred_circle_even_if_keys_are_released_at_mouse_up() {
