@@ -233,3 +233,38 @@ fn the_names_the_root_re_exports_from_them_count_as_paths_into_them() {
     let real = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
     assert!(real.iter().any(|n| n == "generate") && real.iter().any(|n| n == "Output"), "{real:?}");
 }
+
+/// The source files below `dir` (a file or a folder), recursively.
+fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    if dir.is_file() { return vec![dir.to_path_buf()]; }
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let p = e.unwrap().path();
+        if p.is_dir() { out.extend(rust_files(&p)); } else if p.extension().is_some_and(|x| x == "rs") { out.push(p); }
+    }
+    out
+}
+
+/// Linked Parts and live arrays are expanded once, before generation (`expand::for_cutting`): the strategies, the posts and the readers
+/// see plain shapes and never the Part, instance or array records, so a Part cuts exactly as its shapes would.
+#[test]
+fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
+    let names: Vec<String> = ["parts", "arrays", "expand"].iter().map(|s| s.to_string()).collect();
+    let mut bad = Vec::new();
+    let mut n = 0;
+    for dir in ["src/toolpath/strategy", "src/toolpath/dressup", "src/post", "src/verify.rs", "src/replay.rs", "src/crosscheck.rs", "src/moves.rs"] {
+        for f in rust_files(&root().join(dir)) {
+            n += 1;
+            let src = std::fs::read_to_string(&f).unwrap();
+            let code = code_only(&src);
+            let lines: Vec<&str> = src.lines().collect();
+            for (pos, _) in crate_paths(&code, &names) {
+                let k = code[..pos].matches('\n').count();
+                bad.push(format!("{}:{}: {}", f.strip_prefix(root()).unwrap().display(), k + 1, lines.get(k).map_or("", |l| l.trim())));
+            }
+        }
+    }
+    assert!(n > 10, "only {n} files read: are the folders renamed?");
+    assert!(bad.is_empty(), "these must work on the expanded project and never read parts, arrays or the expansion:\n{}", bad.join("\n"));
+    assert_eq!(crate_paths(&code_only("use crate::{model::Loop, expand};\nfn f() { crate::parts::to_world(); }"), &names).len(), 2);
+}

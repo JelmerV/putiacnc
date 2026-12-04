@@ -3,6 +3,41 @@
 This fork's releases, newest first. PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
+## Unreleased
+
+### Designing and editing
+
+- **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
+  (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
+  points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.
+- **Linked Parts, in the core**: a project can hold Parts (shapes defined once) and instances that place them, moved, turned,
+  mirrored, skipped or hidden, also inside a live array. They are cut exactly as their shapes would be, and drawn as live copies.
+- **Parts in the Design step**:
+  - Select shapes and press `Ctrl+Shift+P` (Edit → Make part) to make them a Part. An imported drawing has *Convert to Part* on
+    its card.
+  - Instances are moved, turned, mirrored, mirror-copied, duplicated, aligned, nested and arrayed in a grid like shapes.
+  - Double-click an instance to edit its Part in place. The other placements follow each change live. Done or `Esc` applies
+    the edit to every instance as one undo step.
+  - The object list becomes *Objects & Parts*: each Part with its instances, and a scissors toggle to leave one out of the cut
+    (*Skip cutting*).
+  - *Make unique* gives an instance its own copy of the Part. *Break into shapes* turns it back into plain shapes.
+- **Parts in the Operations step**:
+  - A click on a placed Part picks its feature, the Part's shape on every instance at once ("Part feature · 3 instances").
+  - Adding an operation, editing an operation's shapes, dragging the start point and placing manual tabs then apply to every
+    instance, mirrored and turned ones included.
+  - The operation cards count every placement ("4 shapes").
+  - Deleting an instance says what each operation keeps.
+  - With *Arrange* on, a click picks the whole instance.
+- **Operations by layer**: an operation can cut whole layers (Edit shapes… → *Cut whole layers* on its card). Everything on a ticked
+  layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
+  cut once. The Layers list says which operations cut each layer.
+
+### Changed
+
+- **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
+  one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
+  message names the operation and the way out.
+
 ## 0.8.0
 
 The G-code is now written by a post processor that belongs to the machine, machines with a tool changer get a tool rack, and

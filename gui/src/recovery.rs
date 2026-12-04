@@ -10,7 +10,7 @@ use std::{fs::{self,File,OpenOptions},path::{Path,PathBuf},sync::{Arc,Mutex},tim
 #[derive(Serialize,Deserialize)]
 struct Snapshot { format:String, saved:u64, original:String, project:ProjectFile }
 #[derive(Clone)]
-pub struct Candidate { pub file:PathBuf, pub name:String, pub original:String, pub saved:u64 }
+pub struct Candidate { pub file:PathBuf, pub original:String, pub saved:u64 }
 pub struct State {
     saved_at:Option<SystemTime>, failed:bool,
     dir:Option<PathBuf>, own:PathBuf, _owner:Option<File>, generation:Arc<Mutex<u64>>,
@@ -40,7 +40,7 @@ fn scan(dir:&Path)->Vec<Candidate> {
             let file=entry.path();
             if file.extension().is_none_or(|e|e!="putia-recovery") {continue;}
             let Ok(_guard)=lock(&file) else {continue}; // active windows stay private
-            if let Ok(s)=read(&file) {entries.push(Candidate {file,name:s.project.name,original:s.original,saved:s.saved});}
+            if let Ok(s)=read(&file) {entries.push(Candidate {file,original:s.original,saved:s.saved});}
         }
     }
     entries.sort_by_key(|a|std::cmp::Reverse(a.saved));
@@ -153,8 +153,9 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         egui::ScrollArea::vertical().max_height(280.0).show(ui,|ui| {
             for candidate in &app.ui.recovery.candidates {
                 ui.group(|ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(if candidate.name.is_empty(){tr("Untitled")}else{&candidate.name}).strong()).truncate(true));
-                    if !candidate.original.is_empty(){ui.add(egui::Label::new(&candidate.original).truncate(true)).on_hover_text(&candidate.original);}
+                    let name = Path::new(&candidate.original).file_name()
+                        .map(|name| name.to_string_lossy()).unwrap_or_else(|| tr("Untitled").into());
+                    ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate(true)).on_hover_text(&candidate.original);
                     ui.weak(tr_f("Recovery saved {minutes} minutes ago",&[("minutes",&(now().saturating_sub(candidate.saved)/60))]));
                     if ui.button(tr("Restore copy")).clicked(){restore=Some(candidate.file.clone());}
                 });

@@ -8,10 +8,32 @@ use std::collections::BTreeSet;
 
 pub type Reason = Option<&'static str>;
 
-fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a { d.loops.iter().filter(|l| sel.contains(&l.id)) }
+/// The selected shapes: top-level shapes and shapes of Parts (which share the id space).
+fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
+    d.loops.iter().chain(d.parts.iter().flat_map(|p| p.loops.iter())).filter(|l| sel.contains(&l.id))
+}
 
 fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
     picked(d, sel).any(|l| d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)))
+        || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+}
+
+fn has_instance(d: &ProjectData, sel: &BTreeSet<u64>) -> bool { d.instances.iter().any(|i| sel.contains(&i.id)) }
+
+/// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
+pub fn instances(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    (!has_instance(d, sel)).then_some(n_("Select a placed part first"))
+}
+
+/// Edit part: exactly one instance.
+pub fn edit_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    instances(d, sel).or_else(|| (sel.len() != 1).then_some(n_("Select one placed part")))
+}
+
+/// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts).
+pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
+    if has_instance(d, sel) { return Some(n_("A part cannot hold another part: select shapes only")); }
+    editable(d, sel)
 }
 
 /// Something is selected.
@@ -21,7 +43,7 @@ pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
 pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    selection(d, sel).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
+    selection(d, sel).filter(|_| !has_instance(d, sel)).or_else(|| locked(d, sel).then_some(n_("The selection is locked: unlock it in the object list, its layer or its imported drawing")))
 }
 
 /// Offset: a closed outline or an open path to grow or shrink.
@@ -84,6 +106,7 @@ pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reas
             if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve) && !picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
                 return Some(n_("Select a closed outline: this operation cuts inside one"));
             }
+            if kind == OpKind::Inlay { if let Some(r) = crate::parts::inlay_refused(d, sel) { return Some(r); } }
         }
     }
     compatible_cutter(d, kind)

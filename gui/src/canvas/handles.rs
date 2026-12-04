@@ -123,7 +123,8 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if app.doc.selection().is_empty() || app.canvas.mode != Mode::Select { return; }
     let mut info = app.sel_info();
     if info.valid_sel_count != app.doc.selection().len() {
-        let live: std::collections::HashSet<u64> = app.doc.data().loops.iter().map(|l| l.id).collect();
+        // every id that still exists stays: shapes, placed instances and the features of Parts
+        let live: std::collections::HashSet<u64> = putiacnc_core::ids::all_ids(app.doc.data()).into_iter().collect();
         app.doc.sel_mut().retain(|id| live.contains(id));
         if app.doc.selection().is_empty() { return; }
         info = app.sel_info();

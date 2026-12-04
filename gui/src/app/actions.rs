@@ -18,10 +18,11 @@ pub enum ActionId {
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
     Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
+    MakePart, EditPart, MakeUnique, BreakShapes, SkipCut,
     // Draw
     ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
     // Modify
-    MirrorX, MirrorY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
+    MirrorX, MirrorY, MirrorCopyX, MirrorCopyY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
     // Generate
     GenBox, GenRelief, Surface, SampleNamePlate, SampleBox, SampleRelief, SampleShapedRelief, SampleOval,
     // Operations
@@ -108,11 +109,18 @@ pub struct Action {
 
 fn ok(_: &App) -> Option<String> { None }
 fn some(r: Option<&'static str>) -> Option<String> { r.map(|k| tr(k).to_string()) }
-fn sel_why(a: &App) -> Option<String> { some(putiacnc_core::why::selection(a.doc.data(), a.doc.selection())) }
+fn sel_why(a: &App) -> Option<String> {
+    // a placed Part instance counts as something selected too
+    let d = a.doc.data();
+    if d.instances.iter().any(|i| a.doc.selection().contains(&i.id)) { return None; }
+    some(putiacnc_core::why::selection(d, a.doc.selection()))
+}
+fn inst_why(a: &App) -> Option<String> { some(putiacnc_core::why::instances(a.doc.data(), a.doc.selection())) }
 fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() { return Some(tr("Select a shape first").into()); }
     a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
 }
+fn editable_why(a: &App) -> Option<String> { some(putiacnc_core::why::editable(a.doc.data(), a.doc.selection())) }
 fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
     some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
@@ -124,7 +132,7 @@ fn selection_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
 }
 fn sheet_why(a: &App) -> Option<String> {
-    // paused in Design: the click starts the toolpath
+    // The click can start generation before the idle delay in Design.
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
     some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
 }
@@ -168,10 +176,10 @@ pub static ACTIONS: &[Action] = &[
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
     act!(SaveAs, n_("Save as…"), File, Any, keys: [cmd_shift(Key::S)], palette: Some("file write copy"), why: ok, run: |a, _| a.save_as_dialog()),
     act!(Compare, n_("Compare with saved…"), File, Any, keys: [], palette: Some("diff changes file last version"), why: |a| crate::compareui::why_not(a).map(String::from), run: |a, _| a.ui.win.compare = true),
-    act!(ExportDrawingSvg, n_("Export drawing as SVG…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, false), short: n_("SVG…")),
-    act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: None, why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
-    act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
-    act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: None, why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
+    act!(ExportDrawingSvg, n_("Export drawing as SVG…"), File, Any, keys: [], palette: Some("save drawing vector svg"), why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, false), short: n_("SVG…")),
+    act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: Some("save drawing vector dxf cad"), why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
+    act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: Some("save selection vector svg"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
+    act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: Some("save selection vector dxf cad"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
     act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
     act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
     act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
@@ -187,7 +195,7 @@ pub static ACTIONS: &[Action] = &[
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
         let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect();
+        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
@@ -200,6 +208,11 @@ pub static ACTIONS: &[Action] = &[
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(putiacnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
     act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(putiacnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
+    act!(MakePart, n_("Make Part"), Edit, Design, keys: [cmd_shift(Key::P)], palette: Some("part component block symbol reuse linked instance"), why: |a| some(putiacnc_core::why::make_part(a.doc.data(), a.doc.selection())), run: |a, _| a.make_part_from_selection(), tip: n_("The selected shapes become a part: copies of it (instances) all change when the part is edited")),
+    act!(EditPart, n_("Edit part"), Edit, Design, keys: [], palette: Some("part open inside instance change"), why: |a| some(putiacnc_core::why::edit_part(a.doc.data(), a.doc.selection())), run: |a, _| { if let Some(i) = a.selected_instance() { a.enter_part_edit(i) } }, tip: n_("Change the part in place: every instance follows (double-click an instance does the same)")),
+    act!(MakeUnique, n_("Make unique"), Edit, Design, keys: [], palette: Some("part detach copy own"), why: inst_why, run: |a, _| a.make_unique_selection(), tip: n_("The selected instances get a copy of their part of their own, so editing it leaves the others alone")),
+    act!(BreakShapes, n_("Break into shapes"), Edit, Design, keys: [], palette: Some("part explode unlink instance"), why: inst_why, run: |a, _| a.break_selection(), tip: n_("The selected instances become ordinary shapes, no longer linked to their part")),
+    act!(SkipCut, n_("Don't cut this instance"), Edit, Any, keys: [], palette: Some("part skip omit exclude instance"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The instance stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
     act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
@@ -219,6 +232,8 @@ pub static ACTIONS: &[Action] = &[
     // Modify
     act!(MirrorX, n_("Mirror horizontally"), Modify, Any, keys: [], palette: Some("flip horizontal x"), why: free_why, run: |a, _| a.mirror_selection(true), short: n_("Left to right")),
     act!(MirrorY, n_("Mirror vertically"), Modify, Any, keys: [], palette: Some("flip vertical y"), why: free_why, run: |a, _| a.mirror_selection(false), short: n_("Top to bottom")),
+    act!(MirrorCopyX, n_("Mirror-copy horizontally"), Modify, Any, keys: [], palette: Some("flip copy duplicate horizontal x symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(true), short: n_("Copy left to right"), tip: n_("A mirrored copy beside the selection, at the Array tool's spacing")),
+    act!(MirrorCopyY, n_("Mirror-copy vertically"), Modify, Any, keys: [], palette: Some("flip copy duplicate vertical y symmetric"), why: editable_why, run: |a, _| a.mirror_copy_selection(false), short: n_("Copy top to bottom"), tip: n_("A mirrored copy above the selection, at the Array tool's spacing")),
     act!(RotateCcw, n_("Rotate 90° counter-clockwise"), Modify, Any, keys: [], palette: Some("turn left"), why: free_why, run: |a, _| a.rotate_selection_by(90.0), short: n_("90° counter-clockwise")),
     act!(RotateCw, n_("Rotate 90° clockwise"), Modify, Any, keys: [], palette: Some("turn right"), why: free_why, run: |a, _| a.rotate_selection_by(-90.0), short: n_("90° clockwise")),
     act!(RotateAny, n_("Rotate by any angle…"), Modify, Any, keys: [], palette: Some("turn angle"), why: free_why, run: |a, _| a.start_rotate(), short: n_("Any angle…")),
@@ -403,10 +418,10 @@ mod tests {
                 if let Some(other) = seen.insert(k.text(), a.id) { panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id); }
             }
         }
-        // the steps are on Ctrl+1/2/3, Make Part keeps Ctrl+Shift+P free
+        // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
         assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
         assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
-        assert!(!seen.contains_key("Ctrl+Shift+P"));
+        assert_eq!(seen.get("Ctrl+Shift+P"), Some(&ActionId::MakePart));
     }
 
     #[test]

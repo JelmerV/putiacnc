@@ -1045,12 +1045,12 @@ directly to the settings table.
 | 3 | **Three-step shell and the action list:** `src/workflow.rs`, the header with topbar Undo/Redo, `Ctrl+1/2/3`, `viewtabs` removed, step-scoped panels, `workspace.rs`, `prefs.rs`, `scenes.rs`, `shot-sweep.py`, `gui/src/app/actions.rs` | `layout_tests` in all three steps, languages and units; clash test; `&mut App` allowlist does not grow; goldens unchanged; screenshots | M–L | open | |
 | 4 | **Stage ergonomics:** paused generation; typed `Output.notes`; `checks::drawing` (including `StockExceedsMachine`); badges and card notes; pick-safe canvas and Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | paused-generation and pick-safe tests; `.notes.txt` goldens unchanged; walkthrough and screenshots | M | open | |
 | 5 | **Cards ask the core:** `OpKind`, `src/opkind.rs` (including `Setting::Corners`), the card asking the table, defaults in the core | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | M–L | done ([log](phase-5-cards.md)) | |
-| 6 | **Mirror-copy** for plain shapes | unit and simulation tests; goldens unchanged | S | open | |
-| 7 | **Core Parts and one expansion:** `PartDef`, `PartInstance`, `PartTabPt`, `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids), `SelItem`, `inlay_conflicts` (Parts and live arrays) + 1-instance inlay rules; generation, checks, pieces, setup sheet and CLI on it | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | L | open | |
-| 8 | **Design step Part UX** | walkthrough and fuzz with Parts; screenshots of the list and the edit bar | L | open | |
-| 9 | **Operations step Part UX** | the end-to-end GUI and simulation test; screenshots | M | open | |
-| 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | open | |
-| 11 | **Operations by layer (optional)** | `opt-layer-op`; no existing golden changed | M | open (may move to the next sprint) | |
+| 6 | **Mirror-copy** for plain shapes | unit and simulation tests; goldens unchanged | S | done ([log](phase-6-mirror-copy.md)) | |
+| 7 | **Core Parts and one expansion:** `PartDef`, `PartInstance`, `PartTabPt`, `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids), `SelItem`, `inlay_conflicts` (Parts and live arrays) + 1-instance inlay rules; generation, checks, pieces, setup sheet and CLI on it | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | L | done ([log](phase-7-parts.md)) | |
+| 8 | **Design step Part UX** | walkthrough and fuzz with Parts; screenshots of the list and the edit bar | L | done ([log](phase-8-design-parts.md)) | |
+| 9 | **Operations step Part UX** | the end-to-end GUI and simulation test; screenshots | M | done ([log](phase-9-operations-parts.md)) | |
+| 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | done ([log](phase-10-polish.md)) | |
+| 11 | **Operations by layer (optional)** | `opt-layer-op`; no existing golden changed | M | done ([log](phase-11-layer-ops.md)) | |
 
 S is about one session, M two or three, L more.
 

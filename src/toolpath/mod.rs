@@ -334,7 +334,9 @@ pub fn generate_cached_with(
     cache: &Cache,
     cancel: &Cancel,
 ) -> Result<Output, GenError> {
-    let expanded = crate::arrays::expand(data);
+    // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
+    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() { return Err(GenError::Failed(e)); }
+    let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
     sanity(data).map_err(GenError::Failed)?;
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }

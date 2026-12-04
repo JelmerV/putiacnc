@@ -218,6 +218,8 @@ impl App {
             self.action_keyboard(ctx);
             if !self.ui.commands.open && self.ui.delete_ask.is_none() { canvas::handle_keys(ctx, self); }
         }
+        // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
+        self.part_edit_guard();
 
         // a window narrower than the panels and the smallest canvas (a tiling window manager can do that) hides the operations panel first,
         // then the project panel, until the window is wide enough again
@@ -272,8 +274,6 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(self.ui.theme.view()))
             .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self); if !split { view3d::warm_gl(ui, self); } });
-        // the drawing alone on screen: the 3D view is made ready in the background, so that opening it is quick
-        if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
         csd::edges(ctx);
         self.ui.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);
@@ -361,12 +361,10 @@ impl App {
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
-        // Design pauses generation (`workflow::generates`); entering Operations or Export, or exporting, starts it at once
-        if self.tp.state.gen_pending && !busy && self.wants_toolpaths() {
-            self.start_generation();
-        }
+        self.schedule_generation(ctx, busy);
+        if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
 
-        let title = format!("{}{} - PutiaCNC", self.doc.file().name, if self.doc.dirty() { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.file_name(), if self.doc.dirty() { " *" } else { "" });
         if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.ui.last_title = title;

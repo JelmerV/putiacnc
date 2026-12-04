@@ -13,21 +13,22 @@ pub struct Outcome {
 pub fn apply(d:&mut ProjectData,sel:&BTreeSet<u64>,action:(i64,Membership))->bool { shapes::edit_operation_shapes(d,sel,action.0,action.1) }
 pub fn row(ui:&mut egui::Ui,d:&ProjectData,sel:&BTreeSet<u64>)->Outcome {
     let total=sel.len();
-    let entries:Vec<_>=d.ops.iter().map(|op|{let count=d.loops.iter().filter(|l|sel.contains(&l.id)&&l.uses_operation(op.id)).count();(op.id,crate::panels::operation_name(op),count)}).collect();
+    // cut by the operation (linked, or on one of its layers), and linked to it by hand: only a link can be detached
+    let entries:Vec<_>=d.ops.iter().map(|op|{let count=d.loops.iter().filter(|l|sel.contains(&l.id)&&d.op_cuts(op,l)).count();let linked=d.loops.iter().filter(|l|sel.contains(&l.id)&&l.uses_operation(op.id)).count();(op.id,crate::panels::operation_name(op),count,linked)}).collect();
     let mut out=Outcome::default();
     ui.horizontal_wrapped(|ui|{
         ui.weak(tr("Used by"));
-        if entries.iter().all(|(_,_,n)|*n==0){ui.weak(tr("No operation"));}
-        for (id,name,count) in &entries {
+        if entries.iter().all(|(_,_,n,_)|*n==0){ui.weak(tr("No operation"));}
+        for (id,name,count,linked) in &entries {
             if *count==0 {continue;}
             ui.push_id(("used_by",id),|ui|{
-                let label=if *count==total{name.clone()}else{tr_f("{name} (some)",&[("name",name)])};
-                if ui.small_button(label).on_hover_text(tr("Open this operation")).clicked(){out.navigate=Some(*id);}
-                if ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){out.action=Some((*id,Membership::Remove));}
+                let label=if *linked==0{tr_f("{name} (by layer)",&[("name",name)])}else if *count==total{name.clone()}else{tr_f("{name} (some)",&[("name",name)])};
+                if ui.small_button(label).on_hover_text(if *linked==0{tr("Open this operation. It cuts the layer these shapes are on: move them to another layer, or untick the layer on the operation, to stop it")}else{tr("Open this operation")}).clicked(){out.navigate=Some(*id);}
+                if *linked>0&&ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){out.action=Some((*id,Membership::Remove));}
             });
         }
         ui.menu_button(tr("+ Add operation"),|ui|{
-            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close_menu();}}
+            for (id,name,count,_) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close_menu();}}
             if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
         });
     });

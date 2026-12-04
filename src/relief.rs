@@ -504,7 +504,8 @@ pub(crate) fn finish_lines_cancel(f: &Field, fp: &Footprint, margin: usize, step
     while j <= j1 {
         rows.push(j);
         if j == j1 { break; }
-        j = (j + step_cells.max(1) as i64).min(j1);
+        // a step wider than the field (a huge typed step-over) goes straight to the last row
+        j = j.saturating_add(i64::try_from(step_cells.max(1)).unwrap_or(i64::MAX)).min(j1);
     }
     use rayon::prelude::*;
     let out: Vec<Vec<[f64; 3]>> = rows.par_iter().map(|&j| {
@@ -955,6 +956,17 @@ mod tests {
         assert!((f.tip(0, 0, &fp, 0.0) + 10.0).abs() < 1e-3);
         let lines = finish_lines(&f, &fp, 2, 2, 0.01);
         assert!(!lines.is_empty() && lines.iter().all(|l| l.len() >= 2));
+    }
+
+    #[test]
+    fn a_step_wider_than_the_field_cuts_the_first_and_last_rows_only() {
+        // a typed step-over of 1e300 mm becomes usize::MAX cells: no overflow, no endless loop
+        let r = Relief::from_stl(&pyramid_stl(), "pyramid", 0.5).unwrap();
+        let f = Field::new(&r, 10.0, 3.0);
+        let fp = Footprint::new(f.g, 1.5, |rho| 1.5 - (1.5f64 * 1.5 - rho * rho).max(0.0).sqrt());
+        assert_eq!(finish_lines(&f, &fp, 2, usize::MAX, 0.01).len(), 2);
+        let need = vec![true; f.nx * f.ny];
+        assert!(detail_lines(&f, &fp, &need, usize::MAX, 1, 0.01).len() <= 2);
     }
 
     #[test]

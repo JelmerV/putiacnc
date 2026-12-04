@@ -18,10 +18,14 @@ pub fn post_extension(app: &App) -> String {
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
 pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
-    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, app.doc.data().machine.as_ref().map(|m| m.post_props.len())));
+    let stale = app.gen_stale();
+    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, stale, app.doc.data().machine.as_ref().map(|m| m.post_props.len())));
     if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
-    let mut outs: Vec<&putiacnc_core::Output> = app.tp.state.output.as_deref().into_iter().collect();
-    outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
+    let mut outs = Vec::new();
+    if !stale {
+        outs.extend(app.tp.state.output.as_deref());
+        outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
+    }
     let v = putiacnc_core::post::describe::export_info(app.doc.data(), &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
     v
@@ -97,7 +101,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
     if app.tp.export.export_job.is_some() { app.poll_export(); }
     if !app.ui.win.export { return; }
-    let name = if app.doc.file().name.trim().is_empty() { "output".to_string() } else { app.doc.file().name.trim().to_string() };
+    let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Export G-code", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {

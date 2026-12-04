@@ -76,6 +76,8 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             for id in [A::SelectAll, A::Duplicate, A::PasteArtwork, A::Delete] { app.menu_item(ui, id); }
             ui.separator();
             for id in [A::Group, A::Ungroup] { app.menu_item(ui, id); }
+            ui.separator();
+            for id in [A::MakePart, A::EditPart, A::MakeUnique, A::BreakShapes, A::SkipCut] { app.menu_item(ui, id); }
         });
         ui.menu_button(tr("Draw"), |ui| {
             open(ui, 250.0);
@@ -89,7 +91,11 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             open(ui, 200.0);
             // move and copy
             let why = (crate::app::actions::action(A::MirrorX).why)(app);
-            sub(ui, why.clone(), tr("Mirror"), |ui| { for id in [A::MirrorX, A::MirrorY] { app.menu_item_short(ui, id); } });
+            sub(ui, why.clone(), tr("Mirror"), |ui| {
+                for id in [A::MirrorX, A::MirrorY] { app.menu_item_short(ui, id); }
+                ui.separator();
+                for id in [A::MirrorCopyX, A::MirrorCopyY] { app.menu_item_short(ui, id); }
+            });
             sub(ui, why, tr("Rotate"), |ui| { for id in [A::RotateCcw, A::RotateCw, A::RotateAny] { app.menu_item_short(ui, id); } });
             for id in [A::Align, A::Array, A::Nest] { app.menu_item(ui, id); }
             ui.separator();

@@ -226,6 +226,8 @@ pub enum Card { Picture, Relief, Flute, Cut }
 pub enum Setting {
     /// The operation's shapes (count and the *Edit shapes…* menu).
     Shapes,
+    /// The layers whose shapes the operation also cuts (`OpParams.layers`); on the card once it has one.
+    Layers,
     /// The preset the operation was made from, and whether it still matches.
     Preset,
     /// Cut direction (climb or conventional).
@@ -332,8 +334,8 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 45] = [
-        Setting::Shapes, Setting::Preset, Setting::Dir, Setting::Tool, Setting::Ramp, Setting::Rest, Setting::Corners, Setting::WallLeave,
+    pub const ROWS: [Setting; 46] = [
+        Setting::Shapes, Setting::Layers, Setting::Preset, Setting::Dir, Setting::Tool, Setting::Ramp, Setting::Rest, Setting::Corners, Setting::WallLeave,
         Setting::FinishPass, Setting::Depth, Setting::PassDepth, Setting::Lift, Setting::Repeat, Setting::Dwell, Setting::Join,
         Setting::Hatch, Setting::HatchLines, Setting::Tool2, Setting::Fit, Setting::Piece, Setting::PieceStock, Setting::Flat,
         Setting::FlatPass, Setting::FlatStock, Setting::Tabs, Setting::TabLayout, Setting::Helix, Setting::Clearing, Setting::Adaptive,
@@ -373,6 +375,7 @@ const fn walls(k: OpKind) -> bool { matches!(k, K::Outside | K::Inside | K::Pock
 pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
     match s.row() {
         S::Shapes => !kind.cuts_model(),
+        S::Layers => !kind.cuts_model() && !p.layers.is_empty(),
         S::Preset => p.preset.is_some(),
         S::Dir | S::Depth | S::Air | S::Pause => true,
         S::Tool => !kind.is_relief() || !p.f_off,
@@ -654,6 +657,7 @@ pub fn settings(kind: OpKind) -> Vec<Setting> {
     p.adaptive = true;
     p.troch = true;
     p.rest = Some(String::new());
+    p.layers = vec![0];
     Setting::ROWS.into_iter().filter(|s| *s != S::Preset && shows(kind, *s, &p)).collect()
 }
 
