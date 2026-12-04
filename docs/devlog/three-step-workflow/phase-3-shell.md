@@ -2,6 +2,8 @@
 
 [Index](../README.md) · [Specification](spec.md) · [Previous: phase 2](phase-2-document.md)
 
+**Status: done, merged to `main` in #59** (the integration of phases 3 and 4; it replaced the stacked PR #57).
+
 Phase 3 makes `Design` → `Operations` → `Export` the top-level navigation and puts every user action in one list. The header bar
 carries the step tabs, project-wide Undo/Redo and the step's main action. The `viewtabs` strip and `view3d::ViewTab` are gone, and
 the menus, the command palette, the right-click menu, the shortcut window and the global keys all read

@@ -2,6 +2,8 @@
 
 [Index](../README.md) · [Specification](spec.md) · [Previous: phase 3](phase-3-shell.md)
 
+**Status: done, merged to `main` in #59** (the integration of phases 3 and 4; it replaced the stacked PR #58).
+
 Phase 4 makes each step behave like itself:
 - Design draws without generating.
 - Operations picks without moving.
