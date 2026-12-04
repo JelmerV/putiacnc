@@ -372,6 +372,7 @@ fn mut_app_functions_allowlist() {
         ("toolmgr.rs", "tool_form"),
         ("toolmgr.rs", "tool_list"),
         ("toolmgr.rs", "tool_manager"),
+        ("view3d.rs", "ensure_prep"),
         ("view3d.rs", "prepare"),
         ("view3d.rs", "preview"),
         ("view3d.rs", "sync"),
@@ -551,7 +552,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "checks", "checks_ver", "clamp_hits",
             ],
         ),
-        ("ToolpathJobs", &["gen_cancel", "gen_job", "gen_started", "checks_job"]),
+        ("ToolpathJobs", &["design_idle", "gen_cancel", "gen_job", "gen_started", "checks_job"]),
         ("ExportJobs", &["export_snap", "setup_snap", "export_job"]),
     ];
     let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();

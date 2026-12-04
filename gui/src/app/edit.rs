@@ -40,7 +40,7 @@ impl App {
         self.clear_fixed_notes();
         self.note_empty_ops();
         self.tp.state.gen_pending = true;
-        // Design pauses generation: the running job is out of date, and the next one waits until the user leaves Design
+        // Give the user time to finish editing in Design before starting the next job.
         if !self.wants_toolpaths() { self.cancel_generation(); }
     }
 

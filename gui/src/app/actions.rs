@@ -124,7 +124,7 @@ fn selection_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
 }
 fn sheet_why(a: &App) -> Option<String> {
-    // paused in Design: the click starts the toolpath
+    // The click can start generation before the idle delay in Design.
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
     some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
 }
