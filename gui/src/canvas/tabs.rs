@@ -48,13 +48,15 @@ pub(super) fn hovered_tab(app: &App, op_id: i64, w: [f64; 2]) -> Option<TabRef> 
         .map(|(r, _)| r)
 }
 
-pub(super) fn tab_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, op_id: i64, hover_w: Option<[f64; 2]>) {
+/// `pointer_w` is the pointer of the frame (where the button came up, on the frame of the release). A tab always stays on an outline:
+/// that is not a snap the keys can turn off, and no grid or object snap applies to it.
+#[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
+pub(super) fn tab_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, op_id: i64, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>) {
     let prim = PointerButton::Primary;
-    let pointer_w = ctx.input(|i| i.pointer.latest_pos()).map(|p| view.s2w(p));
     if resp.drag_started_by(prim) {
         if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) { app.canvas.tab_drag = hovered_tab(app, op_id, w); }
     }
-    if resp.dragged_by(prim) {
+    if resp.dragged_by(prim) || resp.drag_stopped_by(prim) {
         if let (Some(tab), Some(cur)) = (app.canvas.tab_drag, pointer_w) {
             match (tab, nearest_outline(app, op_id, cur)) {
                 (TabRef::Own(i), Some((Near::Top(id), q, _, _))) => {

@@ -78,42 +78,36 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
     }
 }
 
-/// A constrained point on the grid: the coordinate that moves snaps, the one held by the constraint stays.
-fn constrained_grid(app: &App, t: [f64; 2], base: [f64; 2]) -> [f64; 2] {
-    let g = app.grid_snap(t);
-    if (t[1] - base[1]).abs() < 1e-12 { [g[0], t[1]] }
-    else if (t[0] - base[0]).abs() < 1e-12 { [t[0], g[1]] }
-    else { let m = g[0] - t[0]; let s = if (t[0] - base[0]).signum() == (t[1] - base[1]).signum() { 1.0 } else { -1.0 }; [g[0], t[1] + s * m] }
-}
-
 #[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
-pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, id: u64, hover_w: Option<[f64; 2]>, pointer_w: Option<[f64; 2]>, tol: f64) {
+pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, id: u64, hover_w: Option<[f64; 2]>, input: &snap::FrameInput, tol: f64) {
     let prim = PointerButton::Primary;
-    let shift = ctx.input(|i| i.modifiers.shift);
+    let (keys, pointer_w) = (input.keys, input.pointer);
+    let shift = keys.shift;
     let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else { return };
     let pts = shapes::points(l);
     app.canvas.node_sel.retain(|&i| i < pts.len());
 
     if resp.drag_started_by(prim) {
-        if let Some(w) = ctx.input(|i| i.pointer.press_origin()).map(|p| view.s2w(p)) {
+        if let Some(press) = input.drag_origin(ctx, view) {
+            let w = press.w;
             match node_at(app, &pts, w) {
                 Some(k) => {
-                    if !app.canvas.node_sel.contains(&k) { if !shift { app.canvas.node_sel.clear(); } app.canvas.node_sel.insert(k); }
+                    if !app.canvas.node_sel.contains(&k) { if !press.keys.shift { app.canvas.node_sel.clear(); } app.canvas.node_sel.insert(k); }
                     app.canvas.node_drag = NodeDrag::Move { start: w, base: pts[k], applied: [0.0, 0.0] };
                 }
                 None => app.canvas.node_drag = NodeDrag::Box { start: w },
             }
         }
     }
-    if resp.dragged_by(prim) {
+    // the point follows the pointer while it moves and once more where the button comes up
+    if resp.dragged_by(prim) || resp.drag_stopped_by(prim) {
         if let (NodeDrag::Move { start, base, applied }, Some(cur)) = (&app.canvas.node_drag, pointer_w) {
             let (start, base, applied) = (*start, *base, *applied);
-            // Shift: along the horizontal, the vertical or a diagonal through where the point was; Alt or Ctrl: no snapping
-            let keys = DragKeys::of(ctx.input(|i| i.modifiers));
-            let mut delta = [cur[0] - start[0], cur[1] - start[1]];
-            if keys.constrain { delta = putiacnc_core::alignment::constrain(delta).0; }
-            let t = [base[0] + delta[0], base[1] + delta[1]];
-            let t = if keys.constrain || keys.free { if keys.free { t } else { constrained_grid(app, t, base) } } else { app.snap(t) };
+            // Shift: along the horizontal, the vertical or a diagonal through where the point was; Alt or Ctrl: no snapping.
+            // The picked point is the reference; the other selected points keep their offsets to it.
+            let r = snap::resolve_translation(app, base, start, cur, keys);
+            app.canvas.snap_hit.set(r.hit);
+            let t = r.p;
             let desired = [t[0] - base[0], t[1] - base[1]];
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {

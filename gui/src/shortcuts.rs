@@ -27,6 +27,8 @@ const DRAWING: HandRows = &[
     (n_("Alt+Handle"), n_("Resize from the centre")),
     (n_("Ctrl+Handle"), n_("Resize without snapping")),
     (n_("Shift+Rotate"), n_("Turn in steps of 15°")),
+    (n_("Shift+Drag (drawing)"), n_("Bolt circle, polygon, circle, line: horizontal, vertical or 45°. Rectangle, ellipse, grid of points: square")),
+    (n_("Alt+Drag (drawing)"), n_("Draw, place or measure without snapping (also Ctrl). Rectangle and ellipse: from the centre, Ctrl: no snapping")),
     (n_("Double-click"), n_("Edit the points of a shape")),
     (n_("Enter / C"), n_("Line: finish / close the shape")),
     (n_("Right-click"), n_("Line: finish. Tabs: remove one")),
