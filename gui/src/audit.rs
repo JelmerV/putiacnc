@@ -189,7 +189,8 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-    fn first_shape(a: &mut App) { let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
+    // point editing is a Design tool (`workflow::canvas_policy`)
+    fn first_shape(a: &mut App) { a.ui.step = crate::app::Step::Design; let id = a.doc.data().loops[0].id; a.doc.set_selection([id].into_iter().collect()); a.canvas.mode = crate::app::Mode::Node; a.canvas.node_edit = Some(id); a.canvas.node_sel = [0, 1].into_iter().collect(); }
     use crate::machmgr::MachTab;
     vec![
         ("about", |a| a.ui.win.about = true),
@@ -243,7 +244,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),
         ("tool library", |a| a.ui.win.tools = true),
-        ("text", |a| { a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
+        ("text", |a| { a.ui.step = crate::app::Step::Design; a.canvas.mode = crate::app::Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = "Hello".into(); }),
         ("warnings", |a| a.ui.win.checks = true),
         ("before you export", |a| {
             a.tp.state.checks.set(vec![(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::OutOfArea, op: Some(0), mv: Some(0), at: [0.0; 3], count: 3, msg: "The toolpath goes past the edge of the machine by 12 mm in X.".into(), clamps: vec![] })]);

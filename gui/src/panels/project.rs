@@ -1272,9 +1272,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
-                for (_, note) in op_notes.iter().filter(|(index, _)| *index == i) {
-                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap(true));
-                }
                 if p.depth > stock_t + 1e-6 && p.kind != "draw" {
                     ui.add_space(2.0);
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
@@ -1580,6 +1577,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         crate::checkui::warn_line(ui, col, &tr_f("Held to the machine's limits: {warn}.", &[("warn", &warn)]))
                             .tip(tr("The G-code uses the limited values. Change the limits in File → Machines, or the tool's values in the tool library."));
                     }
+                }
+                // the generator's notes on this operation come last: they arrive with the toolpath, and nothing above moves then
+                for (_, note) in op_notes.iter().filter(|(index, _)| *index == i) {
+                    ui.add(egui::Label::new(egui::RichText::new(note).weak()).wrap(true));
                 }
             });
             // the border is painted on the header's own width, so the two always match; the operation that owns the
