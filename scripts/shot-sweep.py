@@ -66,6 +66,10 @@ STATES = [
     ("dialog-export-tx35", "tx35_two_tools", {"PUTIACNC_SHOW_EXPORT": "1"}, 6),
     ("dialog-import-machine", "outside_holes", {"PUTIACNC_IMPORT_MACHINE": "@tx35.putiamachine"}, 5),
     ("3d-gcode-line-tx35", "tx35_two_tools", {"PUTIACNC_STEP": "export", "PUTIACNC_TAB_GCODE": "1", "PUTIACNC_GCODE_LINE": "20"}, 8),
+    # three-step workflow, phases 8-9: Parts in Design (the Objects & Parts list), the Part editor, a Part feature picked in Operations
+    ("design-parts", "parts", {}, 4),
+    ("part-edit", "parts", {"PUTIACNC_EDIT_PART": "1"}, 4),
+    ("ops-part-feature", "parts", {"PUTIACNC_STEP": "operations", "PUTIACNC_FEATURE": "1"}, 4),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]

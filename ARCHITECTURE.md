@@ -24,8 +24,18 @@ changes the project inside a drawing function, it probably belongs in core.
   goes onto each operation (dropping it would cut what was meant as an air cut).
 - Lengths are millimetres; feeds are mm/min. Loop points are integers in 1/1000 mm.
 - `ProjectData` holds the stock, `loops` (every drawn shape), `groups` (placed text and imports), `layers`, `arrays` (live grid
-  arrays: only their originals are shapes in `loops`), `ops` (operations), `tools`, `clamps`, the optional `backdrop` picture and
-  3D `relief`, and the machine.
+  arrays: only their originals are shapes in `loops`), `parts` and `instances` (linked Parts: a `PartDef` holds shapes in its own
+  coordinates, each `PartInstance` places it, moved, turned, mirrored, skipped or hidden), `ops` (operations), `tools`, `clamps`, the
+  optional `backdrop` picture and 3D `relief`, and the machine.
+- Every shape, Part, Part shape and instance has an id from one id space (`ids`), so the selection is a set of ids and the kind of
+  each follows from the id (`selection::SelItem`). Ids at or above `expand::EXPANDED_ID` belong to shapes the expansion makes and are
+  never saved.
+- **One expansion** (`expand`): live arrays and Parts become plain shapes before anything cuts them. `expand::for_cutting` (and
+  `cutting`) gives the project as it is cut: array copies, the shapes of every instance that is not skipped, and the Part tabs of
+  manual-tab operations, with no array, Part or instance left. `expand::for_display` gives the synthetic shapes the canvas draws and
+  picks, each with its provenance (`ShapeRef`: the source shape, the instance, the array cell, skipped). Generation, the checks, the
+  pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
+  see a Part or an array (`tests/independence.rs` checks this).
 - Each `LoopData` has `ops: Vec<i64>`: operation IDs referencing the same editable geometry. The legacy JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - Two kinds of group exist on a shape (`LoopData`): `grp` (a placed text or an import) and `ug` (made with Edit > Group).
   They are selected, moved and copied as one unit; `selection::unit_of` is the single place that decides this.
@@ -66,7 +76,12 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 |---|---|
 | `model` | The data structures above, with serde defaults for keys a file leaves out. |
 | `shapes` | Making and changing shapes, per-operation defaults, `add_operation` / `add_inlay`, `GroupCopies` (fresh group ids when copying), tabs bookkeeping. |
-| `arrays` | Live grid arrays (Array and copy → Grid): copies in columns and rows, each in the same operations as its original, with spacing, row and column shifts and mirroring. Only the originals are in the drawing (the shapes whose `arr` is the array's id); the copies are made from them when needed, so a change to an original reaches every copy. `expand` is the project as it is cut (the generator, the checks, the inlay plugs and the setup sheet go through it), `copies` is what the drawing shows faded, and `flatten` turns the copies into shapes of their own. |
+| `arrays` | Live grid arrays (Array and copy → Grid): copies in columns and rows, each in the same operations as its original, with spacing, row and column shifts and mirroring. Only the originals are in the drawing (the shapes and instances whose `arr` is the array's id); the copies are made by `expand` when needed, so a change to an original reaches every copy. `cells` and `place` lay the grid out, `create_for` makes an array of shapes and instances, and `flatten` turns the copies into shapes (or instances) of their own. |
+| `expand` | The one expansion of live arrays and Parts (see Data): `for_cutting` / `cutting` for everything that cuts, `for_display` for the canvas, with provenance-derived expanded ids (`expanded_id`) so adding an instance never changes the ids, cache keys or G-code of others. Idempotent; a project with neither comes back borrowed. |
+| `parts` | Linked Parts: the placement transform (`to_world`, `to_local`, `shape_world`, mirror first, then the turn, then the move), Make Part, duplicate, mirror and mirror-copy, Make unique, Break into shapes, moving, turning, deleting and skipping instances, picking and box selection, the in-place edit session (`edit_session`, `commit_session`, `session_ghosts`), and in Operations the features: picking a Part's shape on every instance, its start point and its manual tabs (`PartTabPt`, in the Part's millimetres). Also the inlay rule for Parts placed more than once. |
+| `ids` | Shape ids: `normalize` (renumbers `0`, reserved and repeated ids on load, for shapes, Parts, Part shapes and instances), `fresh`, `positions`, `all_ids`. |
+| `workflow` | The three steps (`Step`: Design, Operations, Export): which step an action belongs to (`step_for`), where toolpaths are generated (`generates`), which panels each step shows, and what the canvas may do in each (`canvas_policy`: moving shapes, drawing, points, tabs, start points, clamps, picking Part features). |
+| `opkind` | Operation kinds (`OpKind`) and the settings table the operation card asks: which `Setting` rows a kind shows and why one is off, their ranges and defaults, their groups, and what changing one changes. The card holds no kind test. |
 | `clip` | Polygon booleans, even-odd union and round-join offsets on integer points, in pure Rust (the `i_overlay` crate). |
 | `arcs` | Fits runs of short straight cuts that lie on a circle as arcs (`fit_items_from`, on the numbers as the post writes them). The post engine uses it; the tests also read text into the same items (`arcs::text`). |
 | `trim`, `cleanup` | The Trim and Extend tool; the Clean up command for imported drawings (joins paths, drops duplicates, finds open contours). |
@@ -99,16 +114,16 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `setup`, `sample`, `surface`, `setupsheet` | First-run setup (machine and starter tools); the sample projects (name plate, finger-joint box) made to fit the user's machine; the Surface tool (a pocket over the whole stock with a wide cutter); the printable setup sheet (HTML). |
 | `document` | The open project and its only edit boundary: discrete and continuous edits, scoped undo/redo, selection, edit versions, shared snapshots, save state, narrow library syncs and scratch previews. It owns private project data and history, without a public mutable data accessor. |
 | `history`, `fingerprint` | Undo and redo as project snapshots, each tagged Drawing / Project / Both and named by the command or `changes::label`. Allocation-free per-part fingerprints report continuous edits each frame; a gesture keeps one undo snapshot and drops its step if it returns to its starting state. |
-| `selection` | Selection units, group and ungroup. |
+| `selection` | Selection units, group and ungroup; `SelItem` (a shape, an instance, or a Part's shape) worked out from an id. |
 | `alignment` | Smart alignment while moving shapes, on bounding boxes in mm: snaps an edge or the centre to another shape's within the snap tolerance (`correction`) and gives the guide lines to draw, with the nearest clear gap on each axis (`guides`). |
-| `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock), its search, naming, hiding and locking. |
+| `objects` | What things are called: operation kinds and names, shape kinds, the object list's rows (one per selection unit, with name, kind, operations, eye and lock; each Part with its instances under it, with the scissors of Skip cutting), its search, naming, hiding and locking. |
 | `changes` | What changed between two states of a project, in words (shapes matched by alignment; operations and cutters by id): the history's step names and preview, and the comparison with the saved file (`diff`, `label`, `summary`, `affected`). |
 | `multiop` | Editing several operations at once: which settings they share, their common value or Mixed, setting one value on all. |
 | `op_presets` | Operation presets: an operation's settings without its geometry or project ids. An operation made from a preset keeps its name (`OpParams::preset`); `status` says whether it still matches and which settings differ, `reapply` puts the preset's settings back, and `Preset::capture` under the same name updates the preset. |
 | `why` | Why an action is unavailable, as the greyed-out control says it; the window greys a control out exactly when this gives a reason. |
 | `number` | Arithmetic in number fields: numbers, `+ - * /` and brackets (`2*(25+3)`), bounded in length and depth. No variables, no code, and never a result that is not finite. |
 | `workspace` | Each project's window arrangement (view, split, folded cards, what is shown, tab), kept in `workspaces.json` in the settings folder. |
-| `deps` | What deleting shapes takes from each operation, and detaching them from one operation instead. |
+| `deps` | What deleting shapes or Part instances takes from each operation, and detaching shapes from one operation instead. |
 | `stale` | Which operations of the toolpath on screen an edit has made out of date, built on the same `toolpath::op_key` as the cache. |
 | `toollib` | The tool library store and the bundled libraries (`libraries/*.json`). |
 | `i18n` | Translation of the text the program shows. The English text is the key (`tr`; `tr_f` puts values in by name, `tr_n` picks the form for a count); the translations are `locales/<code>.json`, embedded in the program, and a text without one is shown in English. G-code comments and the summary written into a file stay in English: the 3D replay reads them. |
@@ -124,6 +139,9 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `app/mod.rs` | The `App` struct, the drag states, `Mode`, and the tests that exercise `App` as a whole (with `shared_geometry_tests.rs`: one outline in several operations, through edits, duplicate, delete and undo). |
 | `app/session.rs`, `files.rs`, `generate.rs`, `edit.rs` | New / load / preferences; opening, importing, saving, exporting; background toolpath generation and the checks; delete, duplicate, offset, combine, undo steps, snapping. |
 | `app/doc_memos.rs` | GUI selection and object-count caches keyed on the core document's edit version and selection. `Document` itself lives in the core. |
+| `app/actions.rs` | The one action list (`ACTIONS`): each action's label, menu, step, keys, palette words, the reason it is unavailable and what it runs. The menus, the right-click menus, the command palette, the shortcut window, the keyboard, the header's Undo/Redo and step action all read it; the shortcut-clash test reads it too. |
+| `app/part_edit.rs` | The in-place Part editor: the Part's edit session is swapped in as the document, the main one kept in `PartEditCtx` (with the dimmed other placements), and written back as one undo step on Done, Esc, leaving Design or saving. Also Make Part, Make unique, Break into shapes and Skip cutting on the selection. |
+| `scenes.rs` | Every `PUTIACNC_*` start-up and screenshot variable, read in one place (kept in step with `docs/testing.md` by `scenes_matches_testing_docs`). |
 | `canvas/` | The 2D drawing: `mod.rs` (the big `canvas()` function and keys), `palette.rs` (tool palette, options bar, zoom card), `handles.rs`, `tabs.rs`, `nodes.rs`, `trim.rs`, `rulers.rs`, `draw.rs`, `backdrop.rs` (moving, resizing and scaling the backdrop picture), `measure.rs` (the Measure tool: distance, X and Y differences and angle; nothing is saved). |
 | `panels/` | `menu.rs`, `bottom.rs` (the bottom bar), `dialogs.rs` (status bar, confirm), `project.rs` (project and operations panels), `stock.rs` (stock and clamps cards). |
 | `view3d.rs`, `viewcube.rs` | The 3D preview and its cube card. |
@@ -145,14 +163,14 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `audit.rs`, `fuzz.rs`, `perf.rs`, `walkthrough.rs`, `tips.rs` | Tests only: the machine manager's walk-through driven through the `App` (install, rack, settings, Test post, export = `putia-gcode`); every dialog drawn and checked in every size and unit; random sequences of user actions; frame time of the 3D preview with big toolpaths; hover help (the pointer is put over every label and field that has help, and the same help has to come up for both, and for nothing else). |
 | `checkui.rs`, `osnap.rs`, `dynin.rs` | The warnings chip, list and 3D markers; object snap; typed values while drawing. |
 | `cutcues.rs` | The cut direction on the canvas: a start marker naming the operation, its kind and its direction, and arrows along its first pass (`path_cues`), for the operation hovered, selected or active, while the toolpath is up to date. |
-| `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The Objects section of the left panel; the History window; the card for several selected operations; the start marker of a profile's shape. |
+| `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The Objects & Parts section of the left panel; the History window; the card for several selected operations; the start marker of a profile's shape (of a Part's shape too, on the instance it was picked on). |
 | `layers.rs` | The Layers section of the left panel: a name, a colour, an eye and a lock for each layer. A layer only organizes the drawing: a hidden layer's shapes are not drawn or picked, but operations still cut them. |
 | `usedby.rs` | The "Used by" line of a selection: the operations its shapes are in, to open one, take the shapes out of one operation only, or add them to another. |
 | `opdrag.rs` | Reordering operations by dragging their cards: the order changes only on drop, so one drop is one undo step. |
 | `presetui.rs` | Operation presets in the window: the presets menu (apply to the selection, delete), Save as preset… on an operation, and the line on an operation's card that says whether it still matches its preset (put the preset back, update the preset, unlink). |
 | `hoverlink.rs` | Hover emphasis between the panels and the canvas: the operation card or object-list rows under the pointer, and the History window's preview outlines. Kept in egui's memory for this frame and the next, never in the project or the selection. |
-| `commands.rs` | The command search (Ctrl+K): the actions of the menus and toolbar, found by typing, and unavailable for the reasons the menus give. |
-| `delask.rs`, `compareui.rs`, `wsui.rs` | The question before deleting shapes operations use; the comparison with the saved version; restoring each project's workspace. |
+| `commands.rs` | The command search (Ctrl+K): every action of the action list, found by typing, and unavailable for the reasons the menus give. |
+| `delask.rs`, `compareui.rs`, `wsui.rs` | The question before deleting shapes or Part instances operations use; the comparison with the saved version; restoring each project's workspace. |
 | `recovery.rs` | Recovery copies: while a project has unsaved changes, a copy is written in the background now and then, atomically, in a file of its own. A running window holds a lock on its copy, so a later start offers only copies left behind (after a crash). |
 | `disabled_lint.rs` | Tests only: reads the window code and fails on a control that can be greyed out without saying why. |
 | `icons.rs`, `theme.rs`, `widgets.rs`, `csd.rs`, `about.rs`, `update.rs`, `prefs.rs`, `shortcuts.rs` | Drawn icons, colours, shared widgets, the window header, About, update check, preferences, the shortcut list. |

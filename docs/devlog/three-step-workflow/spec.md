@@ -1049,7 +1049,7 @@ directly to the settings table.
 | 7 | **Core Parts and one expansion:** `PartDef`, `PartInstance`, `PartTabPt`, `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids), `SelItem`, `inlay_conflicts` (Parts and live arrays) + 1-instance inlay rules; generation, checks, pieces, setup sheet and CLI on it | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | L | done ([log](phase-7-parts.md)) | |
 | 8 | **Design step Part UX** | walkthrough and fuzz with Parts; screenshots of the list and the edit bar | L | done ([log](phase-8-design-parts.md)) | |
 | 9 | **Operations step Part UX** | the end-to-end GUI and simulation test; screenshots | M | done ([log](phase-9-operations-parts.md)) | |
-| 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | open | |
+| 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | done ([log](phase-10-polish.md)) | |
 | 11 | **Operations by layer (optional)** | `opt-layer-op`; no existing golden changed | M | open (may move to the next sprint) | |
 
 S is about one session, M two or three, L more.

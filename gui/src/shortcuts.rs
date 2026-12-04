@@ -118,3 +118,15 @@ pub fn window(ctx: &egui::Context, open: &mut bool) {
     }));
     if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_action_with_a_key_is_in_the_window() {
+        let shown: Vec<String> = left().into_iter().chain(right()).flat_map(|(_, rows)| rows.into_iter().map(|(_, d)| d)).collect();
+        let missing: Vec<&str> = ACTIONS.iter().filter(|a| !a.keys.is_empty() && !shown.contains(&tr(a.label).to_string())).map(|a| a.label).collect();
+        assert!(missing.is_empty(), "keys not in the shortcut window: {missing:?}");
+    }
+}
