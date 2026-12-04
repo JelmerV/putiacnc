@@ -82,7 +82,27 @@ the menus, the command palette, the right-click menu, the shortcut window and th
 
 ## Tests and verification
 
-Filled in below by the verification run.
+- New tests:
+  - `workflow` unit tests: parse, `step_for`, panels.
+  - `actions`: the list is in `ActionId` order, no two actions share a key, labels are `n_` keys, step switching, the keyboard
+    path in modes.
+  - The palette tests.
+  - `app_lint::menus_and_the_palette_are_built_from_actions`.
+  - `csd::header_tests::the_header_fits_every_width_and_language`: 1440/960/760/680 px × en/it/pseudo × three steps; no
+    overlaps; the hiding order.
+  - `layout_tests` per step and Export tab.
+  - The workspace round trip with `step`, including an old file.
+- Changed tests:
+  - `shared_geometry_tests` now runs in `Operations`, where the cards are.
+  - The audit's left-panel edge check runs only where there is a left panel.
+  - The `&mut App` allowlist lost `commands::execute` and `canvas::choose_tool`, and gained nothing.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `cargo test --workspace`: green (1206 passed before the two
+  fixes above, then their 4 tests pass). Goldens are unchanged.
+- `scripts/shot-sweep.py` (quick, 34 states × 2 sizes): no problems. There was no baseline on this machine to compare against,
+  so the per-window changes against phase 2 are not listed here.
+- Screenshots of the three steps at 1920 × 985 checked by eye. Design has the left panel and one toggle. Operations has both
+  panels and `2D + 3D` in the bottom bar. Export has the 3D view, the Export · G-code · Notes tabs and "Export G-code…" in the
+  header.
 
 ## Next
 
