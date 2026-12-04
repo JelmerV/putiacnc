@@ -24,11 +24,51 @@ pub(super) fn draw_corners(app: &App, a: [f64; 2], b: [f64; 2], shift: bool, alt
     shapes::drag_corners(a, b, shift && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse), alt && matches!(app.canvas.mode, Mode::Rect | Mode::Ellipse) && !(app.canvas.mode == Mode::Ellipse && app.canvas.shapes.circle_mode))
 }
 
+/// The modifier keys while something is dragged on the canvas: Shift constrains (a straight line, 15° turns),
+/// Alt or Ctrl (Cmd on a Mac) suspends snapping to the grid, to other shapes and to the alignment guides.
+#[derive(Clone, Copy, Default, Debug)]
+pub(super) struct DragKeys { pub constrain: bool, pub free: bool }
+
+impl DragKeys {
+    pub(super) fn of(m: Modifiers) -> Self { DragKeys { constrain: m.shift, free: m.alt || m.command } }
+}
+
+/// A dragged point: free with Alt or Ctrl held, otherwise snapped like any other point.
+pub(super) fn drag_snap(app: &App, p: [f64; 2], keys: DragKeys) -> [f64; 2] { if keys.free { p } else { app.snap(p) } }
+
 /// Options of the active drawing tool, in a second bar under the palette so the palette itself stays compact.
 /// Where the selection's lower-left corner goes while it is dragged: the key points of its box
 /// (corners, edge middles, centre) jump to a nearby snap point, otherwise the corner follows the grid.
-pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied: [f64; 2], cur: [f64; 2]) -> [f64; 2] {
+/// Shift constrains it to the horizontal, the vertical or a 45° diagonal through where it was picked up; Alt or Ctrl (Cmd) moves it freely,
+/// with no grid, object snap or alignment guides.
+pub(super) fn move_target(app: &App, start: [f64; 2], anchor: [f64; 2], applied: [f64; 2], cur: [f64; 2], keys: DragKeys) -> [f64; 2] {
     let delta = [cur[0] - start[0], cur[1] - start[1]];
+    if keys.free || keys.constrain { app.canvas.snap_hit.set(None); }
+    if keys.constrain {
+        let (delta, axis) = putiacnc_core::alignment::constrain(delta);
+        let mut target = [anchor[0] + delta[0], anchor[1] + delta[1]];
+        if keys.free { return target; }
+        use putiacnc_core::alignment::DragAxis;
+        // only the coordinate that moves follows the grid and the alignment guides: the other stays where the drag started
+        let g = app.grid_snap(target);
+        match axis {
+            DragAxis::Horizontal => target[0] = g[0],
+            DragAxis::Vertical => target[1] = g[1],
+            DragAxis::Diagonal => { let m = g[0] - target[0]; target = [g[0], target[1] + m]; }
+            DragAxis::AntiDiagonal => { let m = g[0] - target[0]; target = [g[0], target[1] - m]; }
+        }
+        if app.canvas.snap.osnap_on && app.ui.prefs.alignment_guides.unwrap_or(true) && matches!(axis, DragAxis::Horizontal | DragAxis::Vertical) {
+            if let Some(mut b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
+                let offset = [target[0] - anchor[0] - applied[0], target[1] - anchor[1] - applied[1]];
+                for a in 0..2 { b[a] += offset[a]; b[a + 2] += offset[a]; }
+                let c = putiacnc_core::alignment::correction(b, &alignment_boxes(app), app.canvas.snap.tol_mm);
+                let a = if axis == DragAxis::Horizontal { 0 } else { 1 };
+                target[a] += c[a];
+            }
+        }
+        return target;
+    }
+    if keys.free { return [anchor[0] + delta[0], anchor[1] + delta[1]]; }
     let mut best: Option<([f64; 2], f64, crate::osnap::Hit)> = None;
     if app.canvas.snap.osnap_on {
         if let Some(b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
