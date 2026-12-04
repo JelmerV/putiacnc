@@ -5,6 +5,7 @@ use crate::i18n::{tr, tr_f};
 use crate::model::ProjectData;
 use crate::program::{Event, NumberFrom};
 use crate::toolpath::Output;
+use std::collections::BTreeSet;
 
 /// "CRLF" or "LF".
 pub fn line_ending_name(e: LineEnding) -> &'static str { match e { LineEnding::Lf => "LF", LineEnding::Crlf => "CRLF" } }
@@ -37,18 +38,21 @@ pub struct ExportInfo {
     pub warnings: Vec<String>,
 }
 
-/// The tool numbers (and length offsets, when the post writes them) a program changes to, in order, each once: what the G-code writes.
-fn slots(outs: &[&Output], with_h: bool) -> Vec<String> {
-    let mut v: Vec<String> = vec![];
+/// The rack slots used by the generated programs, in numerical order, including any differing length offset register.
+fn slots(outs: &[&Output], with_h: bool) -> String {
+    let mut slots = BTreeSet::new();
     for o in outs {
         for e in &o.program.events {
             if let Event::ToolChange { tool } = e {
-                let s = if with_h { format!("T{}/H{}", tool.number, tool.offset()) } else { format!("T{}", tool.number) };
-                if !v.contains(&s) { v.push(s); }
+                let offset = tool.offset();
+                slots.insert((tool.number, (with_h && offset != tool.number).then_some(offset)));
             }
         }
     }
-    v
+    slots.into_iter().map(|(number, offset)| match offset {
+        Some(offset) => format!("T{number}/H{offset}"),
+        None => format!("T{number}"),
+    }).collect::<Vec<_>>().join(", ")
 }
 
 /// What the export window says about the project's post before saving: its name, extension and line ending, and the warnings its
@@ -64,7 +68,7 @@ pub fn export_info(data: &ProjectData, outs: &[&Output], split: bool) -> Result<
         let s = slots(outs, c.length_offset);
         let what = if c.length_offset { tr("slots and measured length offsets") } else { tr("slots") };
         warnings.push(if s.is_empty() { tr_f("Tool changer: check the tool rack's {what} on the machine before you run it.", &[("what", &what)]) }
-                      else { tr_f("Tool changer: check the tool rack's {what} on the machine before you run it: {slots}.", &[("what", &what), ("slots", &s.join(", "))]) });
+                      else { tr_f("Check the tool rack's {what} before running ({slots}).", &[("what", &what), ("slots", &s)]) });
         // split files are generated one by one, so a tool numbered by first use can get another number in each file
         let first_use = outs.iter().any(|o| o.program.events.iter().any(|e| matches!(e, Event::ToolChange { tool } if tool.from == NumberFrom::FirstUse)));
         if split && first_use {
@@ -100,13 +104,39 @@ mod tests {
     }
 
     #[test]
+    fn the_rack_warning_lists_every_used_slot_once_in_numeric_order() {
+        let mut d = project("tests/data/hardware_m0_aircut.project.json");
+        d.machine = Some(project("tests/data/rack_two_tools.project.json").machine.unwrap());
+        d.machine.as_mut().unwrap().tool_table.clear();
+        d.ops[1].p.tool.clone_from(&d.tools[1].id);
+        for (op, number) in d.ops.iter().zip([12, 9, 10]) {
+            d.tools.iter_mut().find(|t| t.id == op.p.tool).unwrap().number = Some(number);
+        }
+        let mut repeated = d.ops[0].clone();
+        repeated.id = 4;
+        for shape in d.loops.iter_mut().filter(|l| l.uses_operation(d.ops[0].id)) {
+            shape.add_operation(repeated.id);
+        }
+        d.ops.push(repeated);
+
+        let out = crate::generate(&d, Units::Metric).unwrap();
+        let expected = ["T12", "T9", "T10", "T12"];
+        let changes: Vec<_> = out.lines.iter().filter_map(|line| line.split_once(" M6").map(|(t, _)| t)).collect();
+        assert_eq!(changes, expected);
+        let info = export_info(&d, &[&out], false).unwrap();
+        assert_eq!(info.warnings, ["Check the tool rack's slots before running (T9, T10, T12)."]);
+    }
+
+    #[test]
     fn the_export_window_warns_about_what_the_post_cannot_do() {
         // the TX-35: the slots and offsets the G-code writes, no comments
-        let d = project("tests/data/tx35_two_tools.project.json");
+        let mut d = project("tests/data/tx35_two_tools.project.json");
+        let slot = d.machine.as_mut().unwrap().tool_table.iter_mut().find(|t| t.number == 11).unwrap();
+        slot.length_offset = Some(21);
         let parts = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
         let i = export_info(&d, &[&parts[0].out], false).unwrap();
         assert_eq!((i.post_name.as_str(), i.extension.as_str(), i.line_ending), ("TX-35 ATC", "nc", LineEnding::Crlf));
-        assert!(i.warnings.iter().any(|w| w.contains("measured length offsets") && w.ends_with(": T11/H11, T10/H10.")), "{:?}", i.warnings);
+        assert!(i.warnings.iter().any(|w| w.contains("measured length offsets") && w.ends_with("(T10, T11/H21).")), "{:?}", i.warnings);
         assert!(i.warnings.iter().any(|w| w.contains("no comments")), "{:?}", i.warnings);
         assert_eq!(i.warnings.len(), 2, "{:?}", i.warnings);
         // rack slots are the same in every file: no note about numbers per file
@@ -121,8 +151,7 @@ mod tests {
         m.machine.as_mut().unwrap().tool_table.clear();
         let out = crate::generate(&m, Units::Metric).unwrap();
         let one = export_info(&m, &[&out], false).unwrap();
-        assert!(one.warnings.iter().any(|w| w.ends_with("slots on the machine before you run it: T1, T2.")), "{:?}", one.warnings);
-        assert_eq!(one.warnings.len(), 1);
+        assert_eq!(one.warnings, ["Check the tool rack's slots before running (T1, T2)."]);
         let split = export_info(&m, &[&out], true).unwrap();
         assert!(split.warnings.iter().any(|w| w.contains("numbered by first use")), "{:?}", split.warnings);
         // Marlin runs no spindle; a post with no arcs says so
