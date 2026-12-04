@@ -1000,9 +1000,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
     if app.ui.step == crate::app::Step::Design {
         let found = app.drawing_findings();
+        let mut placed: Vec<Pos2> = Vec::new();
         for f in found.iter().filter(|f| f.kind != putiacnc_core::checks::Kind::EmptyOperation && f.kind != putiacnc_core::checks::Kind::StockExceedsMachine) {
             let level = if f.kind == putiacnc_core::checks::Kind::NoOperation { crate::app::Level::Info } else { crate::app::Level::Warning };
-            let c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
+            // two findings about the same shape stand side by side
+            let mut c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
+            while placed.iter().any(|p| p.distance(c) < 16.0) { c.x += 18.0; }
+            placed.push(c);
             if rect.contains(c) { crate::msg::paint_sign(&painter, c, level, crate::msg::colour(level, dark)); }
         }
     }

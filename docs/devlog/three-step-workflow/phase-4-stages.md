@@ -73,7 +73,32 @@ unchanged.
 
 ## Tests and verification
 
-Filled in below by the verification run.
+- New tests:
+  - `toolpath::note` units: a note keeps its text, op, level and code.
+  - `checks::drawing_tests`: a tidy drawing, each kind, and the generator saying `StockExceedsMachine` too.
+  - `workflow` `operations_is_pick_safe_until_arrange_is_on`.
+  - The canvas test `operations_picks_without_moving_until_arrange_is_on`: no drawing tool and no move or handle in Operations,
+    Arrange moves, Design moves.
+  - `paused_tests`:
+    - edits in Design stop the job and start none over several frames;
+    - the drawing warnings follow the edits;
+    - entering Operations starts one job;
+    - the export window starts one from Design, and Setup sheet can.
+  - `setting_warning_tests`: `add_setting_warnings` in English and Italian (child processes) reads `op` and `level`.
+- Changed tests:
+  - The dialog audit opens point editing and the text tool in Design.
+  - The Export tab's lists are built through `App` methods, for `app_lint`.
+  - Card notes moved to the bottom of the card, so the tips test's hover points do not shift when the toolpath arrives.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `cargo test --workspace`: 1215 passed, then the 4 fixed tests
+  pass. Goldens and `.notes.txt` are unchanged, and the walkthrough passes.
+- `audit::cards_in_one_language` takes about 6.5 minutes per language. Some adaptive-pocket states reach `fuzz::settle`'s 60 s cap
+  in debug builds. The GUI suite took 810 s in phase 3 and in phase 4, so this is older than this phase.
+- Screenshots of the three steps checked by eye, on a project with a shape off the stock and without an operation, and an
+  operation deeper than the stock:
+  - Design lists both drawing warnings at the top of the left panel and marks the shape. The Operations tab has its dot, and no
+    toolpath is generated.
+  - Operations has the chip, Clamps, Layers and Objects on the left, Arrange and 2D + 3D in the bottom bar, and the warnings bar.
+  - Export has the count on its tab, the Operations list, the checks inline and the summary.
 
 ## Next
 
