@@ -439,6 +439,8 @@ impl App {
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
     pub fn setup_sheet_dialog(&mut self) {
+        // paused in Design: work the toolpath out now
+        if self.gen_deferred() { self.start_generation(); }
         if self.gen_stale() {
             self.say(crate::app::Level::Warning, tr("The toolpath is still being worked out").into());
             return;

@@ -168,8 +168,9 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
 
     // centre: the step tabs, then the command palette button
     let warnings = crate::checkui::bar_findings(app).len();
-    let updating = app.gen_stale() && !app.doc.data().ops.is_empty();
-    if let Some(id) = step_tabs(ui, steps, app.ui.step, updating, warnings) { app.run_action(&ctx, id); }
+    let has_ops = !app.doc.data().ops.is_empty();
+    let badge = if has_ops && app.gen_running() { OpsBadge::Updating } else if has_ops && app.gen_deferred() { OpsBadge::Stale } else { OpsBadge::None };
+    if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings) { app.run_action(&ctx, id); }
     crate::tour::note(&ctx, "steps", steps);
     let mut rx = steps.max.x + GAP;
     if cc_on {
@@ -193,9 +194,19 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     out
 }
 
-/// The segmented control of the three steps, with a spinner on `Operations` while its toolpaths update and the count of warnings
-/// on `Export`. Returns the action of the step clicked (`Ctrl+1/2/3`).
-fn step_tabs(ui: &mut Ui, r: Rect, now: Step, updating: bool, warnings: usize) -> Option<ActionId> {
+/// The badge of the `Operations` tab.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum OpsBadge {
+    None,
+    /// Toolpaths are out of date and wait (edited in Design): a dot.
+    Stale,
+    /// Toolpaths are being worked out: a spinner.
+    Updating,
+}
+
+/// The segmented control of the three steps, with the `Operations` badge and the count of warnings on `Export`. Returns the action
+/// of the step clicked (`Ctrl+1/2/3`).
+fn step_tabs(ui: &mut Ui, r: Rect, now: Step, badge: OpsBadge, warnings: usize) -> Option<ActionId> {
     let vis = ui.visuals().clone();
     ui.painter().rect_filled(r, 8.0, vis.widgets.inactive.bg_fill);
     let mut x = r.min.x + 3.0;
@@ -215,7 +226,10 @@ fn step_tabs(ui: &mut Ui, r: Rect, now: Step, updating: bool, warnings: usize) -
         ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, label, egui::TextStyle::Button.resolve(ui.style()), col);
         // the badges sit in the top right corner of the tab
         let corner = Pos2::new(cell.max.x - 6.0, cell.min.y + 6.0);
-        if step == Step::Operations && updating {
+        if step == Step::Operations && badge == OpsBadge::Stale {
+            ui.painter().circle_filled(corner, 3.5, if on { col } else { vis.selection.bg_fill });
+        }
+        if step == Step::Operations && badge == OpsBadge::Updating {
             let t = ui.input(|i| i.time) as f32;
             ui.painter().add(egui::Shape::line((0..8).map(|k| { let a = t * 6.0 + k as f32 * 0.6; corner + egui::vec2(a.cos(), a.sin()) * 3.5 }).collect(), Stroke::new(1.5_f32, col)));
             ui.ctx().request_repaint();
