@@ -313,6 +313,7 @@ fn mut_app_functions_allowlist() {
     const ALLOWED: &[(&str, &str)] = &[
         ("app/edit.rs", "run_tool"),
         ("array.rs", "dialog"),
+        ("backup.rs", "window"),
         ("boxgen.rs", "dialog"),
         ("canvas/backdrop.rs", "bd_press"),
         ("canvas/backdrop.rs", "scale_dialog"),

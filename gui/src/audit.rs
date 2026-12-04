@@ -187,6 +187,21 @@ pub fn tx35_file() -> std::path::PathBuf {
     p
 }
 
+/// A setup backup waiting in the import window: a tool library with a tool, a machine with a rack and a post of its own.
+fn setup_backup_pending() -> crate::backup::Pending {
+    use putiacnc_core::backup::{Bundle, Manifest};
+    let mut b = Bundle::new();
+    b.put(putiacnc_core::backup::MANIFEST, &Manifest::now("0.8.0").to_json());
+    b.put(putiacnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
+    b.put(putiacnc_core::backup::TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+    b.put(putiacnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
+    b.put("machines/index.json", r#"{"v":2,"def":"shop","order":["shop"]}"#);
+    b.put("machines/shop/machine.json", r#"{"id":"shop","name":"Shop","rapid":1000.0,"tsc":1.0,"x":300.0,"y":200.0,"z":50.0,"post":"local","toolTable":[{"tool_id":"t","number":1}]}"#);
+    b.put("machines/shop/post.toml", "[post]\n");
+    let manifest = Manifest::now("0.8.0");
+    crate::backup::Pending { path: std::path::PathBuf::from("setup.putiabackup"), bundle: b, manifest }
+}
+
 fn dialogs() -> Vec<(&'static str, Setup)> {
     fn all_sel(a: &mut App) { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
     // point editing is a Design tool (`workflow::canvas_policy`)
@@ -240,6 +255,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("export tool changer", |a| { tx35_project(a); a.ui.win.export = true; }),
         ("import machine", |a| { a.libs.mach_store = putiacnc_core::machines::Store::none(); a.read_mach_import(tx35_file()); }),
         ("import machine replacing", |a| { with_tx35(a); a.read_mach_import(tx35_file()); }),
+        ("import app setup", |a| { a.ui.setup_import = Some(setup_backup_pending()); }),
         ("offset", |a| { all_sel(a); a.tools.offset.open = true; }),
         ("shortcuts", |a| a.ui.win.shortcuts = true),
         ("time", |a| a.ui.win.time = true),

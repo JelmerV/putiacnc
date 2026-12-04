@@ -50,7 +50,7 @@ impl Summary {
             (name, post, rack)
         }).collect();
         Summary {
-            made: format!("{} ({})", when(manifest.created), manifest.app_version),
+            made: format!("{}, PutiaCNC {}", when(manifest.created), manifest.app_version),
             settings: bundle.has(backup::SETTINGS),
             libs,
             machines,
@@ -218,7 +218,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                 ui.add(egui::Label::new(&s.made).wrap(true));
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Settings")).strong());
-                if s.settings { ui.label(tr("your preferences")); } else { ui.weak(tr("none")); }
+                if s.settings { ui.label(tr("your preferences and your choices")); } else { ui.weak(tr("none")); }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Tool libraries")).strong());
                 if s.libs.is_empty() { ui.weak(tr("none")); } else {
@@ -246,7 +246,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
             });
             ui.add_space(8.0);
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces your current setup: the settings, the tool libraries and the machines. The ones you have now are kept aside in the config folder, not deleted.")).color(col)).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces your current setup: the settings, the tool libraries and the machines. The setup it replaces is kept in the config folder, not deleted.")).color(col)).wrap(true));
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {

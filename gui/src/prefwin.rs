@@ -186,7 +186,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             section(ui, tr("Backup"));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                crate::toolmgr::rlabel(ui, lw, tr("App setup"));
+                crate::toolmgr::rlabel(ui, lw, tr("Settings and libraries"));
                 if ui.button(tr("Export…")).tip(tr("Write your settings, tool libraries and machines into one file, to keep a copy or to move to another computer")).clicked() {
                     app.export_setup_dialog();
                 }
@@ -194,7 +194,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                     app.import_setup_dialog();
                 }
             });
-            ui.weak(tr("One file with your settings, your tool libraries and your machines. Restoring it replaces the setup you have now, which is kept aside."));
+            ui.weak(tr("Export saves your settings, your tool libraries and your machines in one file. Importing such a file replaces your current setup; the setup it replaces is kept in the config folder, not deleted."));
             ui.add_space(8.0);
             section(ui, tr("Updates"));
             egui::Grid::new("pref_updates").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {

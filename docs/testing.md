@@ -147,6 +147,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_MACH_SEL=text` | The machine manager shows the first machine whose name contains it (e.g. `tx35`). |
 | `PUTIACNC_TEST_POST` | Opens the machine manager on the Post tab with the Test post window of the selected machine. |
 | `PUTIACNC_IMPORT_MACHINE=file.putiamachine` | Opens the import window (File → Import machine…) for that file. |
+| `PUTIACNC_SHOW_SETUP_IMPORT=file.putiabackup` | Opens the import window (File → Import app setup…) for that setup backup. |
 | `PUTIACNC_GCODE_LINE=n` | Line n of the G-code tab (1 = the first) is clicked once the program is there: the 3D preview goes to its step and draws it (amber). |
 | `PUTIACNC_TOOL_SEL=id:<tool id>` | Selects that tool in the tool library window, also a tool the project opened brings (e.g. `id:tx35-6mm-flat`). |
 | `PUTIACNC_PRINT_VERSION_INFO` | Prints the "Copy system info" text and carries on. |
