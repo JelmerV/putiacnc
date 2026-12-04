@@ -380,9 +380,17 @@ impl App {
     pub fn text_siblings(&self, id: u64) -> Vec<u64> { self.doc.text_siblings(id) }
 
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
+    /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
     pub fn group_selection(&mut self) {
         if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) { return; }
         let sel = self.doc.selection().clone();
+        let layers = putiacnc_core::selection::group_layers(self.doc.data(), &sel);
+        if layers.len() > 1 {
+            let active = self.doc.data().active_layer;
+            let target = if layers.contains(&active) { active } else { layers.first().copied().unwrap_or(0) };
+            self.ui.group_ask = Some(crate::groupask::GroupAsk { shapes: sel, target });
+            return;
+        }
         if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) { self.doc.set_selection(sel); }
     }
 

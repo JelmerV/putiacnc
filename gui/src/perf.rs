@@ -224,7 +224,7 @@ fn measure_2d(n: usize, frames: usize) -> Split2d {
         let _ = ctx.run(inp, |ctx| {
             egui::SidePanel::left("perf_obj").exact_width(394.0).show(ctx, |ui| {
                 let (mut sel, ver) = (a.doc.selection().clone(), a.doc.edit_ver());
-                a.doc.edit_continuous(None, |d| crate::objlist::section(ui, d, &mut sel, ver, &mut changed));
+                a.doc.edit_continuous(None, |d| { let _ = crate::objlist::section(ui, d, &mut sel, ver, &mut changed); });
             });
         });
         obj_v.push(t0.elapsed().as_secs_f64() * 1000.0);

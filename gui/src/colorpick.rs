@@ -57,6 +57,31 @@ pub fn button(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
     r
 }
 
+/// Compact colour dot swatch for layer rows in the Objects tree, opening the same colour picker.
+pub fn swatch(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &str) -> Response {
+    let id = ui.id().with(("colorpick", salt));
+    let (rect, mut r) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+    let dot = Rect::from_center_size(rect.center(), Vec2::splat(11.0));
+    let fill = col32(*rgb);
+    let border = if r.hovered() {
+        Stroke::new(1.5_f32, ui.visuals().text_color())
+    } else {
+        Stroke::new(1.0_f32, ui.visuals().text_color().gamma_multiply(0.3))
+    };
+    ui.painter().rect(dot, 3.0, fill, border);
+    if r.clicked() { ui.memory_mut(|m| m.toggle_popup(id)); }
+    if !ui.memory(|m| m.is_popup_open(id)) { r = r.on_hover_text(tip); }
+    let mut changed = false;
+    if ui.memory(|m| m.is_popup_open(id)) {
+        let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(r.rect.left_bottom() + Vec2::new(0.0, 4.0)).constrain(true).show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| { ui.set_width(196.0); changed = panel(ui, id, rgb); });
+        });
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) || (area.response.clicked_elsewhere() && !r.clicked()) { ui.memory_mut(|m| m.close_popup()); }
+    }
+    if changed { r.mark_changed(); }
+    r
+}
+
 fn swatches(ui: &mut Ui, list: &[[u8; 3]], rgb: &mut [u8; 3], removable: bool) -> bool {
     let mut changed = false;
     let mut remove = None;

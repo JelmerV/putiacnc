@@ -346,7 +346,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let drawing_warnings = (!ops && app.ui.step == crate::app::Step::Design).then(|| app.drawing_findings());
     let mut edit_in_design = false;
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
-    let mut layer_pick: Option<i64> = None;
+    let mut obj_action: Option<crate::objlist::PanelAction> = None;
     // plug moved onto or off a separate piece: (pocket id, plug id, the piece)
     let mut piece_act: Option<(i64, i64, Option<putiacnc_core::model::PlugPiece>)> = None;
     // the buttons that add operations stay put above the list; only the list scrolls
@@ -1732,8 +1732,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
 
         }
         if !ops {
-        crate::layers::section(ui, d, edit_ver, &mut changed, &mut layer_pick);
-        crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
+        obj_action = crate::objlist::section(ui, d, sel, edit_ver, &mut changed);
         if !in_ops { imports_section(ui, d, sel, &mut group_act, &mut changed); }
         }
         });
@@ -1769,9 +1768,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         app.edit(None, |d| putiacnc_core::shapes::put_plug_on_piece(d, pocket, plug, pc));
         app.doc.sel_mut().clear();
     }
-    if let Some(id) = layer_pick {
-        let d = app.doc.data();
-        app.doc.set_selection(d.loops.iter().filter(|l| d.layer_of(l) == id && !d.shape_hidden(l)).map(|l| l.id).collect());
+    if let Some(act) = obj_action {
+        match act {
+            crate::objlist::PanelAction::Group => app.group_selection(),
+            crate::objlist::PanelAction::Ungroup => app.ungroup_selection(),
+        }
     }
     if let Some((g, act)) = group_act {
         match (g, act) {
