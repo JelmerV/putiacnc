@@ -11,8 +11,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let keep = app.tools.offset.keep;
         app.preview("offset", &[app.tools.offset.inward as u64, crate::preview::bits(app.tools.offset.mm), keep as u64], move |a| a.offset_selection(d, keep));
     }
-    let pnote = app.canvas.ghost.note_of("offset").filter(|_| !app.doc.sel.is_empty()).map(String::from);
-    let n = app.doc.sel.len();
+    let pnote = app.canvas.ghost.note_of("offset").filter(|_| !app.doc.selection().is_empty()).map(String::from);
+    let n = app.doc.selection().len();
     let mut apply = false;
     let mut close = false;
     egui::Window::new("Offset").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)

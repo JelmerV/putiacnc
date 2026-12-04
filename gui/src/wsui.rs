@@ -33,7 +33,7 @@ impl App {
         }
         self.ui.view_tab = match ws.view.as_str() { "split" => ViewTab::Split, "preview" => ViewTab::Preview, _ => ViewTab::Design };
         self.ui.prefs.split_vertical = ws.split_vertical;
-        self.ui.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.project.data.ops.iter().any(|o| o.id == *id)).collect();
+        self.ui.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id)).collect();
         self.canvas.overlays.set_shown(&ws.shown);
         self.ui.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
         self.ui.tab = match ws.right_tab.as_str() { "gcode" => RightTab::Gcode, "notes" => RightTab::Info, _ => RightTab::Ops };
@@ -48,12 +48,12 @@ impl App {
     /// Notes the open project's arrangement and writes it to the settings folder when it changed: at once with `now`, otherwise once it
     /// has stayed the same for two seconds (a pan or a zoom changes it every frame).
     pub fn remember_workspace(&mut self, now: bool) {
-        if self.doc.path.trim().is_empty() { return; }
+        if self.doc.path().trim().is_empty() { return; }
         let ws = self.capture_workspace();
         if self.ui.ws_written.as_ref() == Some(&ws) { self.ui.ws_dirty = None; return; }
         let since = *self.ui.ws_dirty.get_or_insert_with(std::time::Instant::now);
         if !now && since.elapsed().as_secs_f32() < 2.0 { return; }
-        self.ui.workspaces.remember(&self.doc.path, ws.clone(), putiacnc_core::workspace::now());
+        self.ui.workspaces.remember(self.doc.path(), ws.clone(), putiacnc_core::workspace::now());
         if let Some(dir) = crate::toolmgr::config_dir() { let _ = self.ui.workspaces.save(&dir); }
         self.ui.ws_written = Some(ws);
         self.ui.ws_dirty = None;
@@ -72,10 +72,10 @@ mod tests {
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
         let path = path.display().to_string();
         let mut a = App::new(None);
-        a.doc.path = path.clone();
+        a.doc.set_path(path.clone());
         a.open(&path);
         assert!(a.canvas.fit_pending, "a project seen for the first time is fitted to the view");
-        let first = a.doc.project.data.ops[0].id;
+        let first = a.doc.data().ops[0].id;
         a.canvas.scale = 4.25; a.canvas.offset = eframe::egui::vec2(-120.0, 33.0);
         a.ui.view_tab = ViewTab::Split; a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
@@ -86,7 +86,7 @@ mod tests {
         // another project in between, then this one again in a fresh window
         a.perform(crate::app::Action::New);
         let mut b = App::new(None);
-        b.doc.path = path.clone();
+        b.doc.set_path(path.clone());
         b.open(&path);
         assert!(!b.canvas.fit_pending && b.canvas.view_touched);
         assert_eq!((b.canvas.scale, b.canvas.offset), (4.25, eframe::egui::vec2(-120.0, 33.0)));
@@ -138,10 +138,10 @@ mod tests {
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
         let path = path.display().to_string();
         let mut a = App::new(None);
-        a.doc.path = path.clone();
+        a.doc.set_path(path.clone());
         a.open(&path);
         // move every field off its default, so a forgotten one cannot match by coincidence
-        let first = a.doc.project.data.ops[0].id;
+        let first = a.doc.data().ops[0].id;
         a.canvas.scale = 3.5; a.canvas.offset = eframe::egui::vec2(-77.0, 12.5);
         a.ui.view_tab = ViewTab::Preview; a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
@@ -153,7 +153,7 @@ mod tests {
         };
         let ws = a.capture_workspace();
         let mut b = App::new(None);
-        b.doc.path = path.clone();
+        b.doc.set_path(path.clone());
         b.open(&path);
         b.apply_workspace(&ws);
         assert_eq!(b.capture_workspace(), ws, "applying a workspace and capturing it again changes nothing");

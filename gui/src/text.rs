@@ -298,41 +298,43 @@ pub fn place(app: &mut App) {
     };
     let first = t.content.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(24).collect::<String>();
     let name = format!("Text: {first}");
-    app.doc.hist.record_named(&app.doc.project.data, putiacnc_core::i18n::tr("Place text"));
-    if let Some(gid) = app.tools.text.edit {
-        let d = &mut app.doc.project.data;
-        let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
-        let first_ops = old.first().map(|&i| d.loops[i].ops.clone()).unwrap_or_default();
-        let same = old.len() == loops.len();
-        for (k, l) in loops.iter_mut().enumerate() {
-            l.grp = Some(gid);
-            l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
-        }
-        if same {
-            // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-            for (k, mut l) in loops.into_iter().enumerate() { l.id = d.loops[old[k]].id; d.loops[old[k]] = l; }
-            putiacnc_core::ids::normalize(d);
-            app.doc.sel = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
+    let edit_gid = app.tools.text.edit;
+    let layer = app.new_shape_layer();
+    let new_sel: std::collections::BTreeSet<u64> = app.edit(Some(putiacnc_core::i18n::tr("Place text")), |d| {
+        if let Some(gid) = edit_gid {
+            let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
+            let first_ops = old.first().map(|&i| d.loops[i].ops.clone()).unwrap_or_default();
+            let same = old.len() == loops.len();
+            for (k, l) in loops.iter_mut().enumerate() {
+                l.grp = Some(gid);
+                l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
+            }
+            let sel = if same {
+                // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
+                for (k, mut l) in loops.into_iter().enumerate() { l.id = d.loops[old[k]].id; d.loops[old[k]] = l; }
+                putiacnc_core::ids::normalize(d);
+                old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect()
+            } else {
+                let gone: Vec<u64> = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
+                shapes::tabs_drop(&mut d.ops, &gone);
+                for &i in old.iter().rev() { d.loops.remove(i); }
+                let start = d.loops.len();
+                shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
+                (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect()
+            };
+            if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) { g.text = Some(spec); g.name = name; }
+            sel
         } else {
-            let gone: Vec<u64> = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
-            shapes::tabs_drop(&mut d.ops, &gone);
-            for &i in old.iter().rev() { d.loops.remove(i); }
+            let op = 0;
+            let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+            d.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name, locked: false, text: Some(spec) });
+            for l in &mut loops { l.set_operation(op); l.grp = Some(gid); l.lay = layer; }
             let start = d.loops.len();
             shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-            app.doc.sel = (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect();
+            (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect()
         }
-        if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) { g.text = Some(spec); g.name = name; }
-    } else {
-        let op = 0;
-        let gid = app.doc.project.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-        app.doc.project.data.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name, locked: false, text: Some(spec) });
-        for l in &mut loops { l.set_operation(op); l.grp = Some(gid); }
-        app.stamp_layer(&mut loops);
-        let start = app.doc.project.data.loops.len();
-        shapes::with_fresh_ids(&mut app.doc.project.data, |d| d.loops.extend(loops));
-        app.doc.sel = (start..app.doc.project.data.loops.len()).filter_map(|i| app.doc.project.data.loops.get(i).map(|l| l.id)).collect();
-    }
-    app.touch();
+    });
+    app.doc.set_selection(new_sel);
     app.tools.text.open = false;
     app.tools.text.content.clear();
     app.tools.text.key.clear();
@@ -346,7 +348,7 @@ impl App {
     /// Opens the Text window on a placed text, to change its words, font, size or place. The window fills in
     /// once the fonts are listed.
     pub fn edit_text(&mut self, gid: i64) {
-        if self.doc.project.data.groups.iter().all(|g| g.id != gid || g.text.is_none()) { return; }
+        if self.doc.data().groups.iter().all(|g| g.id != gid || g.text.is_none()) { return; }
         self.canvas.mode = Mode::Text;
         self.tools.text.open = true;
         self.tools.text.edit_req = Some(gid);
@@ -359,7 +361,7 @@ impl App {
     /// while the preview of the new settings shows.
     pub fn dimmed_by_preview(&self, i: usize) -> bool {
         if self.canvas.ghost.hide.contains(&i) { return true; }
-        match (self.tools.text.open, self.tools.text.edit, self.doc.project.data.loops.get(i)) {
+        match (self.tools.text.open, self.tools.text.edit, self.doc.data().loops.get(i)) {
             (true, Some(gid), Some(l)) => l.grp == Some(gid) && !self.tools.text.preview.is_empty(),
             _ => false,
         }
@@ -367,10 +369,10 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Convert text to outlines"));
-        for l in self.doc.project.data.loops.iter_mut().filter(|l| l.grp == Some(gid)) { l.grp = None; }
-        self.doc.project.data.groups.retain(|g| g.id != gid);
-        self.touch();
+        self.edit(Some(putiacnc_core::i18n::tr("Convert text to outlines")), |d| {
+            for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) { l.grp = None; }
+            d.groups.retain(|g| g.id != gid);
+        });
     }
 
     /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
@@ -379,44 +381,42 @@ impl App {
 
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
     pub fn group_selection(&mut self) {
-        if !putiacnc_core::selection::can_group(&self.doc.project.data, &self.doc.sel) { return; }
-        self.doc.hist.record(&self.doc.project.data);
-        if let Some(sel) = putiacnc_core::selection::group(&mut self.doc.project.data, &self.doc.sel) { self.doc.sel = sel; }
-        self.touch();
+        if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) { return; }
+        let sel = self.doc.selection().clone();
+        if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) { self.doc.set_selection(sel); }
     }
 
     /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
     pub fn ungroup_selection(&mut self) {
         if !self.sel_in_group() { return; }
-        self.doc.hist.record(&self.doc.project.data);
-        putiacnc_core::selection::ungroup(&mut self.doc.project.data, &self.doc.sel);
-        self.touch();
+        let sel = self.doc.selection().clone();
+        self.edit(None, |d| putiacnc_core::selection::ungroup(d, &sel));
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.
-    pub fn group_is_whole_selection(&self) -> bool { putiacnc_core::selection::is_whole_group(&self.doc.project.data, &self.doc.sel) }
+    pub fn group_is_whole_selection(&self) -> bool { putiacnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection()) }
 
-    pub fn sel_in_group(&self) -> bool { putiacnc_core::selection::in_group(&self.doc.project.data, &self.doc.sel) }
+    pub fn sel_in_group(&self) -> bool { putiacnc_core::selection::in_group(self.doc.data(), self.doc.selection()) }
 
     pub fn expand_text_selection(&mut self) {
-        let seed: Vec<u64> = self.doc.sel.iter().copied().collect();
+        let seed: Vec<u64> = self.doc.selection().iter().copied().collect();
         let all = self.doc.unit_of(&seed);
-        self.doc.sel.extend(all);
+        self.doc.sel_mut().extend(all);
     }
 
     /// The group of the letters when the selection is one placed text (or part of it).
     pub fn selected_text(&self) -> Option<i64> {
-        if self.doc.sel.is_empty() { return None; }
-        let d = &self.doc.project.data;
+        if self.doc.selection().is_empty() { return None; }
+        let d = self.doc.data();
         let mut gid = None;
         let mut matched = 0usize;
         for l in &d.loops {
-            if !self.doc.sel.contains(&l.id) { continue; }
+            if !self.doc.selection().contains(&l.id) { continue; }
             matched += 1;
             let g = l.grp?;
             if *gid.get_or_insert(g) != g { return None; }
         }
-        if matched != self.doc.sel.len() { return None; }
+        if matched != self.doc.selection().len() { return None; }
         let g = gid?;
         d.groups.iter().find(|x| x.id == g).and_then(|x| x.text.as_ref()).map(|_| g)
     }
@@ -425,7 +425,7 @@ impl App {
 /// Fills the window from a placed text: its settings, with the move, turn and size it has had since.
 /// `false` while the fonts are still being listed.
 fn begin_edit(app: &mut App, gid: i64) -> bool {
-    let Some(spec) = app.doc.project.data.groups.iter().find(|g| g.id == gid).and_then(|g| g.text.clone()) else { return true };
+    let Some(spec) = app.doc.data().groups.iter().find(|g| g.id == gid).and_then(|g| g.text.clone()) else { return true };
     let Some(idx) = app.tools.text.fonts.iter().position(|f| f.label == spec.font) else {
         if app.tools.text.found.is_none() { return false; }
         let msg = tr_f("The font \"{font}\" is not on this computer, so this text cannot be edited here. You can still convert it to outlines.", &[("font", &spec.font)]);
@@ -442,7 +442,7 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
     app.tools.text.outside = spec.outside;
     let style = TextStyle { size_mm: spec.size, spacing_mm: spec.spacing, word_spacing_mm: spec.word_spacing, kerning: spec.kerning, align: spec.align, flow: spec.flow, radius_mm: spec.radius, arc_deg: spec.arc_deg, arc_in: spec.arc_in, shadow: spec.shadow };
     let g0 = app.tools.text.loops(&spec.content, style).and_then(|r| r.ok()).unwrap_or_default();
-    let now: Vec<&LoopData> = app.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).collect();
+    let now: Vec<&LoopData> = app.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).collect();
     let fit = fit_affine(&g0, &now).filter(|(_, res)| *res < 0.02);
     let Some((af, _)) = fit else {
         // the letters were edited point by point (or the font draws them differently now): they stay as outlines
@@ -528,17 +528,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     // text starts at the XY zero until a position is clicked or typed
     if app.tools.text.pos.is_none() {
-        let st = &app.doc.project.data.stock;
+        let st = &app.doc.data().stock;
         app.tools.text.pos = Some([match st.zr.as_str() { "lr" | "ur" => st.w, "c" => st.w / 2.0, _ => 0.0 }, match st.zr.as_str() { "ul" | "ur" => st.h, "c" => st.h / 2.0, _ => 0.0 }]);
     }
     app.tools.text.refresh();
-    let stock = app.doc.project.data.stock.clone();
+    let stock = app.doc.data().stock.clone();
     let (mut do_place, mut cancel) = (false, false);
     let editing = app.tools.text.edit.is_some();
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
     let pick_shape: Option<Vec<[f64; 2]>> = {
-        let mut it = app.doc.sel.iter();
-        match (it.next(), it.next()) { (Some(&id), None) => app.doc.project.data.loops.iter().position(|l| l.id == id).and_then(|i| shape_path(&app.doc.project.data, i)), _ => None }
+        let mut it = app.doc.selection().iter();
+        match (it.next(), it.next()) { (Some(&id), None) => app.doc.data().loops.iter().position(|l| l.id == id).and_then(|i| shape_path(app.doc.data(), i)), _ => None }
     };
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -774,15 +774,15 @@ mod tests {
         a
     }
 
-    fn bbox(a: &App, gid: i64) -> [f64; 4] { shapes::bbox_many(a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid))).unwrap() }
+    fn bbox(a: &App, gid: i64) -> [f64; 4] { shapes::bbox_many(a.doc.data().loops.iter().filter(|l| l.grp == Some(gid))).unwrap() }
 
     #[test]
     fn the_text_being_edited_is_faded_while_its_preview_shows() {
         let mut a = placed("Hi");
-        a.doc.project.data.loops.push(shapes::new_circle([100.0, 100.0], 5.0, 0));
-        let gid = a.doc.project.data.groups[0].id;
-        let n = a.doc.project.data.loops.len();
-        let letters: Vec<usize> = (0..n).filter(|&i| a.doc.project.data.loops[i].grp == Some(gid)).collect();
+        a.edit(None, |d| { d.loops.push(shapes::new_circle([100.0, 100.0], 5.0, 0)); });
+        let gid = a.doc.data().groups[0].id;
+        let n = a.doc.data().loops.len();
+        let letters: Vec<usize> = (0..n).filter(|&i| a.doc.data().loops[i].grp == Some(gid)).collect();
         let other = n - 1;
         assert!(!letters.is_empty() && !letters.contains(&other));
         // nothing is faded while the text is just selected
@@ -813,26 +813,26 @@ mod tests {
     #[test]
     fn placed_text_is_a_group_that_remembers_its_settings() {
         let a = placed("Hi");
-        let g = &a.doc.project.data.groups[0];
+        let g = &a.doc.data().groups[0];
         assert_eq!(g.text.as_ref().unwrap().content, "Hi");
         assert_eq!(g.name, "Text: Hi");
-        assert!(!a.doc.project.data.loops.is_empty() && a.doc.project.data.loops.iter().all(|l| l.grp == Some(g.id)));
+        assert!(!a.doc.data().loops.is_empty() && a.doc.data().loops.iter().all(|l| l.grp == Some(g.id)));
         assert_eq!(a.selected_text(), Some(g.id));
     }
 
     #[test]
     fn text_stays_editable_after_it_is_moved_scaled_and_turned() {
         let mut a = placed("Hi");
-        let gid = a.doc.project.data.groups[0].id;
+        let gid = a.doc.data().groups[0].id;
         let b = bbox(&a, gid);
         // scale to twice the size, keeping the shape, then turn by 30 degrees about the centre, then move
-        {
-            let mut refs: Vec<&mut LoopData> = a.doc.project.data.loops.iter_mut().collect();
+        a.edit(None, |d| {
+            let mut refs: Vec<&mut LoopData> = d.loops.iter_mut().collect();
             shapes::fit_to_bbox(&mut refs, b, [b[0] + 5.0, b[1] + 5.0, b[0] + 5.0 + (b[2] - b[0]) * 2.0, b[1] + 5.0 + (b[3] - b[1]) * 2.0]);
-        }
+        });
         let b2 = bbox(&a, gid);
         let (cx, cy) = ((b2[0] + b2[2]) / 2.0, (b2[1] + b2[3]) / 2.0);
-        for l in a.doc.project.data.loops.iter_mut() { shapes::rotate_about(l, cx, cy, 30.0); shapes::translate(l, 7.0, -3.0); }
+        a.edit(None, |d| { for l in d.loops.iter_mut() { shapes::rotate_about(l, cx, cy, 30.0); shapes::translate(l, 7.0, -3.0); } });
         let before = bbox(&a, gid);
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
@@ -846,9 +846,9 @@ mod tests {
         // change the words and update: the group keeps its id and the new letters keep the size and the turn
         a.tools.text.content = "Hello".into();
         place(&mut a);
-        assert_eq!(a.doc.project.data.groups.len(), 1);
-        assert_eq!(a.doc.project.data.groups[0].text.as_ref().unwrap().content, "Hello");
-        assert!((a.doc.project.data.groups[0].text.as_ref().unwrap().size - 24.0).abs() < 0.05);
+        assert_eq!(a.doc.data().groups.len(), 1);
+        assert_eq!(a.doc.data().groups[0].text.as_ref().unwrap().content, "Hello");
+        assert!((a.doc.data().groups[0].text.as_ref().unwrap().size - 24.0).abs() < 0.05);
         let after = bbox(&a, gid);
         assert!(after[2] - after[0] > before[2] - before[0], "Hello is wider than Hi");
         // and it can be edited again
@@ -860,32 +860,32 @@ mod tests {
     #[test]
     fn text_edited_as_shapes_becomes_plain_outlines() {
         let mut a = placed("Hi");
-        let gid = a.doc.project.data.groups[0].id;
-        a.doc.project.data.loops[0].pts[0] += 3000; // one point pulled away
+        let gid = a.doc.data().groups[0].id;
+        a.edit(None, |d| d.loops[0].pts[0] += 3000); // one point pulled away
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
-        assert!(a.doc.project.data.groups.is_empty());
-        assert!(a.doc.project.data.loops.iter().all(|l| l.grp.is_none()));
+        assert!(a.doc.data().groups.is_empty());
+        assert!(a.doc.data().loops.iter().all(|l| l.grp.is_none()));
         assert!(a.ui.error.is_some());
     }
 
     #[test]
     fn to_outlines_keeps_the_letters() {
         let mut a = placed("Hi");
-        let gid = a.doc.project.data.groups[0].id;
-        let n = a.doc.project.data.loops.len();
+        let gid = a.doc.data().groups[0].id;
+        let n = a.doc.data().loops.len();
         a.text_to_outlines(gid);
-        assert_eq!(a.doc.project.data.loops.len(), n);
-        assert!(a.doc.project.data.groups.is_empty());
+        assert_eq!(a.doc.data().loops.len(), n);
+        assert!(a.doc.data().groups.is_empty());
     }
 
     #[test]
     fn clicking_a_letter_selects_the_whole_text() {
         let a = placed("Hi");
-        let gid = a.doc.project.data.groups[0].id;
-        let letters: std::collections::BTreeSet<u64> = a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect();
-        assert_eq!(letters.len(), a.doc.project.data.loops.len());
-        for l in &a.doc.project.data.loops {
+        let gid = a.doc.data().groups[0].id;
+        let letters: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect();
+        assert_eq!(letters.len(), a.doc.data().loops.len());
+        for l in &a.doc.data().loops {
             assert_eq!(a.text_siblings(l.id).into_iter().collect::<std::collections::BTreeSet<u64>>(), letters, "every letter brings the whole text");
         }
     }
@@ -893,8 +893,8 @@ mod tests {
     #[test]
     fn undo_and_redo_of_a_text_edit_keep_the_whole_text_selected() {
         let mut a = placed("Hi");
-        let gid = a.doc.project.data.groups[0].id;
-        let letters = |a: &App| a.doc.project.data.loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect::<std::collections::BTreeSet<u64>>();
+        let gid = a.doc.data().groups[0].id;
+        let letters = |a: &App| a.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect::<std::collections::BTreeSet<u64>>();
         let short = letters(&a);
         // edit it to a longer text
         assert!(begin_edit(&mut a, gid));
@@ -902,13 +902,13 @@ mod tests {
         place(&mut a);
         let long = letters(&a);
         assert!(long.len() > short.len());
-        assert_eq!(a.doc.sel, long);
+        assert_eq!(*a.doc.selection(), long);
         a.do_undo();
         assert_eq!(letters(&a), short);
-        assert_eq!(a.doc.sel, short, "the short text is selected as a whole");
+        assert_eq!(*a.doc.selection(), short, "the short text is selected as a whole");
         a.do_redo();
         assert_eq!(letters(&a), long);
-        assert_eq!(a.doc.sel, long, "and so is the long one again");
+        assert_eq!(*a.doc.selection(), long, "and so is the long one again");
     }
 
     #[test]
@@ -928,8 +928,8 @@ mod tests {
         let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
         assert!((b[2] - b[0] - 80.0).abs() < 0.3 && a.tools.text.size < h);
         place(&mut a);
-        let gid = a.doc.project.data.groups[0].id;
-        assert!((a.doc.project.data.groups[0].text.as_ref().unwrap().fit_width - 80.0).abs() < 1e-9);
+        let gid = a.doc.data().groups[0].id;
+        assert!((a.doc.data().groups[0].text.as_ref().unwrap().fit_width - 80.0).abs() < 1e-9);
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert!(a.tools.text.fit_on && (a.tools.text.fit_w - 80.0).abs() < 1e-6);
@@ -967,10 +967,10 @@ mod tests {
         a.tools.text.pos = Some([10.0, 20.0]);
         a.tools.text.size = 10.0;
         place(&mut a);
-        let ls: Vec<&LoopData> = a.doc.project.data.loops.iter().collect();
+        let ls: Vec<&LoopData> = a.doc.data().loops.iter().collect();
         assert!(!ls.is_empty() && ls.iter().any(|l| l.c == 0), "open strokes");
-        assert_eq!(a.doc.project.data.groups[0].text.as_ref().unwrap().font, "Single line · Roman");
-        let gid = a.doc.project.data.groups[0].id;
+        assert_eq!(a.doc.data().groups[0].text.as_ref().unwrap().font, "Single line · Roman");
+        let gid = a.doc.data().groups[0].id;
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert_eq!(a.tools.text.edit, Some(gid), "still text, not outlines");
@@ -989,9 +989,9 @@ mod tests {
         a.tools.text.letter_pct = 5.0;
         a.tools.text.word_pct = 40.0;
         place(&mut a);
-        let spec = a.doc.project.data.groups[0].text.clone().unwrap();
+        let spec = a.doc.data().groups[0].text.clone().unwrap();
         assert!(spec.kerning && (spec.spacing - 0.6).abs() < 1e-9 && (spec.word_spacing - 4.8).abs() < 1e-9);
-        let gid = a.doc.project.data.groups[0].id;
+        let gid = a.doc.data().groups[0].id;
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert_eq!(a.tools.text.edit, Some(gid), "still text, not outlines");
@@ -1007,16 +1007,17 @@ mod tests {
     /// An app with an oval (200 x 120 mm) on a 220 x 140 stock, selected, and the text tool along a shape.
     fn oval_app() -> App {
         let mut a = App::new(None);
-        a.doc.project.data.stock.w = 220.0;
-        a.doc.project.data.stock.h = 140.0;
-        a.doc.project.data.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], 0)];
-        a.doc.sel = [0].into_iter().collect();
+        a.edit(None, |d| { d.stock.w = 220.0; });
+        a.edit(None, |d| { d.stock.h = 140.0; });
+        a.edit(None, |d| { d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], 0)]; });
+        let first = a.doc.data().loops[0].id;
+        a.doc.set_selection([first].into_iter().collect());
         a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap();
         a.tools.text.content = "OVAL SIGN".into();
         a.tools.text.size = 12.0;
         a.tools.text.flow = Flow::Shape;
         a.tools.text.gap = 8.0;
-        a.tools.text.path = a.doc.project.data.loops[0].pts.chunks_exact(2).map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S]).collect();
+        a.tools.text.path = a.doc.data().loops[0].pts.chunks_exact(2).map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S]).collect();
         a
     }
 
@@ -1026,7 +1027,7 @@ mod tests {
         // the stock zero is not the lower left corner here: the letters must still not be moved by it
         a.tools.text.pos = Some([123.0, 45.0]);
         place(&mut a);
-        let g = a.doc.project.data.groups[0].clone();
+        let g = a.doc.data().groups[0].clone();
         let spec = g.text.as_ref().unwrap();
         assert_eq!(spec.flow, Flow::Shape);
         assert!((spec.radius - 8.0).abs() < 1e-9, "the distance from the edge is saved");
@@ -1054,7 +1055,7 @@ mod tests {
         let mut a = oval_app();
         a.tools.text.outside = true;
         place(&mut a);
-        let g = a.doc.project.data.groups[0].clone();
+        let g = a.doc.data().groups[0].clone();
         assert!(g.text.as_ref().unwrap().outside, "the side is saved");
         let before = bbox(&a, g.id);
         assert!(before[1] > 130.0, "{before:?}");
@@ -1092,10 +1093,12 @@ mod tests {
     #[test]
     fn a_closed_shape_can_be_taken_as_the_path_but_a_line_or_a_letter_cannot() {
         let mut a = oval_app();
-        assert!(shape_path(&a.doc.project.data, 0).is_some_and(|p| p.len() > 50));
-        assert!(shape_path(&a.doc.project.data, 5).is_none());
-        let mut ln = a.doc.project.data.loops[0].clone(); ln.c = 0; ln.pts = vec![0, 0, 10000, 10000]; a.doc.project.data.loops.push(ln);
-        assert!(shape_path(&a.doc.project.data, 1).is_none(), "an open line has no inside");
+        let oval = a.doc.data().loops[0].id;
+        assert!(shape_path(a.doc.data(), oval).is_some_and(|p| p.len() > 50));
+        assert!(shape_path(a.doc.data(), oval + 5).is_none());
+        let mut ln = a.doc.data().loops[0].clone(); ln.id = 0; ln.c = 0; ln.pts = vec![0, 0, 10000, 10000]; a.edit(None, |d| d.loops.push(ln));
+        let line = a.doc.data().loops[1].id;
+        assert!(shape_path(a.doc.data(), line).is_none(), "an open line has no inside");
     }
 
     /// Tab and Shift+Tab, pressed over and over in the open Text window, never leave it.
@@ -1191,27 +1194,27 @@ mod tests {
         a.tools.text.flow = Flow::Straight;
         a.tools.text.pos = Some([18.0, 22.0]);
         place(&mut a);
-        let outlines = a.doc.project.data.loops.len();
+        let outlines = a.doc.data().loops.len();
         assert!(outlines >= 7, "W, two O and a D make {outlines} outlines");
-        let lay = a.doc.project.data.layer_of(&a.doc.project.data.loops[0]);
-        assert_eq!(crate::layers::count(&a.doc.project.data, lay), 1, "the layer holds one line of text");
-        assert_eq!(ProjectData::object_count(&a.doc.project.data.loops), 1);
+        let lay = a.doc.data().layer_of(&a.doc.data().loops[0]);
+        assert_eq!(crate::layers::count(a.doc.data(), lay), 1, "the layer holds one line of text");
+        assert_eq!(ProjectData::object_count(&a.doc.data().loops), 1);
         // a plain shape next to it counts as one more, and so does a group the person makes
         let mut r = putiacnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
         r.lay = None;
-        a.doc.project.data.loops.push(r);
-        assert_eq!(ProjectData::object_count(&a.doc.project.data.loops), 2);
+        a.edit(None, |d| { d.loops.push(r); });
+        assert_eq!(ProjectData::object_count(&a.doc.data().loops), 2);
         let sel: std::collections::BTreeSet<usize> = (0..outlines).collect();
-        assert_eq!(ProjectData::object_count(sel.iter().filter_map(|&i| a.doc.project.data.loops.get(i))), 1, "selecting the text is one thing selected");
+        assert_eq!(ProjectData::object_count(sel.iter().filter_map(|&i| a.doc.data().loops.get(i))), 1, "selecting the text is one thing selected");
     }
 
     #[test]
     #[ignore]
     fn make_vcarve_flat_sample() {
         let mut a = App::new(None);
-        a.doc.project.data.stock.w = 200.0;
-        a.doc.project.data.stock.h = 90.0;
-        a.doc.project.data.stock.t = 18.0;
+        a.edit(None, |d| { d.stock.w = 200.0; });
+        a.edit(None, |d| { d.stock.h = 90.0; });
+        a.edit(None, |d| { d.stock.t = 18.0; });
         a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap();
         a.tools.text.content = "WOOD".into();
         a.tools.text.size = 45.0;
@@ -1219,7 +1222,7 @@ mod tests {
         a.tools.text.pos = Some([18.0, 22.0]);
         a.tools.text.refresh();
         place(&mut a);
-        let d = &mut a.doc.project.data;
+        let d = a.edit(None, |d| {
         let v = d.tools.iter().find(|t| t.shape == "vbit" && t.angle == 90.0).unwrap().id.clone();
         let flat = d.tools.iter().find(|t| t.shape == "flat" && (t.dia - 1.0).abs() < 0.01).unwrap().id.clone();
         let mut p = putiacnc_core::shapes::default_op_params(&v);
@@ -1228,7 +1231,9 @@ mod tests {
         d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
         d.oid = 2; d.act = 1;
         for l in d.loops.iter_mut() { l.set_operation(1); }
-        let f = putiacnc_core::ProjectFile { app: "putia-cnc".into(), v: 2, name: "V-carve flat floor".into(), data: d.clone() };
+        d.clone()
+        });
+        let f = putiacnc_core::ProjectFile { app: "putia-cnc".into(), v: 2, name: "V-carve flat floor".into(), data: d };
         std::fs::write("/mnt/user-data/outputs/vcarve-flat-floor.project.json", serde_json::to_string(&f).unwrap()).unwrap();
     }
 }

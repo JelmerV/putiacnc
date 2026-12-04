@@ -201,10 +201,10 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         source.queue(&ctx,&project,"/never-overwrite.putia");finish(&mut source);
         let snapshot=source.own.clone();drop(source);
         let mut app=App::new(None);app.ui.recovery=State::start(Some(directory.clone()),&ctx);finish(&mut app.ui.recovery);
-        app.doc.set_dirty(true);app.request(Action::Recover(snapshot.clone()));
-        assert!(app.ui.pending.is_some());assert_ne!(app.doc.project.name,project.name);
+        app.doc.mark_dirty();app.request(Action::Recover(snapshot.clone()));
+        assert!(app.ui.pending.is_some());assert_ne!(app.doc.file().name,project.name);
         let action=app.ui.pending.take().unwrap();app.perform(action);
-        assert_eq!(app.doc.project.name,project.name);assert!(app.doc.path.is_empty());assert!(app.doc.dirty());assert!(snapshot.exists());
+        assert_eq!(app.doc.file().name,project.name);assert!(app.doc.path().is_empty());assert!(app.doc.dirty());assert!(snapshot.exists());
         assert_eq!(app.canvas.mode,crate::app::Mode::Select);
         app.ui.recovery.clear();assert!(!snapshot.exists());drop(app);fs::remove_dir_all(directory).unwrap();
     }

@@ -3,11 +3,18 @@ use eframe::egui;
 use putiacnc_core::{model::ProjectData,shapes::{self,Membership},i18n::{tr,tr_f}};
 use std::collections::BTreeSet;
 #[derive(Default)]
-pub struct Outcome {pub changed:bool,pub navigate:Option<i64>}
-pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<u64>)->Outcome {
+pub struct Outcome {
+    /// Attach the selected shapes to an operation or detach them from it: the caller applies it as an edit ([`apply`]).
+    pub action:Option<(i64,Membership)>,
+    pub navigate:Option<i64>,
+}
+
+/// Applies a chip's attach or detach to the project; true when it changed anything.
+pub fn apply(d:&mut ProjectData,sel:&BTreeSet<u64>,action:(i64,Membership))->bool { shapes::edit_operation_shapes(d,sel,action.0,action.1) }
+pub fn row(ui:&mut egui::Ui,d:&ProjectData,sel:&BTreeSet<u64>)->Outcome {
     let total=sel.len();
     let entries:Vec<_>=d.ops.iter().map(|op|{let count=d.loops.iter().filter(|l|sel.contains(&l.id)&&l.uses_operation(op.id)).count();(op.id,crate::panels::operation_name(op),count)}).collect();
-    let mut out=Outcome::default();let mut action=None;
+    let mut out=Outcome::default();
     ui.horizontal_wrapped(|ui|{
         ui.weak(tr("Used by"));
         if entries.iter().all(|(_,_,n)|*n==0){ui.weak(tr("No operation"));}
@@ -16,15 +23,14 @@ pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<u64>)->Outcome {
             ui.push_id(("used_by",id),|ui|{
                 let label=if *count==total{name.clone()}else{tr_f("{name} (some)",&[("name",name)])};
                 if ui.small_button(label).on_hover_text(tr("Open this operation")).clicked(){out.navigate=Some(*id);}
-                if ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){action=Some((*id,Membership::Remove));}
+                if ui.small_button("×").on_hover_text(tr("Detach the selected shapes from this operation only")).clicked(){out.action=Some((*id,Membership::Remove));}
             });
         }
         ui.menu_button(tr("+ Add operation"),|ui|{
-            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){action=Some((*id,Membership::Add));ui.close_menu();}}
+            for (id,name,count) in &entries {if ui.add_enabled(*count<total,egui::Button::new(name)).on_disabled_hover_text(tr("Every selected shape already uses this operation")).clicked(){out.action=Some((*id,Membership::Add));ui.close_menu();}}
             if entries.is_empty(){ui.weak(tr("Create an operation using the buttons in the operations panel."));}
         });
     });
-    if let Some((id,how))=action {out.changed=shapes::edit_operation_shapes(d,sel,id,how);}
     out
 }
 #[cfg(test)]mod tests {
@@ -33,7 +39,7 @@ pub fn row(ui:&mut egui::Ui,d:&mut ProjectData,sel:&BTreeSet<u64>)->Outcome {
         let mut p=putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();p.data.loops.truncate(1);putiacnc_core::ids::normalize(&mut p.data);
         let sel=[1].into_iter().collect();let ctx=egui::Context::default();let mut text=Vec::new();let mut result=Outcome::default();let mut time=0.0;
         let mut frame=|events:Vec<egui::Event>,d:&mut ProjectData|{
-            time+=0.1;text.clear();let out=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.0,400.0))),time:Some(time),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|result=row(ui,d,&sel));});
+            time+=0.1;text.clear();let out=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1100.0,400.0))),time:Some(time),events,..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|result=row(ui,d,&sel));});if let Some(a)=result.action.take(){apply(d,&sel,a);}
             for s in out.shapes{if let egui::Shape::Text(t)=s.shape{text.push((t.galley.text().to_string(),t.pos+t.galley.size()/2.0));}}text.clone()
         };
         let mut click=|label:&str,d:&mut ProjectData|{let mut labels=frame(vec![],d);for _ in 0..3{labels=frame(vec![],d);}let pos=labels.iter().find(|(s,_)|s==label).expect(label).1;frame(vec![egui::Event::PointerMoved(pos)],d);for pressed in [true,false]{frame(vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE}],d);}};

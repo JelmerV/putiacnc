@@ -155,9 +155,9 @@ impl Toolpaths {
         if !self.gen_stale() || self.state.output.is_none() {
             return None;
         }
-        self.stale_memo.get((self.state.out_ver, doc.edit_ver), || {
+        self.stale_memo.get((self.state.out_ver, doc.edit_ver()), || {
             let from = self.state.out_from.as_ref()?;
-            Some(putiacnc_core::stale::stale_ops(from, &doc.project.data))
+            Some(putiacnc_core::stale::stale_ops(from, doc.data()))
         })
         .clone()
     }
@@ -165,10 +165,9 @@ impl Toolpaths {
     /// Drops any in-flight toolpath and results when a new project is opened or created.
     ///
     /// The `out_ver` bump invalidates `stale_ops` and `total_timing`, whose keys include it. It does **not** invalidate
-    /// the `edit_ver`-keyed caches in [`Document`]; every caller must therefore follow this with a `reset_after_load()`
-    /// (which calls [`Document::set_dirty`]/[`Document::note_data_changed`]). A future path that swaps the project
-    /// without a full reset — "Open Recent" reusing the current window, say — would otherwise leave those caches
-    /// answering for the previous project's data.
+    /// the `edit_ver`-keyed caches in [`Document`]: the new project must come in through [`Document::replace`], which keeps
+    /// the edit version counting up, followed by `reset_after_load()`. A future path that swaps the project some other
+    /// way would otherwise leave those caches answering for the previous project's data.
     pub fn clear_on_load(&mut self) {
         self.state.gen_pending = true;
         if let Some(cancel) = self.jobs.gen_cancel.take() {
@@ -246,8 +245,8 @@ mod memo_key_tests {
         assert_eq!(a.tp.stale_ops(&a.doc), None, "nothing is stale while the toolpath matches the drawing");
 
         // an edit makes the toolpath stale: the operation it touches (here: all, since the stock changed) is reported
-        a.doc.project.data.stock.h += 1.0;
-        a.touch();
+        a.edit(None, |d| { d.stock.h += 1.0; });
+        a.after_doc_edit();
         assert!(a.tp.gen_stale(), "an edit marks the toolpath pending");
         let stale = a.tp.stale_ops(&a.doc).expect("a stale set");
         assert!(!stale.is_empty(), "the edit made operations out of date: {stale:?}");
@@ -257,21 +256,21 @@ mod memo_key_tests {
     }
 
     /// Finding 1f: `clear_on_load` bumps `out_ver` (its own caches) but not `edit_ver` (the `Document` caches);
-    /// `reset_after_load` is what covers the latter. This pins the contract the doc-comment describes.
+    /// loading a project (`Document::replace`) is what covers the latter. This pins the contract the doc-comment describes.
     #[test]
     fn clear_on_load_invalidates_the_toolpath_caches_but_leaves_edit_ver_to_the_reset() {
         let mut a = App::new(None);
         a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
         a.start_generation();
         a.finish_generation();
-        let (out_ver, edit_ver) = (a.tp.state.out_ver, a.doc.edit_ver);
+        let (out_ver, edit_ver) = (a.tp.state.out_ver, a.doc.edit_ver());
         a.tp.clear_on_load();
         assert!(a.tp.state.out_ver > out_ver, "the toolpath-keyed caches are invalidated");
-        assert_eq!(a.doc.edit_ver, edit_ver, "clear_on_load alone does not touch the document caches");
+        assert_eq!(a.doc.edit_ver(), edit_ver, "clear_on_load alone does not touch the document caches");
         assert!(a.tp.state.output.is_none() && a.tp.state.gen_pending);
-        // the full load path is the one that covers both
-        a.reset_after_load();
-        assert!(a.doc.edit_ver > edit_ver, "reset_after_load is what moves the document caches");
+        // the full load path is the one that covers both: the document it replaces keeps counting up
+        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        assert!(a.doc.edit_ver() > edit_ver, "loading a project is what moves the document caches");
     }
 
     /// `checks` and `check_parts` were parallel vectors, and the pairing was kept by hand: `add_setting_warnings` pushed

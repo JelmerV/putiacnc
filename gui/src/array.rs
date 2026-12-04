@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 /// Most copies one array may make (a guard against typing a huge count).
 const MAX_COPIES: usize = 500;
 
+#[derive(Clone)]
 pub struct ArrayTool {
     pub open: bool,
     pub circular: bool,
@@ -110,30 +111,26 @@ impl ArrayTool {
 impl App {
     /// Turns a live grid array into independent shapes.
     pub fn flatten_array(&mut self, id: i64) {
-        if !self.doc.project.data.arrays.iter().any(|g| g.id == id) { return; }
-        self.doc.hist.record_named(&self.doc.project.data, tr("Flatten grid array"));
-        let added = arrays::flatten(&mut self.doc.project.data, id);
+        if !self.doc.data().arrays.iter().any(|g| g.id == id) { return; }
+        let added = self.edit(Some(tr("Flatten grid array")), |d| arrays::flatten(d, id));
         if self.tools.array.editing == Some(id) { self.tools.array.editing = None; }
-        self.doc.sel.extend(added);
-        self.touch();
+        self.doc.sel_mut().extend(added);
     }
 
     /// Ends a live grid array, keeping only its originals.
     pub fn remove_array(&mut self, id: i64) {
-        if !self.doc.project.data.arrays.iter().any(|g| g.id == id) { return; }
-        self.doc.hist.record_named(&self.doc.project.data, tr("Remove grid array"));
-        arrays::remove(&mut self.doc.project.data, id);
+        if !self.doc.data().arrays.iter().any(|g| g.id == id) { return; }
+        self.edit(Some(tr("Remove grid array")), |d| arrays::remove(d, id));
         if self.tools.array.editing == Some(id) { self.tools.array.editing = None; }
-        self.touch();
     }
 
     /// Adds copies of the selected shapes (or creates/updates a live grid array), keeping the originals. Returns a message when nothing was made.
     pub fn array_selection(&mut self) -> Option<String> {
-        if self.doc.sel.is_empty() { return Some(tr("Select one or more shapes first.").into()); }
-        let a = &self.tools.array;
-        let src: Vec<usize> = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
-        let src_ids: Vec<u64> = self.doc.sel.iter().copied().collect();
-        let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.project.data.loops[i])) else { return Some(tr("Nothing to copy.").into()) };
+        if self.doc.selection().is_empty() { return Some(tr("Select one or more shapes first.").into()); }
+        let a = self.tools.array.clone();
+        let src: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection());
+        let src_ids: Vec<u64> = self.doc.selection().iter().copied().collect();
+        let Some(b) = shapes::bbox_many(src.iter().map(|&i| &self.doc.data().loops[i])) else { return Some(tr("Nothing to copy.").into()) };
         if !a.along && !a.circular {
             let g = a.grid();
             let total = g.cell_count();
@@ -145,50 +142,46 @@ impl App {
                 return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &copies_n), ("max", &MAX_COPIES)]));
             }
             if a.virtual_array {
-                if let Some(id) = a.editing.filter(|id| self.doc.project.data.arrays.iter().any(|x| x.id == *id)) {
+                if let Some(id) = a.editing.filter(|id| self.doc.data().arrays.iter().any(|x| x.id == *id)) {
                     if total <= 1 {
-                        self.doc.hist.record_named(&self.doc.project.data, tr("Remove grid array"));
-                        arrays::remove(&mut self.doc.project.data, id);
+                        self.edit(Some(tr("Remove grid array")), |d| arrays::remove(d, id));
                     } else {
-                        self.doc.hist.record_named(&self.doc.project.data, tr("Grid array"));
-                        if let Some(slot) = self.doc.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
+                        self.edit(Some(tr("Grid array")), |d| if let Some(slot) = d.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; });
                     }
                 } else {
-                    self.doc.hist.record_named(&self.doc.project.data, tr("Grid array"));
-                    arrays::create(&mut self.doc.project.data, &src, g);
+                    self.edit(Some(tr("Grid array")), |d| { arrays::create(d, &src, g); });
                 }
-                self.touch();
                 return None;
             }
             // real (non-virtual) grid array: bake the copies directly into the drawing
-            if let Some(id) = a.editing.filter(|id| self.doc.project.data.arrays.iter().any(|x| x.id == *id)) {
-                self.doc.hist.record_named(&self.doc.project.data, tr("Flatten grid array"));
-                if let Some(slot) = self.doc.project.data.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
-                let added = arrays::flatten(&mut self.doc.project.data, id);
-                self.doc.sel.extend(added);
-                self.touch();
+            if let Some(id) = a.editing.filter(|id| self.doc.data().arrays.iter().any(|x| x.id == *id)) {
+                let added = self.edit(Some(tr("Flatten grid array")), |d| {
+                    if let Some(slot) = d.arrays.iter_mut().find(|x| x.id == id) { *slot = GridArray { id, ..g }; }
+                    arrays::flatten(d, id)
+                });
+                self.doc.sel_mut().extend(added);
                 return None;
             }
-            let mut cps = arrays::place(&self.doc.project.data.loops, &src_ids, &g);
-            self.doc.hist.record_named(&self.doc.project.data, tr("Array and copy"));
-            let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
-            let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
-            let mut at = None;
-            for cp in cps.iter_mut() {
-                if at != Some((cp.cell.col, cp.cell.row)) { gc.next_batch(); texts.clear(); at = Some((cp.cell.col, cp.cell.row)); }
-                gc.apply(&mut cp.shape);
-                cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(&mut self.doc.project.data, k)));
-            }
-            let r = arrays::push_copies(&mut self.doc.project.data, cps);
-            self.doc.sel = src_ids.iter().copied().chain(r).collect();
-            self.touch();
+            let mut cps = arrays::place(&self.doc.data().loops, &src_ids, &g);
+            let r = self.edit(Some(tr("Array and copy")), |d| {
+                let mut gc = shapes::GroupCopies::new(&d.loops);
+                let mut texts: HashMap<i64, Option<i64>> = HashMap::new();
+                let mut at = None;
+                for cp in cps.iter_mut() {
+                    if at != Some((cp.cell.col, cp.cell.row)) { gc.next_batch(); texts.clear(); at = Some((cp.cell.col, cp.cell.row)); }
+                    gc.apply(&mut cp.shape);
+                    cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(d, k)));
+                }
+                arrays::push_copies(d, cps)
+            });
+            self.doc.set_selection(src_ids.iter().copied().chain(r).collect());
             return None;
         }
         // circle or along a path
         enum Step { Turn(f64), Shift(f64, f64), Place(f64, f64, f64) }
         let mut steps: Vec<Step> = Vec::new();
         if a.along {
-            let Some(pl) = a.path.and_then(|pid| self.doc.project.data.loops.iter().find(|l| l.id == pid)) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
+            let Some(pl) = a.path.and_then(|pid| self.doc.data().loops.iter().find(|l| l.id == pid)) else { return Some(tr("Pick the path: click Pick path, then a shape in the drawing.").into()) };
             let mut v = shapes::points(pl);
             if pl.closed() && v.len() > 2 { v.push(v[0]); }
             let lens: Vec<f64> = v.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
@@ -234,32 +227,32 @@ impl App {
         if steps.len() * src.len() > MAX_COPIES { return Some(tr_f("That would make {n} shapes; the limit is {max}.", &[("n", &(steps.len() * src.len())), ("max", &MAX_COPIES)])); }
         let (cx, cy) = (a.cx, a.cy);
         let c0 = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        self.doc.hist.record_named(&self.doc.project.data, tr("Array and copy"));
-        let first_new = self.doc.project.data.loops.len();
-        let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
-        for st in &steps {
-            gc.next_batch();
-            for &i in &src {
-                let mut l = self.doc.project.data.loops[i].clone();
-                gc.apply(&mut l);
-                match st {
-                    Step::Shift(dx, dy) => shapes::translate(&mut l, *dx, *dy),
-                    Step::Turn(th) => shapes::rotate_about(&mut l, cx, cy, *th),
-                    Step::Place(dx, dy, th) => { if th.abs() > 1e-9 { shapes::rotate_about(&mut l, c0[0], c0[1], *th); } shapes::translate(&mut l, *dx, *dy) }
+        let made = self.edit(Some(tr("Array and copy")), |d| {
+            let first_new = d.loops.len();
+            let mut gc = shapes::GroupCopies::new(&d.loops);
+            for st in &steps {
+                gc.next_batch();
+                for &i in &src {
+                    let mut l = d.loops[i].clone();
+                    gc.apply(&mut l);
+                    match st {
+                        Step::Shift(dx, dy) => shapes::translate(&mut l, *dx, *dy),
+                        Step::Turn(th) => shapes::rotate_about(&mut l, cx, cy, *th),
+                        Step::Place(dx, dy, th) => { if th.abs() > 1e-9 { shapes::rotate_about(&mut l, c0[0], c0[1], *th); } shapes::translate(&mut l, *dx, *dy) }
+                    }
+                    d.loops.push(l);
                 }
-                self.doc.project.data.loops.push(l);
             }
-        }
-        // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
-        putiacnc_core::ids::normalize(&mut self.doc.project.data);
-        let d = &mut self.doc.project.data;
-        let made: Vec<u64> = d.loops[first_new..].iter().map(|l| l.id).collect();
-        for (b, &to) in made.iter().enumerate() {
-            let from = d.loops[src[b % src.len()]].id;
-            shapes::tabs_copy(&mut d.ops, from, to);
-        }
-        self.doc.sel = src_ids.iter().copied().chain(made).collect();
-        self.touch();
+            // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
+            putiacnc_core::ids::normalize(d);
+            let made: Vec<u64> = d.loops[first_new..].iter().map(|l| l.id).collect();
+            for (b, &to) in made.iter().enumerate() {
+                let from = d.loops[src[b % src.len()]].id;
+                shapes::tabs_copy(&mut d.ops, from, to);
+            }
+            made
+        });
+        self.doc.set_selection(src_ids.iter().copied().chain(made).collect());
         None
     }
 }
@@ -267,10 +260,10 @@ impl App {
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.array.open { app.canvas.ghost.clear_if("array"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") { app.tools.note = None; } return; }
     if let Some(id) = app.tools.array.editing {
-        if !app.doc.project.data.arrays.iter().any(|g| g.id == id) { app.tools.array.editing = None; }
+        if !app.doc.data().arrays.iter().any(|g| g.id == id) { app.tools.array.editing = None; }
     }
     if !app.tools.array.centre_set {
-        let s = &app.doc.project.data.stock;
+        let s = &app.doc.data().stock;
         (app.tools.array.cx, app.tools.array.cy, app.tools.array.centre_set) = (s.w / 2.0, s.h / 2.0, true);
     }
     {
@@ -289,9 +282,9 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         app.preview("array", &params, |x| x.array_selection());
     }
     // the window already says what to select; the preview's own message would repeat it
-    let pnote = app.canvas.ghost.note_of("array").filter(|_| !app.doc.sel.is_empty()).map(String::from);
-    let n = app.doc.sel.len();
-    let path_pos = app.tools.array.path.and_then(|pid| app.doc.project.data.loops.iter().position(|l| l.id == pid));
+    let pnote = app.canvas.ghost.note_of("array").filter(|_| !app.doc.selection().is_empty()).map(String::from);
+    let n = app.doc.selection().len();
+    let path_pos = app.tools.array.path.and_then(|pid| app.doc.data().loops.iter().position(|l| l.id == pid));
     let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
     egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -407,7 +400,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         app.canvas.ghost.clear();
         if app.run_tool("array", |a| a.array_selection()) {
-            app.tools.array.load_from(&app.doc.project.data, &app.doc.sel);
+            app.tools.array.load_from(app.doc.data(), app.doc.selection());
         }
     }
     if let Some(id) = flatten { app.canvas.ghost.clear(); app.flatten_array(id); }
@@ -421,10 +414,10 @@ mod tests {
 
     fn app_with_rect() -> App {
         let mut a = App::new(None);
-        a.doc.project.data.loops.clear();
-        a.doc.project.data.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        a.doc.sel = [a.doc.project.data.loops[0].id].into_iter().collect();
+        a.edit(None, |d| { d.loops.clear(); });
+        a.edit(None, |d| { d.loops.push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0)); });
+        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.doc.set_selection([a.doc.data().loops[0].id].into_iter().collect());
         a
     }
 
@@ -434,9 +427,9 @@ mod tests {
         a.tools.array.virtual_array = false;
         a.tools.array.cols = 3.0; a.tools.array.rows = 2.0; a.tools.array.gap_x = 5.0; a.tools.array.gap_y = 2.0;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.doc.project.data.loops.len(), 6);
-        assert_eq!(a.doc.sel.len(), 6);
-        let b = shapes::bbox_many(a.doc.project.data.loops.iter()).unwrap();
+        assert_eq!(a.doc.data().loops.len(), 6);
+        assert_eq!(a.doc.selection().len(), 6);
+        let b = shapes::bbox_many(a.doc.data().loops.iter()).unwrap();
         assert!((b[2] - (3.0 * 10.0 + 2.0 * 5.0)).abs() < 1e-3 && (b[3] - (2.0 * 4.0 + 2.0)).abs() < 1e-3, "{b:?}");
     }
 
@@ -445,18 +438,18 @@ mod tests {
         let mut a = app_with_rect();
         a.tools.array.cols = 2.0; a.tools.array.rows = 2.0; a.tools.array.gap_x = 5.0; a.tools.array.gap_y = 2.0; a.tools.array.row_shift = 3.0;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.doc.project.data.arrays.len(), 1);
-        assert_eq!(a.doc.project.data.loops.len(), 1);
-        let id = a.doc.project.data.arrays[0].id;
-        assert_eq!(arrays::expand(&a.doc.project.data).loops.len(), 4);
-        a.tools.array.load_from(&a.doc.project.data, &a.doc.sel);
+        assert_eq!(a.doc.data().arrays.len(), 1);
+        assert_eq!(a.doc.data().loops.len(), 1);
+        let id = a.doc.data().arrays[0].id;
+        assert_eq!(arrays::expand(a.doc.data()).loops.len(), 4);
+        a.tools.array.load_from(a.doc.data(), a.doc.selection());
         assert_eq!(a.tools.array.editing, Some(id));
         a.tools.array.cols = 3.0;
         assert!(a.run_tool("array", |x| x.array_selection()));
-        assert_eq!(arrays::expand(&a.doc.project.data).loops.len(), 6);
+        assert_eq!(arrays::expand(a.doc.data()).loops.len(), 6);
         a.flatten_array(id);
-        assert!(a.doc.project.data.arrays.is_empty());
-        assert_eq!(a.doc.project.data.loops.len(), 6);
+        assert!(a.doc.data().arrays.is_empty());
+        assert_eq!(a.doc.data().loops.len(), 6);
     }
 
     #[test]
@@ -464,11 +457,11 @@ mod tests {
         let mut a = app_with_rect();
         a.tools.array.circular = true; a.tools.array.count = 4.0; a.tools.array.angle = 360.0; a.tools.array.cx = 5.0; a.tools.array.cy = -20.0; a.tools.array.centre_set = true;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.doc.project.data.loops.len(), 4);
+        assert_eq!(a.doc.data().loops.len(), 4);
         // turned copies are polygons, not rectangles
-        assert!(a.doc.project.data.loops[1].rc.is_none());
+        assert!(a.doc.data().loops[1].rc.is_none());
         // the copy 180 degrees round sits on the other side of the centre
-        let b = shapes::bbox(&a.doc.project.data.loops[2]).unwrap();
+        let b = shapes::bbox(&a.doc.data().loops[2]).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 5.0).abs() < 1e-2 && ((b[1] + b[3]) / 2.0 - (-42.0)).abs() < 1e-2, "{b:?}");
     }
 
@@ -477,14 +470,14 @@ mod tests {
         let mut a = app_with_rect();
         // an L-shaped open path: 100 along X, then 100 up
         let mut l = shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
-        l.id = putiacnc_core::ids::fresh(&mut a.doc.project.data);
+        a.edit(None, |d| { l.id = putiacnc_core::ids::fresh(d); });
         let path_id = l.id;
-        a.doc.project.data.loops.push(l);
+        a.edit(None, |d| { d.loops.push(l); });
         a.tools.array.along = true; a.tools.array.path = Some(path_id); a.tools.array.pcount = 3.0; a.tools.array.rotate = true;
         assert!(a.array_selection().is_none());
-        assert_eq!(a.doc.project.data.loops.len(), 5);
+        assert_eq!(a.doc.data().loops.len(), 5);
         // the last copy sits at the path's end and has turned a quarter turn
-        let b = shapes::bbox(&a.doc.project.data.loops[4]).unwrap();
+        let b = shapes::bbox(&a.doc.data().loops[4]).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 100.0).abs() < 1e-2 && ((b[1] + b[3]) / 2.0 - 150.0).abs() < 1e-2, "{b:?}");
         assert!((b[2] - b[0] - 4.0).abs() < 1e-2 && (b[3] - b[1] - 10.0).abs() < 1e-2, "{b:?}");
     }
@@ -499,13 +492,13 @@ mod tests {
     #[test]
     fn nothing_selected_or_too_many_is_refused() {
         let mut a = app_with_rect();
-        let id = a.doc.project.data.loops[0].id;
-        a.doc.sel.clear();
+        let id = a.doc.data().loops[0].id;
+        a.doc.sel_mut().clear();
         assert!(a.array_selection().is_some());
-        a.doc.sel = [id].into_iter().collect();
+        a.doc.set_selection([id].into_iter().collect());
         a.tools.array.cols = 100.0; a.tools.array.rows = 100.0;
         assert!(a.array_selection().unwrap().contains("limit"));
-        assert_eq!(a.doc.project.data.loops.len(), 1);
+        assert_eq!(a.doc.data().loops.len(), 1);
     }
 
     #[test]

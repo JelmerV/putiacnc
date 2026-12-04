@@ -145,6 +145,8 @@ pub struct CanvasState {
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,
     pub preview_on: bool,
+    /// True while a tool preview runs on a scratch copy of the document: edits then have no side effects outside it.
+    pub previewing: bool,
     /// Where the right-click menu on the selection is open (screen position).
     pub ctx_menu: Option<eframe::egui::Pos2>,
     /// Typed values for the shape being drawn (see `dynin.rs`).
@@ -198,6 +200,7 @@ impl Default for CanvasState {
             pick_cycle: None,
             solo_op: None,
             ghost: Default::default(),
+            previewing: false,
             preview_on: true,
             ctx_menu: None,
             dyn_in: None,

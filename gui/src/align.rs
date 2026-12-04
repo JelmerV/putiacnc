@@ -12,10 +12,10 @@ use putiacnc_core::shapes;
 /// The selection as things that move as one: a placed text and a group are single things (their parts keep their places),
 /// anything else is one shape per entry.
 pub fn units_doc(doc: &crate::app::Document) -> Vec<Vec<u64>> {
-    let d = &doc.project.data;
+    let d = doc.data();
     let mut out: Vec<Vec<u64>> = Vec::new();
     let mut seen: std::collections::BTreeSet<u64> = Default::default();
-    for id in doc.sel.iter().copied().filter(|&id| d.loops.iter().any(|l| l.id == id)) {
+    for id in doc.selection().iter().copied().filter(|&id| d.loops.iter().any(|l| l.id == id)) {
         if seen.contains(&id) { continue; }
         let u = doc.unit_of(&[id]);
         seen.extend(u.iter().copied());
@@ -28,15 +28,14 @@ pub fn units(app: &App) -> Vec<Vec<u64>> { units_doc(&app.doc) }
 
 /// Aligns the selection in `doc`; returns `true` when the document changed.
 pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> bool {
-    if doc.sel.is_empty() || doc.sel_locked() { return false; }
+    if doc.selection().is_empty() || doc.sel_locked() { return false; }
     let units = units_doc(doc);
     let ubox = |d: &putiacnc_core::model::ProjectData, u: &[u64]| shapes::bbox_many(d.loops.iter().filter(|l| u.contains(&l.id)));
-    let Some(b) = shapes::bbox_many(doc.project.data.loops.iter().filter(|l| doc.sel.contains(&l.id))) else { return false };
+    let Some(b) = shapes::bbox_many(doc.data().loops.iter().filter(|l| doc.selection().contains(&l.id))) else { return false };
     if each && units.len() < 2 { return false; }
     if each && k >= 6 && units.len() < 3 { return false; }
-    doc.hist.record_named(&doc.project.data, putiacnc_core::i18n::tr("Align"));
-    let (sw, sh) = (doc.project.data.stock.w, doc.project.data.stock.h);
-    let d = &mut doc.project.data;
+    let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
+    let (_, c) = doc.edit(Some(putiacnc_core::i18n::tr("Align")), |d| {
     let mv = |d: &mut putiacnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
         for l in d.loops.iter_mut().filter(|l| u.contains(&l.id)) { shapes::translate(l, dx, dy); }
     };
@@ -68,8 +67,8 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
             pos += (l1 - l0) + gap;
         }
     }
-    doc.mark_edited();
-    true
+    });
+    c.any()
 }
 
 /// The palette button. Greyed out until something is selected (and for a locked drawing).
@@ -77,7 +76,7 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
 pub fn button(ui: &mut egui::Ui, doc: &crate::app::Document, align: &mut crate::app::tool_windows::AlignTool) -> bool {
     let locked = doc.sel_locked();
     let tip = if locked { tr("Align: this drawing is locked") } else { tr("Align the selection to the stock or to each other, or distribute shapes evenly") };
-    let why = putiacnc_core::why::editable(&doc.project.data, &doc.sel).map(tr);
+    let why = putiacnc_core::why::editable(doc.data(), doc.selection()).map(tr);
     let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, align.open, why, tip);
     align.btn = Some(r.rect);
     if r.clicked() {
@@ -90,7 +89,7 @@ pub fn button(ui: &mut egui::Ui, doc: &crate::app::Document, align: &mut crate::
 /// The panel under the button. It stays open so several alignments can follow each other.
 /// Returns `true` when an alignment edited the document.
 pub fn popover(ctx: &egui::Context, doc: &mut crate::app::Document, align: &mut crate::app::tool_windows::AlignTool, anchor: egui::Pos2, canvas_right: f32) -> bool {
-    if doc.sel.is_empty() || doc.sel_locked() { align.open = false; }
+    if doc.selection().is_empty() || doc.sel_locked() { align.open = false; }
     if !align.open { return false; }
     let Some(btn) = align.btn else { return false };
     let n = units_doc(doc).len();
@@ -145,30 +144,30 @@ mod tests {
 
     fn app3() -> App {
         let mut a = App::new(None);
-        a.doc.project.data.stock.w = 200.0;
-        a.doc.project.data.stock.h = 100.0;
-        a.doc.project.data.loops = vec![
+        a.edit(None, |d| { d.stock.w = 200.0; });
+        a.edit(None, |d| { d.stock.h = 100.0; });
+        a.edit(None, |d| d.loops = vec![
             shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
             shapes::new_rect([50.0, 40.0], [60.0, 80.0], 0.0, 0),
             shapes::new_rect([150.0, 5.0], [190.0, 15.0], 0.0, 0),
-        ];
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        a.doc.sel = (1..=3).collect();
+        ]);
+        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.doc.set_selection((1..=3).collect());
         a
     }
 
-    fn boxes(a: &App) -> Vec<[f64; 4]> { a.doc.project.data.loops.iter().map(|l| shapes::bbox(l).unwrap()).collect() }
+    fn boxes(a: &App) -> Vec<[f64; 4]> { a.doc.data().loops.iter().map(|l| shapes::bbox(l).unwrap()).collect() }
 
     #[test]
     fn aligning_to_the_stock_moves_the_selection_as_one() {
         let mut a = app3();
         align_selection(&mut a.doc, false, 6); // centre on the stock
-        let b = shapes::bbox_many(a.doc.project.data.loops.iter()).unwrap();
+        let b = shapes::bbox_many(a.doc.data().loops.iter()).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 100.0).abs() < 1e-6 && ((b[1] + b[3]) / 2.0 - 50.0).abs() < 1e-6, "{b:?}");
         a.do_undo();
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
         align_selection(&mut a.doc, false, 0); // left edge
-        assert!((shapes::bbox_many(a.doc.project.data.loops.iter()).unwrap()[0]).abs() < 1e-6);
+        assert!((shapes::bbox_many(a.doc.data().loops.iter()).unwrap()[0]).abs() < 1e-6);
     }
 
     #[test]
@@ -183,10 +182,10 @@ mod tests {
         assert!((g1 - g2).abs() < 1e-6, "{g1} {g2}");
         // two shapes cannot be distributed, and nothing selected does nothing
         let mut a = app3();
-        a.doc.sel = [1u64, 2].into_iter().collect();
+        a.doc.set_selection([1u64, 2].into_iter().collect());
         align_selection(&mut a.doc, true, 6);
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
-        a.doc.sel.clear();
+        a.doc.sel_mut().clear();
         align_selection(&mut a.doc, false, 6);
         assert_eq!(boxes(&a)[0], [10.0, 10.0, 30.0, 20.0]);
     }
@@ -197,10 +196,10 @@ mod tests {
         use putiacnc_core::text::{Align, Flow};
         let mut a = app3();
         // loops 0 and 1 are two letters of one text; loop 2 is a separate shape
-        for i in [0, 1] { a.doc.project.data.loops[i].grp = Some(1); }
-        a.doc.project.data.groups.push(ShapeGroup { id: 1, name: "Text: AB".into(), locked: false, text: Some(TextSpec {
-            content: "AB".into(), font: "Hack".into(), size: 10.0, spacing: 0.0, word_spacing: 0.0, kerning: false, align: Align::Left, flow: Flow::Straight, radius: 0.0, arc_deg: 90.0, arc_in: false, fit_width: 0.0, shadow: [0.0, 0.0], path: vec![], outside: false }) });
-        a.doc.sel = (1..=3).collect();
+        a.edit(None, |d| { for i in [0, 1] { d.loops[i].grp = Some(1); } });
+        a.edit(None, |d| d.groups.push(ShapeGroup { id: 1, name: "Text: AB".into(), locked: false, text: Some(TextSpec {
+            content: "AB".into(), font: "Hack".into(), size: 10.0, spacing: 0.0, word_spacing: 0.0, kerning: false, align: Align::Left, flow: Flow::Straight, radius: 0.0, arc_deg: 90.0, arc_in: false, fit_width: 0.0, shadow: [0.0, 0.0], path: vec![], outside: false }) }));
+        a.doc.set_selection((1..=3).collect());
         assert_eq!(units(&a).len(), 2, "the two letters count as one");
         let before = boxes(&a);
         align_selection(&mut a.doc, true, 4);
@@ -217,31 +216,31 @@ mod tests {
     #[test]
     fn a_group_is_selected_aligned_and_copied_as_one_thing() {
         let mut a = app3();
-        a.doc.sel = [1, 2].into_iter().collect();
+        a.doc.set_selection([1, 2].into_iter().collect());
         a.group_selection();
-        let g = a.doc.project.data.loops[0].ug;
-        assert!(g.is_some() && a.doc.project.data.loops[1].ug == g && a.doc.project.data.loops[2].ug.is_none());
+        let g = a.doc.data().loops[0].ug;
+        assert!(g.is_some() && a.doc.data().loops[1].ug == g && a.doc.data().loops[2].ug.is_none());
         // picking one shape of the group takes the other along, and not the loose one
         assert_eq!(a.text_siblings(1), vec![1, 2]);
         assert_eq!(a.text_siblings(3), vec![3]);
         // aligning treats the group as one unit: the two keep their distance
-        a.doc.sel = [1, 2].into_iter().collect();
+        a.doc.set_selection([1, 2].into_iter().collect());
         let gap = boxes(&a)[1][0] - boxes(&a)[0][0];
         align_selection(&mut a.doc, false, 0);
         assert!((boxes(&a)[1][0] - boxes(&a)[0][0] - gap).abs() < 1e-6, "the group moved as a whole");
         assert_eq!(units(&a).len(), 1);
         // a copy of the group is a group of its own
         a.duplicate_selection();
-        let copy = a.doc.project.data.loops[3].ug;
-        assert!(copy.is_some() && copy != g && a.doc.project.data.loops[4].ug == copy);
-        assert_eq!(a.doc.project.data.loops[0].ug, g);
+        let copy = a.doc.data().loops[3].ug;
+        assert!(copy.is_some() && copy != g && a.doc.data().loops[4].ug == copy);
+        assert_eq!(a.doc.data().loops[0].ug, g);
         // grouping a group with another shape merges them into one group
-        a.doc.sel = [1, 3].into_iter().collect();
+        a.doc.set_selection([1, 3].into_iter().collect());
         a.group_selection();
-        let big = a.doc.project.data.loops[0].ug;
-        assert!([0, 1, 2].iter().all(|&i| a.doc.project.data.loops[i].ug == big));
-        assert_eq!(a.doc.sel.len(), 3);
-        assert_eq!(a.doc.project.data.loops[3].ug, copy, "the other group is untouched");
+        let big = a.doc.data().loops[0].ug;
+        assert!([0, 1, 2].iter().all(|&i| a.doc.data().loops[i].ug == big));
+        assert_eq!(a.doc.selection().len(), 3);
+        assert_eq!(a.doc.data().loops[3].ug, copy, "the other group is untouched");
     }
 
     #[test]
@@ -250,27 +249,27 @@ mod tests {
         a.group_selection();
         assert!(a.sel_in_group() && a.group_is_whole_selection());
         // saved and read back with the group
-        let json = serde_json::to_string(&a.doc.project.data).unwrap();
+        let json = serde_json::to_string(a.doc.data()).unwrap();
         let back: putiacnc_core::model::ProjectData = serde_json::from_str(&json).unwrap();
-        assert!(back.loops.iter().all(|l| l.ug == a.doc.project.data.loops[0].ug && l.ug.is_some()));
+        assert!(back.loops.iter().all(|l| l.ug == a.doc.data().loops[0].ug && l.ug.is_some()));
         // grouping again changes nothing
-        let before = a.doc.project.data.loops.clone();
+        let before = a.doc.data().loops.clone();
         a.group_selection();
-        assert_eq!(a.doc.project.data.loops, before);
+        assert_eq!(a.doc.data().loops, before);
         a.ungroup_selection();
-        assert!(a.doc.project.data.loops.iter().all(|l| l.ug.is_none()));
+        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
         a.do_undo(); // back to grouped, and the whole group stays selected
-        assert!(a.doc.project.data.loops.iter().all(|l| l.ug.is_some()));
-        assert_eq!(a.doc.sel.len(), 3);
+        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_some()));
+        assert_eq!(a.doc.selection().len(), 3);
         a.do_undo(); // back to no group
-        assert!(a.doc.project.data.loops.iter().all(|l| l.ug.is_none()));
+        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
     }
 
     #[test]
     fn a_single_shape_cannot_be_grouped() {
         let mut a = app3();
-        a.doc.sel = [2].into_iter().collect();
+        a.doc.set_selection([2].into_iter().collect());
         a.group_selection();
-        assert!(a.doc.project.data.loops.iter().all(|l| l.ug.is_none()));
+        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
     }
 }

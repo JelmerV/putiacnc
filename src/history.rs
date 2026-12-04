@@ -40,8 +40,61 @@ fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
     ((loops, groups, layers, active_layer, arrays, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes, oid))
 }
 
-fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
-fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b).1 }
+/// Whether two projects have the same drawing (the fields `parts` puts in the drawing).
+pub fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
+/// Whether two projects have the same rest (stock, job, machine, operations, cutters, clamps, notes, `oid`).
+pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b).1 }
+
+/// A 64-bit fingerprint of the drawing and one of the rest, worked out without allocating (floats by their bits). A continuous
+/// edit compares them before and after each frame to say what that frame changed without cloning the project. Big pictures
+/// (the relief's height map and the backdrop's image) are taken by address and length, not read: a frame never rewrites them in
+/// place, and a new one that happens to be equal only costs a needless redraw. Every field is named (no `..`), here and in the
+/// two pictures, so a new field does not compile until it is placed.
+pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
+    use crate::fingerprint::Fp;
+    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
+    let mut a = Fp::default();
+    a.value(loops);
+    a.value(groups);
+    a.value(layers);
+    a.value(active_layer);
+    a.value(arrays);
+    match backdrop {
+        None => a.u64(0),
+        Some(Backdrop { name, x, y, w, aspect, opacity, visible, locked, img }) => {
+            a.u64(1);
+            a.value(name);
+            for v in [x, y, w, aspect, opacity] { a.f64(*v); }
+            a.u64(*visible as u64);
+            a.u64(*locked as u64);
+            a.u64(img.as_ptr() as u64);
+            a.u64(img.len() as u64);
+        }
+    }
+    match relief {
+        None => a.u64(0),
+        Some(Relief { name, nx, ny, res, zmax, hm, x, y, scale, edge }) => {
+            a.u64(1);
+            a.value(name);
+            a.u64(*nx as u64);
+            a.u64(*ny as u64);
+            for v in [res, zmax, x, y, scale] { a.f64(*v); }
+            a.u64(*edge as u64);
+            a.u64(hm.as_ptr() as u64);
+            a.u64(hm.len() as u64);
+        }
+    }
+    let mut r = Fp::default();
+    r.value(stock);
+    r.value(job);
+    r.value(machine);
+    r.value(ops);
+    r.value(tools);
+    r.value(clamps);
+    r.value(notes);
+    r.value(oid);
+    (a.finish(), r.finish())
+}
 
 /// Undo/redo as whole-project snapshots (projects are small, this is simple and robust). Each edit is
 /// classified as a change to the drawing, to the rest of the project, or both, so that the toolbar can

@@ -43,13 +43,10 @@ impl App {
     /// Returns how many operations were re-pointed.
     pub fn sync_tools(&mut self) -> usize {
         let lib = self.libs.tool_libs.current_mut();
-        toollib::merge_project_tools(lib, &self.doc.project.data.tools);
+        toollib::merge_project_tools(lib, &self.doc.data().tools);
         let tools = lib.tools.clone();
-        let before = self.doc.project.data.tools.clone();
-        let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
-        self.doc.project.data.tools = tools;
-        // the project's tool list changed too, not only the operations that were re-pointed
-        if n > 0 || self.doc.project.data.tools != before { self.doc.set_dirty(true); }
+        // the project's tool list changed too, not only the operations that were re-pointed: either makes it dirty
+        let n = self.doc.sync_tools(tools, true);
         self.tp.state.gen_pending = true;
         self.libs.libs_dirty = true;
         n
@@ -58,15 +55,14 @@ impl App {
     /// Force the project's tool list to the library's (used after undo/redo so the library stays the master).
     pub fn apply_lib_tools(&mut self) {
         let tools = self.libs.tool_libs.current().tools.clone();
-        toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
-        self.doc.project.data.tools = tools;
+        self.doc.sync_tools(tools, false);
     }
 
     /// Call after editing tools in the current library. The project's tool list changed, so the edit-keyed caches are
     /// invalidated and the toolpath is marked stale together (finding 1b: `gen_pending` alone left `edit_ver` behind).
     fn tools_edited(&mut self) {
-        self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
-        self.doc.note_data_changed();
+        let tools = self.libs.tool_libs.current().tools.clone();
+        self.doc.sync_tools(tools, false);
         self.tp.state.gen_pending = true;
         self.libs.libs_dirty = true;
     }
@@ -127,14 +123,11 @@ impl App {
         self.libs.tool_sel = self.libs.tool_libs.current().tools[0].id.clone();
         self.libs.confirm_tool_del = false;
         self.libs.confirm_lib_del = false;
-        let before = self.doc.project.data.clone();
-        self.doc.project.data.tools = self.libs.tool_libs.current().tools.clone();
-        let tools = self.doc.project.data.tools.clone();
-        let n = toollib::reassign_missing(&mut self.doc.project.data.ops, &tools);
-        if n > 0 {
-            self.doc.hist.push(before);
-            self.doc.mark_edited();
-        }
+        let tools = self.libs.tool_libs.current().tools.clone();
+        // operations whose cutter is not in the new library move to its first one: the person's choice, so an undoable edit;
+        // the cutter list itself follows the library without a step
+        let n = self.edit(None, |d| toollib::reassign_missing(&mut d.ops, &tools));
+        self.doc.sync_tools(tools.clone(), false);
         let first = tools[0].name.clone();
         self.libs.tool_msg = if n > 0 {
             putiacnc_core::i18n::tr_nf(n as u64, "{n} operation switched to \"{first}\" because its tool is not in this library.", "{n} operations switched to \"{first}\" because their tool is not in this library.", &[("first", &first)])
@@ -338,13 +331,13 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                     app.libs.tool_msg = tr("Keep at least one tool in the library.").into();
                 } else {
                     let id = app.libs.tool_sel.clone();
-                    app.doc.hist.record(&app.doc.project.data);
                     app.libs.tool_libs.current_mut().tools.retain(|t| t.id != id);
                     let tools = app.libs.tool_libs.current().tools.clone();
-                    let n = toollib::reassign_missing(&mut app.doc.project.data.ops, &tools);
+                    // operations that used the deleted cutter move to the first one: an undoable edit
+                    let n = app.edit(None, |d| toollib::reassign_missing(&mut d.ops, &tools));
                     app.libs.tool_sel = tools[0].id.clone();
                     app.tools_edited();
-                    if n > 0 { app.doc.mark_edited(); app.libs.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
+                    if n > 0 { app.libs.tool_msg = putiacnc_core::i18n::tr_nf(n as u64, "{n} operation now uses \"{name}\".", "{n} operations now use \"{name}\".", &[("name", &tools[0].name)]); }
                 }
                 app.libs.confirm_tool_del = false;
                 return;
@@ -532,7 +525,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     if crate::widgets::num(ui, [60.0, 22.0], &mut fl, 1.0, 12.0, 0.1, 0, "").tip(tr("The number of cutting edges: with the feed and spindle speed it gives the chip load")).changed() { t.flutes = fl.round() as u32; changed = true; }
                     side!(false);
                 }
-                let holder_on = app.doc.project.data.machine.as_ref().is_some_and(|m| m.holder_on);
+                let holder_on = app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on);
                 let mut n = 0;
                 let (fu, uw) = (60.0_f32, fw - 60.0 - 8.0);
                 macro_rules! cell { ($label:expr, $unit:expr, $ui:ident, $body:block) => {{
@@ -584,8 +577,8 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             if pen {
                 ui.add(egui::Label::new(egui::RichText::new(tr("A pen has no spindle. Line width is how wide its line is; draw speed is how fast it moves on the paper and pen down is how fast it lowers.")).weak()).wrap(true));
             } else {
-            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.project.data.machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap(true));
-            if let Some(m) = &app.doc.project.data.machine {
+            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap(true));
+            if let Some(m) = &app.doc.data().machine {
                 let warn = m.hold_text(&t);
                 if !warn.is_empty() {
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
@@ -662,14 +655,14 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
     }
     ui.add_space((ui.available_height() - 56.0).max(0.0));
     // its own line, so it never runs into the unit selectors however narrow the window is
-    let used = app.doc.project.data.ops.iter().filter(|o| o.p.tool == app.libs.tool_sel).count();
+    let used = app.doc.data().ops.iter().filter(|o| o.p.tool == app.libs.tool_sel).count();
     ui.weak(if used > 0 { tr_n(used as u64, "Used by {n} operation in this project.", "Used by {n} operations in this project.") } else { " ".to_string() });
     units_row(ui, &mut app.ui.disp_in, &mut app.ui.tool_speed_mm, &mut app.ui.tool_speed_in);
 }
 
 /// The machine whose tool rack the tool manager shows: the project's machine, as the list has it.
 fn rack_machine(app: &App) -> Option<putiacnc_core::model::Machine> {
-    let id = app.doc.project.data.machine.as_ref().map(|m| m.id.clone())?;
+    let id = app.doc.data().machine.as_ref().map(|m| m.id.clone())?;
     app.libs.machines.get(&id).cloned()
 }
 

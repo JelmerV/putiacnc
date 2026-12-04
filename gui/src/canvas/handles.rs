@@ -5,7 +5,7 @@ use super::*;
 /// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
 /// While a corner is being dragged it shows the angle turned so far.
 pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    if !app.canvas.rotate_mode || app.canvas.mode != Mode::Select || app.doc.sel.is_empty() { return; }
+    if !app.canvas.rotate_mode || app.canvas.mode != Mode::Select || app.doc.selection().is_empty() { return; }
     let info = app.sel_info();
     if info.locked { return; }
     let Some(b) = info.bbox else { return };
@@ -30,15 +30,13 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
         });
     });
     if let Some(deg) = delta {
-        let before = app.doc.project.data.clone();
         let pivot = app.canvas.rot_pivot.unwrap_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-        let sel = app.doc.sel.clone();
-        let d = &mut app.doc.project.data;
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-        shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
+        let sel = app.doc.selection().clone();
+        app.edit_continuous(None, |d| {
+            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, pivot, deg, &tabs0);
+        });
         app.canvas.rot_pivot = Some(pivot);
-        if !app.doc.hist.open { app.doc.hist.push(before); app.doc.hist.open = true; }
-        app.touch();
         // a typed angle finishes the turn (Enter), like a dialog's OK: back to the normal handles. Dragging the number keeps going.
         if typed { app.canvas.rotate_mode = false; app.canvas.rot_pivot = None; }
     }
@@ -122,27 +120,28 @@ const SEL_FIELD_GAP: f32 = 6.0;
 
 /// Position and size of the selected shapes, as a small bar over the canvas.
 pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    if app.doc.sel.is_empty() || app.canvas.mode != Mode::Select { return; }
+    if app.doc.selection().is_empty() || app.canvas.mode != Mode::Select { return; }
     let mut info = app.sel_info();
-    if info.valid_sel_count != app.doc.sel.len() {
-        let live: std::collections::HashSet<u64> = app.doc.project.data.loops.iter().map(|l| l.id).collect();
-        app.doc.sel.retain(|id| live.contains(id));
-        if app.doc.sel.is_empty() { return; }
+    if info.valid_sel_count != app.doc.selection().len() {
+        let live: std::collections::HashSet<u64> = app.doc.data().loops.iter().map(|l| l.id).collect();
+        app.doc.sel_mut().retain(|id| live.contains(id));
+        if app.doc.selection().is_empty() { return; }
         info = app.sel_info();
     }
-    let n = app.doc.sel.len();
+    let n = app.doc.selection().len();
     let Some(b) = info.bbox else { return };
-    let before = app.edit_snapshot();
     let locked = info.locked;
-    let d = &mut app.doc.project.data;
+    // the widgets draw from the project and say what they would change; the change is one continuous edit below
+    let d = app.doc.data();
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
     let (zx, zy) = (match d.stock.zr.as_str() { "lr" | "ur" => d.stock.w, "c" => d.stock.w / 2.0, _ => 0.0 }, match d.stock.zr.as_str() { "ul" | "ur" => d.stock.h, "c" => d.stock.h / 2.0, _ => 0.0 });
     let anchor = app.canvas.selection_anchor;
     let point = putiacnc_core::selection::anchor_position(b, anchor);
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
-    let mut changed = false;
     let mut geom = false;
     let mut navigate=None;
+    let mut new_name: Option<(Vec<u64>, String)> = None;
+    let mut action = None;
     let _ = n;
     let _bar = egui::Area::new(egui::Id::new("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
@@ -177,27 +176,25 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
                     let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
-                    if r.changed() { changed |= putiacnc_core::objects::set_name(d, unit, &name); }
+                    if r.changed() { new_name = Some((unit.clone(), name)); }
                 });
             }
-            let usage=crate::usedby::row(ui,d,&app.doc.sel);changed|=usage.changed;navigate=usage.navigate;
+            let usage=crate::usedby::row(ui,d,app.doc.selection());action=usage.action;navigate=usage.navigate;
         });
     });
     app.canvas.bars_bottom = app.canvas.bars_bottom.max(_bar.response.rect.bottom());
     if let Some(id)=navigate {app.ui.show_right=true;app.ui.tab=crate::app::RightTab::Ops;app.ui.collapsed.remove(&id);ctx.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}
     if locked { geom = false; }
-    if geom {
-        let sel = &app.doc.sel;
-        let mut refs: Vec<&mut putiacnc_core::model::LoopData> = app.doc.project.data.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
-        shapes::fit_to_bbox(&mut refs, b, putiacnc_core::selection::bbox_from_anchor([x+zx,y+zy],[w.max(0.01),h.max(0.01)],anchor));
-        changed = true;
-    }
-    if changed {
-        if !app.doc.hist.open {
-            app.doc.hist.push((*before).clone());
-            app.doc.hist.open = true;
-        }
-        app.touch();
+    if geom || new_name.is_some() || action.is_some() {
+        let sel = app.doc.selection().clone();
+        app.edit_continuous(None, |d| {
+            if geom {
+                let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
+                shapes::fit_to_bbox(&mut refs, b, putiacnc_core::selection::bbox_from_anchor([x+zx,y+zy],[w.max(0.01),h.max(0.01)],anchor));
+            }
+            if let Some((unit, name)) = &new_name { putiacnc_core::objects::set_name(d, unit, name); }
+            if let Some(a) = action { crate::usedby::apply(d, &sel, a); }
+        });
     }
 }
 
@@ -214,13 +211,13 @@ mod tests {
         let mut a = app();
         a.canvas.snap.snap_on = false;
         a.canvas.snap.tol_mm = 1.0;
-        a.doc.project.data.loops = vec![
+        a.edit(None, |d| d.loops = vec![
             shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
             shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0), // the one being moved
-        ];
-        a.doc.project.data.loops[0].id = 1;
-        a.doc.project.data.loops[1].id = 2;
-        a.doc.sel = [2u64].into_iter().collect();
+        ]);
+        a.edit(None, |d| { d.loops[0].id = 1; });
+        a.edit(None, |d| { d.loops[1].id = 2; });
+        a.doc.set_selection([2u64].into_iter().collect());
         a.canvas.snap.skip = vec![1];
         // drag so that its upper-right corner (30,20) lands 0.4 mm from the other's lower-left corner (100,100)
         let t = move_target(&a, [0.0, 0.0], [10.0, 10.0], [0.0, 0.0], [70.3, 80.4]);
@@ -279,8 +276,9 @@ mod aspect_field_tests {
         for (label,anchor) in [("W",0),("H",0),("W",4),("H",4),("W",8),("H",8)] {
             let ctx = egui::Context::default();
             let mut a = App::new(None);
-            a.doc.project.data.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, 0)];
-            a.doc.sel = [0].into_iter().collect();
+            a.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, 0)]; });
+            let first = a.doc.data().loops[0].id;
+            a.doc.set_selection([first].into_iter().collect());
             a.canvas.selection_aspect_lock = true;
             a.canvas.selection_anchor = anchor;
             let mut point = None;
@@ -298,7 +296,7 @@ mod aspect_field_tests {
                     }
                 }
             }
-            let b = shapes::bbox(&a.doc.project.data.loops[0]).unwrap();
+            let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
             assert_eq!(putiacnc_core::selection::anchor_position(b,anchor),putiacnc_core::selection::anchor_position([10.0,20.0,50.0,40.0],anchor));
             assert!((b[2]-b[0]) > 40.0, "{label}: arrow must resize the shape: {b:?}");
             assert!(((b[2]-b[0]) / (b[3]-b[1]) - 2.0).abs() < 0.001, "{b:?}");
@@ -309,7 +307,7 @@ mod aspect_field_tests {
 #[cfg(test)]mod numeric_cancel_tests{
  use super::*;
  #[test]fn selection_bar_escape_keeps_selection_and_restores_geometry(){
-  let ctx=egui::Context::default();let mut app=App::new(None);app.doc.project.data.loops=vec![shapes::new_rect([20.0,20.0],[80.0,60.0],0.0,0)];app.doc.sel.insert(0);
+  let ctx=egui::Context::default();let mut app=App::new(None);app.edit(None,|d|d.loops=vec![shapes::new_rect([20.0,20.0],[80.0,60.0],0.0,0)]);let first=app.doc.data().loops[0].id;app.doc.sel_mut().insert(first);
   let mut point=None;let mut time=0.0;
   let mut frame=|events|{time+=0.1;let out=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0))),time:Some(time),events,..Default::default()},|ctx|{crate::canvas::handle_keys(ctx,&mut app);selection_bar(ctx,&mut app,Rect::from_min_size(Pos2::ZERO,Vec2::new(1000.0,800.0)));});
    for s in out.shapes{if let egui::Shape::Text(t)=s.shape{if t.galley.text()=="X"{point=Some(t.pos+Vec2::new(40.0,8.0));}}}point};
@@ -318,6 +316,6 @@ mod aspect_field_tests {
   for _ in 0..3{frame(vec![]);}
   frame(vec![egui::Event::Text("(80-2*6)/3".into())]);
   for key in [egui::Key::ArrowUp,egui::Key::Escape]{frame(vec![egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:Modifiers::NONE}]);}
-  assert_eq!(app.doc.sel.len(),1);assert_eq!(shapes::bbox(&app.doc.project.data.loops[0]).unwrap(),[20.0,20.0,80.0,60.0]);
+  assert_eq!(app.doc.selection().len(),1);assert_eq!(shapes::bbox(&app.doc.data().loops[0]).unwrap(),[20.0,20.0,80.0,60.0]);
  }
 }

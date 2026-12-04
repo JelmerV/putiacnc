@@ -17,7 +17,7 @@ impl App {
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() { cancel.cancel(); }
         self.tp.state.gen_pending = false;
         let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
-        let data = std::sync::Arc::new(self.doc.project.data.clone());
+        let data = std::sync::Arc::new(self.doc.data().clone());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let cache = self.tp.state.gen_cache.clone();
         let cancel = putiacnc_core::toolpath::Cancel::new();
@@ -85,13 +85,13 @@ impl App {
     /// Works out the toolpath synchronously on the calling thread (tests only).
     #[cfg(test)]
     pub fn regenerate(&mut self) {
-        self.bump_edit_ver();
+        self.after_doc_edit();
         if let Some(cancel) = self.tp.jobs.gen_cancel.take() { cancel.cancel(); }
         self.tp.jobs.gen_job = None;
         self.tp.jobs.gen_started = None;
         self.tp.state.gen_pending = false;
         let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
-        let data = std::sync::Arc::new(self.doc.project.data.clone());
+        let data = std::sync::Arc::new(self.doc.data().clone());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let t = std::time::Instant::now();
         let r = putiacnc_core::pieces::generate_parts_cached(&data, units, &self.tp.state.gen_cache, &putiacnc_core::toolpath::Cancel::never())
@@ -106,7 +106,7 @@ impl App {
             Ok(parts) => {
                 self.tp.state.out_from = self.tp.state.gen_from.take();
                 if let Some(k) = self.scenes.stale_demo {
-                    if let Some(o) = self.doc.project.data.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); self.tp.state.gen_pending = true; self.bump_edit_ver(); }
+                    self.edit(None, |d| if let Some(o) = d.ops.get_mut(k) { o.p.depth = (o.p.depth - 1.0).max(0.5); });
                 }
                 let mut parts = parts.into_iter();
                 self.tp.state.output = parts.next().map(|p| std::sync::Arc::new(p.out));
@@ -122,7 +122,7 @@ impl App {
         // a newer change is already waiting: its toolpath gets the checks, not this one
         if self.tp.state.gen_pending { return; }
         if let Some(o) = self.tp.state.output.as_ref().map(std::sync::Arc::clone) {
-            let (data, ver) = (putiacnc_core::pieces::split(&self.doc.project.data).0, self.tp.state.out_ver);
+            let (data, ver) = (putiacnc_core::pieces::split(self.doc.data()).0, self.tp.state.out_ver);
             // each plug piece is checked on its own, in its own coordinates
             let pieces: Vec<(putiacnc_core::model::ProjectData, std::sync::Arc<putiacnc_core::toolpath::Output>)> = self.tp.state.pieces.iter().map(|p| (p.job.data.clone(), std::sync::Arc::clone(&p.output))).collect();
             let debug_checks = self.scenes.debug_checks;

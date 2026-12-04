@@ -56,50 +56,51 @@ impl WinRestore {
 
 impl App {
     pub fn new_project(&mut self) {
-        self.doc.project = shapes::blank_project();
-        self.doc.project.data.tools.clear(); // a new project uses the current library
-        self.doc.path.clear();
+        let mut f = shapes::blank_project();
+        f.data.tools.clear(); // a new project uses the current library
+        self.doc.replace(f, String::new());
         self.reset_after_load();
         self.doc.clear_dirty();
-        self.doc.saved_data = None;
     }
 
     /// "Sample projects": a new project made to fit the machine and tools in use (a name plate, or a finger-joint box).
     pub fn load_sample(&mut self, kind: putiacnc_core::sample::Kind) {
         self.new_project();
         let inches = self.ui.disp_in;
-        match putiacnc_core::sample::fill_kind(&mut self.doc.project.data, inches, kind) {
+        let mut f = self.doc.file().clone();
+        match putiacnc_core::sample::fill_kind(&mut f.data, inches, kind) {
             Ok(()) => {
-                self.doc.project.name = kind.title().into();
+                f.name = kind.title().into();
+                // the sample is a new project: a new document, which counts as changed (it has never been saved)
+                let path = self.doc.path().to_string();
+                self.doc.replace(f, path);
                 self.ui.view_tab = crate::view3d::ViewTab::Split;
                 self.ui.tab = if self.scenes.tab_gcode { RightTab::Gcode } else { RightTab::Info }; // the Notes explain the sample
-                self.doc.sel.clear();
+                self.doc.sel_mut().clear();
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
-                // the sample replaced the project data: one edit-version bump for the flag and for the caches
-                self.doc.set_dirty(true);
+                self.doc.mark_dirty();
             }
             Err(e) => { self.new_project(); self.libs.mach_msg = e; }
         }
     }
 
     pub(super) fn reset_after_load(&mut self) {
-        putiacnc_core::ids::normalize(&mut self.doc.project.data);
+        // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.recovery.clear();
-        self.doc.sel.clear();
+        self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None; self.canvas.solo_op = None;
-        self.doc.hist = History::default();
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
-        self.doc.saved_data = None; self.ui.win.compare = false; self.ui.check_sel = None;
+        self.ui.win.compare = false; self.ui.check_sel = None;
         let n = self.sync_tools();
         self.sync_machine();
-        // `sync_tools`/`sync_machine` may have changed the project; `set_dirty` bumps `edit_ver` either way
-        self.doc.set_dirty(n > 0);
+        // operations that moved to another cutter are a change to save; a library or machine copy brought up to date is not
+        if n > 0 { self.doc.mark_dirty(); } else { self.doc.clear_dirty(); }
     }
 
     /// Takes the remembered settings from disk (called once at start).
@@ -179,8 +180,8 @@ impl App {
         if let Some(error) = self.ui.recovery.error.take() { self.say(Level::Warning, error); }
         self.ui.recovery.tick(
             ctx,
-            &self.doc.project,
-            &self.doc.path,
+            self.doc.file(),
+            self.doc.path(),
             self.doc.dirty(),
             self.ui.prefs.autosave_enabled.unwrap_or(true),
             self.ui.prefs.autosave_seconds.unwrap_or(30),

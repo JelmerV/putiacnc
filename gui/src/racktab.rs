@@ -23,7 +23,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
     let tools = libs.tool_libs.current().tools.clone();
     // the tools the project's operations use: the picker offers them first
     let mut used: Vec<String> = Vec::new();
-    for o in &doc.project.data.ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
+    for o in &doc.data().ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
     let mut changed = false;
     ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
     ui.add_space(6.0);

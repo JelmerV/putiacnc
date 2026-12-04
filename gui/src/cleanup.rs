@@ -6,6 +6,7 @@ use eframe::egui;
 use putiacnc_core::cleanup::{self, Options};
 use putiacnc_core::shapes;
 
+#[derive(Clone)]
 pub struct CleanTool { pub open: bool, pub join: bool, pub dups: bool, pub tiny: bool, pub tol: f64, pub simplify: bool, pub simp_tol: f64, pub msg: String }
 
 impl Default for CleanTool { fn default() -> Self { CleanTool { open: false, join: true, dups: true, tiny: true, tol: 0.05, simplify: false, simp_tol: 0.02, msg: String::new() } } }
@@ -14,37 +15,37 @@ impl App {
     /// The shapes cleaning works on: the selection, or the whole drawing when nothing is selected, without the shapes of a locked layer
     /// or locked drawing and without those on a hidden layer (what cannot be seen is not tidied).
     pub fn clean_scope(&self) -> std::collections::BTreeSet<usize> {
-        let d = &self.doc.project.data;
-        let all: Vec<usize> = if self.doc.sel.is_empty() { (0..d.loops.len()).collect() } else { putiacnc_core::ids::positions(d, &self.doc.sel) };
+        let d = self.doc.data();
+        let all: Vec<usize> = if self.doc.selection().is_empty() { (0..d.loops.len()).collect() } else { putiacnc_core::ids::positions(d, self.doc.selection()) };
         all.into_iter().filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i])).collect()
     }
 
     /// The shapes Simplify may change: the cleaning scope without the letters of placed text (they stay as the font draws them).
     pub fn simplify_scope(&self) -> std::collections::BTreeSet<usize> {
-        let d = &self.doc.project.data;
+        let d = self.doc.data();
         self.clean_scope().into_iter().filter(|&i| !d.loops[i].grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))).collect()
     }
 
     /// Cleans the selection (or the whole drawing when nothing is selected).
     pub fn clean_drawing(&mut self) -> String {
-        let t = &self.tools.clean;
+        let t = self.tools.clean.clone();
         let o = Options { join: t.join, duplicates: t.dups, tiny: t.tiny, tol: t.tol.max(1e-4) };
         let scope = self.clean_scope();
         if scope.is_empty() { return tr("Nothing to clean up: the shapes are locked or hidden.").into(); }
         // simplify first, while the shapes still have their numbers; joining then works on the simplified outlines
-        let mut base = self.doc.project.data.loops.clone();
+        let mut base = self.doc.data().loops.clone();
         let simplified = if t.simplify { cleanup::simplify(&mut base, &self.simplify_scope(), t.simp_tol.max(1e-4)) } else { 0 };
         let (res, removed, rep) = cleanup::clean(&base, Some(&scope), o);
-        let changed = simplified > 0 || !removed.is_empty() || res.len() != self.doc.project.data.loops.len() || rep.closed > 0 || rep.joined > 0
-            || res.iter().zip(&self.doc.project.data.loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
+        let changed = simplified > 0 || !removed.is_empty() || res.len() != self.doc.data().loops.len() || rep.closed > 0 || rep.joined > 0
+            || res.iter().zip(&self.doc.data().loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
         if !changed { return tr("Nothing to clean up.").into(); }
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Clean up drawing"));
         // the shapes that went take their tabs and their place in the selection with them
-        let gone: Vec<u64> = removed.iter().filter_map(|&i| self.doc.project.data.loops.get(i).map(|l| l.id)).collect();
-        shapes::tabs_drop(&mut self.doc.project.data.ops, &gone);
-        for id in &gone { self.doc.sel.remove(id); }
-        self.doc.project.data.loops = res;
-        self.touch();
+        let gone: Vec<u64> = removed.iter().filter_map(|&i| self.doc.data().loops.get(i).map(|l| l.id)).collect();
+        for id in &gone { self.doc.sel_mut().remove(id); }
+        self.edit(Some(putiacnc_core::i18n::tr("Clean up drawing")), |d| {
+            shapes::tabs_drop(&mut d.ops, &gone);
+            d.loops = res;
+        });
         let mut parts: Vec<String> = Vec::new();
         if rep.joined > 0 { parts.push(tr_n(rep.joined as u64, "joined {n} piece", "joined {n} pieces")); }
         if rep.closed > 0 { parts.push(tr_n(rep.closed as u64, "closed {n} outline", "closed {n} outlines")); }
@@ -61,12 +62,12 @@ impl App {
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.clean.open { return; }
-    let scope: Vec<&putiacnc_core::model::LoopData> = app.clean_scope().into_iter().filter_map(|i| app.doc.project.data.loops.get(i)).collect();
+    let scope: Vec<&putiacnc_core::model::LoopData> = app.clean_scope().into_iter().filter_map(|i| app.doc.data().loops.get(i)).collect();
     let owned: Vec<putiacnc_core::model::LoopData> = scope.into_iter().cloned().collect();
     let open = cleanup::open_count(&owned);
     let ends = cleanup::loose_ends(&owned, app.tools.clean.tol);
     let joinable = ends.iter().filter(|e| e.3).count();
-    let n = if app.doc.sel.is_empty() { None } else { Some(app.doc.sel.len()) };
+    let n = if app.doc.selection().is_empty() { None } else { Some(app.doc.selection().len()) };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Clean up drawing").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Clean up drawing", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -99,7 +100,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::widgets::check(ui, &mut app.tools.clean.tiny, tr("Remove empty and tiny shapes")).tip(tr("Shapes with no length, repeated points"));
         crate::widgets::check(ui, &mut app.tools.clean.simplify, tr("Simplify outlines")).tip(tr("Drops the points that do not change the outline by more than the tolerance: fewer points in imported or traced drawings, a shorter G-code. Corners stay; rectangles, circles and placed text are left alone"));
         if app.tools.clean.simplify {
-            let mut copy: Vec<putiacnc_core::model::LoopData> = app.doc.project.data.loops.clone();
+            let mut copy: Vec<putiacnc_core::model::LoopData> = app.doc.data().loops.clone();
             let total: usize = app.simplify_scope().iter().map(|&i| copy[i].pts.len() / 2).sum();
             let gone = cleanup::simplify(&mut copy, &app.simplify_scope(), app.tools.clean.simp_tol.max(1e-4));
             ui.indent("simp_note", |ui| { ui.weak(tr_f("{stay} of {total} points would stay (green on the drawing; red ones go).", &[("stay", &(total - gone)), ("total", &total)])); });

@@ -98,9 +98,9 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
     crate::view3d::tabs_badged(ui, &theme, &mut app.ui.tab, &[(RightTab::Ops, tr("Operations"), 0), (RightTab::Gcode, tr("G-code"), 0), (RightTab::Info, tr("Notes"), 0)]);
     ui.separator();
     if app.ui.tab == RightTab::Ops { ops_panel(ui, app); return; }
-    if app.ui.tab == RightTab::Info { notes_panel(ui, &mut app.doc); return; }
+    if app.ui.tab == RightTab::Info { if notes_panel(ui, &mut app.doc) { app.after_doc_edit(); } return; }
     if app.ui.tab == RightTab::Gcode {
-        let (d, n) = (app.doc.project.data.post_name(), app.doc.project.data.numbered());
+        let (d, n) = (app.doc.data().post_name(), app.doc.data().numbered());
         ui.add(egui::Label::new(egui::RichText::new(tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d), ("numbered", &if n { tr(", numbered lines") } else { "" })])).weak()).wrap(true));
         ui.add_space(4.0);
         if crate::exportui::wcs_pick(ui, &mut app.doc) { app.after_doc_edit(); }
@@ -138,7 +138,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
             if app.tp.state.summary.as_ref().map(|s| s.0) != Some(key) {
                 let units = if app.ui.imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
-                app.tp.state.summary = Some((key, putiacnc_core::summary::describe(&app.doc.project.data, o, units, app.tp.state.gcode_part > 0)));
+                app.tp.state.summary = Some((key, putiacnc_core::summary::describe(app.doc.data(), o, units, app.tp.state.gcode_part > 0)));
             }
             if let Some((_, rows)) = &app.tp.state.summary {
                 let warn_col = if ui.visuals().dark_mode { Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { Color32::from_rgb(0xb5, 0x83, 0x00) };
@@ -206,7 +206,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             });
         }
         (_, RightTab::Ops | RightTab::Info) => {}
-        (None, _) if app.doc.project.data.ops.is_empty() => { ui.weak(tr("Add an operation to generate G-code.")); }
+        (None, _) if app.doc.data().ops.is_empty() => { ui.weak(tr("Add an operation to generate G-code.")); }
         (None, _) => { ui.label(crate::widgets::localize(ui, &app.tp.state.gen_error.clone().unwrap_or_else(|| "Nothing generated yet.".into()))); }
     }
     if let Some(t) = copy { ui.ctx().copy_text(t); }
@@ -220,23 +220,18 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
 
 /// The Notes tab: the project's own notes (always editable, saved with the project). What the toolpath generator
 /// has to say is in the G-code tab, under "Notes on the toolpath".
-pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) {
+pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
     ui.label(tr("Project notes"));
     let row_h = ui.text_style_height(&egui::TextStyle::Body);
     let rows = (((ui.available_height() - 12.0) / row_h).floor() as usize).max(4);
-    let before = doc.edit_snapshot();
-    let mut notes = std::mem::take(&mut doc.project.data.notes);
+    let mut notes = doc.data().notes.clone();
     // the field fills the panel and grows with its text: a scroll area keeps the rest reachable when the text is longer than the panel (the
     // field scrolls to the text cursor by itself while typing)
     let r = egui::ScrollArea::vertical().id_source("notes_scroll").auto_shrink([false, false]).max_height(ui.available_height()).show(ui, |ui| {
         ui.add(egui::TextEdit::multiline(&mut notes).desired_width(f32::INFINITY).desired_rows(rows).hint_text(tr("Material, fixtures, jobs to remember…")))
     }).inner;
-    doc.project.data.notes = notes;
-    if r.changed() {
-        // one undo step per editing session; while the field has focus, Ctrl+Z undoes the typing itself
-        if !doc.hist.open { doc.hist.push((*before).clone()); doc.hist.open = true; }
-        doc.mark_edited();
-    }
+    // one undo step per editing session (the gesture stays open while the field has focus); Ctrl+Z in the field undoes the typing itself
+    r.changed() && doc.edit_continuous(Some(tr("Notes")), |d| d.notes = notes).1.any()
 }
 
 /// Work-origin picker: a square with a point at each corner and one in the centre.

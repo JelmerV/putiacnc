@@ -3,30 +3,50 @@ use putiacnc_core::i18n::{tr, tr_f};
 use super::*;
 
 impl App {
-    /// Records that `project.data` changed (invalidating edit-keyed UI caches).
-    pub fn bump_edit_ver(&mut self) { self.doc.bump_edit_ver(); }
+    /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
+    /// reactions to an edit.
+    #[cfg(test)]
+    pub(crate) fn set_up(&mut self, f: impl FnOnce(&mut ProjectData)) {
+        let mut file = self.doc.file().clone();
+        f(&mut file.data);
+        let path = self.doc.path().to_string();
+        self.doc.replace(file, path);
+        self.after_doc_edit();
+    }
 
-    /// Returns a shared snapshot of `project.data` for the current `edit_ver`, cloning at most once per edit.
-    pub fn edit_snapshot(&mut self) -> std::sync::Arc<ProjectData> { self.doc.edit_snapshot() }
+    /// One undo step: runs `f` on the project through [`Document::edit`] and, when it changed something, the reactions to an
+    /// edit ([`App::after_edit`]). `label` names the step in the History window (`None`: named from the change itself).
+    pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> R {
+        let (r, c) = self.doc.edit(label, f);
+        if c.any() { self.after_edit(&c); }
+        r
+    }
 
-    /// Runs the non-Document follow-ups after a `Document` edit (banner note cleanup, empty-op notice, toolpath invalidation).
-    pub fn after_doc_edit(&mut self) {
+    /// One frame of a continuous edit (a drag, a slider, typing a value): every frame joins one undo step, closed by
+    /// `doc.end_continuous()` when the pointer is released and no field has the keyboard.
+    pub fn edit_continuous<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> R {
+        let (r, c) = self.doc.edit_continuous(label, f);
+        if c.any() { self.after_edit(&c); }
+        r
+    }
+
+    /// The reactions to an edit made straight on `self.doc` by a function that has only the document (Align, Trim).
+    pub fn after_doc_edit(&mut self) { self.after_edit(&Changed { drawing: true, rest: true }); }
+
+    /// What follows a change to the project besides its history: banner notes whose problem is fixed go, operations left
+    /// without shapes are named, and the toolpaths are asked for again. Nothing while a tool preview runs on a scratch copy.
+    pub fn after_edit(&mut self, _c: &Changed) {
+        if self.canvas.previewing { return; }
         self.clear_fixed_notes();
         self.note_empty_ops();
         self.tp.state.gen_pending = true;
-    }
-
-    /// Call after any change to the project.
-    pub fn touch(&mut self) {
-        self.doc.mark_edited();
-        self.after_doc_edit();
     }
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).
     fn clear_fixed_notes(&mut self) {
         if self.ui.notes.is_empty() { return; }
         if self.ui.error.is_none() { self.ui.notes.clear(); return; }
-        let d = &self.doc.project.data;
+        let d = self.doc.data();
         let done: Vec<String> = self.ui.notes.iter().filter(|(until, _)| match *until {
             NoteUntil::Fits(g) => match shapes::bbox_many(d.loops.iter().filter(|l| l.grp == Some(g))) {
                 Some(b) => (b[2] - b[0]) <= d.stock.w + 1e-6 && (b[3] - b[1]) <= d.stock.h + 1e-6,
@@ -49,7 +69,7 @@ impl App {
     /// "Use selected shapes" in the operation. The status bar says so once, when it happens; the trash icon removes the operation.
     /// A 3D relief works on the model, not on shapes, so it is never counted.
     pub(super) fn note_empty_ops(&mut self) {
-        let d = &self.doc.project.data;
+        let d = self.doc.data();
         let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != "relief" && o.p.kind != "photo" && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
         let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.ui.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
@@ -71,16 +91,15 @@ impl App {
     pub fn do_redo_drawing(&mut self) { self.step(Scope::Drawing, false); }
 
     pub(super) fn step(&mut self, s: Scope, undo: bool) {
-        let before = self.doc.project.data.clone();
-        if !self.doc.hist.step(&mut self.doc.project.data, s, undo) { return; }
         // a placed text is selected as a whole, but its letters may be more or fewer after the step: follow the text, not the shape ids
+        let before = self.doc.data();
         let is_text = |d: &ProjectData, g: i64| d.groups.iter().any(|x| x.id == g && x.text.is_some());
         let mut texts: Vec<i64> = Vec::new();
         let mut ugs: Vec<i64> = Vec::new();
         let mut group_selected: std::collections::HashSet<u64> = std::collections::HashSet::new();
         for l in &before.loops {
-            if !self.doc.sel.contains(&l.id) { continue; }
-            let in_text = l.grp.is_some_and(|g| is_text(&before, g));
+            if !self.doc.selection().contains(&l.id) { continue; }
+            let in_text = l.grp.is_some_and(|g| is_text(before, g));
             if in_text { if let Some(g) = l.grp { texts.push(g); } }
             if let Some(g) = l.ug { ugs.push(g); }
             if in_text || l.ug.is_some() { group_selected.insert(l.id); }
@@ -89,41 +108,42 @@ impl App {
         texts.dedup();
         ugs.sort_unstable();
         ugs.dedup();
-        self.doc.sel.retain(|id| !group_selected.contains(id));
-        self.after_history();
-        let d = &self.doc.project.data;
-        self.doc.sel.extend(d.loops.iter().filter(|l| l.grp.is_some_and(|g| texts.contains(&g))).map(|l| l.id));
-        self.doc.sel.extend(d.loops.iter().filter(|l| l.ug.is_some_and(|g| ugs.contains(&g))).map(|l| l.id));
+        let stepped = if undo { self.doc.undo(s) } else { self.doc.redo(s) };
+        let Some(c) = stepped else { return };
+        self.doc.sel_mut().retain(|id| !group_selected.contains(id));
+        self.after_history(&c);
+        let d = self.doc.data();
+        let add: Vec<u64> = d.loops.iter().filter(|l| l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g))).map(|l| l.id).collect();
+        self.doc.sel_mut().extend(add);
     }
 
-    pub(super) fn after_history(&mut self) {
-        putiacnc_core::ids::normalize(&mut self.doc.project.data);
-        shapes::repair_refs(&mut self.doc.project.data);
-        let live: std::collections::BTreeSet<u64> = self.doc.project.data.loops.iter().map(|l| l.id).collect();
-        self.doc.sel.retain(|id| live.contains(id));
-        self.apply_lib_tools();
+    /// After an undo or redo: the tool library and the machine list stay the masters of the project's cutters and machine
+    /// (narrow syncs, no undo step), then the usual reactions to an edit.
+    pub(super) fn after_history(&mut self, c: &Changed) {
+        let tools = self.libs.tool_libs.current().tools.clone();
+        self.doc.sync_tools(tools, false);
         let cur = self.libs.machines.def.clone();
-        self.doc.project.data.machine = Some(self.libs.machines.resolve(&self.doc.project.data.machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur)).clone());
-        self.apply_machine_job();
-        self.touch();
+        let id = self.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur);
+        let m = self.libs.machines.resolve(&id).clone();
+        self.doc.sync_machine(&m, None, false);
+        self.after_edit(c);
     }
 
     pub fn delete_selection(&mut self) {
-        if self.doc.sel.is_empty() { return; }
+        if self.doc.selection().is_empty() { return; }
         // shapes on a locked layer stay: say so, and delete the rest of the selection
-        let d = &self.doc.project.data;
-        let kept: Vec<u64> = d.loops.iter().filter(|l| self.doc.sel.contains(&l.id) && d.shape_locked(l)).map(|l| l.id).collect();
+        let d = self.doc.data();
+        let kept: Vec<u64> = d.loops.iter().filter(|l| self.doc.selection().contains(&l.id) && d.shape_locked(l)).map(|l| l.id).collect();
         if !kept.is_empty() {
-            self.doc.sel.retain(|id| !kept.contains(id));
+            self.doc.sel_mut().retain(|id| !kept.contains(id));
             self.say(Level::Info, putiacnc_core::i18n::tr_n(kept.len() as u64, "{n} shape on a locked layer was not deleted.", "{n} shapes on a locked layer were not deleted."));
-            if self.doc.sel.is_empty() { self.doc.sel = kept.into_iter().collect(); return; }
+            if self.doc.selection().is_empty() { self.doc.set_selection(kept.into_iter().collect()); return; }
         }
-        self.doc.hist.record(&self.doc.project.data);
-        shapes::delete_shapes(&mut self.doc.project.data, &self.doc.sel);
-        self.doc.sel.clear();
+        let sel = self.doc.selection().clone();
+        self.edit(None, |d| shapes::delete_shapes(d, &sel));
+        self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
-        self.touch();
     }
 
     /// Closes the windows of the tools that work on the selection.
@@ -187,82 +207,85 @@ impl App {
     pub fn changes_selection(tool: &str) -> bool { matches!(tool, "corners" | "combine" | "offset" | "fingers" | "nest") }
 
     pub fn run_tool(&mut self, tool: &'static str, f: impl FnOnce(&mut App) -> Option<String>) -> bool {
-        let before_loops = self.doc.project.data.loops.clone();
-        let before_arrays = self.doc.project.data.arrays.clone();
         self.tools.note = None;
         if Self::changes_selection(tool) && self.sel_locked() {
             self.tools.note = Some((tool, tr("Some of the selected shapes are locked (their layer or drawing): unlock them first.").into()));
             return false;
         }
+        // the tool edits through `App::edit`, which bumps the edit version only when the project changed
+        let ver = self.doc.edit_ver();
         let msg = f(self);
-        let changed = self.doc.project.data.loops != before_loops || self.doc.project.data.arrays != before_arrays;
+        let changed = self.doc.edit_ver() != ver;
         // a result that only matters while the window is open stays in the window; a note about what was done goes to the banner
         if let Some(m) = msg { if changed { self.say(Level::Info, m); } else { self.tools.note = Some((tool, m)); } }
         changed
     }
 
     pub fn duplicate_selection(&mut self) {
-        if self.doc.sel.is_empty() { return; }
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Duplicate"));
-        let pos = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
-        let mut new: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
-        let mut gc = shapes::GroupCopies::new(&self.doc.project.data.loops);
-        let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
-        for i in pos {
-            let orig = self.doc.project.data.loops[i].id;
-            let mut l = self.doc.project.data.loops[i].clone();
-            gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
-            // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
-            l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(&mut self.doc.project.data, g)));
-            new.push((orig, l));
-        }
-        let mut fresh = std::collections::BTreeSet::new();
-        for (orig, mut l) in new {
-            let to = putiacnc_core::ids::fresh(&mut self.doc.project.data);
-            l.id = to;
-            self.doc.project.data.loops.push(l);
-            shapes::tabs_copy(&mut self.doc.project.data.ops, orig, to);
-            fresh.insert(to);
-        }
-        self.doc.sel = fresh;
-        self.touch();
+        if self.doc.selection().is_empty() { return; }
+        let sel = self.doc.selection().clone();
+        let fresh = self.edit(Some(tr("Duplicate")), |d| {
+            let pos = putiacnc_core::ids::positions(d, &sel);
+            let mut new: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
+            let mut gc = shapes::GroupCopies::new(&d.loops);
+            let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
+            for i in pos {
+                let orig = d.loops[i].id;
+                let mut l = d.loops[i].clone();
+                gc.apply(&mut l); // a copy of a group is a group of its own (and gets id = 0)
+                // a copy of a placed text is a text of its own (listed in the panel, editable); a copy of an imported drawing's shape is loose
+                l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(d, g)));
+                new.push((orig, l));
+            }
+            let mut fresh = std::collections::BTreeSet::new();
+            for (orig, mut l) in new {
+                let to = putiacnc_core::ids::fresh(d);
+                l.id = to;
+                d.loops.push(l);
+                shapes::tabs_copy(&mut d.ops, orig, to);
+                fresh.insert(to);
+            }
+            fresh
+        });
+        self.doc.set_selection(fresh);
     }
 
     /// Grows (or shrinks) the selected closed shapes by `dist` mm. With `keep` the originals stay and the
     /// results are added; otherwise a result replaces its original. Returns a note when something was skipped.
     pub fn offset_selection(&mut self, dist: f64, keep: bool) -> Option<String> {
-        if self.doc.sel.is_empty() || dist.abs() < 1e-9 { return None; }
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Offset"));
-        let (mut skipped, mut vanished) = (0, 0);
-        let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
-        let mut replaced: Vec<u64> = vec![];
-        let mut removed: Vec<u64> = vec![];
-        let positions = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
-        for pos in positions {
-            let l = self.doc.project.data.loops[pos].clone();
-            let id = l.id;
-            if !l.closed() { skipped += 1; continue; }
-            let mut res = shapes::offset_loop(&l, dist);
-            if res.is_empty() { vanished += 1; continue; }
-            if keep { added.extend(res); }
-            else if res.len() == 1 {
-                let mut nl = res.swap_remove(0);
-                nl.id = id;
-                self.doc.project.data.loops[pos] = nl;
-                replaced.push(id);
-            } else { removed.push(id); added.extend(res); }
-        }
-        if !removed.is_empty() {
-            let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
-            self.doc.project.data.loops.retain(|l| !rem_set.contains(&l.id));
-            shapes::tabs_drop(&mut self.doc.project.data.ops, &removed);
-        }
-        let start = self.doc.project.data.loops.len();
-        self.doc.project.data.loops.extend(added);
-        putiacnc_core::ids::normalize(&mut self.doc.project.data);
-        let fresh: Vec<u64> = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
-        self.doc.sel = replaced.iter().copied().chain(fresh).collect();
-        self.touch();
+        if self.doc.selection().is_empty() || dist.abs() < 1e-9 { return None; }
+        let sel = self.doc.selection().clone();
+        let (skipped, vanished, new_sel) = self.edit(Some(tr("Offset")), |d| {
+            let (mut skipped, mut vanished) = (0, 0);
+            let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
+            let mut replaced: Vec<u64> = vec![];
+            let mut removed: Vec<u64> = vec![];
+            for pos in putiacnc_core::ids::positions(d, &sel) {
+                let l = d.loops[pos].clone();
+                let id = l.id;
+                if !l.closed() { skipped += 1; continue; }
+                let mut res = shapes::offset_loop(&l, dist);
+                if res.is_empty() { vanished += 1; continue; }
+                if keep { added.extend(res); }
+                else if res.len() == 1 {
+                    let mut nl = res.swap_remove(0);
+                    nl.id = id;
+                    d.loops[pos] = nl;
+                    replaced.push(id);
+                } else { removed.push(id); added.extend(res); }
+            }
+            if !removed.is_empty() {
+                let rem_set: std::collections::HashSet<u64> = removed.iter().copied().collect();
+                d.loops.retain(|l| !rem_set.contains(&l.id));
+                shapes::tabs_drop(&mut d.ops, &removed);
+            }
+            let start = d.loops.len();
+            d.loops.extend(added);
+            putiacnc_core::ids::normalize(d);
+            let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id).collect();
+            (skipped, vanished, replaced.iter().copied().chain(fresh).collect::<std::collections::BTreeSet<u64>>())
+        });
+        self.doc.set_selection(new_sel);
         let mut notes = vec![];
         if skipped > 0 { notes.push(putiacnc_core::i18n::tr_n(skipped as u64, "{n} open shape cannot be offset", "{n} open shapes cannot be offset")); }
         if vanished > 0 { notes.push(putiacnc_core::i18n::tr_nf(vanished as u64, "{n} shape is too small to shrink by {d} mm", "{n} shapes are too small to shrink by {d} mm", &[("d", &dist.abs())])); }
@@ -272,24 +295,25 @@ impl App {
     /// Replaces the selected closed shapes by their union, difference, intersection or exclusion.
     /// Returns a message when nothing could be done or something was left out.
     pub fn combine_selection(&mut self, op: shapes::BoolOp, keep: bool, swap: bool) -> Option<String> {
-        let positions = putiacnc_core::ids::positions(&self.doc.project.data, &self.doc.sel);
-        let closed_pos: Vec<usize> = positions.into_iter().filter(|&i| self.doc.project.data.loops[i].closed()).collect();
-        let open = self.doc.sel.len().saturating_sub(closed_pos.len());
+        let positions = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection());
+        let closed_pos: Vec<usize> = positions.into_iter().filter(|&i| self.doc.data().loops[i].closed()).collect();
+        let open = self.doc.selection().len().saturating_sub(closed_pos.len());
         if closed_pos.len() < 2 { return Some(tr("Select at least two closed shapes.").into()); }
-        let idx: Vec<u64> = closed_pos.iter().map(|&i| self.doc.project.data.loops[i].id).collect();
-        let result = { let refs: Vec<&putiacnc_core::model::LoopData> = closed_pos.iter().map(|&i| &self.doc.project.data.loops[i]).collect(); shapes::combine(&refs, op, swap) };
+        let idx: Vec<u64> = closed_pos.iter().map(|&i| self.doc.data().loops[i].id).collect();
+        let result = { let refs: Vec<&putiacnc_core::model::LoopData> = closed_pos.iter().map(|&i| &self.doc.data().loops[i]).collect(); shapes::combine(&refs, op, swap) };
         if result.is_empty() { return Some(tr("Nothing is left: the shapes do not overlap that way.").into()); }
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr("Combine shapes"));
-        if !keep {
-            let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
-            self.doc.project.data.loops.retain(|l| !idx_set.contains(&l.id));
-            shapes::tabs_drop(&mut self.doc.project.data.ops, &idx);
-        }
-        let start = self.doc.project.data.loops.len();
-        self.doc.project.data.loops.extend(result);
-        putiacnc_core::ids::normalize(&mut self.doc.project.data);
-        self.doc.sel = self.doc.project.data.loops[start..].iter().map(|l| l.id).collect();
-        self.touch();
+        let new_sel = self.edit(Some(tr("Combine shapes")), |d| {
+            if !keep {
+                let idx_set: std::collections::HashSet<u64> = idx.iter().copied().collect();
+                d.loops.retain(|l| !idx_set.contains(&l.id));
+                shapes::tabs_drop(&mut d.ops, &idx);
+            }
+            let start = d.loops.len();
+            d.loops.extend(result);
+            putiacnc_core::ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect()
+        });
+        self.doc.set_selection(new_sel);
         if open > 0 { Some(putiacnc_core::i18n::tr_n(open as u64, "{n} open shape was left out.", "{n} open shapes were left out.")) } else { None }
     }
 
@@ -298,7 +322,7 @@ impl App {
 
     /// The Array tool loads the selection's array (if it is one) from the shapes.
     pub fn array_load(&mut self) {
-        self.tools.array.load_from(&self.doc.project.data, &self.doc.sel);
+        self.tools.array.load_from(self.doc.data(), self.doc.selection());
     }
 
     /// True when this shape belongs to a locked imported drawing or is on a locked layer.
@@ -306,45 +330,45 @@ impl App {
 
     /// Mirrors the selection about its own centre, left to right or top to bottom (Modify menu).
     pub fn mirror_selection(&mut self, left_right: bool) {
-        if self.doc.sel.is_empty() || self.sel_locked() { return; }
+        if self.doc.selection().is_empty() || self.sel_locked() { return; }
         self.canvas.rotate_mode = false;
-        self.doc.hist.record_named(&self.doc.project.data, if left_right { putiacnc_core::i18n::tr("Mirror left to right") } else { putiacnc_core::i18n::tr("Mirror top to bottom") });
-        let sel = self.doc.sel.clone();
-        let d = &mut self.doc.project.data;
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-        if shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0) { self.touch(); }
+        let label = if left_right { tr("Mirror left to right") } else { tr("Mirror top to bottom") };
+        let sel = self.doc.selection().clone();
+        self.edit(Some(label), |d| {
+            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
+            shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
+        });
     }
 
     /// Turns the selection by `deg` degrees (counter-clockwise is positive) about the centre of its box (Modify menu).
     pub fn rotate_selection_by(&mut self, deg: f64) {
-        if self.doc.sel.is_empty() || self.sel_locked() { return; }
-        let d = &self.doc.project.data;
-        let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| self.doc.sel.contains(&l.id))) else { return };
+        if self.doc.selection().is_empty() || self.sel_locked() { return; }
+        let d = self.doc.data();
+        let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| self.doc.selection().contains(&l.id))) else { return };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
-        self.doc.hist.record_named(&self.doc.project.data, putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]));
-        let sel = self.doc.sel.clone();
-        let d = &mut self.doc.project.data;
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-        shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], deg, &tabs0);
-        self.touch();
+        let label = putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
+        let sel = self.doc.selection().clone();
+        self.edit(Some(&label), |d| {
+            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], deg, &tabs0);
+        });
     }
 
     /// Shows the rotate handles and the angle field for the selection, like a double click on it (Modify menu).
     pub fn start_rotate(&mut self) {
-        if self.doc.sel.is_empty() || self.sel_locked() { return; }
+        if self.doc.selection().is_empty() || self.sel_locked() { return; }
         self.canvas.mode = Mode::Select;
-        self.canvas.rot_sel = self.doc.sel.clone();
+        self.canvas.rot_sel = self.doc.selection().clone();
         self.canvas.rot_pivot = None;
         self.canvas.rotate_mode = true;
     }
 
     pub fn nudge(&mut self, dx: f64, dy: f64) {
-        if self.doc.sel.is_empty() || self.sel_locked() { return; }
+        if self.doc.selection().is_empty() || self.sel_locked() { return; }
         self.canvas.rotate_mode = false;
-        self.doc.hist.record(&self.doc.project.data);
-        for l in self.doc.project.data.loops.iter_mut().filter(|l| self.doc.sel.contains(&l.id)) { shapes::translate(l, dx, dy); }
-        self.touch();
+        let sel = self.doc.selection().clone();
+        self.edit(None, |d| for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { shapes::translate(l, dx, dy); });
     }
 
     /// The layer a new shape goes on (none = the first layer).
@@ -356,24 +380,24 @@ impl App {
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> { self.doc.pick_shape(p, tol) }
 
     pub fn add_loop(&mut self, mut l: putiacnc_core::model::LoopData) {
-        self.doc.hist.record(&self.doc.project.data);
         l.lay = self.new_shape_layer();
-        l.id = putiacnc_core::ids::fresh(&mut self.doc.project.data);
-        let id = l.id;
-        self.doc.project.data.loops.push(l);
-        self.doc.sel.clear();
+        let id = self.edit(None, |d| {
+            l.id = putiacnc_core::ids::fresh(d);
+            let id = l.id;
+            d.loops.push(l);
+            id
+        });
         // drawing a shape hands control back to the select tool
         self.canvas.mode = Mode::Select;
         self.canvas.poly.clear();
-        self.doc.sel.insert(id);
-        self.touch();
+        self.doc.set_selection([id].into_iter().collect());
     }
 
     /// The object snap point near `p`, if object snap is on and one is close.
     pub fn object_snap(&self, p: [f64; 2]) -> Option<crate::osnap::Hit> {
         if !self.canvas.snap.osnap_on { return None; }
-        let st = &self.doc.project.data.stock;
-        crate::osnap::find(&self.doc.project.data.loops, &self.canvas.snap.skip, (st.w, st.h), p, self.canvas.snap.tol_mm)
+        let st = &self.doc.data().stock;
+        crate::osnap::find(&self.doc.data().loops, &self.canvas.snap.skip, (st.w, st.h), p, self.canvas.snap.tol_mm)
     }
 
     pub fn snap(&self, p: [f64; 2]) -> [f64; 2] {
@@ -436,17 +460,16 @@ mod duplicate_tests {
     #[test]
     fn duplicate_stays_in_place_and_selects_only_the_copy() {
         let mut a = App::new(None);
-        a.doc.project.data.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)];
-        putiacnc_core::ids::normalize(&mut a.doc.project.data);
-        let orig = a.doc.project.data.loops[0].id;
-        a.doc.sel = [orig].into_iter().collect();
+        a.edit(None, |d| d.loops = vec![shapes::new_rect([10.0,20.0], [30.0,60.0], 0.0, 0)]);
+        let orig = a.doc.data().loops[0].id;
+        a.doc.set_selection([orig].into_iter().collect());
         a.duplicate_selection();
-        let copy = a.doc.project.data.loops[1].id;
+        let copy = a.doc.data().loops[1].id;
         assert_ne!(orig, copy);
-        assert_eq!(a.doc.project.data.loops[0].pts, a.doc.project.data.loops[1].pts);
-        assert_eq!(a.doc.sel, [copy].into_iter().collect());
+        assert_eq!(a.doc.data().loops[0].pts, a.doc.data().loops[1].pts);
+        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
         a.nudge(5.0,0.0);
-        assert_eq!(shapes::bbox(&a.doc.project.data.loops[0]).unwrap()[0], 10.0);
-        assert_eq!(shapes::bbox(&a.doc.project.data.loops[1]).unwrap()[0], 15.0);
+        assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
+        assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
     }
 }

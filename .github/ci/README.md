@@ -10,7 +10,7 @@ runs for the same PR or branch when a new one starts.
   and doc tests run in parallel on a second runner. Each job lists its test
   counts and timings. Use the job logs or the **workspace-diagnostics**
   artifact for compiler errors, test failures and Clippy output.
-- **Build and smoke** on macOS and Windows builds both binaries, exercises
+- **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in

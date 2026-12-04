@@ -12,6 +12,8 @@ pub mod backdrop;
 pub mod bitmap;
 pub mod checks;
 pub mod history;
+pub mod document;
+pub mod fingerprint;
 pub mod selection;
 pub mod number;
 pub mod path_cues;

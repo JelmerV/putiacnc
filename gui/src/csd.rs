@@ -70,7 +70,7 @@ pub fn header(ui: &mut Ui, app: &mut App) {
 
     // title, centred on the window; moved right of the menus when they reach it, and cut short with "…" (or left out) when the window
     // is too narrow for all of it between the menus and the window buttons
-    let name = if app.doc.project.name.trim().is_empty() { tr("Untitled") } else { app.doc.project.name.trim() };
+    let name = if app.doc.file().name.trim().is_empty() { tr("Untitled") } else { app.doc.file().name.trim() };
     let title = format!("{}{} - PutiaCNC", name, if app.doc.dirty() { " •" } else { "" });
     let font = egui::TextStyle::Body.resolve(ui.style());
     let (lo, hi) = (menus_right + 16.0, ctl.min.x - 16.0);

@@ -5,8 +5,8 @@ pub fn draw(painter:&egui::Painter,view:&View,app:&App){
     if !app.ui.prefs.show_cut_cues.unwrap_or(true) || app.gen_stale(){return;}
     let Some(out)=&app.tp.state.output else{return};
     let mut focus=crate::hoverlink::ids(painter.ctx());
-    if focus.is_empty() && !app.doc.sel.is_empty() { focus = app.doc.project.data.loops.iter().filter(|l| app.doc.sel.contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect(); }
-    if focus.is_empty(){focus.push(app.canvas.solo_op.unwrap_or(app.doc.project.data.act));}
+    if focus.is_empty() && !app.doc.selection().is_empty() { focus = app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id)).flat_map(|l| l.ops.iter().copied()).collect(); }
+    if focus.is_empty(){focus.push(app.canvas.solo_op.unwrap_or(app.doc.data().act));}
     let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
     let key = (app.tp.state.out_ver, step_mm.to_bits());
     let cid = egui::Id::new("cutcues_memo");
@@ -20,7 +20,7 @@ pub fn draw(painter:&egui::Painter,view:&View,app:&App){
     };
     let mut labels:Vec<egui::Rect>=Vec::new();
     for cue in cues.iter(){
-        let Some(op)=app.doc.project.data.ops.get(cue.op)else{continue};if !focus.contains(&op.id){continue;}
+        let Some(op)=app.doc.data().ops.get(cue.op)else{continue};if !focus.contains(&op.id){continue;}
         let p=view.w2s(cue.point);if !painter.clip_rect().shrink(10.0).contains(p){continue;}
         let color=crate::theme::op_color(cue.op,app.ui.theme.dark);let d=Vec2::new(cue.direction[0] as f32,-cue.direction[1] as f32);let n=Vec2::new(-d.y,d.x);
         if cue.start{

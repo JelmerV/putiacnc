@@ -2,7 +2,8 @@
 //! given a place here, and the drawing/rest fields make one undo step that restores them while the view fields (`act`,
 //! `hidden_ops`, `sid`) make none and are left alone by undo and redo.
 use putiacnc_core::backdrop::Backdrop;
-use putiacnc_core::history::{self, History, Kind, Scope};
+use putiacnc_core::document::{Changed, Document};
+use putiacnc_core::history::{self, Kind, Scope};
 use putiacnc_core::model::*;
 use putiacnc_core::shapes;
 
@@ -34,7 +35,11 @@ fn one_field_edits() -> Vec<FieldEdit> {
         ("groups", Kind::Drawing, |d| d.groups.push(ShapeGroup { id: 1, name: "logo.svg".into(), locked: false, text: None })),
         ("layers", Kind::Drawing, |d| { d.add_layer("Cut"); }),
         ("active_layer", Kind::Drawing, |d| d.active_layer = 1),
-        ("arrays", Kind::Drawing, |d| d.arrays.push(GridArray { id: 1, ..GridArray::default() })),
+        // an array is kept only while a shape is its original (`arrays::prune`), so the circle becomes one: both are drawing
+        ("arrays", Kind::Drawing, |d| {
+            d.arrays.push(GridArray { id: 1, ..GridArray::default() });
+            if let Some(l) = d.loops.first_mut() { l.arr = Some(1); }
+        }),
         ("backdrop", Kind::Drawing, |d| {
             d.backdrop = Some(Backdrop {
                 name: "photo.png".into(), x: 0.0, y: 0.0, w: 100.0, aspect: 0.5, opacity: 0.4, visible: true, locked: false,
@@ -57,7 +62,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
         ("tools", Kind::Project, |d| d.tools[0].dia += 1.0),
         ("clamps", Kind::Project, |d| d.clamps.push(Clamp { x: 0.0, y: 0.0, w: 10.0, h: 10.0, height: 20.0 })),
         ("notes", Kind::Project, |d| d.notes = "Use the 6 mm cutter".into()),
-        ("oid", Kind::Project, |d| d.oid = 7),
+        ("oid", Kind::Project, |d| d.oid = 9),
     ]
 }
 
@@ -69,60 +74,78 @@ fn view_edits() -> Vec<ViewEdit> {
     vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1)]
 }
 
+/// A document over `project()` with an operation of id 7, so the view fields can name a live operation (an edit's
+/// `repair_refs` resets `act` and `hidden_ops` that name none).
+fn doc() -> Document {
+    let mut f = shapes::blank_project();
+    f.data = project();
+    let p = shapes::default_op_params(&f.data.tools[0].id);
+    f.data.ops.push(Operation { id: 7, name: String::new(), p });
+    f.data.oid = 7;
+    Document::new(f, String::new())
+}
+
 #[test]
-fn every_compared_field_is_one_undo_step_that_restores_its_part() {
+fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
     assert_eq!(covered.len(), 15, "one edit per compared field: loops, groups, layers, active_layer, arrays, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
     assert_eq!(view_edits().len(), 3, "and one per view field: act, hidden_ops, sid");
 
     for (name, kind, edit) in one_field_edits() {
-        let mut d = project();
-        let before = d.clone();
-        let mut h = History::default();
-        h.record(&d);
-        edit(&mut d);
-        assert_ne!(d, before, "{name}: the edit changes the project");
-        let after = d.clone();
-        h.classify(&d);
+        let mut d = doc();
+        let before = d.data().clone();
+        let (_, changed) = d.edit(None, edit);
+        assert_ne!(d.data(), &before, "{name}: the edit changes the project");
+        assert_eq!(changed, Changed { drawing: kind == Kind::Drawing, rest: kind == Kind::Project }, "{name}: what changed");
+        let after = d.data().clone();
+        let h = d.history();
         assert_eq!(h.undo.len(), 1, "{name}: one undo step");
         assert_eq!(h.undo[0].kind, Some(kind), "{name}: the part it belongs to");
         assert_eq!(h.can_undo(Scope::Drawing), kind == Kind::Drawing, "{name}: the toolbar undoes drawing edits only");
 
         let s = if kind == Kind::Drawing { Scope::Drawing } else { Scope::All };
-        assert!(h.step(&mut d, s, true), "{name}: undone");
-        assert_eq!(d, before, "{name}: the drawing/rest field is put back");
-        assert_eq!(h.redo[0].kind, Some(kind), "{name}: the redo entry carries the same part");
-        assert!(h.step(&mut d, s, false), "{name}: redone");
-        assert_eq!(d, after, "{name}: and forward again");
+        assert!(d.undo(s).is_some(), "{name}: undone");
+        // the shape-id counter is never lowered, so the new shape's id stays counted
+        let before = ProjectData { sid: d.data().sid, ..before.clone() };
+        assert_eq!(d.data(), &before, "{name}: the drawing/rest field is put back");
+        assert_eq!(d.history().redo[0].kind, Some(kind), "{name}: the redo entry carries the same part");
+        assert!(d.redo(s).is_some(), "{name}: redone");
+        assert_eq!(d.data(), &after, "{name}: and forward again");
+    }
+}
+
+/// A view field set the way the app sets it: `act` and `hidden_ops` through their view methods, `sid` by an edit that only
+/// hands out an id.
+fn set_view(d: &mut Document, name: &str) {
+    match name {
+        "act" => d.set_active_op(7),
+        "hidden_ops" => d.set_hidden_ops(vec![7]),
+        _ => { d.edit(None, |p| p.sid += 1); }
     }
 }
 
 #[test]
 fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
-    for (name, edit) in view_edits() {
-        let mut d = project();
-        let mut h = History::default();
-        h.record(&d);
-        edit(&mut d);
-        h.classify(&d);
-        assert!(h.undo.is_empty(), "{name}: changing only a view field leaves no step");
-        assert!(!h.can_undo(Scope::All) && !h.can_undo(Scope::Drawing), "{name}: nothing to undo");
+    for (name, _) in view_edits() {
+        let mut d = doc();
+        let v = d.edit_ver();
+        set_view(&mut d, name);
+        assert!(d.history().undo.is_empty(), "{name}: changing only a view field leaves no step");
+        assert!(!d.history().can_undo(Scope::All) && !d.history().can_undo(Scope::Drawing), "{name}: nothing to undo");
+        assert_eq!((d.edit_ver(), d.dirty()), (v, false), "{name}: not an edit");
 
         // A view change made next to a real one is not touched by that step's undo and redo.
-        let mut d = project();
-        let mut h = History::default();
-        h.record(&d);
-        edit(&mut d);
-        d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0));
-        let view = (d.act, d.hidden_ops.clone(), d.sid);
-        h.classify(&d);
-        assert_eq!(h.undo.len(), 1, "{name}: only the drawing field is a step");
-        assert!(h.step(&mut d, Scope::All, true));
-        assert_eq!((d.act, d.hidden_ops.clone(), d.sid), view, "{name}: undo does not touch a view field");
-        assert_eq!(d.loops.len(), 1, "{name}: the drawing change goes back");
-        assert!(h.step(&mut d, Scope::All, false));
-        assert_eq!((d.act, d.hidden_ops.clone(), d.sid), view, "{name}: redo does not touch it either");
-        assert_eq!(d.loops.len(), 2);
+        let mut d = doc();
+        set_view(&mut d, name);
+        d.edit(None, |p| p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0)));
+        let view = (d.data().act, d.data().hidden_ops.clone(), d.data().sid);
+        assert_eq!(d.history().undo.len(), 1, "{name}: only the drawing field is a step");
+        assert!(d.undo(Scope::All).is_some());
+        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid), view, "{name}: undo does not touch a view field");
+        assert_eq!(d.data().loops.len(), 1, "{name}: the drawing change goes back");
+        assert!(d.redo(Scope::All).is_some());
+        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid), view, "{name}: redo does not touch it either");
+        assert_eq!(d.data().loops.len(), 2);
     }
 }
 
