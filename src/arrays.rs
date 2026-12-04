@@ -2,13 +2,12 @@
 //! like LightBurn's Grid Array, with its spacing, row and column shift, mirror and direction options).
 //!
 //! A live array ("virtual array", `ProjectData::arrays`) keeps only its originals in the drawing: the shapes whose `arr` is the
-//! array's id. The copies are made from them whenever they are needed, so a change to an original reaches every copy. [`expand`]
-//! is the project as it is cut (the generator, the warnings and the setup sheet go through it, so the G-code, the 3D preview and
-//! the checks all have the copies), [`copies`] is what the drawing shows faded, and [`flatten`] turns the copies into shapes of
-//! their own.
+//! array's id (and the Part instances whose `arr` it is). The copies are made from them whenever they are needed, so a change to an
+//! original reaches every copy. `expand::for_cutting` is the project as it is cut (the generator, the warnings and the setup sheet
+//! go through it, so the G-code, the 3D preview and the checks all have the copies), `expand::for_display` is what the drawing
+//! shows faded, and [`flatten`] turns the copies into shapes (and instances) of their own.
 use crate::model::{GridArray, LoopData, ProjectData, TabPt};
 use crate::shapes;
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 
@@ -78,11 +77,21 @@ pub fn array_of<'a>(d: &'a ProjectData, sel: impl IntoIterator<Item = &'a u64>) 
 }
 
 /// Shapes laid out as the grid `g` would place copies of the shapes whose ids are in `src`: one shape per original per cell, cell by
-/// cell. The copies keep everything of their original (operations, layer, groups) but the live array.
+/// cell, about the bounding box of those shapes. The copies keep everything of their original (operations, layer, groups) but the
+/// live array.
 pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
     let by_id: HashMap<u64, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
+    match shapes::bbox_many(src.iter().filter_map(|id| by_id.get(id).copied())) {
+        Some(b) => place_at(loops, src, g, b),
+        None => vec![],
+    }
+}
+
+/// [`place`] about the box `b` of all the array's originals (its shapes and its Part instances, `expand::originals_bbox`): the
+/// pitch and the mirror centre come from it.
+pub fn place_at(loops: &[LoopData], src: &[u64], g: &GridArray, b: [f64; 4]) -> Vec<Copy> {
+    let by_id: HashMap<u64, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
     let bases: Vec<(u64, &LoopData)> = src.iter().filter_map(|&id| by_id.get(&id).map(|&l| (id, l))).collect();
-    let Some(b) = shapes::bbox_many(bases.iter().map(|(_, l)| *l)) else { return vec![] };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     let mut out = Vec::new();
     for cell in cells(g, b) {
@@ -98,25 +107,17 @@ pub fn place(loops: &[LoopData], src: &[u64], g: &GridArray) -> Vec<Copy> {
     out
 }
 
-/// The copies of one live array.
-pub fn copies_of(d: &ProjectData, g: &GridArray) -> Vec<Copy> { place(&d.loops, &originals(d, g.id), g) }
-
-/// The copies of every live array.
-pub fn copies(d: &ProjectData) -> Vec<Copy> { d.arrays.iter().flat_map(|g| copies_of(d, g)).collect() }
-
-/// The id a copy gets in an expanded project: the top bit is `ids::EXPANDED_ID`'s, so a synthetic copy can never be taken for a
-/// drawn shape, and the rest is derived from where the copy came from, so the same project expands to the same ids.
-pub fn expanded_id(arr: i64, col: u32, row: u32, src: u64) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for part in [0, arr as u64, col as u64, row as u64, src] {
-        for b in part.to_le_bytes() { h ^= b as u64; h = h.wrapping_mul(0x0000_0100_0000_01b3); }
+/// The copies of the top-level shapes of one live array, laid out about all its originals.
+pub fn copies_of(d: &ProjectData, g: &GridArray) -> Vec<Copy> {
+    match crate::expand::originals_bbox(d, g) {
+        Some(b) => place_at(&d.loops, &originals(d, g.id), g, b),
+        None => vec![],
     }
-    crate::ids::EXPANDED_ID | (h & (crate::ids::EXPANDED_ID - 1))
 }
 
 /// Adds one copy under `id`, with the manual tabs of its original (mirrored with it, as a tab is anchored to a spot in its shape's
 /// bounding box so a mirrored copy has it on the other side).
-fn add_copy(d: &mut ProjectData, mut cp: Copy, id: u64) {
+pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: u64) {
     for o in d.ops.iter_mut() {
         let Some(v) = o.p.tab_pts.as_mut() else { continue };
         let extra: Vec<TabPt> = v.iter().filter(|t| t.s == cp.src)
@@ -139,20 +140,6 @@ pub fn push_copies(d: &mut ProjectData, copies: Vec<Copy>) -> Vec<u64> {
     ids
 }
 
-/// The project as it is cut: the copies of every live array added as ordinary shapes after the drawing's own (whose indices stay the
-/// same), and no live arrays left. The project itself when it has none, so expanding twice is the same as once.
-pub fn expand(d: &ProjectData) -> Cow<'_, ProjectData> {
-    if d.arrays.is_empty() && !d.loops.iter().any(|l| l.arr.is_some()) { return Cow::Borrowed(d); }
-    let mut e = d.clone();
-    for cp in copies(d) {
-        let id = expanded_id(cp.array, cp.cell.col, cp.cell.row, cp.src);
-        add_copy(&mut e, cp, id);
-    }
-    for l in e.loops.iter_mut() { l.arr = None; }
-    e.arrays.clear();
-    Cow::Owned(e)
-}
-
 /// Makes the shapes `src` the originals of a new live array laid out as `g` (its id is chosen here) and returns the id. A shape that was
 /// an original of another array leaves it.
 pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
@@ -167,6 +154,7 @@ pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
 /// Ends live array `id`: its originals stay as ordinary shapes and its copies go.
 pub fn remove(d: &mut ProjectData, id: i64) {
     for l in d.loops.iter_mut().filter(|l| l.arr == Some(id)) { l.arr = None; }
+    for i in d.instances.iter_mut().filter(|i| i.arr == Some(id)) { i.arr = None; }
     d.arrays.retain(|g| g.id != id);
 }
 
@@ -183,17 +171,34 @@ pub fn flatten(d: &mut ProjectData, id: i64) -> Vec<u64> {
         gc.apply(&mut cp.shape);
         cp.shape.grp = cp.shape.grp.and_then(|k| *texts.entry(k).or_insert_with(|| shapes::copy_text_group(d, k)));
     }
-    let r = push_copies(d, cps);
+    let mut r = push_copies(d, cps);
+    // a copy of a Part instance is a real instance of the same Part
+    if let Some(b) = crate::expand::originals_bbox(d, &g) {
+        let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+        let origs: Vec<crate::model::PartInstance> = d.instances.iter().filter(|i| i.arr == Some(id)).cloned().collect();
+        for cell in cells(&g, b) {
+            for o in &origs {
+                let mut i = crate::expand::place_in_cell(o, &cell, c);
+                i.id = 0;
+                i.lock = false;
+                d.instances.push(i);
+                let n = crate::ids::fresh(d);
+                if let Some(i) = d.instances.last_mut() { i.id = n; }
+                r.push(n);
+            }
+        }
+    }
     remove(d, id);
     r
 }
 
-/// Forgets the live arrays none of whose originals are left (they were all deleted), and the links of shapes to arrays that are gone.
+/// Forgets the live arrays none of whose originals (shapes or Part instances) are left (they were all deleted), and the links of shapes to arrays that are gone.
 pub fn prune(d: &mut ProjectData) {
-    let used: BTreeSet<i64> = d.loops.iter().filter_map(|l| l.arr).collect();
+    let used: BTreeSet<i64> = d.loops.iter().filter_map(|l| l.arr).chain(d.instances.iter().filter_map(|i| i.arr)).collect();
     d.arrays.retain(|g| used.contains(&g.id));
     let ids: BTreeSet<i64> = d.arrays.iter().map(|g| g.id).collect();
     for l in d.loops.iter_mut() { if l.arr.is_some_and(|a| !ids.contains(&a)) { l.arr = None; } }
+    for i in d.instances.iter_mut() { if i.arr.is_some_and(|a| !ids.contains(&a)) { i.arr = None; } }
 }
 
 #[cfg(test)]
@@ -257,7 +262,7 @@ mod tests {
         let mut d = project();
         let id = create(&mut d, &[0], GridArray { sx: 10.0, sy: 10.0, ..grid(3, 2) });
         assert_eq!(d.loops[0].arr, Some(id));
-        let e = expand(&d);
+        let e = crate::expand::cutting(&d);
         assert_eq!(e.loops.len(), 6);
         assert!(e.arrays.is_empty() && e.loops.iter().all(|l| l.arr.is_none() && l.uses_operation(d.ops[0].id)));
         assert!(near(centre(&e.loops[5]), [15.0 + 40.0, 12.0 + 14.0]));
@@ -267,10 +272,10 @@ mod tests {
         assert!((six.cut_len_mm - 6.0 * one.cut_len_mm).abs() < 1e-3 * six.cut_len_mm, "{} vs {}", six.cut_len_mm, one.cut_len_mm);
         // moving the original moves every copy
         shapes::translate(&mut d.loops[0], 100.0, 0.0);
-        assert!(near(centre(&expand(&d).loops[5]), [155.0, 26.0]));
+        assert!(near(centre(&crate::expand::cutting(&d).loops[5]), [155.0, 26.0]));
         // and expanding again changes nothing
-        let e = expand(&d).into_owned();
-        assert!(matches!(expand(&e), Cow::Borrowed(_)));
+        let e = crate::expand::cutting(&d).into_owned();
+        assert!(matches!(crate::expand::cutting(&e), std::borrow::Cow::Borrowed(_)));
     }
 
     #[test]
@@ -280,7 +285,7 @@ mod tests {
         d.ops[0].p.tabs = true;
         d.ops[0].p.tab_pts = Some(vec![TabPt { s: src, u: 0.25, v: 0.0 }]);
         create(&mut d, &[0], GridArray { mir_col_x: true, ..grid(2, 1) });
-        let e = expand(&d);
+        let e = crate::expand::cutting(&d);
         let t = e.ops[0].p.tab_pts.as_ref().unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!((t[1].u, t[1].v), (0.75, 0.0));
@@ -299,7 +304,7 @@ mod tests {
         assert_eq!(r, f.loops[1..].iter().map(|l| l.id).collect::<Vec<_>>(), "the new shapes' ids are real, fresh ids");
         assert!(r.iter().all(|&id| id > 0 && id < crate::ids::EXPANDED_ID));
         assert!(f.arrays.is_empty() && f.loops.iter().all(|l| l.arr.is_none()));
-        assert_eq!(expand(&f).loops.len(), 4);
+        assert_eq!(crate::expand::cutting(&f).loops.len(), 4);
         let groups: BTreeSet<i64> = f.loops.iter().filter_map(|l| l.ug).collect();
         assert_eq!(groups.len(), 4, "each copy of a group is a group of its own");
         remove(&mut d, id);
@@ -327,6 +332,6 @@ mod tests {
         assert!(json.contains("\"rowShift\":3.0") && json.contains("\"arr\":1"), "{json}");
         let back = crate::load_project(&json).unwrap();
         assert_eq!(back.data.arrays, f.data.arrays);
-        assert_eq!(expand(&back.data).loops.len(), 12);
+        assert_eq!(crate::expand::cutting(&back.data).loops.len(), 12);
     }
 }

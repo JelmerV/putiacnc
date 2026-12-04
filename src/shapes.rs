@@ -820,6 +820,7 @@ pub fn repair_refs(d: &mut ProjectData) {
         let Some(v) = o.p.tab_pts.as_mut() else { continue };
         v.retain(|t| t.s != 0 && t.s < crate::ids::EXPANDED_ID && live.get(&t.s).is_some_and(|l| l.uses_operation(o.id)));
     }
+    crate::parts::repair_refs(d, &ids);
     crate::arrays::prune(d);
 }
 
@@ -933,7 +934,7 @@ pub fn blank_project() -> ProjectFile {
         data: ProjectData {
             stock: Stock { w: 200.0, h: 150.0, t: 12.0, mat: "wood".into(), cut: String::new(), zr: "ll".into(), zm: "top".into(), zh: 0.0 },
             job: Job { safe: 5.0, ..Job::default() },
-            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![], sid: 0,
+            machine: None, ops: vec![], tools: seed_tools(), loops: vec![], groups: vec![], clamps: vec![], backdrop: None, relief: None, notes: String::new(), act: 0, oid: 0, hidden_ops: vec![], layers: vec![], active_layer: 0, arrays: vec![], parts: vec![], instances: vec![], sid: 0,
         },
     }
 }
@@ -1038,10 +1039,12 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     d.act = first;
     let picked: Vec<usize> = crate::ids::positions(d, sel);
     for &i in &picked { d.loops[i].add_operation(first); }
-    if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
+    // a shape of a Part (with one instance that is cut: `why::add_operation` refuses more) gets the pocket in the Part
+    for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()).filter(|l| sel.contains(&l.id)) { l.add_operation(first); }
+    let pocket = pocket_shapes(d, first);
+    if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
-        let copies: Vec<LoopData> = picked.iter().filter(|&&i| d.loops[i].closed()).map(|&i| {
-            let mut l = d.loops[i].clone();
+        let copies: Vec<LoopData> = pocket.into_iter().filter(|l| l.closed()).map(|mut l| {
             mirror_x(&mut l, cx);
             translate(&mut l, w + 10.0, 0.0);
             l.set_operation(first + 1);
@@ -1049,6 +1052,13 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
         }).collect();
         with_fresh_ids(d, |d| d.loops.extend(copies));
     }
+}
+
+/// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
+/// instances that are cut, but not the copies of live arrays (an inlay has one placement).
+fn pocket_shapes(d: &ProjectData, op: i64) -> Vec<LoopData> {
+    let e = crate::expand::for_cutting(d);
+    e.as_ref().loops.iter().zip(&e.provenance).filter(|(l, r)| r.cell.is_none() && l.uses_operation(op)).map(|(l, _)| l.clone()).collect()
 }
 
 
@@ -1063,12 +1073,12 @@ pub fn put_plug_on_piece(d: &mut ProjectData, pocket_id: i64, plug_id: i64, piec
     for l in &mut d.loops {l.remove_operation(plug_id);}
     for &i in gone_pos.iter().rev() { d.loops.remove(i); }
     for o in &mut d.ops { if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| !gone.contains(&t.s)); } }
-    let picked: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.uses_operation(pocket_id)).map(|(i, _)| i).collect();
-    if let Some(b) = bbox_many(picked.iter().map(|&i| &d.loops[i])) {
+    // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
+    let pocket = pocket_shapes(d, pocket_id);
+    if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
         let (dx, dy) = match &piece { Some(pc) => (pc.x, pc.y), None => (w + 10.0, 0.0) };
-        let copies: Vec<LoopData> = picked.iter().filter(|&&i| d.loops[i].closed()).map(|&i| {
-            let mut l = d.loops[i].clone();
+        let copies: Vec<LoopData> = pocket.into_iter().filter(|l| l.closed()).map(|mut l| {
             mirror_x(&mut l, cx);
             translate(&mut l, dx, dy);
             l.set_operation(plug_id);

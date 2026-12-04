@@ -1,0 +1,545 @@
+//! Linked Parts: a reusable design (`PartDef`, in local coordinates) placed as instances (`PartInstance`). The instances are cut
+//! as copies of the Part's shapes (`expand::for_cutting`), so a change to the Part reaches every instance, and a duplicated,
+//! arrayed or mirrored instance carries its operations, tabs and start points along.
+//!
+//! The placement rules (one encoding per placement, winding, start points, shape metadata) live here, and so do the edits that
+//! make, copy, mirror, detach and break Parts. Every edit is a pure function of the project, run through `Document::edit`.
+use crate::i18n::tr_f;
+use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
+use crate::opkind::OpKind;
+use crate::shapes::{self, S};
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+fn to_i(v: f64) -> i64 { (v * S).round() as i64 }
+
+/// A rotation brought into `[0°, 360°)`.
+pub fn canonical_rot(deg: f64) -> f64 {
+    if !deg.is_finite() { return 0.0; }
+    let r = deg.rem_euclid(360.0);
+    if r >= 360.0 - 1e-9 || r.abs() < 1e-9 { 0.0 } else { r }
+}
+
+/// Where the local point `p` (mm) of an instance's Part lands on the stock: mirrored left to right first (when `mirror`), then
+/// turned counter-clockwise by `rot_deg` about the local origin, then moved to `(x, y)`.
+pub fn to_world(inst: &PartInstance, p: [f64; 2]) -> [f64; 2] {
+    let x = if inst.mirror { -p[0] } else { p[0] };
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    [inst.x + x * c - p[1] * s, inst.y + x * s + p[1] * c]
+}
+
+/// The inverse of [`to_world`]: the local point of the instance's Part that lands on world point `w`.
+pub fn to_local(inst: &PartInstance, w: [f64; 2]) -> [f64; 2] {
+    let (dx, dy) = (w[0] - inst.x, w[1] - inst.y);
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let x = dx * c + dy * s;
+    let y = -dx * s + dy * c;
+    [if inst.mirror { -x } else { x }, y]
+}
+
+/// The rotation is a whole number of quarter turns (within 1e-6°): rectangles and ellipses stay what they are.
+fn quarter_turn(deg: f64) -> bool {
+    let q = deg / 90.0;
+    ((q - q.round()) * 90.0).abs() < 1e-6
+}
+
+/// Mirrors an instance's placement on the stock: left to right about the vertical line `x = c`, or top to bottom about the
+/// horizontal line `y = c`. The flip toggles `mirror` and the rotation becomes `−rot` (left to right) or `180° − rot` (top to
+/// bottom), so the placement keeps one encoding; the origin is mirrored about the line.
+pub fn mirror_placement(inst: &mut PartInstance, left_right: bool, c: f64) {
+    inst.mirror = !inst.mirror;
+    if left_right {
+        inst.rot_deg = canonical_rot(-inst.rot_deg);
+        inst.x = 2.0 * c - inst.x;
+    } else {
+        inst.rot_deg = canonical_rot(180.0 - inst.rot_deg);
+        inst.y = 2.0 * c - inst.y;
+    }
+}
+
+/// A shape of a Part as the instance places it on the stock. A mirrored instance reverses the point order of every closed shape
+/// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. The start
+/// point is measured again on the placed shape. Circles and drill points stay what they are; rectangles and ellipses only under a
+/// whole number of quarter turns. The id, groups and live array are the caller's to set.
+pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
+    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f)).map(|p| to_world(inst, p));
+    let mut o = l.clone();
+    for c in o.pts.chunks_exact_mut(2) {
+        let w = to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
+        c[0] = to_i(w[0]);
+        c[1] = to_i(w[1]);
+    }
+    if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
+        let mut v: Vec<[i64; 2]> = o.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+        v.reverse();
+        o.pts = v.into_iter().flatten().collect();
+    }
+    if let Some(p) = start { o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start); }
+    if !quarter_turn(inst.rot_deg) { o.rc = None; o.el = None; }
+    o
+}
+
+/// The Part an instance places.
+pub fn part_of<'a>(d: &'a ProjectData, inst: &PartInstance) -> Option<&'a PartDef> { d.parts.iter().find(|p| p.id == inst.part) }
+
+/// The Part a shape belongs to, by the shape's id.
+pub fn part_of_shape(d: &ProjectData, shape: u64) -> Option<&PartDef> { d.parts.iter().find(|p| p.loops.iter().any(|l| l.id == shape)) }
+
+/// The instance with this id.
+pub fn instance(d: &ProjectData, id: u64) -> Option<&PartInstance> { d.instances.iter().find(|i| i.id == id) }
+
+/// The bounding box (mm) of an instance's shapes on the stock.
+pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
+    let p = part_of(d, inst)?;
+    let placed: Vec<LoopData> = p.loops.iter().map(|l| shape_world(inst, l)).collect();
+    shapes::bbox_many(placed.iter())
+}
+
+fn bbox_of_instances(d: &ProjectData, ids: &BTreeSet<u64>) -> Option<[f64; 4]> {
+    d.instances.iter().filter(|i| ids.contains(&i.id)).filter_map(|i| part_bbox(d, i)).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+}
+
+/// The instances of each Part that are cut (not skipped).
+fn cut_instances(d: &ProjectData, part: u64) -> usize { d.instances.iter().filter(|i| i.part == part && !i.skip).count() }
+
+/// Make Part: moves the shapes `sel` (and the text or import groups they use) into a new Part centred at their joint bounding box
+/// centre (rounded to 1/1000 mm, so the move is exact), places one instance there, and returns the instance's id. The shapes keep
+/// their ids and operations; their manual tabs become the Part's tabs. Nothing happens when the selection is empty or locked.
+pub fn make_part(d: &mut ProjectData, sel: &BTreeSet<u64>, name: &str) -> Option<u64> {
+    if crate::why::editable(d, sel).is_some() { return None; }
+    let pos = crate::ids::positions(d, sel);
+    let b = shapes::bbox_many(pos.iter().map(|&i| &d.loops[i]))?;
+    let c = [((b[0] + b[2]) / 2.0 * S).round() / S, ((b[1] + b[3]) / 2.0 * S).round() / S];
+    let ci = [to_i(c[0]), to_i(c[1])];
+    let moved: BTreeSet<u64> = pos.iter().map(|&i| d.loops[i].id).collect();
+    // the manual tabs on the shapes go into the Part, at their place relative to its origin
+    let mut tabs = Vec::new();
+    for o in d.ops.iter_mut() {
+        let Some(v) = o.p.tab_pts.as_mut() else { continue };
+        for t in v.iter().filter(|t| moved.contains(&t.s)) {
+            if let Some((p, _)) = shapes::tab_resolve(&d.loops, o.id, t) { tabs.push(PartTabPt { op: o.id, s: t.s, x: p[0] - c[0], y: p[1] - c[1] }); }
+        }
+        v.retain(|t| !moved.contains(&t.s));
+    }
+    let mut loops = Vec::with_capacity(pos.len());
+    for &i in pos.iter().rev() { loops.push(d.loops.remove(i)); }
+    loops.reverse();
+    for l in loops.iter_mut() {
+        l.arr = None;
+        for q in l.pts.chunks_exact_mut(2) { q[0] -= ci[0]; q[1] -= ci[1]; }
+    }
+    // a text or import group goes with its shapes; one that other shapes still use is copied
+    let mut groups = Vec::new();
+    let used: BTreeSet<i64> = loops.iter().filter_map(|l| l.grp).collect();
+    for g in used {
+        let Some(k) = d.groups.iter().position(|x| x.id == g) else { continue };
+        let mut grp = if d.loops.iter().any(|l| l.grp == Some(g)) { d.groups[k].clone() } else { d.groups.remove(k) };
+        // a text that follows a path keeps it beside its letters, in the Part's coordinates
+        if let Some(t) = grp.text.as_mut() { for q in t.path.iter_mut() { *q = [q[0] - c[0], q[1] - c[1]]; } }
+        groups.push(grp);
+    }
+    let name = if name.trim().is_empty() { tr_f("Part {n}", &[("n", &(d.parts.len() + 1))]) } else { name.trim().to_string() };
+    d.parts.push(PartDef { id: 0, name, loops, groups, tabs });
+    let part = crate::ids::fresh(d);
+    if let Some(p) = d.parts.last_mut() { p.id = part; }
+    d.instances.push(PartInstance { id: 0, part, x: c[0], y: c[1], ..PartInstance::default() });
+    let inst = crate::ids::fresh(d);
+    if let Some(i) = d.instances.last_mut() { i.id = inst; }
+    crate::arrays::prune(d);
+    Some(inst)
+}
+
+/// A new instance of the same Part as instance `id`, moved by `(dx, dy)` mm; returns its id. Not an original of a live array, not
+/// locked.
+pub fn duplicate_instance(d: &mut ProjectData, id: u64, dx: f64, dy: f64) -> Option<u64> {
+    let mut i = instance(d, id)?.clone();
+    i.x += dx;
+    i.y += dy;
+    i.arr = None;
+    i.lock = false;
+    i.id = 0;
+    d.instances.push(i);
+    let n = crate::ids::fresh(d);
+    if let Some(i) = d.instances.last_mut() { i.id = n; }
+    Some(n)
+}
+
+/// Mirrors the instances `ids` in place about the centre of their joint bounding box (rule 3 of the placement rules). Locked
+/// instances stay. True when something changed.
+pub fn mirror_instances(d: &mut ProjectData, ids: &BTreeSet<u64>, left_right: bool) -> bool {
+    let Some(b) = bbox_of_instances(d, ids) else { return false };
+    let c = if left_right { (b[0] + b[2]) / 2.0 } else { (b[1] + b[3]) / 2.0 };
+    let mut changed = false;
+    for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id) && !i.lock) { mirror_placement(i, left_right, c); changed = true; }
+    changed
+}
+
+/// Mirror-copy of instances: new instances of the same Parts, mirrored about a line `gap / 2` beyond the instances' right edge (left
+/// to right) or top edge (top to bottom), as `shapes::mirror_copy_selection` does for plain shapes. Returns the new ids.
+pub fn mirror_copy_instances(d: &mut ProjectData, ids: &BTreeSet<u64>, left_right: bool, gap: f64) -> Vec<u64> {
+    let Some(b) = bbox_of_instances(d, ids) else { return vec![] };
+    let gap = if gap.is_finite() { gap.max(0.0) } else { 0.0 };
+    let axis = if left_right { b[2] + gap / 2.0 } else { b[3] + gap / 2.0 };
+    let copies: Vec<PartInstance> = d.instances.iter().filter(|i| ids.contains(&i.id)).cloned().collect();
+    let mut out = Vec::with_capacity(copies.len());
+    for mut i in copies {
+        mirror_placement(&mut i, left_right, axis);
+        i.arr = None;
+        i.lock = false;
+        i.id = 0;
+        d.instances.push(i);
+        let n = crate::ids::fresh(d);
+        if let Some(i) = d.instances.last_mut() { i.id = n; }
+        out.push(n);
+    }
+    out
+}
+
+/// Make unique: a copy of the Part of the instances `ids` (new ids for it and its shapes, named "<name> (copy)"), which those
+/// instances then place. Operations stay attached. Returns the new Part's id; nothing happens when the instances place different
+/// Parts or none.
+pub fn make_unique(d: &mut ProjectData, ids: &BTreeSet<u64>) -> Option<u64> {
+    let parts: BTreeSet<u64> = d.instances.iter().filter(|i| ids.contains(&i.id)).map(|i| i.part).collect();
+    if parts.len() != 1 { return None; }
+    let old = *parts.iter().next()?;
+    let mut p = d.parts.iter().find(|p| p.id == old)?.clone();
+    p.name = tr_f("{name} (copy)", &[("name", &p.name)]);
+    p.id = 0;
+    let old_ids: Vec<u64> = p.loops.iter().map(|l| l.id).collect();
+    for l in p.loops.iter_mut() { l.id = 0; }
+    d.parts.push(p);
+    let id = crate::ids::fresh(d);
+    if let Some(p) = d.parts.last_mut() { p.id = id; }
+    let mut map = HashMap::new();
+    for (k, old_shape) in old_ids.into_iter().enumerate() {
+        let new = crate::ids::fresh(d);
+        if let Some(p) = d.parts.last_mut() { p.loops[k].id = new; }
+        map.insert(old_shape, new);
+    }
+    if let Some(p) = d.parts.last_mut() { for t in p.tabs.iter_mut() { if let Some(&s) = map.get(&t.s) { t.s = s; } } }
+    for i in d.instances.iter_mut().filter(|i| ids.contains(&i.id)) { i.part = id; }
+    Some(id)
+}
+
+/// Break into shapes: replaces instance `id` with its placed shapes as top-level shapes of their own (fresh ids), turns its Part's
+/// active manual tabs into tabs on them, and copies the Part's groups with fresh ids (a text on a mirrored instance becomes plain
+/// outlines, since its letters read backwards; on an unmirrored one its path moves with it). A Part left without instances goes.
+/// Returns the new shapes' ids.
+pub fn break_into_shapes(d: &mut ProjectData, id: u64) -> Vec<u64> {
+    let Some(inst) = instance(d, id).cloned() else { return vec![] };
+    let Some(part) = part_of(d, &inst).cloned() else { return vec![] };
+    let mut gmap: HashMap<i64, i64> = HashMap::new();
+    for g in &part.groups {
+        let mut g = g.clone();
+        let nid = d.groups.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+        gmap.insert(g.id, nid);
+        g.id = nid;
+        g.locked = false;
+        if inst.mirror { g.text = None; } else if let Some(t) = g.text.as_mut() { for q in t.path.iter_mut() { *q = to_world(&inst, *q); } }
+        d.groups.push(g);
+    }
+    let mut gc = shapes::GroupCopies::new(&d.loops);
+    let mut map: HashMap<u64, u64> = HashMap::new();
+    let mut out = Vec::with_capacity(part.loops.len());
+    for pl in &part.loops {
+        let mut l = shape_world(&inst, pl);
+        gc.apply(&mut l);
+        l.grp = pl.grp.and_then(|g| gmap.get(&g).copied());
+        d.loops.push(l);
+        let n = crate::ids::fresh(d);
+        if let Some(l) = d.loops.last_mut() { l.id = n; }
+        map.insert(pl.id, n);
+        out.push(n);
+    }
+    for o in d.ops.iter_mut() {
+        if !o.p.tabs { continue; }
+        let Some(v) = o.p.tab_pts.as_mut() else { continue };
+        for t in part.tabs.iter().filter(|t| t.op == o.id) {
+            let Some(&s) = map.get(&t.s) else { continue };
+            if let Some(a) = shapes::tab_anchor(&d.loops, s, to_world(&inst, [t.x, t.y])) { v.push(a); }
+        }
+    }
+    d.instances.retain(|i| i.id != id);
+    cleanup_orphans(d);
+    crate::arrays::prune(d);
+    out
+}
+
+/// Removes the Parts no instance places.
+pub fn cleanup_orphans(d: &mut ProjectData) {
+    let used: HashSet<u64> = d.instances.iter().map(|i| i.part).collect();
+    d.parts.retain(|p| used.contains(&p.id));
+}
+
+/// Makes the Part references point at something that exists (after undo, redo or a deleted operation): instances of a Part that
+/// is gone go, a Part's shapes lose operations that are gone (`ops` are the project's operation ids), its tabs on shapes or
+/// operations that are gone (or no longer linked) go, and Parts without instances go.
+pub fn repair_refs(d: &mut ProjectData, ops: &[i64]) {
+    let parts: HashSet<u64> = d.parts.iter().map(|p| p.id).collect();
+    d.instances.retain(|i| parts.contains(&i.part));
+    for p in d.parts.iter_mut() {
+        for l in p.loops.iter_mut() { l.ops.retain(|id| *id != 0 && ops.contains(id)); l.ops.sort_unstable(); l.ops.dedup(); }
+        let live: HashMap<u64, &LoopData> = p.loops.iter().map(|l| (l.id, l)).collect();
+        p.tabs.retain(|t| live.get(&t.s).is_some_and(|l| l.uses_operation(t.op)));
+    }
+    cleanup_orphans(d);
+}
+
+/// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
+/// more than one instance that is cut, or on an original of a live array with more than one cell. A plug is made for one placement
+/// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.
+pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
+    let mut out = Vec::new();
+    for o in d.ops.iter().filter(|o| matches!(o.p.kind, OpKind::Inlay | OpKind::Plug)) {
+        let op = crate::objects::operation_name(o);
+        if let Some(p) = d.parts.iter().find(|p| p.loops.iter().any(|l| l.uses_operation(o.id)) && cut_instances(d, p.id) > 1) {
+            out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
+                &[("op", &op), ("part", &p.name), ("n", &cut_instances(d, p.id))]));
+            continue;
+        }
+        let arrays: BTreeSet<i64> = d.loops.iter().filter(|l| l.uses_operation(o.id)).filter_map(|l| l.arr).collect();
+        if let Some(g) = d.arrays.iter().find(|g| arrays.contains(&g.id) && g.cell_count() > 1) {
+            out.push(tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())]));
+        }
+    }
+    out
+}
+
+/// Why an inlay cannot be made on the selection `sel` (ids of shapes or Part shapes): a shape of it is repeated by a Part with more
+/// than one cut instance or by a live array with more than one cell.
+pub fn inlay_refused(d: &ProjectData, sel: &BTreeSet<u64>) -> Option<&'static str> {
+    let in_part = d.parts.iter().any(|p| p.loops.iter().any(|l| sel.contains(&l.id)) && cut_instances(d, p.id) > 1);
+    if in_part { return Some(crate::i18n::n_("An inlay needs one placement: break the part's instances into shapes first")); }
+    let in_array = d.loops.iter().filter(|l| sel.contains(&l.id)).filter_map(|l| l.arr).any(|a| d.arrays.iter().any(|g| g.id == a && g.cell_count() > 1));
+    in_array.then_some(crate::i18n::n_("An inlay needs one placement: flatten the live array first"))
+}
+
+/// The manual tab of a Part as an ordinary tab on an expanded shape `l` (whose id it takes) of instance `inst`.
+pub fn tab_on(inst: &PartInstance, t: &PartTabPt, l: &LoopData) -> Option<TabPt> {
+    shapes::tab_anchor(std::slice::from_ref(l), l.id, to_world(inst, [t.x, t.y]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shapes::{add_operation, blank_project, bbox, new_circle, new_poly, new_rect};
+
+    fn inst(x: f64, y: f64, rot: f64, mirror: bool) -> PartInstance { PartInstance { id: 1, part: 1, x, y, rot_deg: rot, mirror, ..PartInstance::default() } }
+    fn near(a: [f64; 2], b: [f64; 2]) -> bool { (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9 }
+
+    #[test]
+    fn to_world_and_to_local_round_trip_at_any_rotation_with_and_without_the_mirror() {
+        for rot in [0.0, 30.0, 90.0, 137.5, 180.0, 270.0, 359.0] {
+            for mirror in [false, true] {
+                let i = inst(12.5, -4.0, rot, mirror);
+                for p in [[0.0, 0.0], [10.0, 3.0], [-7.25, 22.0]] {
+                    assert!(near(to_local(&i, to_world(&i, p)), p), "rot {rot} mirror {mirror} {p:?}");
+                }
+            }
+        }
+        // mirror first, then turn: (1, 0) mirrored is (-1, 0), turned 90° it is (0, -1)
+        let w = to_world(&inst(0.0, 0.0, 90.0, true), [1.0, 0.0]);
+        assert!(near(w, [0.0, -1.0]), "{w:?}");
+    }
+
+    #[test]
+    fn mirroring_a_placement_keeps_one_encoding_and_matches_mirroring_its_points() {
+        for rot in [0.0, 45.0, 90.0, 200.0] {
+            for mirror in [false, true] {
+                for left_right in [true, false] {
+                    let a = inst(20.0, 10.0, rot, mirror);
+                    let mut b = a.clone();
+                    mirror_placement(&mut b, left_right, 50.0);
+                    assert!((0.0..360.0).contains(&b.rot_deg));
+                    for p in [[3.0, 4.0], [-6.0, 1.5]] {
+                        let w = to_world(&a, p);
+                        let want = if left_right { [100.0 - w[0], w[1]] } else { [w[0], 100.0 - w[1]] };
+                        assert!(near(to_world(&b, p), want), "rot {rot} mirror {mirror} lr {left_right}: {:?} vs {want:?}", to_world(&b, p));
+                    }
+                    // twice is the placement it started as
+                    mirror_placement(&mut b, left_right, 50.0);
+                    assert_eq!(b.mirror, a.mirror);
+                    assert!((b.rot_deg - canonical_rot(a.rot_deg)).abs() < 1e-9 && (b.x - a.x).abs() < 1e-9 && (b.y - a.y).abs() < 1e-9);
+                }
+            }
+        }
+        // a left-to-right flip then a top-to-bottom flip is a half turn: no mirror, rotation + 180
+        let mut c = inst(0.0, 0.0, 30.0, false);
+        mirror_placement(&mut c, true, 0.0);
+        mirror_placement(&mut c, false, 0.0);
+        assert!(!c.mirror && (c.rot_deg - 210.0).abs() < 1e-9, "{c:?}");
+    }
+
+    #[test]
+    fn a_mirrored_instance_reverses_closed_shapes_keeps_open_ones_and_measures_the_start_again() {
+        let mut sq = new_poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]], true, 0).unwrap();
+        sq.start = Some(0.1);
+        let line = new_poly(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]], false, 0).unwrap();
+        let area = |l: &LoopData| crate::clip::area(&l.path());
+        let a = area(&sq);
+        for (rot, mirror) in [(0.0, false), (90.0, false), (0.0, true), (33.0, true)] {
+            let i = inst(50.0, 50.0, rot, mirror);
+            let w = shape_world(&i, &sq);
+            assert_eq!(area(&w).signum(), a.signum(), "closed shapes keep their winding sense (rot {rot}, mirror {mirror})");
+            // the start point is the placed image of the local one
+            let want = to_world(&i, shapes::point_at_fraction(&sq, 0.1).unwrap());
+            let got = shapes::point_at_fraction(&w, w.start.unwrap()).unwrap();
+            assert!((got[0] - want[0]).hypot(got[1] - want[1]) < 2e-3, "rot {rot} mirror {mirror}: {got:?} vs {want:?}");
+            let wl = shape_world(&i, &line);
+            let first = to_world(&i, [0.0, 0.0]);
+            assert!(((wl.pts[0] as f64 / S) - first[0]).abs() < 1e-3 && ((wl.pts[1] as f64 / S) - first[1]).abs() < 1e-3, "open paths keep their order");
+        }
+    }
+
+    #[test]
+    fn rectangles_and_ellipses_survive_only_quarter_turns() {
+        let r = new_rect([-5.0, -3.0], [5.0, 3.0], 1.0, 0);
+        let c = new_circle([0.0, 0.0], 4.0, 0);
+        assert!(r.rc.is_some() && c.cr.is_some());
+        for rot in [0.0, 90.0, 180.0, 270.0] { assert!(shape_world(&inst(0.0, 0.0, rot, true), &r).rc.is_some(), "{rot}"); }
+        assert!(shape_world(&inst(0.0, 0.0, 30.0, false), &r).rc.is_none());
+        assert!(shape_world(&inst(0.0, 0.0, 30.0, false), &c).cr.is_some(), "a circle stays a circle");
+    }
+
+    /// Two rectangles in a profile with two manual tabs on the first, and a pocket on the second.
+    fn project() -> (ProjectData, BTreeSet<u64>, i64, i64) {
+        let mut d = blank_project().data;
+        d.loops.push(new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
+        d.loops.push(new_rect([20.0, 15.0], [30.0, 25.0], 0.0, 0));
+        d.loops.push(new_circle([100.0, 100.0], 3.0, 0));
+        crate::ids::normalize(&mut d);
+        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        add_operation(&mut d, &BTreeSet::from([a]), OpKind::Outside);
+        let prof = d.oid;
+        add_operation(&mut d, &BTreeSet::from([b]), OpKind::Pocket);
+        let pocket = d.oid;
+        let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
+        o.p.tabs = true;
+        o.p.tab_pts = Some(vec![TabPt { s: a, u: 0.5, v: 0.0 }, TabPt { s: a, u: 1.0, v: 0.5 }]);
+        (d, BTreeSet::from([a, b]), prof, pocket)
+    }
+
+    #[test]
+    fn make_part_moves_the_shapes_keeps_ids_and_operations_and_converts_the_tabs() {
+        let (mut d, sel, prof, pocket) = project();
+        let before: Vec<LoopData> = d.loops[..2].to_vec();
+        let id = make_part(&mut d, &sel, "").unwrap();
+        assert_eq!(d.loops.len(), 1, "the circle stays");
+        assert_eq!((d.parts.len(), d.instances.len()), (1, 1));
+        let (p, i) = (&d.parts[0], &d.instances[0]);
+        assert_eq!(i.id, id);
+        assert_eq!(p.name, "Part 1");
+        assert_eq!((i.x, i.y), (30.0, 20.0), "placed at the centre of the shapes");
+        assert_eq!(p.loops.iter().map(|l| l.id).collect::<BTreeSet<_>>(), sel, "the shapes keep their ids");
+        assert!(p.loops[0].uses_operation(prof) && p.loops[1].uses_operation(pocket));
+        assert_eq!(bbox(&p.loops[0]).unwrap(), [-20.0, -10.0, 20.0, 10.0], "local coordinates");
+        for (pl, b) in p.loops.iter().zip(&before) { assert_eq!(shape_world(i, pl).pts, b.pts, "placed exactly where they were"); }
+        assert_eq!(p.tabs.len(), 2);
+        assert!(p.tabs.iter().all(|t| t.op == prof && t.s == before[0].id));
+        assert!(near([p.tabs[0].x, p.tabs[0].y], [0.0, -10.0]) && near([p.tabs[1].x, p.tabs[1].y], [20.0, 0.0]), "{:?}", p.tabs);
+        assert!(d.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.as_ref().unwrap().is_empty(), "the top-level tabs moved into the Part");
+        // ids stay unique across kinds
+        let all = crate::ids::all_ids(&d);
+        assert_eq!(all.len(), 1 + 1 + 2 + 1);
+        assert!(make_part(&mut d, &BTreeSet::new(), "x").is_none());
+    }
+
+    #[test]
+    fn duplicate_mirror_copy_and_make_unique() {
+        let (mut d, sel, _, _) = project();
+        let i0 = make_part(&mut d, &sel, "Side").unwrap();
+        let i1 = duplicate_instance(&mut d, i0, 60.0, 0.0).unwrap();
+        assert_eq!(d.instances.len(), 2);
+        assert_eq!(d.instances[1].x, 90.0);
+        let copies = mirror_copy_instances(&mut d, &BTreeSet::from([i1]), true, 10.0);
+        assert_eq!(copies.len(), 1);
+        let (b1, b2) = (part_bbox(&d, &d.instances[1]).unwrap(), part_bbox(&d, &d.instances[2]).unwrap());
+        assert!((b2[0] - (b1[2] + 10.0)).abs() < 1e-9 && d.instances[2].mirror, "{b1:?} {b2:?}");
+        assert!(mirror_instances(&mut d, &BTreeSet::from([i0]), false));
+        assert!(d.instances[0].mirror && (d.instances[0].rot_deg - 180.0).abs() < 1e-9);
+        // make unique detaches one instance onto a copy of the Part, with fresh ids and its tabs
+        let p2 = make_unique(&mut d, &BTreeSet::from([i1])).unwrap();
+        assert_eq!(d.parts.len(), 2);
+        assert_eq!(d.parts[1].name, "Side (copy)");
+        assert_eq!(d.instances.iter().find(|i| i.id == i1).unwrap().part, p2);
+        let new_ids: BTreeSet<u64> = d.parts[1].loops.iter().map(|l| l.id).collect();
+        assert!(new_ids.is_disjoint(&sel));
+        assert!(d.parts[1].tabs.iter().all(|t| new_ids.contains(&t.s)) && d.parts[1].tabs.len() == 2);
+        assert_eq!(crate::ids::all_ids(&d).len(), 1 + 2 + 2 * 2 + 3, "every id unique: the circle, two Parts, their shapes, three instances");
+    }
+
+    #[test]
+    fn break_into_shapes_gives_placed_shapes_their_tabs_and_text_groups() {
+        let (mut d, sel, prof, _) = project();
+        let spec: crate::model::TextSpec = serde_json::from_str(r#"{"content":"ab","font":"Hack","size":10.0,"spacing":0.0,"align":"Left","path":[[10.0,10.0]]}"#).unwrap();
+        d.groups.push(crate::model::ShapeGroup { id: 3, name: "Text: ab".into(), locked: false, text: Some(spec) });
+        d.loops[1].grp = Some(3);
+        let i0 = make_part(&mut d, &sel, "").unwrap();
+        assert!(d.groups.is_empty() && d.parts[0].groups.len() == 1, "the text group moved into the Part");
+        let i1 = duplicate_instance(&mut d, i0, 0.0, 50.0).unwrap();
+        mirror_instances(&mut d, &BTreeSet::from([i1]), true);
+        let n = d.loops.len();
+        let a = break_into_shapes(&mut d, i0);
+        let b = break_into_shapes(&mut d, i1);
+        assert_eq!((a.len(), b.len()), (2, 2));
+        assert!(d.parts.is_empty() && d.instances.is_empty(), "the Part goes with its last instance");
+        assert_eq!(d.loops.len(), n + 4);
+        assert_eq!(crate::ids::all_ids(&d).len(), d.loops.len());
+        assert_eq!(bbox(&d.loops[n]).unwrap(), [10.0, 10.0, 50.0, 30.0], "back where it was made");
+        let tabs = d.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.clone().unwrap();
+        assert_eq!(tabs.iter().filter(|t| t.s == a[0]).count(), 2);
+        assert_eq!(tabs.iter().filter(|t| t.s == b[0]).count(), 2);
+        // the unmirrored copy keeps its text, the mirrored one is plain outlines; both groups are new and unlocked
+        assert_eq!(d.groups.len(), 2);
+        let ga = d.loops.iter().find(|l| l.id == a[1]).unwrap().grp.unwrap();
+        let gb = d.loops.iter().find(|l| l.id == b[1]).unwrap().grp.unwrap();
+        assert_ne!(ga, gb);
+        let (ta, tb) = (d.groups.iter().find(|g| g.id == ga).unwrap(), d.groups.iter().find(|g| g.id == gb).unwrap());
+        assert!(ta.text.as_ref().is_some_and(|t| t.path == vec![[10.0, 10.0]]) && !ta.locked);
+        assert!(tb.text.is_none());
+    }
+
+    #[test]
+    fn repair_refs_drops_dangling_instances_tabs_and_orphan_parts() {
+        let (mut d, sel, prof, _) = project();
+        let i0 = make_part(&mut d, &sel, "").unwrap();
+        d.parts.push(PartDef { id: 999, ..PartDef::default() });
+        d.instances.push(PartInstance { id: 998, part: 12345, ..PartInstance::default() });
+        d.ops.retain(|o| o.id != prof);
+        let ops: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
+        repair_refs(&mut d, &ops);
+        assert_eq!(d.instances.iter().map(|i| i.id).collect::<Vec<_>>(), vec![i0]);
+        assert_eq!(d.parts.len(), 1);
+        assert!(d.parts[0].tabs.is_empty() && !d.parts[0].loops[0].uses_operation(prof));
+    }
+
+    #[test]
+    fn inlays_need_one_placement() {
+        let mut d = blank_project().data;
+        d.loops.push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+        crate::ids::normalize(&mut d);
+        let s = d.loops[0].id;
+        add_operation(&mut d, &BTreeSet::from([s]), OpKind::Inlay);
+        assert!(inlay_conflicts(&d).is_empty());
+        // a one-instance Part is fine
+        let i0 = make_part(&mut d, &BTreeSet::from([s]), "Star").unwrap();
+        assert!(inlay_conflicts(&d).is_empty() && inlay_refused(&d, &BTreeSet::from([s])).is_none());
+        let i1 = duplicate_instance(&mut d, i0, 40.0, 0.0).unwrap();
+        let c = inlay_conflicts(&d);
+        assert_eq!(c.len(), 1);
+        assert!(c[0].contains("'Star' (2 instances)"), "{c:?}");
+        assert!(inlay_refused(&d, &BTreeSet::from([s])).is_some());
+        // a skipped instance is not cut, so one placement is left
+        d.instances.iter_mut().find(|i| i.id == i1).unwrap().skip = true;
+        assert!(inlay_conflicts(&d).is_empty());
+        // a live array of more than one cell is refused
+        let mut e = blank_project().data;
+        e.loops.push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+        crate::ids::normalize(&mut e);
+        let s = e.loops[0].id;
+        add_operation(&mut e, &BTreeSet::from([s]), OpKind::Inlay);
+        crate::arrays::create(&mut e, &[0], crate::model::GridArray { cols: 3, rows: 1, ..crate::model::GridArray::default() });
+        let c = inlay_conflicts(&e);
+        assert_eq!(c.len(), 1, "the pocket; the plug's shapes are not in the array {c:?}");
+        assert!(c[0].contains("live array (3 copies)"), "{c:?}");
+    }
+}

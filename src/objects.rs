@@ -16,6 +16,17 @@ pub fn operation_name(op: &Operation) -> String {
     if op.name.trim().is_empty() { op.p.kind.label() } else { op.name.trim().to_string() }
 }
 
+/// What a placed Part instance is called: its own name, else its Part's name, numbered ("Side panel #2") when the Part has more than
+/// one instance.
+pub fn instance_label(d: &ProjectData, inst: &crate::model::PartInstance) -> String {
+    if !inst.name.trim().is_empty() { return inst.name.trim().to_string(); }
+    let part = d.parts.iter().find(|p| p.id == inst.part).map(|p| p.name.clone()).unwrap_or_default();
+    let siblings: Vec<u64> = d.instances.iter().filter(|i| i.part == inst.part).map(|i| i.id).collect();
+    if siblings.len() < 2 { return part; }
+    let n = siblings.iter().position(|&id| id == inst.id).map_or(0, |k| k + 1);
+    tr_f("{part} #{n}", &[("part", &part), ("n", &n)])
+}
+
 /// The operation with this id, by name.
 pub fn operation_name_of(d: &ProjectData, id: i64) -> Option<String> { d.ops.iter().find(|o| o.id == id).map(operation_name) }
 

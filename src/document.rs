@@ -229,7 +229,8 @@ impl Document {
         let fp0 = self.fingerprints();
         if !self.hist.step(&mut self.file.data, scope, undo) { return None; }
         Self::fix_up(&mut self.file.data);
-        let live: BTreeSet<u64> = self.file.data.loops.iter().map(|l| l.id).collect();
+        // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
+        let live = crate::ids::all_ids(&self.file.data);
         self.sel.retain(|id| live.contains(id));
         self.bump();
         self.modified = true;

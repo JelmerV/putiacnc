@@ -36,6 +36,24 @@ pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
     }).collect()
 }
 
+/// What deleting the Part instances `insts` takes from the operations, one sentence per operation that cuts their Part: "Pocket
+/// loses 1 instance (2 remain)", or, for the last instances, that the operation loses the Part (which goes with them).
+pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
+    use crate::i18n::{tr_f, tr_nf};
+    let mut out = Vec::new();
+    for o in &d.ops {
+        for p in d.parts.iter().filter(|p| p.loops.iter().any(|l| l.uses_operation(o.id))) {
+            let total = d.instances.iter().filter(|i| i.part == p.id).count();
+            let losing = d.instances.iter().filter(|i| i.part == p.id && insts.contains(&i.id)).count();
+            if losing == 0 { continue; }
+            let op = crate::objects::operation_name(o);
+            out.push(if losing >= total { tr_f("{op} loses the part {part}", &[("op", &op), ("part", &p.name)]) }
+                else { tr_nf(losing as u64, "{op} loses {n} instance ({k} remain)", "{op} loses {n} instances ({k} remain)", &[("op", &op), ("k", &(total - losing))]) });
+        }
+    }
+    out
+}
+
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when
 /// something changed.
 pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: i64) -> bool {

@@ -416,8 +416,11 @@ mod matrix {
             // shape, not the old fraction, decides where the cut begins)
             Case { slug: "opt-mirror-start", make: mirror_start, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
             // three-step-workflow phase 0: a 2 x 2 live grid array of a rectangle with a profile (evenly spaced tabs) and a pocket;
-            // the second column is mirrored left to right, so `arrays::expand` pins both the tab and the start-point mirroring
+            // the second column is mirrored left to right, so `expand::for_cutting` pins both the tab and the start-point mirroring
             Case { slug: "live-array", make: live_array, opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
+            // three-step-workflow phase 7: `parts.project.json`, a linked Part (profile with two manual tabs, a pocket, two holes) placed
+            // three times (as drawn, turned 90 degrees, mirrored) with the first in a live 1 x 2 grid: four placements cut as shapes
+            Case { slug: "parts", make: |_| load("parts"), opts: PLAIN, units: METRIC, arcs: NOARCS, posts: ALL },
         ]
     }
 
@@ -459,6 +462,7 @@ mod matrix {
     #[test] fn golden_opt_corners_tbone() { check_case("opt-corners-tbone"); }
     #[test] fn golden_opt_mirror_start() { check_case("opt-mirror-start"); }
     #[test] fn golden_live_array() { check_case("live-array"); }
+    #[test] fn golden_parts() { check_case("parts"); }
 
     /// Every case has its test above (a case without one would never be compared).
     #[test] fn every_case_has_a_test() {
@@ -871,7 +875,7 @@ mod matrix {
     }
 
     /// A 2 x 2 live grid of a 40 x 30 mm rectangle with a profile (four evenly spaced tabs) and a pocket, the second column mirrored
-    /// left to right, and a start point on the rectangle. The copies are made by `arrays::expand`, so the mirrored column pins that a
+    /// left to right, and a start point on the rectangle. The copies are made by `expand::for_cutting`, so the mirrored column pins that a
     /// copy's tabs and start point go with it.
     fn live_array(_: Units) -> ProjectData {
         let mut d = blank();

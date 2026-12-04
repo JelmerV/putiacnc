@@ -775,20 +775,21 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             painter.galley(badge.center()-text.size()/2.0,text,ink);
         }
     }
-    // live ("virtual") array copies: drawn dashed and muted, following every change to their originals
-    if !d.arrays.is_empty() {
+    // live ("virtual") array copies and the shapes of placed Part instances (`expand::for_display`): drawn dashed and muted,
+    // following every change to their originals; an instance that is not cut is fainter still
+    if !d.arrays.is_empty() || !d.instances.is_empty() {
         let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        for cp in putiacnc_core::arrays::copies(d) {
-            if d.shape_hidden(&cp.shape) { continue; }
-            if previewing && app.tools.array.editing == Some(cp.array) { continue; }
+        let shown = putiacnc_core::expand::for_display(d);
+        for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
+            if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) { continue; }
             let preferred = app.canvas.solo_op.unwrap_or(d.act);
-            let opi = d.ops.iter().position(|o| o.id == preferred && cp.shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| cp.shape.uses_operation(o.id)));
-            let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(&cp.shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
-            let base = if app.doc.selection().contains(&cp.src) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
-            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !cp.shape.uses_operation(id)) { 0.12 } else { 1.0 };
-            let col = base.gamma_multiply(0.55 * solo_fade);
-            if shapes::is_point(&cp.shape) {
-                if let Some(b) = shapes::bbox(&cp.shape) {
+            let opi = d.ops.iter().position(|o| o.id == preferred && shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| shape.uses_operation(o.id)));
+            let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
+            let base = if app.doc.selection().contains(&r.shape) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
+            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !shape.uses_operation(id)) { 0.12 } else { 1.0 };
+            let col = base.gamma_multiply(0.55 * solo_fade * if r.skipped { 0.45 } else { 1.0 });
+            if shapes::is_point(shape) {
+                if let Some(b) = shapes::bbox(shape) {
                     let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
                     let st = Stroke::new(1.4_f32, col);
                     painter.circle_stroke(s, 4.0, st);
@@ -797,8 +798,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                 }
                 continue;
             }
-            let mut pts: Vec<Pos2> = cp.shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
-            if cp.shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            let mut pts: Vec<Pos2> = shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
             if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
         }
     }

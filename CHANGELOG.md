@@ -10,6 +10,15 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 - **Mirror-copy** (Modify → Mirror, the right-click menu and the command palette): a mirrored copy of the selection placed beside it
   (left to right) or above it (top to bottom), at the Array tool's spacing. The copy keeps its operations, layer, manual tabs and start
   points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.
+- **Linked Parts, in the core**: a project can hold Parts (shapes defined once) and instances that place them, moved, turned,
+  mirrored, skipped or hidden, also inside a live array. They are cut exactly as their shapes would be, and drawn as live copies.
+  Making and editing Parts in the app comes in a later release.
+
+### Changed
+
+- **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for
+  one placement of its pocket, so the copies cannot share it. The same holds for an inlay on a Part placed more than once. The
+  message names the operation and the way out.
 
 ## 0.8.0
 

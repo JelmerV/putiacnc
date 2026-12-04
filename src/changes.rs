@@ -284,9 +284,70 @@ fn other_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
     if before.hidden_ops != after.hidden_ops { out.push(Change::new(Area::Other, tr("Operations shown in the 3D preview changed").to_string())); }
 }
 
+/// The Parts and their instances: made, removed, edited, and each instance added, removed, placed, skipped or shown again. Tagged in
+/// `setting` (`part+`, `part-`, `part~`, `inst+`, `inst-`, `inst~`, `skip`, `cut`) so the step's label can name them.
+fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) {
+    for p in &after.parts {
+        match before.parts.iter().find(|q| q.id == p.id) {
+            None => out.push(Change { setting: Some("part+"), ..Change::new(Area::Shapes, tr_f("Part {name} made", &[("name", &p.name)])) }),
+            Some(q) if q != p => out.push(Change { setting: Some("part~"), ..Change::new(Area::Shapes, tr_f("Part {name} edited", &[("name", &p.name)])) }),
+            Some(_) => {}
+        }
+    }
+    for q in before.parts.iter().filter(|q| !after.parts.iter().any(|p| p.id == q.id)) {
+        out.push(Change { setting: Some("part-"), ..Change::new(Area::Shapes, tr_f("Part {name} removed", &[("name", &q.name)])) });
+    }
+    for i in &after.instances {
+        let name = objects::instance_label(after, i);
+        match before.instances.iter().find(|j| j.id == i.id) {
+            None => out.push(Change { setting: Some("inst+"), ..Change::new(Area::Shapes, tr_f("{name} placed", &[("name", &name)])) }),
+            Some(j) if j.skip != i.skip => out.push(Change { setting: Some(if i.skip { "skip" } else { "cut" }), ..Change::new(Area::Shapes,
+                if i.skip { tr_f("{name} is not cut", &[("name", &name)]) } else { tr_f("{name} is cut again", &[("name", &name)]) }) }),
+            Some(j) if j != i => out.push(Change { setting: Some("inst~"), ..Change::new(Area::Shapes, tr_f("{name} moved", &[("name", &name)])) }),
+            Some(_) => {}
+        }
+    }
+    for j in before.instances.iter().filter(|j| !after.instances.iter().any(|i| i.id == j.id)) {
+        out.push(Change { setting: Some("inst-"), ..Change::new(Area::Shapes, tr_f("{name} removed", &[("name", &objects::instance_label(before, j))])) });
+    }
+}
+
+/// The label of a step that changed Parts or instances, if it did.
+fn part_label(before: &ProjectData, after: &ProjectData, all: &[Change]) -> Option<String> {
+    let tagged = |t: &str| all.iter().filter(|c| c.setting == Some(t)).count();
+    // the instance only one side has: added (`inst+`, named in `after`) or removed (`inst-`, named in `before`)
+    let inst_name = |t: &str, d: &ProjectData| -> String {
+        let other = if t == "inst+" { before } else { after };
+        d.instances.iter().find(|i| !other.instances.iter().any(|j| j.id == i.id)).map(|i| objects::instance_label(d, i)).unwrap_or_default()
+    };
+    if tagged("part+") > 0 { return Some(tr("Make Part").to_string()); }
+    if tagged("inst-") > 0 && after.loops.len() > before.loops.len() { return Some(tr("Break into shapes").to_string()); }
+    if tagged("part~") > 0 && tagged("inst~") == 0 && tagged("inst+") == 0 { return Some(tr_f("Edit part {name}", &[("name", &after.parts.iter().find(|p| before.parts.iter().any(|q| q.id == p.id && q != *p)).map(|p| p.name.clone()).unwrap_or_default())])); }
+    if let Some(c) = all.iter().find(|c| matches!(c.setting, Some("skip") | Some("cut"))) {
+        let id = after.instances.iter().find(|i| before.instances.iter().any(|j| j.id == i.id && j.skip != i.skip));
+        let name = id.map(|i| objects::instance_label(after, i)).unwrap_or_default();
+        return Some(if c.setting == Some("skip") { tr_f("Skip cutting {name}", &[("name", &name)]) } else { tr_f("Cut {name}", &[("name", &name)]) });
+    }
+    if tagged("inst+") > 0 {
+        let n = tagged("inst+");
+        return Some(if n == 1 { tr_f("Place {name}", &[("name", &inst_name("inst+", after))]) } else { tr_f("Place {n} instances", &[("n", &n)]) });
+    }
+    if tagged("inst-") > 0 {
+        let n = tagged("inst-");
+        return Some(if n == 1 { tr_f("Delete {name}", &[("name", &inst_name("inst-", before))]) } else { tr_f("Delete {n} instances", &[("n", &n)]) });
+    }
+    if tagged("inst~") > 0 {
+        let n = tagged("inst~");
+        let name = after.instances.iter().find(|i| before.instances.iter().any(|j| j.id == i.id && j != *i)).map(|i| objects::instance_label(after, i)).unwrap_or_default();
+        return Some(if n == 1 { tr_f("Move {name}", &[("name", &name)]) } else { tr_f("Move {n} instances", &[("n", &n)]) });
+    }
+    None
+}
+
 /// Every change from `before` to `after`, shapes first, then operations, cutters, stock and the rest.
 pub fn diff(before: &ProjectData, after: &ProjectData) -> Vec<Change> {
     let mut out = Vec::new();
+    if before.parts != after.parts || before.instances != after.instances { part_changes(before, after, &mut out); }
     if before.loops != after.loops { shape_changes(before, after, &mut out); }
     if before.ops != after.ops { op_changes(before, after, &mut out); }
     if before.tools != after.tools { tool_changes(before, after, &mut out); }
@@ -311,6 +372,7 @@ pub fn label(before: &ProjectData, after: &ProjectData) -> String {
 /// `label` from changes already worked out.
 pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> String {
     if all.is_empty() { return tr("Edit").to_string(); }
+    if let Some(l) = part_label(before, after, all) { return l; }
     let shapes: Vec<&Change> = all.iter().filter(|c| c.edit.is_some()).collect();
     let is = |f: &dyn Fn(&ShapeEdit) -> bool| -> Vec<&Change> { shapes.iter().copied().filter(|c| c.edit.as_ref().is_some_and(f)).collect() };
     let count_or = |v: &[&Change], one: &dyn Fn(&Change) -> String, verb_n: &'static str, verb_one: &'static str| -> String {

@@ -28,7 +28,7 @@ pub struct PieceJob {
 /// All operations stay in every part, so operation numbers in messages and moves match the operation list; the parts
 /// that are not theirs just have no shapes.
 pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
-    let expanded = crate::arrays::expand(data);
+    let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
     let ids: Vec<i64> = data.ops.iter().filter(|o| is_piece_op(o)).map(|o| o.id).collect();
     if ids.is_empty() { return (data.clone(), vec![]); }
@@ -85,6 +85,8 @@ pub fn generate_parts_cached(
     cache: &crate::toolpath::Cache,
     cancel: &crate::toolpath::Cancel,
 ) -> Result<Vec<PartOutput>, crate::toolpath::GenError> {
+    // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
+    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() { return Err(crate::toolpath::GenError::Failed(e)); }
     let (main, pieces) = split(data);
     let ids: Vec<usize> = pieces.iter().map(|p| p.op_index).collect();
     let mut out_main = crate::toolpath::generate_cached(&main, units, cache, cancel)?;

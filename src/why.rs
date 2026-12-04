@@ -8,7 +8,10 @@ use std::collections::BTreeSet;
 
 pub type Reason = Option<&'static str>;
 
-fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a { d.loops.iter().filter(|l| sel.contains(&l.id)) }
+/// The selected shapes: top-level shapes and shapes of Parts (which share the id space).
+fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
+    d.loops.iter().chain(d.parts.iter().flat_map(|p| p.loops.iter())).filter(|l| sel.contains(&l.id))
+}
 
 fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
     picked(d, sel).any(|l| d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)))
@@ -84,6 +87,7 @@ pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reas
             if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve) && !picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
                 return Some(n_("Select a closed outline: this operation cuts inside one"));
             }
+            if kind == OpKind::Inlay { if let Some(r) = crate::parts::inlay_refused(d, sel) { return Some(r); } }
         }
     }
     compatible_cutter(d, kind)

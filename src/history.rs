@@ -1,7 +1,7 @@
 //! Undo and redo: snapshots of the project, each tagged with the part of it the edit touched, so the toolbar can step
 //! back through drawing changes only while the Edit menu steps back through everything.
 use crate::backdrop::Backdrop;
-use crate::model::{Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, ProjectData, Relief, ShapeGroup, Stock, Tool};
+use crate::model::{Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData, Relief, ShapeGroup, Stock, Tool};
 
 /// Which part of the project an edit touched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,9 +25,10 @@ pub struct Entry {
     pub label: Option<String>,
 }
 
-/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the backdrop and the 3D model.
+/// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the Parts and their instances, the
+/// backdrop and the 3D model.
 /// The shape-id counter (`sid`) is not here: undo never lowers it, so it is not part of the drawing's undo scope.
-type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Option<Backdrop>, &'a Option<Relief>);
+type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Vec<PartDef>, &'a Vec<PartInstance>, &'a Option<Backdrop>, &'a Option<Relief>);
 /// The rest of the project: stock, job, machine, operations, cutters, clamps, notes and the last-used operation id.
 type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a String, &'a i64);
 
@@ -36,8 +37,8 @@ type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'
 /// not an undo step of its own and undo leaves them as they are. `sid`, the shape-id counter, is the same: it is never lowered by undo
 /// and is not part of either undo scope.
 fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
-    ((loops, groups, layers, active_layer, arrays, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes, oid))
+    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
+    ((loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes, oid))
 }
 
 /// Whether two projects have the same drawing (the fields `parts` puts in the drawing).
@@ -52,13 +53,15 @@ pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b
 /// two pictures, so a new field does not compile until it is placed.
 pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     use crate::fingerprint::Fp;
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
+    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid: _ } = d;
     let mut a = Fp::default();
     a.value(loops);
     a.value(groups);
     a.value(layers);
     a.value(active_layer);
     a.value(arrays);
+    a.value(parts);
+    a.value(instances);
     match backdrop {
         None => a.u64(0),
         Some(Backdrop { name, x, y, w, aspect, opacity, visible, locked, img }) => {
@@ -194,11 +197,12 @@ impl History {
 /// `parts` compares. Every field is named (no `..`), so a new field of `ProjectData` does not compile until it is placed. `sid`,
 /// the shape-id counter, is not restored: it only ever grows, so undo does not lower it (ids are never handed out again).
 pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = snap;
+    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = snap;
     // Ids are never handed out again: undo does not lower the counter, even when it puts back the shapes it counted.
     cur.sid = cur.sid.max(sid);
     if kind != Kind::Project {
         cur.loops = loops; cur.groups = groups; cur.layers = layers; cur.active_layer = active_layer; cur.arrays = arrays;
+        cur.parts = parts; cur.instances = instances;
         cur.backdrop = backdrop; cur.relief = relief;
     }
     if kind != Kind::Drawing {
