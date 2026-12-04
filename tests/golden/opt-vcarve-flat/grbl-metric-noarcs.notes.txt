@@ -1,3 +1,3 @@
+Op 1: The flat end mill clears the reachable floor first.
 Op 1: Effective V-carve depth limit: 2 mm.
-Op 1: The flat end mill clears the reachable floor.
 Op 1: the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.

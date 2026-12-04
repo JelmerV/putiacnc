@@ -941,20 +941,11 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         let hov_tab = editing_tabs.and_then(|id| hover_w.and_then(|w| hovered_tab(app, id, w)));
         for (k, o) in d.ops.iter().enumerate() {
             if !o.p.tabs || !matches!(o.p.kind, putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside | putiacnc_core::opkind::OpKind::Online) { continue; }
-            // manual tabs follow their shapes; automatic ones sit at their evenly spaced positions
-            let items: Vec<Option<([f64; 2], [f64; 2])>> = match o.p.tab_pts.as_ref() {
-                Some(v) => v.iter().map(|t| shapes::tab_resolve(&d.loops, o.id, t)).collect(),
-                None => {
-                    // where the generated toolpath really leaves the tabs; an estimate while it is being regenerated
-                    let spots: Vec<[f64; 2]> = match app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) {
-                        Some(out) => out.tab_marks.iter().filter(|m| m.op == k).map(|m| m.mid).collect(),
-                        None => shapes::auto_tab_points(&d.loops, o.id, o.p.tab_n.unwrap_or(4.0).round().max(1.0) as usize),
-                    };
-                    spots.into_iter().map(|t| {
-                        d.loops.iter().filter(|l| l.uses_operation(o.id)).filter_map(|l| shapes::nearest_on_loop(l, t)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|n| (n.0, n.2))
-                    }).collect()
-                }
-            };
+            // manual tabs follow their shapes; automatic ones sit where the generated toolpath really leaves them (an estimate while it is
+            // being regenerated); the copies of live arrays have theirs too, each on its own copy
+            let marks: Option<Vec<[f64; 2]>> = app.tp.state.output.as_ref().filter(|_| !app.gen_stale())
+                .map(|out| out.tab_marks.iter().filter(|m| m.op == k).map(|m| m.mid).collect());
+            let items = putiacnc_core::arrays::tab_spots(d, k, marks.as_deref());
             let editing = editing_tabs == Some(o.id);
             let col = op_color(k, dark);
             let half = o.p.tab_w.unwrap_or(5.0) / 2.0;

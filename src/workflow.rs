@@ -64,7 +64,7 @@ pub fn step_for(of: StepOf, now: Step) -> Option<Step> {
     (want != now).then_some(want)
 }
 
-/// Whether toolpaths are generated in `step` (`Design` pauses generation, from phase 4).
+/// Whether `step` needs toolpath generation without waiting for idle time.
 pub fn generates(step: Step) -> bool { step != Step::Design }
 
 /// The side panels `step` has: (left, right). The user's toggles can hide one of these, never show another.

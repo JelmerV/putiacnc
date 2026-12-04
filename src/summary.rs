@@ -183,13 +183,12 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
             if o.p.kind == OpKind::Relief {
                 if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t); } }
                 if !o.p.f_off { add(&o.p.tool); }
-            } else if let Some(t) = o.p.flat_mill().filter(|_| o.p.vcarve_wall_stock() > 0.0) {
+            } else if let Some(t) = o.p.flat_mill() {
                 if out.moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t); }
                 add(&o.p.tool);
             } else {
                 add(&o.p.tool);
                 if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) { if let Some(t) = &o.p.tool2 { add(t); } }
-                if let Some(t) = o.p.flat_mill() { add(t); }
                 if o.p.kind == OpKind::Pocket { if let Some(t) = &o.p.rest { add(t); } }
             }
         }

@@ -16,6 +16,7 @@ mod msg;
 mod nest;
 mod canvas;
 mod cleanup;
+mod clipboard;
 mod combine;
 mod boxgen;
 mod corners;
@@ -161,7 +162,11 @@ impl App {
 impl eframe::App for App {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] { [0.0, 0.0, 0.0, 0.0] }
 
-    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) { wmstate::apply(raw_input); csd::tab_hook(ctx, raw_input); }
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        wmstate::apply(raw_input);
+        csd::tab_hook(ctx, raw_input);
+        clipboard::forward_shortcut(ctx, raw_input);
+    }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if self.ui.gl_info.is_empty() { if let Some(gl) = frame.gl() { self.ui.gl_info = about::gl_summary(gl); if self.scenes.print_version_info { eprintln!("{}", about::version_info(ctx, &self.ui.gl_info)); } } }
@@ -269,8 +274,6 @@ impl App {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(self.ui.theme.view()))
             .show(ctx, |ui| if preview { view3d::preview(ui, self) } else { canvas::canvas(ui, self); if !split { view3d::warm_gl(ui, self); } });
-        // the drawing alone on screen: the 3D view is made ready in the background, so that opening it is quick
-        if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
         csd::edges(ctx);
         self.ui.show_op_advanced = widgets::op_advanced(ctx);
         panels::confirm_dialog(ctx, self);
@@ -320,23 +323,13 @@ impl App {
         }
         boxgen::dialog(ctx, self);
         text::dialog(ctx, self);
-        if let Some(act) = trace::dialog(ctx, &mut self.tools.trace) {
-            match act {
-                trace::Action::Error(e) => self.say(app::Level::Error, e),
-                trace::Action::Place { imp, name, origin } => {
-                    self.tools.place_origin = origin;
-                    self.place_import(imp, name);
-                    self.tools.place_origin = None;
-                }
-            }
+        if let Some(trace::Action::Place { imp, name, origin }) = trace::dialog(ctx, &mut self.tools.trace) {
+            self.tools.place_origin = origin;
+            self.place_import(imp, name);
+            self.tools.place_origin = None;
         }
-        if let Some(act) = imagechoice::dialog(ctx, &mut self.tools.pic) {
-            match act {
-                imagechoice::Action::Error(e) => self.say(app::Level::Error, e),
-                imagechoice::Action::Pick(imagechoice::Pick::Trace, path) => self.import_trace(&path, None),
-                imagechoice::Action::Pick(imagechoice::Pick::Backdrop, path) => { self.place_backdrop(&path); }
-                imagechoice::Action::Pick(imagechoice::Pick::Photo, path) => self.import_picture_photo(&path),
-            }
+        if let Some((pick, picture)) = imagechoice::dialog(ctx, &mut self.tools.pic) {
+            self.finish_picture_import(pick, picture);
         }
         prefwin::dialog(ctx, self);
         canvas::scale_dialog(ctx, self);
@@ -368,12 +361,10 @@ impl App {
         self.poll_checks();
         self.poll_generation();
         self.poll_export();
-        // Design pauses generation (`workflow::generates`); entering Operations or Export, or exporting, starts it at once
-        if self.tp.state.gen_pending && !busy && self.wants_toolpaths() {
-            self.start_generation();
-        }
+        self.schedule_generation(ctx, busy);
+        if !self.ui.shows_3d() { view3d::prepare(self, ctx); }
 
-        let title = format!("{}{} - PutiaCNC", self.doc.file().name, if self.doc.dirty() { " *" } else { "" });
+        let title = format!("{}{} - PutiaCNC", self.file_name(), if self.doc.dirty() { " *" } else { "" });
         if title != self.ui.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.ui.last_title = title;

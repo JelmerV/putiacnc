@@ -17,7 +17,7 @@ pub enum ActionId {
     Export, SetupSheet, ToolLibrary, Machines, Recover,
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
-    Undo, Redo, History, SelectAll, Duplicate, Delete, Rename, Group, Ungroup,
+    Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
     MakePart, EditPart, MakeUnique, BreakShapes, SkipCut,
     // Draw
     ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
@@ -132,7 +132,7 @@ fn selection_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
 }
 fn sheet_why(a: &App) -> Option<String> {
-    // paused in Design: the click starts the toolpath
+    // The click can start generation before the idle delay in Design.
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
     some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
 }
@@ -199,6 +199,7 @@ pub static ACTIONS: &[Action] = &[
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
+    act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
     act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (putiacnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
         // the object list is in the left panel, which `Export` does not have

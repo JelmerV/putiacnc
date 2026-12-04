@@ -338,7 +338,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut preset_update: Option<putiacnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
     let mut changed = false;
-    let mut name_changed = false;
     let mut open_tools = false;
     // the speed unit the tool library window shows (feeds in the custom feeds block follow it)
     let spd = app.tool_speed();
@@ -436,19 +435,9 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let App { doc, canvas: crate::app::CanvasState { tab_edit, overlays: crate::app::Overlays { clamps: show_clamps, .. }, solo_op, .. }, ui: crate::app::Chrome { collapsed, op_sel, prefs, .. }, .. } = app;
         let presets = prefs.operation_presets.clone();
         if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) { drawing_warnings_card(ui, found); }
-        if !ops && !in_ops {
-        ui.horizontal(|ui| {
-            if !crate::widgets::sidebar_header(ui, "project", tr("Project")) { return; }
-            let w = (ui.available_width() - 11.0).max(80.0);
-            let mut name = doc.file().name.clone();
-            name_changed = ui.add(egui::TextEdit::singleline(&mut name).font(egui::TextStyle::Heading).desired_width(w)).changed();
-            if name_changed { doc.set_name(&name); }
-        });
-        }
         if in_ops { edit_in_design = machine_stock_chip(ui, doc.data(), &mach_name); }
         if !ops && !in_ops {
         // ---- machine -----------------------------------------------------------------
-        ui.separator();
         if crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
         ui.horizontal(|ui| {
             let mw = (ui.available_width() - 10.0).max(80.0);
@@ -1387,7 +1376,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     });
                     // on a line of its own, so it wraps instead of running out of the card
                     if p.tool2.is_none() && p.flat.is_some() { ui.weak(tr("No flat end mill is chosen under \"Clear with\": the V-bit cuts the floor too.")); }
-                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth: the end mill only cuts the floor below it.")); }
+                    else if p.tool2.is_some() && p.flat.is_none() { ui.weak(tr("Set a flat depth to use the clearing tool.")); }
                 }
                 let clearing_tool = opkind::clearing_tool(p, &tools);
                 if let (true, Some(tool)) = (opkind::visible(k, Setting::FlatPass, p, &tools), clearing_tool) {
@@ -1515,7 +1504,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     adv
                 };
                 if row_on(p, Setting::FlatStock, &tools, adv) {
-                    let tip = tr("Sideways stock left at the flat floor edge. A positive value runs the end mill first so the V-bit can finish the walls. The end mill still cuts to the flat depth.");
+                    let tip = tr("Sideways stock the end mill leaves for the V-bit to finish along the sloped walls.");
                     let mut stock = p.vcarve_wall_stock();
                     ui.horizontal(|ui| {
                         let label = tr("Wall stock");
@@ -1822,7 +1811,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let all_hidden = others.iter().all(|x| app.doc.data().hidden_ops.contains(x));
             app.doc.set_hidden_ops(if all_hidden { vec![] } else { others });
         } else { app.doc.toggle_hidden_op(id); }
-        app.tp.state.gen_pending = true;
     }
     // a saved preset replaces one of the same name, and the operation it was saved from is linked to it
     if let Some((id,p))=saved_preset{

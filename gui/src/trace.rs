@@ -1,6 +1,7 @@
 //! Import Bitmap: a picture is traced into closed shapes (see `putiacnc_core::bitmap`). The dialog shows the picture
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use crate::imagechoice::Picture;
+use putiacnc_core::i18n::{tr, tr_n};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use putiacnc_core::bitmap::{Bitmap, Mode, Opts};
@@ -25,7 +26,6 @@ pub struct TraceTool {
     pub job: Option<Job<Traced>>,
     /// When the running trace started: the busy sign over the preview only shows once the wait is long enough to notice.
     pub started: Option<std::time::Instant>,
-    pub err: Option<String>,
     /// The settings to remember for next time (see `Settings::trace`).
     pub remember: Option<Opts>,
     /// Tracing a picture that is also the backdrop: its (x, y, width in mm). The shapes then land exactly on it, so the width is not free.
@@ -33,28 +33,22 @@ pub struct TraceTool {
 }
 
 impl TraceTool {
-    pub fn load(&mut self, path: &str, stock: (f64, f64), saved: Option<Opts>) {
-        match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| Bitmap::load(&b)) {
-            Ok(bm) => {
-                self.name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "bitmap".into());
-                // a good starting size: as large as fits in 80% of the stock
-                let aspect = bm.h as f64 / bm.w as f64;
-                let w = (stock.0 * 0.8).min(stock.1 * 0.8 / aspect);
-                // the settings of last time, but the size is fitted to this picture
-                self.opts = Opts { width_mm: (w * 10.0).round() / 10.0, ..saved.unwrap_or_default() };
-                self.bm = Some(Arc::new(bm));
-                self.tex = None;
-                self.result = None;
-                self.job = None; self.started = None; // an answer still on its way for the previous picture is dropped
-                self.dirty = true;
-                self.err = None;
-                self.link = None;
-                self.open = true;
-            }
-            Err(e) => self.err = Some(tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])),
-        }
+    pub fn load(&mut self, picture: &Picture, stock: (f64, f64), saved: Option<Opts>) -> Result<(), String> {
+        let bm = Bitmap::load(&picture.bytes)?;
+        // Keep the last settings and size the picture to fit in 80% of the stock.
+        let aspect = bm.h as f64 / bm.w as f64;
+        let w = (stock.0 * 0.8).min(stock.1 * 0.8 / aspect);
+        self.name.clone_from(&picture.name);
+        self.opts = Opts { width_mm: (w * 10.0).round() / 10.0, ..saved.unwrap_or_default() };
+        self.bm = Some(Arc::new(bm));
+        self.tex = None;
+        self.result = None;
+        self.job = None; self.started = None; // an answer still on its way for the previous picture is dropped
+        self.dirty = true;
+        self.link = None;
+        self.open = true;
+        Ok(())
     }
-    pub fn take_error(&mut self) -> Option<String> { self.err.take() }
 
     /// A trace is running or waiting to start: what is shown does not match the settings yet.
     pub fn working(&self) -> bool { self.dirty || self.job.is_some() }
@@ -80,12 +74,10 @@ impl TraceTool {
 }
 
 pub enum Action {
-    Error(String),
     Place { imp: Imported, name: String, origin: Option<[f64; 2]> },
 }
 
 pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
-    if let Some(e) = t.take_error() { return Some(Action::Error(e)); }
     if !t.open { return None; }
     let (mut place, mut cancel) = (false, false);
     {

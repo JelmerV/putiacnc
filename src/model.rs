@@ -536,7 +536,7 @@ pub struct Operation {
 impl OpParams {
     /// The operation's second tool: the flat end mill of an inlay or relief (`tool2`), or the cleanup cutter of a pocket (`rest`).
     pub fn second_tool(&self) -> Option<&str> { if self.kind == OpKind::Pocket { self.rest.as_deref() } else { self.tool2.as_deref() } }
-    /// The flat end mill of a V-carve with a flat depth ("Clear with"): it cuts the floor, so it is a second tool of the operation.
+    /// The flat end mill of a V-carve with a flat depth ("Clear with"): it roughs the carve before the V-bit.
     pub fn flat_mill(&self) -> Option<&str> { if self.kind == OpKind::VCarve && self.flat.is_some_and(|f| f > 1e-6) { self.tool2.as_deref() } else { None } }
     /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
     /// while older projects keep using the smaller of the operation and tool limits.
@@ -582,8 +582,8 @@ pub struct OpParams {
     /// Manually placed holding tabs. `Some` = manual placement, `None` = evenly spaced tabs (`tabN`).
     /// Each tab is anchored to a shape, so it follows when the shape is moved or resized.
     #[serde(default, rename = "tabPts", skip_serializing_if = "Option::is_none")] pub tab_pts: Option<Vec<TabPt>>,
-    /// V-carve: the depth of a flat floor. The V-bit carves only the sloped band along the edges down to it, and the flat end mill in `tool2`
-    /// clears the floor inside at that depth (without `tool2` this is just a cap on the depth).
+    /// V-carve: the depth of a flat floor. The end mill in `tool2` roughs
+    /// wherever it fits, then the V-bit carves the slopes and the rest of the floor.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub flat: Option<f64>,
     /// V-carve flat end mill: maximum depth per clearing pass in mm, capped by the tool's limit.
     #[serde(default, rename = "flatPass", skip_serializing_if = "Option::is_none")] pub flat_pass: Option<f64>,

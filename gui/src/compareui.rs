@@ -103,7 +103,7 @@ mod tests {
         assert!(texts.iter().any(|t| t.contains("depth")), "{texts:?}");
         assert!(texts.iter().any(|t| t.starts_with("Operations reordered")), "{texts:?}");
         // saving makes it the new reference
-        a.write_project();
+        a.save();
         assert!(changes(&a.doc).is_empty());
         let _ = std::fs::remove_file(&path);
     }

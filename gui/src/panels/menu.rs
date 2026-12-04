@@ -73,7 +73,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             open(ui, 200.0);
             for id in [A::Undo, A::Redo, A::History] { app.menu_item(ui, id); }
             ui.separator();
-            for id in [A::SelectAll, A::Duplicate, A::Delete] { app.menu_item(ui, id); }
+            for id in [A::SelectAll, A::Duplicate, A::PasteArtwork, A::Delete] { app.menu_item(ui, id); }
             ui.separator();
             for id in [A::Group, A::Ungroup] { app.menu_item(ui, id); }
             ui.separator();
