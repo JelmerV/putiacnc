@@ -12,7 +12,7 @@ pub struct Preset {pub name:String,pub params:OpParams,pub tools:Vec<Tool>}
 pub fn supported(kind:OpKind)->bool{matches!(kind, OpKind::Outside|OpKind::Inside|OpKind::Online|OpKind::Pocket|OpKind::Drill|OpKind::VCarve|OpKind::Draw)}
 
 /// The settings of an operation that belong to its project, not to a preset: they are never compared, copied or overwritten.
-fn reusable(p:&OpParams)->OpParams{let mut p=p.clone();p.tab_pts=None;p.piece=None;p.surf=false;p.pause=None;p.preset=None;p}
+fn reusable(p:&OpParams)->OpParams{let mut p=p.clone();p.tab_pts=None;p.piece=None;p.surf=false;p.pause=None;p.preset=None;p.layers=vec![];p}
 
 /// The cutter fields of a set of settings.
 fn tool_ids(p:&mut OpParams)->impl Iterator<Item=&mut String>{std::iter::once(&mut p.tool).chain(p.tool2.iter_mut()).chain(p.rest.iter_mut())}
@@ -89,7 +89,7 @@ impl Preset {
  pub fn reapply(&self,d:&mut ProjectData,id:i64)->bool{
   let Some(mut p)=self.settings_for(d) else { return false };
   let Some(op)=d.ops.iter_mut().find(|o|o.id==id) else { return false };
-  p.tab_pts=op.p.tab_pts.clone();p.piece=op.p.piece.clone();p.surf=op.p.surf;p.pause=op.p.pause.clone();
+  p.tab_pts=op.p.tab_pts.clone();p.piece=op.p.piece.clone();p.surf=op.p.surf;p.pause=op.p.pause.clone();p.layers=op.p.layers.clone();
   let changed=op.p!=p;op.p=p;changed
  }
 }

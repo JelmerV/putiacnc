@@ -660,6 +660,10 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
             let main_stock = d.stock.clone();
             let pstatus = putiacnc_core::op_presets::status(&d.ops[i], &presets, d);
+            // the layers, for cutting a whole layer (phase 11): id and name
+            let layer_names: Vec<(i64, String)> = d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
+            // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
+            let by_layer: Vec<u64> = if d.ops[i].p.layers.is_empty() { vec![] } else { d.loops.iter().filter(|l| !l.uses_operation(id) && d.op_cuts(&d.ops[i], l)).map(|l| l.id).collect() };
             let o = &mut d.ops[i];
             // one card with the header: the same colour all round, flat where the two meet
             let card_col = if card_hdr.1 { card_hdr.2 } else { card_hdr.2.gamma_multiply(0.66) };
@@ -677,7 +681,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                 if opkind::shows(p.kind, Setting::Shapes, p) {
                     rec(Setting::Shapes);
                     let all = || loops.iter().chain(features.iter().copied());
-                    let mine = all().filter(|l| l.uses_operation(id)).count();
+                    let mine = all().filter(|l| l.uses_operation(id)).count() + by_layer.len();
                     let shared = all().filter(|l|l.uses_operation(id) && l.ops.len()>1).count();
                     let to_add = all().any(|l| sel.contains(&l.id) && !l.uses_operation(id));
                     let to_remove = all().any(|l| sel.contains(&l.id) && l.uses_operation(id));
@@ -688,7 +692,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         ui.menu_button(tr("Edit shapes…"), |ui| {
                             ui.set_width(270.0);
                             if ui.add_enabled(mine > 0, egui::Button::new(tr("Select operation shapes"))).on_disabled_hover_text(tr("This operation has no shapes yet")).clicked() {
-                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).collect(); ui.close_menu();
+                                *sel = all().filter(|l| l.uses_operation(id)).map(|l| l.id).chain(by_layer.iter().copied()).collect(); ui.close_menu();
                             }
                             ui.separator();
                             for (label, enabled, action) in [
@@ -700,7 +704,30 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                             }
                             ui.weak(tr("Adding shapes keeps their links to other operations. Removing or replacing affects only this operation."));
                             ui.weak(tr("Shift-click shapes in the drawing to adjust the selection."));
+                            ui.separator();
+                            // operations by layer: everything on a ticked layer is cut too, also what is drawn on it later
+                            ui.menu_button(tr("Cut whole layers"), |ui| {
+                                for (lid, name) in &layer_names {
+                                    let mut on = p.layers.contains(lid);
+                                    if ui.checkbox(&mut on, name.as_str()).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
+                                        if on { p.layers.push(*lid); p.layers.sort_unstable(); } else { p.layers.retain(|x| x != lid); }
+                                        changed = true;
+                                    }
+                                }
+                            });
                         });
+                    }); });
+                }
+                if opkind::shows(p.kind, Setting::Layers, p) {
+                    rec(Setting::Layers);
+                    ui.push_id(("by_layer", id), |ui| { ui.horizontal_wrapped(|ui| {
+                        ui.weak(tr("Also cuts layers:")).on_hover_text(tr("Every shape on these layers is cut by this operation, once, whether it is linked or not"));
+                        let mut gone = None;
+                        for lid in p.layers.iter() {
+                            let name = layer_names.iter().find(|(x, _)| x == lid).map(|(_, n)| n.clone()).unwrap_or_else(|| tr("(deleted layer)").to_string());
+                            if ui.small_button(format!("{name} ×")).on_hover_text(tr("Stop cutting this layer (shapes linked by hand stay)")).clicked() { gone = Some(*lid); }
+                        }
+                        if let Some(g) = gone { p.layers.retain(|x| *x != g); changed = true; }
                     }); });
                 }
                 let sp = ui.spacing().item_spacing.x;

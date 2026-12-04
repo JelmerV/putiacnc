@@ -32,7 +32,9 @@ changes the project inside a drawing function, it probably belongs in core.
   never saved.
 - **One expansion** (`expand`): live arrays and Parts become plain shapes before anything cuts them. `expand::for_cutting` (and
   `cutting`) gives the project as it is cut: array copies, the shapes of every instance that is not skipped, and the Part tabs of
-  manual-tab operations, with no array, Part or instance left. `expand::for_display` gives the synthetic shapes the canvas draws and
+  manual-tab operations, with no array, Part or instance left. An operation that cuts whole layers (`OpParams.layers`) is linked
+  there to every shape on them, once, so the generator only ever reads links; `ProjectData::cut_by` and `op_cuts` answer "which
+  operations cut this shape" the same way for the window. `expand::for_display` gives the synthetic shapes the canvas draws and
   picks, each with its provenance (`ShapeRef`: the source shape, the instance, the array cell, skipped). Generation, the checks, the
   pieces, the setup sheet and the stale-operation test all go through `for_cutting`, so the strategies, the posts and the readers never
   see a Part or an array (`tests/independence.rs` checks this).
@@ -77,7 +79,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `model` | The data structures above, with serde defaults for keys a file leaves out. |
 | `shapes` | Making and changing shapes, per-operation defaults, `add_operation` / `add_inlay`, `GroupCopies` (fresh group ids when copying), tabs bookkeeping. |
 | `arrays` | Live grid arrays (Array and copy → Grid): copies in columns and rows, each in the same operations as its original, with spacing, row and column shifts and mirroring. Only the originals are in the drawing (the shapes and instances whose `arr` is the array's id); the copies are made by `expand` when needed, so a change to an original reaches every copy. `cells` and `place` lay the grid out, `create_for` makes an array of shapes and instances, and `flatten` turns the copies into shapes (or instances) of their own. |
-| `expand` | The one expansion of live arrays and Parts (see Data): `for_cutting` / `cutting` for everything that cuts, `for_display` for the canvas, with provenance-derived expanded ids (`expanded_id`) so adding an instance never changes the ids, cache keys or G-code of others. Idempotent; a project with neither comes back borrowed. |
+| `expand` | The one expansion of live arrays, Parts and operations by layer (see Data): `for_cutting` / `cutting` for everything that cuts, `for_display` for the canvas, with provenance-derived expanded ids (`expanded_id`) so adding an instance never changes the ids, cache keys or G-code of others. Idempotent; a project with neither comes back borrowed. |
 | `parts` | Linked Parts: the placement transform (`to_world`, `to_local`, `shape_world`, mirror first, then the turn, then the move), Make Part, duplicate, mirror and mirror-copy, Make unique, Break into shapes, moving, turning, deleting and skipping instances, picking and box selection, the in-place edit session (`edit_session`, `commit_session`, `session_ghosts`), and in Operations the features: picking a Part's shape on every instance, its start point and its manual tabs (`PartTabPt`, in the Part's millimetres). Also the inlay rule for Parts placed more than once. |
 | `ids` | Shape ids: `normalize` (renumbers `0`, reserved and repeated ids on load, for shapes, Parts, Part shapes and instances), `fresh`, `positions`, `all_ids`. |
 | `workflow` | The three steps (`Step`: Design, Operations, Export): which step an action belongs to (`step_for`), where toolpaths are generated (`generates`), which panels each step shows, and what the canvas may do in each (`canvas_policy`: moving shapes, drawing, points, tabs, start points, clamps, picking Part features). |
@@ -164,7 +166,7 @@ reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on an
 | `checkui.rs`, `osnap.rs`, `dynin.rs` | The warnings chip, list and 3D markers; object snap; typed values while drawing. |
 | `cutcues.rs` | The cut direction on the canvas: a start marker naming the operation, its kind and its direction, and arrows along its first pass (`path_cues`), for the operation hovered, selected or active, while the toolpath is up to date. |
 | `objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs` | The Objects & Parts section of the left panel; the History window; the card for several selected operations; the start marker of a profile's shape (of a Part's shape too, on the instance it was picked on). |
-| `layers.rs` | The Layers section of the left panel: a name, a colour, an eye and a lock for each layer. A layer only organizes the drawing: a hidden layer's shapes are not drawn or picked, but operations still cut them. |
+| `layers.rs` | The Layers section of the left panel: a name, a colour, an eye and a lock for each layer, and the operations that cut it whole ("Cut by Profile outside"). A hidden layer's shapes are not drawn or picked, but operations still cut them. |
 | `usedby.rs` | The "Used by" line of a selection: the operations its shapes are in, to open one, take the shapes out of one operation only, or add them to another. |
 | `opdrag.rs` | Reordering operations by dragging their cards: the order changes only on drop, so one drop is one undo step. |
 | `presetui.rs` | Operation presets in the window: the presets menu (apply to the selection, delete), Save as preset… on an operation, and the line on an operation's card that says whether it still matches its preset (put the preset back, update the preset, unlink). |

@@ -1050,7 +1050,7 @@ directly to the settings table.
 | 8 | **Design step Part UX** | walkthrough and fuzz with Parts; screenshots of the list and the edit bar | L | done ([log](phase-8-design-parts.md)) | |
 | 9 | **Operations step Part UX** | the end-to-end GUI and simulation test; screenshots | M | done ([log](phase-9-operations-parts.md)) | |
 | 10 | **Polish** | CI and `shot-sweep.py` clean; no missing translations or tips | S–M | done ([log](phase-10-polish.md)) | |
-| 11 | **Operations by layer (optional)** | `opt-layer-op`; no existing golden changed | M | open (may move to the next sprint) | |
+| 11 | **Operations by layer (optional)** | `opt-layer-op`; no existing golden changed | M | done ([log](phase-11-layer-ops.md)) | |
 
 S is about one session, M two or three, L more.
 

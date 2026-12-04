@@ -5,7 +5,8 @@
 //! an array, the placement of an instance, `parts::shape_world` for winding, start points and shape metadata):
 //! - [`for_cutting`] (the generator, the checks, the pieces, the setup sheet, the cache keys): a skipped instance, and every array
 //!   copy of one, makes no shape and no tab; a hidden instance, shape or layer is cut as usual. A project with no live array, no
-//!   instance and no Part comes back borrowed and unchanged, and the result has none left, so expanding twice is expanding once.
+//!   instance, no Part and no operation by layer comes back borrowed and unchanged, and the result has none left (a shape on an
+//!   operation's layers is linked to it, and the operation's `layers` emptied), so expanding twice is expanding once.
 //! - [`for_display`] (the 2D canvas): the synthetic shapes only, a skipped instance included and marked (`ShapeRef::skipped`), a
 //!   hidden instance, shape or layer left out.
 //!
@@ -68,8 +69,11 @@ fn unique(seen: &mut HashSet<u64>, mut id: u64) -> u64 {
 
 /// Nothing to expand: no live array, no instance, no Part.
 fn plain(d: &ProjectData) -> bool {
-    d.arrays.is_empty() && d.instances.is_empty() && d.parts.is_empty() && !d.loops.iter().any(|l| l.arr.is_some())
+    d.arrays.is_empty() && d.instances.is_empty() && d.parts.is_empty() && !d.loops.iter().any(|l| l.arr.is_some()) && !by_layer(d)
 }
+
+/// Whether an operation cuts by layer (`OpParams.layers`).
+fn by_layer(d: &ProjectData) -> bool { d.ops.iter().any(|o| !o.p.layers.is_empty()) }
 
 /// The joint bounding box of a live array's originals on the stock: its shapes and its instances. The pitch and the mirror centre
 /// of the cells come from it.
@@ -160,6 +164,15 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
             e.loops.push(l);
             if provenance { prov.push(r); }
         }
+    }
+    // operations by layer: each shape on an operation's layers (array copies and Part shapes included, hidden layers too) is cut by
+    // it, once, as if it were linked; the copy then holds the links only, so expanding it again changes nothing
+    if by_layer(d) {
+        for l in e.loops.iter_mut() {
+            let layer = d.layer_of(l);
+            for o in d.ops.iter().filter(|o| o.p.layers.contains(&layer)) { l.add_operation(o.id); }
+        }
+        for o in e.ops.iter_mut() { o.p.layers.clear(); }
     }
     for l in e.loops.iter_mut() { l.arr = None; }
     e.arrays.clear();
@@ -295,6 +308,48 @@ mod tests {
             let k = e.provenance.iter().position(|q| q == r).unwrap();
             assert_eq!((&x.loops[k].pts, x.loops[k].start, x.loops[k].id), (&l.pts, l.start, l.id));
         }
+    }
+
+    #[test]
+    fn an_operation_cuts_every_shape_on_its_layers_once_hidden_layers_and_part_shapes_included() {
+        let (mut d, prof, pocket) = project();
+        d.layers.push(crate::model::Layer { id: 7, name: "Cut out".into(), color: String::new(), hidden: true, locked: false });
+        // a new shape on the layer, linked to nothing; the circle on it and linked to the profile; the Part's inner rectangle on it
+        let mut extra = new_rect([250.0, 10.0], [280.0, 40.0], 0.0, 0);
+        extra.id = d.sid + 1;
+        d.sid += 1;
+        extra.lay = Some(7);
+        d.loops.push(extra);
+        let circle = 0; // the Part took the rectangles: the circle is the only top-level shape left
+        d.loops[circle].lay = Some(7);
+        let inner = d.parts[0].loops.iter().position(|l| l.uses_operation(pocket)).unwrap();
+        d.parts[0].loops[inner].lay = Some(7);
+        let before = cutting(&d).loops.iter().filter(|l| l.uses_operation(prof)).count();
+        d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.layers = vec![7];
+        let x = cutting(&d);
+        // the profile now also cuts the new shape and the three placed inner rectangles; the circle stays one shape, linked once
+        assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), before + 1 + 3);
+        assert!(x.loops.iter().all(|l| l.ops.iter().filter(|&&o| o == prof).count() <= 1));
+        assert!(x.ops.iter().all(|o| o.p.layers.is_empty()), "the expansion holds links only");
+        assert!(matches!(cutting(&x), Cow::Borrowed(_)), "expanding twice is expanding once");
+        // the project itself is not changed, and says who cuts what
+        assert!(!d.loops.last().unwrap().uses_operation(prof));
+        assert_eq!(d.cut_by(d.loops.last().unwrap()), vec![prof]);
+        assert_eq!(d.cut_by(&d.loops[circle]), vec![prof]);
+        assert_eq!(d.cut_by(&d.parts[0].loops[inner]), vec![prof, pocket]);
+        assert_eq!(d.ops_cutting_layer(7).len(), 1);
+        // deleting the layer moves its shapes to the first layer and the profile stops cutting it
+        let mut gone = d.clone();
+        assert!(gone.remove_layer(7) && !gone.remove_layer(0));
+        assert!(gone.ops.iter().all(|o| o.p.layers.is_empty()) && gone.parts[0].loops[inner].lay.is_none());
+        assert!(gone.cut_by(gone.loops.last().unwrap()).is_empty());
+        // a plain project with an operation by layer is expanded too (nothing else would add the links)
+        let mut p = blank_project().data;
+        p.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        crate::ids::normalize(&mut p);
+        add_operation(&mut p, &BTreeSet::new(), OpKind::Outside);
+        p.ops[0].p.layers = vec![0];
+        assert!(cutting(&p).loops[0].uses_operation(p.ops[0].id), "layer 0 is the first layer");
     }
 
     #[test]

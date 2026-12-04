@@ -139,6 +139,12 @@ impl ProjectData {
         let id = l.lay.unwrap_or(0);
         if id == 0 || self.layers.iter().any(|x| x.id == id) { id } else { 0 }
     }
+    /// Whether operation `o` cuts shape `l`: linked to it, or on one of its layers (`OpParams.layers`).
+    pub fn op_cuts(&self, o: &Operation, l: &LoopData) -> bool { l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l))) }
+    /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
+    pub fn cut_by(&self, l: &LoopData) -> Vec<i64> { self.ops.iter().filter(|o| self.op_cuts(o, l)).map(|o| o.id).collect() }
+    /// The layers operation `id` cuts by (empty when it has none, or is not there).
+    pub fn op_layers(&self, id: i64) -> &[i64] { self.ops.iter().find(|o| o.id == id).map(|o| o.p.layers.as_slice()).unwrap_or(&[]) }
     pub fn layer_hidden(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.hidden) }
     pub fn layer_locked(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.locked) }
     /// Hidden by its own eye in the object list or by its layer's.
@@ -157,6 +163,18 @@ impl ProjectData {
         self.layers.push(Layer { id, name: name.to_string(), color: String::new(), hidden: false, locked: false });
         id
     }
+    /// Deletes layer `id` (never the first): its shapes, Part shapes included, move to the first layer, and the operations that cut
+    /// it stop cutting it (a later layer that gets the same id is not cut by them). True when it was there.
+    pub fn remove_layer(&mut self, id: i64) -> bool {
+        if id == 0 || !self.layers.iter().any(|x| x.id == id) { return false; }
+        for l in self.loops.iter_mut().chain(self.parts.iter_mut().flat_map(|p| p.loops.iter_mut())).filter(|l| l.lay == Some(id)) { l.lay = None; }
+        for o in &mut self.ops { o.p.layers.retain(|x| *x != id); }
+        self.layers.retain(|x| x.id != id);
+        if self.active_layer == id { self.active_layer = 0; }
+        true
+    }
+    /// The operations that cut layer `id` as a whole, in the order of the operation list.
+    pub fn ops_cutting_layer(&self, id: i64) -> Vec<&Operation> { self.ops.iter().filter(|o| o.p.layers.contains(&id)).collect() }
 }
 
 /// A rectangle on the table, in mm from the stock's lower-left corner, standing `height` mm above the stock top.
@@ -633,6 +651,9 @@ pub struct OpParams {
     /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
     /// operation's own, and `op_presets::status` says whether they still match the preset.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
+    /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
+    /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<i64>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

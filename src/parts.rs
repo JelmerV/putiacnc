@@ -291,12 +291,12 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
     let mut out = Vec::new();
     for o in d.ops.iter().filter(|o| matches!(o.p.kind, OpKind::Inlay | OpKind::Plug)) {
         let op = crate::objects::operation_name(o);
-        if let Some(p) = d.parts.iter().find(|p| p.loops.iter().any(|l| l.uses_operation(o.id)) && cut_instances(d, p.id) > 1) {
+        if let Some(p) = d.parts.iter().find(|p| p.loops.iter().any(|l| d.op_cuts(o, l)) && cut_instances(d, p.id) > 1) {
             out.push(tr_f("{op}: inlay on part '{part}' ({n} instances): break the instances into shapes first (right-click → Break into shapes).",
                 &[("op", &op), ("part", &p.name), ("n", &cut_instances(d, p.id))]));
             continue;
         }
-        let arrays: BTreeSet<i64> = d.loops.iter().filter(|l| l.uses_operation(o.id)).filter_map(|l| l.arr).collect();
+        let arrays: BTreeSet<i64> = d.loops.iter().filter(|l| d.op_cuts(o, l)).filter_map(|l| l.arr).collect();
         if let Some(g) = d.arrays.iter().find(|g| arrays.contains(&g.id) && g.cell_count() > 1) {
             out.push(tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())]));
         }

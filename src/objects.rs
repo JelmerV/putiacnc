@@ -128,7 +128,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
             let n = numbered.get(&unit[0]).copied().unwrap_or(0).max(1);
             (k.clone(), format!("{k} {n}"))
         };
-        let ops = d.ops.iter().map(|o| o.id).filter(|id| loops.iter().any(|l| l.uses_operation(*id))).collect();
+        let ops = d.ops.iter().filter(|o| loops.iter().any(|l| d.op_cuts(o, l))).map(|o| o.id).collect();
         Some(Row {
             shapes: unit.clone(), named: own.is_some(), label: own.unwrap_or(fallback), kind,
             hidden: loops.iter().all(|l| l.hide), locked: loops.iter().all(|l| l.lock),
@@ -146,7 +146,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
     for p in &d.parts {
         let insts: Vec<&crate::model::PartInstance> = d.instances.iter().filter(|i| i.part == p.id).collect();
         if insts.is_empty() { continue; }
-        let ops: Vec<i64> = d.ops.iter().map(|o| o.id).filter(|id| p.loops.iter().any(|l| l.uses_operation(*id))).collect();
+        let ops: Vec<i64> = d.ops.iter().filter(|o| p.loops.iter().any(|l| d.op_cuts(o, l))).map(|o| o.id).collect();
         out.push(Row {
             shapes: insts.iter().map(|i| i.id).collect(), label: p.name.clone(), named: true,
             kind: crate::i18n::tr_n(insts.len() as u64, "Part · {n} instance", "Part · {n} instances"),

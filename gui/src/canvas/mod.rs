@@ -764,7 +764,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     if app.canvas.overlays.badges && d.loops.len() <= 600 {
         let boxes: Vec<Option<(Vec<usize>, Rect)>> = d.loops.iter().map(|l| {
             if d.shape_hidden(l) { return None; }
-            let k:Vec<usize>=d.ops.iter().enumerate().filter(|(_,o)|l.uses_operation(o.id)).map(|(k,_)|k).collect();
+            let k:Vec<usize>=d.ops.iter().enumerate().filter(|(_,o)|d.op_cuts(o,l)).map(|(k,_)|k).collect();
             if k.is_empty(){return None;}
             let b = shapes::bbox(l)?;
             Some((k, Rect::from_two_pos(to_s([b[0], b[1]]), to_s([b[2], b[3]]))))
@@ -811,14 +811,14 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
             if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) { continue; }
             let preferred = app.canvas.solo_op.unwrap_or(d.act);
-            let opi = d.ops.iter().position(|o| o.id == preferred && shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| shape.uses_operation(o.id)));
+            let opi = d.ops.iter().position(|o| o.id == preferred && d.op_cuts(o, shape)).or_else(|| d.ops.iter().position(|o| d.op_cuts(o, shape)));
             let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
             let base = if app.doc.selection().contains(&r.shape) || r.instance.is_some_and(|i| app.doc.selection().contains(&i)) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
-            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !shape.uses_operation(id)) { 0.12 } else { 1.0 };
+            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, shape))) { 0.12 } else { 1.0 };
             // in Operations a placed Part's shapes are features to pick: drawn like shapes, lit by the operation under the pointer
             let feature = policy.features && r.instance.is_some() && r.cell.is_none();
-            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && shape.uses_operation(id)))
-                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && shape.uses_operation(o.id)));
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, shape)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, shape)));
             let base = hot_op.map_or(base, |k| op_color(k, dark));
             let strength = if hot_op.is_some() || feature { 1.0 } else { 0.55 };
             let col = base.gamma_multiply(strength * solo_fade * if r.skipped { 0.45 } else { 1.0 });
@@ -1342,17 +1342,17 @@ fn draw_shapes_mesh(
         let to_s = |p: [f64; 2]| view.w2s(p);
         for (i, l) in d.loops.iter().enumerate() {
             if d.shape_hidden(l) { continue; }
-            let opi = d.ops.iter().position(|o| o.id == preferred && l.uses_operation(o.id))
-                .or_else(|| d.ops.iter().position(|o| l.uses_operation(o.id)));
+            let opi = d.ops.iter().position(|o| o.id == preferred && d.op_cuts(o, l))
+                .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, l)));
             let selected = app.doc.selection().contains(&l.id);
             let layer_col = if opi.is_none() {
                 d.layers.iter().find(|x| x.id == d.layer_of(l)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2]))
             } else { None };
             let col = if selected { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
             let faded = preview_dimming && app.dimmed_by_preview(i);
-            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !l.uses_operation(id)) { 0.12 } else { 1.0 };
-            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && l.uses_operation(id)))
-                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && l.uses_operation(o.id)));
+            let solo_fade = if app.canvas.solo_op.is_some_and(|id| !d.ops.iter().any(|o| o.id == id && d.op_cuts(o, l))) { 0.12 } else { 1.0 };
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && d.op_cuts(o, l)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && d.op_cuts(o, l)));
             let hot = hot_op.is_some() || listed.contains(&l.id);
             let col = if let Some(k) = hot_op { op_color(k, dark) } else if hot { th.accent } else if faded { col.gamma_multiply(0.3 * solo_fade) } else { col.gamma_multiply(solo_fade) };
             if shapes::is_point(l) {

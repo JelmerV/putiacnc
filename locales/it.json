@@ -2552,5 +2552,15 @@
   "Select a placed part first": "Seleziona prima un componente inserito",
   "Select one placed part": "Seleziona un solo componente inserito",
   "A part cannot hold another part: select shapes only": "Un componente non può contenerne un altro: seleziona solo forme",
-  "Shapes you need more than once can be a part: select them and press Ctrl+Shift+P. Duplicate, mirror or array the part, and double-click any copy to change them all at once. In Operations a click on a part picks that shape on every copy, so an operation, its tabs and its start point are set once for all of them.": "Le forme che ti servono più volte possono diventare un componente: selezionale e premi Ctrl+Shift+P. Duplica, specchia o metti in serie il componente, e fai doppio clic su una copia qualsiasi per cambiarle tutte insieme. In Lavorazioni un clic su un componente sceglie quella forma su ogni copia, così una lavorazione, i suoi ponticelli e il punto di inizio si impostano una volta per tutte."
+  "Shapes you need more than once can be a part: select them and press Ctrl+Shift+P. Duplicate, mirror or array the part, and double-click any copy to change them all at once. In Operations a click on a part picks that shape on every copy, so an operation, its tabs and its start point are set once for all of them.": "Le forme che ti servono più volte possono diventare un componente: selezionale e premi Ctrl+Shift+P. Duplica, specchia o metti in serie il componente, e fai doppio clic su una copia qualsiasi per cambiarle tutte insieme. In Lavorazioni un clic su un componente sceglie quella forma su ogni copia, così una lavorazione, i suoi ponticelli e il punto di inizio si impostano una volta per tutte.",
+  "Cut whole layers": "Lavora interi livelli",
+  "Cut every shape on this layer, also the ones drawn on it later": "Lavora ogni forma di questo livello, anche quelle disegnate in seguito",
+  "Also cuts layers:": "Lavora anche i livelli:",
+  "Every shape on these layers is cut by this operation, once, whether it is linked or not": "Ogni forma di questi livelli viene lavorata da questa lavorazione, una sola volta, che sia collegata o no",
+  "(deleted layer)": "(livello eliminato)",
+  "Stop cutting this layer (shapes linked by hand stay)": "Smetti di lavorare questo livello (le forme collegate a mano restano)",
+  "Cut by {ops}": "Lavorato da {ops}",
+  "These operations cut every shape on this layer, also the ones drawn on it later": "Queste lavorazioni lavorano ogni forma di questo livello, anche quelle disegnate in seguito",
+  "{name} (by layer)": "{name} (per livello)",
+  "Open this operation. It cuts the layer these shapes are on: move them to another layer, or untick the layer on the operation, to stop it": "Apri questa lavorazione. Lavora il livello su cui stanno queste forme: per fermarla, spostale su un altro livello o togli la spunta al livello nella lavorazione"
 }

@@ -28,6 +28,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   - The operation cards count every placement ("4 shapes").
   - Deleting an instance says what each operation keeps.
   - With *Arrange* on, a click picks the whole instance.
+- **Operations by layer**: an operation can cut whole layers (Edit shapes… → *Cut whole layers* on its card). Everything on a ticked
+  layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
+  cut once. The Layers list says which operations cut each layer.
 
 ### Changed
 
