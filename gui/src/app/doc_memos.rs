@@ -46,12 +46,14 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
     // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
     let insts: Vec<&putiacnc_core::model::PartInstance> = data.instances.iter().filter(|i| sel.contains(&i.id)).collect();
-    let valid_sel_count = picked.len() + insts.len();
+    // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
+    let features = data.parts.iter().flat_map(|p| p.loops.iter()).filter(|l| sel.contains(&l.id)).count();
+    let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = putiacnc_core::parts::selection_bbox(data, sel);
     let locked = picked.iter().any(|l| loop_locked_ref_in(data, l)) || insts.iter().any(|i| i.lock);
     let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
     let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).chain(insts.iter().filter(|i| i.hide).map(|i| i.id)).collect();
-    let obj_count = ProjectData::object_count(picked.iter().copied()) + insts.len();
+    let obj_count = ProjectData::object_count(picked.iter().copied()) + insts.len() + features;
     let single_unit = if obj_count == 1 {
         let sel_vec: Vec<u64> = sel.iter().copied().collect();
         let unit = putiacnc_core::selection::unit_of(data, &sel_vec);

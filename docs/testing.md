@@ -127,6 +127,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_HIDE=left,right,machine,toolpaths` | Hides the side panels, the machine area outline, or the toolpath lines (any mix). |
 | `PUTIACNC_SELECT=1,4,7` / `PUTIACNC_SELECT_ALL` / `PUTIACNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PUTIACNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
+| `PUTIACNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |
 | `PUTIACNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
 | `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PUTIACNC_ALIGN` opens Align without changing the selection; `PUTIACNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
 | `PUTIACNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |

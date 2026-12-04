@@ -393,6 +393,13 @@ impl Document {
             .or_else(|| crate::parts::pick_instance(d, p, tol))
     }
 
+    /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
+    pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+        let d = &self.file.data;
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
+            .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
+    }
+
     /// Shape ids belonging to the same text or user group as `seed`.
     pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> { crate::selection::unit_of(&self.file.data, seed) }
 

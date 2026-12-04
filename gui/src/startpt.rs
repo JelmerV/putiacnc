@@ -6,32 +6,55 @@
 use crate::app::{App, Mode, View};
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use putiacnc_core::i18n::tr;
-use putiacnc_core::shapes;
+use putiacnc_core::model::LoopData;
+use putiacnc_core::{parts, shapes};
 
 const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 
-/// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile.
+/// The instance a selected Part feature shows its start marker on: the one it was picked on, else the first shown instance of its
+/// Part. `None` for a top-level shape.
+pub fn instance_of(app: &App, id: u64) -> Option<u64> {
+    let d = app.doc.data();
+    let part = parts::part_of_shape(d, id)?.id;
+    let shown = |i: &&putiacnc_core::model::PartInstance| i.part == part && !i.hide;
+    app.canvas.feature_inst.and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k)).or_else(|| d.instances.iter().find(shown)).map(|i| i.id)
+}
+
+/// The shape `id` as it lies on the stock: a top-level shape, or a Part's shape as the instance [`instance_of`] gives places it.
+fn placed(app: &App, id: u64) -> Option<LoopData> {
+    let d = app.doc.data();
+    match d.loops.iter().find(|l| l.id == id) {
+        Some(l) => Some(l.clone()),
+        None => parts::feature_world(d, id, instance_of(app, id)?),
+    }
+}
+
+/// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile. A selected feature of a placed
+/// Part has one too (on one instance; the start is the Part's, so every instance starts there).
 pub fn target(app: &App) -> Option<u64> {
     if app.canvas.mode != Mode::Select || app.doc.selection().len() != 1 || app.canvas.node_edit.is_some() || app.canvas.tab_edit.is_some() { return None; }
     let id = *app.doc.selection().iter().next()?;
     let d = app.doc.data();
-    let l = d.loops.iter().find(|l| l.id == id)?;
-    if !l.closed() || l.pt.is_some() || app.loop_locked(id) || d.shape_hidden(l) { return None; }
+    let l = match d.loops.iter().find(|l| l.id == id) {
+        Some(l) => { if app.loop_locked(id) || d.shape_hidden(l) { return None; } l.clone() }
+        None => placed(app, id)?,
+    };
+    if !l.closed() || l.pt.is_some() { return None; }
     d.ops.iter().any(|o| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).then_some(id)
 }
 
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
 pub fn position(app: &App, id: u64) -> Option<[f64; 2]> {
     let d = app.doc.data();
-    let l = d.loops.iter().find(|l| l.id == id)?;
-    if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(l, f)) { return Some(p); }
+    let l = placed(app, id)?;
+    if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(&l, f)) { return Some(p); }
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
     let plunge = app.tp.state.output.as_ref().and_then(|out| {
         out.moves.iter().filter(|m| ops.contains(&m.op) && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6)
-            .map(|m| ([m.to[0], m.to[1]], shapes::dist_to_loop(l, [m.to[0], m.to[1]])))
+            .map(|m| ([m.to[0], m.to[1]], shapes::dist_to_loop(&l, [m.to[0], m.to[1]])))
             .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p)
     });
-    match plunge { Some(p) => shapes::fraction_at(l, p).map(|(_, q)| q), None => shapes::point_at_fraction(l, 0.0) }
+    match plunge { Some(p) => shapes::fraction_at(&l, p).map(|(_, q)| q), None => shapes::point_at_fraction(&l, 0.0) }
 }
 
 /// The start marker under screen point `p`, if there is one there.
@@ -40,19 +63,27 @@ pub fn hit(app: &App, view: &View, p: Pos2) -> Option<u64> {
     (view.w2s(position(app, id)?).distance(p) <= 10.0).then_some(id)
 }
 
-/// Slides the start of shape `i` to the point of its outline nearest to `w` (one undo step per drag). Returns `true` when changed.
-pub fn drag_to(doc: &mut crate::app::Document, id: u64, w: [f64; 2]) -> bool {
-    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else { return false };
+/// Slides the start of shape `id` to the point of its outline nearest to `w` (one undo step per drag). A Part's shape is slid on
+/// instance `inst` and the start is kept in the Part. Returns `true` when changed.
+pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f64; 2]) -> bool {
+    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else {
+        let Some(inst) = inst else { return false };
+        return doc.edit_continuous(None, |d| { parts::set_feature_start(d, id, inst, w); }).1.any();
+    };
     let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else { return false };
     if doc.data().loops[i].start.is_some_and(|s| (s - f).abs() < 1e-6) { return false; }
     doc.edit_continuous(None, |d| d.loops[i].start = Some(f)).1.any()
 }
 
-/// Puts the start of shape `i` back to automatic. Returns `true` when changed.
+/// Puts the start of shape `id` (top-level or a Part's) back to automatic. Returns `true` when changed.
 pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
-    let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else { return false };
-    if doc.data().loops[i].start.is_none() { return false; }
-    doc.edit(None, |d| d.loops[i].start = None).1.any()
+    match doc.data().loops.iter().position(|l| l.id == id) {
+        Some(i) => { if doc.data().loops[i].start.is_none() { return false; } doc.edit(None, |d| d.loops[i].start = None).1.any() }
+        None => {
+            let set = doc.data().parts.iter().flat_map(|p| p.loops.iter()).any(|l| l.id == id && l.start.is_some());
+            set && doc.edit(None, |d| { parts::reset_feature_start(d, id); }).1.any()
+        }
+    }
 }
 
 /// The marker, and while it is dragged or hovered the travel into the start and the first stretch of the cut from it.
@@ -63,7 +94,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
     let dragging = matches!(app.canvas.drag, crate::app::Drag::Start { .. });
     let hot = dragging || hover.is_some_and(|h| h.distance(s) <= 10.0);
     if hot { entry_preview(painter, view, app, id, p, accent); }
-    let started = app.doc.data().loops.iter().find(|l| l.id == id).is_some_and(|l| l.start.is_some());
+    let started = placed(app, id).is_some_and(|l| l.start.is_some());
     let fill = if started { accent } else { Color32::WHITE };
     let ink = if started { Color32::WHITE } else { accent };
     painter.circle_filled(s, if hot { 9.0 } else { 7.5 }, fill);
@@ -82,7 +113,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
 fn entry_preview(painter: &egui::Painter, view: &View, app: &App, id: u64, p: [f64; 2], accent: Color32) {
     let Some(out) = app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) else { return };
     let d = app.doc.data();
-    let Some(l) = d.loops.iter().find(|l| l.id == id) else { return };
+    let Some(l) = placed(app, id) else { return };
     let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
     let Some(k) = out.moves.iter().enumerate()
         .filter(|(_, m)| ops.contains(&m.op) && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6)
@@ -133,8 +164,8 @@ mod tests {
         let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         // drag to a point beside the middle of the bottom edge: the start lands on the edge
         let n = a.doc.history().undo.len();
-        drag_to(&mut a.doc, id, [(b[0] + b[2]) / 2.0, b[1] - 5.0]);
-        drag_to(&mut a.doc, id, [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0]);
+        drag_to(&mut a.doc, id, None, [(b[0] + b[2]) / 2.0, b[1] - 5.0]);
+        drag_to(&mut a.doc, id, None, [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0]);
         let p = position(&a, id).unwrap();
         assert!((p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6, "{p:?}");
         assert_eq!(a.doc.history().undo.len(), n + 1, "one drag is one undo step");

@@ -399,7 +399,10 @@ impl App {
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
     pub fn loop_hidden(&self, id: u64) -> bool { self.doc.loop_hidden(id) }
     /// The shape under a point of the drawing, hidden layers left out.
-    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> { self.doc.pick_shape(p, tol) }
+    /// The shape under `p`: in Operations (without Arrange) a placed Part gives its feature, elsewhere the whole instance.
+    pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
+        if self.ui.canvas_policy().features { self.doc.pick_feature(p, tol) } else { self.doc.pick_shape(p, tol) }
+    }
 
     pub fn add_loop(&mut self, mut l: putiacnc_core::model::LoopData) {
         l.lay = self.new_shape_layer();

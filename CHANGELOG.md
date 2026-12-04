@@ -21,6 +21,13 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   - The object list becomes *Objects & Parts*: each Part with its instances, and a scissors toggle to leave one out of the cut
     (*Skip cutting*).
   - *Make unique* gives an instance its own copy of the Part. *Break into shapes* turns it back into plain shapes.
+- **Parts in the Operations step**:
+  - A click on a placed Part picks its feature, the Part's shape on every instance at once ("Part feature · 3 instances").
+  - Adding an operation, editing an operation's shapes, dragging the start point and placing manual tabs then apply to every
+    instance, mirrored and turned ones included.
+  - The operation cards count every placement ("4 shapes").
+  - Deleting an instance says what each operation keeps.
+  - With *Arrange* on, a click picks the whole instance.
 
 ### Changed
 

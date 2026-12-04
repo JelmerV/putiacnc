@@ -98,6 +98,14 @@ impl Default for ShapeOptions {
     }
 }
 
+/// A manual holding tab: one of the operation's own (`OpParams.tab_pts`, by index), or one a Part holds (`PartDef.tabs`), which every
+/// instance of the Part shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabRef {
+    Own(usize),
+    Part { part: u64, index: usize },
+}
+
 pub struct CanvasState {
     // View & layout
     pub scale: f32,
@@ -134,7 +142,7 @@ pub struct CanvasState {
     pub measure: Vec<[f64; 2]>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
     pub tab_edit: Option<i64>,
-    pub tab_drag: Option<usize>,
+    pub tab_drag: Option<TabRef>,
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<u64>,
     pub node_sel: BTreeSet<usize>,
@@ -168,6 +176,8 @@ pub struct CanvasState {
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
     /// The in-place Part editor, when it is open (`app::part_edit`).
     pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
+    /// The instance a Part feature was last picked on in Operations: its start marker and tabs are dragged there.
+    pub feature_inst: Option<u64>,
 }
 
 impl Default for CanvasState {
@@ -216,6 +226,7 @@ impl Default for CanvasState {
             overlays: Overlays::default(),
             relief_tex: None,
             part_edit: None,
+            feature_inst: None,
             backdrop_tex: None,
         }
     }

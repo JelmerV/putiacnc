@@ -10,7 +10,14 @@ impl App {
     /// Delete, as the Del key, the Edit menu and the selection's menu ask for it: asks first when operations use the shapes.
     pub fn request_delete(&mut self) {
         if self.doc.selection().is_empty() { return; }
-        if deps::impact(self.doc.data(), self.doc.selection()).is_empty() { self.delete_selection(); } else { self.ui.delete_ask = Some(self.doc.selection().clone()); }
+        let d = self.doc.data();
+        // a Part's shape belongs to every instance: it is deleted in the Part editor, not here
+        if d.parts.iter().flat_map(|p| p.loops.iter()).any(|l| self.doc.selection().contains(&l.id)) {
+            self.ui.note = Some(tr("A part's shape is deleted in the part editor: double-click an instance in Design").into());
+            return;
+        }
+        let quiet = deps::impact(d, self.doc.selection()).is_empty() && deps::instance_impact(d, self.doc.selection()).is_empty();
+        if quiet { self.delete_selection(); } else { self.ui.delete_ask = Some(self.doc.selection().clone()); }
     }
 }
 
@@ -24,6 +31,8 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &
     // the question is about this selection: another one ends it
     if &asked != doc.selection() { *delete_ask = None; return None; }
     let impacts = deps::impact(doc.data(), &asked);
+    // placed Parts: what each operation keeps of the Part's instances (a Part's shapes stay in the Part, so there is no detach here)
+    let placed = deps::instance_impact(doc.data(), &asked);
     let (enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
     let mut detach: Option<i64> = None;
     let (mut delete, mut keep) = (enter, esc);
@@ -37,7 +46,7 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &
         let shown = if rows.len() > 4 { format!("{}, …", rows[..4].join(", ")) } else { rows.join(", ") };
         ui.add(egui::Label::new(egui::RichText::new(shown).strong()).wrap(true));
         ui.add_space(4.0);
-        if impacts.is_empty() {
+        if impacts.is_empty() && placed.is_empty() {
             ui.label(tr("No operation uses them any more."));
         } else {
             ui.label(tr("These operations cut them:"));
@@ -48,6 +57,10 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &
                     let text = im.text();
                     if im.emptied() { ui.colored_label(warn, format!("• {text}")); } else { ui.label(format!("• {text}")); }
                     if ui.button(tr("Detach from this operation")).on_hover_text(tr("Keep the shapes, but take them out of this operation only; other operations keep them")).clicked() { detach = Some(im.op); }
+                    ui.end_row();
+                }
+                for text in &placed {
+                    ui.label(format!("• {text}"));
                     ui.end_row();
                 }
             });
@@ -61,7 +74,9 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &
     }));
     let mut act = None;
     if let Some(op) = detach {
-        let (detached, c) = doc.edit(None, |d| deps::detach(d, &asked, op));
+        // only the top-level shapes: detaching an instance would take the shape out of its Part, on every instance
+        let shapes: std::collections::BTreeSet<u64> = asked.iter().copied().filter(|id| doc.data().loops.iter().any(|l| l.id == *id)).collect();
+        let (detached, c) = doc.edit(None, |d| deps::detach(d, &shapes, op));
         if detached && c.any() { act = Some(DelAction::Detached); }
     }
     if delete { *delete_ask = None; return Some(DelAction::Delete); }
@@ -132,5 +147,28 @@ mod tests {
         });
         assert_eq!(a.doc.data().loops.len(), 1);
         assert_eq!(a.doc.data().loops[0].id, rect, "Enter deletes the selected circle everywhere, the rectangle stays");
+    }
+
+    #[test]
+    fn deleting_an_instance_says_what_the_operations_keep_and_a_part_shape_is_left_to_the_part_editor() {
+        let mut a = app();
+        let all: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.doc.set_selection(all);
+        a.make_part_from_selection();
+        let first = a.selected_instance().unwrap();
+        a.duplicate_selection();
+        let second = a.selected_instance().unwrap();
+        a.doc.set_selection([second].into_iter().collect());
+        a.request_delete();
+        assert_eq!(a.ui.delete_ask, Some(a.doc.selection().clone()), "the profile loses an instance: asked first");
+        assert_eq!(deps::instance_impact(a.doc.data(), a.doc.selection()), vec!["Profile outside loses 1 instance (1 remain)".to_string()]);
+        a.ui.delete_ask = None;
+        // a feature of the Part (picked in Operations) is not deleted: the note says where
+        let shape = a.doc.data().parts[0].loops[0].id;
+        a.doc.set_selection([shape].into_iter().collect());
+        a.request_delete();
+        assert!(a.ui.delete_ask.is_none() && a.ui.note.as_deref().is_some_and(|n| n.contains("part editor")));
+        assert_eq!(a.doc.data().parts[0].loops.len(), 2);
+        let _ = first;
     }
 }

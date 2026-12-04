@@ -15,7 +15,7 @@ operation cards ask a settings table in the core. Live grid arrays (#19) and Par
 for manufacturing and `expand::for_display` for 2D display/picking). Operations by layer, the LightBurn way, is an optional last
 phase.
 
-**Status: phases 0–5 done and on `main` (phases 0–1: #50; phase 2: #55; phases 3–4: #59, which replaced the stacked #57 and #58; phase 5: #60); phases 6 (#63), 7 (#64) and 8 (stacked on them) done, in review; phase 9 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
+**Status: phases 0–5 done and on `main` (phases 0–1: #50; phase 2: #55; phases 3–4: #59, which replaced the stacked #57 and #58; phase 5: #60); phases 6 (#63), 7 (#64), 8 (#65) and 9 (stacked on them) done, in review; phase 10 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
 section is each phase session's work list.
 
 Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
@@ -35,12 +35,12 @@ Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 | 5: cards ask the core | `OpKind`; `src/opkind.rs` settings table (including `Setting::Corners`); the card asks it; defaults in the core | [#60](https://github.com/JelmerV/putiacnc/pull/60) | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | done ([log](phase-5-cards.md)) |
 | 6: mirror-copy | `shapes::mirror_copy_selection`, placed beside the original; menu, right-click and palette actions | [#63](https://github.com/JelmerV/putiacnc/pull/63) | unit and simulation tests; goldens unchanged | done ([log](phase-6-mirror-copy.md)) |
 | 7: core parts | `PartDef`, `PartInstance` (`mirror`, `skip`), `PartTabPt` (auto-vs-manual rules), `src/parts.rs`, `src/expand.rs` (`for_cutting` + `for_display` sharing transform core, provenance expanded ids, idempotent), `SelItem`, `inlay_conflicts` + 1-instance inlay rules | [#64](https://github.com/JelmerV/putiacnc/pull/64) | unit, cache-reuse, atomic-undo, cut-vs-display, simulation, `verify`, `crosscheck` and `independence` tests; existing goldens byte-identical; new `parts` case | done ([log](phase-7-parts.md)) |
-| 8: design part UX | Make Part (`Ctrl+Shift+P`), Convert to Part, Duplicate/Mirror-copy/Array/Nest of instances, `Objects & Parts` with Skip cutting, Make unique, Break into shapes, in-place Part edit mode | | walkthrough and fuzz with Parts; `scenes_matches_testing_docs`; screenshots | done ([log](phase-8-design-parts.md)) |
-| 9: operations part UX | Cross-instance picking and highlight, attach and detach, shared tabs and start points on turned and mirrored instances, hover links, delete warnings | | end-to-end GUI and simulation test; screenshots | open |
+| 8: design part UX | Make Part (`Ctrl+Shift+P`), Convert to Part, Duplicate/Mirror-copy/Array/Nest of instances, `Objects & Parts` with Skip cutting, Make unique, Break into shapes, in-place Part edit mode | [#65](https://github.com/JelmerV/putiacnc/pull/65) | walkthrough and fuzz with Parts; `scenes_matches_testing_docs`; screenshots | done ([log](phase-8-design-parts.md)) |
+| 9: operations part UX | Cross-instance picking and highlight, attach and detach, shared tabs and start points on turned and mirrored instances, hover links, delete warnings | | end-to-end GUI and simulation test; screenshots | done ([log](phase-9-operations-parts.md)) |
 | 10: polish | Narrow header (`☰` below about 760 px, one row down to 680 px, Italian), the tour, palette and shortcuts complete, Italian translations, full sweep, `audit`, `fuzz`, `ARCHITECTURE.md` | | CI and `shot-sweep.py` clean; no missing translations or tips | open |
 | 11: operations by layer (optional) | `OpParams.layers`: an operation also cuts everything on its layers; the Layers list and card row in `Operations` | | `opt-layer-op`; no existing golden changed | open (may move to the next sprint) |
 
-Next: phase 9 (Parts in the Operations step).
+Next: phase 10 (polish).
 
 ## Decisions
 

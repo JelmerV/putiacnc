@@ -173,7 +173,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let (shift,alt)=(modifiers.shift,modifiers.alt);
     let cycle_pick=alt || modifiers.ctrl;
     let tol = 6.0 / app.canvas.scale as f64;
-    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|app.doc.data().loops.iter().find(|l| l.id == h)).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
+    let hover_ids=if app.canvas.mode==Mode::Select && matches!(app.canvas.drag,Drag::None) {hover_w.and_then(|p|app.pick_shape(p,tol)).and_then(|h|{let d=app.doc.data();d.loops.iter().chain(d.parts.iter().flat_map(|p|p.loops.iter())).find(|l| l.id == h)}).map(|l|l.ops.clone()).unwrap_or_default()} else {vec![]};
     crate::hoverlink::shape(&ctx,hover_ids);
     let hover_ops=crate::hoverlink::ids(&ctx);
     let hover_op=crate::hoverlink::hovered_operation(&ctx);
@@ -254,7 +254,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| app.doc.selection().contains(&b.0).cmp(&app.doc.selection().contains(&a.0))))
                         .map(|(id, _)| id);
                     let hit = edge.or_else(|| loops.iter().find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id))
-                        .or_else(|| putiacnc_core::parts::pick_instance(app.doc.data(), w, tol));
+                        .or_else(|| app.pick_shape(w, tol));
                     match hit {
                         Some(h) => {
                             if !app.doc.selection().contains(&h) { let sib = app.text_siblings(h); if !shift { app.doc.sel_mut().clear(); } app.doc.sel_mut().extend(sib); }
@@ -283,7 +283,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                 if let Some(id) = ctx.input(|i| i.pointer.press_origin()).and_then(|p| crate::startpt::hit(app, &view, p)) { app.canvas.drag = Drag::Start { id }; }
             }
             if resp.dragged_by(prim) {
-                if let (Drag::Start { id }, Some(cur)) = (&app.canvas.drag, pointer_w) { let id = *id; if crate::startpt::drag_to(&mut app.doc, id, cur) { app.after_doc_edit(); } }
+                if let (Drag::Start { id }, Some(cur)) = (&app.canvas.drag, pointer_w) { let id = *id; let inst = crate::startpt::instance_of(app, id); if crate::startpt::drag_to(&mut app.doc, id, inst, cur) { app.after_doc_edit(); } }
             }
             if resp.dragged_by(prim) {
                 if let (Drag::Resize { handle, start_bbox, grab, orig }, Some(cur)) = (&app.canvas.drag, pointer_w) {
@@ -367,7 +367,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         .filter(|l| (if end[0] < start[0] { shapes::touches_box(l, r) } else { shapes::inside_box(l, r) }) && !d.shape_hidden(l) && !d.shape_locked(l))
                         .map(|l| l.id).collect();
                     app.doc.sel_mut().extend(boxed);
-                    let insts = putiacnc_core::parts::instances_in_box(app.doc.data(), r, end[0] < start[0]);
+                    // placed Parts: whole instances, or in Operations their features
+                    let insts = if policy.features { putiacnc_core::parts::features_in_box(app.doc.data(), r, end[0] < start[0]) } else { putiacnc_core::parts::instances_in_box(app.doc.data(), r, end[0] < start[0]) };
                     app.doc.sel_mut().extend(insts);
                     app.expand_text_selection();
                 }
@@ -380,6 +381,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     // a placed Part opens in the Part editor (Design)
                     if app.doc.data().instances.iter().any(|i| i.id == h) {
                         if policy.move_shapes { app.enter_part_edit(h); }
+                    } else if putiacnc_core::parts::part_of_shape(app.doc.data(), h).is_some() {
+                        // a Part's feature in Operations: its shape is edited in the Part editor (Design)
                     } else {
                         // placed text opens in the Text window; everything else in the node editor
                         let text = app.doc.data().loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.data().groups.iter().any(|x| x.id == *g && x.text.is_some()));
@@ -398,6 +401,10 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         app.canvas.pick_cycle = Some((w,hits,next));
                         hit
                     } else { app.canvas.pick_cycle=None; app.pick_shape(w,tol) };
+                    // a feature remembers the instance it was clicked on (its start marker and tabs are shown there)
+                    if let Some(h) = hit.filter(|_| policy.features) {
+                        if let Some((_, i)) = putiacnc_core::parts::pick_feature(app.doc.data(), w, tol).filter(|(s, _)| *s == h) { app.canvas.feature_inst = Some(i); }
+                    }
                     match hit {
                         Some(h) => {
                             if shift {
@@ -808,7 +815,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
             let base = if app.doc.selection().contains(&r.shape) || r.instance.is_some_and(|i| app.doc.selection().contains(&i)) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
             let solo_fade = if app.canvas.solo_op.is_some_and(|id| !shape.uses_operation(id)) { 0.12 } else { 1.0 };
-            let col = base.gamma_multiply(0.55 * solo_fade * if r.skipped { 0.45 } else { 1.0 });
+            // in Operations a placed Part's shapes are features to pick: drawn like shapes, lit by the operation under the pointer
+            let feature = policy.features && r.instance.is_some() && r.cell.is_none();
+            let hot_op = hover_op.and_then(|id| d.ops.iter().position(|o| o.id == id && shape.uses_operation(id)))
+                .or_else(|| d.ops.iter().position(|o| hover_ops.contains(&o.id) && shape.uses_operation(o.id)));
+            let base = hot_op.map_or(base, |k| op_color(k, dark));
+            let strength = if hot_op.is_some() || feature { 1.0 } else { 0.55 };
+            let col = base.gamma_multiply(strength * solo_fade * if r.skipped { 0.45 } else { 1.0 });
             if shapes::is_point(shape) {
                 if let Some(b) = shapes::bbox(shape) {
                     let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
@@ -821,7 +834,9 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             }
             let mut pts: Vec<Pos2> = shape.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
             if shape.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
-            if pts.len() > 1 { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
+            if pts.len() < 2 { continue; }
+            if feature && !r.skipped { painter.add(egui::Shape::line(pts, Stroke::new(if hot_op.is_some() { 2.4_f32 } else { 1.6_f32 }, col))); }
+            else { painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.4_f32, col), 5.0, 3.5)); }
         }
     }
     // the preview of the tool whose dialog is open: what it would add or change
@@ -943,10 +958,13 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let editing = editing_tabs == Some(o.id);
             let col = op_color(k, dark);
             let half = o.p.tab_w.unwrap_or(5.0) / 2.0;
-            for (ti, item) in items.iter().enumerate() {
+            // the operation's own tabs, then (manual tabs only) those its Parts hold, on every instance
+            let mut marks: Vec<(crate::app::TabRef, Option<TabSpot>)> = items.into_iter().enumerate().map(|(i, it)| (crate::app::TabRef::Own(i), it)).collect();
+            if o.p.tab_pts.is_some() { marks.extend(tabs::part_tab_marks(d, o.id).into_iter().map(|(r, q, t)| (r, Some((q, t))))); }
+            for (tref, item) in marks.iter() {
                 let Some((t, tang)) = item else { continue };
                 let (a, b) = (to_s([t[0] - tang[0] * half, t[1] - tang[1] * half]), to_s([t[0] + tang[0] * half, t[1] + tang[1] * half]));
-                let hot = editing && hov_tab == Some(ti);
+                let hot = editing && hov_tab == Some(*tref);
                 painter.line_segment([a, b], Stroke::new(if editing { 10.0_f32 } else { 9.0 }, Color32::WHITE.gamma_multiply(0.95)));
                 painter.line_segment([a, b], Stroke::new(if editing { 6.0_f32 } else { 5.5 }, if hot { th.accent } else { col }));
                 if editing { painter.circle(to_s(*t), 4.0, Color32::WHITE, Stroke::new(1.5_f32, if hot { th.accent } else { col })); }
@@ -1231,6 +1249,9 @@ fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool {
     });
     done
 }
+
+/// Where a holding tab is drawn: its point on the outline and the outline's direction there.
+type TabSpot = ([f64; 2], [f64; 2]);
 
 #[derive(Clone, PartialEq, Eq)]
 struct ShapesMeshKey {

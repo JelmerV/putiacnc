@@ -380,14 +380,7 @@ pub fn set_skip(d: &mut ProjectData, ids: &BTreeSet<u64>, skip: bool) -> bool {
 
 /// The instance under the point `p` (mm), within `tol`: the instance whose drawn shape (`expand::for_display`) is nearest, a live-array
 /// copy of an instance picking its original. Hidden instances are not drawn, so not picked.
-pub fn pick_instance(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<u64> {
-    if d.instances.is_empty() { return None; }
-    let shown = crate::expand::for_display(d);
-    let keep: Vec<usize> = shown.refs.iter().enumerate().filter(|(_, r)| r.instance.is_some()).map(|(k, _)| k).collect();
-    let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
-    let hit = shapes::pick_where(&loops, p, tol, |_| true)?;
-    shown.refs[keep[hit]].instance
-}
+pub fn pick_instance(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<u64> { pick_feature(d, p, tol).map(|(_, i)| i) }
 
 /// The instances inside (or, with `touch`, touching) the box `r` (mm), hidden and locked ones left out.
 pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<u64> {
@@ -491,6 +484,170 @@ pub fn session_ghosts(main: &ProjectData, inst: u64, sub: &ProjectData) -> Vec<L
     let mut out: Vec<LoopData> = now.loops.iter().filter(|l| !now.shape_hidden(l)).cloned().collect();
     out.extend(shown.shapes.into_iter().zip(shown.refs).filter(|(_, r)| !(r.instance == Some(inst) && r.cell.is_none())).map(|(l, _)| l));
     out
+}
+
+// ---------- Part features in the Operations step ----------
+
+/// The feature under the point `p` (mm), within `tol`: the Part shape's id and the instance it was picked on, from what is drawn
+/// (`expand::for_display`). A live-array copy of an instance picks on its original.
+pub fn pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64, u64)> {
+    if d.instances.is_empty() { return None; }
+    let shown = crate::expand::for_display(d);
+    let keep: Vec<usize> = shown.refs.iter().enumerate().filter(|(_, r)| r.instance.is_some()).map(|(k, _)| k).collect();
+    let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
+    let hit = shapes::pick_where(&loops, p, tol, |_| true)?;
+    let r = &shown.refs[keep[hit]];
+    Some((r.shape, r.instance?))
+}
+
+/// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
+pub fn features_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<u64> {
+    let mut out = BTreeSet::new();
+    for i in d.instances.iter().filter(|i| !i.hide) {
+        let Some(p) = part_of(d, i) else { continue };
+        for l in p.loops.iter().filter(|l| !d.shape_hidden(l)) {
+            let w = shape_world(i, l);
+            if if touch { shapes::touches_box(&w, r) } else { shapes::inside_box(&w, r) } { out.insert(l.id); }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The Part shapes an operation edit reaches: the Part shapes in `sel`, and every shape of the Part of an instance in `sel`.
+pub fn feature_ids(d: &ProjectData, sel: &BTreeSet<u64>) -> BTreeSet<u64> {
+    let whole: BTreeSet<u64> = d.instances.iter().filter(|i| sel.contains(&i.id)).map(|i| i.part).collect();
+    let whole = &whole;
+    d.parts.iter().flat_map(|p| p.loops.iter().filter(move |l| whole.contains(&p.id) || sel.contains(&l.id)).map(|l| l.id)).collect()
+}
+
+/// How many placements a feature has: the instances of its Part (`None` when `shape` is not a Part shape).
+pub fn feature_instances(d: &ProjectData, shape: u64) -> Option<usize> {
+    let p = part_of_shape(d, shape)?;
+    Some(d.instances.iter().filter(|i| i.part == p.id).count())
+}
+
+/// What the status bar says of a selection that holds features of placed Parts: "Part feature · 3 instances", or "2 part features ·
+/// 3 instances" (the instances of the Parts they belong to). `None` when the selection holds none.
+pub fn feature_label(d: &ProjectData, sel: &BTreeSet<u64>) -> Option<String> {
+    use crate::i18n::tr_nf;
+    let picked: Vec<u64> = d.parts.iter().filter(|p| p.loops.iter().any(|l| sel.contains(&l.id))).map(|p| p.id).collect();
+    if picked.is_empty() { return None; }
+    let k = d.parts.iter().flat_map(|p| p.loops.iter()).filter(|l| sel.contains(&l.id)).count();
+    let n = d.instances.iter().filter(|i| picked.contains(&i.part)).count();
+    Some(if k == 1 { tr_nf(n as u64, "Part feature · {n} instance", "Part feature · {n} instances", &[]) }
+        else { tr_nf(n as u64, "{k} part features · {n} instance", "{k} part features · {n} instances", &[("k", &k)]) })
+}
+
+/// The Part shape `shape` as instance `inst` places it.
+pub fn feature_world(d: &ProjectData, shape: u64, inst: u64) -> Option<LoopData> {
+    let i = instance(d, inst)?;
+    let l = part_of(d, i)?.loops.iter().find(|l| l.id == shape)?;
+    Some(shape_world(i, l))
+}
+
+/// Sets the start point of Part shape `shape` where the pointer `w` (mm) meets it on instance `inst`: the point is brought into
+/// the Part's coordinates, so every instance starts at the same place of its outline. True when changed.
+pub fn set_feature_start(d: &mut ProjectData, shape: u64, inst: u64, w: [f64; 2]) -> bool {
+    let Some(i) = instance(d, inst).cloned() else { return false };
+    let local = to_local(&i, w);
+    let Some(l) = d.parts.iter_mut().filter(|p| p.id == i.part).flat_map(|p| p.loops.iter_mut()).find(|l| l.id == shape) else { return false };
+    let Some((f, _)) = shapes::fraction_at(l, local) else { return false };
+    if l.start.is_some_and(|s| (s - f).abs() < 1e-6) { return false; }
+    l.start = Some(f);
+    true
+}
+
+/// Puts the start point of Part shape `shape` back to automatic. True when changed.
+pub fn reset_feature_start(d: &mut ProjectData, shape: u64) -> bool {
+    d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()).find(|l| l.id == shape).is_some_and(|l| l.start.take().is_some())
+}
+
+/// A manual tab of a Part, where one placement shows it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlacedTab {
+    pub part: u64,
+    /// Index into the Part's `tabs`.
+    pub index: usize,
+    pub instance: u64,
+    pub at: [f64; 2],
+}
+
+/// Every manual tab of operation `op` on Part shapes, on every shown instance.
+pub fn placed_tabs(d: &ProjectData, op: i64) -> Vec<PlacedTab> {
+    let mut out = vec![];
+    for i in d.instances.iter().filter(|i| !i.hide) {
+        let Some(p) = part_of(d, i) else { continue };
+        for (index, t) in p.tabs.iter().enumerate().filter(|(_, t)| t.op == op) {
+            let Some(l) = p.loops.iter().find(|l| l.id == t.s && l.uses_operation(op) && l.closed()) else { continue };
+            if let Some((q, _, _)) = shapes::nearest_on_loop(&shape_world(i, l), to_world(i, [t.x, t.y])) {
+                out.push(PlacedTab { part: p.id, index, instance: i.id, at: q });
+            }
+        }
+    }
+    out
+}
+
+/// The closed Part shape of operation `op` nearest to `w` on a shown instance: (shape, instance, point on it, distance).
+pub fn nearest_feature(d: &ProjectData, op: i64, w: [f64; 2]) -> Option<(u64, u64, [f64; 2], f64)> {
+    d.instances.iter().filter(|i| !i.hide).filter_map(|i| part_of(d, i).map(|p| (i, p)))
+        .flat_map(|(i, p)| p.loops.iter().filter(|l| l.uses_operation(op) && l.closed() && l.pt.is_none())
+            .filter_map(move |l| shapes::nearest_on_loop(&shape_world(i, l), w).map(|(q, dist, _)| (l.id, i.id, q, dist))))
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+}
+
+/// The local point of `shape` (of the Part instance `inst` places) nearest to world point `w`.
+fn local_on(d: &ProjectData, shape: u64, inst: u64, w: [f64; 2]) -> Option<(u64, [f64; 2])> {
+    let i = instance(d, inst)?;
+    let p = part_of(d, i)?;
+    let l = p.loops.iter().find(|l| l.id == shape)?;
+    shapes::nearest_on_loop(l, to_local(i, w)).map(|(q, _, _)| (p.id, q))
+}
+
+/// Adds a manual tab of operation `op` on Part shape `shape` where `w` meets it on instance `inst`: every instance gets it.
+pub fn add_part_tab(d: &mut ProjectData, op: i64, shape: u64, inst: u64, w: [f64; 2]) -> bool {
+    let Some((part, q)) = local_on(d, shape, inst, w) else { return false };
+    let Some(p) = d.parts.iter_mut().find(|p| p.id == part) else { return false };
+    p.tabs.push(PartTabPt { op, s: shape, x: q[0], y: q[1] });
+    true
+}
+
+/// Moves tab `index` of Part `part` to where `w` meets Part shape `shape` on instance `inst`.
+pub fn move_part_tab(d: &mut ProjectData, part: u64, index: usize, shape: u64, inst: u64, w: [f64; 2]) -> bool {
+    let Some((p_id, q)) = local_on(d, shape, inst, w) else { return false };
+    if p_id != part { return false; }
+    let Some(t) = d.parts.iter_mut().find(|p| p.id == part).and_then(|p| p.tabs.get_mut(index)) else { return false };
+    if (t.x - q[0]).abs() < 1e-9 && (t.y - q[1]).abs() < 1e-9 && t.s == shape { return false; }
+    *t = PartTabPt { op: t.op, s: shape, x: q[0], y: q[1] };
+    true
+}
+
+/// Removes tab `index` of Part `part`.
+pub fn remove_part_tab(d: &mut ProjectData, part: u64, index: usize) -> bool {
+    d.parts.iter_mut().find(|p| p.id == part).is_some_and(|p| if index < p.tabs.len() { p.tabs.remove(index); true } else { false })
+}
+
+/// The manual tabs of operation `op` that the Parts hold (one per tab, not per placement).
+pub fn part_tab_count(d: &ProjectData, op: i64) -> usize { d.parts.iter().flat_map(|p| &p.tabs).filter(|t| t.op == op).count() }
+
+/// Starts manual tabs of operation `op` on the Parts' shapes: `n` evenly spaced tabs on each closed shape the operation cuts, in the
+/// Part's own coordinates (as `shapes::auto_tabs` does for top-level shapes). True when one was added.
+pub fn seed_part_tabs(d: &mut ProjectData, op: i64, n: usize) -> bool {
+    let mut changed = false;
+    for p in &mut d.parts {
+        let new: Vec<PartTabPt> = p.loops.iter().filter(|l| l.uses_operation(op) && l.closed() && l.pt.is_none())
+            .flat_map(|l| shapes::auto_tab_points(std::slice::from_ref(l), op, n).into_iter().map(move |q| PartTabPt { op, s: l.id, x: q[0], y: q[1] }))
+            .collect();
+        changed |= !new.is_empty();
+        p.tabs.extend(new);
+    }
+    changed
+}
+
+/// Removes every manual tab of operation `op` that the Parts hold. True when one was removed.
+pub fn clear_part_tabs(d: &mut ProjectData, op: i64) -> bool {
+    let mut changed = false;
+    for p in &mut d.parts { let n = p.tabs.len(); p.tabs.retain(|t| t.op != op); changed |= n != p.tabs.len(); }
+    changed
 }
 
 #[cfg(test)]
@@ -806,4 +963,76 @@ mod tests {
         assert_eq!(c.len(), 1, "the pocket; the plug's shapes are not in the array {c:?}");
         assert!(c[0].contains("live array (3 copies)"), "{c:?}");
     }
+    #[test]
+    fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
+        let close = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6;
+        let (mut d, sel, prof, pocket) = project();
+        let (a, b) = (d.loops[0].id, d.loops[1].id);
+        // the outline is 40 x 20 about the Part's origin; the first instance sits at (30, 20) as drawn
+        let first = make_part(&mut d, &sel, "Box").unwrap();
+        let second = duplicate_instance(&mut d, first, 0.0, 100.0).unwrap();
+        // the second is mirrored and turned a quarter: local (x, y) lands at (30 - y, 120 - x)
+        { let i = d.instances.iter_mut().find(|i| i.id == second).unwrap(); i.rot_deg = 90.0; i.mirror = true; }
+        let pid = d.parts[0].id;
+
+        // picking: the feature and the instance it was picked on
+        assert_eq!(pick_feature(&d, [30.0, 10.0], 0.5), Some((a, first)));
+        assert_eq!(pick_feature(&d, [20.0, 120.0], 0.5), Some((a, second)));
+        assert_eq!(pick_instance(&d, [20.0, 120.0], 0.5), Some(second));
+        assert_eq!(feature_instances(&d, a), Some(2));
+        assert_eq!(features_in_box(&d, [0.0, 0.0, 60.0, 40.0], false), vec![a, b]);
+        assert_eq!(features_in_box(&d, [25.0, 0.0, 26.0, 40.0], true), vec![a, b], "touching");
+        assert_eq!(feature_label(&d, &BTreeSet::from([a])).as_deref(), Some("Part feature · 2 instances"));
+        assert_eq!(feature_label(&d, &BTreeSet::from([a, b])).as_deref(), Some("2 part features · 2 instances"));
+        assert_eq!(feature_label(&d, &BTreeSet::from([first])), None);
+
+        // attaching and detaching a feature edits the Part, so every instance follows
+        assert!(shapes::edit_operation_shapes(&mut d, &BTreeSet::from([a]), pocket, shapes::Membership::Add));
+        assert!(d.parts[0].loops.iter().find(|l| l.id == a).unwrap().uses_operation(pocket));
+        assert_eq!(crate::expand::cutting(&d).loops.iter().filter(|l| l.uses_operation(pocket)).count(), 4);
+        assert!(shapes::edit_operation_shapes(&mut d, &BTreeSet::from([a]), pocket, shapes::Membership::Remove));
+        assert_eq!(crate::expand::cutting(&d).loops.iter().filter(|l| l.uses_operation(pocket)).count(), 2);
+        // a new operation on a selected instance takes every shape of its Part
+        add_operation(&mut d, &BTreeSet::from([second]), OpKind::Online);
+        let online = d.oid;
+        assert!(d.parts[0].loops.iter().all(|l| l.uses_operation(online)));
+
+        // a tab placed on the second instance is held by the Part and shown on both
+        let held = d.parts[0].tabs.len();
+        assert_eq!(part_tab_count(&d, prof), held);
+        assert!(add_part_tab(&mut d, prof, a, second, [20.0, 125.0]));
+        let t = *d.parts[0].tabs.last().unwrap();
+        assert!(close([t.x, t.y], [-5.0, 10.0]), "{t:?}");
+        let shown: Vec<PlacedTab> = placed_tabs(&d, prof).into_iter().filter(|p| p.index == held).collect();
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().any(|p| p.instance == first && close(p.at, [25.0, 30.0])), "{shown:?}");
+        assert!(shown.iter().any(|p| p.instance == second && close(p.at, [20.0, 125.0])), "{shown:?}");
+        assert_eq!(nearest_feature(&d, prof, [36.0, 31.0]).map(|n| (n.0, n.1)), Some((a, first)));
+        // dragged on the first instance: it moves on both
+        assert!(move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]));
+        let t = d.parts[0].tabs[held];
+        assert!(close([t.x, t.y], [5.0, 10.0]), "{t:?}");
+        assert!(!move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]), "no change, no edit");
+        // the cut has it on every placement: the expansion turns it into a tab of each placed outline
+        let cut = crate::expand::cutting(&d);
+        assert_eq!(cut.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.as_ref().unwrap().len(), 2 * (held + 1));
+        assert!(remove_part_tab(&mut d, pid, held) && !remove_part_tab(&mut d, pid, 99));
+        // switching to manual seeds the Part's shapes; back to automatic clears them
+        assert!(clear_part_tabs(&mut d, prof));
+        assert_eq!(part_tab_count(&d, prof), 0);
+        assert!(seed_part_tabs(&mut d, prof, 4));
+        assert_eq!(part_tab_count(&d, prof), 4, "four on the outline, none on the pocket, which the profile does not cut");
+
+        // the start point, set where the pointer meets the outline on the mirrored, turned instance
+        assert!(set_feature_start(&mut d, a, second, [20.0, 125.0]));
+        let l = d.parts[0].loops.iter().find(|l| l.id == a).unwrap().clone();
+        assert!(close(shapes::point_at_fraction(&l, l.start.unwrap()).unwrap(), [-5.0, 10.0]));
+        for (inst, at) in [(first, [25.0, 30.0]), (second, [20.0, 125.0])] {
+            let w = feature_world(&d, a, inst).unwrap();
+            assert!(close(shapes::point_at_fraction(&w, w.start.unwrap()).unwrap(), at), "every instance starts at the same place of its outline");
+        }
+        assert!(!set_feature_start(&mut d, a, second, [20.0, 125.0]), "the same place: no change");
+        assert!(reset_feature_start(&mut d, a) && !reset_feature_start(&mut d, a));
+    }
+
 }

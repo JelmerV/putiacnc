@@ -1011,8 +1011,11 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     let mut from = Vec::new();
     if kind != OpKind::Relief && kind != OpKind::Photo {
         let picked = crate::ids::positions(d, sel);
-        from = picked.iter().filter_map(|&i| d.loops.get(i)).flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
+        let features = crate::parts::feature_ids(d, sel);
+        from = picked.iter().filter_map(|&i| d.loops.get(i)).chain(d.parts.iter().flat_map(|p| p.loops.iter()).filter(|l| features.contains(&l.id)))
+            .flat_map(|l| l.ops.iter().copied()).filter(|&o| o != id).collect();
         for &i in &picked { d.loops[i].add_operation(id); }
+        for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()).filter(|l| features.contains(&l.id)) { l.add_operation(id); }
     }
     d.act = id;
     Some(from)
@@ -1804,8 +1807,20 @@ pub fn edit_operation_shapes(d: &mut crate::model::ProjectData, sel: &std::colle
             _=>false,
         };
     }
+    // the features of placed Parts: the Part shapes in `sel`, and every shape of a selected instance's Part
+    let features = crate::parts::feature_ids(d, sel);
+    for l in d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()) {
+        changed |= match how {
+            Membership::Add if features.contains(&l.id) => l.add_operation(op),
+            Membership::Remove if features.contains(&l.id) => l.remove_operation(op),
+            Membership::Replace if features.contains(&l.id) => l.add_operation(op),
+            Membership::Replace => l.remove_operation(op),
+            _ => false,
+        };
+    }
     if changed {
         for o in d.ops.iter_mut().filter(|o|o.id==op) { if let Some(tabs) = &mut o.p.tab_pts { tabs.retain(|t| d.loops.iter().any(|l| l.id == t.s && l.uses_operation(o.id))); } }
+        for p in &mut d.parts { let ls = &p.loops; p.tabs.retain(|t| t.op != op || ls.iter().any(|l| l.id == t.s && l.uses_operation(op))); }
         d.act = op;
     }
     changed
