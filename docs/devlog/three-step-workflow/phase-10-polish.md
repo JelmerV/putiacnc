@@ -54,7 +54,15 @@ Parts.
 
 ## Verification
 
-VERIFY
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: clean.
+- `cargo test --locked --workspace --no-fail-fast`: 1282 passed, 15 ignored, none failed. This includes the two new list tests,
+  `tips`, `disabled_lint`, `audit`, `fuzz`, `docs_links` and the i18n tests.
+- `scripts/shot-sweep.py` (quick: light theme, 1354×640 and 1500×900, 37 states including the three new Parts states): 74 pictures,
+  "no problems found in the pictures themselves". There was no baseline to compare against: `shot-sweep/` is not in git.
+  - `ops-part-feature`: the outline is selected on all three instances, the S marker is on the first, the status bar reads "Part
+    feature · 3 instances", and the Cut out card says "4 shapes".
+- Italian header screenshots (`PUTIACNC_LANG=it`, 680×520 and 760×520, `tests/data/parts.project.json`): one row, no overlap.
+- Goldens: none changed; phase 10 touches no generation code.
 
 ## Open problems carried forward
 
