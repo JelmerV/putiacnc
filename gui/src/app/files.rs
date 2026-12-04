@@ -38,6 +38,8 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
+        // opening, starting anew or quitting closes the Part editor first, keeping its changes
+        self.finish_part_edit();
         if self.doc.dirty() { self.ui.pending = Some(a); } else { self.perform(a); }
     }
 
@@ -158,6 +160,7 @@ impl App {
     }
 
     pub fn save_as_dialog(&mut self) {
+        self.finish_part_edit();
         let name = if self.doc.file().name.trim().is_empty() { "project".to_string() } else { self.doc.file().name.trim().to_string() };
         let dir = if self.doc.path().is_empty() { crate::prefs::existing_dir(&self.ui.prefs.dir_project) } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) };
         self.spawn_dialog(DlgKind::SaveAs, move || {
@@ -169,6 +172,8 @@ impl App {
 
     /// Save to the current path, asking for one if the project has none yet.
     pub fn save(&mut self) {
+        // the file holds the whole project: an open Part editor is closed (and its changes kept) first
+        self.finish_part_edit();
         if self.doc.path().trim().is_empty() { self.save_as_dialog(); } else { self.write_project(); }
     }
 

@@ -142,7 +142,7 @@ impl App {
             if self.doc.selection().is_empty() { self.doc.set_selection(kept.into_iter().collect()); return; }
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| shapes::delete_shapes(d, &sel));
+        self.edit(None, |d| { shapes::delete_shapes(d, &sel); putiacnc_core::parts::delete_instances(d, &sel); });
         self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
         self.close_tool_windows();
@@ -239,7 +239,8 @@ impl App {
                 l.grp = l.grp.and_then(|g| *text_copies.entry(g).or_insert_with(|| shapes::copy_text_group(d, g)));
                 new.push((orig, l));
             }
-            let mut fresh = std::collections::BTreeSet::new();
+            // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
+            let mut fresh: std::collections::BTreeSet<u64> = putiacnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0).into_iter().collect();
             for (orig, mut l) in new {
                 let to = putiacnc_core::ids::fresh(d);
                 l.id = to;
@@ -339,6 +340,7 @@ impl App {
         self.edit(Some(label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
             shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
+            putiacnc_core::parts::mirror_instances(d, &sel, left_right);
         });
     }
 
@@ -350,7 +352,11 @@ impl App {
         self.canvas.rotate_mode = false;
         let gap = if left_right { self.tools.array.gap_x } else { self.tools.array.gap_y };
         let label = if left_right { tr("Mirror-copy left to right") } else { tr("Mirror-copy top to bottom") };
-        let fresh = self.edit(Some(label), |d| shapes::mirror_copy_selection(d, &sel, left_right, gap));
+        let fresh = self.edit(Some(label), |d| {
+            let mut f = shapes::mirror_copy_selection(d, &sel, left_right, gap);
+            f.extend(putiacnc_core::parts::mirror_copy_instances(d, &sel, left_right, gap));
+            f
+        });
         if !fresh.is_empty() { self.doc.set_selection(fresh.into_iter().collect()); }
     }
 
@@ -358,14 +364,16 @@ impl App {
     pub fn rotate_selection_by(&mut self, deg: f64) {
         if self.doc.selection().is_empty() || self.sel_locked() { return; }
         let d = self.doc.data();
-        let Some(b) = shapes::bbox_many(d.loops.iter().filter(|l| self.doc.selection().contains(&l.id))) else { return };
+        let Some(b) = putiacnc_core::parts::selection_bbox(d, self.doc.selection()) else { return };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
         let label = putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
         let sel = self.doc.selection().clone();
         self.edit(Some(&label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], deg, &tabs0);
+            let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, c, deg, &tabs0);
+            putiacnc_core::parts::rotate_instances(d, &sel, c, deg);
         });
     }
 
@@ -382,7 +390,7 @@ impl App {
         if self.doc.selection().is_empty() || self.sel_locked() { return; }
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { shapes::translate(l, dx, dy); });
+        self.edit(None, |d| putiacnc_core::parts::translate_selection(d, &sel, dx, dy));
     }
 
     /// The layer a new shape goes on (none = the first layer).

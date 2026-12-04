@@ -59,6 +59,14 @@ pub struct Row {
     pub layer_locked: bool,
     /// The operations that use any of its shapes, by id, in the order of the operation list.
     pub ops: Vec<i64>,
+    /// A Part's row (its id): `shapes` are its instances, and renaming it renames the Part.
+    pub part: Option<u64>,
+    /// An instance's row: `shapes` is the instance.
+    pub instance: bool,
+    /// Every instance of the row is not cut (`PartInstance::skip`).
+    pub skipped: bool,
+    /// Indented under its Part.
+    pub depth: u8,
 }
 
 /// The name of the thing shape `id` belongs to, as the object list shows it.
@@ -83,7 +91,9 @@ pub fn rows(d: &ProjectData) -> Vec<Row> {
         };
         units.push(unit);
     }
-    rows_for(d, &units)
+    let mut out = rows_for(d, &units);
+    out.extend(part_rows(d));
+    out
 }
 
 fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
@@ -124,9 +134,34 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
             hidden: loops.iter().all(|l| l.hide), locked: loops.iter().all(|l| l.lock),
             layer_hidden: loops.iter().any(|l| !d.layers.is_empty() && d.layer_hidden(d.layer_of(l))),
             layer_locked: loops.iter().any(|l| (!d.layers.is_empty() && d.layer_locked(d.layer_of(l))) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))),
-            ops,
+            ops, part: None, instance: false, skipped: false, depth: 0,
         })
     }).collect()
+}
+
+/// The rows of the Parts: one per Part ("Side panel", "Part · 3 instances", which selects every instance), then one per instance
+/// under it, in project order.
+fn part_rows(d: &ProjectData) -> Vec<Row> {
+    let mut out = Vec::new();
+    for p in &d.parts {
+        let insts: Vec<&crate::model::PartInstance> = d.instances.iter().filter(|i| i.part == p.id).collect();
+        if insts.is_empty() { continue; }
+        let ops: Vec<i64> = d.ops.iter().map(|o| o.id).filter(|id| p.loops.iter().any(|l| l.uses_operation(*id))).collect();
+        out.push(Row {
+            shapes: insts.iter().map(|i| i.id).collect(), label: p.name.clone(), named: true,
+            kind: crate::i18n::tr_n(insts.len() as u64, "Part · {n} instance", "Part · {n} instances"),
+            hidden: insts.iter().all(|i| i.hide), locked: insts.iter().all(|i| i.lock), layer_hidden: false, layer_locked: false,
+            ops: ops.clone(), part: Some(p.id), instance: false, skipped: insts.iter().all(|i| i.skip), depth: 0,
+        });
+        for i in insts {
+            out.push(Row {
+                shapes: vec![i.id], label: instance_label(d, i), named: !i.name.trim().is_empty(), kind: tr("Instance").to_string(),
+                hidden: i.hide, locked: i.lock, layer_hidden: false, layer_locked: false, ops: ops.clone(), part: None, instance: true,
+                skipped: i.skip, depth: 1,
+            });
+        }
+    }
+    out
 }
 
 /// The row matches every word of `query` (in its name, its kind, the names of its operations or of its layer), ignoring case.
@@ -156,7 +191,14 @@ pub fn set_name(d: &mut ProjectData, shapes: &[u64], name: &str) -> bool {
         let want = if Some(l.id) == first { name } else { "" };
         if l.name != want { l.name = want.to_string(); changed = true; }
     }
+    for i in d.instances.iter_mut().filter(|i| set.contains(&i.id)) { if i.name != name { i.name = name.to_string(); changed = true; } }
     changed
+}
+
+/// Renames a Part (its row in the list); an empty name is refused, since a Part is always called something. True when it changed.
+pub fn rename_part(d: &mut ProjectData, part: u64, name: &str) -> bool {
+    if name.trim().is_empty() { return false; }
+    match d.parts.iter_mut().find(|p| p.id == part) { Some(p) if p.name != name => { p.name = name.to_string(); true } _ => false }
 }
 
 /// Hides or shows, locks or unlocks the shapes of a row. True when something changed.
@@ -164,12 +206,14 @@ pub fn set_hidden(d: &mut ProjectData, shapes: &[u64], hidden: bool) -> bool {
     let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops { if set.contains(&l.id) { changed |= l.hide != hidden; l.hide = hidden; } }
+    for i in &mut d.instances { if set.contains(&i.id) { changed |= i.hide != hidden; i.hide = hidden; } }
     changed
 }
 pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
     let set: std::collections::HashSet<u64> = shapes.iter().copied().collect();
     let mut changed = false;
     for l in &mut d.loops { if set.contains(&l.id) { changed |= l.lock != locked; l.lock = locked; } }
+    for i in &mut d.instances { if set.contains(&i.id) { changed |= i.lock != locked; i.lock = locked; } }
     changed
 }
 
@@ -177,6 +221,28 @@ pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
 mod tests {
     use super::*;
     use crate::shapes;
+
+    #[test]
+    fn parts_are_listed_with_their_instances_under_them() {
+        let mut d = project();
+        let sel = [d.loops[1].id, d.loops[2].id].into_iter().collect();
+        let a = crate::parts::make_part(&mut d, &sel, "Holes").unwrap();
+        let b = crate::parts::duplicate_instance(&mut d, a, 0.0, 30.0).unwrap();
+        let r = rows(&d);
+        let labels: Vec<&str> = r.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Rectangle 1", "Point 1", "Holes", "Holes #1", "Holes #2"]);
+        assert_eq!((r[2].part, r[2].kind.as_str(), r[2].shapes.clone()), (d.parts.first().map(|p| p.id), "Part · 2 instances", vec![a, b]));
+        assert!(r[3].instance && r[3].depth == 1 && !r[3].skipped);
+        assert!(set_hidden(&mut d, &[b], true) && set_locked(&mut d, &[b], true));
+        assert!(crate::parts::set_skip(&mut d, &[b].into_iter().collect(), true));
+        let r = rows(&d);
+        assert!(r[4].hidden && r[4].locked && r[4].skipped && !r[2].skipped, "the Part row is skipped only when all are");
+        assert!(set_name(&mut d, &[b], "Spare"));
+        assert_eq!(rows(&d)[4].label, "Spare");
+        let part = d.parts[0].id;
+        assert!(rename_part(&mut d, part, "Bracket") && !rename_part(&mut d, part, " "));
+        assert_eq!(rows(&d)[3].label, "Bracket #1");
+    }
 
     fn project() -> ProjectData {
         let mut d = shapes::blank_project().data;

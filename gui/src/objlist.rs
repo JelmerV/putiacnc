@@ -31,7 +31,7 @@ pub fn start_rename(ctx: &egui::Context, shape: u64) {
 
 /// The section. Hiding, locking and renaming change the project (`changed`); clicks change the selection.
 pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_ver: u64, changed: &mut bool) {
-    if d.loops.is_empty() { return; }
+    if d.loops.is_empty() && d.instances.is_empty() { return; }
     ui.separator();
     let mut query: String = ui.data(|x| x.get_temp(query_id())).unwrap_or_default();
     let cached: Option<std::sync::Arc<ObjListMemo>> = ui.data(|x| x.get_temp(memo_id()));
@@ -58,7 +58,8 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_v
             next
         }
     };
-    let title = tr_f("Objects ({n})", &[("n", &memo.rows.len())]);
+    // with Parts the list holds them too: the Part, a count of its instances, and each instance under it
+    let title = if d.parts.is_empty() { tr_f("Objects ({n})", &[("n", &memo.rows.len())]) } else { tr_f("Objects & Parts ({n})", &[("n", &memo.rows.len())]) };
     if !crate::widgets::sidebar_header(ui, "objects", &title) { return; }
     let search = ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr("Find by name, kind, operation or layer")).desired_width(f32::INFINITY));
     let memo = if search.changed() {
@@ -100,6 +101,12 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_v
                         if small_toggle_button(ui, Icon::Lock, row.locked || row.layer_locked, lock_tip).clicked() && !(row.layer_locked && !row.locked) {
                             local_changed |= objects::set_locked(d, &row.shapes, !row.locked);
                         }
+                        if row.instance || row.part.is_some() {
+                            let tip = if row.skipped { tr("Cut this instance again") } else { tr("Don't cut this instance: it stays in the drawing, greyed, and no operation cuts it") };
+                            if small_toggle_button(ui, Icon::Scissors, row.skipped, tip).clicked() {
+                                local_changed |= putiacnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
+                            }
+                        }
                         let eye_tip = if row.layer_hidden && !row.hidden { tr("Hidden by its layer; show the layer to see it") }
                             else if row.hidden { tr("Show this object") } else { tr("Hide this object from the drawing. Operations still cut it.") };
                         if small_toggle_button(ui, if row.hidden || row.layer_hidden { Icon::EyeOff } else { Icon::Eye }, row.hidden || row.layer_hidden, eye_tip).clicked() && !(row.layer_hidden && !row.hidden) {
@@ -117,7 +124,7 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_v
                                 let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.rect.contains(p)));
                                 if cancel { rename = None; }
                                 else if r.lost_focus() || away {
-                                    local_changed |= objects::set_name(d, &row.shapes, text.trim());
+                                    local_changed |= match row.part { Some(p) => objects::rename_part(d, p, text.trim()), None => objects::set_name(d, &row.shapes, text.trim()) };
                                     rename = None;
                                 }
                             }
@@ -126,14 +133,14 @@ pub fn section(ui: &mut Ui, d: &mut ProjectData, sel: &mut BTreeSet<u64>, edit_v
                                 let font = egui::TextStyle::Body.resolve(ui.style());
                                 let ops: Vec<String> = row.ops.iter().filter_map(|id| objects::operation_name_of(d, *id)).collect();
                                 let detail = if ops.is_empty() { row.kind.clone() } else { format!("{} · {}", row.kind, ops.join(", ")) };
-                                let col = if row.hidden || row.layer_hidden { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
+                                let col = if row.hidden || row.layer_hidden || row.skipped { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
                                 let mut job = egui::text::LayoutJob::default();
                                 let name_font = if row.named { font.clone() } else { egui::FontId::new(font.size, font.family.clone()) };
                                 job.append(&row.label, 0.0, egui::TextFormat { font_id: name_font, color: col, italics: !row.named, ..Default::default() });
                                 job.append(&format!("  {detail}"), 0.0, egui::TextFormat { font_id: egui::FontId::new(font.size * 0.85, font.family.clone()), color: ui.visuals().weak_text_color(), ..Default::default() });
                                 job.wrap = egui::text::TextWrapping { max_width: w - 6.0, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
                                 let galley = ui.painter().layout_job(job);
-                                ui.painter().with_clip_rect(r.rect).galley(egui::pos2(r.rect.left() + 3.0, r.rect.center().y - galley.size().y / 2.0), galley, col);
+                                ui.painter().with_clip_rect(r.rect).galley(egui::pos2(r.rect.left() + 3.0 + row.depth as f32 * 14.0, r.rect.center().y - galley.size().y / 2.0), galley, col);
                                 if r.clicked() {
                                     // the click's own modifiers count too: a key released in the same frame as the click still applies
                                     let adds = |m: &egui::Modifiers| m.ctrl || m.command || m.shift;
@@ -240,5 +247,26 @@ mod tests {
         let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.1);
         assert!(text.iter().any(|(s, _)| s.starts_with("Mounting hole A")));
         assert!(!text.iter().any(|(s, _)| s.starts_with("Rectangle 1")), "{text:?}");
+    }
+
+    #[test]
+    fn parts_show_with_their_instances_and_the_scissors_skip_one() {
+        let mut d = shapes::blank_project().data;
+        d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0)];
+        putiacnc_core::ids::normalize(&mut d);
+        let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+        let a = putiacnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
+        let b = putiacnc_core::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
+        let ctx = egui::Context::default();
+        let mut sel = BTreeSet::new();
+        let mut t = 0.0;
+        let mut text = vec![];
+        for _ in 0..2 { t += 0.1; text = run(&ctx, &mut d, &mut sel, vec![], t).1; }
+        assert!(text.iter().any(|(s, _)| s.contains("Objects & Parts (3)")), "{text:?}");
+        assert!(text.iter().any(|(s, _)| s.starts_with("Bracket  Part · 2 instances")), "{text:?}");
+        click(&ctx, &mut d, &mut sel, "Bracket #2", &mut t, egui::Modifiers::NONE, false);
+        assert_eq!(sel, [b].into(), "an instance row selects the instance");
+        click(&ctx, &mut d, &mut sel, "Bracket  Part", &mut t, egui::Modifiers::NONE, false);
+        assert_eq!(sel, [a, b].into(), "the Part row selects every instance");
     }
 }

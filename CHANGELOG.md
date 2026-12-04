@@ -12,7 +12,15 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   points, and becomes the selection. A mirrored copy of a text is plain shapes, since its letters read backwards.
 - **Linked Parts, in the core**: a project can hold Parts (shapes defined once) and instances that place them, moved, turned,
   mirrored, skipped or hidden, also inside a live array. They are cut exactly as their shapes would be, and drawn as live copies.
-  Making and editing Parts in the app comes in a later release.
+- **Parts in the Design step**:
+  - Select shapes and press `Ctrl+Shift+P` (Edit → Make part) to make them a Part. An imported drawing has *Convert to Part* on
+    its card.
+  - Instances are moved, turned, mirrored, mirror-copied, duplicated, aligned, nested and arrayed in a grid like shapes.
+  - Double-click an instance to edit its Part in place. The other placements follow each change live. Done or `Esc` applies
+    the edit to every instance as one undo step.
+  - The object list becomes *Objects & Parts*: each Part with its instances, and a scissors toggle to leave one out of the cut
+    (*Skip cutting*).
+  - *Make unique* gives an instance its own copy of the Part. *Break into shapes* turns it back into plain shapes.
 
 ### Changed
 

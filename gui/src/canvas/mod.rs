@@ -68,6 +68,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
         else if !matches!(app.canvas.drag, Drag::None) { app.canvas.drag = Drag::None; }
         else if app.canvas.rotate_mode { app.canvas.rotate_mode = false; app.canvas.rot_pivot = None; } // leaves rotate handles, keeps the selection
         else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() { app.doc.sel_mut().clear(); app.ui.op_sel.clear(); }
+        else if app.part_editing() && app.canvas.mode == Mode::Select { app.finish_part_edit(); } // Esc with nothing left to cancel: Done
         else { app.canvas.mode = Mode::Select; }
     }
     let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
@@ -252,11 +253,12 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         .filter(|(_, d)| *d <= tol)
                         .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| app.doc.selection().contains(&b.0).cmp(&app.doc.selection().contains(&a.0))))
                         .map(|(id, _)| id);
-                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id));
+                    let hit = edge.or_else(|| loops.iter().find(|l| app.doc.selection().contains(&l.id) && shapes::point_in_loop(l, w)).map(|l| l.id))
+                        .or_else(|| putiacnc_core::parts::pick_instance(app.doc.data(), w, tol));
                     match hit {
                         Some(h) => {
                             if !app.doc.selection().contains(&h) { let sib = app.text_siblings(h); if !shift { app.doc.sel_mut().clear(); } app.doc.sel_mut().extend(sib); }
-                            if let Some(b) = shapes::bbox_many(app.doc.data().loops.iter().filter(|l| app.doc.selection().contains(&l.id))) {
+                            if let Some(b) = putiacnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection()) {
                                 // a locked drawing is selected but stays where it is
                                 // pick-safe (Operations without Arrange): the press selects and moves nothing
                                 app.canvas.drag = if app.sel_locked() || !policy.move_shapes { Drag::None } else { Drag::Move { start: w, anchor: [b[0], b[1]], applied: [0.0, 0.0] } };
@@ -350,7 +352,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                     let step = [desired[0] - applied[0], desired[1] - applied[1]];
                     if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                         let sel = app.doc.selection().clone();
-                        app.edit_continuous(None, |d| for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { shapes::translate(l, step[0], step[1]); });
+                        app.edit_continuous(None, |d| putiacnc_core::parts::translate_selection(d, &sel, step[0], step[1]));
                         if let Some(p) = app.canvas.rot_pivot.as_mut() { p[0] += step[0]; p[1] += step[1]; }
                         app.canvas.drag = Drag::Move { start, anchor, applied: desired };
                     }
@@ -365,6 +367,8 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
                         .filter(|l| (if end[0] < start[0] { shapes::touches_box(l, r) } else { shapes::inside_box(l, r) }) && !d.shape_hidden(l) && !d.shape_locked(l))
                         .map(|l| l.id).collect();
                     app.doc.sel_mut().extend(boxed);
+                    let insts = putiacnc_core::parts::instances_in_box(app.doc.data(), r, end[0] < start[0]);
+                    app.doc.sel_mut().extend(insts);
                     app.expand_text_selection();
                 }
                 app.canvas.drag = Drag::None;
@@ -373,9 +377,14 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let start_reset = resp.double_clicked_by(prim) && resp.interact_pointer_pos().and_then(|p| crate::startpt::hit(app, &view, p)).map(|id| { if crate::startpt::reset(&mut app.doc, id) { app.after_doc_edit(); } }).is_some();
             if resp.double_clicked_by(prim) && !cycle_pick && !start_reset {
                 if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {
-                    // placed text opens in the Text window; everything else in the node editor
-                    let text = app.doc.data().loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.data().groups.iter().any(|x| x.id == *g && x.text.is_some()));
-                    match text { Some(g) => { app.doc.set_selection(app.text_siblings(h).into_iter().collect()); app.edit_text(g); } None => enter_node_edit(app, h) }
+                    // a placed Part opens in the Part editor (Design)
+                    if app.doc.data().instances.iter().any(|i| i.id == h) {
+                        if policy.move_shapes { app.enter_part_edit(h); }
+                    } else {
+                        // placed text opens in the Text window; everything else in the node editor
+                        let text = app.doc.data().loops.iter().find(|l| l.id == h).and_then(|l| l.grp).filter(|g| app.doc.data().groups.iter().any(|x| x.id == *g && x.text.is_some()));
+                        match text { Some(g) => { app.doc.set_selection(app.text_siblings(h).into_iter().collect()); app.edit_text(g); } None => enter_node_edit(app, h) }
+                    }
                 }
             }
             if resp.clicked_by(prim) && (!resp.double_clicked() || cycle_pick) {
@@ -590,6 +599,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let dark = th.dark;
     // taken before `d` is borrowed: the memo behind `sel_info` needs `&mut app`, and `d` outlives this block
     let sel_info = app.sel_info();
+    let part_ghosts = app.part_edit_ghosts();
     let d = app.doc.data();
     let to_s = |p: [f64; 2]| view.w2s(p);
     if app.canvas.snap.grid_on {
@@ -621,6 +631,17 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let mat = th.material(&d.stock.mat);
     painter.rect_filled(sr, 0.0, mat.fill);
     painter.rect_stroke(sr, 0.0, Stroke::new(1.5_f32, mat.stroke));
+    // the Part editor: the rest of the drawing, the other instances of the Part among it, dimmed under the Part being edited
+    if let Some(g) = &part_ghosts {
+        painter.rect_filled(sr, 0.0, th.view().gamma_multiply(0.35));
+        let col = th.shape_idle().gamma_multiply(0.4);
+        for l in g.iter() {
+            let mut pts: Vec<Pos2> = l.pts.chunks_exact(2).map(|c| to_s([c[0] as f64 / shapes::S, c[1] as f64 / shapes::S])).collect();
+            if l.closed() { if let Some(f) = pts.first().copied() { pts.push(f); } }
+            if pts.len() > 1 { painter.add(egui::Shape::line(pts, Stroke::new(1.2_f32, col))); }
+            else if let Some(p) = pts.first() { painter.circle_stroke(*p, 3.0, Stroke::new(1.2_f32, col)); }
+        }
+    }
     // the backdrop: a picture to draw over, on the stock and under everything else
     if let Some(bd) = d.backdrop.as_ref().filter(|b| b.visible) {
         let key = std::sync::Arc::as_ptr(&bd.img) as *const u8 as usize ^ bd.img.len();
@@ -785,7 +806,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             let preferred = app.canvas.solo_op.unwrap_or(d.act);
             let opi = d.ops.iter().position(|o| o.id == preferred && shape.uses_operation(o.id)).or_else(|| d.ops.iter().position(|o| shape.uses_operation(o.id)));
             let layer_col = if opi.is_none() { d.layers.iter().find(|x| x.id == d.layer_of(shape)).and_then(|x| x.rgb()).map(|c| Color32::from_rgb(c[0], c[1], c[2])) } else { None };
-            let base = if app.doc.selection().contains(&r.shape) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
+            let base = if app.doc.selection().contains(&r.shape) || r.instance.is_some_and(|i| app.doc.selection().contains(&i)) { th.shape_selected() } else { opi.map(|k| op_color(k, dark)).or(layer_col).unwrap_or(th.shape_idle()) };
             let solo_fade = if app.canvas.solo_op.is_some_and(|id| !shape.uses_operation(id)) { 0.12 } else { 1.0 };
             let col = base.gamma_multiply(0.55 * solo_fade * if r.skipped { 0.45 } else { 1.0 });
             if shapes::is_point(shape) {
@@ -1002,7 +1023,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     if app.ui.step == crate::app::Step::Design {
         let found = app.drawing_findings();
         let mut placed: Vec<Pos2> = Vec::new();
-        for f in found.iter().filter(|f| f.kind != putiacnc_core::checks::Kind::EmptyOperation && f.kind != putiacnc_core::checks::Kind::StockExceedsMachine) {
+        for f in found.iter().filter(|f| !matches!(f.kind, putiacnc_core::checks::Kind::EmptyOperation | putiacnc_core::checks::Kind::StockExceedsMachine | putiacnc_core::checks::Kind::AllSkipped)) {
             let level = if f.kind == putiacnc_core::checks::Kind::NoOperation { crate::app::Level::Info } else { crate::app::Level::Warning };
             // two findings about the same shape stand side by side
             let mut c = view.w2s([f.at[0], f.at[1]]) + Vec2::new(0.0, -14.0);
@@ -1178,6 +1199,7 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
         draw_rulers(&painter, rect, &view, app.canvas.scale, zero, hover_w, sel_bb, th.accent, ui);
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
     }
+    if part_edit_bar(&ctx, app, rect) { app.finish_part_edit(); }
     if !app.ui.win.tools && !app.ui.win.machines {
         let frac = app.canvas.scale / crate::zoomcard::actual_scale(crate::zoomcard::display_dpi(&ctx, app.ui.prefs.display_dpi), ctx.pixels_per_point());
         overlays(&ctx, app, orect, frac);
@@ -1190,6 +1212,24 @@ let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
             None => {}
         }
     }
+}
+
+/// The bar of the Part editor, over the top of the canvas: "Editing part: Side panel (3 instances)" and *Done* (Esc does the same).
+/// True when Done was pressed.
+fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool {
+    let Some(title) = app.part_edit_title() else { return false };
+    let th = app.ui.theme;
+    let mut done = false;
+    egui::Area::new(egui::Id::new("part_edit_bar")).order(egui::Order::Foreground).pivot(egui::Align2::CENTER_TOP)
+        .fixed_pos(Pos2::new(rect.center().x, rect.top() + 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
+        egui::Frame::popup(ui.style()).fill(th.accent.gamma_multiply(0.18)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(title).strong());
+                if ui.button(putiacnc_core::i18n::tr("Done")).on_hover_text(putiacnc_core::i18n::tr("Close the part and keep its changes (Esc)")).clicked() { done = true; }
+            });
+        });
+    });
+    done
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -1671,4 +1711,3 @@ mod interaction_tests {
         assert_ne!(r.app.doc.data().loops[0].pts,r.app.doc.data().loops[1].pts);
     }
 }
-

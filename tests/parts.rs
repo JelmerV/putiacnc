@@ -257,6 +257,14 @@ fn design_counts_the_shapes_of_placed_parts_as_shapes_of_their_operations() {
     // skipping every instance leaves the operations without anything to cut
     let mut s = d.clone();
     s.instances.iter_mut().for_each(|i| i.skip = true);
-    let empty = putiacnc_core::checks::drawing(&s).into_iter().filter(|f| f.kind == putiacnc_core::checks::Kind::EmptyOperation).count();
+    let found = putiacnc_core::checks::drawing(&s);
+    let empty = found.iter().filter(|f| f.kind == putiacnc_core::checks::Kind::EmptyOperation).count();
     assert_eq!(empty, 3);
+    // and says once that the Part is not cut, by name
+    let skipped: Vec<_> = found.iter().filter(|f| f.kind == putiacnc_core::checks::Kind::AllSkipped).collect();
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].msg.contains("Bracket"), "{}", skipped[0].msg);
+    // one instance cut again: no finding
+    s.instances[0].skip = false;
+    assert!(putiacnc_core::checks::drawing(&s).iter().all(|f| f.kind != putiacnc_core::checks::Kind::AllSkipped));
 }

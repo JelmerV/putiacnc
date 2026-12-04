@@ -166,6 +166,8 @@ pub struct CanvasState {
     pub relief_tex: Option<(String, eframe::egui::TextureHandle)>,
     /// The backdrop as a texture (keyed by the picture it was made from).
     pub backdrop_tex: Option<(usize, eframe::egui::TextureHandle)>,
+    /// The in-place Part editor, when it is open (`app::part_edit`).
+    pub part_edit: Option<Box<super::part_edit::PartEditCtx>>,
 }
 
 impl Default for CanvasState {
@@ -213,6 +215,7 @@ impl Default for CanvasState {
             snap: SnapGrid::default(),
             overlays: Overlays::default(),
             relief_tex: None,
+            part_edit: None,
             backdrop_tex: None,
         }
     }

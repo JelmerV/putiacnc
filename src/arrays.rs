@@ -72,8 +72,8 @@ pub fn originals(d: &ProjectData, id: i64) -> Vec<u64> {
 /// The live array the shapes `sel` belong to (the first one, when they belong to several).
 pub fn array_of<'a>(d: &'a ProjectData, sel: impl IntoIterator<Item = &'a u64>) -> Option<&'a GridArray> {
     if d.arrays.is_empty() { return None; }
-    let by_id: HashMap<u64, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
-    sel.into_iter().filter_map(|id| by_id.get(id)?.arr).find_map(|id| d.arrays.iter().find(|g| g.id == id))
+    let by_id: HashMap<u64, Option<i64>> = d.loops.iter().map(|l| (l.id, l.arr)).chain(d.instances.iter().map(|i| (i.id, i.arr))).collect();
+    sel.into_iter().filter_map(|id| *by_id.get(id)?).find_map(|id| d.arrays.iter().find(|g| g.id == id))
 }
 
 /// Shapes laid out as the grid `g` would place copies of the shapes whose ids are in `src`: one shape per original per cell, cell by
@@ -146,6 +146,18 @@ pub fn create(d: &mut ProjectData, src: &[usize], mut g: GridArray) -> i64 {
     let id = d.arrays.iter().map(|a| a.id).max().unwrap_or(0) + 1;
     g.id = id;
     for &i in src { if let Some(l) = d.loops.get_mut(i) { l.arr = Some(id); } }
+    d.arrays.push(g);
+    prune(d);
+    id
+}
+
+/// Like [`create`], with the originals given by id: the shapes and the placed Part instances of `sel` (a grid of instances is a grid
+/// of placements of their Parts).
+pub fn create_for(d: &mut ProjectData, sel: &BTreeSet<u64>, mut g: GridArray) -> i64 {
+    let id = d.arrays.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+    g.id = id;
+    for l in d.loops.iter_mut().filter(|l| sel.contains(&l.id)) { l.arr = Some(id); }
+    for i in d.instances.iter_mut().filter(|i| sel.contains(&i.id)) { i.arr = Some(id); }
     d.arrays.push(g);
     prune(d);
     id

@@ -105,6 +105,8 @@ pub struct Scenes {
     pub show_compare: bool,
     /// `PUTIACNC_SELECT_ALL`: select every shape.
     pub select_all: bool,
+    /// `PUTIACNC_EDIT_PART=1`: open the first Part instance in the Part editor (Design).
+    pub edit_part: bool,
     /// `PUTIACNC_CTX_MENU=x,y`: open the canvas right-click menu at screen position `(x, y)`.
     pub ctx_menu: Option<[f32; 2]>,
     /// `PUTIACNC_SELECT=i,j,...`: select shapes by 0-based index.
@@ -294,6 +296,7 @@ impl Scenes {
             demo_edits: flag("PUTIACNC_DEMO_EDITS"),
             show_compare: flag("PUTIACNC_SHOW_COMPARE"),
             select_all: flag("PUTIACNC_SELECT_ALL"),
+            edit_part: flag("PUTIACNC_EDIT_PART"),
             ctx_menu: parse_pair_f32("PUTIACNC_CTX_MENU"),
             select,
             delete_ask: flag("PUTIACNC_DELETE_ASK"),
@@ -428,6 +431,7 @@ impl App {
         }
         if s.show_compare { a.ui.win.compare = true; }
         if s.select_all { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
+        if s.edit_part { if let Some(i) = a.doc.data().instances.first().map(|i| i.id) { a.ui.step = crate::app::Step::Design; a.enter_part_edit(i); } }
         if let Some([x, y]) = s.ctx_menu { a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y)); }
         if let Some(idx) = &s.select {
             a.doc.set_selection(idx.iter().filter_map(|&i| a.doc.data().loops.get(i).map(|l| l.id)).collect());

@@ -51,14 +51,14 @@ fn region_of(data: &ProjectData, op: usize) -> Vec<Path> {
 pub enum Kind {
     TooDeep, Spoilboard, OutOfArea, ZTravel, RapidCut, Shank, Clamp, Holder, TooSmall, Overcut, Setting,
     // properties of the drawing, found without a toolpath (`drawing`, shown in Design)
-    OutsideStock, StockExceedsMachine, NoOperation, OpenContour, EmptyOperation,
+    OutsideStock, StockExceedsMachine, NoOperation, OpenContour, EmptyOperation, AllSkipped,
 }
 
 impl Kind {
     /// The findings that name clamps (`Finding::clamps`): the cutter or the holder runs into one.
     pub fn about_clamps(self) -> bool { matches!(self, Kind::Clamp | Kind::Holder) }
     /// The findings of [`drawing`]: about the drawing, not the toolpath.
-    pub fn about_drawing(self) -> bool { matches!(self, Kind::OutsideStock | Kind::StockExceedsMachine | Kind::NoOperation | Kind::OpenContour | Kind::EmptyOperation) }
+    pub fn about_drawing(self) -> bool { matches!(self, Kind::OutsideStock | Kind::StockExceedsMachine | Kind::NoOperation | Kind::OpenContour | Kind::EmptyOperation | Kind::AllSkipped) }
     pub fn title(self) -> &'static str {
         match self {
             Kind::TooDeep => tr("Deeper than the cutting length"),
@@ -77,6 +77,7 @@ impl Kind {
             Kind::NoOperation => tr("Shapes without an operation"),
             Kind::OpenContour => tr("Open shapes in an operation"),
             Kind::EmptyOperation => tr("Operations without shapes"),
+            Kind::AllSkipped => tr("Parts that are not cut"),
         }
     }
 }
@@ -364,6 +365,13 @@ pub fn stock_exceeds_machine(st: &Stock, m: &crate::model::Machine) -> bool {
 /// What is wrong with the drawing itself, found without a toolpath, for Design (cheap: run it per edit). The marks are at the
 /// first point of the first shape concerned (mm, stock coordinates).
 pub fn drawing(d: &ProjectData) -> Vec<Finding> {
+    // a Part placed only by skipped instances is not cut at all: said once per Part, before the expansion drops it
+    let all_skipped: Vec<&str> = d.parts.iter().filter(|p| {
+        let mut placed = d.instances.iter().filter(|i| i.part == p.id).peekable();
+        placed.peek().is_some() && placed.all(|i| i.skip)
+    }).map(|p| p.name.as_str()).collect();
+    let skipped_finding = all_skipped.first().map(|name| Finding { kind: Kind::AllSkipped, op: None, mv: None, at: [0.0; 3], count: all_skipped.len(), clamps: vec![],
+        msg: tr_nf(all_skipped.len() as u64, "Every instance of the part {part} is skipped, so it is not cut.", "Every instance of {n} parts (first {part}) is skipped, so they are not cut.", &[("part", name)]) });
     // the shapes as they are cut: live-array copies and the shapes of placed Part instances count, skipped instances do not
     let cut = crate::expand::cutting(d);
     let d: &ProjectData = &cut;
@@ -397,6 +405,7 @@ pub fn drawing(d: &ProjectData) -> Vec<Finding> {
             out.push(finding(Kind::OpenContour, Some(k), mm(first), open.len(), tr_nf(open.len() as u64, "Operation {op}: {n} open shape is skipped (it needs closed shapes).", "Operation {op}: {n} open shapes are skipped (it needs closed shapes).", &[("op", &(k + 1))])));
         }
     }
+    out.extend(skipped_finding);
     out
 }
 #[cfg(test)]

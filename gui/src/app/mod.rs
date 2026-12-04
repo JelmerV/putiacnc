@@ -17,6 +17,7 @@ pub use canvas_state::{CanvasState, Overlays};
 pub mod chrome;
 pub use chrome::Chrome;
 mod edit;
+pub mod part_edit;
 mod files;
 mod generate;
 pub mod session;

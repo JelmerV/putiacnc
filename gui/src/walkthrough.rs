@@ -132,3 +132,88 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     assert!(text.ends_with("\r\n") && text.contains("M06T11\r\nG43H11\r\n") && text.contains("G0Z31.500\r\nG0X0.000Y0.000\r\nM30\r\n"), "{}", &text[text.len().saturating_sub(120)..]);
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Export G-code… as one file, and the bytes written.
+fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
+    a.start_generation();
+    a.finish_generation();
+    assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
+    a.ui.export_split = putiacnc_core::split::Split::One;
+    a.finish_dialog(DlgKind::ExportGcode, path.to_path_buf());
+    for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
+    std::fs::read(path).expect("the app wrote the file")
+}
+
+#[test]
+fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_shapes() {
+    use crate::app::Step;
+    use std::collections::BTreeSet;
+    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let ctx = egui::Context::default();
+    let mut a = App::new(None);
+    a.open(root().join("tests/data/two_ops_toolchange.project.json").to_str().unwrap());
+    a.ui.step = Step::Design;
+    frames(&mut a, &ctx, 2);
+    let shapes = a.doc.data().loops.len();
+
+    // 1. select everything and Make part (Ctrl+Shift+P): one instance, selected, where the shapes were
+    let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+    a.doc.set_selection(all);
+    a.make_part_from_selection();
+    let first = a.selected_instance().expect("the new instance is selected");
+    assert!(a.doc.data().loops.is_empty() && a.doc.data().parts.len() == 1);
+    frames(&mut a, &ctx, 2);
+
+    // 2. Duplicate: a second instance, which the object list shows under the Part
+    a.duplicate_selection();
+    let second = a.selected_instance().expect("the copy is selected");
+    assert_ne!(first, second);
+    assert_eq!(a.doc.data().instances.len(), 2);
+    frames(&mut a, &ctx, 2);
+
+    // 3. double-click the first: the Part opens in place; nudge a shape 1 mm; Done
+    a.enter_part_edit(first);
+    assert!(a.part_editing());
+    frames(&mut a, &ctx, 3);
+    let one = a.doc.data().loops[0].id;
+    a.doc.set_selection(BTreeSet::from([one]));
+    a.nudge(1.0, 0.0);
+    frames(&mut a, &ctx, 2);
+    a.finish_part_edit();
+    assert!(!a.part_editing());
+    assert_eq!(a.doc.history().undo.last().and_then(|s| s.label.clone()), Some(format!("Edit part {}", a.doc.data().parts[0].name)));
+    frames(&mut a, &ctx, 2);
+
+    // 4. Skip cutting on the copy: it is left out of the cut, then put back
+    a.doc.set_selection(BTreeSet::from([second]));
+    a.toggle_skip_selection();
+    assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), shapes, "only the first instance is cut");
+    frames(&mut a, &ctx, 2);
+    a.toggle_skip_selection();
+
+    // 5. Save as, open again: the Part and both instances come back
+    a.finish_dialog(DlgKind::SaveAs, tmp.join("parts"));
+    let mut b = App::new(None);
+    b.open(tmp.join("parts.putia").to_str().unwrap());
+    assert_eq!((b.doc.data().parts.len(), b.doc.data().instances.len()), (1, 2));
+    assert_eq!(b.doc.data().parts, a.doc.data().parts);
+
+    // 6. the exported G-code is, byte for byte, the G-code of the same instances broken into plain shapes
+    a.ui.step = Step::Export;
+    frames(&mut a, &ctx, 2);
+    let with_parts = export_bytes(&mut a, &tmp.join("parts.nc"));
+    a.ui.step = Step::Design;
+    for i in [first, second] {
+        a.doc.set_selection(BTreeSet::from([i]));
+        a.break_selection();
+    }
+    assert!(a.doc.data().parts.is_empty() && a.doc.data().loops.len() == 2 * shapes);
+    a.ui.step = Step::Export;
+    frames(&mut a, &ctx, 2);
+    let plain = export_bytes(&mut a, &tmp.join("plain.nc"));
+    assert!(!with_parts.is_empty());
+    assert_eq!(String::from_utf8_lossy(&with_parts), String::from_utf8_lossy(&plain));
+    let _ = std::fs::remove_dir_all(&tmp);
+}

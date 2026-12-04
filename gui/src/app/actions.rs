@@ -18,6 +18,7 @@ pub enum ActionId {
     ImportMachine, ExportMachine, Preferences, Quit,
     // Edit
     Undo, Redo, History, SelectAll, Duplicate, Delete, Rename, Group, Ungroup,
+    MakePart, EditPart, MakeUnique, BreakShapes, SkipCut,
     // Draw
     ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
     // Modify
@@ -108,7 +109,13 @@ pub struct Action {
 
 fn ok(_: &App) -> Option<String> { None }
 fn some(r: Option<&'static str>) -> Option<String> { r.map(|k| tr(k).to_string()) }
-fn sel_why(a: &App) -> Option<String> { some(putiacnc_core::why::selection(a.doc.data(), a.doc.selection())) }
+fn sel_why(a: &App) -> Option<String> {
+    // a placed Part instance counts as something selected too
+    let d = a.doc.data();
+    if d.instances.iter().any(|i| a.doc.selection().contains(&i.id)) { return None; }
+    some(putiacnc_core::why::selection(d, a.doc.selection()))
+}
+fn inst_why(a: &App) -> Option<String> { some(putiacnc_core::why::instances(a.doc.data(), a.doc.selection())) }
 fn free_why(a: &App) -> Option<String> {
     if a.doc.selection().is_empty() { return Some(tr("Select a shape first").into()); }
     a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
@@ -188,7 +195,7 @@ pub static ACTIONS: &[Action] = &[
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
         let d = a.doc.data();
-        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).collect();
+        let all = d.loops.iter().filter(|l| !d.shape_hidden(l)).map(|l| l.id).chain(d.instances.iter().filter(|i| !i.hide).map(|i| i.id)).collect();
         a.doc.set_selection(all);
     }),
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
@@ -200,6 +207,11 @@ pub static ACTIONS: &[Action] = &[
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(putiacnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
     act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(putiacnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
+    act!(MakePart, n_("Make Part"), Edit, Design, keys: [cmd_shift(Key::P)], palette: Some("part component block symbol reuse linked instance"), why: |a| some(putiacnc_core::why::make_part(a.doc.data(), a.doc.selection())), run: |a, _| a.make_part_from_selection(), tip: n_("The selected shapes become a part: copies of it (instances) all change when the part is edited")),
+    act!(EditPart, n_("Edit part"), Edit, Design, keys: [], palette: Some("part open inside instance change"), why: |a| some(putiacnc_core::why::edit_part(a.doc.data(), a.doc.selection())), run: |a, _| { if let Some(i) = a.selected_instance() { a.enter_part_edit(i) } }, tip: n_("Change the part in place: every instance follows (double-click an instance does the same)")),
+    act!(MakeUnique, n_("Make unique"), Edit, Design, keys: [], palette: Some("part detach copy own"), why: inst_why, run: |a, _| a.make_unique_selection(), tip: n_("The selected instances get a copy of their part of their own, so editing it leaves the others alone")),
+    act!(BreakShapes, n_("Break into shapes"), Edit, Design, keys: [], palette: Some("part explode unlink instance"), why: inst_why, run: |a, _| a.break_selection(), tip: n_("The selected instances become ordinary shapes, no longer linked to their part")),
+    act!(SkipCut, n_("Don't cut this instance"), Edit, Any, keys: [], palette: Some("part skip omit exclude instance"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The instance stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
     act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
@@ -405,10 +417,10 @@ mod tests {
                 if let Some(other) = seen.insert(k.text(), a.id) { panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id); }
             }
         }
-        // the steps are on Ctrl+1/2/3, Make Part keeps Ctrl+Shift+P free
+        // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
         assert_eq!(key_text(action(ActionId::StepDesign)), "Ctrl+1");
         assert_eq!(key_text(action(ActionId::StepExport)), "Ctrl+3");
-        assert!(!seen.contains_key("Ctrl+Shift+P"));
+        assert_eq!(seen.get("Ctrl+Shift+P"), Some(&ActionId::MakePart));
     }
 
     #[test]

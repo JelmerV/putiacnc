@@ -44,12 +44,14 @@ pub struct DocMemos {
 fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     if sel.is_empty() { return SelInfo::default(); }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
-    let valid_sel_count = picked.len();
-    let bbox = shapes::bbox_many(picked.iter().copied());
-    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l));
-    let handles_apply = !locked && picked.iter().any(|l| !shapes::is_point(l));
-    let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).collect();
-    let obj_count = ProjectData::object_count(picked.iter().copied());
+    // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
+    let insts: Vec<&putiacnc_core::model::PartInstance> = data.instances.iter().filter(|i| sel.contains(&i.id)).collect();
+    let valid_sel_count = picked.len() + insts.len();
+    let bbox = putiacnc_core::parts::selection_bbox(data, sel);
+    let locked = picked.iter().any(|l| loop_locked_ref_in(data, l)) || insts.iter().any(|i| i.lock);
+    let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
+    let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).chain(insts.iter().filter(|i| i.hide).map(|i| i.id)).collect();
+    let obj_count = ProjectData::object_count(picked.iter().copied()) + insts.len();
     let single_unit = if obj_count == 1 {
         let sel_vec: Vec<u64> = sel.iter().copied().collect();
         let unit = putiacnc_core::selection::unit_of(data, &sel_vec);

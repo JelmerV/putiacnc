@@ -253,7 +253,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
             use crate::app::actions::{action, ActionId as A};
             let row = |ui: &mut Ui, label: &str, key: &str| ui.add(egui::Button::new(label).shortcut_text(key)).clicked();
             let fits = |app: &App, id| (action(id).why)(app).is_none();
-            for id in [A::Duplicate, A::Delete, A::Rename, A::Group, A::Ungroup] {
+            for id in [A::Duplicate, A::Delete, A::Rename, A::Group, A::Ungroup, A::MakePart, A::EditPart, A::MakeUnique, A::BreakShapes, A::SkipCut] {
                 if fits(app, id) && app.menu_item(ui, id) { close = true; }
             }
             ui.separator();

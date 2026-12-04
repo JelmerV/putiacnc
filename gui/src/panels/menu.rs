@@ -76,6 +76,8 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             for id in [A::SelectAll, A::Duplicate, A::Delete] { app.menu_item(ui, id); }
             ui.separator();
             for id in [A::Group, A::Ungroup] { app.menu_item(ui, id); }
+            ui.separator();
+            for id in [A::MakePart, A::EditPart, A::MakeUnique, A::BreakShapes, A::SkipCut] { app.menu_item(ui, id); }
         });
         ui.menu_button(tr("Draw"), |ui| {
             open(ui, 250.0);

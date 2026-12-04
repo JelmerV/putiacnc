@@ -31,7 +31,8 @@ impl App {
         if self.doc.selection().is_empty() { return Some(tr("Select the shapes to nest first.").into()); }
         if self.sel_locked() { return Some(tr("This drawing is locked.").into()); }
         let units = crate::align::units(self);
-        let boxes: Vec<[f64; 4]> = units.iter().filter_map(|u| shapes::bbox_many(self.doc.data().loops.iter().filter(|l| u.contains(&l.id)))).collect();
+        // a placed Part instance is one rigid unit: it moves and turns as a whole, its Part stays as it is
+        let boxes: Vec<[f64; 4]> = units.iter().filter_map(|u| putiacnc_core::parts::selection_bbox(self.doc.data(), &u.iter().copied().collect())).collect();
         if boxes.len() != units.len() { return Some(tr("Nothing to nest.").into()); }
         let (sw, sh) = (self.doc.data().stock.w, self.doc.data().stock.h);
         let m = self.tools.nest.margin.max(0.0);
@@ -44,7 +45,9 @@ impl App {
         let moves: Vec<(usize, f64, f64, f64)> = if self.tools.nest.shape {
             let d = self.doc.data();
             let parts: Vec<putiacnc_core::nest::Part> = units.iter().map(|u| {
-                let ls: Vec<&putiacnc_core::model::LoopData> = d.loops.iter().filter(|l| u.contains(&l.id)).collect();
+                let placed: Vec<putiacnc_core::model::LoopData> = d.instances.iter().filter(|i| u.contains(&i.id))
+                    .flat_map(|i| putiacnc_core::parts::part_of(d, i).map(|p| p.loops.iter().map(|l| putiacnc_core::parts::shape_world(i, l)).collect::<Vec<_>>()).unwrap_or_default()).collect();
+                let ls: Vec<&putiacnc_core::model::LoopData> = d.loops.iter().filter(|l| u.contains(&l.id)).chain(placed.iter()).collect();
                 let closed: Vec<usize> = (0..ls.len()).filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6).collect();
                 let mut part = putiacnc_core::nest::Part::default();
                 for (k, l) in ls.iter().enumerate() {
@@ -89,9 +92,10 @@ impl App {
             if angle != 0.0 {
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
                 shapes::rotate_selection(&mut d.loops, &mut d.ops, &unit, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], angle, &tabs0);
+                putiacnc_core::parts::rotate_instances(d, &unit, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], angle);
             }
-            let Some(nb) = shapes::bbox_many(d.loops.iter().filter(|l| unit.contains(&l.id))) else { continue };
-            for l in d.loops.iter_mut().filter(|l| unit.contains(&l.id)) { shapes::translate(l, x - nb[0], y - nb[1]); }
+            let Some(nb) = putiacnc_core::parts::selection_bbox(d, &unit) else { continue };
+            putiacnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
         });
         let k = left_out.len();
         (k > 0).then(|| tr_n(k as u64, "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.", "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin."))

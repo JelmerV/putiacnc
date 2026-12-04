@@ -178,7 +178,8 @@ impl App {
         let busy = ctx.input(|i| i.pointer.any_down());
         if !busy { self.remember_workspace(false); }
         if let Some(error) = self.ui.recovery.error.take() { self.say(Level::Warning, error); }
-        self.ui.recovery.tick(
+        // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project
+        if !self.part_editing() { self.ui.recovery.tick(
             ctx,
             self.doc.file(),
             self.doc.path(),
@@ -186,7 +187,7 @@ impl App {
             self.ui.prefs.autosave_enabled.unwrap_or(true),
             self.ui.prefs.autosave_seconds.unwrap_or(30),
             busy,
-        );
+        ); }
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
