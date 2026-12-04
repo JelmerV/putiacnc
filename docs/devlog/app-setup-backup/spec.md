@@ -267,6 +267,62 @@ The phases land in order, each when its gate passes (`AGENTS.md`).
 | [1: the app](phase-1-app.md) | The File menu rows, the Preferences section, the import window, applying the restore to the running app, the i18n texts, the dialog audit | `cargo test --workspace` and clippy green; the audit draws the new window; a screenshot of the Preferences section; no golden changed | open |
 | [2: the docs](phase-2-docs.md) | The phase logs, `docs/features.md`, the sprint's README and the devlog table | `cargo test --test docs_links` green; every relative link points at a file | open |
 
+## Implementation plan
+
+Each phase is an independently reviewable PR. The work list of each phase is in its phase file
+([0](phase-0-core.md), [1](phase-1-app.md), [2](phase-2-docs.md)); this is the plan the phases follow.
+
+### Phase 0 — The format and the core module (M)
+
+**Dependencies:** none. **Files:** `src/backup.rs` (new), `src/lib.rs` (the module).
+
+- [ ] The constants (`APP`, `EXTENSION`, `MANIFEST`, `SETTINGS`, `TOOL_LIBS`, `WORKSPACES`, `MACHINES`) and `Manifest` with
+      `serde` (`app`, `v`, `created`, `app_version`).
+- [ ] `Bundle` (`files: BTreeMap<String, String>`) with `new`, `put`, `get`, `has`, `to_zip`, `from_zip`, `manifest`.
+- [ ] `from_zip` checks the whole file before anything is written: at most 64 entries, at most 4 MB per entry, every path one of ours,
+      every entry UTF-8 text; a path outside the config folder (`..`, an absolute path, a drive letter, a backslash), a symlink or an
+      unknown name refuses the whole file.
+- [ ] `collect(config)` reads `settings.json`, `tool-libraries.json`, `workspaces.json` and the machine folders (with their post files)
+      when they are there, and leaves out the recovery copies, the crash reports and `machines/.deleted`.
+- [ ] `restore(bundle, config)` writes the parts, keeps the replaced files aside (`settings.json.replaced`, `machines-replaced-<seconds>`)
+      and deletes nothing; it refuses a bundle that is not ours before it writes anything.
+- [ ] The tests: a zip round trip, every refused path, the limits, a file that is not a zip, a file without a manifest, `collect`'s
+      omissions, `restore`'s keeping-aside, a restore into an empty folder.
+
+**Gate:** `cargo test -p putiacnc-core` green, only new tests added, clippy green, no golden file changed.
+
+### Phase 1 — The app: export, the import window and the restore (M)
+
+**Dependencies:** phase 0. **Files:** `gui/src/backup.rs` (new), `gui/src/main.rs`, `gui/src/app/mod.rs` (`DlgKind`),
+`gui/src/panels/menu.rs` (the File menu), `gui/src/prefwin.rs` (the Preferences section), `gui/src/audit.rs`, `locales/*`.
+
+- [ ] *File → Export app setup…* and *File → Import app setup…* in the File menu, next to the machine import and export; the same two
+      buttons in a "Backup" section of the Preferences window's Data section.
+- [ ] The export: the tool libraries and the machines are written first, `backup::collect` reads the config folder, the manifest is put
+      in, the zip is written atomically, and the banner says what was written and where.
+- [ ] The import: the file is read and checked with `backup::from_zip` before anything is written; the window shows when the file was
+      made, the settings, the tool libraries with their tools, the machines with their posts and their racks, and the workspaces; it
+      says that a restore replaces the current setup and keeps it aside; the buttons are *Restore* and *Cancel*.
+- [ ] The restore: the files are written, the settings are read and applied (theme, language, units, decimals, steps; the window's place
+      and size and the recent projects stay the ones of this computer), the tool libraries are loaded and the project's operations are
+      pointed at tools that exist, the machine list is read again and the project takes the restored machine, and the toolpath is marked
+      as needing a new run.
+- [ ] Every text goes through `tr`; `putia-i18n extract` and `putia-i18n sync it` are run, and `cargo test --test i18n` is green.
+- [ ] The new window is in the dialog audit's list; a screenshot of the Preferences section is looked at.
+
+**Gate:** `cargo test --workspace` and clippy green, the audit draws the new window, a screenshot of the Preferences section is looked
+at, no golden file changed.
+
+### Phase 2 — The docs (S)
+
+**Dependencies:** phase 1. **Files:** `docs/features.md`, `docs/devlog/app-setup-backup/*`, `docs/devlog/README.md`, `CHANGELOG.md`.
+
+- [ ] `docs/features.md`: what the file holds and that a restore replaces the setup and keeps the old one aside.
+- [ ] The phase files get their "what was built" sections; the sprint's README gets the phase table with the pull requests; the devlog's
+      README gets the sprint's row; `CHANGELOG.md` gets a line under the version that gets the feature.
+
+**Gate:** `cargo test --test docs_links` green, the devlog's table lists the sprint with its status and its spec.
+
 ## Risks and decisions
 
 | Risk | Mitigation |
