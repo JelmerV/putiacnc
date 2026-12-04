@@ -138,6 +138,8 @@ pub struct Chrome {
     pub tour: crate::tour::Tour,
     pub updater: crate::update::Updater,
     pub recovery: crate::recovery::State,
+    /// A setup backup read and waiting in the import window (File → Import app setup…).
+    pub setup_import: Option<crate::backup::Pending>,
 }
 
 impl Chrome {
@@ -208,6 +210,7 @@ impl Chrome {
             tour: Default::default(),
             updater: crate::update::Updater::new(),
             recovery: Default::default(),
+            setup_import: None,
         }
     }
 

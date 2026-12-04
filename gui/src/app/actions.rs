@@ -15,7 +15,7 @@ pub enum ActionId {
     New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare,
     ExportDrawingSvg, ExportDrawingDxf, ExportSelectionSvg, ExportSelectionDxf,
     Export, SetupSheet, ToolLibrary, Machines, Recover,
-    ImportMachine, ExportMachine, Preferences, Quit,
+    ImportMachine, ExportMachine, ImportSetup, ExportSetup, Preferences, Quit,
     // Edit
     Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
     MakePart, EditPart, MakeUnique, BreakShapes, SkipCut,
@@ -187,6 +187,8 @@ pub static ACTIONS: &[Action] = &[
     act!(Recover, n_("Recover autosave…"), File, Any, keys: [], palette: Some("crash backup"), why: |a| (a.ui.recovery.candidates.is_empty()).then(|| tr("No recovery copy: nothing was left unsaved by an earlier session").into()), run: |a, _| a.ui.recovery.open = true),
     act!(ImportMachine, n_("Import machine…"), File, Any, keys: [], palette: Some("post"), why: ok, run: |a, _| a.import_machine_dialog()),
     act!(ExportMachine, n_("Export machine…"), File, Any, keys: [], palette: Some("post share"), why: ok, run: |a, _| a.export_machine_dialog()),
+    act!(ImportSetup, n_("Import app setup…"), File, Any, keys: [], palette: Some("backup restore settings machines tools"), why: ok, run: |a, _| a.import_setup_dialog()),
+    act!(ExportSetup, n_("Export app setup…"), File, Any, keys: [], palette: Some("backup settings machines tools"), why: ok, run: |a, _| a.export_setup_dialog()),
     act!(Preferences, n_("Preferences…"), File, Any, keys: [], palette: Some("settings options language units theme"), why: ok, run: |a, _| a.ui.win.prefs = true),
     act!(Quit, n_("Quit"), File, Any, keys: [cmd(Key::Q)], palette: Some("exit close"), why: ok, run: |a, _| a.request(Request::Quit)),
     // Edit

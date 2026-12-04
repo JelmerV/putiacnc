@@ -104,7 +104,7 @@ impl App {
     }
 
     /// Takes the remembered settings from disk (called once at start).
-    pub(super) fn apply_prefs(&mut self) {
+    pub(crate) fn apply_prefs(&mut self) {
         let p = crate::prefs::load();
         putiacnc_core::i18n::set_language(self.scenes.lang.as_deref().or(p.language.as_deref()).unwrap_or("auto"));
         if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.ui.theme_mode = m.to_string(); self.ui.theme = crate::theme::for_mode(m, &self.ui.desktop); }
@@ -266,7 +266,7 @@ impl App {
             DlgKind::Open | DlgKind::SaveAs => self.ui.prefs.dir_project = d,
             DlgKind::Import | DlgKind::Model | DlgKind::Bitmap | DlgKind::ExportDrawing => self.ui.prefs.dir_svg = d,
             DlgKind::ExportGcode => self.ui.prefs.dir_gcode = d,
-            DlgKind::MachExport | DlgKind::MachImport => self.ui.prefs.dir_machine = d,
+            DlgKind::MachExport | DlgKind::MachImport | DlgKind::SetupExport | DlgKind::SetupImport => self.ui.prefs.dir_machine = d,
             _ => {}
         }
     }

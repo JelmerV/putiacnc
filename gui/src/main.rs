@@ -33,6 +33,7 @@ mod jobs;
 mod layers;
 mod machmgr;
 mod machimport;
+mod backup;
 mod memo;
 mod postask;
 mod posttab;
@@ -281,6 +282,7 @@ impl App {
         machmgr::machine_manager(ctx, self);
         testpost::window(ctx, &self.libs, &mut self.ui.win.test_post);
         if let Some(replace) = machimport::window(ctx, &mut self.libs) { self.import_pending_machine(replace); }
+        backup::window(ctx, self);
         if let Some(a) = postask::window(ctx, &self.libs) { self.answer_post_question(a); }
         self.ui.updater.poll();
         self.sync_prefs(ctx);

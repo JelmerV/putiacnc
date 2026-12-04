@@ -119,7 +119,7 @@ impl App {
         }
     }
 
-    fn after_lib_switch(&mut self, msg: Option<String>) {
+    pub(crate) fn after_lib_switch(&mut self, msg: Option<String>) {
         self.libs.tool_sel = self.libs.tool_libs.current().tools[0].id.clone();
         self.libs.confirm_tool_del = false;
         self.libs.confirm_lib_del = false;
