@@ -15,7 +15,7 @@ operation cards ask a settings table in the core. Live grid arrays (#19) and Par
 for manufacturing and `expand::for_display` for 2D display/picking). Operations by layer, the LightBurn way, is an optional last
 phase.
 
-**Status: phases 0–2 done; phase 3 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
+**Status: phases 0–3 done (phase 3 in review, #57, stacked on #55); phase 4 next.** Every decision is taken; the spec has no open questions. Its "Phases in detail"
 section is each phase session's work list.
 
 Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
@@ -30,7 +30,7 @@ Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 | 0: guards | Align `history.rs` placement (`relief`/`backdrop` → Drawing, `act`/`hidden_ops` → View) + atomic `Kind::Both` undo/redo + `tests/history_fields.rs`; mirror start points + `opt-mirror-start`; `live-array` golden; `--release` perf baseline | | only history fix, mirror fix, new tests and new goldens; existing goldens byte-identical | done ([log](phase-0-guards.md)) |
 | 1: shape ids | `LoopData.id`, `sid`, `TabPt.s`, `src/ids.rs` (reserved-id validation), ID-invariant manual-tab `cache::op_key`, provenance expanded ids; selection, `changes`, live arrays and tabs by id; older projects' position-anchored tabs dropped with a note | | existing goldens byte-identical (incl. `opt-manual-tabs`); cache-reuse & reserved-id tests; round trip; ids unique under fuzz; `--release` perf within `max(5%, 1.0 ms)` | done ([log](phase-1-shape-ids.md)) |
 | 2: document in the core | `src/document.rs`: `edit` / `edit_continuous` (per-frame fingerprints + net-zero resolution), `undo`/`redo` ref repair, `Changed { drawing, rest }`, view mutators, narrow `sync_tools`/`sync_machine`, `take_scratch`/`restore_scratch`; `gui/src/app/doc_memos.rs`; history by drawing, rest and view; widgets commit copies | [#55](https://github.com/JelmerV/putiacnc/pull/55) | goldens and sample JSON unchanged; every-field, atomic-undo, net-zero-drag & ref-repair tests through `Document`; no `&mut` accessor or closure escape hatch; `--release` perf gate; `preview` and `app_lint` green | done ([log](phase-2-document.md)) |
-| 3: three-step shell | `src/workflow.rs`; `Design \| Operations \| Export` + topbar Undo/Redo in `csd::header` (OrcaSlicer-style step action, VS Code-style Command Center and layout toggles); `Ctrl+1/2/3`; `viewtabs` removed; step-scoped panels; `gui/src/app/actions.rs`; `workspace.rs`, `prefs.rs`, `scenes.rs`, step-aware `shot-sweep.py` | | `layout_tests` in all three steps, languages and units; clash test; `&mut App` allowlist shrunk; goldens unchanged; screenshots | open |
+| 3: three-step shell | `src/workflow.rs`; `Design \| Operations \| Export` + topbar Undo/Redo in `csd::header` (OrcaSlicer-style step action, VS Code-style Command Center and layout toggles); `Ctrl+1/2/3`; `viewtabs` removed; step-scoped panels; `gui/src/app/actions.rs`; `workspace.rs`, `prefs.rs`, `scenes.rs`, step-aware `shot-sweep.py` | [#57](https://github.com/JelmerV/putiacnc/pull/57) | done ([log](phase-3-shell.md)) |
 | 4: stage ergonomics | Paused generation in `Design`; typed `Output.notes`; `checks::drawing` (including `StockExceedsMachine`); badges and card notes; pick-safe canvas, Arrange; Machine/Stock chip and Clamps in `Operations`; the `Export` tab | | paused-generation and pick-safe tests; `.notes.txt` unchanged; walkthrough and screenshots | open |
 | 5: cards ask the core | `OpKind`; `src/opkind.rs` settings table (including `Setting::Corners`); the card asks it; defaults in the core | | the shown-rows fixture; no `kind == ` in `gui/src/panels/`; goldens unchanged | open |
 | 6: mirror-copy | `shapes::mirror_copy_selection`, placed beside the original; menu, right-click and palette actions | | unit and simulation tests; goldens unchanged | open |
@@ -40,7 +40,7 @@ Prerequisites (all landed on `app-architecture` @ `d3f08bd`):
 | 10: polish | Narrow header (`☰` below about 760 px, one row down to 680 px, Italian), the tour, palette and shortcuts complete, Italian translations, full sweep, `audit`, `fuzz`, `ARCHITECTURE.md` | | CI and `shot-sweep.py` clean; no missing translations or tips | open |
 | 11: operations by layer (optional) | `OpParams.layers`: an operation also cuts everything on its layers; the Layers list and card row in `Operations` | | `opt-layer-op`; no existing golden changed | open (may move to the next sprint) |
 
-Next: phase 3 (three-step shell and the action list).
+Next: phase 4 (stage ergonomics).
 
 ## Decisions
 
