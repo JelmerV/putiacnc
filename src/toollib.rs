@@ -183,9 +183,14 @@ impl Default for ToolLibs {
 
 impl ToolLibs {
     pub fn from_json(s: &str) -> Result<Self, String> {
-        let mut t: ToolLibs = serde_json::from_str(s).map_err(|e| tr_f("Not a valid tool library store: {e}", &[("e", &e)]))?;
-        if t.app != "putia-cnc-toollibs" { return Err(tr("Not a PutiaCNC tool library store.").into()); }
+        let mut t = Self::parse_json(s)?;
         t.repair();
+        Ok(t)
+    }
+
+    pub(crate) fn parse_json(s: &str) -> Result<Self, String> {
+        let t: ToolLibs = serde_json::from_str(s).map_err(|e| tr_f("Not a valid tool library store: {e}", &[("e", &e)]))?;
+        if t.app != "putia-cnc-toollibs" { return Err(tr("Not a PutiaCNC tool library store.").into()); }
         Ok(t)
     }
 

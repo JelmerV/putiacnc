@@ -254,12 +254,12 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Index {
-    #[serde(default)] v: u32,
+pub(crate) struct Index {
+    #[serde(default)] pub(crate) v: u32,
     /// The default machine's id.
-    #[serde(default)] def: String,
+    #[serde(default)] pub(crate) def: String,
     /// The folders in the order of the list.
-    #[serde(default)] order: Vec<String>,
+    #[serde(default)] pub(crate) order: Vec<String>,
 }
 
 /// The machine folders on disk and which folder holds which machine.
@@ -322,13 +322,17 @@ fn read_post_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
 /// `PostPackage.folder` ("machines/tx35", or the path given to `putia-gcode --machine`). Notes: the machine uses its own post but
 /// the folder has none.
 pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), String> {
-    let mut notes = vec![];
     let json = read_opt(&dir.join(MACHINE_JSON))?.ok_or_else(|| format!("{label}: no {MACHINE_JSON} (a machine folder holds {MACHINE_JSON}, and {MANIFEST} for a post of its own)"))?;
-    let mut m: Machine = serde_json::from_str(&json).map_err(|e| format!("{label}/{MACHINE_JSON}: not a machine ({e})"))?;
+    let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    parse_folder(&json, folder, label, read_post_files(dir)?)
+}
+
+pub(crate) fn parse_folder(json: &str, folder: &str, label: &str, files: BTreeMap<String, String>) -> Result<(Machine, Vec<String>), String> {
+    let mut notes = vec![];
+    let mut m: Machine = serde_json::from_str(json).map_err(|e| format!("{label}/{MACHINE_JSON}: not a machine ({e})"))?;
     if let Some(e) = crate::post::machine::invalid_post(&m) { return Err(format!("{label}/{MACHINE_JSON}: {e}")); }
-    if m.id.trim().is_empty() { m.id = format!("m-{}", folder_name(&dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())); }
+    if m.id.trim().is_empty() { m.id = format!("m-{}", folder_name(folder)); }
     normalize(&mut m);
-    let files = read_post_files(dir)?;
     m.post_package = if files.is_empty() { None } else { Some(PostPackage::new(label, files)) };
     if crate::post::machine::choice(m.post.as_deref()) == PostChoice::Local && m.post_package.as_ref().is_none_or(|p| !p.files.contains_key(MANIFEST)) {
         notes.push(tr_f("{machine} uses its own post, but {folder} has no {file}: it cannot export until the file is there.", &[("machine", &crate::post::machine::machine_label(&m)), ("folder", &label), ("file", &MANIFEST)]));
@@ -339,6 +343,10 @@ pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), St
 impl Store {
     /// A store that reads and writes nothing (no config dir).
     pub fn none() -> Store { Store::default() }
+
+    pub(crate) fn relocate(&mut self, config: &Path) {
+        self.root = Some(config.join(MACHINES_DIR));
+    }
 
     /// The folder of the machine folders (`<config dir>/machines`).
     pub fn root(&self) -> Option<&Path> { self.root.as_deref() }

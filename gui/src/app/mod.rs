@@ -107,7 +107,7 @@ pub enum DrawKind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportDrawing, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, DirProject, DirImport, DirGcode }
+pub enum DlgKind { Open, SaveAs, Import, Model, Bitmap, ExportDrawing, ExportGcode, SetupSheet, LibExport, LibImport, MachExport, MachImport, SetupExport, SetupImport, DirProject, DirImport, DirGcode }
 
 pub struct Dlg { pub kind: DlgKind, job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>> }
 

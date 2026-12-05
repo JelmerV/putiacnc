@@ -130,12 +130,16 @@ impl App {
     /// After an undo or redo: the tool library and the machine list stay the masters of the project's cutters and machine
     /// (narrow syncs, no undo step), then the usual reactions to an edit.
     pub(super) fn after_history(&mut self, c: &Changed) {
-        let tools = self.libs.tool_libs.current().tools.clone();
-        self.doc.sync_tools(tools, false);
-        let cur = self.libs.machines.def.clone();
-        let id = self.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur);
-        let m = self.libs.machines.resolve(&id).clone();
-        self.doc.sync_machine(&m, None, false);
+        if !self.libs.keep_project_tools {
+            let tools = self.libs.tool_libs.current().tools.clone();
+            self.doc.sync_tools(tools, false);
+        }
+        if !self.libs.keep_project_machine {
+            let cur = self.libs.machines.def.clone();
+            let id = self.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or(cur);
+            let m = self.libs.machines.resolve(&id).clone();
+            self.doc.sync_machine(&m, None, false);
+        }
         self.after_edit(c);
     }
 

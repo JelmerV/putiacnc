@@ -196,3 +196,6 @@ jobs:
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |
           cargo test --locked -p putiacnc-gui walkthrough:: -- --nocapture
+      - name: App setup backup and restore regressions
+        if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
+        run: cargo test --locked --workspace --lib --bins backup::tests
