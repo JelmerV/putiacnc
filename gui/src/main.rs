@@ -110,7 +110,17 @@ fn window_icon() -> Option<egui::IconData> {
 pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
 
 fn main() -> eframe::Result<()> {
-    crash::install_hook(toolmgr::config_dir());
+    let config = toolmgr::config_dir();
+    let recovered = match config.as_deref().map(putiacnc_core::backup::recover).transpose() {
+        Ok(recovered) => recovered.flatten(),
+        Err(error) => {
+            eprintln!("{error}");
+            rfd::MessageDialog::new().set_title("PutiaCNC").set_description(&error)
+                .set_level(rfd::MessageLevel::Error).show();
+            return Ok(());
+        }
+    };
+    crash::install_hook(config);
     let arg = std::env::args().nth(1);
     let scenes = scenes::Scenes::from_env();
     let saved = prefs::load().window;
@@ -147,6 +157,10 @@ fn main() -> eframe::Result<()> {
         theme::apply_fonts(&cc.egui_ctx);
         theme::apply_style(&cc.egui_ctx, &app.ui.theme);
         app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
+        if let Some(path) = recovered {
+            app.say(app::Level::Warning, putiacnc_core::i18n::tr_f(
+                "An interrupted setup restore was rolled back. Recovery files: {folder}", &[("folder", &path.display())]));
+        }
         Box::new(app)
     }))
 }

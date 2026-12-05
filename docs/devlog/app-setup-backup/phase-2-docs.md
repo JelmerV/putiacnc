@@ -25,3 +25,9 @@ The feature list, the sprint's pages and the devlog's table.
 
 - The devlog's rules (`docs/devlog/README.md`): one file per phase, the links between them, the table in the sprint's README and the
   row in the devlog's README; the links are checked by `tests/docs_links.rs`.
+
+## What was built
+
+The feature list and Unreleased changelog describe the backup. The [sprint index](README.md) lists the implementation and provides
+recovery instructions, component rules and limits. The [devlog table](../README.md) links to the sprint and PR. Relative links are
+covered by the `docs_links` integration test.

@@ -7,16 +7,18 @@ use crate::app::App;
 use eframe::egui;
 use putiacnc_core::backup::{self, Bundle, Manifest};
 use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use std::path::{Path, PathBuf};
 
 /// A setup backup read and waiting for the person's answer.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Pending {
     pub path: std::path::PathBuf,
     pub bundle: Bundle,
-    pub manifest: Manifest,
+    pub summary: Summary,
 }
 
 /// What a file holds, as the import window shows it.
+#[derive(Debug)]
 pub struct Summary {
     /// When the file was made and with which version of the app.
     pub made: String,
@@ -24,6 +26,7 @@ pub struct Summary {
     pub settings: bool,
     /// The tool libraries: their name and how many tools they hold.
     pub libs: Vec<(String, usize)>,
+    pub has_machines: bool,
     /// The machines: their name, their post and how many slots their rack has.
     pub machines: Vec<(String, String, usize)>,
     /// Whether the file has the remembered window arrangements.
@@ -33,18 +36,18 @@ pub struct Summary {
 impl Summary {
     /// Reads what the file holds. The bundle is already checked (it is ours), so this only reads.
     pub fn of(bundle: &Bundle, manifest: &Manifest) -> Summary {
-        let libs = bundle.get(backup::TOOL_LIBS).and_then(|t| serde_json::from_str::<putiacnc_core::toollib::ToolLibs>(t).ok())
-            .map(|l| l.libs.iter().map(|lib| (lib.name.clone(), lib.tools.len())).collect())
+        let libs = bundle.tool_libs().ok().flatten()
+            .map(|l| l.libs.into_iter().map(|lib| (lib.name, lib.tools.len())).collect())
             .unwrap_or_default();
-        let machines = machine_folders(bundle).into_iter().map(|(folder, text)| {
-            let m: Option<putiacnc_core::model::Machine> = serde_json::from_str(&text).ok();
+        let machines = machine_folders(bundle).map(|(folder, text)| {
+            let m: Option<putiacnc_core::model::Machine> = serde_json::from_str(text).ok();
             let (name, post) = match &m {
-                Some(m) => (if m.name.is_empty() { folder.clone() } else { m.name.clone() }, match m.post.as_deref() {
+                Some(m) => (if m.name.is_empty() { folder.to_string() } else { m.name.clone() }, match m.post.as_deref() {
                     Some("local") => tr("its own post").into(),
                     Some(p) => p.strip_prefix("builtin:").unwrap_or(p).to_string(),
                     None => tr("no post").into(),
                 }),
-                None => (folder.clone(), tr("cannot be read").into()),
+                None => (folder.to_string(), tr("cannot be read").into()),
             };
             let rack = m.map(|m| m.tool_table.len()).unwrap_or(0);
             (name, post, rack)
@@ -53,6 +56,7 @@ impl Summary {
             made: format!("{}, PutiaCNC {}", when(manifest.created), manifest.app_version),
             settings: bundle.has(backup::SETTINGS),
             libs,
+            has_machines: bundle.includes(backup::MACHINES),
             machines,
             workspaces: bundle.has(backup::WORKSPACES),
         }
@@ -60,15 +64,22 @@ impl Summary {
 }
 
 /// The machine folders of a bundle: the folder name and the machine's own text.
-fn machine_folders(bundle: &Bundle) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = vec![];
-    for (path, text) in &bundle.files {
-        let Some(rest) = path.strip_prefix(&format!("{}/", backup::MACHINES)) else { continue };
-        let Some((folder, file)) = rest.split_once('/') else { continue };
-        if file == putiacnc_core::machines::MACHINE_JSON { out.push((folder.to_string(), text.clone())); }
-    }
-    out.sort();
-    out
+fn machine_folders(bundle: &Bundle) -> impl Iterator<Item = (&str, &str)> {
+    bundle.files.iter().filter_map(|(path, text)| {
+        let (folder, file) = path.strip_prefix("machines/")?.split_once('/')?;
+        (file == putiacnc_core::machines::MACHINE_JSON).then_some((folder, text.as_str()))
+    })
+}
+
+fn settings(bundle: &Bundle) -> Result<Option<crate::prefs::Settings>, String> {
+    bundle.get(backup::SETTINGS).map(|text| {
+        serde_json::from_str(text).map_err(|e| format!("{}: {e}", backup::SETTINGS))
+    }).transpose()
+}
+
+fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(value).map_err(|e| format!("{}: {e}", path.display()))?;
+    putiacnc_core::persist::write_atomic(path, &json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The moment of the export, as a date and a time.
@@ -122,76 +133,163 @@ impl App {
     /// Writes the whole setup as one file.
     pub fn finish_setup_export(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() { p.set_extension(backup::EXTENSION); }
-        // the machines and the tool libraries are saved when the pointer is up: the export writes them first, so the file has what is on screen
-        self.save_machines();
-        self.save_tool_libs();
-        let Some(config) = crate::toolmgr::config_dir() else {
-            self.say(crate::app::Level::Error, tr("There is no config folder to export.").to_string());
-            return;
-        };
-        let mut bundle = backup::collect(&config);
-        // the settings of the app as they are right now: the file on disk can be a frame old
-        if let Ok(json) = serde_json::to_string_pretty(&self.ui.prefs) { bundle.put(backup::SETTINGS, &json); }
-        bundle.put(backup::MANIFEST, &Manifest::now(env!("CARGO_PKG_VERSION")).to_json());
-        let r = bundle.to_zip().and_then(|bytes| putiacnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string()));
+        let r = crate::toolmgr::config_dir()
+            .ok_or_else(|| tr("There is no config folder to export.").to_string())
+            .and_then(|config| self.export_setup_to(&config, &p));
         match r {
             Ok(()) => self.say(crate::app::Level::Info, tr_f("Exported your setup to {file}.", &[("file", &p.display().to_string())])),
             Err(e) => self.say(crate::app::Level::Error, tr_f("Could not export your setup: {e}", &[("e", &e)])),
         }
     }
 
-    /// Reads a setup backup for the import window (nothing is restored yet).
-    pub fn read_setup_import(&mut self, path: std::path::PathBuf) {
-        let r = std::fs::read(&path).map_err(|e| e.to_string())
-            .and_then(|bytes| Bundle::from_zip(&bytes))
-            .and_then(|bundle| {
-                let manifest = bundle.manifest().ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?;
-                Ok((bundle, manifest))
-            });
-        match r {
-            Ok((bundle, manifest)) => { self.ui.setup_import = Some(Pending { path, bundle, manifest }); }
+    fn export_setup_to(&mut self, config: &Path, output: &Path) -> Result<(), String> {
+        backup::ensure_ready(config)?;
+        let mut bundle = backup::collect(config)?;
+        if self.libs.machines_dirty || !bundle.includes(backup::MACHINES) {
+            self.try_save_machines()?;
+            bundle = backup::collect(config)?;
+        }
+        let mut libs = self.libs.tool_libs.clone();
+        libs.repair();
+        for (name, json) in [
+            (backup::SETTINGS, serde_json::to_string_pretty(&self.current_settings(&self.ctx))),
+            (backup::TOOL_LIBS, serde_json::to_string_pretty(&libs)),
+            (backup::WORKSPACES, serde_json::to_string_pretty(&self.workspace_snapshot())),
+        ] {
+            bundle.put(name, &json.map_err(|e| format!("{name}: {e}"))?);
+        }
+        bundle.put(backup::MANIFEST, &Manifest::now(env!("CARGO_PKG_VERSION")).to_json());
+        settings(&bundle)?;
+        let bytes = bundle.to_zip()?;
+        putiacnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
+    }
+
+    fn workspace_snapshot(&self) -> putiacnc_core::workspace::Store {
+        let mut store = self.ui.workspaces.clone();
+        let current = self.capture_workspace();
+        if self.ui.ws_written.as_ref() != Some(&current) {
+            store.remember(self.doc.path(), current, putiacnc_core::workspace::now());
+        }
+        store
+    }
+
+    /// Reads and validates a setup backup once for the confirmation window.
+    pub fn read_setup_import(&mut self, path: PathBuf) {
+        self.ui.setup_import = None;
+        let result = Bundle::read_zip(&path).and_then(|bundle| {
+            settings(&bundle)?;
+            let manifest = bundle.manifest().ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?;
+            let summary = Summary::of(&bundle, &manifest);
+            Ok((bundle, summary))
+        });
+        match result {
+            Ok((bundle, summary)) => { self.ui.setup_import = Some(Pending { path, bundle, summary }); }
             Err(e) => self.say(crate::app::Level::Error, tr_f("Could not read {file}: {e}", &[("file", &path.display().to_string()), ("e", &e)])),
         }
     }
 
-    /// Puts the setup of the file back into the app: the settings, the tool libraries and the machines.
+    /// Puts the included components back into the app.
     pub fn restore_setup(&mut self) {
-        let Some(p) = self.ui.setup_import.take() else { return };
-        let Some(config) = crate::toolmgr::config_dir() else {
-            self.say(crate::app::Level::Error, tr("There is no config folder to restore into.").to_string());
-            return;
-        };
-        // the window's place and the recent projects belong to this computer, not to the file
-        let window = self.ui.prefs.window.clone();
-        let recent = self.ui.prefs.recent.clone();
-        if let Err(e) = backup::restore(&p.bundle, &config) {
+        let Some(pending) = self.ui.setup_import.take() else { return };
+        let result = crate::toolmgr::config_dir()
+            .ok_or_else(|| tr("There is no config folder to restore into.").to_string())
+            .and_then(|config| self.restore_setup_from(&config, pending.bundle, &pending.summary));
+        if let Err(e) = result {
             self.say(crate::app::Level::Error, tr_f("Could not restore your setup: {e}", &[("e", &e)]));
-            return;
         }
-        // the settings of the file, except the two that belong to this computer
-        let mut s = crate::prefs::load();
-        s.window = window;
-        s.recent = recent;
-        crate::prefs::save(&s);
-        self.ui.prefs = s.clone();
-        self.ui.prefs_saved = s;
-        self.apply_prefs();
-        // the tool libraries and the machines of the file
-        self.libs.tool_libs = crate::toolmgr::load_tool_libs();
-        let loaded = crate::machmgr::load_machines();
-        self.libs.machines = loaded.machines;
-        self.libs.mach_store = loaded.store;
-        self.libs.mach_sel = self.libs.machines.def.clone();
-        self.libs.libs_dirty = false;
-        self.libs.machines_dirty = false;
-        // the remembered window arrangements of the file
-        self.ui.workspaces = crate::wsui::load();
-        // the open project follows the restored setup, as it does when the tool library or the machine list is edited
-        self.after_lib_switch(None);
-        self.sync_machine();
-        self.tp.state.gen_pending = true;
-        let s = Summary::of(&p.bundle, &p.manifest);
-        self.say(crate::app::Level::Info, tr_f("Your setup is restored: {what}.", &[("what", &restored_sentence(&s))]));
+    }
+
+    fn restore_setup_from(&mut self, config: &Path, mut bundle: Bundle, summary: &Summary) -> Result<(), String> {
+        use putiacnc_core::machines::Store;
+        backup::ensure_ready(config)?;
+        bundle.validate()?;
+        let current = self.current_settings(&self.ctx);
+        let incoming_settings = settings(&bundle)?;
+        if let Some(mut incoming) = incoming_settings {
+            incoming.window = current.window.clone();
+            incoming.recent.clone_from(&current.recent);
+            bundle.put(backup::SETTINGS, &serde_json::to_string_pretty(&incoming).map_err(|e| e.to_string())?);
+        }
+        bundle.validate()?;
+        let preserve = |snapshot: &Path| {
+            if bundle.has(backup::SETTINGS) { write_json(&snapshot.join(backup::SETTINGS), &current)?; }
+            if bundle.has(backup::TOOL_LIBS) { write_json(&snapshot.join(backup::TOOL_LIBS), &self.libs.tool_libs)?; }
+            if bundle.includes(backup::MACHINES) && self.libs.machines_dirty {
+                backup::snapshot_machines(config, snapshot, &self.libs.mach_store, &self.libs.machines)?;
+            }
+            if bundle.has(backup::WORKSPACES) { write_json(&snapshot.join(backup::WORKSPACES), &self.workspace_snapshot())?; }
+            Ok(())
+        };
+
+        let (restored, (prefs, libs, machines, workspaces)) = backup::restore_and_load(&bundle, config, preserve, |active, installed| {
+            let machines = if bundle.includes(backup::MACHINES) {
+                let loaded = Store::load(active);
+                if !loaded.notes.is_empty() || (!summary.machines.is_empty() && loaded.machines.list.len() != summary.machines.len()) {
+                    return Err(format!("{}: could not load restored machines. {}", backup::MACHINES, loaded.notes.join(" ")));
+                }
+                Some(loaded)
+            } else { None };
+            Ok((
+                if bundle.has(backup::SETTINGS) { settings(installed)? } else { None },
+                if bundle.has(backup::TOOL_LIBS) { installed.tool_libs()? } else { None },
+                machines,
+                if bundle.has(backup::WORKSPACES) { installed.workspaces()? } else { None },
+            ))
+        })?;
+
+        let mut notes = Vec::new();
+        if let Some(prefs) = prefs {
+            crate::widgets::set_sidebar_collapsed(&self.ctx, prefs.sidebar_collapsed.clone());
+            self.tools.trace.remember = prefs.trace.clone();
+            self.tools.model3d.remember_obj = prefs.model_orient_obj;
+            self.tools.model3d.remember_stl = prefs.model_orient_stl;
+            self.apply_settings(prefs);
+            crate::theme::apply_style(&self.ctx, &self.ui.theme);
+        }
+        if let Some(libs) = libs {
+            let missing: std::collections::BTreeSet<_> = self.doc.data().ops.iter()
+                .flat_map(|op| [Some(op.p.tool.as_str()), op.p.second_tool(), op.p.detail_tool()].into_iter().flatten())
+                .filter(|id| !id.is_empty() && !libs.current().tools.iter().any(|tool| tool.id == *id))
+                .collect();
+            if !missing.is_empty() {
+                notes.push(tr_f("Tools missing from the restored current library ({ids}). The open project retains its tool assignments and copies.",
+                    &[("ids", &missing.into_iter().collect::<Vec<_>>().join(", "))]));
+            }
+            self.libs.tool_sel = libs.current().tools[0].id.clone();
+            self.libs.tool_libs = libs;
+            self.libs.libs_dirty = false;
+            self.libs.keep_project_tools = true;
+            self.libs.confirm_tool_del = false;
+            self.libs.confirm_lib_del = false;
+        }
+        if let Some(loaded) = machines {
+            if let Some(machine) = self.doc.data().machine.as_ref().filter(|machine| loaded.machines.get(&machine.id).is_none()) {
+                notes.push(tr_f("Machine {name} is missing from the restored list. The open project retains its machine copy.", &[("name", &machine.name)]));
+            }
+            self.libs.mach_sel = loaded.machines.def.clone();
+            self.libs.machines = loaded.machines;
+            self.libs.mach_store = loaded.store;
+            self.libs.machines_dirty = false;
+            self.libs.keep_project_machine = true;
+            self.libs.post_question = None;
+        }
+        if let Some(workspaces) = workspaces {
+            self.ui.workspaces = workspaces;
+            self.ui.ws_written = Some(self.capture_workspace());
+            self.ui.ws_dirty = None;
+        }
+        let level = if notes.is_empty() { crate::app::Level::Info } else { crate::app::Level::Warning };
+        let mut message = tr_f("Your setup is restored: {what}.", &[("what", &restored_sentence(summary))]);
+        if let Some(path) = restored.recovery_dir.as_deref() {
+            message.push(' ');
+            message.push_str(&tr_f("Previous setup: {folder}", &[("folder", &path.display())]));
+        }
+        for note in notes {
+            message.push(' ');
+            message.push_str(&note);
+        }
+        self.say(level, message);
+        Ok(())
     }
 }
 
@@ -200,8 +298,8 @@ fn dirs_home() -> Option<std::path::PathBuf> { std::env::var_os("HOME").map(std:
 
 /// The window of File → Import app setup…: what the file holds, and the button that restores it.
 pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
-    let Some(p) = app.ui.setup_import.clone() else { return false };
-    let s = Summary::of(&p.bundle, &p.manifest);
+    let Some(p) = app.ui.setup_import.as_ref() else { return false };
+    let s = &p.summary;
     let mut cancel = false;
     let mut go = false;
     let file = p.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -218,10 +316,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                 ui.add(egui::Label::new(&s.made).wrap(true));
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Settings")).strong());
-                if s.settings { ui.label(tr("your preferences and your choices")); } else { ui.weak(tr("none")); }
+                if s.settings { ui.label(tr("your preferences and your choices")); } else { ui.weak(tr("kept as is")); }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Tool libraries")).strong());
-                if s.libs.is_empty() { ui.weak(tr("none")); } else {
+                if s.libs.is_empty() { ui.weak(tr("kept as is")); } else {
                     ui.vertical(|ui| {
                         for (name, n) in &s.libs {
                             let tools = tr_n(*n as u64, "{n} tool", "{n} tools");
@@ -231,7 +329,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                 }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Machines")).strong());
-                if s.machines.is_empty() { ui.weak(tr("none")); } else {
+                if !s.has_machines { ui.weak(tr("kept as is")); } else if s.machines.is_empty() { ui.label(tr("default machine")); } else {
                     ui.vertical(|ui| {
                         for (name, post, rack) in &s.machines {
                             let rack = if *rack == 0 { String::new() } else { format!(", {}", tr_n(*rack as u64, "{n} slot in its rack", "{n} slots in its rack")) };
@@ -241,12 +339,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
                 }
                 ui.end_row();
                 ui.label(egui::RichText::new(tr("Window layouts")).strong());
-                if s.workspaces { ui.label(tr("the layout of each project")); } else { ui.weak(tr("none")); }
+                if s.workspaces { ui.label(tr("the layout of each project")); } else { ui.weak(tr("kept as is")); }
                 ui.end_row();
             });
             ui.add_space(8.0);
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces your current setup: the settings, the tool libraries and the machines. The setup it replaces is kept in the config folder, not deleted.")).color(col)).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Restoring replaces the included components and keeps the previous setup in the config folder. The open project keeps its tools and machine.")).color(col)).wrap(true));
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -264,9 +362,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
 
 /// A sentence about what was restored: how many tool libraries and machines the file held.
 pub fn restored_sentence(s: &Summary) -> String {
-    let libs = s.libs.len();
-    let machines = s.machines.len();
-    format!("{}, {}", tr_n(libs as u64, "{n} tool library", "{n} tool libraries").replace("{n}", &libs.to_string()), tr_n(machines as u64, "{n} machine", "{n} machines").replace("{n}", &machines.to_string()))
+    let mut parts = Vec::new();
+    if s.settings { parts.push(tr("Settings").to_string()); }
+    if !s.libs.is_empty() { parts.push(tr_n(s.libs.len() as u64, "{n} tool library", "{n} tool libraries")); }
+    if s.has_machines { parts.push(tr_n(s.machines.len().max(1) as u64, "{n} machine", "{n} machines")); }
+    if s.workspaces { parts.push(tr("Window layouts").to_string()); }
+    parts.join(", ")
 }
 
 #[cfg(test)]
@@ -297,38 +398,117 @@ mod tests {
         assert!(!s.workspaces);
     }
 
-    /// The whole way round: the setup of the app goes into one file and comes back, in the running app.
+    fn test_config(tag: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("putiacnc-setup-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
     #[test]
-    fn the_setup_survives_the_way_round() {
+    fn restores_custom_posts_libraries_and_layouts_without_changing_the_open_project() {
+        use putiacnc_core::{machines, toollib, workspace::Workspace};
+        let config = test_config("roundtrip");
         let mut a = App::new(None);
-        // a tool library and a machine of the person's own
-        a.libs.tool_libs.libs[0].name = "My tools".into();
-        a.libs.tool_libs.libs[0].tools.truncate(2);
-        a.save_tool_libs();
-        let machine = putiacnc_core::model::Machine { id: "shop".into(), name: "Shop".into(), ..Default::default() };
-        a.libs.machines.list.push(machine);
-        a.libs.machines.def = "shop".into();
-        a.save_machines();
+        a.ui.prefs = Default::default();
+        a.ui.workspaces = Default::default();
+        a.libs.mach_store = machines::Store::load(&config).store;
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35");
+        let (machine, _) = machines::read_folder(&example, "tx35").unwrap();
+        let package = machine.post_package.clone().unwrap();
+        a.libs.machines.def = machine.id.clone();
+        a.libs.machines.list = vec![machine];
+        a.libs.machines_dirty = true;
+        a.libs.tool_libs = toollib::ToolLibs::default();
+        a.libs.tool_libs.current_mut().name = "Shop tools".into();
+        a.libs.tool_libs.duplicate();
+        let libraries = a.libs.tool_libs.clone();
+        let layout = Workspace { scale: 4.0, offset: [15.0, -30.0], ops_split: true, ..Default::default() };
+        a.ui.workspaces.remember("another-project.putia", layout.clone(), 42);
+        a.ui.prefs.window = Some(crate::prefs::Win { w: 800.0, h: 600.0, ..Default::default() });
+        a.ui.prefs.recent = vec!["other-computer.putia".into()];
 
-        // export
-        let out = std::env::temp_dir().join(format!("putiacnc-setup-test-{}.putiabackup", std::process::id()));
-        a.finish_setup_export(out.clone());
-        assert!(out.is_file(), "the export wrote a file");
+        let output = config.join("shop.putiabackup");
+        a.export_setup_to(&config, &output).unwrap();
+        a.read_setup_import(output);
+        let Pending { bundle, summary, .. } = a.ui.setup_import.take().unwrap();
+        assert_eq!(summary.libs.len(), 2);
 
-        // the app's setup is gone: a different library, no machine of that name
-        a.libs.tool_libs.libs[0].name = "Other tools".into();
-        a.save_tool_libs();
-        a.libs.machines.list.clear();
-        a.save_machines();
+        let file = serde_json::from_str(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap();
+        a.doc.replace(file, "open-project.putia".into());
+        let project = a.doc.data().clone();
+        a.ui.prefs.number_step = Some(7.5);
+        a.ui.prefs.recent = vec!["local-project.putia".into()];
+        a.ui.prefs.window = Some(crate::prefs::Win { w: 1200.0, h: 900.0, x: Some(50.0), y: Some(100.0), maximized: true });
+        let (window, recent) = (a.ui.prefs.window.clone(), a.ui.prefs.recent.clone());
+        a.libs.tool_libs.current_mut().name = "Unsaved library".into();
+        a.libs.machines.list[0].name = "Unsaved machine name".into();
+        a.libs.machines_dirty = true;
+        a.ui.workspaces = Default::default();
+        std::fs::write(config.join(backup::SETTINGS), "{}").unwrap();
 
-        // import
-        a.read_setup_import(out.clone());
-        assert!(a.ui.setup_import.is_some(), "the file was read");
-        a.restore_setup();
-        assert!(a.ui.setup_import.is_none(), "the import window is closed");
-        assert_eq!(a.libs.tool_libs.libs[0].name, "My tools", "the library is back");
-        assert_eq!(a.libs.tool_libs.libs[0].tools.len(), 2, "with its tools");
-        assert!(a.libs.machines.list.iter().any(|x| x.name == "Shop"), "the machine is back: {:?}", a.libs.machines.list.iter().map(|x| &x.name).collect::<Vec<_>>());
-        let _ = std::fs::remove_file(&out);
+        a.restore_setup_from(&config, bundle, &summary).unwrap();
+        assert_eq!(a.libs.tool_libs.to_json(), libraries.to_json());
+        let restored = a.libs.machines.get("tx35").unwrap();
+        assert_eq!(restored.post_package.as_ref().unwrap().files, package.files);
+        assert!(putiacnc_core::post::for_machine(restored).is_ok());
+        assert_eq!(a.ui.workspaces.recall("another-project.putia"), Some(&layout));
+        assert_eq!(a.doc.data().tools, project.tools);
+        assert_eq!(a.doc.data().ops, project.ops);
+        assert_eq!(a.doc.data().machine, project.machine);
+        assert_eq!(a.ui.prefs.window, window);
+        assert_eq!(a.ui.prefs.recent, recent);
+        assert!(a.ui.error.as_ref().unwrap().contains(&project.ops[0].p.tool));
+        assert!(a.ui.error.as_ref().unwrap().contains(&project.machine.as_ref().unwrap().name));
+        assert_eq!(a.ui.prefs.number_step, None);
+
+        let retained = std::fs::read_dir(&config).unwrap().filter_map(Result::ok)
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("setup-replaced-")).unwrap().path();
+        let unsaved = retained.join("unsaved");
+        let settings: crate::prefs::Settings = serde_json::from_str(&std::fs::read_to_string(unsaved.join(backup::SETTINGS)).unwrap()).unwrap();
+        assert_eq!(settings.number_step, Some(7.5));
+        assert_eq!(settings.recent, recent);
+        assert_eq!(settings.window, window);
+        assert_eq!(machines::Store::load(&unsaved).machines.get("tx35").unwrap().name, "Unsaved machine name");
+        let saved_libraries = toollib::ToolLibs::from_json(&std::fs::read_to_string(unsaved.join(backup::TOOL_LIBS)).unwrap()).unwrap();
+        assert_eq!(saved_libraries.current().name, "Unsaved library");
+        std::fs::remove_dir_all(config).unwrap();
+    }
+
+    #[test]
+    fn malformed_settings_do_not_touch_disk_or_the_open_app() {
+        let config = test_config("settings");
+        let path = config.join(backup::SETTINGS);
+        std::fs::write(&path, "{}").unwrap();
+        let mut bundle = Bundle::new();
+        let manifest = Manifest::now("0.8.0");
+        bundle.put(backup::MANIFEST, &manifest.to_json());
+        bundle.put(backup::SETTINGS, r#"{"hide_hints":"invalid"}"#);
+        let mut app = App::new(None);
+        let old = app.ui.prefs.clone();
+        let summary = Summary::of(&bundle, &manifest);
+        let input = config.join("malformed.putiabackup");
+        std::fs::write(&input, bundle.to_zip().unwrap()).unwrap();
+        app.read_setup_import(input);
+        assert!(app.ui.setup_import.is_none());
+        assert!(app.restore_setup_from(&config, bundle, &summary).is_err());
+        assert_eq!(app.ui.prefs, old);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "{}");
+        std::fs::remove_dir_all(config).unwrap();
+    }
+
+    #[test]
+    fn export_reports_machine_save_failure_and_preserves_existing_output() {
+        let config = test_config("save-failure");
+        let mut app = App::new(None);
+        app.libs.mach_store = putiacnc_core::machines::Store::load(&config).store;
+        app.libs.machines_dirty = true;
+        std::fs::create_dir_all(config.join("machines/index.json")).unwrap();
+        let output = config.join("existing.putiabackup");
+        std::fs::write(&output, "original").unwrap();
+        assert!(app.export_setup_to(&config, &output).unwrap_err().contains("index.json"));
+        assert_eq!(std::fs::read_to_string(output).unwrap(), "original");
+        assert!(app.libs.machines_dirty);
+        std::fs::remove_dir_all(config).unwrap();
     }
 }

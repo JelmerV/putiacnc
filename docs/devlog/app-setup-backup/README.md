@@ -5,20 +5,18 @@ and their own posts, and the remembered window arrangements. *File → Export ap
 it in one click, so a backup or a second computer is one click and one file instead of a copied config folder.
 
 The format and its rules live in the core (`src/backup.rs`): the file is a zip, like a `.putiamachine`, so the machine folders and
-their post files travel as they are on disk. A restore replaces the setup and keeps the replaced one aside (never deletes it). The
-window's place and size and the recent projects are not restored: they belong to the other computer.
+their post files travel as they are on disk. Import replaces the components listed in the preview and leaves omitted components in place.
+The window's placement and recent projects stay local. The open project retains its current tool assignments, tool data and machine copy.
 
-**Status: phases 0 and 1 landed (2026-12-04); phase 2 (the docs) is next.**
+**Status** · Phases 0–2 are implemented in [PR #79](https://github.com/JelmerV/putiacnc/pull/79).
 
-[Spec](spec.md) · [prompts](prompts/README.md) · phases: the table below.
+[Spec](spec.md) · [prompts](prompts/README.md)
 
-| Phase | What it does | PR | Gate | Status |
-|---|---|---|---|---|
-| [0: the core module](phase-0-core.md) | `src/backup.rs`: the bundle, the zip, the manifest, `collect`, `restore`, and the tests for every rule | | `cargo test -p putiacnc-core` green; only new tests; clippy green | landed |
-| [1: the app](phase-1-app.md) | The File menu rows, the Preferences section, the import window, applying the restore, the i18n texts, the audit | | `cargo test --workspace` and clippy green; the audit draws the new window; a screenshot; no golden changed | landed |
-| [2: the docs](phase-2-docs.md) | The phase logs, `docs/features.md`, this README and the devlog table | | `cargo test --test docs_links` green | open |
-
-Next: phase 2 (the docs).
+| Phase | What it does | PR | Gate |
+|---|---|---|---|
+| [0: the core module](phase-0-core.md) | Archive validation, staged replacement and recovery | [#79](https://github.com/JelmerV/putiacnc/pull/79) | Core tests and Clippy |
+| [1: the app](phase-1-app.md) | File menu, Preferences, import preview and applying the restored setup | [#79](https://github.com/JelmerV/putiacnc/pull/79) | Workspace tests, Clippy, Linux and Windows CI |
+| [2: the docs](phase-2-docs.md) | Feature list, changelog, devlog and recovery instructions | [#79](https://github.com/JelmerV/putiacnc/pull/79) | Documentation link test |
 
 ## Decisions
 
@@ -39,6 +37,25 @@ Next: phase 2 (the docs).
 | `gui/src/prefwin.rs` | The Backup section of the Preferences window |
 | `gui/src/audit.rs` | The import window in the dialog audit's list |
 
-## Open problems carried forward
+## Recovering a setup
 
-- None yet.
+- A successful import reports a `setup-replaced-…` folder in the app's config directory. Its `previous/` directory holds the original
+  on-disk files and the entire previous machine directory, where present. Its `unsaved/` directory holds the captured live preferences,
+  tool libraries and workspaces for the parts replaced. It also holds a machine snapshot when the list had pending edits.
+- If PutiaCNC exits during a restore, it rolls back the file changes before loading configuration on the next launch. The recovery
+  message names the `setup-recovered-…` folder that holds captured values. If rollback cannot finish, keep the `.setup-restore` folder
+  intact, close other instances, fix the filesystem error named in the dialog and restart. Startup waits for a successful rollback
+  before loading configuration.
+- To recover a component from a retained folder, close PutiaCNC and copy it back to the config directory. Use the copy in
+  `unsaved/` for the value that was in the app at import time, or `previous/` for the files that were on disk. Restore a machine
+  directory as a unit. The on-disk copy also preserves files outside the machine setup format.
+
+## Limits
+
+- A bundle must contain at least one setup component and can contain up to 64 files including the manifest. Limits are 4 MiB per
+  file, 32 MiB uncompressed in total and 40 MiB for the archive. Files use portable names and implicit ZIP directories.
+- Close other PutiaCNC instances that share the same config directory before restoring. The restore lock serializes restores and
+  recovery. Ordinary autosaves or edits made by another process can still interfere. Recovery handles app interruption. The journal
+  does not guarantee recovery from power loss or filesystem damage.
+- Retained recovery folders have no automatic expiry. The project keeps its copies while open. Opening it again or explicitly switching
+  libraries or machines uses the normal project synchronization workflow.

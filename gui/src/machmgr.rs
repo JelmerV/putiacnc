@@ -31,15 +31,19 @@ pub enum MachTab { #[default] Machine, Post, Rack }
 
 impl App {
     pub fn save_machines(&mut self) {
-        self.libs.machines_dirty = false;
+        if let Err(e) = self.try_save_machines() { self.libs.mach_msg = tr_f("Could not save the machines: {e}", &[("e", &e)]); }
+    }
+
+    pub(crate) fn try_save_machines(&mut self) -> Result<(), String> {
         let mut copy = self.libs.machines.clone();
         copy.repair();
-        let r = self.libs.mach_store.save(&mut copy);
+        self.libs.mach_store.save(&mut copy)?;
         // a machine that just got its folder: its own post now names that folder
         for m in self.libs.machines.list.iter_mut() {
             if let (Some(p), Some(c)) = (m.post_package.as_mut(), copy.get(&m.id).and_then(|c| c.post_package.as_ref())) { p.folder = c.folder.clone(); }
         }
-        if let Err(e) = r { self.libs.mach_msg = tr_f("Could not save the machines: {e}", &[("e", &e)]); }
+        self.libs.machines_dirty = false;
+        Ok(())
     }
 
     /// Make the project's machine match the list: a machine the project brings along is added,
@@ -99,6 +103,7 @@ impl App {
     /// The user picked another machine for this project.
     pub fn set_machine(&mut self, id: &str) {
         if self.libs.machines.get(id).is_none() { return; }
+        self.libs.keep_project_machine = false;
         self.libs.kept_post = None;
         self.libs.machines.def = id.to_string();
         self.fill_machine_from_job(id);
@@ -224,7 +229,7 @@ pub fn machine_manager(ctx: &egui::Context, app: &mut App) {
     if !open {
         app.ui.win.machines = false;
         app.libs.machines.repair();
-        app.sync_machine();
+        if !app.libs.keep_project_machine { app.sync_machine(); }
         app.save_machines();
     }
 }

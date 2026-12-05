@@ -197,9 +197,10 @@ fn setup_backup_pending() -> crate::backup::Pending {
     b.put(putiacnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
     b.put("machines/index.json", r#"{"v":2,"def":"shop","order":["shop"]}"#);
     b.put("machines/shop/machine.json", r#"{"id":"shop","name":"Shop","rapid":1000.0,"tsc":1.0,"x":300.0,"y":200.0,"z":50.0,"post":"local","toolTable":[{"tool_id":"t","number":1}]}"#);
-    b.put("machines/shop/post.toml", "[post]\n");
+    b.put("machines/shop/post.toml", include_str!("../../examples/machines/tx35/post.toml"));
     let manifest = Manifest::now("0.8.0");
-    crate::backup::Pending { path: std::path::PathBuf::from("setup.putiabackup"), bundle: b, manifest }
+    let summary = crate::backup::Summary::of(&b, &manifest);
+    crate::backup::Pending { path: std::path::PathBuf::from("setup.putiabackup"), bundle: b, summary }
 }
 
 fn dialogs() -> Vec<(&'static str, Setup)> {

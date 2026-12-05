@@ -81,3 +81,10 @@ not read.
 - `machines::POST_FILES` and `machines::MANIFEST` are the names of the post files; do not write them again.
 - `zip_files` in `src/machines.rs` is `pub`: the same zip writer can be used, but the backup needs its own reader with its own rules
   (a machine file holds one machine; a setup holds many).
+
+## PR #79 stabilization
+
+A shared validator now checks export and import for the same entry, path and size limits and parses each included core component.
+The transaction stages all files and takes a recovery snapshot before it changes the active configuration. It retains a restore plan
+until the installed files have been read back and loaded. The tests cover malformed components, ZIP collisions, size limits,
+filesystem errors, rollback and restart recovery. See [recovery and limits](README.md#recovering-a-setup) for the retained folders.

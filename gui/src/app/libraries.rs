@@ -19,6 +19,8 @@ pub struct Libraries {
     pub ready_open: bool,
     pub lib_name_buf: String,
     pub libs_dirty: bool,
+    /// A setup import left the open project using its own tool copies.
+    pub keep_project_tools: bool,
 
     // Machine manager
     pub machines: Machines,
@@ -30,6 +32,8 @@ pub struct Libraries {
     /// The text box for pasting a Grbl `$$` dump into the machine manager (`None` = closed).
     pub grbl_paste: Option<String>,
     pub machines_dirty: bool,
+    /// A setup import left the open project using its own machine copy.
+    pub keep_project_machine: bool,
     /// The machine manager's tab: the machine, its post, its tool rack.
     pub mach_tab: MachTab,
     /// "Customise" found a `post.toml` in the machine's folder: the Post tab asks whether to replace it or use it.
@@ -56,6 +60,7 @@ impl Libraries {
             ready_open: false,
             lib_name_buf: String::new(),
             libs_dirty: false,
+            keep_project_tools: false,
             machines: loaded.machines,
             mach_store: loaded.store,
             mach_sel: String::new(),
@@ -63,6 +68,7 @@ impl Libraries {
             confirm_mach_del: false,
             grbl_paste: None,
             machines_dirty: false,
+            keep_project_machine: false,
             mach_tab: MachTab::default(),
             customise_ask: false,
             post_question: None,

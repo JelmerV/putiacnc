@@ -49,6 +49,12 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   layer is cut, also what is drawn on it later, Part shapes and hidden layers included, and a shape that is also linked by hand is
   cut once. The Layers list says which operations cut each layer.
 
+### App setup backups
+
+- **Export and import app setup** from File or Preferences. A `.putiabackup` carries settings, tool libraries, machines with their
+  racks and custom posts, and remembered layouts. Import validates the file, stages the replacement and keeps a recovery copy of
+  the previous setup, including pending edits. The open project retains its tools and machine.
+
 ### Changed
 
 - **A project with an inlay on a live array no longer exports until the array is flattened** (Array → Flatten). A plug is made for

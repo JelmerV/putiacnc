@@ -97,6 +97,8 @@ impl App {
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.ui.win.compare = false; self.ui.check_sel = None;
+        self.libs.keep_project_tools = false;
+        self.libs.keep_project_machine = false;
         let n = self.sync_tools();
         self.sync_machine();
         // operations that moved to another cutter are a change to save; a library or machine copy brought up to date is not
@@ -105,7 +107,11 @@ impl App {
 
     /// Takes the remembered settings from disk (called once at start).
     pub(crate) fn apply_prefs(&mut self) {
-        let p = crate::prefs::load();
+        self.apply_settings(crate::prefs::load());
+    }
+
+    pub(crate) fn apply_settings(&mut self, p: crate::prefs::Settings) {
+        self.ui.updater.auto = p.update_check;
         putiacnc_core::i18n::set_language(self.scenes.lang.as_deref().or(p.language.as_deref()).unwrap_or("auto"));
         if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.ui.theme_mode = m.to_string(); self.ui.theme = crate::theme::for_mode(m, &self.ui.desktop); }
         self.canvas.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
@@ -193,8 +199,7 @@ impl App {
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
     }
 
-    /// Called every frame: writes the settings to disk when something changed (not while a mouse button is down).
-    pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
+    pub(crate) fn current_settings(&self, ctx: &eframe::egui::Context) -> crate::prefs::Settings {
         let mut s = self.ui.prefs.clone();
         s.sidebar_collapsed = crate::widgets::sidebar_collapsed(ctx);
         s.update_check = self.ui.updater.auto;
@@ -230,6 +235,12 @@ impl App {
         if let Some(o) = self.tools.trace.remember.clone() { s.trace = Some(o); }
         if let Some(o) = self.tools.model3d.remember_obj { s.model_orient_obj = Some(o); }
         if let Some(o) = self.tools.model3d.remember_stl { s.model_orient_stl = Some(o); }
+        s
+    }
+
+    /// Writes changed settings when the pointer is up.
+    pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
+        let mut s = self.current_settings(ctx);
         let (inner, outer, maximized) = ctx.input(|i| { let v = i.viewport(); (v.inner_rect, v.outer_rect, v.maximized.unwrap_or(false)) });
         let mut settling = false;
         if let Some(r) = &mut self.ui.win_restore {

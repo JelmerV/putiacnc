@@ -78,3 +78,10 @@ Every text goes through `tr` (`putiacnc_core::i18n`). Then:
 - The machines' `post_package` names the folder (`machines/tx35`): after a restore the folder names are the file's, and they match.
 - A machine's rack points at tool ids: the tools are in the libraries of the file, so they exist after the restore. When the file has
   no libraries, `sync_tools` points the operations at the first tool.
+
+## PR #79 stabilization
+
+The dialog caches its summary on read. The app parses settings with its normal settings type and captures pending edits before the
+transaction promotes any files. The open document keeps its tools and machine. Missing library or machine references are named in the
+restore banner. Tests cover a TX-35 custom post, multiple libraries, workspace layouts, pending settings and catalogue edits, local
+window placement, recent projects, and the open project's original references. Windows CI runs the backup regression tests.
