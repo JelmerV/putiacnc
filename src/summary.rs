@@ -265,8 +265,12 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
         if !air.is_empty() { rows.push(row(tr("Air cut"), crate::i18n::tr_nf(air.len() as u64, "Operation {ops} runs 10 mm above the stock: nothing is cut.", "Operations {ops} run 10 mm above the stock: nothing is cut.", &[("ops", &air.join(", "))]), true)); }
     }
 
-    // shapes on a hidden layer or hidden individually are cut all the same: say so, so hidden geometry is not forgotten
-    if !piece {
+    // Visibility is carried onto the copies and placed instances that actually cut.
+    if !piece && (data.layers.iter().any(|l| l.hidden)
+        || data.instances.iter().any(|i| i.hide)
+        || data.loops.iter().chain(data.parts.iter().flat_map(|p| &p.loops)).any(|l| l.hide))
+    {
+        let data = crate::expand::cutting(data);
         if data.layers.iter().any(|l| l.hidden) {
             let ops: Vec<String> = data.ops.iter().enumerate()
                 .filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && data.layer_hidden(data.layer_of(l))))
@@ -329,6 +333,34 @@ mod tests {
         describe(&f.data, &out, units, false)
     }
     fn get<'a>(r: &'a [Row], l: &str) -> Option<&'a Row> { r.iter().find(|x| x.label == l) }
+
+    #[test]
+    fn layer_assignments_warn_about_hidden_shapes_layers_and_part_instances() {
+        let mut d = load_project(include_str!("../tests/data/outside_holes.project.json")).unwrap().data;
+        crate::ids::normalize(&mut d);
+        let layer = d.add_layer("Cut");
+        for l in &mut d.loops {
+            l.lay = Some(layer);
+            l.ops.clear();
+        }
+        d.ops[0].p.layers = vec![layer];
+        d.loops[0].hide = true;
+        let check = |d: &ProjectData, warning| {
+            let out = generate(d, Units::Metric).unwrap();
+            assert!(get(&describe(d, &out, Units::Metric, false), warning).is_some());
+        };
+        check(&d, "Hidden objects");
+        d.layer_mut(layer).unwrap().hidden = true;
+        check(&d, "Hidden layers");
+        d.layer_mut(layer).unwrap().hidden = false;
+        d.loops[0].hide = false;
+        let sel = d.loops.iter().map(|l| l.id).collect();
+        crate::parts::make_part(&mut d, &sel, "Bracket").unwrap();
+        d.instances[0].hide = true;
+        check(&d, "Hidden objects");
+        let out = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
+        assert!(out[0].out.lines.iter().any(|line| line.contains("cuts hidden objects")));
+    }
 
     #[test]
     fn a_single_tool_job_is_summarised() {

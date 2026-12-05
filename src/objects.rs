@@ -7,6 +7,7 @@ use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Synthetic layer id used to track collapse state for the Mixed-layers bucket (legacy/hand-edited cross-layer groups).
 pub const MIXED_LAYER_ID: i64 = i64::MIN;
@@ -164,7 +165,7 @@ pub enum TreeItem {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tree {
     /// Every object row in the project, in drawing order.
-    pub rows: Vec<Row>,
+    pub rows: Arc<[Row]>,
     /// Visible flattened items (layer headers and expanded object rows), in display order.
     pub items: Vec<TreeItem>,
     /// Indices into `rows` of all objects matching the current search query.
@@ -183,19 +184,13 @@ pub fn shape_label(d: &ProjectData, id: u64) -> String {
 
 /// The rows of the object list, one per unit, in drawing order.
 pub fn rows(d: &ProjectData) -> Vec<Row> {
-    let text_groups: HashSet<i64> = d.groups.iter().filter(|g| g.text.is_some()).map(|g| g.id).collect();
+    let index = crate::selection::Units::new(d);
     let mut seen: HashSet<u64> = HashSet::with_capacity(d.loops.len());
     let mut units = Vec::new();
-    for l in d.loops.iter() {
-        if !seen.insert(l.id) { continue; }
-        let in_text = l.grp.is_some_and(|g| text_groups.contains(&g));
-        let unit = if in_text || l.ug.is_some() {
-            let u = crate::selection::unit_of(d, &[l.id]);
-            seen.extend(u.iter().copied());
-            u
-        } else {
-            vec![l.id]
-        };
+    for l in &d.loops {
+        if seen.contains(&l.id) { continue; }
+        let unit = index.resolve(&[l.id]);
+        seen.extend(unit.iter().copied());
         units.push(unit);
     }
     let mut out = rows_for(d, &units);
@@ -286,9 +281,11 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
 /// under it, in project order.
 fn part_rows(d: &ProjectData) -> Vec<Row> {
     let mut out = Vec::new();
+    let mut by_part = HashMap::<_, Vec<_>>::new();
+    for inst in &d.instances { by_part.entry(inst.part).or_default().push(inst); }
     for p in &d.parts {
-        let insts: Vec<&crate::model::PartInstance> = d.instances.iter().filter(|i| i.part == p.id).collect();
-        if insts.is_empty() { continue; }
+        let Some(insts) = by_part.remove(&p.id) else { continue };
+        let instance_count = insts.len();
         let ops: Vec<i64> = d.ops.iter().filter(|o| p.loops.iter().any(|l| d.op_cuts(o, l))).map(|o| o.id).collect();
         out.push(Row {
             shapes: insts.iter().map(|i| i.id).collect(),
@@ -307,10 +304,16 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             skipped: insts.iter().all(|i| i.skip),
             depth: 0,
         });
-        for i in insts {
+        for (index, i) in insts.into_iter().enumerate() {
             out.push(Row {
                 shapes: vec![i.id],
-                label: instance_label(d, i),
+                label: if !i.name.trim().is_empty() {
+                    i.name.trim().to_string()
+                } else if instance_count == 1 {
+                    p.name.clone()
+                } else {
+                    tr_f("{part} #{n}", &[("part", &p.name), ("n", &(index + 1))])
+                },
                 named: !i.name.trim().is_empty(),
                 kind: tr("Instance").to_string(),
                 row_kind: RowKind::PartInstance,
@@ -381,111 +384,149 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
     row_matches_with(row, &words, &op_names, &layer_names, &loop_import_names)
 }
 
-/// Builds the flattened Objects hierarchy for `d`, filtered by `query` and respecting `collapsed_layers`.
-/// When `query` is non-empty, layers and sections with matching items auto-expand and empty non-matching ones are omitted.
+/// Document-derived data reused when the query or expansion state changes.
+pub struct ObjectIndex {
+    pub rows: Arc<[Row]>,
+    pub op_names: HashMap<i64, String>,
+    pub layer_names: HashMap<i64, String>,
+    pub object_count: usize,
+    layers: Vec<(Layer, Vec<i64>)>,
+    active_layer: i64,
+    loop_import_names: HashMap<u64, String>,
+    by_layer: HashMap<i64, Vec<usize>>,
+    mixed: Vec<usize>,
+    part_indices: Vec<usize>,
+    hidden_objects: usize,
+    any_layer_hidden: bool,
+}
+
+impl ObjectIndex {
+    pub fn new(d: &ProjectData) -> Self {
+        let rows: Arc<[Row]> = rows(d).into();
+        let all_layers = d.all_layers();
+        let op_names = d.ops.iter().map(|o| (o.id, operation_name(o))).collect();
+        let layer_names = all_layers.iter().map(|l| (l.id, l.name.clone())).collect();
+        let import_names: HashMap<_, _> = d.groups.iter().filter(|g| g.text.is_none()).map(|g| (g.id, &g.name)).collect();
+        let loop_import_names = if import_names.is_empty() {
+            HashMap::new()
+        } else {
+            d.loops.iter().filter_map(|l| l.grp.and_then(|g| import_names.get(&g)).map(|n| (l.id, (*n).clone()))).collect()
+        };
+        let mut by_layer = HashMap::<_, Vec<_>>::new();
+        let mut mixed = Vec::new();
+        let mut part_indices = Vec::new();
+        let mut hidden_objects = 0;
+        let mut object_count = 0;
+        for (idx, row) in rows.iter().enumerate() {
+            if row.part.is_none() {
+                object_count += 1;
+                hidden_objects += usize::from(row.hidden);
+            }
+            if row.part.is_some() || row.instance {
+                part_indices.push(idx);
+            } else {
+                match row.layer {
+                    LayerRef::Single(id) => by_layer.entry(id).or_default().push(idx),
+                    LayerRef::Mixed(_) => mixed.push(idx),
+                }
+            }
+        }
+        let active_layer = if all_layers.iter().any(|l| l.id == d.active_layer) { d.active_layer } else { 0 };
+        let any_layer_hidden = all_layers.iter().any(|l| l.hidden);
+        let layers = all_layers.into_iter().map(|layer| {
+            let ops = d.ops_cutting_layer(layer.id).into_iter().map(|o| o.id).collect();
+            (layer, ops)
+        }).collect();
+        Self { rows, op_names, layer_names, object_count, layers, active_layer, loop_import_names, by_layer, mixed,
+            part_indices, hidden_objects, any_layer_hidden }
+    }
+
+    /// Builds the visible hierarchy, auto-expanding matching sections during search.
+    pub fn tree(&self, query: &str, collapsed_layers: &HashSet<i64>) -> Tree {
+        let Self { rows, layers, op_names, layer_names, loop_import_names, by_layer, mixed,
+            part_indices, hidden_objects, any_layer_hidden, active_layer, .. } = self;
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let searching = !words.is_empty();
+
+        let mut items = Vec::with_capacity(layers.len() + rows.len() + 2);
+        let mut matched_rows = Vec::new();
+
+        for (layer, layer_ops) in layers {
+            let all_on_layer = by_layer.get(&layer.id).map_or(&[][..], Vec::as_slice);
+            let total_count = all_on_layer.len();
+            let shown: Vec<usize> = if searching {
+                all_on_layer.iter().copied().filter(|&idx| row_matches_with(&rows[idx], &words, op_names, layer_names, loop_import_names)).collect()
+            } else {
+                all_on_layer.to_vec()
+            };
+            if searching && shown.is_empty() && !words_match(&layer.name, &words) {
+                continue;
+            }
+            let expanded = if searching { !shown.is_empty() } else { !collapsed_layers.contains(&layer.id) };
+            let shown_count = shown.len();
+            let active = *active_layer == layer.id;
+            items.push(TreeItem::Layer { layer: layer.clone(), total_count, shown_count, layer_ops: layer_ops.clone(), expanded, active });
+            matched_rows.extend(shown.iter().copied());
+            if expanded {
+                for row_index in shown {
+                    items.push(TreeItem::Object { row_index });
+                }
+            }
+        }
+
+        if !mixed.is_empty() {
+            let shown_mixed: Vec<usize> = if searching {
+                mixed.iter().copied().filter(|&idx| row_matches_with(&rows[idx], &words, op_names, layer_names, loop_import_names)).collect()
+            } else {
+                mixed.clone()
+            };
+            if !shown_mixed.is_empty() {
+                let expanded = if searching { true } else { !collapsed_layers.contains(&MIXED_LAYER_ID) };
+                items.push(TreeItem::MixedHeader { count: shown_mixed.len(), expanded });
+                matched_rows.extend(shown_mixed.iter().copied());
+                if expanded {
+                    for row_index in shown_mixed {
+                        items.push(TreeItem::Object { row_index });
+                    }
+                }
+            }
+        }
+
+        if !part_indices.is_empty() {
+            let mut shown_parts = Vec::new();
+            let mut part_count = 0;
+            for family in part_indices.split_inclusive(|&idx| {
+                rows.get(idx + 1).is_none_or(|next| !next.instance)
+            }) {
+                let [parent, children @ ..] = family else { continue };
+                let matches = |idx| row_matches_with(&rows[idx], &words, op_names, layer_names, loop_import_names);
+                let parent_matches = matches(*parent);
+                let matching_children: Vec<_> = children.iter().copied().filter(|&idx| matches(idx)).collect();
+                if !parent_matches && matching_children.is_empty() { continue; }
+                part_count += 1;
+                shown_parts.push(*parent);
+                if parent_matches { matched_rows.push(*parent); }
+                shown_parts.extend(matching_children.iter().copied());
+                matched_rows.extend(matching_children);
+            }
+            if !shown_parts.is_empty() {
+                let expanded = searching || !collapsed_layers.contains(&PARTS_SECTION_ID);
+                items.push(TreeItem::PartsHeader { count: part_count, expanded });
+                if expanded {
+                    for row_index in shown_parts {
+                        items.push(TreeItem::Object { row_index });
+                    }
+                }
+            }
+        }
+
+        Tree { rows: Arc::clone(rows), items, matched_rows, hidden_objects: *hidden_objects, any_layer_hidden: *any_layer_hidden }
+    }
+}
+
+/// Builds a one-off view of the Objects tree.
 pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tree {
-    let rows = rows(d);
-    let all_layers = d.all_layers();
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let searching = !words.is_empty();
-
-    let op_names: HashMap<i64, String> = d.ops.iter().map(|o| (o.id, operation_name(o))).collect();
-    let layer_names: HashMap<i64, String> = all_layers.iter().map(|l| (l.id, l.name.clone())).collect();
-    let import_names: HashMap<i64, &str> = d.groups.iter().filter(|g| g.text.is_none()).map(|g| (g.id, g.name.as_str())).collect();
-    let loop_import_names: HashMap<u64, String> = if import_names.is_empty() {
-        HashMap::new()
-    } else {
-        d.loops.iter().filter_map(|l| l.grp.and_then(|g| import_names.get(&g)).map(|n| (l.id, (*n).to_string()))).collect()
-    };
-
-    let mut by_layer: HashMap<i64, Vec<usize>> = HashMap::with_capacity(all_layers.len());
-    let mut mixed: Vec<usize> = Vec::new();
-    let mut part_indices: Vec<usize> = Vec::new();
-    let mut hidden_objects = 0usize;
-    for (idx, row) in rows.iter().enumerate() {
-        if row.hidden && row.part.is_none() { hidden_objects += 1; }
-        if row.part.is_some() || row.instance {
-            part_indices.push(idx);
-            continue;
-        }
-        match &row.layer {
-            LayerRef::Single(id) => by_layer.entry(*id).or_default().push(idx),
-            LayerRef::Mixed(_) => mixed.push(idx),
-        }
-    }
-
-    let active_layer = if d.active_layer == 0 || all_layers.iter().any(|l| l.id == d.active_layer) {
-        d.active_layer
-    } else {
-        0
-    };
-
-    let mut items = Vec::with_capacity(all_layers.len() + rows.len() + 2);
-    let mut matched_rows = Vec::new();
-
-    for layer in all_layers {
-        let all_on_layer = by_layer.remove(&layer.id).unwrap_or_default();
-        let total_count = all_on_layer.len();
-        let layer_ops: Vec<i64> = d.ops_cutting_layer(layer.id).into_iter().map(|o| o.id).collect();
-        let shown: Vec<usize> = if searching {
-            all_on_layer.into_iter().filter(|&idx| row_matches_with(&rows[idx], &words, &op_names, &layer_names, &loop_import_names)).collect()
-        } else {
-            all_on_layer
-        };
-        if searching && shown.is_empty() && !words_match(&layer.name, &words) {
-            continue;
-        }
-        let expanded = if searching { !shown.is_empty() } else { !collapsed_layers.contains(&layer.id) };
-        let shown_count = shown.len();
-        let active = active_layer == layer.id;
-        items.push(TreeItem::Layer { layer, total_count, shown_count, layer_ops, expanded, active });
-        matched_rows.extend(shown.iter().copied());
-        if expanded {
-            for row_index in shown {
-                items.push(TreeItem::Object { row_index });
-            }
-        }
-    }
-
-    if !mixed.is_empty() {
-        let shown_mixed: Vec<usize> = if searching {
-            mixed.into_iter().filter(|&idx| row_matches_with(&rows[idx], &words, &op_names, &layer_names, &loop_import_names)).collect()
-        } else {
-            mixed
-        };
-        if !shown_mixed.is_empty() {
-            let expanded = if searching { true } else { !collapsed_layers.contains(&MIXED_LAYER_ID) };
-            items.push(TreeItem::MixedHeader { count: shown_mixed.len(), expanded });
-            matched_rows.extend(shown_mixed.iter().copied());
-            if expanded {
-                for row_index in shown_mixed {
-                    items.push(TreeItem::Object { row_index });
-                }
-            }
-        }
-    }
-
-    if !part_indices.is_empty() {
-        let shown_parts: Vec<usize> = if searching {
-            part_indices.into_iter().filter(|&idx| row_matches_with(&rows[idx], &words, &op_names, &layer_names, &loop_import_names)).collect()
-        } else {
-            part_indices
-        };
-        if !shown_parts.is_empty() {
-            let expanded = if searching { true } else { !collapsed_layers.contains(&PARTS_SECTION_ID) };
-            let part_count = shown_parts.iter().filter(|&&idx| rows[idx].part.is_some()).count().max(shown_parts.len());
-            items.push(TreeItem::PartsHeader { count: part_count, expanded });
-            matched_rows.extend(shown_parts.iter().copied());
-            if expanded {
-                for row_index in shown_parts {
-                    items.push(TreeItem::Object { row_index });
-                }
-            }
-        }
-    }
-
-    let any_layer_hidden = d.layers.iter().any(|l| l.hidden);
-    Tree { rows, items, matched_rows, hidden_objects, any_layer_hidden }
+    ObjectIndex::new(d).tree(query, collapsed_layers)
 }
 
 /// Number of object units on layer `layer_id` (matching the unified Objects tree).
@@ -493,13 +534,37 @@ pub fn layer_object_count(d: &ProjectData, layer_id: i64) -> usize {
     rows(d).into_iter().filter(|r| r.part.is_none() && !r.instance && r.layer == LayerRef::Single(layer_id)).count()
 }
 
-/// Moves `shapes` (expanded to whole selection units so groups and placed texts stay intact) onto `layer_id`.
-/// Returns `true` when any shape changed layer.
-pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool {
-    if shapes.is_empty() { return false; }
-    let target = if layer_id == 0 || d.layers.iter().any(|l| l.id == layer_id) { layer_id } else { 0 };
-    let lay = (target != 0).then_some(target);
+/// Whether objects can be moved onto this layer.
+pub fn layer_accepts_objects(d: &ProjectData, target: i64) -> bool {
+    d.layers.iter().find(|l| l.id == target).map_or(target == 0, |l| !l.locked && !l.hidden)
+}
+
+/// Resolves all source objects of a whole-unit layer move. Hidden geometry and locked objects,
+/// layers and imports cannot be moved. Part instances cannot be assigned a drawing layer.
+pub fn layer_move_sources(d: &ProjectData, shapes: &[u64]) -> Option<HashSet<u64>> {
+    if shapes.is_empty() { return None; }
     let unit: HashSet<u64> = crate::selection::unit_of(d, shapes).into_iter().collect();
+    let locked_imports: HashSet<_> = d.groups.iter().filter(|g| g.locked).map(|g| g.id).collect();
+    let mut found = 0;
+    for l in d.loops.iter().filter(|l| unit.contains(&l.id)) {
+        if d.shape_locked(l) || d.shape_hidden(l) || l.grp.is_some_and(|g| locked_imports.contains(&g)) {
+            return None;
+        }
+        found += 1;
+    }
+    (found == unit.len()).then_some(unit)
+}
+
+/// Validates the sources and destination of a whole-unit layer move.
+pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: i64) -> Option<HashSet<u64>> {
+    if !layer_accepts_objects(d, target) { return None; }
+    layer_move_sources(d, shapes)
+}
+
+/// Moves whole selection units onto an available layer. Returns whether any shape moved.
+pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool {
+    let Some(unit) = layer_move(d, shapes, layer_id) else { return false };
+    let lay = (layer_id != 0).then_some(layer_id);
     let mut changed = false;
     for l in &mut d.loops {
         if unit.contains(&l.id) && l.lay != lay {
@@ -508,6 +573,30 @@ pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool
         }
     }
     changed
+}
+
+/// Operation membership changes, counted per machinable shape including expanded copies.
+pub fn assignment_changes(before: &ProjectData, after: &ProjectData) -> Vec<(i64, usize, usize)> {
+    if before.ops.iter().chain(&after.ops).all(|o| o.p.layers.is_empty()) { return Vec::new(); }
+    let before = crate::expand::cutting(before);
+    let after = crate::expand::cutting(after);
+    let mut membership = HashSet::new();
+    for l in &before.loops {
+        membership.extend(before.ops.iter().filter(|o| l.uses_operation(o.id)).map(|o| (o.id, l.id)));
+    }
+    let mut added = HashMap::<_, usize>::new();
+    for l in &after.loops {
+        for o in after.ops.iter().filter(|o| l.uses_operation(o.id)) {
+            if !membership.remove(&(o.id, l.id)) { *added.entry(o.id).or_default() += 1; }
+        }
+    }
+    let mut removed = HashMap::<_, usize>::new();
+    for (op, _) in membership { *removed.entry(op).or_default() += 1; }
+    before.ops.iter().filter_map(|o| {
+        let added = added.remove(&o.id).unwrap_or_default();
+        let removed = removed.remove(&o.id).unwrap_or_default();
+        (added != 0 || removed != 0).then_some((o.id, added, removed))
+    }).collect()
 }
 
 /// Selects all visible objects on `layer_id`, expanding to whole selection units and skipping hidden units.
@@ -524,10 +613,18 @@ pub fn select_layer(d: &ProjectData, layer_id: i64) -> BTreeSet<u64> {
     out
 }
 
+/// Deleting a layer relocates its contents to the first layer, so their locks apply here too.
+pub fn can_delete_layer(d: &ProjectData, layer_id: i64) -> bool {
+    layer_id != 0 && d.layers.iter().any(|l| l.id == layer_id && !l.locked) && !d.layer_locked(0)
+        && d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops))
+            .filter(|l| l.lay == Some(layer_id))
+            .all(|l| !crate::document::loop_locked_ref_in(d, l))
+}
+
 /// Deletes layer `layer_id` (refusing Layer 0), moving its shapes to Layer 0, cleaning layer-based operations,
 /// and updating `active_layer` if needed. Returns `true` when the layer was removed.
 pub fn delete_layer(d: &mut ProjectData, layer_id: i64) -> bool {
-    d.remove_layer(layer_id)
+    can_delete_layer(d, layer_id) && d.remove_layer(layer_id)
 }
 
 /// Names the shapes of a row (the whole unit carries the name). An empty name takes it away. The text is kept as typed (a field being
@@ -573,6 +670,69 @@ pub fn set_locked(d: &mut ProjectData, shapes: &[u64], locked: bool) -> bool {
 mod tests {
     use super::*;
     use crate::shapes;
+
+    #[test]
+    fn layer_edits_report_membership_per_shape_even_when_the_same_operation_still_cuts() {
+        let mut d = project();
+        let target = d.add_layer("Cut");
+        let selected = [d.loops[0].id].into_iter().collect();
+        crate::shapes::add_operation(&mut d, &selected, OpKind::Outside);
+        let id = d.ops[0].id;
+        d.ops[0].p.layers = vec![target];
+        let ids = [d.loops[0].id, d.loops[1].id];
+        let mut moved = d.clone();
+        assert!(move_to_layer(&mut moved, &ids, target));
+        assert_eq!(assignment_changes(&d, &moved), [(id, 1, 0)]);
+        let mut deleted = moved.clone();
+        assert!(delete_layer(&mut deleted, target));
+        assert_eq!(assignment_changes(&moved, &deleted), [(id, 0, 1)]);
+        assert_eq!(deleted.loops.iter().map(|l| l.id).collect::<Vec<_>>(), d.loops.iter().map(|l| l.id).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn layer_move_refuses_locked_or_hidden_members_of_a_selection_unit() {
+        let mut d = project();
+        let target = d.add_layer("Target");
+        let source = d.add_layer("Source");
+        let id = d.loops[0].id;
+        d.loops[0].ug = Some(42);
+        d.loops[1].ug = Some(42);
+        d.loops[1].lay = Some(source);
+        for case in 0..6 {
+            let mut candidate = d.clone();
+            match case {
+                0 => candidate.loops[1].lock = true,
+                1 => candidate.layer_mut(source).unwrap().locked = true,
+                2 => candidate.layer_mut(target).unwrap().locked = true,
+                3 => candidate.loops[1].hide = true,
+                4 => candidate.layer_mut(target).unwrap().hidden = true,
+                _ => {
+                    candidate.groups.push(crate::model::ShapeGroup { id: 8, name: "Import".into(), locked: true, text: None });
+                    candidate.loops[1].grp = Some(8);
+                }
+            }
+            assert!(!move_to_layer(&mut candidate, &[id], target), "case {case}");
+            assert_eq!(candidate.loops, d.loops.iter().zip(&candidate.loops).map(|(old, new)| {
+                let mut expected = new.clone();
+                expected.lay = old.lay;
+                expected
+            }).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn instance_search_keeps_the_parent_without_matching_sibling_instances() {
+        let mut d = project();
+        let selected = [d.loops[0].id].into_iter().collect();
+        let a = crate::parts::make_part(&mut d, &selected, "Bracket").unwrap();
+        let b = crate::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
+        set_name(&mut d, &[b], "Spare");
+        let t = tree(&d, "spare", &HashSet::new());
+        assert_eq!(t.items.len(), 3);
+        assert!(matches!(t.items[0], TreeItem::PartsHeader { count: 1, expanded: true }));
+        assert!(matches!(t.items[1], TreeItem::Object { row_index } if t.rows[row_index].label == "Bracket"));
+        assert_eq!(t.matched_rows.len(), 1);
+    }
 
     #[test]
     fn parts_are_listed_with_their_instances_under_them() {

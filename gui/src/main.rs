@@ -218,7 +218,7 @@ impl App {
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
             self.action_keyboard(ctx);
-            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.group_ask.is_none() { canvas::handle_keys(ctx, self); }
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.group_ask.is_none() && self.ui.layer_ask.is_none() { canvas::handle_keys(ctx, self); }
         }
         // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
@@ -310,6 +310,7 @@ impl App {
             self.doc.set_selection(grouped);
             self.after_doc_edit();
         }
+        self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);

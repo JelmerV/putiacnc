@@ -262,10 +262,25 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                 let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                 if let Some(k) = submenu(ctx, ui, "mirror", tr("Mirror"), &mirrors.map(short)) { app.run_action(ctx, mirrors[k]); close = true; }
                 // with more than one layer: move the selection to one of them
-                let layers: Vec<(i64, String)> = app.doc.data().all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
+                let data = app.doc.data();
+                let layers = data.all_layers();
+                let selected: Vec<_> = app.doc.selection().iter().copied().collect();
                 if layers.len() > 1 {
-                    let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
-                    if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) { app.move_selection_to_layer(layers[k].0); close = true; }
+                    if let Some(unit) = putiacnc_core::objects::layer_move_sources(data, &selected) {
+                        let current = data.loops.iter().filter(|l| unit.contains(&l.id)).map(|l| data.layer_of(l));
+                        let mut current = current.peekable();
+                        let first = current.peek().copied();
+                        let single = first.filter(|id| current.all(|other| other == *id));
+                        let choices: Vec<_> = layers.iter().filter(|l| Some(l.id) != single
+                            && putiacnc_core::objects::layer_accepts_objects(data, l.id)).collect();
+                        let names: Vec<_> = choices.iter().map(|l| l.name.as_str()).collect();
+                        if !names.is_empty() {
+                            if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) {
+                                app.move_selection_to_layer(choices[k].id);
+                                close = true;
+                            }
+                        }
+                    }
                 }
                 if app.menu_item(ui, A::Align) { close = true; }
             }

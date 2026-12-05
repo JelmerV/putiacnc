@@ -44,3 +44,21 @@ Visual inspection caught and led directly to fixes for:
 - Operation enable/disable toggle (`Operation.enabled`) separate from 3D-preview `hidden_ops`.
 - Optional canvas color-by-layer display mode in the Operations step.
 - Broader sidebar layout restructuring (e.g., folding `Imported` into the Objects hierarchy).
+
+## PR #75 stabilization
+
+Layer moves from the Objects and canvas menus and the Objects drag-and-drop use the same validation. A move requires an entire visible, unlocked selection unit and a visible, unlocked destination. The import lock applies to every contour from that import. Cross-layer grouping uses the same rules in its existing destination dialog. Removing a layer relocates its contents to the first layer, so a lock on the contents or either layer blocks the removal. A hidden layer can still be removed.
+
+The dialogs show each affected operation and the number of machining shapes it gains or loses before applying the edit. The comparison uses the cutting expansion, so direct assignments, layer assignments, Linked Parts, repeated copies and skipped instances follow the same rules as export. Moving, grouping or removing the layer is one history step, and shape IDs stay with the geometry. Export includes hidden-object and hidden-layer warnings for layer-assigned paths, including those from placed Parts.
+
+Shift-click tracks the anchor by object or Part ID. If the anchor disappears from the current view, the clicked row starts a new range. Hiding a layer deselects any complete mixed-layer selection unit that touches it. An external Rename opens the Objects section, expands the target's container and scrolls the target into view. It clears an incompatible search. An instance-only match keeps the parent Part visible as context and excludes unrelated siblings.
+
+The Objects total counts each drawing selection unit once and each placed instance once. Layer totals count only drawing units in that layer, and mixed-layer units have their own total. The Parts section counts Part definitions represented by the displayed rows, and each Part lists its number of placements. An instance counts whether visible or hidden and whether it is cut or skipped.
+
+The document-derived index is reused across search and expansion changes. It shares a selection-unit index across all rows so placed text and user groups can be resolved without rescanning the drawing for each one. The layer, object and section headers have separate renderers.
+
+### Verification
+
+- Reproduced the undocumented scene variable and missing bundled glyph at PR head `8c9f774`. Regression tests on that head also failed for locked unit movement, instance-only search, hidden layer assignments, the filtered Shift anchor, offscreen rename, mixed-group deselection and grouping before machining review. The event tests send pointer and keyboard input through egui.
+- Built the desktop binary and inspected ten native Xvfb captures at 1500×900. Both themes covered a single layer, a 24-layer project with a search active, a mixed-layer group with long layer and object names, Linked Parts, and a 1,200-contour fixture with SVG import metadata. The large fixture was loaded as a saved project. The import dialog itself was outside the visual pass.
+- Exported a real project with the CLI, then exported the same geometry assigned by layer with both kinds of hidden geometry. The second G-code header showed both warnings. The machine instructions compared byte for byte.

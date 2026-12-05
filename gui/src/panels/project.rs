@@ -1826,6 +1826,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         match act {
             crate::objlist::PanelAction::Group => app.group_selection(),
             crate::objlist::PanelAction::Ungroup => app.ungroup_selection(),
+            crate::objlist::PanelAction::Move(ids, target) => app.edit_layer(crate::layers::LayerEdit::Move(ids, target)),
+            crate::objlist::PanelAction::DeleteLayer(id) => app.edit_layer(crate::layers::LayerEdit::Delete(id)),
         }
     }
     if let Some((g, act)) = group_act {

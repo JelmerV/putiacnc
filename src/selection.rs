@@ -3,7 +3,7 @@
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
 use crate::model::ProjectData;
 use crate::shapes::GroupCopies;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// What a selected id stands for. Shapes, Parts' shapes and instances share one id space (`ids::all_ids`), so the selection
 /// (`Document::selection`) holds plain ids and the kind of each follows from the project.
@@ -36,21 +36,60 @@ fn loops_of<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Ite
     d.loops.iter().filter(|l| sel.contains(&l.id))
 }
 
-/// The shapes of `seed` plus everything that belongs with them: the letters of a placed text and the members of a
-/// user group, repeated until nothing more joins (a group can hold a text, and the text's letters can be in a group).
-pub fn unit_of(d: &ProjectData, seed: &[u64]) -> Vec<u64> {
-    let mut set: BTreeSet<u64> = seed.iter().copied().collect();
-    loop {
-        let texts: Vec<i64> = loops_of(d, &set).filter_map(|l| l.grp).filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some())).collect();
-        let ugs: Vec<i64> = loops_of(d, &set).filter_map(|l| l.ug).collect();
-        if texts.is_empty() && ugs.is_empty() { break; }
-        let before = set.len();
-        for l in d.loops.iter() {
-            if l.grp.is_some_and(|g| texts.contains(&g)) || l.ug.is_some_and(|g| ugs.contains(&g)) { set.insert(l.id); }
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Membership {
+    Text(i64),
+    Group(i64),
+}
+
+/// Index of the links that join shapes into selection units.
+pub(crate) struct Units {
+    memberships: HashMap<u64, Vec<Membership>>,
+    members: HashMap<Membership, Vec<u64>>,
+}
+
+impl Units {
+    pub(crate) fn new(d: &ProjectData) -> Self {
+        let texts: HashSet<_> = d.groups.iter().filter(|g| g.text.is_some()).map(|g| g.id).collect();
+        let mut units = Self { memberships: HashMap::new(), members: HashMap::new() };
+        for l in &d.loops {
+            let text = l.grp.filter(|g| texts.contains(g)).map(Membership::Text);
+            let group = l.ug.map(Membership::Group);
+            for membership in text.into_iter().chain(group) {
+                units.memberships.entry(l.id).or_default().push(membership);
+                units.members.entry(membership).or_default().push(l.id);
+            }
         }
-        if set.len() == before { break; }
+        units
     }
-    set.into_iter().collect()
+
+    pub(crate) fn resolve(&self, seed: &[u64]) -> Vec<u64> {
+        if let [id] = seed {
+            if !self.memberships.contains_key(id) { return vec![*id]; }
+        }
+        let mut shapes: BTreeSet<_> = seed.iter().copied().collect();
+        let mut queue = seed.to_vec();
+        let mut visited = HashSet::new();
+        while let Some(id) = queue.pop() {
+            for &membership in self.memberships.get(&id).into_iter().flatten() {
+                if visited.insert(membership) {
+                    queue.extend(self.members[&membership].iter().copied().filter(|id| shapes.insert(*id)));
+                }
+            }
+        }
+        shapes.into_iter().collect()
+    }
+}
+
+/// The shapes of `seed` plus everything that belongs with them (user groups and placed text).
+pub fn unit_of(d: &ProjectData, seed: &[u64]) -> Vec<u64> {
+    if let [id] = seed {
+        let grouped = d.loops.iter().find(|l| l.id == *id).is_some_and(|l| {
+            l.ug.is_some() || l.grp.is_some_and(|id| d.groups.iter().any(|g| g.id == id && g.text.is_some()))
+        });
+        if !grouped { return vec![*id]; }
+    }
+    Units::new(d).resolve(seed)
 }
 
 /// The selection is exactly one group already, so grouping it again would change nothing.
@@ -82,8 +121,10 @@ pub fn unit_count(d: &ProjectData, sel: &BTreeSet<u64>) -> usize {
         if in_text || l.ug.is_some() { grouped.insert(l.id); } else { n += 1; }
     }
     n += sel.len().saturating_sub(found);
+    if grouped.is_empty() { return n; }
+    let units = Units::new(d);
     while let Some(&i) = grouped.iter().next() {
-        for k in unit_of(d, &[i]) { grouped.remove(&k); }
+        for k in units.resolve(&[i]) { grouped.remove(&k); }
         grouped.remove(&i);
         n += 1;
     }
@@ -120,18 +161,16 @@ pub fn group(d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<BTreeSet<u64>> 
 /// on `layer_id` and assigns them a fresh user group id.
 pub fn group_on_layer(d: &mut ProjectData, sel: &BTreeSet<u64>, layer_id: i64) -> Option<BTreeSet<u64>> {
     if !can_group(d, sel) { return None; }
-    let target = if layer_id == 0 || d.layers.iter().any(|l| l.id == layer_id) { layer_id } else { 0 };
-    let lay = (target != 0).then_some(target);
-    let all = unit_of(d, &sel.iter().copied().collect::<Vec<_>>());
+    let all_ids = crate::objects::layer_move(d, &sel.iter().copied().collect::<Vec<_>>(), layer_id)?;
+    let lay = (layer_id != 0).then_some(layer_id);
     let id = GroupCopies::new(&d.loops).fresh();
-    let all_ids: BTreeSet<u64> = all.iter().copied().collect();
     for l in &mut d.loops {
         if all_ids.contains(&l.id) {
             l.ug = Some(id);
             l.lay = lay;
         }
     }
-    Some(all.into_iter().collect())
+    Some(all_ids.into_iter().collect())
 }
 
 /// Edit > Ungroup: the groups in the selection fall apart. False when nothing was grouped.

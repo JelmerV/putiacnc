@@ -134,6 +134,7 @@ pub struct Chrome {
     /// The question before deleting shapes that operations cut (the selection it is about), see `delask.rs`.
     pub delete_ask: Option<BTreeSet<u64>>,
     /// The question before grouping shapes across multiple layers (see `groupask.rs`).
+    pub layer_ask: Option<crate::layers::LayerAsk>,
     pub group_ask: Option<crate::groupask::GroupAsk>,
     pub commands: crate::commands::State,
     pub setup: crate::setup::Wizard,
@@ -206,6 +207,7 @@ impl Chrome {
             check_sel: None,
             delete_ask: None,
             group_ask: None,
+            layer_ask: None,
             commands: Default::default(),
             setup: Default::default(),
             tour: Default::default(),

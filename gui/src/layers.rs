@@ -1,8 +1,9 @@
 //! Shared layer helpers and tests. Layer display and interaction now live in the unified Objects panel (`objlist.rs`).
 //! A layer only organizes the drawing. Hiding one hides its shapes from the canvas (they cannot be picked either), but
 //! operations still cut them; locking one keeps its shapes where they are.
-use putiacnc_core::i18n::n_;
-#[cfg(test)]
+use eframe::egui;
+use putiacnc_core::i18n::{n_, tr, tr_nf};
+use putiacnc_core::objects;
 use putiacnc_core::model::ProjectData;
 
 pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations still cut its shapes: the eye changes what you see, never what is cut.");
@@ -11,17 +12,110 @@ pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations s
 #[cfg(test)]
 pub fn count(d: &ProjectData, id: i64) -> usize { putiacnc_core::objects::layer_object_count(d, id) }
 
-impl crate::app::App {
-    /// Puts the selected shapes (expanded to whole selection units) on a layer (one undo step).
-    pub fn move_selection_to_layer(&mut self, id: i64) {
-        let sel: Vec<u64> = self.doc.selection().iter().copied().collect();
-        self.edit(None, |d| { putiacnc_core::objects::move_to_layer(d, &sel, id); });
+pub const MOVE_UNAVAILABLE: &str = n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
+
+#[derive(Clone)]
+pub enum LayerEdit {
+    Move(Vec<u64>, i64),
+    Delete(i64),
+}
+
+impl LayerEdit {
+    fn apply(&self, d: &mut ProjectData) -> bool {
+        match self {
+            Self::Move(ids, target) => objects::move_to_layer(d, ids, *target),
+            Self::Delete(id) => objects::delete_layer(d, *id),
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Move(..) => tr("Move to layer"),
+            Self::Delete(_) => tr("Delete layer"),
+        }
     }
 }
 
+pub struct LayerAsk {
+    edit: LayerEdit,
+    version: u64,
+    changes: Vec<(i64, usize, usize)>,
+}
+
+pub fn machining_changes(ui: &mut egui::Ui, d: &ProjectData, changes: &[(i64, usize, usize)]) {
+    if changes.is_empty() { return; }
+    ui.label(tr("Machining assignments will change."));
+    egui::ScrollArea::vertical().id_source("layer_machining_changes").max_height(160.0).show(ui, |ui| {
+        for &(id, added, removed) in changes {
+            let Some((index, op)) = d.ops.iter().enumerate().find(|(_, op)| op.id == id) else { continue };
+            let name = format!("{}. {}", index + 1, objects::operation_name(op));
+            if added > 0 {
+                ui.label(tr_nf(added as u64, "{operation} gains {n} machining shape", "{operation} gains {n} machining shapes", &[("operation", &name)]));
+            }
+            if removed > 0 {
+                ui.label(tr_nf(removed as u64, "{operation} loses {n} machining shape", "{operation} loses {n} machining shapes", &[("operation", &name)]));
+            }
+        }
+    });
+}
+
+impl crate::app::App {
+    /// Puts the selected shapes (expanded to whole selection units) on a layer (one undo step).
+    pub fn move_selection_to_layer(&mut self, id: i64) {
+        let sel = self.doc.selection().iter().copied().collect();
+        self.edit_layer(LayerEdit::Move(sel, id));
+    }
+
+    pub fn edit_layer(&mut self, edit: LayerEdit) {
+        let before = self.doc.data();
+        if before.ops.iter().all(|o| o.p.layers.is_empty()) {
+            self.edit(Some(edit.label()), |d| edit.apply(d));
+            return;
+        }
+        let mut after = before.clone();
+        if !edit.apply(&mut after) { return; }
+        let changes = objects::assignment_changes(before, &after);
+        if changes.is_empty() {
+            self.edit(Some(edit.label()), |d| edit.apply(d));
+        } else {
+            self.ui.layer_ask = Some(LayerAsk { edit, version: self.doc.edit_ver(), changes });
+        }
+    }
+
+    pub fn layer_edit_window(&mut self, ctx: &egui::Context) {
+        let Some(ask) = self.ui.layer_ask.take() else { return };
+        if ask.version != self.doc.edit_ver() { return; }
+        let mut accept = false;
+        let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        egui::Window::new("layer_edit_confirmation")
+            .frame(crate::csd::dialog_frame(ctx))
+            .constrain_to(crate::csd::dialog_bounds(ctx))
+            .title_bar(false)
+            .collapsible(false)
+            .movable(false)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .current_pos(ctx.screen_rect().center())
+            .show(ctx, crate::csd::trapped(|ui| {
+                ui.set_width(crate::csd::dialog_w(400.0));
+                cancel |= crate::csd::dialog_header(ui, ask.edit.label(), true);
+                machining_changes(ui, self.doc.data(), &ask.changes);
+                ui.horizontal(|ui| {
+                    accept = ui.button(tr("Apply")).clicked();
+                    cancel |= ui.button(tr("Cancel")).clicked();
+                });
+            }));
+        if accept && !cancel {
+            self.edit(Some(ask.edit.label()), |d| ask.edit.apply(d));
+        } else if !cancel {
+            self.ui.layer_ask = Some(ask);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::app::App;
     use putiacnc_core::shapes;
 
@@ -30,6 +124,54 @@ mod tests {
         a.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0)]; });
         a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
         a
+    }
+
+    #[test]
+    fn move_with_machining_changes_waits_for_confirmation_and_undoes_in_one_step() {
+        let mut a = app();
+        let id = a.doc.data().loops[0].id;
+        let target = a.edit(None, |d| {
+            let old = d.add_layer("Old machining");
+            d.loops[0].lay = Some(old);
+            let target = d.add_layer("New machining");
+            let ids = [id].into_iter().collect();
+            for layer in [old, target] {
+                putiacnc_core::shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside);
+                let op = d.ops.last_mut().unwrap();
+                op.p.layers = vec![layer];
+                d.loops[0].ops.clear();
+            }
+            target
+        });
+        let before = a.doc.data().clone();
+        a.doc.set_selection([id].into());
+        a.move_selection_to_layer(target);
+        assert_eq!(a.doc.data(), &before);
+        let ask = a.ui.layer_ask.as_ref().unwrap();
+        assert_eq!(ask.changes, [(before.ops[0].id, 0, 1), (before.ops[1].id, 1, 0)]);
+
+        let ctx = egui::Context::default();
+        let draw = |a: &mut App, events| ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| a.layer_edit_window(ctx));
+        let _ = draw(&mut a, vec![]);
+        let frame = draw(&mut a, vec![]);
+        let apply = frame.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Apply" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).unwrap();
+        let _ = draw(&mut a, vec![egui::Event::PointerMoved(apply)]);
+        for pressed in [true, false] {
+            let _ = draw(&mut a, vec![egui::Event::PointerButton {
+                pos: apply, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(a.ui.layer_ask.is_none());
+        assert_eq!(a.doc.data().loops[0].lay, Some(target));
+        assert_eq!(a.doc.data().loops[0].id, id);
+        a.do_undo();
+        assert_eq!(a.doc.data(), &before);
+        a.do_redo();
+        assert_eq!(a.doc.data().loops[0].lay, Some(target));
+        assert_eq!(a.doc.data().loops[0].id, id);
     }
 
     #[test]

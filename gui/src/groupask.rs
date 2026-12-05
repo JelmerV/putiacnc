@@ -3,7 +3,7 @@
 //! and commits the grouping and layer placement as one undo step.
 use eframe::egui;
 use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::selection;
+use putiacnc_core::{objects, selection};
 use std::collections::BTreeSet;
 
 /// Pending cross-layer grouping request.
@@ -30,6 +30,8 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, ask: &mut Opt
         current.target = involved.first().copied().unwrap_or(0);
     }
     let involved_names: Vec<String> = all_layers.iter().filter(|l| involved.contains(&l.id)).map(|l| l.name.clone()).collect();
+    let ids: Vec<_> = current.shapes.iter().copied().collect();
+    let movable = objects::layer_move_sources(doc.data(), &ids).is_some();
     let (enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
     let (mut confirm, mut cancel) = (enter, esc);
 
@@ -62,14 +64,32 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, ask: &mut Opt
                         } else {
                             tr_f("{name} (other layer)", &[("name", &l.name)])
                         };
-                        ui.radio_value(&mut current.target, l.id, label);
+                        let enabled = movable && objects::layer_accepts_objects(doc.data(), l.id);
+                        if ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label))
+                            .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
+                            .clicked()
+                        {
+                            current.target = l.id;
+                            confirm = false;
+                        }
                     });
                 }
             });
+            let can_move = movable && objects::layer_accepts_objects(doc.data(), current.target);
+            let mut changes = Vec::new();
+            if can_move && doc.data().ops.iter().any(|o| !o.p.layers.is_empty()) {
+                let mut after = doc.data().clone();
+                if objects::move_to_layer(&mut after, &ids, current.target) {
+                    changes = objects::assignment_changes(doc.data(), &after);
+                }
+            }
+            crate::layers::machining_changes(ui, doc.data(), &changes);
+            confirm &= can_move && changes.is_empty();
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(tr("Group")).fill(ui.visuals().selection.bg_fill))
-                    .on_hover_text(tr("Move the selected objects to this layer and group them (Enter)"))
+                if ui.add_enabled(can_move, egui::Button::new(tr("Group")).fill(ui.visuals().selection.bg_fill))
+                    .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
+                    .on_hover_text(tr("Move the selected objects to this layer and group them"))
                     .clicked()
                 {
                     confirm = true;
@@ -100,6 +120,52 @@ mod tests {
     use super::*;
     use crate::app::App;
     use putiacnc_core::shapes;
+
+    #[test]
+    fn cross_layer_grouping_shows_machining_changes_before_applying() {
+        let mut a = App::new(None);
+        let target = a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_circle([10.0, 10.0], 4.0, 0),
+                shapes::new_circle([30.0, 10.0], 4.0, 0),
+            ];
+            putiacnc_core::ids::normalize(d);
+            let target = d.add_layer("Cut");
+            d.loops[1].lay = Some(target);
+            let selected = [d.loops[1].id].into_iter().collect();
+            shapes::add_operation(d, &selected, putiacnc_core::opkind::OpKind::Outside);
+            d.loops[1].ops.clear();
+            d.ops[0].p.layers = vec![target];
+            target
+        });
+        let ids = a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.doc.set_selection(ids);
+        a.group_selection();
+        a.ui.group_ask.as_mut().unwrap().target = target;
+        let ctx = egui::Context::default();
+        let draw = |a: &mut App, events| ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+            window(ctx, &mut a.doc, &mut a.ui.group_ask);
+        });
+        let _ = draw(&mut a, vec![egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
+        let frame = draw(&mut a, vec![]);
+        assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+            if t.galley.text().contains("gains 1 machining shape"))));
+        let group = frame.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Group" => Some(t.pos + t.galley.size() / 2.0),
+            _ => None,
+        }).unwrap();
+        let _ = draw(&mut a, vec![egui::Event::PointerMoved(group)]);
+        for pressed in [true, false] {
+            let _ = draw(&mut a, vec![egui::Event::PointerButton {
+                pos: group, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        assert!(a.ui.group_ask.is_none());
+        assert!(a.doc.data().loops.iter().all(|l| l.lay == Some(target) && l.ug.is_some()));
+    }
 
     #[test]
     fn cross_layer_grouping_prompts_and_groups_on_chosen_layer_with_single_undo() {
