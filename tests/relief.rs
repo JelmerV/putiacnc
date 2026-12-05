@@ -213,6 +213,41 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
 }
 
 #[test]
+fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
+    use putiacnc_core::{pieces, post::describe::export_info, setupsheet};
+
+    let mut d = with_detail(6.0, 1.5);
+    let rough = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
+    d.ops[0].p.tool2 = Some(rough.clone());
+    let machine = d.machine.get_or_insert_with(Default::default);
+    machine.post = Some("builtin:mach".into());
+    for (id, number) in [(rough.as_str(), 12), ("big_ball", 9), ("small_ball", 10)] {
+        d.tools.iter_mut().find(|t| t.id == id).unwrap().number = Some(number);
+    }
+    let mut profile = shapes::default_op_params("small_ball");
+    profile.kind = putiacnc_core::opkind::OpKind::Online;
+    d.ops.push(Operation { name: String::new(), id: 2, p: profile });
+    d.loops.push(shapes::new_rect([4.0, 4.0], [8.0, 8.0], 0.0, 2));
+    let unused = d.tools.iter_mut().find(|t| t.number.is_none()).unwrap();
+    unused.name = "Unused cutter".into();
+    unused.number = Some(15);
+    d.ops.push(Operation { name: String::new(), id: 3, p: shapes::default_op_params(&unused.id) });
+    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    let out = &parts[0].out;
+    assert!(out.moves.iter().any(|m| m.cut && m.det));
+    let loads: Vec<_> = out.lines.iter().filter_map(|line| line.split_once(" M6").map(|(t, _)| t)).collect();
+    assert_eq!(loads, ["T12", "T9", "T10"]);
+    let page = setupsheet::html(&d, &parts, Units::Metric, &setupsheet::SheetInfo { version: "0".into() }, "Pyramid");
+    let table = page.split_once("Tools, in the order they are used").unwrap().1.split_once("</table>").unwrap().0;
+    let detail = table.split("</tr>").find(|row| row.contains("Small ball")).expect("the detail cutter has a tool row");
+    assert!(detail.contains(">T10</td>") && detail.ends_with("<td>1, 2</td>"), "{detail}");
+    assert!(page.contains("Unused cutter") && !table.contains("Unused cutter"));
+    let order = [12, 9, 10].map(|n| table.find(&format!(">T{n}</td>")).unwrap());
+    assert!(order[0] < order[1] && order[1] < order[2]);
+    assert!(export_info(&d, &[out], false).unwrap().warnings.iter().any(|w| w.ends_with("(T9, T10, T12).")));
+}
+
+#[test]
 fn a_detail_tool_as_big_as_the_main_one_is_refused_with_a_note() {
     let d = with_detail(3.0, 3.0);
     let out = generate(&d, Units::Metric).unwrap();

@@ -125,6 +125,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PUTIACNC_PART=n`, `PUTIACNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PUTIACNC_ZOOM=f` | Scales the 3D camera distance. |
 | `PUTIACNC_HIDE=left,right,machine,toolpaths` | Hides the side panels, the machine area outline, or the toolpath lines (any mix). |
+| `PUTIACNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PUTIACNC_SELECT=1,4,7` / `PUTIACNC_SELECT_ALL` / `PUTIACNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PUTIACNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
 | `PUTIACNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |

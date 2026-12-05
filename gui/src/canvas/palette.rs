@@ -162,26 +162,50 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         Mode::Select if app.selected_text().is_some() => tr("Double-click: edit the text \u{b7} drag to move \u{b7} Right-drag: pan"),
         Mode::Select => tr("Box →: enclosed · Box ←: touched · Shift-click: add/remove · Right-drag: pan"),
         Mode::Node => tr("Click a shape to edit its points"),
-        Mode::Line => tr("Click points \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
-        Mode::Rect => tr("Drag to draw · Shift: square · Alt: from centre"),
-        Mode::Ellipse => if app.canvas.shapes.circle_mode { tr("Drag from the centre \u{b7} or type centre X, Y and size") } else { tr("Drag a bounding box · Shift: circle · Alt: from centre") },
-        Mode::Point => tr("Click to place a drill point \u{b7} Grid and Bolt circle above"),
-        Mode::Polygon => tr("Drag from the centre \u{b7} Shift points it up \u{b7} sides above"),
-        Mode::Text => tr("Type the text, then click where it starts"),
-        Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Esc clears"),
+        Mode::Line => tr("Click points \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} Enter ends \u{b7} C closes \u{b7} Esc cancels"),
+        Mode::Rect | Mode::Ellipse | Mode::Point | Mode::Polygon => draw_hint(app),
+        Mode::Text => tr("Type the text, then click where it starts \u{b7} Alt or Ctrl: no snapping"),
+        Mode::Measure => tr("Click two points \u{b7} Shift locks to X or Y \u{b7} Alt or Ctrl: no snapping \u{b7} Esc clears"),
         Mode::Trim => if app.canvas.shapes.trim_extend { tr("Click near an open end to run it on to the next shape") } else { tr("Click the part to remove, up to the nearest crossings") },
     } };
+    // while something is dragged, the keys that change the drag
+    let dragging = match app.canvas.drag {
+        Drag::Move { .. } => Some(tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")),
+        Drag::Rotate { .. } => Some(tr("Shift: turn in steps of 15°")),
+        Drag::Resize { .. } => Some(tr("Shift: keep proportions \u{b7} Alt: from the centre \u{b7} Ctrl: no snapping")),
+        Drag::Pivot { .. } | Drag::Clamp { .. } | Drag::Relief { .. } | Drag::Backdrop { .. } => Some(tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")),
+        Drag::BackdropSize { .. } => Some(tr("The picture keeps its proportions \u{b7} Alt or Ctrl: no snapping")),
+        Drag::Draw { .. } => Some(draw_hint(app)),
+        _ => None,
+    };
+    let dragging = dragging.or_else(|| matches!(app.canvas.node_drag, NodeDrag::Move { .. }).then(|| tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")));
+    let hint = dragging.unwrap_or(hint);
     if app.tools.trace.open || app.tools.clean.open { return; } // a dialog covers that part of the canvas
     let hint = if app.tools.array.open && app.tools.array.picking { tr("Click the line or curve the copies should follow") } else { hint };
     let hint = if app.canvas.dyn_in.is_some() { tr("Typing values: Enter confirms \u{b7} Tab next field \u{b7} Esc cancels") } else { hint };
     // the navigation hint (selecting, moving, panning) can be hidden in Preferences; a tool's instructions always show
     let nav = matches!(app.canvas.mode, Mode::Select) && app.canvas.node_edit.is_none() && app.canvas.tab_edit.is_none() && !(app.tools.array.open && app.tools.array.picking) && app.canvas.dyn_in.is_none();
-    if nav && !app.ui.show_hints { return; }
+    if nav && dragging.is_none() && !app.ui.show_hints { return; }
     egui::Area::new(egui::Id::new("hint")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(rect.left_bottom() + Vec2::new(12.0, -28.0)).interactable(false).show(ctx, |ui| {
         ui.set_max_width((rect.width() - 24.0).max(120.0));
         // wrapped onto more lines in a narrow window, as in the 3D view (it grows upwards from the bottom of the drawing)
         ui.add(egui::Label::new(egui::RichText::new(hint).weak()).wrap(true));
     });
+}
+
+/// The hint of a tool that draws by dragging (and of the single drill point): the drag and what each key does to it. Rectangles and
+/// ellipses use Alt to draw from the centre, so only Ctrl suspends snapping there.
+fn draw_hint(app: &App) -> &'static str {
+    let s = &app.canvas.shapes;
+    match app.canvas.mode {
+        Mode::Rect => tr("Drag to draw \u{b7} Shift: square \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),
+        Mode::Ellipse if s.circle_mode => tr("Drag from the centre \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} or type centre X, Y and size"),
+        Mode::Ellipse => tr("Drag a bounding box \u{b7} Shift: circle \u{b7} Alt: from centre \u{b7} Ctrl: no snapping"),
+        Mode::Point if s.point_grid => tr("Drag from corner to corner \u{b7} Shift: square \u{b7} Alt or Ctrl: no snapping"),
+        Mode::Point if s.point_ring => tr("Drag from the centre to the first hole \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping"),
+        Mode::Point => tr("Click to place a drill point \u{b7} Alt or Ctrl: no snapping \u{b7} Grid and Bolt circle above"),
+        _ => tr("Drag from the centre to a corner \u{b7} Shift: horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping \u{b7} sides above"),
+    }
 }
 
 /// The right-click menu of the selection: the commands used most while shapes are selected, the same names as in the menus.
@@ -262,10 +286,25 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                 let mirrors = [A::MirrorX, A::MirrorY, A::MirrorCopyX, A::MirrorCopyY];
                 if let Some(k) = submenu(ctx, ui, "mirror", tr("Mirror"), &mirrors.map(short)) { app.run_action(ctx, mirrors[k]); close = true; }
                 // with more than one layer: move the selection to one of them
-                let layers: Vec<(i64, String)> = app.doc.data().all_layers().iter().map(|l| (l.id, l.name.clone())).collect();
+                let data = app.doc.data();
+                let layers = data.all_layers();
+                let selected: Vec<_> = app.doc.selection().iter().copied().collect();
                 if layers.len() > 1 {
-                    let names: Vec<&str> = layers.iter().map(|(_, n)| n.as_str()).collect();
-                    if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) { app.move_selection_to_layer(layers[k].0); close = true; }
+                    if let Some(unit) = putiacnc_core::objects::layer_move_sources(data, &selected) {
+                        let current = data.loops.iter().filter(|l| unit.contains(&l.id)).map(|l| data.layer_of(l));
+                        let mut current = current.peekable();
+                        let first = current.peek().copied();
+                        let single = first.filter(|id| current.all(|other| other == *id));
+                        let choices: Vec<_> = layers.iter().filter(|l| Some(l.id) != single
+                            && putiacnc_core::objects::layer_accepts_objects(data, l.id)).collect();
+                        let names: Vec<_> = choices.iter().map(|l| l.name.as_str()).collect();
+                        if !names.is_empty() {
+                            if let Some(k) = submenu(ctx, ui, "layer", tr("Move to layer"), &names) {
+                                app.move_selection_to_layer(choices[k].id);
+                                close = true;
+                            }
+                        }
+                    }
                 }
                 if app.menu_item(ui, A::Align) { close = true; }
             }

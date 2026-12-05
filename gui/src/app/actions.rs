@@ -132,6 +132,7 @@ fn selection_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
 }
 fn sheet_why(a: &App) -> Option<String> {
+    if a.setup_sheet_pending() { return Some(tr("Preparing setup sheet…").into()); }
     // The click can start generation before the idle delay in Design.
     if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
     some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
@@ -330,7 +331,7 @@ impl App {
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette.keys.iter().any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key))) { self.run_action(ctx, ActionId::Palette); }
-        if self.ui.commands.open || self.ui.delete_ask.is_some() || ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
+        if self.ui.commands.open || self.ui.delete_ask.is_some() || self.ui.group_ask.is_some() || self.ui.layer_ask.is_some() || ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
         let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
         let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS.iter().filter(|a| a.id != ActionId::Palette).flat_map(|a| a.keys.iter().map(move |k| (*k, a.id))).collect();
         keys.sort_by_key(|(k, _)| std::cmp::Reverse(k.mods.command as u8 + k.mods.shift as u8 + k.mods.alt as u8));

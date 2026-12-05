@@ -30,8 +30,8 @@ impl Impact {
 /// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
 pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
     d.ops.iter().filter_map(|o| {
-        let total = ProjectData::object_count(d.loops.iter().filter(|l| d.op_cuts(o, l)));
-        let losing = ProjectData::object_count(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| d.op_cuts(o, l)));
+        let total = d.unit_count_of(d.loops.iter().filter(|l| d.op_cuts(o, l)));
+        let losing = d.unit_count_of(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| d.op_cuts(o, l)));
         (losing > 0).then(|| Impact { op: o.id, name: crate::objects::operation_name(o), losing, total })
     }).collect()
 }

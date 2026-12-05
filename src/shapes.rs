@@ -924,7 +924,7 @@ pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
 pub fn default_op_params(tool: &str) -> OpParams {
     OpParams {
         kind: OpKind::Outside, dir: "climb".into(), depth: 3.0, ramp: true, tool: tool.into(),
-        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None, layers: vec![],
+        tabs: false, air: false, surf: false, rest: None, tab_n: Some(4.0), tab_w: Some(5.0), tab_h: Some(2.0), tab_pts: None, pass_depth: None, lead: None, cslow: None, corners: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None, layers: vec![], flute: None,
     }
 }
 
@@ -979,7 +979,7 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     p.layers.clear();
     let base_was_draw = p.kind == OpKind::Draw;
     p.kind = match kind {
-        OpKind::Relief | OpKind::Photo | OpKind::Pocket | OpKind::VCarve | OpKind::Drill | OpKind::Draw => kind,
+        OpKind::Relief | OpKind::Photo | OpKind::Pocket | OpKind::VCarve | OpKind::Drill | OpKind::Draw | OpKind::Flute => kind,
         _ => if p.kind.is_profile() { p.kind } else { OpKind::Outside },
     };
     // a pen only draws and a cutter only cuts: the new operation starts with the right kind of tool, and without what belongs to the other
@@ -1000,6 +1000,13 @@ pub fn add_operation(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>,
     }
     if kind == OpKind::VCarve {
         if let Some(t) = d.tools.iter().find(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())) { p.tool = t.id.clone(); }
+    }
+    if kind == OpKind::Flute {
+        // a V-bit or a ball nose shapes a flute; the default flute tapers in and out smoothly
+        let pick = d.tools.iter().find(|t| t.shape == "ball").or_else(|| d.tools.iter().find(|t| ["vbit", "engrave", "taper"].contains(&t.shape.as_str())));
+        if let Some(t) = pick { p.tool = t.id.clone(); }
+        p.tabs = false; p.lead = None; p.tool2 = None; p.rest = None; p.flat = None; p.helix = false;
+        if p.flute.is_none() { p.flute = Some(crate::flute::Flute::default()); }
     }
     if kind == OpKind::Photo {
         // the narrowest V-bit makes the finest lines; a depth that gives lines about a millimetre apart

@@ -123,9 +123,29 @@ impl ProjectData {
     /// (the letters of "WOOD" are 7 outlines but one line of text).
     pub fn object_count<'a>(loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let mut groups = std::collections::BTreeSet::new();
+        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
-        for l in loops { match l.grp { Some(g) => { groups.insert(g); } None => single += 1 } }
-        single + groups.len()
+        for l in loops {
+            if let Some(u) = l.ug { ugs.insert(u); }
+            else if let Some(g) = l.grp { groups.insert(g); }
+            else { single += 1; }
+        }
+        single + groups.len() + ugs.len()
+    }
+
+    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`) and user groups (`ug`)
+    /// each count once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
+    pub fn unit_count_of<'a>(&self, loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
+        let text_groups: std::collections::HashSet<i64> = self.groups.iter().filter(|g| g.text.is_some()).map(|g| g.id).collect();
+        let mut texts = std::collections::BTreeSet::new();
+        let mut ugs = std::collections::BTreeSet::new();
+        let mut single = 0;
+        for l in loops {
+            if let Some(u) = l.ug { ugs.insert(u); }
+            else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) { texts.insert(g); }
+            else { single += 1; }
+        }
+        single + texts.len() + ugs.len()
     }
 
     /// Every layer, the first one included, in order.
@@ -654,6 +674,9 @@ pub struct OpParams {
     /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
     /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<i64>,
+    /// Flute: how the depth changes along the path and the pattern woven over it (`crate::flute`); `None` = the default flute
+    /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub flute: Option<crate::flute::Flute>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).

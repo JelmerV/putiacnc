@@ -10,6 +10,7 @@ mod menu;
 mod bottom;
 mod dialogs;
 mod project;
+mod flutecard;
 mod stock;
 pub use self::menu::*;
 pub use self::bottom::*;
@@ -186,8 +187,13 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                 if tab == ExportTab::Export {
                     ui.horizontal(|ui| {
                         if ui.button(tr("Export G-code…")).on_hover_text(if several { tr("Save the G-code to files: one for the main piece and one for each plug piece (Ctrl+E)") } else { tr("Save the G-code to a file (Ctrl+E)") }).clicked() { export = true; }
-                        let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
-                        if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
+                        if app.setup_sheet_pending() {
+                            ui.spinner();
+                            ui.label(tr("Preparing setup sheet…"));
+                        } else {
+                            let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
+                            if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
+                        }
                     });
                     return;
                 }

@@ -129,6 +129,7 @@ fn instance_shapes(d: &ProjectData, inst: &PartInstance, cell: Option<CellId>, s
     part.loops.iter().map(|pl| {
         let mut l = parts::shape_world(inst, pl);
         l.id = unique(seen, expanded_id(inst.id, arr, col, row, pl.id));
+        l.hide |= inst.hide;
         l.grp = None;
         l.ug = None;
         l.arr = None;

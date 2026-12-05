@@ -1,11 +1,10 @@
 //! The setup sheet: one printable page for the person standing at the machine. The stock and where the work zero goes (with a picture),
 //! the tools in the order they are used, the operations with their depths and times, what to do before starting and what to watch for.
 //! It is a self-contained HTML page (no outside files) laid out for A4 or Letter paper: open it in a browser and print it or save it as PDF.
-use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f};
-use crate::model::{ProjectData, Tool};
+use crate::model::ProjectData;
 use crate::pieces::PartOutput;
-use crate::program::{Event, NumberFrom, ToolRef};
+use crate::program::{NumberFrom, ToolUse};
 use crate::shapes;
 use crate::summary::{describe, duration};
 use crate::toolpath::Timing;
@@ -44,43 +43,22 @@ fn trim(v: f64, dec: usize) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-/// The tools in the order the program uses them: (tool, the operations (1-based) that use it).
-fn tools_in_order<'a>(data: &'a ProjectData, moves: &[crate::moves::Move]) -> Vec<(&'a Tool, Vec<usize>)> {
-    let mut out: Vec<(&Tool, Vec<usize>)> = Vec::new();
-    let mut add = |id: &str, k: usize| {
-        let Some(t) = data.tools.iter().find(|t| t.id == id) else { return };
-        match out.iter_mut().find(|(x, _)| x.id == t.id) {
-            Some((_, v)) => { if !v.contains(&k) { v.push(k); } }
-            None => out.push((t, vec![k])),
-        }
-    };
-    for (i, o) in data.ops.iter().enumerate() {
-        if !data.loops.iter().any(|l| l.uses_operation(o.id)) && !matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { continue; }
-        if o.p.kind == OpKind::Relief {
-            if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
-            if !o.p.f_off { add(&o.p.tool, i + 1); }
-        } else if let Some(t) = o.p.flat_mill() {
-            if moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t, i + 1); }
-            add(&o.p.tool, i + 1);
+/// Combine tool usage across the main program and separate pieces, keeping first-use order.
+fn merge_tools(tools: Vec<ToolUse<'_>>, show_slots: bool) -> Vec<ToolUse<'_>> {
+    let mut merged: Vec<ToolUse<'_>> = Vec::new();
+    for used in tools {
+        if let Some(other) = merged.iter_mut().find(|other| {
+            other.tool.id == used.tool.id && (!show_slots ||
+                (other.tool.number, other.tool.offset()) == (used.tool.number, used.tool.offset()))
+        }) {
+            other.ops.extend(used.ops);
+            other.ops.sort_unstable();
+            other.ops.dedup();
         } else {
-            add(&o.p.tool, i + 1);
-            if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) { if let Some(t) = &o.p.tool2 { add(t, i + 1); } }
-            if o.p.kind == OpKind::Pocket { if let Some(t) = &o.p.rest { add(t, i + 1); } }
+            merged.push(used);
         }
     }
-    out
-}
-
-/// The tool numbers the programs write (the main one first, then the separate pieces): tool id and its resolved number and offset, as
-/// the generator resolved them (`toolnum`).
-fn slots(parts: &[PartOutput]) -> Vec<(String, ToolRef)> {
-    let mut out: Vec<(String, ToolRef)> = Vec::new();
-    for p in parts {
-        for e in &p.out.program.events {
-            if let Event::ToolChange { tool } = e { if !out.iter().any(|(id, _)| *id == tool.id) { out.push((tool.id.clone(), (**tool).clone())); } }
-        }
-    }
-    out
+    merged
 }
 
 /// The picture of the stock: its outline, the shapes in the colour of their operation, and the work zero.
@@ -175,25 +153,24 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     h += "</div>";
 
     // the tools, in order; with a tool changer, or numbers from the rack or the tools, each tool's slot (T) and length offset (H)
-    let tools = tools_in_order(data, parts.first().map_or(&[], |part| part.out.moves.as_slice()));
-    let slots = slots(parts);
+    let tools: Vec<_> = parts.iter().flat_map(|part| part.out.program.tools_used()).collect();
     let atc = data.post_caps().tool_change == crate::post::ToolChangeMode::Atc;
-    let show_slots = atc || slots.iter().any(|(_, r)| r.from != NumberFrom::FirstUse);
+    let show_slots = atc || tools.iter().any(|used| used.tool.from != NumberFrom::FirstUse);
+    let tools = merge_tools(tools, show_slots);
     if !tools.is_empty() {
         let slot_head = if show_slots { format!("<th class=\"n\">{}</th><th class=\"n\">H</th>", esc(tr("Slot"))) } else { String::new() };
         h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th>{slot_head}<th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th></tr>", esc(tr("Tools, in the order they are used")), esc(tr("Tool")), esc(tr("Type")), esc(tr("Diameter")), esc(tr("Speed")), esc(tr("Feed")), esc(tr("Plunge")), esc(tr("Operations")));
-        for (i, (t, used)) in tools.iter().enumerate() {
+        for (i, used) in tools.iter().enumerate() {
+            let t = used.tool;
+            let details = data.tools.iter().find(|tool| tool.id == t.id);
             let pen = t.shape == "pen";
-            let slot = if !show_slots { String::new() } else {
-                match slots.iter().find(|(id, _)| *id == t.id) {
-                    Some((_, r)) => format!("<td class=\"n\">T{}</td><td class=\"n\">H{}</td>", r.number, r.offset()),
-                    None => "<td class=\"n\">-</td><td class=\"n\">-</td>".to_string(),
-                }
-            };
+            let slot = if show_slots { format!("<td class=\"n\">T{}</td><td class=\"n\">H{}</td>", t.number, t.offset()) } else { String::new() };
+            let speed = details.filter(|_| !pen).map_or_else(|| "-".into(), |tool| format!("{} rpm", trim(tool.rpm, 0)));
+            let rate = |value: fn(&crate::model::Tool) -> f64| details.map_or_else(|| "-".into(), |tool| feed(value(tool), units));
             h += &format!("<tr><td>{}</td><td>{}</td>{slot}<td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td></tr>",
                 i + 1, esc(&t.name), esc(shape_name(&t.shape)), match units { Units::Metric => format!("{} mm", trim(t.dia, 3)), Units::Imperial => len(t.dia, units) },
-                if pen { "-".to_string() } else { format!("{} rpm", trim(t.rpm, 0)) }, feed(t.feed, units), feed(t.plunge, units),
-                used.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", "));
+                speed, rate(|tool| tool.feed), rate(|tool| tool.plunge),
+                used.ops.iter().map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(", "));
         }
         h += "</table>";
         if atc { h += &format!("<p class=\"sub\">{}</p>", esc(tr("The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start."))); }
@@ -222,7 +199,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     let corner = zero_name(&st.zr);
     h += &format!("<li>{}</li>", esc(tr("The stock is held down and the clamps are clear of the toolpath.")));
     h += &format!("<li>{}</li>", esc(&tr_f("X0 Y0 is set at the {corner} of the stock; Z0 is {z}.", &[("corner", &corner), ("z", &z_zero(st, units))])));
-    if !tools.is_empty() { h += &format!("<li>{}</li>", esc(&tr_f("The first tool is in the holder: {tool}.", &[("tool", &tools[0].0.name)]))); }
+    if !tools.is_empty() { h += &format!("<li>{}</li>", esc(&tr_f("The first tool is in the holder: {tool}.", &[("tool", &tools[0].tool.name)]))); }
     for r in &rows {
         if [tr("Before you start"), tr("At a tool change"), tr("Pauses"), tr("Air cut")].contains(&r.label) { h += &format!("<li{}><b>{}.</b> {}</li>", if r.warn { " class=\"warn\"" } else { "" }, esc(r.label), esc(&r.text)); }
     }

@@ -97,7 +97,9 @@ impl App {
                     Ok(None) => {
                         self.ui.after_save = None;
                         if kind == DlgKind::ExportGcode { self.tp.export.export_snap = None; }
-                        if kind == DlgKind::SetupSheet { self.tp.export.setup_snap = None; }
+                    }
+                    Err(e) if kind == DlgKind::SetupSheet => {
+                        self.say(Level::Error, tr_f("Could not save the setup sheet: {e}", &[("e", &e)]));
                     }
                     Err(e) => self.say(Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
                 }
@@ -107,7 +109,9 @@ impl App {
                 self.ui.dlg = None;
                 self.ui.after_save = None;
                 self.tp.export.export_snap = None;
-                self.tp.export.setup_snap = None;
+                if kind == DlgKind::SetupSheet {
+                    self.say(Level::Error, tr_f("Could not save the setup sheet: {e}", &[("e", &tr("the export stopped without an answer."))]));
+                }
             }
         }
     }
@@ -121,7 +125,7 @@ impl App {
             DlgKind::DirGcode => { self.ui.prefs.dir_gcode = chosen; return; }
             _ => {}
         }
-        self.remember_dir(kind, &p);
+        if kind != DlgKind::SetupSheet { self.remember_dir(kind, &p); }
         match kind {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
@@ -148,7 +152,10 @@ impl App {
                 };
                 self.start_export_job(snap, p);
             }
-            DlgKind::SetupSheet => self.write_setup_sheet(p),
+            DlgKind::SetupSheet => {
+                let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
+                self.say(Level::Info, tr_f("Saved {file} and opened it in your browser: print it, or save it as PDF from there.", &[("file", &name)]));
+            }
             DlgKind::LibExport => self.finish_lib_export(p),
             DlgKind::LibImport => self.finish_lib_import(p),
             DlgKind::MachExport => self.finish_mach_export(p),
@@ -434,18 +441,25 @@ impl App {
         path.with_file_name(name)
     }
 
-    /// Freezes the current toolpath, plug pieces and project snapshot for Export or Setup sheet.
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
+        let mut snap = self.capture_output_snapshot()?;
+        if self.ui.export_split != putiacnc_core::split::Split::One && self.can_split() {
+            snap.split = self.ui.export_split;
+        }
+        Some(snap)
+    }
+
+    /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
+    fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
         let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
         let data = self.tp.state.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
-        let split = if self.can_split() { self.ui.export_split } else { putiacnc_core::split::Split::One };
         let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
         Some(ExportSnapshot {
             output,
             pieces: self.tp.state.pieces.clone(),
             data,
             units,
-            split,
+            split: putiacnc_core::split::Split::One,
             name: self.file_name(),
         })
     }
@@ -525,44 +539,45 @@ impl App {
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
     pub fn setup_sheet_dialog(&mut self) {
+        if self.ui.dlg.is_some() { return; }
         // If Design is waiting for idle time, start the toolpath now.
         if self.gen_deferred() { self.start_generation(); }
         if self.gen_stale() {
             self.say(crate::app::Level::Warning, tr("The toolpath is still being worked out").into());
             return;
         }
-        let Some(snap) = self.capture_export_snapshot() else {
+        let Some(snap) = self.capture_output_snapshot() else {
             self.say(crate::app::Level::Warning, tr("There is no toolpath yet: add an operation first.").into());
             return;
         };
-        self.tp.export.setup_snap = Some(snap);
         let name = self.file_stem("job");
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
-            .or_else(|| if self.doc.path().is_empty() { None } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) })
-            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
-        self.spawn_dialog(DlgKind::SetupSheet, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("Web page"), &["html"]).set_file_name(format!("{name} setup sheet.html"));
+        let filename = format!("{name} setup sheet.html");
+        let dir_gcode = self.ui.prefs.dir_gcode.clone();
+        let dir_project = self.ui.prefs.dir_project.clone();
+        let project_path = self.doc.path().to_string();
+        self.spawn_file_job(DlgKind::SetupSheet, move || {
+            let dir = crate::prefs::existing_dir(&dir_gcode)
+                .or_else(|| std::path::Path::new(&project_path).parent().map(|d| d.to_path_buf()))
+                .or_else(|| crate::prefs::existing_dir(&dir_project));
+            let mut dlg = rfd::FileDialog::new().add_filter(tr("Web page"), &["html"]).set_file_name(filename);
             if let Some(d) = dir { dlg = dlg.set_directory(d); }
-            dlg.save_file()
+            let Some(mut p) = dlg.save_file() else { return Ok(None) };
+            if p.extension().is_none() { p.set_extension("html"); }
+            let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out: (*snap.output).clone() }];
+            parts.extend(snap.pieces.into_iter().map(|pp| putiacnc_core::pieces::PartOutput {
+                piece: Some(pp.job),
+                out: (*pp.output).clone(),
+            }));
+            let info = putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() };
+            let page = putiacnc_core::setupsheet::html(&snap.data, &parts, snap.units, &info, &snap.name);
+            putiacnc_core::persist::write_atomic(&p, page.as_bytes()).map_err(|e| e.to_string())?;
+            let _ = open::that_detached(&p);
+            Ok(Some(p))
         });
     }
 
-    fn write_setup_sheet(&mut self, mut p: std::path::PathBuf) {
-        if p.extension().is_none() { p.set_extension("html"); }
-        let Some(snap) = self.tp.export.setup_snap.take().or_else(|| self.capture_export_snapshot()) else {
-            self.say(crate::app::Level::Warning, tr("There is no toolpath yet.").into());
-            return;
-        };
-        let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out: (*snap.output).clone() }];
-        parts.extend(snap.pieces.iter().map(|pp| putiacnc_core::pieces::PartOutput { piece: Some(pp.job.clone()), out: (*pp.output).clone() }));
-        let page = putiacnc_core::setupsheet::html(&snap.data, &parts, snap.units, &putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() }, &snap.name);
-        match putiacnc_core::persist::write_atomic(&p, page.as_bytes()) {
-            Ok(()) => {
-                let _ = open::that_detached(&p);
-                self.say(Level::Info, tr_f("Saved {file} and opened it in your browser: print it, or save it as PDF from there.", &[("file", &p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())]));
-            }
-            Err(e) => self.say(crate::app::Level::Error, tr_f("Could not save the setup sheet: {e}", &[("e", &e)])),
-        }
+    pub fn setup_sheet_pending(&self) -> bool {
+        self.ui.dlg.as_ref().is_some_and(|dlg| dlg.kind == DlgKind::SetupSheet)
     }
 
     pub fn can_split(&self) -> bool {
