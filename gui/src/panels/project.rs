@@ -373,14 +373,15 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let all_folded = d.ops.iter().all(|o| collapsed.contains(&o.id));
         let has_model = d.relief.is_some();
         // the eight buttons: Profile, Pocket, V-carve, Drill, then Inlay, Draw, 3D relief, Photo
-        let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo")];
+        let labels = [tr("Profile"), tr("Pocket"), tr("V-carve"), tr("Drill"), tr("Inlay"), tr("Draw"), tr("3D relief"), tr("Photo"), tr("Flute")];
         let mut button = |ui: &mut Ui, i: usize| {
-            let (icon, kind, _) = [(Icon::Profile, OpKind::Outside, has_sel), (Icon::Pocket, OpKind::Pocket, has_sel), (Icon::VCarve, OpKind::VCarve, has_sel), (Icon::Drill, OpKind::Drill, has_sel), (Icon::Inlay, OpKind::Inlay, has_sel), (Icon::Pen, OpKind::Draw, has_sel), (Icon::Relief, OpKind::Relief, has_model), (Icon::VCarve, OpKind::Photo, has_model)][i];
+            let (icon, kind, _) = [(Icon::Profile, OpKind::Outside, has_sel), (Icon::Pocket, OpKind::Pocket, has_sel), (Icon::VCarve, OpKind::VCarve, has_sel), (Icon::Drill, OpKind::Drill, has_sel), (Icon::Inlay, OpKind::Inlay, has_sel), (Icon::Pen, OpKind::Draw, has_sel), (Icon::Relief, OpKind::Relief, has_model), (Icon::VCarve, OpKind::Photo, has_model), (Icon::Flute, OpKind::Flute, has_sel)][i];
             let tip = match i {
                 4 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
                 5 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),
                 6 => tr("Carve the imported 3D model: roughing, then a finishing pass that follows the surface").to_string(),
                 7 => tr("Photo V-carve: etch the imported picture with a V-bit, deeper where it is darker").to_string(),
+                8 => tr("Add a Flute operation: the tool follows the selected paths with a depth that changes along them (tapered flutes, ramps), optionally weaving a pattern").to_string(),
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
             // greyed out with the reason: nothing selected, no model or picture, or no cutter that can do it
@@ -403,7 +404,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         let fold_w = if d.ops.is_empty() { 0.0 } else { 22.0 };
         let group_fits = |r: std::ops::Range<usize>, reserve: f32| widths[r].iter().map(|w| w + sp).sum::<f32>() + reserve <= avail + 6.0;
         // the usual two lines; when either does not fit, all eight buttons are packed line by line instead (full lines first, the last one partly filled)
-        let groups: Vec<(std::ops::Range<usize>, bool)> = if group_fits(0..4, fold_w) && group_fits(4..8, 0.0) { vec![(0..4, true), (4..8, false)] } else { vec![(0..8, true)] };
+        let groups: Vec<(std::ops::Range<usize>, bool)> = if group_fits(0..4, fold_w) && group_fits(4..9, 0.0) { vec![(0..4, true), (4..9, false)] } else { vec![(0..9, true)] };
         for (group, with_fold) in groups {
             let reserve = if with_fold { fold_w } else { 0.0 };
             let mut lines: Vec<Vec<usize>> = vec![vec![]];
@@ -649,6 +650,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
             let main_stock = d.stock.clone();
             let pstatus = putiacnc_core::op_presets::status(&d.ops[i], &presets, d);
+            // the length a flute's previews show: its longest path
+            let flute_len = putiacnc_core::flute::longest_path(d, id);
             // the layers, for cutting a whole layer (phase 11): id and name
             let layer_names: Vec<(i64, String)> = d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
             // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
@@ -1403,6 +1406,12 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
                     crate::checkui::warn_line(ui, col, &tr_f("Depth is more than the stock thickness ({t} mm): the cutter would go through into the spoilboard.", &[("t", &stock_t)]));
                 }
+                if opkind::shows(k, Setting::FluteProfile, p) {
+                    ui.add_space(4.0);
+                    rec(Setting::FluteProfile);
+                    let pass = p.pass_depth.or_else(|| tool_pd_of(&tools, &p.tool)).unwrap_or(dflt(k, Setting::PassDepth));
+                    changed |= super::flutecard::profile(ui, id, p, flute_len, pass, l1, sp);
+                }
                 ui.add_space(2.0);
                 if opkind::shows(k, Setting::Tabs, p) {
                     rec(Setting::Tabs);
@@ -1503,6 +1512,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                     if r.clicked() { adv = !adv; crate::widgets::set_op_advanced(ui.ctx(), adv); }
                     adv
                 };
+                if row_on(p, Setting::FlutePattern, &tools, adv) {
+                    rec(Setting::FlutePattern);
+                    let t0 = tools.iter().find(|t| t.id == p.tool);
+                    changed |= super::flutecard::pattern(ui, id, p, t0, flute_len, l1, sp);
+                }
                 if row_on(p, Setting::FlatStock, &tools, adv) {
                     let tip = tr("Sideways stock the end mill leaves for the V-bit to finish along the sloped walls.");
                     let mut stock = p.vcarve_wall_stock();

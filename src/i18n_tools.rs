@@ -113,8 +113,16 @@ pub fn scan(root: &Path, dirs: &[&str]) -> Vec<Found> {
     out
 }
 
-/// The template: every text with an empty translation, as JSON in the order of the code, a line per text.
+/// The texts in alphabetical order, so that the locale files do not reorder when code moves: a new text is one added line.
+fn sorted(found: &[Found]) -> Vec<&Found> {
+    let mut v: Vec<&Found> = found.iter().collect();
+    v.sort_by(|a, b| a.key.cmp(&b.key));
+    v
+}
+
+/// The template: every text with an empty translation, as JSON in alphabetical order, a line per text.
 pub fn template_json(found: &[Found]) -> String {
+    let found = sorted(found);
     let mut s = String::from("{\n");
     for (i, f) in found.iter().enumerate() {
         s += &format!("  {}: \"\"{}\n", json_str(&f.key), if i + 1 < found.len() { "," } else { "" });
@@ -122,8 +130,10 @@ pub fn template_json(found: &[Found]) -> String {
     s + "}\n"
 }
 
-/// A locale file written with the template's order: texts translated so far are kept, new ones are added empty, texts no longer in the code dropped.
+/// A locale file written in the template's (alphabetical) order: texts translated so far are kept, new ones are added empty, texts no
+/// longer in the code dropped.
 pub fn sync_json(found: &[Found], old: &HashMap<String, String>) -> String {
+    let found = sorted(found);
     let mut s = String::from("{\n");
     for (i, f) in found.iter().enumerate() {
         s += &format!("  {}: {}{}\n", json_str(&f.key), json_str(old.get(&f.key).map_or("", |v| v)), if i + 1 < found.len() { "," } else { "" });
@@ -183,6 +193,15 @@ mod tests {
         let keys: Vec<&str> = f.iter().map(|x| x.key.as_str()).collect();
         assert_eq!(keys, ["Hello", "{n} of {m}", "{n} shapes", "Tab\there \u{b7} ok"]);
         assert_eq!(f[2].one.as_deref(), Some("{n} shape"));
+    }
+
+    #[test]
+    fn locale_files_are_written_in_alphabetical_order() {
+        let f = |k: &str| Found { key: k.into(), one: None, file: "x".into(), line: 1 };
+        let found = vec![f("Zoom"), f("Apply"), f("Move")];
+        assert_eq!(template_json(&found), "{\n  \"Apply\": \"\",\n  \"Move\": \"\",\n  \"Zoom\": \"\"\n}\n");
+        let old: HashMap<String, String> = [("Zoom".to_string(), "Zoom it".to_string())].into_iter().collect();
+        assert_eq!(sync_json(&found, &old), "{\n  \"Apply\": \"\",\n  \"Move\": \"\",\n  \"Zoom\": \"Zoom it\"\n}\n");
     }
 
     #[test]

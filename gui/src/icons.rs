@@ -27,7 +27,7 @@ pub fn row_kind_icon(k: putiacnc_core::objects::RowKind) -> Icon {
 }
 
 #[derive(Clone, Copy)]
-pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, OpenPath, Rect, Circle, Ellipse, Text, Group, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array, Scissors }
+pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, OpenPath, Rect, Circle, Ellipse, Text, Group, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array, Scissors, Flute }
 
 /// Paint an icon centred on `c`. `s` scales it: 1.0 fits a 36 px button.
 pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: f32) {
@@ -55,6 +55,12 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             // a shape and a copy of it, grown by a distance (dimmer)
             painter.rect_stroke(Rect::from_min_max(p(-5.0, -4.0), p(5.0, 4.0)), 1.0, st);
             painter.rect_stroke(Rect::from_min_max(p(-10.0, -9.0), p(10.0, 9.0)), 3.0, Stroke::new(st.width, fg.gamma_multiply(0.5)));
+        }
+        Icon::Flute => {
+            // a groove that tapers in, runs along and tapers out, seen from the side under a stock line
+            painter.line_segment([p(-10.0, -5.0), p(10.0, -5.0)], Stroke::new(st.width, fg.gamma_multiply(0.5)));
+            line(vec![p(-10.0, -5.0), p(-7.0, 0.0), p(-4.0, 2.5), p(4.0, 2.5), p(7.0, 0.0), p(10.0, -5.0)]);
+            line(vec![p(-6.0, 7.0), p(-3.0, 9.0), p(0.0, 7.0), p(3.0, 9.0), p(6.0, 7.0)]);
         }
         Icon::Scissors => {
             // two blades crossing above two finger rings: cut (an instance that is not cut is shown struck through)

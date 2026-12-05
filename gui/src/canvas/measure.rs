@@ -8,12 +8,11 @@ fn len(app: &App, v: f64) -> String {
 }
 fn trim_zeros(v: f64) -> String { let t = format!("{:.2}", v); t.trim_end_matches('0').trim_end_matches('.').to_string() }
 
-pub(super) fn paint_measure(app: &App, painter: &egui::Painter, view: &View, hover_w: Option<[f64; 2]>, shift: bool) {
+/// `next` is where a click would put the second point (`draw::measure_point`, the same reading the click uses).
+pub(super) fn paint_measure(app: &App, painter: &egui::Painter, view: &View, next: Option<[f64; 2]>) {
     let a = match app.canvas.measure.first() { Some(a) => *a, None => return };
     let b = if app.canvas.measure.len() >= 2 { app.canvas.measure[1] } else {
-        let Some(h) = hover_w else { return };
-        let mut q = app.snap(h);
-        if shift { if (q[0] - a[0]).abs() >= (q[1] - a[1]).abs() { q[1] = a[1]; } else { q[0] = a[0]; } }
+        let Some(q) = next else { return };
         q
     };
     let th = app.ui.theme;

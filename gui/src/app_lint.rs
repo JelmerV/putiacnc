@@ -316,6 +316,7 @@ fn mut_app_functions_allowlist() {
         ("boxgen.rs", "dialog"),
         ("canvas/backdrop.rs", "bd_press"),
         ("canvas/backdrop.rs", "scale_dialog"),
+        ("canvas/draw.rs", "commit_draw"),
         ("canvas/handles.rs", "rotate_popup"),
         ("canvas/handles.rs", "selection_bar"),
         ("canvas/mod.rs", "canvas"),
@@ -329,6 +330,7 @@ fn mut_app_functions_allowlist() {
         ("canvas/palette.rs", "palette_group"),
         ("canvas/palette.rs", "selection_menu"),
         ("canvas/palette.rs", "tool_options_bar"),
+        ("canvas/snap.rs", "read"),
         ("canvas/tabs.rs", "tab_bar"),
         ("canvas/tabs.rs", "tab_interaction"),
         ("checkui.rs", "export_gate"),
@@ -553,7 +555,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
             ],
         ),
         ("ToolpathJobs", &["design_idle", "gen_cancel", "gen_job", "gen_started", "checks_job"]),
-        ("ExportJobs", &["export_snap", "setup_snap", "export_job"]),
+        ("ExportJobs", &["export_snap", "export_job"]),
     ];
     let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();
     let clean = prod_code(&src);

@@ -59,11 +59,14 @@ pub struct SnapGrid {
     pub tol_mm: f64,
     /// Shapes the pointer must not snap to (the ones being moved or edited).
     pub skip: Vec<usize>,
+    /// The shapes of the visible placed Parts, in the drawing's coordinates, as further snap targets (set every frame; the instances
+    /// being moved are left out).
+    pub extra: Vec<putiacnc_core::model::LoopData>,
 }
 
 impl Default for SnapGrid {
     fn default() -> Self {
-        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new() }
+        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new(), extra: Vec::new() }
     }
 }
 
@@ -159,8 +162,11 @@ pub struct CanvasState {
     pub ctx_menu: Option<eframe::egui::Pos2>,
     /// Typed values for the shape being drawn (see `dynin.rs`).
     pub dyn_in: Option<crate::dynin::DynIn>,
-    /// While dragging a selection: the snap point it jumped to, for the marker.
+    /// The object snap point the active gesture (or the pointer of a drawing tool) is on in this frame, for the marker. Set only by
+    /// the code that used the point, so the marker never claims a snap that did not happen.
     pub snap_hit: std::cell::Cell<Option<crate::osnap::Hit>>,
+    /// Where the primary button went down (drawing coordinates) and the keys held then, until it is released.
+    pub press: Option<([f64; 2], eframe::egui::Modifiers)>,
     /// Setting the backdrop scale from two clicked points: the real distance typed so far (mm). Active while Some.
     pub bd_scale: Option<f64>,
     pub selection_aspect_lock: bool,
@@ -217,6 +223,7 @@ impl Default for CanvasState {
             ctx_menu: None,
             dyn_in: None,
             snap_hit: std::cell::Cell::new(None),
+            press: None,
             bd_scale: None,
             selection_aspect_lock: false,
             selection_anchor: 6,

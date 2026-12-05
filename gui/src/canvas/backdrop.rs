@@ -26,6 +26,25 @@ pub(super) fn bd_press(app: &mut App, view: &View, w: [f64; 2], ps: Pos2, shift:
     false
 }
 
+/// Resizing the backdrop by a corner: the opposite corner `anchor` stays, the aspect ratio is the picture's and the width at least
+/// 1 mm. The dragged corner follows the snap (Alt or Ctrl: freely; Shift adds nothing, the size is always proportional). Returns the
+/// new x, y and width and the snap point the dragged corner really ends on: one that the fixed aspect moves it away from is not used,
+/// the grid is used instead.
+pub(super) fn backdrop_resize(app: &App, anchor: [f64; 2], sx: f64, sy: f64, aspect: f64, cur: [f64; 2], keys: super::snap::Keys) -> (f64, f64, f64, Option<crate::osnap::Hit>) {
+    let size = |t: [f64; 2]| {
+        let w = ((t[0] - anchor[0]) * sx).max((t[1] - anchor[1]) * sy / aspect).max(1.0);
+        let (x, y) = (if sx > 0.0 { anchor[0] } else { anchor[0] - w }, if sy > 0.0 { anchor[1] } else { anchor[1] - w * aspect });
+        // the dragged corner, opposite the anchor
+        (x, y, w, [if sx > 0.0 { x + w } else { x }, if sy > 0.0 { y + w * aspect } else { y }])
+    };
+    let r = super::snap::resolve_point(app, cur, keys.free());
+    let (x, y, w, corner) = size(r.p);
+    match r.hit {
+        Some(h) if !super::snap::same_point(corner, h.p) => { let (x, y, w, _) = size(app.grid_snap(cur)); (x, y, w, None) }
+        hit => (x, y, w, hit),
+    }
+}
+
 /// After two points are measured: ask the real distance between them and scale the backdrop to it (the first point stays put).
 pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
     let Some(real) = app.canvas.bd_scale else { return };

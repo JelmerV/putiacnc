@@ -21,6 +21,41 @@ pub struct Program {
     pub events: Vec<Event>,
 }
 
+pub(crate) struct ToolUse<'a> {
+    pub tool: &'a ToolRef,
+    /// Zero-based operation indices, in program order.
+    pub ops: Vec<usize>,
+}
+
+impl Program {
+    /// The tools loaded by this program, in first-use order, including operations that keep the previous tool.
+    pub(crate) fn tools_used(&self) -> Vec<ToolUse<'_>> {
+        let mut tools: Vec<ToolUse<'_>> = Vec::new();
+        let mut active = None;
+        let mut op = None;
+        for event in &self.events {
+            match event {
+                Event::OperationStart { index, .. } => { op = Some(*index); continue; }
+                Event::OperationEnd { .. } => { op = None; continue; }
+                Event::ToolChange { tool } => {
+                    active = Some(tools.iter().position(|used| used.tool.id == tool.id).unwrap_or_else(|| {
+                        tools.push(ToolUse { tool, ops: Vec::new() });
+                        tools.len() - 1
+                    }));
+                }
+                // Rapids can lift the previous tool before a change in this operation.
+                Event::Feed { .. } | Event::Arc(_) => {}
+                _ => continue,
+            }
+            if let (Some(i), Some(op)) = (active, op) {
+                let ops = &mut tools[i].ops;
+                if ops.last() != Some(&op) { ops.push(op); }
+            }
+        }
+        tools
+    }
+}
+
 /// What the post needs besides the events. Line numbers, arcs over the whole program and the machine's own start and end code are
 /// properties of the post (`post::LINE_NUMBERS`, `ARCS`, `START_CODE`, `END_CODE`, set per machine), not job settings.
 #[derive(Debug, Clone, PartialEq)]

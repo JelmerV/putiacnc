@@ -674,6 +674,9 @@ pub struct OpParams {
     /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
     /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<i64>,
+    /// Flute: how the depth changes along the path and the pattern woven over it (`crate::flute`); `None` = the default flute
+    /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub flute: Option<crate::flute::Flute>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).
