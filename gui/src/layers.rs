@@ -165,6 +165,7 @@ mod tests {
             }]);
         }
         assert!(a.ui.layer_ask.is_none());
+        assert_eq!(a.ui.empty_ops, [before.ops[0].id]);
         assert_eq!(a.doc.data().loops[0].lay, Some(target));
         assert_eq!(a.doc.data().loops[0].id, id);
         a.do_undo();
