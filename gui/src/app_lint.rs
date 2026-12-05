@@ -555,7 +555,7 @@ fn the_toolpath_groups_are_built_field_by_field() {
             ],
         ),
         ("ToolpathJobs", &["design_idle", "gen_cancel", "gen_job", "gen_started", "checks_job"]),
-        ("ExportJobs", &["export_snap", "setup_snap", "export_job"]),
+        ("ExportJobs", &["export_snap", "export_job"]),
     ];
     let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();
     let clean = prod_code(&src);
