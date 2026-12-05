@@ -123,9 +123,29 @@ impl ProjectData {
     /// (the letters of "WOOD" are 7 outlines but one line of text).
     pub fn object_count<'a>(loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
         let mut groups = std::collections::BTreeSet::new();
+        let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
-        for l in loops { match l.grp { Some(g) => { groups.insert(g); } None => single += 1 } }
-        single + groups.len()
+        for l in loops {
+            if let Some(u) = l.ug { ugs.insert(u); }
+            else if let Some(g) = l.grp { groups.insert(g); }
+            else { single += 1; }
+        }
+        single + groups.len() + ugs.len()
+    }
+
+    /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`) and user groups (`ug`)
+    /// each count once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
+    pub fn unit_count_of<'a>(&self, loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
+        let text_groups: std::collections::HashSet<i64> = self.groups.iter().filter(|g| g.text.is_some()).map(|g| g.id).collect();
+        let mut texts = std::collections::BTreeSet::new();
+        let mut ugs = std::collections::BTreeSet::new();
+        let mut single = 0;
+        for l in loops {
+            if let Some(u) = l.ug { ugs.insert(u); }
+            else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) { texts.insert(g); }
+            else { single += 1; }
+        }
+        single + texts.len() + ugs.len()
     }
 
     /// Every layer, the first one included, in order.

@@ -71,6 +71,7 @@ mod multiopui;
 mod startpt;
 mod wsui;
 mod delask;
+mod groupask;
 mod compareui;
 #[cfg(test)]
 mod disabled_lint;
@@ -135,6 +136,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
         let mut app = App::with(arg, &scenes);
         app.ctx = cc.egui_ctx.clone();
+        if let Some(q) = &scenes.obj_query { objlist::set_query(&app.ctx, q.clone()); }
         if scenes.win.is_none() { app.ui.win_restore = saved_restore.map(app::session::WinRestore::new); }
         // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean
         let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
@@ -216,7 +218,7 @@ impl App {
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
             self.action_keyboard(ctx);
-            if !self.ui.commands.open && self.ui.delete_ask.is_none() { canvas::handle_keys(ctx, self); }
+            if !self.ui.commands.open && self.ui.delete_ask.is_none() && self.ui.group_ask.is_none() && self.ui.layer_ask.is_none() { canvas::handle_keys(ctx, self); }
         }
         // the Part editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
@@ -304,6 +306,11 @@ impl App {
                 delask::DelAction::Delete => self.delete_selection(),
             }
         }
+        if let Some(grouped) = groupask::window(ctx, &mut self.doc, &mut self.ui.group_ask) {
+            self.doc.set_selection(grouped);
+            self.after_doc_edit();
+        }
+        self.layer_edit_window(ctx);
         compareui::window(ctx, self);
         exportui::window(ctx, self);
         combine::dialog(ctx, self);

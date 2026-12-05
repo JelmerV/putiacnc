@@ -72,7 +72,15 @@ impl App {
     /// A 3D relief works on the model, not on shapes, so it is never counted.
     pub(super) fn note_empty_ops(&mut self) {
         let d = self.doc.data();
-        let empty: Vec<i64> = d.ops.iter().filter(|o| o.p.kind != putiacnc_core::opkind::OpKind::Relief && o.p.kind != putiacnc_core::opkind::OpKind::Photo && !d.loops.iter().any(|l| l.uses_operation(o.id))).map(|o| o.id).collect();
+        // A live array copies the same operation assignments as its originals. A Part contributes
+        // geometry only while at least one of its placements is actually cut.
+        let placed: std::collections::HashSet<_> = d.instances.iter().filter(|i| !i.skip).map(|i| i.part).collect();
+        let geometry = d.loops.iter().chain(d.parts.iter().filter(|p| placed.contains(&p.id)).flat_map(|p| &p.loops));
+        let empty: Vec<i64> = d.ops.iter()
+            .filter(|o| !matches!(o.p.kind, putiacnc_core::opkind::OpKind::Relief | putiacnc_core::opkind::OpKind::Photo))
+            .filter(|o| !geometry.clone().any(|l| d.op_cuts(o, l)))
+            .map(|o| o.id)
+            .collect();
         let fresh: Vec<i64> = empty.iter().copied().filter(|id| !self.ui.empty_ops.contains(id)).collect();
         if !fresh.is_empty() {
             let name = |id: i64| d.ops.iter().position(|o| o.id == id).map(|k| format!("{} ({})", k + 1, crate::panels::operation_name(&d.ops[k]))).unwrap_or_default();

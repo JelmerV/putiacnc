@@ -8,8 +8,26 @@ pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
     match k { K::Pocket => Icon::Pocket, K::VCarve => Icon::VCarve, K::Drill => Icon::Drill, K::Inlay | K::Plug => Icon::Inlay, K::Draw => Icon::Pen, _ => Icon::Profile }
 }
 
+/// The geometry/unit icon of an object row in the unified Objects panel.
+pub fn row_kind_icon(k: putiacnc_core::objects::RowKind) -> Icon {
+    use putiacnc_core::objects::RowKind as K;
+    match k {
+        K::Point => Icon::Point,
+        K::Circle => Icon::Circle,
+        K::Ellipse => Icon::Ellipse,
+        K::Rect => Icon::Rect,
+        K::Line => Icon::Line,
+        K::OpenPath => Icon::OpenPath,
+        K::Shape => Icon::Polygon,
+        K::Text => Icon::Text,
+        K::Group => Icon::Group,
+        K::Part => Icon::Fit,
+        K::PartInstance => Icon::Group,
+    }
+}
+
 #[derive(Clone, Copy)]
-pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, Rect, Ellipse, Text, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array, Scissors, Flute }
+pub enum Icon { Solo, Pen, Relief, Point, Polygon, Inlay, Drill, Fillet, Trim, Measure, AlignMenu, Combine, Select, Node, Line, OpenPath, Rect, Circle, Ellipse, Text, Group, Undo, Redo, Profile, Pocket, VCarve, Up, Down, Trash, Add, Fit, Copy, Export, Import, Save, Close, Check, AlignL, AlignHC, AlignR, AlignT, AlignVC, AlignB, CenterBoth, DistH, DistV, ChevR, ChevD, Fold, Unfold, Eye, EyeOff, Lock, Minus, Persp, Ortho, Offset, Array, Scissors, Flute }
 
 /// Paint an icon centred on `c`. `s` scales it: 1.0 fits a 36 px button.
 pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: f32) {
@@ -120,6 +138,21 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             }
         }
         Icon::Rect => { painter.rect_stroke(Rect::from_center_size(c, Vec2::new(20.0, 15.0) * s), 1.5 * s, st); }
+        Icon::Circle => { painter.circle_stroke(c, 9.0 * s, st); }
+        Icon::OpenPath => {
+            line(vec![p(-9.0, 6.0), p(-3.0, -6.0), p(3.0, 4.0), p(9.0, -5.0)]);
+            painter.circle_filled(p(-9.0, 6.0), 2.2 * s, fg);
+            painter.circle_filled(p(9.0, -5.0), 2.2 * s, fg);
+        }
+        Icon::Group => {
+            // two shapes grouped inside subtle corner brackets
+            painter.rect_stroke(Rect::from_min_max(p(-7.0, -6.0), p(2.0, 2.0)), 1.0 * s, st);
+            painter.circle_stroke(p(4.0, 4.0), 4.5 * s, st);
+            let br = Stroke::new((1.2 * s).max(1.0), fg.gamma_multiply(0.55));
+            for (sx, sy) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                painter.add(egui::Shape::line(vec![p(sx * 10.5, sy * 6.5), p(sx * 10.5, sy * 10.5), p(sx * 6.5, sy * 10.5)], br));
+            }
+        }
         Icon::Relief => line(vec![p(-11.0, 7.0), p(-6.0, -4.0), p(-2.0, 2.0), p(3.0, -8.0), p(8.0, 3.0), p(11.0, 7.0), p(-11.0, 7.0)]),
         Icon::Point => {
             painter.circle_stroke(c, 5.0 * s, st);
@@ -281,6 +314,37 @@ fn button_impl(ui: &mut Ui, icon: Icon, size: f32, selected: bool, enabled: bool
 /// A small button that stays pressed while `on`.
 pub fn small_toggle_button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> egui::Response {
     button_impl(ui, icon, 26.0, on, true, tip)
+}
+
+/// Compact (22 px) toggle button for dense tree rows.
+/// When `muted` is true (inherited from layer or locked import), draws dimmed and non-clickable with a clear hover tooltip.
+pub fn row_toggle_button(ui: &mut Ui, icon: Icon, on: bool, muted: bool, tip: &str) -> egui::Response {
+    let size = 22.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), if muted { Sense::hover() } else { Sense::click() });
+    let vis = ui.style().visuals.clone();
+    let bg = if muted {
+        Color32::TRANSPARENT
+    } else if on {
+        vis.selection.bg_fill
+    } else if resp.hovered() {
+        vis.widgets.hovered.bg_fill
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, 5.0, bg);
+    }
+    let fg = if muted {
+        vis.widgets.inactive.fg_stroke.color.gamma_multiply(0.32)
+    } else if on {
+        Color32::WHITE
+    } else if resp.hovered() {
+        vis.text_color()
+    } else {
+        vis.widgets.inactive.fg_stroke.color.gamma_multiply(0.65)
+    };
+    paint_icon(ui.painter(), icon, rect.center(), fg, size / 36.0);
+    if tip.is_empty() { resp } else { resp.on_hover_text(tip) }
 }
 
 pub fn icon_button(ui: &mut Ui, icon: Icon, selected: bool, enabled: bool, tip: &str) -> egui::Response {

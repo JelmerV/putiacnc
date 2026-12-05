@@ -77,6 +77,8 @@ pub struct Scenes {
     pub show_tools: bool,
     /// `PUTIACNC_TOOL_QUERY=text`: initial search query in the Tool library window.
     pub tool_query: Option<String>,
+    /// `PUTIACNC_OBJ_QUERY=text`: initial search query in the Objects panel.
+    pub obj_query: Option<String>,
     /// `PUTIACNC_TOOL_SEL=text|id:<id>`: select a tool by name substring or exact id.
     pub tool_sel: Option<String>,
     /// `PUTIACNC_SHOW_MACHINES`: open the Machines window.
@@ -285,6 +287,7 @@ impl Scenes {
             speed: parse("PUTIACNC_SPEED"),
             show_tools: flag("PUTIACNC_SHOW_TOOLS"),
             tool_query: var("PUTIACNC_TOOL_QUERY"),
+            obj_query: var("PUTIACNC_OBJ_QUERY"),
             tool_sel: var("PUTIACNC_TOOL_SEL"),
             show_machines: flag("PUTIACNC_SHOW_MACHINES"),
             mach_sel: var("PUTIACNC_MACH_SEL"),
