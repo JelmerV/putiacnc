@@ -1,12 +1,14 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
 mod medial;
+mod route;
 
 use crate::opkind::OpKind;
-use medial::{Boundary, CutPath};
+use medial::Boundary;
+use route::{emit_vcarve_paths, VPath};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
-use super::super::geom::{clean_paths, dist2, nearest_order, off_raw, path_f, S};
+use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, run_jobs_checked, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
@@ -30,7 +32,7 @@ struct ClearLayer {
 struct VCarveReady {
     tool: Tool,
     geo: ToolGeo,
-    paths: Vec<CutPath>,
+    paths: Vec<VPath>,
     boundary: Boundary,
     link_step: f64,
     flat_clear: Option<FlatClear>,
@@ -325,7 +327,8 @@ impl Strategy for VCarve {
         let medial_paths = if sharp {
             medial::paths(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
         } else { None };
-        let paths = if let Some(mut paths) = medial_paths {
+        let paths: Vec<VPath> = if let Some(medial_list) = medial_paths {
+            let mut paths: Vec<VPath> = medial_list.into_iter().map(|p| VPath::new(p, true)).collect();
             // The skeleton generates the slopes up to the depth cap. Its
             // interior alone cannot level a two-dimensional flat floor.
             let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
@@ -346,7 +349,7 @@ impl Strategy for VCarve {
                 let Some(path) = boundary.floor_path(&points, geo, zmax) else {
                     return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
                 };
-                paths.push(path);
+                paths.push(VPath::new(path, false));
             }
             paths
         } else {
@@ -363,7 +366,7 @@ impl Strategy for VCarve {
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
             }
             rings.into_iter().filter_map(|(p, z)| {
-                boundary.constant_path(&path_f(&p, ctx.rev, true), geo, -z)
+                boundary.constant_path(&path_f(&p, ctx.rev, true), geo, -z).map(|cp| VPath::new(cp, false))
             }).collect()
         };
         if !left.is_empty() {
@@ -374,10 +377,10 @@ impl Strategy for VCarve {
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
-        let v_bytes = boundary.bytes() + paths.iter().map(|p| 32 + p.len() * std::mem::size_of::<[f64; 3]>()).sum::<usize>();
+        let v_bytes = boundary.bytes() + paths.iter().map(VPath::bytes).sum::<usize>();
         let fc_bytes = flat_clear.as_ref().map_or(0, |fc| fc.layers.iter()
             .map(|layer| jobs_bytes(&layer.jobs) + paths_bytes(&layer.area)).sum());
-        let v_depth = paths.iter().flatten().map(|p| -p[2]).fold(0.0_f64, f64::max);
+        let v_depth = paths.iter().map(VPath::max_depth).fold(0.0_f64, f64::max);
         let clear_depth = flat_clear.as_ref().and_then(|fc| fc.layers.last()).map_or(0.0, |layer| -layer.depth);
         let reached = v_depth.max(clear_depth);
         if reached < zmax - 0.02 {
@@ -404,7 +407,7 @@ impl Strategy for VCarve {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], cancel: &Cancel) -> Result<Planned, GenError> {
         let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for VCarve".into()));
         };
@@ -425,58 +428,19 @@ impl Strategy for VCarve {
 
         b.tool(0, ready.sz);
         b.op_comment(op_header_comment(k, OpKind::VCarve, &ready.tool, &ready.geo, input.units));
-        let order = if ready.paths.len() <= 2000 {
-            let starts: Vec<_> = ready.paths.iter().map(|p| [p[0][0], p[0][1]]).collect();
-            nearest_order(&starts, [b.cur[0], b.cur[1]])
-        } else {
-            (0..ready.paths.len()).collect()
-        };
-        for (idx, i) in order.into_iter().enumerate() {
-            let points = &ready.paths[i];
-            let [x, y, start_z] = points[0];
-            let depth = points.iter().map(|p| -p[2]).fold(0.0_f64, f64::max);
-            let passes = (depth / ready.pass_depth - 1e-9).ceil().max(1.0) as usize;
-            b.pn = (idx + 1) as u32;
-            let here = [b.cur[0], b.cur[1]];
-            let entry = [x, y];
-            if here != entry {
-                // A connector never enters fresh material below the first-pass
-                // cap. Lift in place first if the previous path ended deeper.
-                let link_z = b.cur[2].max(ready.z0 + start_z.max(-depth / passes as f64));
-                let radius = ready.geo.r_at(ready.z0 - link_z);
-                if idx > 0 && link_z < ready.z0 && dist2(here, entry) <= ready.link_step.powi(2)
-                    && ready.boundary.permits_flat(here, entry, radius)
-                {
-                    if b.cur[2] < link_z {
-                        b.feed(None, None, Some(link_z), ready.tool.plunge, MoveKind::Link);
-                    }
-                    b.feed(Some(x), Some(y), None, ready.tool.feed, MoveKind::Link);
-                } else {
-                    b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
-                    b.rapid(Some(x), Some(y), None, MoveKind::Approach);
-                }
-            }
-            if b.cur[2] > ready.z0 + 0.5 {
-                b.rapid(None, None, Some(ready.z0 + 0.5), MoveKind::Approach);
-            }
-            for pass in 1..=passes {
-                let limit = -depth * pass as f64 / passes as f64;
-                let reversed = pass.is_multiple_of(2) && points.first() != points.last();
-                let at = |i| points[if reversed { points.len() - 1 - i } else { i }];
-                let entry_z = ready.z0 + at(0)[2].max(limit);
-                if b.cur[2] != entry_z {
-                    b.feed(None, None, Some(entry_z), ready.tool.plunge, MoveKind::Plunge);
-                }
-                for i in 1..points.len() {
-                    let [x, y, z] = at(i);
-                    let z = ready.z0 + z.max(limit);
-                    let dz = b.cur[2] - z;
-                    let len = (x - b.cur[0]).hypot(y - b.cur[1]).hypot(dz);
-                    let feed = if dz > 0.0 { ready.tool.feed.min(ready.tool.plunge * len / dz) } else { ready.tool.feed };
-                    b.feed(Some(x), Some(y), Some(z), feed, MoveKind::Cut);
-                }
-            }
-        }
+        emit_vcarve_paths(
+            &mut b,
+            &ready.paths,
+            &ready.boundary,
+            &ready.geo,
+            &ready.tool,
+            input.machine,
+            ready.z0,
+            ready.sz,
+            ready.pass_depth,
+            ready.link_step,
+            cancel,
+        )?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
         b.pause(o, k, ready.sz);

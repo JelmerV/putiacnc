@@ -480,13 +480,14 @@ pub fn generate_cached_with(
         let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
         let prep = prep?;
         let key = keys[k];
+        let motion_key = cache::plan_motion_key(data, &machine, k);
         let from = e.cur;
-        let planned = if let Some(hit) = cache.get_plan(key, from) {
+        let planned = if let Some(hit) = cache.get_plan(key, motion_key, from) {
             hit
         } else {
             cache.record_plan_run();
-            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from)?);
-            cache.insert_plan(key, from, std::sync::Arc::clone(&p));
+            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from, cancel)?);
+            cache.insert_plan(key, motion_key, from, std::sync::Arc::clone(&p));
             p
         };
         notes.extend(prep.notes.iter().chain(&planned.notes).map(|t| Note::of_op(k, t.clone())));
@@ -878,7 +879,7 @@ mod tests {
                     data, machine: &machine, units,
                 };
                 let prep = strat.prepare(&input, &cancel).expect("prepare");
-                let planned = strat.plan(&prep, &input, e.cur).expect("plan");
+                let planned = strat.plan(&prep, &input, e.cur, &cancel).expect("plan");
                 e.emit_op(&mut ts, &planned.path, &planned.tools);
                 assert_eq!(planned.path.end, e.cur, "OpPath.end != Em.cur on op {} ({}) post {}", k + 1, o.p.kind, post.name());
             }
