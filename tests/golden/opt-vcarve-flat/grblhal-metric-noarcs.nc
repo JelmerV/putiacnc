@@ -6,7 +6,7 @@
 (                        change the tool -to 12 mm-.)
 (At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
-(Cutting:                Down to Z -2 mm. 4054 mm of cutting, about 3 min 18 s in all.)
+(Cutting:                Down to Z -2 mm. 4034 mm of cutting, about 3 min 15 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (PutiaCNC - grblHAL)
 (Stock 100 x 80 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
@@ -322,19 +322,18 @@ G1 Y58
 G1 X78
 G1 Y22.371
 G0 Z5
-G0 X20 Y20
+G0 X80 Y20
 G0 Z0.5
 (Pass 18)
 G1 Z0 F600
-G1 X21.25 Y21.25 Z-1.244 F1042.6
-G1 X21.875 Y21.875 Z-1.869 F1039.2
-G1 X22.031 Y22.031 Z-2 F1176.6
-G1 X22.188 Y22.188 F1800
-G1 X22.5 Y22.5
-G1 X25 Y25
-G1 X30 Y30
-G1 X40 Y40
-G1 X60
+G1 X78.75 Y21.25 Z-1.244 F1042.6
+G1 X78.125 Y21.875 Z-1.869 F1039.2
+G1 X77.969 Y22.031 Z-2 F1176.6
+G1 X77.813 Y22.188 F1800
+G1 X77.5 Y22.5
+G1 X75 Y25
+G1 X70 Y30
+G1 X60 Y40
 G1 X70 Y50
 G1 X75 Y55
 G1 X77.5 Y57.5
@@ -351,22 +350,6 @@ G1 X77.5 Y57.5
 G1 X75 Y55
 G1 X70 Y50
 G1 X60 Y40
-G1 X70 Y30
-G1 X75 Y25
-G1 X77.5 Y22.5
-G1 X77.813 Y22.188
-G1 X77.969 Y22.031
-G1 X78.125 Y21.875 Z-1.869
-G1 X78.75 Y21.25 Z-1.244
-G1 X80 Y20 Z0
-G1 X78.75 Y21.25 Z-1.244 F1042.6
-G1 X78.125 Y21.875 Z-1.869 F1039.2
-G1 X77.969 Y22.031 Z-2 F1176.6
-G1 X77.813 Y22.188 F1800
-G1 X77.5 Y22.5
-G1 X75 Y25
-G1 X70 Y30
-G1 X60 Y40
 G1 X40
 G1 X30 Y50
 G1 X25 Y55
@@ -376,6 +359,22 @@ G1 X22.031 Y57.969
 G1 X21.875 Y58.125 Z-1.869
 G1 X21.25 Y58.75 Z-1.244
 G1 X20 Y60 Z0
+G1 X21.25 Y58.75 Z-1.244 F1042.6
+G1 X21.875 Y58.125 Z-1.869 F1039.2
+G1 X22.031 Y57.969 Z-2 F1176.6
+G1 X22.188 Y57.813 F1800
+G1 X22.5 Y57.5
+G1 X25 Y55
+G1 X30 Y50
+G1 X40 Y40
+G1 X30 Y30
+G1 X25 Y25
+G1 X22.5 Y22.5
+G1 X22.188 Y22.188
+G1 X22.031 Y22.031
+G1 X21.875 Y21.875 Z-1.869
+G1 X21.25 Y21.25 Z-1.244
+G1 X20 Y20 Z0
 G0 Z5
 M5
 G0 X0 Y0

@@ -1,9 +1,11 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
 mod depth;
+mod graph;
 mod medial;
 mod route;
 
 use crate::opkind::OpKind;
+use graph::MedialGraph;
 use medial::Boundary;
 use route::{PathRole, VPath};
 use crate::clip::{self, Path};
@@ -33,6 +35,7 @@ struct ClearLayer {
 struct VCarveReady {
     tool: Tool,
     geo: ToolGeo,
+    medial_graphs: Vec<MedialGraph>,
     paths: Vec<VPath>,
     boundary: Boundary,
     link_step: f64,
@@ -325,14 +328,11 @@ impl Strategy for VCarve {
         };
         let perimeter = clean_paths(&floor);
         let keep_floor_connections = o.p.flat_mill().is_some();
-        let medial_paths = if sharp {
-            medial::paths(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
+        let medial_graphs_opt = if sharp {
+            medial::graphs(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
         } else { None };
-        let paths: Vec<VPath> = if let Some(medial_list) = medial_paths {
-            let mut paths: Vec<VPath> = medial_list
-                .into_iter()
-                .map(|p| VPath::with_role(p, PathRole::Medial, true))
-                .collect();
+        let (medial_graphs, paths): (Vec<MedialGraph>, Vec<VPath>) = if let Some(graphs) = medial_graphs_opt {
+            let mut paths: Vec<VPath> = Vec::new();
             // The skeleton generates the slopes up to the depth cap. Its
             // interior alone cannot level a two-dimensional flat floor.
             let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
@@ -373,7 +373,7 @@ impl Strategy for VCarve {
                 };
                 paths.push(VPath::with_role(path, role, false));
             }
-            paths
+            (graphs, paths)
         } else {
             if sharp && !region.is_empty() {
                 notes.push(tr_f("{pre}The medial axis was unavailable; using offset paths.", &[("pre", &pre)]));
@@ -387,24 +387,31 @@ impl Strategy for VCarve {
                 rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
             }
-            rings.into_iter().filter_map(|(p, z)| {
+            let paths = rings.into_iter().filter_map(|(p, z)| {
                 boundary
                     .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
                     .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
-            }).collect()
+            }).collect();
+            (Vec::new(), paths)
         };
         if !left.is_empty() {
             notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
         }
-        if paths.is_empty() && flat_clear.is_none() {
+        if medial_graphs.is_empty() && paths.is_empty() && flat_clear.is_none() {
             notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
-        let v_bytes = boundary.bytes() + paths.iter().map(VPath::bytes).sum::<usize>();
+        let v_bytes = boundary.bytes()
+            + medial_graphs.iter().map(MedialGraph::bytes).sum::<usize>()
+            + paths.iter().map(VPath::bytes).sum::<usize>();
         let fc_bytes = flat_clear.as_ref().map_or(0, |fc| fc.layers.iter()
             .map(|layer| jobs_bytes(&layer.jobs) + paths_bytes(&layer.area)).sum());
-        let v_depth = paths.iter().map(VPath::max_depth).fold(0.0_f64, f64::max);
+        let v_depth = medial_graphs
+            .iter()
+            .map(MedialGraph::max_depth)
+            .chain(paths.iter().map(VPath::max_depth))
+            .fold(0.0_f64, f64::max);
         let clear_depth = flat_clear.as_ref().and_then(|fc| fc.layers.last()).map_or(0.0, |layer| -layer.depth);
         let reached = v_depth.max(clear_depth);
         if reached < zmax - 0.02 {
@@ -419,6 +426,7 @@ impl Strategy for VCarve {
             VCarvePrep::Ready(Box::new(VCarveReady {
                 tool: setup.tool,
                 geo: setup.geo,
+                medial_graphs,
                 paths,
                 boundary,
                 link_step: sv * 1.5,
@@ -454,6 +462,7 @@ impl Strategy for VCarve {
         b.op_comment(op_header_comment(k, OpKind::VCarve, &ready.tool, &ready.geo, input.units));
         depth::emit_depth_plan(
             &mut b,
+            &ready.medial_graphs,
             &ready.paths,
             &ready.boundary,
             &ready.geo,

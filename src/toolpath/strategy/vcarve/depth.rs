@@ -84,7 +84,7 @@ fn same_pt(a: [f64; 3], b: [f64; 3]) -> bool {
 }
 
 #[inline]
-fn rough_depth(df: f64, level: usize, pass_depth: f64) -> f64 {
+pub(super) fn rough_depth(df: f64, level: usize, pass_depth: f64) -> f64 {
     let cap = level as f64 * pass_depth;
     (df - pass_depth).max(0.0).min(cap)
 }
@@ -323,12 +323,17 @@ pub(super) fn build_depth_plan(
     Ok(DepthPlan { rough_levels, floor_finish, v_finish })
 }
 
-/// Emit all V-bit stages in normative Phase 2 order:
+/// Emit all V-bit stages in normative Phase 2/3 order:
 /// `VRough (level 1..=L) -> FloorFinish -> VFinish`.
+///
+/// Preserved `medial_graphs` construct depth-restricted roughing subgraphs directly on the
+/// medial topology (avoiding DFS flattening before roughing) while keeping the full finish
+/// graph intact for `VFinish`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_depth_plan(
     b: &mut PathBuilder,
-    paths: &[VPath],
+    medial_graphs: &[super::graph::MedialGraph],
+    contour_paths: &[VPath],
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
@@ -339,10 +344,54 @@ pub(super) fn emit_depth_plan(
     link_step: f64,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
-    if paths.is_empty() {
+    if medial_graphs.is_empty() && contour_paths.is_empty() {
         return Ok(());
     }
-    let plan = build_depth_plan(paths, boundary, geo, pass_depth, cancel)?;
+    let mut plan = build_depth_plan(contour_paths, boundary, geo, pass_depth, cancel)?;
+    let sharp = geo.cone && geo.rt == 0.0;
+
+    // Plan preserved medial graphs directly (roughing subgraphs per level + full finish graph).
+    for g in medial_graphs {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        let d_max = g.max_depth();
+        let finish_paths = g.plan_paths(tool, machine, z0, cancel)?;
+        if d_max > pass_depth + EPS {
+            let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
+            if plan.rough_levels.len() < levels {
+                plan.rough_levels.resize_with(levels, Vec::new);
+            }
+            let mut graph_rough_ok = sharp && g.verify_final_axial_proof(levels, pass_depth);
+            let mut subgraphs = Vec::with_capacity(levels);
+            if graph_rough_ok {
+                for level in 1..=levels {
+                    if let Some(sub) = g.roughing_subgraph(level, pass_depth, boundary, geo) {
+                        subgraphs.push(sub);
+                    } else {
+                        graph_rough_ok = false;
+                        break;
+                    }
+                }
+            }
+            if graph_rough_ok {
+                for (lvl_idx, sub) in subgraphs.iter().enumerate() {
+                    let lvl_paths = sub.plan_paths(tool, machine, z0, cancel)?;
+                    plan.rough_levels[lvl_idx].extend(lvl_paths);
+                }
+            } else {
+                // Proof inconclusive: fall back conservatively to complete capped passes.
+                for vp in &finish_paths {
+                    for (lvl_idx, capped) in conservative_capped_rough_levels(vp, levels).into_iter().enumerate() {
+                        plan.rough_levels[lvl_idx].push(capped);
+                    }
+                }
+            }
+        }
+        plan.v_finish.extend(finish_paths);
+    }
+    plan.rough_levels.retain(|lvl| !lvl.is_empty());
+
     let mut pass_counter = 0u32;
     let mut had_prior_v_cut = false;
 

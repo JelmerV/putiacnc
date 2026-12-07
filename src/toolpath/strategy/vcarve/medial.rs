@@ -450,16 +450,16 @@ fn to_depths(mut path: CutPath, geo: &ToolGeo) -> CutPath {
     path
 }
 
-pub(super) fn paths(
+pub(super) fn graphs(
     region: &[Path],
     floor_paths: &[Path],
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
     cancel: &Cancel,
-) -> Result<Option<Vec<CutPath>>, GenError> {
+) -> Result<Option<Vec<super::graph::MedialGraph>>, GenError> {
     let floor = Boundary::new(floor_paths);
-    let mut paths = Vec::new();
+    let mut out = Vec::new();
     // Boolean regions list each exterior followed by its holes. Disconnected
     // exteriors cannot supply a closer wall inside another component.
     // Separate sweeps also bound time spent in the non-interruptible builder.
@@ -467,22 +467,26 @@ pub(super) fn paths(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let Some(mut out) = component_paths(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
+        let Some(graph) = component_graph(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
             return Ok(None);
         };
-        paths.append(&mut out);
+        if !graph.edges.is_empty() {
+            out.push(graph);
+        }
     }
-    Ok((!paths.is_empty() || !floor_paths.is_empty()).then_some(paths))
+    Ok((!out.is_empty() || !floor_paths.is_empty()).then_some(out))
 }
 
-fn component_paths(
+fn component_graph(
     region: &[Path],
     floor: &Boundary,
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
     cancel: &Cancel,
-) -> Result<Option<Vec<CutPath>>, GenError> {
+) -> Result<Option<super::graph::MedialGraph>, GenError> {
+    use super::graph::{AxisEdge, AxisNode, AxisSample, MedialGraph};
+
     let sites: Vec<[i64; 4]> = region
         .iter()
         .flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)))
@@ -505,8 +509,8 @@ fn component_paths(
         max_radius: geo.r_at(depth),
     };
     let tolerance = 0.045 * geo.tn;
-    let mut degrees = vec![0; diagram.vertices().len()];
-    let mut adjacency = vec![Vec::new(); diagram.vertices().len()];
+    let v_len = diagram.vertices().len();
+    let mut degrees = vec![0; v_len];
     let mut candidates = Vec::new();
     for edge in diagram.edges() {
         if cancel.is_cancelled() {
@@ -572,6 +576,8 @@ fn component_paths(
         candidates.push((a, b, path));
     }
 
+    let mut remap = vec![usize::MAX; v_len];
+    let mut nodes = Vec::new();
     let mut edges = Vec::new();
     let mut remaining = degrees.clone();
     for (a, b, path) in candidates {
@@ -600,57 +606,32 @@ fn component_paths(
             remaining[b] -= 1;
             continue;
         }
-        let index = edges.len();
-        adjacency[a].push((index, b, false));
-        adjacency[b].push((index, a, true));
-        edges.push(to_depths(path, geo));
-    }
-
-    // Walk each component with the tool down. Backtrack along already machined
-    // edges at their proven depth, and retain the same entry for depth passes.
-    let mut used = vec![false; edges.len()];
-    let mut paths = Vec::new();
-    let mut roots: Vec<_> = (0..adjacency.len()).collect();
-    roots.sort_by_key(|&i| adjacency[i].len() != 1);
-    for root in roots {
-        if cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
-        }
-        let mut route = Vec::new();
-        let mut last_cut = 0;
-        let mut stack = Vec::new();
-        let mut node = root;
-        loop {
-            let candidate = adjacency[node].pop();
-            if let Some((index, next, reversed)) = candidate {
-                if used[index] {
-                    continue;
-                }
-                used[index] = true;
-                extend(&mut route, &edges[index], reversed);
-                last_cut = route.len();
-                stack.push((node, index, reversed));
-                node = next;
-            } else if let Some((previous, index, reversed)) = stack.pop() {
-                extend(&mut route, &edges[index], !reversed);
-                node = previous;
-            } else {
-                break;
+        let mut map_vertex = |v: usize, xy_mm: [f64; 2]| -> usize {
+            if remap[v] == usize::MAX {
+                remap[v] = nodes.len();
+                nodes.push(AxisNode { xy_mm });
             }
-        }
-        route.truncate(last_cut);
-        if !route.is_empty() {
-            paths.push(route);
-        }
+            remap[v]
+        };
+        let from = map_vertex(a, xy(path[0]));
+        let to = map_vertex(b, xy(*path.last().unwrap()));
+        let samples: Vec<AxisSample> = path
+            .iter()
+            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .collect();
+        let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
+        edges.push(AxisEdge {
+            from,
+            to,
+            samples,
+            depths_mm,
+            required_finish: true,
+        });
     }
-    Ok(Some(paths))
-}
 
-fn extend(route: &mut CutPath, edge: &CutPath, reversed: bool) {
-    let skip = usize::from(!route.is_empty());
-    if reversed {
-        route.extend(edge.iter().rev().skip(skip).copied());
-    } else {
-        route.extend(edge.iter().skip(skip).copied());
+    let graph = MedialGraph { nodes, edges };
+    if !graph.validate() {
+        return Ok(None);
     }
+    Ok(Some(graph))
 }
