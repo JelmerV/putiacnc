@@ -1,0 +1,1053 @@
+//! Independent analytical oracle, swept-cutter safety checks, deterministic fixtures,
+//! and reproducible benchmark collector for the V-carve optimization sprint
+//! (`docs/devlog/vcarve-optimization/spec.md`).
+//!
+//! Independence: all geometric inclusion, wall-distance, target-surface, cutter-envelope,
+//! and prior-sweep stepdown checks are computed directly from the input `ProjectData`
+//! polygon loops and the independently replayed G-code (`replay::replay`), without
+//! sharing geometry or tool-profile helpers with `toolpath`.
+
+use putiacnc_core::model::{Clamp, Machine, Operation, ProjectData, Tool};
+use putiacnc_core::moves::Move;
+use putiacnc_core::opkind::OpKind;
+use putiacnc_core::replay::replay;
+use putiacnc_core::toolpath::{generate_cached, Cache, Cancel, GenError};
+use putiacnc_core::verify::trace;
+use putiacnc_core::{generate, machines, shapes, Output, Units};
+use serde::Serialize;
+use std::time::Instant;
+
+// ---------------------------------------------------------------------------
+// Fixed benchmark machine and helpers
+// ---------------------------------------------------------------------------
+
+/// Fixed machine used by every before/after benchmark comparison so motion
+/// estimates, rates, accelerations, and safe height stay identical across phases.
+fn bench_machine() -> Machine {
+    Machine {
+        id: "vcarve-bench".into(),
+        name: "V-carve benchmark machine".into(),
+        rapid: 3000.0,
+        tsc: 1.0,
+        x: 400.0,
+        y: 400.0,
+        z: 80.0,
+        post: Some("builtin:grbl".into()),
+        safe: Some(5.0),
+        inches: Some(false),
+        spin_up: Some(2.0),
+        accel: Some(300.0),
+        accel_y: Some(300.0),
+        accel_z: Some(100.0),
+        rate: Some(3000.0),
+        rate_y: Some(3000.0),
+        rate_z: Some(800.0),
+        junction: Some(0.01),
+        ..Machine::default()
+    }
+}
+
+fn sharp_vbit(id: &str, angle: f64, dia: f64, pd: f64) -> Tool {
+    Tool {
+        id: id.into(),
+        name: format!("{angle:.0} deg {dia:.0}mm V-bit"),
+        sys: "mm".into(),
+        shape: "vbit".into(),
+        angle,
+        flutes: 2,
+        dia,
+        rpm: 16000.0,
+        feed: 1200.0,
+        plunge: 400.0,
+        so: 40.0,
+        pd,
+        notes: String::new(),
+        tip: 0.0,
+        arc: 0.0,
+        concave: false,
+        flute: 0.0,
+        shank: 0.0,
+        stick: 0.0,
+        color: None,
+        number: None,
+        length_offset: None,
+    }
+}
+
+fn flat_mill(id: &str, dia: f64, pd: f64) -> Tool {
+    Tool {
+        id: id.into(),
+        name: format!("{dia:.1}mm flat end mill"),
+        sys: "mm".into(),
+        shape: "flat".into(),
+        angle: 0.0,
+        flutes: 2,
+        dia,
+        rpm: 16000.0,
+        feed: 1500.0,
+        plunge: 450.0,
+        so: 45.0,
+        pd,
+        notes: String::new(),
+        tip: 0.0,
+        arc: 0.0,
+        concave: false,
+        flute: 0.0,
+        shank: 0.0,
+        stick: 0.0,
+        color: None,
+        number: None,
+        length_offset: None,
+    }
+}
+
+fn base_project(w: f64, h: f64, t: f64, vbit: Tool, depth: f64, flat: Option<f64>, mill: Option<Tool>) -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    d.stock.w = w;
+    d.stock.h = h;
+    d.stock.t = t;
+    machines::apply_to_project(&mut d, &bench_machine());
+    let vid = vbit.id.clone();
+    d.tools.push(vbit);
+    let mut p = shapes::default_op_params(&vid);
+    p.kind = OpKind::VCarve;
+    p.depth = depth;
+    p.flat = flat;
+    if let Some(m) = mill {
+        let mid = m.id.clone();
+        d.tools.push(m);
+        p.tool2 = Some(mid);
+    }
+    d.ops.push(Operation { name: String::new(), id: 1, p });
+    d.oid = 2;
+    d.act = 1;
+    d
+}
+
+// ---------------------------------------------------------------------------
+// Independent geometric, swept-cutter, and stepdown oracle
+// ---------------------------------------------------------------------------
+
+struct IndependentRegion {
+    segments: Vec<([f64; 2], [f64; 2])>,
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+impl IndependentRegion {
+    fn from_project(d: &ProjectData, op_id: i64) -> Self {
+        let mut segments = Vec::new();
+        let mut lo = [f64::INFINITY; 2];
+        let mut hi = [f64::NEG_INFINITY; 2];
+        for l in d.loops.iter().filter(|l| l.uses_operation(op_id) && l.closed()) {
+            let pts = l.path();
+            if pts.len() < 3 {
+                continue;
+            }
+            for i in 0..pts.len() {
+                let a = [pts[i][0] as f64 / 1000.0, pts[i][1] as f64 / 1000.0];
+                let b = [
+                    pts[(i + 1) % pts.len()][0] as f64 / 1000.0,
+                    pts[(i + 1) % pts.len()][1] as f64 / 1000.0,
+                ];
+                if (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-12 {
+                    continue;
+                }
+                lo[0] = lo[0].min(a[0]).min(b[0]);
+                lo[1] = lo[1].min(a[1]).min(b[1]);
+                hi[0] = hi[0].max(a[0]).max(b[0]);
+                hi[1] = hi[1].max(a[1]).max(b[1]);
+                segments.push((a, b));
+            }
+        }
+        Self { segments, lo, hi }
+    }
+
+    /// Independent even-odd point-in-polygon test.
+    fn contains(&self, x: f64, y: f64) -> bool {
+        let mut inside = false;
+        for &([ax, ay], [bx, by]) in &self.segments {
+            if (ay > y) != (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+
+    /// Exact unsigned distance from `(x, y)` to the nearest boundary segment.
+    fn wall_distance(&self, x: f64, y: f64) -> f64 {
+        let mut best = f64::INFINITY;
+        for &([ax, ay], [bx, by]) in &self.segments {
+            let (dx, dy) = (bx - ax, by - ay);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 {
+                (((x - ax) * dx + (y - ay) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let d = (x - (ax + t * dx)).hypot(y - (ay + t * dy));
+            if d < best {
+                best = d;
+            }
+        }
+        best
+    }
+
+    fn signed_clearance(&self, x: f64, y: f64) -> f64 {
+        let d = self.wall_distance(x, y);
+        if self.contains(x, y) { d } else { -d }
+    }
+
+    /// Analytical target depth (positive mm below stock surface, 0 outside) for a sharp cone.
+    fn ideal_depth(&self, x: f64, y: f64, k: f64, cap_depth: f64) -> f64 {
+        let c = self.signed_clearance(x, y);
+        if c <= 0.0 {
+            0.0
+        } else {
+            (c / k).min(cap_depth)
+        }
+    }
+}
+
+/// Independent sharp-cone & flat-mill tool parameters (not using `ToolGeo`).
+#[derive(Clone, Copy)]
+struct OracleTool {
+    is_flat: bool,
+    radius: f64,
+    k: f64, // tan(angle / 2) for sharp cone; 0 for flat
+    z_full: f64,
+    pass_depth: f64,
+}
+
+impl OracleTool {
+    fn sharp_cone(t: &Tool, op_pd: Option<f64>) -> Self {
+        let r = t.dia / 2.0;
+        let k = (t.angle.clamp(10.0, 150.0) * std::f64::consts::PI / 360.0).tan();
+        let pd = op_pd.filter(|v| *v > 0.0).unwrap_or(t.pd).min(t.pd);
+        Self { is_flat: false, radius: r, k, z_full: r / k, pass_depth: pd }
+    }
+
+    fn flat_mill(t: &Tool, op: &putiacnc_core::model::OpParams) -> Self {
+        let pd = op.vcarve_clear_pass(t);
+        Self { is_flat: true, radius: t.dia / 2.0, k: 0.0, z_full: f64::INFINITY, pass_depth: pd }
+    }
+
+    /// Surface height above tip at radial distance `rho` (`None` outside cutter).
+    fn rise(&self, rho: f64) -> Option<f64> {
+        if rho > self.radius + 1e-9 {
+            return None;
+        }
+        if self.is_flat {
+            Some(0.0)
+        } else {
+            Some(rho.max(0.0) / self.k)
+        }
+    }
+}
+
+/// Exact analytical prior-sweep segment for continuous stepdown & redundancy checks.
+struct SweptSeg {
+    a: [f64; 3],
+    b: [f64; 3],
+    lo: [f64; 2],
+    hi: [f64; 2],
+    tool: OracleTool,
+}
+
+impl SweptSeg {
+    fn new(a: [f64; 3], b: [f64; 3], tool: OracleTool) -> Self {
+        let max_r = if tool.is_flat {
+            tool.radius
+        } else {
+            let max_d = (-a[2]).max(-b[2]).max(0.0);
+            (max_d * tool.k).min(tool.radius)
+        };
+        Self {
+            a,
+            b,
+            lo: [a[0].min(b[0]) - max_r, a[1].min(b[1]) - max_r],
+            hi: [a[0].max(b[0]) + max_r, a[1].max(b[1]) + max_r],
+            tool,
+        }
+    }
+
+    /// Lowest Z carved at `(x, y)` by this move (0.0 if unaffected).
+    fn carved_z(&self, x: f64, y: f64) -> f64 {
+        if x < self.lo[0] || x > self.hi[0] || y < self.lo[1] || y > self.hi[1] {
+            return 0.0;
+        }
+        let (dx, dy, dz) = (self.b[0] - self.a[0], self.b[1] - self.a[1], self.b[2] - self.a[2]);
+        let l2 = dx * dx + dy * dy;
+        if self.tool.is_flat {
+            let t = if l2 > 1e-18 {
+                (((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let px = self.a[0] + t * dx;
+            let py = self.a[1] + t * dy;
+            if (x - px).hypot(y - py) <= self.tool.radius + 1e-9 {
+                let z = self.a[2] + t * dz;
+                // If descending or horizontal along a flat segment, endpoints may also cover `(x, y)`.
+                let mut best = z.min(0.0);
+                if (x - self.a[0]).hypot(y - self.a[1]) <= self.tool.radius + 1e-9 {
+                    best = best.min(self.a[2]);
+                }
+                if (x - self.b[0]).hypot(y - self.b[1]) <= self.tool.radius + 1e-9 {
+                    best = best.min(self.b[2]);
+                }
+                return best;
+            }
+            return 0.0;
+        }
+        // Sharp cone: minimize f(t) = a.z + t*dz + hypot(x - (a.x + t*dx), y - (a.y + t*dy)) / k
+        // over t in [0, 1]. Convex function of t! Check endpoints + closest XY projection +
+        // analytical stationary point (where derivative = 0).
+        let eval = |t: f64| -> f64 {
+            let px = self.a[0] + t * dx;
+            let py = self.a[1] + t * dy;
+            let pz = self.a[2] + t * dz;
+            let rho = (x - px).hypot(y - py);
+            match self.tool.rise(rho) {
+                Some(r) => (pz + r).min(0.0),
+                None => 0.0,
+            }
+        };
+        let mut best = eval(0.0).min(eval(1.0));
+        if l2 > 1e-18 {
+            let t0 = (((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2).clamp(0.0, 1.0);
+            best = best.min(eval(t0));
+            // For inclined sharp cone: df/dt = dz + (t*l2 - dot) / (k * dist) = 0
+            // Solve along the line for exact stationary shift if |dz| < sqrt(l2) / k.
+            let l = l2.sqrt();
+            let slope = dz * self.tool.k / l;
+            if slope.abs() < 0.999999 {
+                let perp_x = (x - self.a[0]) - (((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2) * dx;
+                let perp_y = (y - self.a[1]) - (((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2) * dy;
+                let h = perp_x.hypot(perp_y);
+                let u_base = ((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2;
+                let shift = -(slope * h) / (l * (1.0 - slope * slope).sqrt());
+                let t_star = (u_base + shift).clamp(0.0, 1.0);
+                best = best.min(eval(t_star));
+            }
+        }
+        best
+    }
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+struct OracleReport {
+    envelope_violations: usize,
+    max_envelope_excess_mm: f64,
+    stepdown_violations: usize,
+    max_stepdown_excess_mm: f64,
+    max_overcut_mm: f64,
+    max_undercut_mm: f64,
+    max_floor_err_mm: f64,
+    max_slope_err_mm: f64,
+    max_outside_overcut_mm: f64,
+    area_outside_tol_mm2: f64,
+    worst_overcut_xy: [f64; 2],
+    worst_undercut_xy: [f64; 2],
+    redundant_cut_len_mm: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct FixtureMetrics {
+    fixture: String,
+    time_min: f64,
+    cut_time_min: f64,
+    travel_time_min: f64,
+    waits_min: f64,
+    cut_len_mm: f64,
+    redundant_cut_len_mm: f64,
+    rapid_len_mm: f64,
+    plunges: usize,
+    retracts: usize,
+    cutting_runs: usize,
+    motion_commands: usize,
+    gcode_bytes: usize,
+    max_overcut_mm: f64,
+    max_undercut_mm: f64,
+    max_stepdown_excess_mm: f64,
+    envelope_violations: usize,
+    cold_gen_ms: f64,
+    warm_gen_ms: f64,
+    prep_bytes: usize,
+    plan_bytes: usize,
+}
+
+/// Exact analytical prior-sweep index (2D grid buckets for O(1) lookup, zero approximation).
+struct PriorSweepIndex {
+    segs: Vec<SweptSeg>,
+    cell: f64,
+    buckets: std::collections::HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl PriorSweepIndex {
+    fn new(cell: f64) -> Self {
+        Self { segs: Vec::new(), cell, buckets: std::collections::HashMap::new() }
+    }
+
+    fn push(&mut self, seg: SweptSeg) {
+        let idx = self.segs.len();
+        let ix0 = (seg.lo[0] / self.cell).floor() as i32;
+        let ix1 = (seg.hi[0] / self.cell).floor() as i32;
+        let iy0 = (seg.lo[1] / self.cell).floor() as i32;
+        let iy1 = (seg.hi[1] / self.cell).floor() as i32;
+        for iy in iy0..=iy1 {
+            for ix in ix0..=ix1 {
+                self.buckets.entry((ix, iy)).or_default().push(idx);
+            }
+        }
+        self.segs.push(seg);
+    }
+
+    fn carved_z(&self, x: f64, y: f64) -> f64 {
+        let key = ((x / self.cell).floor() as i32, (y / self.cell).floor() as i32);
+        let Some(ids) = self.buckets.get(&key) else {
+            return 0.0;
+        };
+        let mut best = 0.0_f64;
+        for &id in ids {
+            let cz = self.segs[id].carved_z(x, y);
+            if cz < best {
+                best = cz;
+            }
+        }
+        best
+    }
+}
+
+/// Independently verifies replayed G-code for a sharp V-carve operation:
+/// 1. `verify::trace` has zero hazards.
+/// 2. Continuous swept-cutter boundary clearance for both flat mill and V-bit.
+/// 3. Continuous prior-sweep axial stepdown limit along every cutting move.
+/// 4. Analytical surface error (overcut/undercut) on a uniform grid over the region bbox.
+fn evaluate_sharp_vcarve(
+    d: &ProjectData,
+    out: &Output,
+    grid_step: f64,
+    surface_tol: f64,
+    envelope_tol: f64,
+    stepdown_tol: f64,
+) -> OracleReport {
+    let tr = trace(&out.lines);
+    assert!(tr.hazards.is_empty(), "verify::trace hazards: {:?}", tr.hazards);
+
+    let op = &d.ops[0];
+    let v_raw = d.tools.iter().find(|t| t.id == op.p.tool).expect("main V-bit");
+    let v_tool = OracleTool::sharp_cone(v_raw, op.p.pass_depth);
+    let m_tool = op.p.tool2.as_deref()
+        .and_then(|id| d.tools.iter().find(|t| t.id == id))
+        .map(|t| OracleTool::flat_mill(t, &op.p));
+    let wall_stock = op.p.vcarve_wall_stock();
+
+    let cap_depth = op.p.depth
+        .min(v_tool.z_full)
+        .min(op.p.flat.filter(|v| *v > 1e-6).unwrap_or(op.p.depth));
+
+    let region = IndependentRegion::from_project(d, op.id);
+    let rep = replay(&out.lines, d);
+    assert!(rep.unknown.is_empty(), "replay had unknown lines: {:?}", rep.unknown);
+
+    let mut report = OracleReport::default();
+    let mut prior = PriorSweepIndex::new(4.0);
+    let mut redundant_len = 0.0_f64;
+
+    for mv in rep.moves.iter().filter(|m| m.cut) {
+        let tool = if mv.alt {
+            m_tool.expect("alt move without flat mill")
+        } else {
+            v_tool
+        };
+        let xy_len = (mv.to[0] - mv.from[0]).hypot(mv.to[1] - mv.from[1]);
+        let seg_len = xy_len.hypot(mv.to[2] - mv.from[2]);
+        if seg_len < 1e-12 {
+            continue;
+        }
+        let steps = (xy_len / 0.15).ceil().max(1.0) as usize;
+        let sub_len = seg_len / steps as f64;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            let x = mv.from[0] + t * (mv.to[0] - mv.from[0]);
+            let y = mv.from[1] + t * (mv.to[1] - mv.from[1]);
+            let z = mv.from[2] + t * (mv.to[2] - mv.from[2]);
+            if z >= -1e-9 {
+                continue;
+            }
+            // 1. Swept-cutter boundary clearance check.
+            let clearance = region.signed_clearance(x, y);
+            let required = if tool.is_flat {
+                tool.radius + (-z) * v_tool.k + wall_stock
+            } else {
+                ((-z) * v_tool.k).min(tool.radius)
+            };
+            let excess = required - clearance;
+            if excess > report.max_envelope_excess_mm {
+                report.max_envelope_excess_mm = excess;
+            }
+            if excess > envelope_tol {
+                report.envelope_violations += 1;
+            }
+
+            // 2. Continuous prior-sweep stepdown check.
+            let prev_z = prior.carved_z(x, y);
+            let fresh_axial = (prev_z - z).max(0.0);
+            let step_excess = fresh_axial - tool.pass_depth;
+            if step_excess > report.max_stepdown_excess_mm {
+                report.max_stepdown_excess_mm = step_excess;
+            }
+            if step_excess > stepdown_tol {
+                report.stepdown_violations += 1;
+            }
+            if i > 0 && fresh_axial < 0.005 {
+                redundant_len += sub_len;
+            }
+        }
+        if mv.from[2] < 0.0 || mv.to[2] < 0.0 {
+            prior.push(SweptSeg::new(mv.from, mv.to, tool));
+        }
+    }
+    report.redundant_cut_len_mm = redundant_len;
+
+    // 3. Analytical surface evaluation over the region bounding box + margin.
+    if region.lo[0].is_finite() {
+        let pad = 2.0;
+        let x0 = (region.lo[0] - pad).max(0.0);
+        let y0 = (region.lo[1] - pad).max(0.0);
+        let x1 = (region.hi[0] + pad).min(d.stock.w);
+        let y1 = (region.hi[1] + pad).min(d.stock.h);
+        let mut y = y0;
+        while y <= y1 + 1e-9 {
+            let mut x = x0;
+            while x <= x1 + 1e-9 {
+                let target_d = region.ideal_depth(x, y, v_tool.k, cap_depth);
+                let target_z = -target_d;
+                let actual_z = prior.carved_z(x, y);
+                let overcut = (target_z - actual_z).max(0.0);
+                let undercut = (actual_z - target_z).max(0.0);
+                if overcut > report.max_overcut_mm {
+                    report.max_overcut_mm = overcut;
+                    report.worst_overcut_xy = [x, y];
+                }
+                if undercut > report.max_undercut_mm {
+                    report.max_undercut_mm = undercut;
+                    report.worst_undercut_xy = [x, y];
+                }
+                if target_d == 0.0 {
+                    report.max_outside_overcut_mm = report.max_outside_overcut_mm.max(overcut);
+                } else if (target_d - cap_depth).abs() < 1e-6 && op.p.flat.is_some() {
+                    report.max_floor_err_mm = report.max_floor_err_mm.max(overcut.max(undercut));
+                } else {
+                    report.max_slope_err_mm = report.max_slope_err_mm.max(overcut.max(undercut));
+                }
+                if overcut.max(undercut) > surface_tol {
+                    report.area_outside_tol_mm2 += grid_step * grid_step;
+                }
+                x += grid_step;
+            }
+            y += grid_step;
+        }
+    }
+
+    report
+}
+
+fn move_len(m: &Move) -> f64 {
+    (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]).hypot(m.to[2] - m.from[2])
+}
+
+fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> FixtureMetrics {
+    let never = Cancel::never();
+    let mut cold_times = Vec::with_capacity(runs);
+    let mut warm_times = Vec::with_capacity(runs);
+    let mut last_out = None;
+    let mut prep_bytes = 0;
+    let mut plan_bytes = 0;
+
+    for _ in 0..runs {
+        let cache = Cache::with_budget(256 * 1024 * 1024, 128 * 1024 * 1024);
+        let t0 = Instant::now();
+        let out = generate_cached(d, Units::Metric, &cache, &never).unwrap();
+        cold_times.push(t0.elapsed().as_secs_f64() * 1000.0);
+        let stats = cache.stats();
+        prep_bytes = stats.prep_bytes;
+        plan_bytes = stats.plan_bytes;
+
+        let t1 = Instant::now();
+        let _warm = generate_cached(d, Units::Metric, &cache, &never).unwrap();
+        warm_times.push(t1.elapsed().as_secs_f64() * 1000.0);
+        last_out = Some(out);
+    }
+    cold_times.sort_by(f64::total_cmp);
+    warm_times.sort_by(f64::total_cmp);
+    let cold_gen_ms = cold_times[runs / 2];
+    let warm_gen_ms = warm_times[runs / 2];
+    let out = last_out.unwrap();
+
+    let timing = out.timing(d.ops.len());
+    let cut_time_min: f64 = timing.ops.iter().map(|o| o.cut).sum();
+    let travel_time_min: f64 = timing.ops.iter().map(|o| o.travel).sum();
+    let rapid_len_mm: f64 = out.moves.iter().filter(|m| !m.cut).map(move_len).sum();
+    let plunges = out.moves.iter().filter(|m| m.cut && m.from[..2] == m.to[..2] && m.from[2] > m.to[2]).count();
+    let retracts = out.moves.iter().filter(|m| !m.cut && m.from[..2] == m.to[..2] && m.to[2] > m.from[2]).count();
+    let cutting_runs = out.moves.iter().enumerate().filter(|(i, m)| {
+        m.cut && (*i == 0 || !out.moves[*i - 1].cut || out.moves[*i - 1].pass != m.pass
+            || out.moves[*i - 1].which() != m.which())
+    }).count();
+    let motion_commands = out.lines.iter().filter(|l| {
+        let t = l.trim();
+        t.starts_with("G0 ") || t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")
+            || t.starts_with("G00 ") || t.starts_with("G01 ")
+    }).count();
+    let gcode_bytes: usize = out.lines.iter().map(|l| l.len() + 1).sum();
+
+    let oracle = if grid_step > 0.0 {
+        evaluate_sharp_vcarve(d, &out, grid_step, 0.10, 0.012, 0.015)
+    } else {
+        OracleReport::default()
+    };
+
+    FixtureMetrics {
+        fixture: name.into(),
+        time_min: out.time_min,
+        cut_time_min,
+        travel_time_min,
+        waits_min: timing.waits,
+        cut_len_mm: out.cut_len_mm,
+        redundant_cut_len_mm: oracle.redundant_cut_len_mm,
+        rapid_len_mm,
+        plunges,
+        retracts,
+        cutting_runs,
+        motion_commands,
+        gcode_bytes,
+        max_overcut_mm: oracle.max_overcut_mm,
+        max_undercut_mm: oracle.max_undercut_mm,
+        max_stepdown_excess_mm: oracle.max_stepdown_excess_mm,
+        envelope_violations: oracle.envelope_violations,
+        cold_gen_ms,
+        warm_gen_ms,
+        prep_bytes,
+        plan_bytes,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Section 7.1 deterministic fixtures
+// ---------------------------------------------------------------------------
+
+/// 40 x 20 mm rectangle, sharp 90° V-bit Ø24 mm (uncapped, theoretical center depth 10 mm).
+fn fixture_rectangle_40x20(pd: f64) -> ProjectData {
+    let mut d = base_project(100.0, 80.0, 18.0, sharp_vbit("v90_24", 90.0, 24.0, pd), 12.0, None, None);
+    d.loops.push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, 1));
+    d
+}
+
+/// Ø20 mm circle, sharp 90° V-bit Ø24 mm, uncapped or capped at `flat`.
+fn fixture_circle_20(flat: Option<f64>, with_mill: bool) -> ProjectData {
+    let mill = with_mill.then(|| flat_mill("f4", 4.0, 2.0));
+    let mut d = base_project(80.0, 80.0, 18.0, sharp_vbit("v90_24", 90.0, 24.0, 2.5), 12.0, flat, mill);
+    d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+    d
+}
+
+/// 80 x 10 mm main stroke with two unequal branches (short 12x8 left, long 36x8 right).
+fn fixture_asymmetric_tree(pd: f64) -> ProjectData {
+    let mut d = base_project(140.0, 100.0, 16.0, sharp_vbit("v90_16", 90.0, 16.0, pd), 8.0, None, None);
+    // Main horizontal bar y=[20, 30], x=[20, 100]
+    // Short upward branch at x=[32, 40], y=[30, 44]
+    // Long upward branch at x=[72, 80], y=[30, 72]
+    let poly = [
+        [20.0, 20.0], [100.0, 20.0], [100.0, 30.0],
+        [80.0, 30.0], [80.0, 72.0], [72.0, 72.0], [72.0, 30.0],
+        [40.0, 30.0], [40.0, 44.0], [32.0, 44.0], [32.0, 30.0],
+        [20.0, 30.0],
+    ];
+    d.loops.push(shapes::new_poly(&poly, true, 1).unwrap());
+    d
+}
+
+/// Mixed-width stroke varying smoothly 0..6 mm target depth with 2 mm stepdown and long <=2 mm arms.
+fn fixture_mixed_width_0_to_6() -> ProjectData {
+    let mut d = base_project(160.0, 60.0, 14.0, sharp_vbit("v90_16", 90.0, 16.0, 2.0), 6.0, None, None);
+    // Tapered stroke centered at y = 30:
+    // x = 10: tip (half-width 0)
+    // x = 14..52: narrow shallow arm (half-width 1.6 -> depth 1.6 mm <= 2.0 mm)
+    // x = 62..78: deep central lobe (half-width 6.0 -> depth 6.0 mm)
+    // x = 88..126: narrow shallow arm (half-width 1.6 -> depth 1.6 mm <= 2.0 mm)
+    // x = 130: tip (half-width 0)
+    let top = [
+        [10.0, 30.0], [14.0, 31.6], [52.0, 31.6],
+        [62.0, 36.0], [78.0, 36.0],
+        [88.0, 31.6], [126.0, 31.6], [130.0, 30.0],
+    ];
+    let mut pts = Vec::with_capacity(top.len() * 2 - 2);
+    pts.extend_from_slice(&top);
+    for &[x, y] in top[1..top.len() - 1].iter().rev() {
+        pts.push([x, 60.0 - y]);
+    }
+    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d
+}
+
+/// Two deep 6 mm lobes separated by a long 1.5 mm shallow bridge (stepdown = 2 mm).
+fn fixture_two_deep_lobes() -> ProjectData {
+    let mut d = base_project(180.0, 60.0, 14.0, sharp_vbit("v90_16", 90.0, 16.0, 2.0), 6.0, None, None);
+    let top = [
+        [10.0, 30.0], [18.0, 36.0], [34.0, 36.0],
+        [44.0, 31.5], [106.0, 31.5],
+        [116.0, 36.0], [132.0, 36.0], [140.0, 30.0],
+    ];
+    let mut pts = Vec::with_capacity(top.len() * 2 - 2);
+    pts.extend_from_slice(&top);
+    for &[x, y] in top[1..top.len() - 1].iter().rev() {
+        pts.push([x, 60.0 - y]);
+    }
+    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d
+}
+
+/// Existing diamond fixture: shallow end-mill roughing + single continuous V-bit spine traversal.
+fn fixture_diamond() -> ProjectData {
+    let mut d = base_project(
+        100.0, 80.0, 14.0,
+        sharp_vbit("v90", 90.0, 12.0, 6.0),
+        10.5, Some(5.25),
+        Some(flat_mill("f8", 8.0, 5.0)),
+    );
+    d.ops[0].p.flat_pass = Some(5.0);
+    d.loops.push(shapes::new_poly(&[[20.0, 40.0], [45.0, 32.0], [70.0, 40.0], [45.0, 48.0]], true, 1).unwrap());
+    d
+}
+
+/// Decorative panel reused from `tests/vcarve_flat.rs`, pinned to `bench_machine()`.
+fn fixture_decorative_panel() -> ProjectData {
+    let mut d = base_project(
+        150.0, 110.0, 14.0,
+        sharp_vbit("v90", 90.0, 12.0, 2.0),
+        10.5, Some(5.25),
+        Some(flat_mill("f8", 8.0, 2.0)),
+    );
+    let panel = [
+        [10.0, 10.0], [95.0, 10.0], [95.0, 29.0], [133.0, 29.0], [136.0, 32.0],
+        [133.0, 35.0], [95.0, 35.0], [95.0, 66.0], [10.0, 66.0],
+    ];
+    d.loops.push(shapes::new_poly(&panel, true, 1).unwrap());
+    d.loops.push(shapes::new_rect([44.0, 29.0], [61.0, 47.0], 0.0, 1));
+    for cx in [32.0, 103.0] {
+        let points: Vec<_> = (0..24).map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / 24.0;
+            let r = if i % 2 == 0 { 14.0 } else { 6.0 };
+            [cx + r * a.cos(), 89.0 + r * a.sin()]
+        }).collect();
+        d.loops.push(shapes::new_poly(&points, true, 1).unwrap());
+    }
+    d
+}
+
+/// 100 x 100 mm broad flat floor at 2 mm depth (V-bit only or with Ø6 flat end mill).
+fn fixture_large_floor(with_mill: bool) -> ProjectData {
+    let mill = with_mill.then(|| flat_mill("f6", 6.0, 2.0));
+    let mut d = base_project(140.0, 140.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 5.0, Some(2.0), mill);
+    d.loops.push(shapes::new_rect([20.0, 20.0], [120.0, 120.0], 0.0, 1));
+    d
+}
+
+/// 5-pointed acute star with sharp external corners and concave interior transitions.
+fn fixture_acute_star() -> ProjectData {
+    let mut d = base_project(100.0, 100.0, 14.0, sharp_vbit("v60", 60.0, 12.0, 2.5), 8.0, None, None);
+    let pts: Vec<_> = (0..10).map(|i| {
+        let a = std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::TAU / 10.0;
+        let r = if i % 2 == 0 { 30.0 } else { 10.0 };
+        [50.0 + r * a.cos(), 50.0 + r * a.sin()]
+    }).collect();
+    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d
+}
+
+/// Outer rectangle with two holes and an island nested inside the larger hole (even-odd).
+fn fixture_island_and_nested() -> ProjectData {
+    let mut d = base_project(120.0, 100.0, 14.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 5.0, Some(3.0), Some(flat_mill("f4", 4.0, 1.5)));
+    d.loops.push(shapes::new_rect([10.0, 10.0], [110.0, 90.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([22.0, 22.0], [64.0, 78.0], 0.0, 1)); // large hole
+    d.loops.push(shapes::new_rect([34.0, 36.0], [52.0, 64.0], 0.0, 1)); // nested cut inside hole
+    d.loops.push(shapes::new_rect([78.0, 35.0], [96.0, 65.0], 0.0, 1)); // second hole
+    d
+}
+
+/// Many disconnected long open-like strokes + closed loops in deliberately interleaved order.
+fn fixture_disconnected_paths(cols: usize, rows: usize) -> ProjectData {
+    let w = (cols as f64 * 28.0 + 30.0).max(200.0);
+    let h = (rows as f64 * 12.0 + 30.0).max(150.0);
+    let mut d = base_project(w, h, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.5), 4.0, None, None);
+    // Add in scrambled column-major / alternating order to stress endpoint-aware routing.
+    for r in 0..rows {
+        for c in 0..cols {
+            let x0 = 10.0 + c as f64 * 28.0;
+            let y0 = 10.0 + r as f64 * 12.0;
+            let len = if (r + c) % 3 == 0 { 22.0 } else { 14.0 };
+            d.loops.push(shapes::new_rect([x0, y0], [x0 + len, y0 + 4.0], 0.0, 1));
+        }
+    }
+    d
+}
+
+/// Deterministic polygonized curved shapes with near-collinear chords (no external font).
+fn fixture_dense_polygon_text() -> ProjectData {
+    let mut d = base_project(180.0, 80.0, 14.0, sharp_vbit("v60", 60.0, 12.0, 2.0), 6.0, None, None);
+    // Ring letter "O" (outer + inner dense polygonized ellipses)
+    let ellipse = |cx: f64, cy: f64, rx: f64, ry: f64, n: usize| -> Vec<[f64; 2]> {
+        (0..n).map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / n as f64;
+            [cx + rx * a.cos(), cy + ry * a.sin()]
+        }).collect()
+    };
+    d.loops.push(shapes::new_poly(&ellipse(35.0, 40.0, 20.0, 24.0, 96), true, 1).unwrap());
+    d.loops.push(shapes::new_poly(&ellipse(35.0, 40.0, 12.0, 15.0, 96), true, 1).unwrap());
+    // Curved C-arc stroke with varying width
+    let mut c_pts = Vec::new();
+    let n = 48;
+    for i in 0..=n {
+        let a = 0.55 + (std::f64::consts::TAU - 1.1) * (i as f64 / n as f64);
+        c_pts.push([95.0 + 22.0 * a.cos(), 40.0 + 22.0 * a.sin()]);
+    }
+    for i in (0..=n).rev() {
+        let a = 0.55 + (std::f64::consts::TAU - 1.1) * (i as f64 / n as f64);
+        let r = 14.0 + 2.5 * (a * 2.0).sin();
+        c_pts.push([95.0 + r * a.cos(), 40.0 + r * a.sin()]);
+    }
+    d.loops.push(shapes::new_poly(&c_pts, true, 1).unwrap());
+    // Tapered diagonal stroke
+    let s_pts = [
+        [130.0, 16.0], [138.0, 16.0], [162.0, 62.0], [156.0, 64.0], [130.0, 20.0],
+    ];
+    d.loops.push(shapes::new_poly(&s_pts, true, 1).unwrap());
+    d
+}
+
+// ---------------------------------------------------------------------------
+// Phase 0 analytical & safety baseline tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn oracle_analytical_rectangle_40x20_depth_and_clearance() {
+    for pd in [10.0, 2.5] {
+        let d = fixture_rectangle_40x20(pd);
+        let out = generate(&d, Units::Metric).unwrap();
+        // Multi-resolution check (0.5 mm and 0.25 mm)
+        for step in [0.5, 0.25] {
+            let rep = evaluate_sharp_vcarve(&d, &out, step, 0.08, 0.012, 0.015);
+            assert_eq!(rep.envelope_violations, 0, "pd={pd} step={step}: {rep:?}");
+            assert_eq!(rep.stepdown_violations, 0, "pd={pd} step={step}: {rep:?}");
+            assert!(rep.max_overcut_mm < 0.02, "pd={pd} step={step}: overcut={:.4} at {:?}", rep.max_overcut_mm, rep.worst_overcut_xy);
+            assert!(rep.max_undercut_mm < 0.08, "pd={pd} step={step}: undercut={:.4} at {:?}", rep.max_undercut_mm, rep.worst_undercut_xy);
+        }
+
+        // Analytical witness points: spine along y=30, x in [30..50] reaches ~10 mm (minus 0.006 mm radial margin).
+        let r = replay(&out.lines, &d);
+        let deepest = r.moves.iter().filter(|m| m.cut).map(|m| m.from[2].min(m.to[2])).fold(0.0_f64, f64::min);
+        assert!((deepest + 10.0).abs() < 0.02, "pd={pd}: expected ~-10.0 mm, got {deepest:.4}");
+    }
+}
+
+#[test]
+fn oracle_analytical_circle_uncapped_and_capped() {
+    for (label, flat, mill) in [
+        ("uncapped", None, false),
+        ("capped_vbit", Some(3.0), false),
+        ("capped_mill", Some(3.0), true),
+    ] {
+        let d = fixture_circle_20(flat, mill);
+        let out = generate(&d, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d, &out, 0.5, 0.14, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{label}: {rep:?}");
+        assert_eq!(rep.stepdown_violations, 0, "{label}: {rep:?}");
+        assert!(rep.max_overcut_mm < 0.03, "{label}: overcut {:.4}", rep.max_overcut_mm);
+        assert!(rep.max_undercut_mm < 0.16, "{label}: undercut {:.4}", rep.max_undercut_mm);
+    }
+}
+
+#[test]
+fn oracle_mixed_width_two_lobes_and_tree_safety_baseline() {
+    // Explicit per-fixture undercut limits fixed at Phase 0 (reflecting existing radial margin,
+    // chord tolerance, and 60° V-bit floor cusp = (0.12 + 0.02 + 0.006) / tan(30°) on dense_polygon_text).
+    for (label, d, max_under) in [
+        ("asymmetric_tree", fixture_asymmetric_tree(2.0), 0.12),
+        ("mixed_width_0_to_6", fixture_mixed_width_0_to_6(), 0.12),
+        ("two_deep_lobes", fixture_two_deep_lobes(), 0.12),
+        ("diamond", fixture_diamond(), 0.12),
+        ("acute_star", fixture_acute_star(), 0.16),
+        ("island_and_nested", fixture_island_and_nested(), 0.16),
+        ("dense_polygon_text", fixture_dense_polygon_text(), 0.24),
+    ] {
+        let out = generate(&d, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d, &out, 0.8, max_under, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{label}: envelope {rep:?}");
+        assert_eq!(rep.stepdown_violations, 0, "{label}: stepdown {rep:?}");
+        assert!(rep.max_overcut_mm < 0.04, "{label}: overcut {:.4} at {:?}", rep.max_overcut_mm, rep.worst_overcut_xy);
+        assert!(rep.max_undercut_mm < max_under, "{label}: undercut {:.4} at {:?}", rep.max_undercut_mm, rep.worst_undercut_xy);
+    }
+}
+
+#[test]
+fn oracle_decorative_panel_and_large_floor_safety_baseline() {
+    for (label, d, step, tol) in [
+        ("decorative_panel", fixture_decorative_panel(), 1.0, 0.18),
+        ("large_floor_with_mill", fixture_large_floor(true), 2.0, 0.14),
+        ("large_floor_vbit_only", fixture_large_floor(false), 2.0, 0.16),
+    ] {
+        let out = generate(&d, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d, &out, step, tol, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{label}: envelope {rep:?}");
+        assert_eq!(rep.stepdown_violations, 0, "{label}: stepdown {rep:?}");
+        assert!(rep.max_overcut_mm < 0.04, "{label}: overcut {:.4}", rep.max_overcut_mm);
+        assert!(rep.max_undercut_mm < tol + 0.02, "{label}: undercut {:.4} at {:?}", rep.max_undercut_mm, rep.worst_undercut_xy);
+    }
+}
+
+#[test]
+fn oracle_pairwise_angles_units_work_zero_and_accelerations() {
+    // Angles 10, 30, 60, 90
+    for angle in [10.0, 30.0, 60.0, 90.0] {
+        let mut d = base_project(80.0, 60.0, 20.0, sharp_vbit("v", angle, 12.0, 2.0), 4.0, None, None);
+        d.loops.push(shapes::new_rect([15.0, 15.0], [55.0, 25.0], 0.0, 1));
+        let out = generate(&d, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d, &out, 0.6, 0.16, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "angle={angle}: {rep:?}");
+        assert_eq!(rep.stepdown_violations, 0, "angle={angle}: {rep:?}");
+    }
+
+    // Imperial + non-default work zero ("c" center)
+    let mut d = fixture_mixed_width_0_to_6();
+    d.stock.zr = "c".into();
+    let out_in = generate(&d, Units::Imperial).unwrap();
+    let rep_in = evaluate_sharp_vcarve(&d, &out_in, 1.0, 0.16, 0.012, 0.015);
+    assert_eq!(rep_in.envelope_violations, 0, "imperial center: {rep_in:?}");
+    assert_eq!(rep_in.stepdown_violations, 0, "imperial center: {rep_in:?}");
+
+    // Different machine accelerations / axis rates produce finite deterministic estimates
+    let mut fast = fixture_asymmetric_tree(2.0);
+    let mut slow = fast.clone();
+    slow.machine.as_mut().unwrap().accel = Some(40.0);
+    slow.machine.as_mut().unwrap().accel_z = Some(20.0);
+    slow.machine.as_mut().unwrap().rate_z = Some(200.0);
+    let out_fast = generate(&fast, Units::Metric).unwrap();
+    let out_slow = generate(&slow, Units::Metric).unwrap();
+    assert!(out_fast.time_min < out_slow.time_min, "faster accel should estimate less time");
+    fast.machine.as_mut().unwrap().accel = None;
+    let out_no_accel = generate(&fast, Units::Metric).unwrap();
+    assert!(out_no_accel.time_min.is_finite() && out_no_accel.time_min > 0.0);
+}
+
+#[test]
+fn oracle_nonlinear_fallback_clamp_obstacle_and_degenerate_inputs() {
+    // Rounded-tip V-bit uses validated offset fallback
+    let mut rounded = fixture_rectangle_40x20(2.0);
+    rounded.tools.iter_mut().find(|t| t.id == "v90_24").unwrap().tip = 0.5;
+    let out = generate(&rounded, Units::Metric).unwrap();
+    assert!(out.notes.iter().any(|n| n.text.contains("offset paths")));
+    assert!(trace(&out.lines).hazards.is_empty());
+
+    // Clamp obstacle between two close shapes: XY travel stays at safe Z (5 mm)
+    let mut clamped = base_project(120.0, 80.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 4.0, None, None);
+    clamped.loops.push(shapes::new_rect([10.0, 20.0], [35.0, 60.0], 0.0, 1));
+    clamped.loops.push(shapes::new_rect([65.0, 20.0], [90.0, 60.0], 0.0, 1));
+    clamped.clamps.push(Clamp { x: 45.0, y: 15.0, w: 10.0, h: 50.0, height: 4.0 });
+    let out = generate(&clamped, Units::Metric).unwrap();
+    let r = replay(&out.lines, &clamped);
+    for m in &r.moves {
+        // Any move crossing x in [45, 55] must be at safe Z (>= 5.0 mm) above the 4 mm clamp.
+        let crosses = (m.from[0] < 55.0 && m.to[0] > 45.0) || (m.to[0] < 55.0 && m.from[0] > 45.0);
+        if crosses {
+            assert!(m.from[2] >= 4.99 && m.to[2] >= 4.99, "crossed clamp below safe Z: {m:?}");
+        }
+    }
+
+    // Degenerate inputs: duplicate points, zero-area polygon, tiny geometry
+    let mut deg = base_project(100.0, 100.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 4.0, None, None);
+    deg.loops.push(shapes::new_poly(&[[10.0, 10.0], [10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]], true, 1).unwrap());
+    deg.loops.push(shapes::new_poly(&[[50.0, 50.0], [60.0, 50.0], [50.0, 50.0]], true, 1).unwrap());
+    let out = generate(&deg, Units::Metric).unwrap();
+    assert!(trace(&out.lines).hazards.is_empty());
+    assert!(out.time_min.is_finite());
+
+    // Pre-cancelled generation returns Cancelled and does not populate cache
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let cache = Cache::new();
+    let err = generate_cached(&fixture_mixed_width_0_to_6(), Units::Metric, &cache, &cancel);
+    assert_eq!(err.err(), Some(GenError::Cancelled));
+    assert_eq!(cache.stats().prep_entries, 0);
+    assert_eq!(cache.stats().plan_entries, 0);
+}
+
+#[test]
+fn oracle_determinism_cold_warm_and_repeated() {
+    let d = fixture_decorative_panel();
+    let plain1 = generate(&d, Units::Metric).unwrap();
+    let plain2 = generate(&d, Units::Metric).unwrap();
+    assert_eq!(plain1.lines, plain2.lines);
+    assert_eq!(plain1.time_min.to_bits(), plain2.time_min.to_bits());
+
+    let cache = Cache::new();
+    let never = Cancel::never();
+    let cold = generate_cached(&d, Units::Metric, &cache, &never).unwrap();
+    let warm = generate_cached(&d, Units::Metric, &cache, &never).unwrap();
+    assert_eq!(plain1.lines, cold.lines);
+    assert_eq!(plain1.lines, warm.lines);
+    assert_eq!(plain1.time_min.to_bits(), warm.time_min.to_bits());
+}
+
+/// Reproducible machine-readable benchmark suite across all core fixtures.
+/// Run with:
+/// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`
+/// Optionally set `VCARVE_BENCH_JSON=/path/to/out.json` to save the JSON report.
+#[test]
+#[ignore]
+fn vcarve_benchmarks() {
+    let cases: Vec<(&str, ProjectData, f64)> = vec![
+        ("rectangle_40x20_pd2.5", fixture_rectangle_40x20(2.5), 0.5),
+        ("circle_20_uncapped", fixture_circle_20(None, false), 0.5),
+        ("circle_20_flat3_mill", fixture_circle_20(Some(3.0), true), 0.5),
+        ("asymmetric_tree", fixture_asymmetric_tree(2.0), 0.5),
+        ("mixed_width_0_to_6", fixture_mixed_width_0_to_6(), 0.5),
+        ("two_deep_lobes", fixture_two_deep_lobes(), 0.5),
+        ("diamond", fixture_diamond(), 0.5),
+        ("decorative_panel", fixture_decorative_panel(), 0.8),
+        ("large_floor_with_mill", fixture_large_floor(true), 1.5),
+        ("large_floor_vbit_only", fixture_large_floor(false), 1.5),
+        ("acute_star", fixture_acute_star(), 0.5),
+        ("island_and_nested", fixture_island_and_nested(), 0.8),
+        ("disconnected_48", fixture_disconnected_paths(8, 6), 1.0),
+        ("dense_polygon_text", fixture_dense_polygon_text(), 0.8),
+    ];
+
+    let mut results = Vec::with_capacity(cases.len());
+    eprintln!(
+        "| {:<24} | {:>8} | {:>9} | {:>9} | {:>9} | {:>5} | {:>5} | {:>5} | {:>6} | {:>7} | {:>7} | {:>6} | {:>6} |",
+        "Fixture", "Time(m)", "Cut(mm)", "Redund", "Rapid", "Runs", "Plng", "Rtrc", "Cmds", "Over", "Under", "Coldms", "Warmms"
+    );
+    eprintln!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    for (name, data, step) in &cases {
+        let m = collect_metrics(name, data, *step, 5);
+        assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
+        assert!(m.max_stepdown_excess_mm <= 0.015, "{name} stepdown excess {}", m.max_stepdown_excess_mm);
+        eprintln!(
+            "| {:<24} | {:>8.3} | {:>9.2} | {:>9.2} | {:>9.2} | {:>5} | {:>5} | {:>5} | {:>6} | {:>7.4} | {:>7.4} | {:>6.2} | {:>6.2} |",
+            m.fixture, m.time_min, m.cut_len_mm, m.redundant_cut_len_mm, m.rapid_len_mm,
+            m.cutting_runs, m.plunges, m.retracts, m.motion_commands,
+            m.max_overcut_mm, m.max_undercut_mm, m.cold_gen_ms, m.warm_gen_ms
+        );
+        results.push(m);
+    }
+
+    let json = serde_json::to_string_pretty(&results).unwrap();
+    if let Ok(path) = std::env::var("VCARVE_BENCH_JSON") {
+        std::fs::write(&path, &json).unwrap();
+        eprintln!("Wrote benchmark JSON to {path}");
+    } else {
+        println!("{json}");
+    }
+}
