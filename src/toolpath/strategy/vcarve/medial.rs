@@ -287,6 +287,11 @@ impl Boundary {
         self.safe(a, b, radius + MARGIN, radius + MARGIN)
     }
 
+    /// Validates a linearly varying sharp-cone move whose endpoint radii already include `MARGIN`.
+    pub(super) fn permits_cone(&self, a: Point, b: Point, ra: f64, rb: f64) -> bool {
+        self.safe(a, b, ra, rb)
+    }
+
     pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64) -> Option<CutPath> {
         let radius = geo.r_at(depth);
         let samples = Sampling {
