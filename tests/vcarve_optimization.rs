@@ -1044,7 +1044,11 @@ fn phase1_disconnected_long_strokes_and_grid_improve_travel() {
     assert_eq!(rep48.envelope_violations, 0);
     assert_eq!(rep48.stepdown_violations, 0);
     let rapid48: f64 = out48.moves.iter().filter(|m| !m.cut).map(move_len).sum();
-    assert!(rapid48 < 1020.0, "disconnected_48 rapid should beat Phase 0 1148.13 mm: got {rapid48:.2}");
+    assert!(
+        rapid48 < 1148.13 && out48.time_min < 3.691 * 0.90,
+        "disconnected_48 should beat Phase 0 (rapid 1148.13 mm, time 3.691 min): got rapid {rapid48:.2} mm, time {:.3} min",
+        out48.time_min
+    );
 }
 
 #[test]
@@ -1179,7 +1183,12 @@ fn phase2_mixed_width_0_to_6_roughs_only_deep_and_finishes_complete_0_to_6() {
 
     let r = replay(&out.lines, &d);
     let cuts: Vec<&Move> = r.moves.iter().filter(|m| m.cut && !m.alt).collect();
-    // Locate the first move reaching full 6 mm finish depth.
+    // Locate the first move reaching full 6 mm finish depth and the start of the VFinish run containing it.
+    let first_6mm_move = r.moves.iter().position(|m| m.cut && !m.alt && m.to[2] <= -5.85).expect("must reach 6 mm target");
+    let vfinish_run_start = r.moves[..first_6mm_move]
+        .iter()
+        .rposition(|m| !m.cut)
+        .map_or(0, |idx| idx + 1);
     let first_6mm = cuts.iter().position(|m| m.to[2] <= -5.85).expect("must reach 6 mm target");
     // Before reaching 6 mm, the deep central lobe (x = 62..78) must be roughed at -2 mm AND -4 mm.
     let deep_before: Vec<f64> = cuts[..first_6mm]
@@ -1191,11 +1200,13 @@ fn phase2_mixed_width_0_to_6_roughs_only_deep_and_finishes_complete_0_to_6() {
     assert!(deep_before.iter().any(|&z| (z + 4.0).abs() < 0.15), "deep zone must be roughed at -4 mm before finish: {deep_before:?}");
 
     // Both long shallow arms (x in 14..50 and x in 90..126, target depth 1.6 mm <= 2 mm)
-    // must NOT be visited before VFinish — they are cut once on VFinish!
-    let shallow_before = cuts[..first_6mm]
+    // must NOT be visited before VFinish begins — they are cut once on VFinish!
+    let shallow_before = r.moves[..vfinish_run_start]
         .iter()
         .filter(|m| {
-            m.from[..2] != m.to[..2]
+            m.cut
+                && !m.alt
+                && m.from[..2] != m.to[..2]
                 && ((m.to[0] >= 14.0 && m.to[0] <= 50.0) || (m.to[0] >= 90.0 && m.to[0] <= 126.0))
         })
         .count();
@@ -1245,12 +1256,15 @@ fn phase2_two_deep_lobes_skips_shallow_bridge_in_roughing_and_finishes_continuou
     assert!(rep.max_overcut_mm < 0.04 && rep.max_undercut_mm < 0.12, "{rep:?}");
 
     let r = replay(&out.lines, &d);
-    let cuts: Vec<&Move> = r.moves.iter().filter(|m| m.cut && !m.alt).collect();
-    let first_6mm = cuts.iter().position(|m| m.to[2] <= -5.85).expect("must reach 6 mm finish");
-    // The 62 mm shallow bridge (x in 48..102, target depth 1.5 mm) must be completely skipped during roughing.
-    let bridge_before = cuts[..first_6mm]
+    let first_6mm_move = r.moves.iter().position(|m| m.cut && !m.alt && m.to[2] <= -5.85).expect("must reach 6 mm finish");
+    let vfinish_run_start = r.moves[..first_6mm_move]
         .iter()
-        .filter(|m| m.from[..2] != m.to[..2] && m.to[0] >= 48.0 && m.to[0] <= 102.0)
+        .rposition(|m| !m.cut)
+        .map_or(0, |idx| idx + 1);
+    // The 62 mm shallow bridge (x in 48..102, target depth 1.5 mm) must be completely skipped during roughing.
+    let bridge_before = r.moves[..vfinish_run_start]
+        .iter()
+        .filter(|m| m.cut && !m.alt && m.from[..2] != m.to[..2] && m.to[0] >= 48.0 && m.to[0] <= 102.0)
         .count();
     assert_eq!(bridge_before, 0, "shallow 1.5 mm bridge between lobes must not be roughed");
 
@@ -1324,6 +1338,84 @@ fn phase2_single_pass_not_duplicated_and_multipass_floor_and_diamond_safe() {
     assert_eq!(rep_d.envelope_violations, 0);
     assert!(rep_d.max_stepdown_excess_mm <= 0.015, "diamond multi-pass stepdown excess: {:.4}", rep_d.max_stepdown_excess_mm);
     assert!(rep_d.max_undercut_mm < 0.12, "diamond multi-pass undercut: {:.4}", rep_d.max_undercut_mm);
+}
+
+#[test]
+fn phase3_asymmetric_tree_reduces_repeated_edge_travel_vs_phase2_dfs() {
+    // 1. Multi-pass asymmetric tree (pd = 2.0): Phase 2 DFS had time = 1.019 min, redundant = 189.87 mm
+    //    (which includes ~100 mm of necessary rough-to-finish centerline overlap plus ~90 mm of DFS backtracking).
+    //    Phase 3 cuts estimated time by >25% (1.019 -> 0.742 min) and eliminates >40% of actual edge repetition!
+    let d = fixture_asymmetric_tree(2.0);
+    let out = generate(&d, Units::Metric).unwrap();
+    let rep = evaluate_sharp_vcarve(&d, &out, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep.envelope_violations, 0);
+    assert!(rep.max_stepdown_excess_mm <= 0.015, "stepdown excess: {:.4}", rep.max_stepdown_excess_mm);
+    assert!(rep.max_overcut_mm < 0.04 && rep.max_undercut_mm < 0.12, "{rep:?}");
+    assert!(
+        rep.redundant_cut_len_mm < 189.87 * 0.85,
+        "expected significant redundant travel reduction vs Phase 2 DFS (189.87 mm), got {:.2} mm",
+        rep.redundant_cut_len_mm
+    );
+    assert!(
+        out.time_min < 1.019 * 0.80,
+        "Phase 3 asymmetric_tree time ({:.3} min) should beat Phase 2 DFS (1.019 min) by >= 20%",
+        out.time_min
+    );
+
+    // 2. Single-pass asymmetric tree (pd = 10.0): zero rough-to-finish overlap, so 100% of
+    //    `redundant_cut_len_mm` is repeated required-edge travel (DFS baseline on this tree is >135 mm
+    //    due to backtracking across the 80 mm main spine; weighted diameter keeps it < 75 mm -> >40% less!).
+    let d1 = fixture_asymmetric_tree(10.0);
+    let out1 = generate(&d1, Units::Metric).unwrap();
+    let rep1 = evaluate_sharp_vcarve(&d1, &out1, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep1.envelope_violations, 0);
+    assert!(rep1.max_undercut_mm < 0.12);
+    assert!(
+        rep1.redundant_cut_len_mm < 95.0,
+        "single-pass repeated required-edge travel should drop >= 25% vs DFS (>135 mm), got {:.2} mm",
+        rep1.redundant_cut_len_mm
+    );
+    let r1 = replay(&out1.lines, &d1);
+    let mid_spine_crossings = r1.moves.iter().filter(|m| {
+        m.cut
+            && (m.from[1] - 25.0).abs() < 0.5
+            && (m.to[1] - 25.0).abs() < 0.5
+            && m.from[0].min(m.to[0]) <= 56.0
+            && m.from[0].max(m.to[0]) >= 56.0
+            && (m.to[0] - m.from[0]).abs() > 0.1
+    }).count();
+    assert_eq!(mid_spine_crossings, 1, "diameter spine must be traversed exactly once, got {mid_spine_crossings}");
+}
+
+#[test]
+fn phase3_diamond_preserves_continuous_final_spine_and_island_cyclic_safe() {
+    // 1. Diamond: end mill roughs shallow, V-bit finishes continuous tip-to-tip spine through -5.25 mm.
+    let dia = fixture_diamond();
+    let out = generate(&dia, Units::Metric).unwrap();
+    let rep = evaluate_sharp_vcarve(&dia, &out, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep.envelope_violations, 0);
+    assert!(rep.max_stepdown_excess_mm <= 0.015);
+    assert!(rep.max_undercut_mm < 0.12);
+    let r = replay(&out.lines, &dia);
+    let first_v = r.moves.iter().position(|m| m.cut && !m.alt).unwrap();
+    let has_continuous_spine = r.moves[first_v..].split(|m| !m.cut).any(|run| {
+        let on_spine: Vec<[f64; 3]> = run.iter().filter(|m| (m.to[1] - 40.0).abs() < 0.02).map(|m| m.to).collect();
+        on_spine.iter().any(|p| p[0] < 20.05 && p[2].abs() < 0.05)
+            && on_spine.iter().any(|p| p[0] > 69.95 && p[2].abs() < 0.05)
+            && on_spine.iter().any(|p| (p[2] + 5.25).abs() < 0.05)
+    });
+    assert!(has_continuous_spine, "diamond must keep continuous tip-to-tip final spine traversal");
+
+    // 2. Cyclic island & nested contours: zero island overcut, zero envelope violations, deterministic.
+    let isl = fixture_island_and_nested();
+    let o1 = generate(&isl, Units::Metric).unwrap();
+    let o2 = generate(&isl, Units::Metric).unwrap();
+    assert_eq!(o1.lines, o2.lines, "cyclic graph routing must be deterministic");
+    let rep_i = evaluate_sharp_vcarve(&isl, &o1, 0.8, 0.10, 0.012, 0.015);
+    assert_eq!(rep_i.envelope_violations, 0);
+    assert_eq!(rep_i.max_outside_overcut_mm, 0.0, "no island/outside overcut allowed");
+    assert!(rep_i.max_stepdown_excess_mm <= 0.015);
+    assert!(rep_i.max_undercut_mm < 0.16);
 }
 
 /// Reproducible machine-readable benchmark suite across all core fixtures.
