@@ -67,6 +67,8 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
             ui.separator();
             for id in [A::ToolLibrary, A::Machines, A::Recover, A::ImportMachine, A::ExportMachine, A::Preferences] { app.menu_item(ui, id); }
             ui.separator();
+            for id in [A::ExportSetup, A::ImportSetup] { app.menu_item(ui, id); }
+            ui.separator();
             app.menu_item(ui, A::Quit);
         });
         ui.menu_button(tr("Edit"), |ui| {

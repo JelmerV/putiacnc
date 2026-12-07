@@ -160,6 +160,8 @@ impl App {
             DlgKind::LibImport => self.finish_lib_import(p),
             DlgKind::MachExport => self.finish_mach_export(p),
             DlgKind::MachImport => self.finish_mach_import(p),
+            DlgKind::SetupExport => self.finish_setup_export(p),
+            DlgKind::SetupImport => self.read_setup_import(p),
         }
     }
 
