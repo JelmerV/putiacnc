@@ -1168,6 +1168,164 @@ fn phase1_over_2000_paths_end_to_end_is_deterministic_and_bounded() {
     assert!(rapid < 600.0, ">2,000-path rings should stay ordered with low rapid travel, got {rapid:.1} mm");
 }
 
+#[test]
+fn phase2_mixed_width_0_to_6_roughs_only_deep_and_finishes_complete_0_to_6() {
+    let d = fixture_mixed_width_0_to_6();
+    let out = generate(&d, Units::Metric).unwrap();
+    let rep = evaluate_sharp_vcarve(&d, &out, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep.envelope_violations, 0, "envelope violations: {:?}", rep);
+    assert!(rep.max_stepdown_excess_mm <= 0.015, "stepdown excess: {:.4}", rep.max_stepdown_excess_mm);
+    assert!(rep.max_overcut_mm < 0.04 && rep.max_undercut_mm < 0.12, "{rep:?}");
+
+    let r = replay(&out.lines, &d);
+    let cuts: Vec<&Move> = r.moves.iter().filter(|m| m.cut && !m.alt).collect();
+    // Locate the first move reaching full 6 mm finish depth.
+    let first_6mm = cuts.iter().position(|m| m.to[2] <= -5.85).expect("must reach 6 mm target");
+    // Before reaching 6 mm, the deep central lobe (x = 62..78) must be roughed at -2 mm AND -4 mm.
+    let deep_before: Vec<f64> = cuts[..first_6mm]
+        .iter()
+        .filter(|m| m.from[..2] != m.to[..2] && m.from[0].max(m.to[0]) >= 62.0 && m.from[0].min(m.to[0]) <= 78.0)
+        .map(|m| m.from[2].min(m.to[2]))
+        .collect();
+    assert!(deep_before.iter().any(|&z| (z + 2.0).abs() < 0.15), "deep zone must be roughed at -2 mm first: {deep_before:?}");
+    assert!(deep_before.iter().any(|&z| (z + 4.0).abs() < 0.15), "deep zone must be roughed at -4 mm before finish: {deep_before:?}");
+
+    // Both long shallow arms (x in 14..50 and x in 90..126, target depth 1.6 mm <= 2 mm)
+    // must NOT be visited before VFinish — they are cut once on VFinish!
+    let shallow_before = cuts[..first_6mm]
+        .iter()
+        .filter(|m| {
+            m.from[..2] != m.to[..2]
+                && ((m.to[0] >= 14.0 && m.to[0] <= 50.0) || (m.to[0] >= 90.0 && m.to[0] <= 126.0))
+        })
+        .count();
+    assert_eq!(shallow_before, 0, "shallow <= 2 mm arms must not be roughed before VFinish");
+
+    // The final continuous cutting run containing the 6 mm cut must traverse both shallow arms (x < 30 and x > 110).
+    let finish_run = r.moves.split(|m| !m.cut).find(|run| run.iter().any(|m| m.cut && m.to[2] <= -5.85)).unwrap();
+    assert!(
+        finish_run.iter().any(|m| m.cut && m.to[0] < 30.0 && m.to[2] < -0.5),
+        "final engraving run must continuously cover the left shallow arm"
+    );
+    assert!(
+        finish_run.iter().any(|m| m.cut && m.to[0] > 110.0 && m.to[2] < -0.5),
+        "final engraving run must continuously cover the right shallow arm"
+    );
+    // No roughing run may follow the final engraving run (skip remaining moves of the VFinish run itself).
+    let finish_end_idx = r.moves.iter().rposition(|m| m.cut && m.to[2] <= -5.85).unwrap();
+    let after_finish_retract = r.moves[finish_end_idx + 1..].iter().position(|m| !m.cut);
+    if let Some(rel) = after_finish_retract {
+        let after_runs = r.moves[finish_end_idx + 1 + rel..]
+            .split(|m| !m.cut)
+            .filter(|run| run.iter().any(|m| m.cut))
+            .count();
+        assert_eq!(after_runs, 0, "no roughing passes may follow completed VFinish");
+    }
+
+    // Phase 2 metric gates vs Phase 0 baseline (redundant=442.08 mm, time=0.747 min):
+    assert!(
+        rep.redundant_cut_len_mm < 442.08 * 0.80,
+        "expected >= 20% redundant roughing reduction vs 442.08 mm, got {:.2} mm",
+        rep.redundant_cut_len_mm
+    );
+    assert!(
+        out.time_min < 0.747 * 0.90,
+        "expected >= 10% estimated cycle-time reduction vs 0.747 min, got {:.3} min",
+        out.time_min
+    );
+}
+
+#[test]
+fn phase2_two_deep_lobes_skips_shallow_bridge_in_roughing_and_finishes_continuously() {
+    let d = fixture_two_deep_lobes();
+    let out = generate(&d, Units::Metric).unwrap();
+    let rep = evaluate_sharp_vcarve(&d, &out, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep.envelope_violations, 0);
+    assert!(rep.max_stepdown_excess_mm <= 0.015, "stepdown excess: {:.4}", rep.max_stepdown_excess_mm);
+    assert!(rep.max_overcut_mm < 0.04 && rep.max_undercut_mm < 0.12, "{rep:?}");
+
+    let r = replay(&out.lines, &d);
+    let cuts: Vec<&Move> = r.moves.iter().filter(|m| m.cut && !m.alt).collect();
+    let first_6mm = cuts.iter().position(|m| m.to[2] <= -5.85).expect("must reach 6 mm finish");
+    // The 62 mm shallow bridge (x in 48..102, target depth 1.5 mm) must be completely skipped during roughing.
+    let bridge_before = cuts[..first_6mm]
+        .iter()
+        .filter(|m| m.from[..2] != m.to[..2] && m.to[0] >= 48.0 && m.to[0] <= 102.0)
+        .count();
+    assert_eq!(bridge_before, 0, "shallow 1.5 mm bridge between lobes must not be roughed");
+
+    // The final finish run must cover BOTH 6 mm lobes AND the shallow bridge continuously.
+    let finish_run = r.moves.split(|m| !m.cut).find(|run| run.iter().any(|m| m.cut && m.to[2] <= -5.85)).unwrap();
+    let spans_x_at = |x: f64, z_check: fn(f64) -> bool| {
+        finish_run.iter().any(|m| {
+            m.cut
+                && m.from[0].min(m.to[0]) <= x + 0.5
+                && m.from[0].max(m.to[0]) >= x - 0.5
+                && z_check(m.from[2].min(m.to[2]))
+        })
+    };
+    assert!(spans_x_at(26.0, |z| z <= -5.85), "left 6 mm lobe finished");
+    assert!(spans_x_at(75.0, |z| (z + 1.5).abs() < 0.15), "1.5 mm shallow bridge finished");
+    assert!(spans_x_at(124.0, |z| z <= -5.85), "right 6 mm lobe finished");
+
+    // Phase 2 metric gates vs Phase 0 baseline (redundant=650.82 mm, time=1.154 min):
+    assert!(
+        rep.redundant_cut_len_mm < 650.82 * 0.80,
+        "expected >= 20% redundant roughing reduction vs 650.82 mm, got {:.2} mm",
+        rep.redundant_cut_len_mm
+    );
+    assert!(
+        out.time_min < 1.154 * 0.90,
+        "expected >= 10% estimated cycle-time reduction vs 1.154 min, got {:.3} min",
+        out.time_min
+    );
+}
+
+#[test]
+fn phase2_single_pass_not_duplicated_and_multipass_floor_and_diamond_safe() {
+    // 1. Single-pass job (target max depth 1.8 mm <= pass_depth 2.0 mm): single cutting run,
+    //    no intermediate roughing passes at shallower Z.
+    let mut single = base_project(80.0, 40.0, 10.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 5.0, None, None);
+    single.loops.push(shapes::new_rect([10.0, 18.2], [70.0, 21.8], 0.0, 1)); // half-width 1.8 mm -> depth 1.8 mm
+    let out_s = generate(&single, Units::Metric).unwrap();
+    let rep_s = evaluate_sharp_vcarve(&single, &out_s, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep_s.envelope_violations, 0);
+    assert!(rep_s.max_stepdown_excess_mm <= 0.015);
+    let r_s = replay(&out_s.lines, &single);
+    let cutting_runs = r_s.moves.split(|m| !m.cut).filter(|run| run.iter().any(|m| m.cut)).count();
+    assert_eq!(cutting_runs, 1, "single-pass job must emit exactly 1 cutting run, got {cutting_runs}");
+    let shallow_spine_cuts = r_s.moves.iter().filter(|m| {
+        m.cut && (m.from[1] - 20.0).abs() < 0.05 && (m.to[1] - 20.0).abs() < 0.05
+            && m.from[0].min(m.to[0]) <= 35.0 && m.from[0].max(m.to[0]) >= 45.0
+            && m.to[2] > -1.7
+    }).count();
+    assert_eq!(shallow_spine_cuts, 0, "single-pass job must have zero roughing passes above target depth");
+
+    // 2. Multi-pass broad floor with flat mill (zmax=4.0, P=2.0): flat mill clears broad interior,
+    //    V-bit must NOT repeat the cleared broad interior (V-bit cutting distance stays << V-bit-only floor).
+    let mut wide = fixture_large_floor(true);
+    wide.ops[0].p.flat = Some(4.0);
+    wide.ops[0].p.depth = 6.0;
+    let out_w = generate(&wide, Units::Metric).unwrap();
+    let rep_w = evaluate_sharp_vcarve(&wide, &out_w, 1.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep_w.envelope_violations, 0);
+    assert!(rep_w.max_stepdown_excess_mm <= 0.015);
+    let r_w = replay(&out_w.lines, &wide);
+    let vbit_cut_mm: f64 = r_w.moves.iter().filter(|m| m.cut && !m.alt).map(move_len).sum();
+    // Perimeter (~736 mm over 2 passes) + 4 corner medial/residual patches (~980 mm) << 78,000 mm broad floor.
+    assert!(vbit_cut_mm < 2500.0, "V-bit must not re-cut broad cleared floor; vbit_cut={vbit_cut_mm:.1} mm");
+
+    // 3. Multi-pass shallow-clearance diamond (v90.pd = 2.0, flat_pass = 5.0 -> mill roughs shallow to -2.625,
+    //    V-bit must obey continuous 2.0 mm stepdown and still complete full tip-to-tip finish).
+    let mut dia = fixture_diamond();
+    dia.tools.iter_mut().find(|t| t.id == "v90").unwrap().pd = 2.0;
+    let out_d = generate(&dia, Units::Metric).unwrap();
+    let rep_d = evaluate_sharp_vcarve(&dia, &out_d, 0.5, 0.10, 0.012, 0.015);
+    assert_eq!(rep_d.envelope_violations, 0);
+    assert!(rep_d.max_stepdown_excess_mm <= 0.015, "diamond multi-pass stepdown excess: {:.4}", rep_d.max_stepdown_excess_mm);
+    assert!(rep_d.max_undercut_mm < 0.12, "diamond multi-pass undercut: {:.4}", rep_d.max_undercut_mm);
+}
+
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`

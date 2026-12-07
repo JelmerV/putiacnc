@@ -9,19 +9,38 @@ use crate::toolpath::oppath::{Cancel, GenError, Item, MoveKind, PathBuilder};
 use crate::toolpath::ToolGeo;
 use std::collections::BTreeMap;
 
+/// Semantic role of a prepared V-carve polyline for Phase 2 depth-stage planning.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PathRole {
+    /// Variable-depth medial engraving trajectory (roughed only where d_f > P, finished completely).
+    Medial,
+    /// Capped floor perimeter contour (finished in VFinish with preserved winding).
+    WallPerimeter,
+    /// Interior/residual floor clearing ring (finished once in FloorFinish before VFinish).
+    FloorInterior,
+    /// Constant-depth offset fallback contour (nonlinear profile or unavailable medial axis).
+    OffsetFallback,
+}
+
 /// A single V-carve polyline prepared for routing.
 #[derive(Clone, Debug)]
 pub(super) struct VPath {
     pub(super) points: CutPath,
+    pub(super) role: PathRole,
     /// True for open medial trajectories that may legally be cut in either direction.
     /// False for closed contours (climb/conventional winding must be preserved).
     pub(super) reversible: bool,
 }
 
 impl VPath {
+    #[cfg(test)]
     pub(super) fn new(points: CutPath, reversible: bool) -> Self {
+        Self::with_role(points, PathRole::Medial, reversible)
+    }
+
+    pub(super) fn with_role(points: CutPath, role: PathRole, reversible: bool) -> Self {
         let closed = points.len() >= 2 && points.first() == points.last();
-        Self { points, reversible: reversible && !closed }
+        Self { points, role, reversible: reversible && !closed }
     }
 
     pub(super) fn is_closed(&self) -> bool {
@@ -178,10 +197,11 @@ pub(super) struct MotionCost {
     plunge: f64,
     z0: f64,
     sz: f64,
+    pass_depth: f64,
 }
 
 impl MotionCost {
-    pub(super) fn new(machine: &Machine, tool: &Tool, z0: f64, sz: f64) -> Self {
+    pub(super) fn new(machine: &Machine, tool: &Tool, z0: f64, sz: f64, pass_depth: f64) -> Self {
         Self {
             rapid: machine.rapid.max(1.0),
             tsc: machine.tsc,
@@ -191,6 +211,7 @@ impl MotionCost {
             plunge: tool.plunge.max(1e-6),
             z0,
             sz,
+            pass_depth: pass_depth.max(1e-6),
         }
     }
 
@@ -236,7 +257,9 @@ impl MotionCost {
         let mut pos = cur;
         let mut t = 0.0;
         if here != entry_xy {
-            let link_z = pos[2].max(first_entry_z);
+            // Never link horizontally deeper than one pass_depth below stock surface without
+            // a global stock proof, guaranteeing stepdown safety across adjacent paths.
+            let link_z = pos[2].max(first_entry_z).max(self.z0 - self.pass_depth);
             let radius = geo.r_at(self.z0 - link_z);
             if allow_link
                 && link_z < self.z0
@@ -362,9 +385,10 @@ pub(super) fn path_endpoints(
     }
 }
 
-/// Emit a scheduled list of `VPath`s using the validated Phase 1 pass/link semantics.
+/// Emit a scheduled list of multi-pass `VPath`s stepping each path down locally in place
+/// (used for `FloorInterior` residual floor patches so disconnected patches are visited once).
 #[allow(clippy::too_many_arguments)]
-fn emit_scheduled(
+fn emit_scheduled_multipass(
     b: &mut PathBuilder,
     paths: &[VPath],
     schedule: &[ScheduledPath],
@@ -375,6 +399,8 @@ fn emit_scheduled(
     sz: f64,
     pass_depth: f64,
     link_step: f64,
+    pass_counter: &mut u32,
+    allow_link_first: bool,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     let link_step_sq = link_step * link_step;
@@ -395,13 +421,15 @@ fn emit_scheduled(
         let passes = vp.passes(pass_depth);
         let start_pt = if !is_closed && item.reversed { *points.last().unwrap() } else { points[0] };
         let [x, y, start_z] = start_pt;
-        b.pn = (idx + 1) as u32;
+        *pass_counter += 1;
+        b.pn = *pass_counter;
         let here = [b.cur[0], b.cur[1]];
         let entry = [x, y];
         if here != entry {
-            let link_z = b.cur[2].max(z0 + start_z.max(-depth / passes as f64));
+            let first_z = z0 + start_z.max(-depth / passes as f64);
+            let link_z = b.cur[2].max(first_z).max(z0 - pass_depth);
             let radius = geo.r_at(z0 - link_z);
-            if idx > 0
+            if (idx > 0 || allow_link_first)
                 && link_z < z0
                 && dist2(here, entry) <= link_step_sq
                 && boundary.permits_flat(here, entry, radius)
@@ -568,6 +596,7 @@ fn build_optimized_schedule(
     z0: f64,
     pass_depth: f64,
     link_step: f64,
+    allow_link_first: bool,
     cancel: &Cancel,
 ) -> Result<Vec<ScheduledPath>, GenError> {
     let n = paths.len();
@@ -590,7 +619,7 @@ fn build_optimized_schedule(
         while first_unvisited < n && visited[first_unvisited] {
             first_unvisited += 1;
         }
-        let allow_link = step > 0;
+        let allow_link = step > 0 || allow_link_first;
         let candidates: &[usize] = if let Some(ref g) = grid {
             if n - step <= 128 {
                 cands.clear();
@@ -679,7 +708,7 @@ fn build_optimized_schedule(
             for (off, sp) in slice.iter().enumerate() {
                 let vp = &paths[sp.index];
                 let (entry, first_z, exit) = path_endpoints(vp, sp.reversed, sp.closed_entry, z0, pass_depth);
-                total += cost.transition_min(pos, [entry[0], entry[1]], first_z, first_idx + off > 0, link_step_sq, boundary, geo);
+                total += cost.transition_min(pos, [entry[0], entry[1]], first_z, first_idx + off > 0 || allow_link_first, link_step_sq, boundary, geo);
                 pos = exit;
             }
             if let Some(nsp) = next_sp {
@@ -817,10 +846,104 @@ fn build_baseline_schedule(paths: &[VPath], start: [f64; 3]) -> Vec<ScheduledPat
         .collect()
 }
 
-/// Plans and emits V-carve paths into `b`, comparing the endpoint-aware route against the
-/// legacy baseline with the exact machine-time model and retaining the cheaper safe candidate.
+/// Emit a scheduled list of single-pass `VPath`s within one Phase 2 machining stage
+/// (one rough level, `FloorFinish`, or `VFinish`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn emit_vcarve_paths(
+fn emit_scheduled_single_pass(
+    b: &mut PathBuilder,
+    paths: &[VPath],
+    schedule: &[ScheduledPath],
+    boundary: &Boundary,
+    geo: &ToolGeo,
+    tool: &Tool,
+    z0: f64,
+    sz: f64,
+    pass_depth: f64,
+    link_step: f64,
+    pass_counter: &mut u32,
+    allow_link_first: bool,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    let link_step_sq = link_step * link_step;
+    for (idx, item) in schedule.iter().enumerate() {
+        if idx.is_multiple_of(128) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        let vp = &paths[item.index];
+        let rotated;
+        let points: &[[f64; 3]] = if let Some(ce) = item.closed_entry {
+            rotated = rotate_closed(&vp.points, ce);
+            &rotated
+        } else {
+            &vp.points
+        };
+        let is_closed = points.len() >= 2 && points.first() == points.last();
+        let rev = !is_closed && item.reversed;
+        let at = |i: usize| points[if rev { points.len() - 1 - i } else { i }];
+        let [x, y, start_z] = at(0);
+        let entry_z = z0 + start_z;
+        *pass_counter += 1;
+        b.pn = *pass_counter;
+
+        let here = [b.cur[0], b.cur[1]];
+        let entry = [x, y];
+        if here != entry {
+            let link_z = b.cur[2].max(entry_z).max(z0 - pass_depth);
+            let radius = geo.r_at(z0 - link_z);
+            if (idx > 0 || allow_link_first)
+                && link_z < z0
+                && dist2(here, entry) <= link_step_sq
+                && boundary.permits_flat(here, entry, radius)
+            {
+                if b.cur[2] < link_z {
+                    b.feed(None, None, Some(link_z), tool.plunge, MoveKind::Link);
+                }
+                b.feed(Some(x), Some(y), None, tool.feed, MoveKind::Link);
+            } else {
+                b.rapid(None, None, Some(sz), MoveKind::Retract);
+                b.rapid(Some(x), Some(y), None, MoveKind::Approach);
+            }
+        }
+        if b.cur[2] > z0 + 0.5 {
+            b.rapid(None, None, Some(z0 + 0.5), MoveKind::Approach);
+        }
+        if b.cur[2] > entry_z {
+            // Step vertical re-entry through already-cleared depth in <= pass_depth increments
+            // so every individual vertical plunge move obeys `from[2].min(z0) - to[2] <= pass_depth`.
+            let mut z_top = b.cur[2].min(z0);
+            while z_top - entry_z > pass_depth + 1e-6 {
+                let next_z = (z_top - pass_depth).max(entry_z);
+                b.feed(None, None, Some(next_z), tool.plunge, MoveKind::Plunge);
+                z_top = next_z;
+            }
+            if b.cur[2] != entry_z {
+                b.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
+            }
+        } else if b.cur[2] < entry_z {
+            b.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
+        }
+
+        for i in 1..points.len() {
+            let [px, py, pz] = at(i);
+            let z = z0 + pz;
+            let dz = b.cur[2] - z;
+            let len = (px - b.cur[0]).hypot(py - b.cur[1]).hypot(dz);
+            let feed = if dz > 0.0 {
+                tool.feed.min(tool.plunge * len / dz)
+            } else {
+                tool.feed
+            };
+            b.feed(Some(px), Some(py), Some(z), feed, MoveKind::Cut);
+        }
+    }
+    Ok(())
+}
+
+/// Plans and emits one single-pass V-carve stage (`VRough` level, `FloorFinish`, or `VFinish`),
+/// comparing endpoint-aware scheduling against the stage's start-point baseline with the exact
+/// machine-time model and retaining the cheaper equally-safe candidate.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_stage_paths(
     b: &mut PathBuilder,
     paths: &[VPath],
     boundary: &Boundary,
@@ -831,6 +954,8 @@ pub(super) fn emit_vcarve_paths(
     sz: f64,
     pass_depth: f64,
     link_step: f64,
+    pass_counter: &mut u32,
+    allow_link_first: bool,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if paths.is_empty() {
@@ -840,24 +965,99 @@ pub(super) fn emit_vcarve_paths(
         return Err(GenError::Cancelled);
     }
     let start = b.cur;
-    let cost = MotionCost::new(machine, tool, z0, sz);
+    let cost = MotionCost::new(machine, tool, z0, sz, pass_depth);
 
+    // Every path in a Phase 2 stage is a single-pass task, so parity_pd = INFINITY gives exact
+    // single-pass entry/exit while `cost.pass_depth` enforces the safe stay-down link depth cap.
     let opt_sched = build_optimized_schedule(
-        paths, start, &cost, boundary, geo, z0, pass_depth, link_step, cancel,
+        paths, start, &cost, boundary, geo, z0, f64::INFINITY, link_step, allow_link_first, cancel,
     )?;
+    let mut opt_counter = *pass_counter;
     let mut opt_b = PathBuilder::new(b.oi, start);
-    emit_scheduled(&mut opt_b, paths, &opt_sched, boundary, geo, tool, z0, sz, pass_depth, link_step, cancel)?;
+    emit_scheduled_single_pass(
+        &mut opt_b, paths, &opt_sched, boundary, geo, tool, z0, sz, pass_depth, link_step,
+        &mut opt_counter, allow_link_first, cancel,
+    )?;
     let opt_time = estimate_items_time(&opt_b.items, start, machine);
 
     let base_sched = build_baseline_schedule(paths, start);
+    let mut base_counter = *pass_counter;
     let mut base_b = PathBuilder::new(b.oi, start);
-    emit_scheduled(&mut base_b, paths, &base_sched, boundary, geo, tool, z0, sz, pass_depth, link_step, cancel)?;
+    emit_scheduled_single_pass(
+        &mut base_b, paths, &base_sched, boundary, geo, tool, z0, sz, pass_depth, link_step,
+        &mut base_counter, allow_link_first, cancel,
+    )?;
     let base_time = estimate_items_time(&base_b.items, start, machine);
 
-    let chosen = if opt_time + 1e-9 < base_time { opt_b } else { base_b };
+    let (chosen, chosen_counter) = if opt_time + 1e-9 < base_time {
+        (opt_b, opt_counter)
+    } else {
+        (base_b, base_counter)
+    };
     b.items.extend(chosen.items);
     b.cur = chosen.cur;
     b.pn = chosen.pn;
+    *pass_counter = chosen_counter;
+    Ok(())
+}
+
+/// Plans and emits a multi-pass-in-place stage (`FloorFinish` residual floor rings) before `VFinish`,
+/// stepping each ring down locally in `<= pass_depth` increments so disconnected residual patches
+/// are visited once without repeated cross-panel rapids.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_multipass_stage_paths(
+    b: &mut PathBuilder,
+    paths: &[VPath],
+    boundary: &Boundary,
+    geo: &ToolGeo,
+    tool: &Tool,
+    machine: &Machine,
+    z0: f64,
+    sz: f64,
+    pass_depth: f64,
+    link_step: f64,
+    pass_counter: &mut u32,
+    allow_link_first: bool,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    if cancel.is_cancelled() {
+        return Err(GenError::Cancelled);
+    }
+    let start = b.cur;
+    let cost = MotionCost::new(machine, tool, z0, sz, pass_depth);
+
+    let opt_sched = build_optimized_schedule(
+        paths, start, &cost, boundary, geo, z0, pass_depth, link_step, allow_link_first, cancel,
+    )?;
+    let mut opt_counter = *pass_counter;
+    let mut opt_b = PathBuilder::new(b.oi, start);
+    emit_scheduled_multipass(
+        &mut opt_b, paths, &opt_sched, boundary, geo, tool, z0, sz, pass_depth, link_step,
+        &mut opt_counter, allow_link_first, cancel,
+    )?;
+    let opt_time = estimate_items_time(&opt_b.items, start, machine);
+
+    let base_sched = build_baseline_schedule(paths, start);
+    let mut base_counter = *pass_counter;
+    let mut base_b = PathBuilder::new(b.oi, start);
+    emit_scheduled_multipass(
+        &mut base_b, paths, &base_sched, boundary, geo, tool, z0, sz, pass_depth, link_step,
+        &mut base_counter, allow_link_first, cancel,
+    )?;
+    let base_time = estimate_items_time(&base_b.items, start, machine);
+
+    let (chosen, chosen_counter) = if opt_time + 1e-9 < base_time {
+        (opt_b, opt_counter)
+    } else {
+        (base_b, base_counter)
+    };
+    b.items.extend(chosen.items);
+    b.cur = chosen.cur;
+    b.pn = chosen.pn;
+    *pass_counter = chosen_counter;
     Ok(())
 }
 
@@ -912,12 +1112,6 @@ mod tests {
 
     #[test]
     fn endpoint_parity_fixes_start_based_nearest_order_mistake() {
-        // Two horizontal bars starting near x=0 and ending at x=100, plus a third bar at x=102..112.
-        // Path 0: (0,0) -> (100,0), depth 1.5 mm (1 pass -> exits at x=100!).
-        // Path 1: (5,0) -> (15,0), depth 1.5 mm (start is close to path 0's START (0,0), far from EXIT (100,0)).
-        // Path 2: (102,0) -> (112,0), depth 1.5 mm (close to path 0's EXIT (100,0)!).
-        // Old nearest_order(starts) visited 0 -> 1 -> 2 (rapid 95 mm back to x=5, then 87 mm to x=102).
-        // Endpoint-aware routing must visit 0 -> 2 -> 1 (or 1 -> 0 -> 2), saving massive travel!
         let paths = vec![
             VPath::new(vec![[0.0, 0.0, -1.5], [100.0, 0.0, -1.5]], true),
             VPath::new(vec![[5.0, 0.0, -1.5], [15.0, 0.0, -1.5]], true),
@@ -926,17 +1120,19 @@ mod tests {
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
-        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0);
+        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
 
-        let opt = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, &cancel).unwrap();
+        let opt = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
         let base = build_baseline_schedule(&paths, [0.0, 0.0, 5.0]);
         assert_eq!(base.iter().map(|s| s.index).collect::<Vec<_>>(), vec![0, 1, 2], "old start-based order makes the mistake");
 
         let mut opt_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
-        emit_scheduled(&mut opt_b, &paths, &opt, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &cancel).unwrap();
+        let mut c1 = 0;
+        emit_scheduled_multipass(&mut opt_b, &paths, &opt, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c1, false, &cancel).unwrap();
         let mut base_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
-        emit_scheduled(&mut base_b, &paths, &base, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &cancel).unwrap();
+        let mut c2 = 0;
+        emit_scheduled_multipass(&mut base_b, &paths, &base, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c2, false, &cancel).unwrap();
 
         let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &machine);
         let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &machine);
@@ -946,13 +1142,11 @@ mod tests {
     #[test]
     fn even_and_odd_pass_counts_compute_exact_exits() {
         let vp = VPath::new(vec![[10.0, 0.0, -1.0], [90.0, 0.0, -3.5]], true);
-        // pass_depth = 2.0 -> 2 passes (even): forward enters at 10, exits at 10; reversed enters at 90, exits at 90.
         let (e_f, _, x_f) = path_endpoints(&vp, false, None, 0.0, 2.0);
         assert_eq!([e_f[0], x_f[0]], [10.0, 10.0]);
         let (e_r, _, x_r) = path_endpoints(&vp, true, None, 0.0, 2.0);
         assert_eq!([e_r[0], x_r[0]], [90.0, 90.0]);
 
-        // pass_depth = 1.2 -> 3 passes (odd): forward enters at 10, exits at 90; reversed enters at 90, exits at 10.
         let (e_f3, _, x_f3) = path_endpoints(&vp, false, None, 0.0, 1.2);
         assert_eq!([e_f3[0], x_f3[0]], [10.0, 90.0]);
         let (e_r3, _, x_r3) = path_endpoints(&vp, true, None, 0.0, 1.2);
@@ -961,7 +1155,6 @@ mod tests {
 
     #[test]
     fn closed_loop_rotation_preserves_winding_and_closure() {
-        // CCW square starting at (0,0)
         let sq = vec![
             [0.0, 0.0, -2.0],
             [40.0, 0.0, -2.0],
@@ -972,7 +1165,6 @@ mod tests {
         let signed_area = |pts: &[[f64; 3]]| -> f64 {
             pts.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() * 0.5
         };
-        // Nearest to (40, 20) is interior of right edge (edge 1, t = 0.5)
         let ce = best_closed_entry(&sq, [45.0, 20.0]);
         let rot = rotate_closed(&sq, ce);
         assert_eq!(rot.first(), rot.last(), "must remain closed");
@@ -983,7 +1175,6 @@ mod tests {
     #[test]
     fn over_2000_paths_are_ordered_deterministically_and_faster_than_unsorted() {
         let mut paths = Vec::with_capacity(2100);
-        // Scrambled coordinates across a 500x500 mm grid
         for i in 0..2100usize {
             let x = ((i * 73) % 50) as f64 * 10.0;
             let y = ((i * 41) % 42) as f64 * 10.0;
@@ -992,11 +1183,11 @@ mod tests {
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
-        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0);
+        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
 
-        let s1 = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, &cancel).unwrap();
-        let s2 = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, &cancel).unwrap();
+        let s1 = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let s2 = build_optimized_schedule(&paths, [0.0, 0.0, 5.0], &cost, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
         assert_eq!(
             s1.iter().map(|s| (s.index, s.reversed)).collect::<Vec<_>>(),
             s2.iter().map(|s| (s.index, s.reversed)).collect::<Vec<_>>(),
@@ -1004,9 +1195,11 @@ mod tests {
         );
         let base = build_baseline_schedule(&paths, [0.0, 0.0, 5.0]);
         let mut opt_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
-        emit_scheduled(&mut opt_b, &paths, &s1, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &cancel).unwrap();
+        let mut c1 = 0;
+        emit_scheduled_multipass(&mut opt_b, &paths, &s1, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c1, false, &cancel).unwrap();
         let mut base_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
-        emit_scheduled(&mut base_b, &paths, &base, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &cancel).unwrap();
+        let mut c2 = 0;
+        emit_scheduled_multipass(&mut base_b, &paths, &base, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c2, false, &cancel).unwrap();
         let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &machine);
         let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &machine);
         assert!(t_opt < t_base * 0.75, "spatial >2000 ordering {t_opt:.3} should greatly beat unsorted {t_base:.3}");

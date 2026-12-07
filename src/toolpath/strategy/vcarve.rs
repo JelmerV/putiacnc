@@ -1,10 +1,11 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
+mod depth;
 mod medial;
 mod route;
 
 use crate::opkind::OpKind;
 use medial::Boundary;
-use route::{emit_vcarve_paths, VPath};
+use route::{PathRole, VPath};
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
 use crate::model::*;
@@ -328,28 +329,49 @@ impl Strategy for VCarve {
             medial::paths(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
         } else { None };
         let paths: Vec<VPath> = if let Some(medial_list) = medial_paths {
-            let mut paths: Vec<VPath> = medial_list.into_iter().map(|p| VPath::new(p, true)).collect();
+            let mut paths: Vec<VPath> = medial_list
+                .into_iter()
+                .map(|p| VPath::with_role(p, PathRole::Medial, true))
+                .collect();
             // The skeleton generates the slopes up to the depth cap. Its
             // interior alone cannot level a two-dimensional flat floor.
             let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
-            let rings = if floor_clear.is_some() {
-                let mut rings: Vec<_> = perimeter.into_iter().map(|p| (p, -zmax)).collect();
+            let perimeter_count = perimeter.len();
+            let rings: Vec<(Path, PathRole)> = if floor_clear.is_some() {
+                let mut rings: Vec<_> = perimeter.into_iter().map(|p| (p, PathRole::WallPerimeter)).collect();
                 // The perimeter pass already cuts within the floor tolerance in
                 // a thin strip beside the wall. Avoid tracing this strip twice.
                 let interior = off_raw(&floor, -0.075 * geo.tn * S);
                 let rest = clip::boolean(clip::BoolKind::Intersect, &left, &interior);
-                rings.extend(floor_rings_cancel(&rest, step, -zmax, k, cancel)?);
+                rings.extend(
+                    floor_rings_cancel(&rest, step, -zmax, k, cancel)?
+                        .into_iter()
+                        .map(|(p, _)| (p, PathRole::FloorInterior)),
+                );
                 rings
             } else {
+                // `floor_rings_cancel(&floor, ...)` emits `clean_paths(&floor)` (the wall perimeter)
+                // first, followed by inward interior floor clearing rings.
                 floor_rings_cancel(&floor, step, -zmax, k, cancel)?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (p, _))| {
+                        let role = if i < perimeter_count {
+                            PathRole::WallPerimeter
+                        } else {
+                            PathRole::FloorInterior
+                        };
+                        (p, role)
+                    })
+                    .collect()
             };
-            for (p, _) in rings {
+            for (p, role) in rings {
                 if cancel.is_cancelled() { return Err(GenError::Cancelled); }
                 let points = path_f(&p, ctx.rev, true);
                 let Some(path) = boundary.floor_path(&points, geo, zmax) else {
                     return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
                 };
-                paths.push(VPath::new(path, false));
+                paths.push(VPath::with_role(path, role, false));
             }
             paths
         } else {
@@ -366,7 +388,9 @@ impl Strategy for VCarve {
                 rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
             }
             rings.into_iter().filter_map(|(p, z)| {
-                boundary.constant_path(&path_f(&p, ctx.rev, true), geo, -z).map(|cp| VPath::new(cp, false))
+                boundary
+                    .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
+                    .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
             }).collect()
         };
         if !left.is_empty() {
@@ -428,7 +452,7 @@ impl Strategy for VCarve {
 
         b.tool(0, ready.sz);
         b.op_comment(op_header_comment(k, OpKind::VCarve, &ready.tool, &ready.geo, input.units));
-        emit_vcarve_paths(
+        depth::emit_depth_plan(
             &mut b,
             &ready.paths,
             &ready.boundary,
