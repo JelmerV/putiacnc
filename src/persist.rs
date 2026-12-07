@@ -156,6 +156,29 @@ pub fn write_atomic_checked(path: &Path, bytes: &[u8], should_commit: impl FnOnc
     res
 }
 
+/// An open OS advisory lock on a lock file. The lock is released when this guard is dropped.
+#[derive(Debug)]
+pub struct FileLock {
+    _file: File,
+}
+
+/// Opens or creates an advisory lock file at `path` without truncating it and acquires a
+/// non-blocking exclusive OS lock.
+///
+/// The lock file is only used for OS-level mutual exclusion and never holds user data. Holding the
+/// returned [`FileLock`] keeps the lock active until it is dropped.
+pub fn try_lock_file(path: &Path) -> Result<FileLock, fs::TryLockError> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(fs::TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(FileLock { _file: file })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +287,22 @@ mod tests {
             let p95 = times[(times.len() * 95 / 100).min(times.len() - 1)];
             eprintln!("persist fsync {label:<18}: median {med:.2} ms, p95 {p95:.2} ms");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn try_lock_file_is_exclusive_until_dropped_and_does_not_truncate() {
+        let dir = temp_dir("lock");
+        let p = dir.join(".restore.lock");
+        write_atomic(&p, b"keep").unwrap();
+
+        let guard = try_lock_file(&p).unwrap();
+        assert!(matches!(try_lock_file(&p), Err(fs::TryLockError::WouldBlock)));
+        drop(guard);
+
+        let guard2 = try_lock_file(&p).unwrap();
+        drop(guard2);
+        assert_eq!(fs::read(&p).unwrap(), b"keep");
         let _ = fs::remove_dir_all(&dir);
     }
 }

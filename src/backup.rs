@@ -396,7 +396,10 @@ fn regular(meta: &fs::Metadata, directory: bool) -> bool {
 }
 
 fn stage_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path.parent().expect("staged file has a parent");
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| format!("{}: staged file has no parent directory", path.display()))?;
     at(parent, fs::create_dir_all(parent))?;
     at(path, crate::persist::write_atomic(path, bytes))
 }
@@ -417,11 +420,11 @@ const PLAN: &str = "plan.json";
 const STAGED: &str = "new";
 const PREVIOUS: &str = "previous";
 
-fn restore_lock(config: &Path) -> Result<fs::File, String> {
+fn restore_lock(config: &Path) -> Result<crate::persist::FileLock, String> {
     let path = config.join(".setup-restore.lock");
-    let file = at(&path, fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path))?;
-    file.try_lock().map_err(|e| format!("{}: could not lock setup restoration ({e}). Close any other restore and try again.", path.display()))?;
-    Ok(file)
+    crate::persist::try_lock_file(&path).map_err(|e| {
+        format!("{}: could not lock setup restoration ({e}). Close any other restore and try again.", path.display())
+    })
 }
 
 fn rename(from: &Path, to: &Path) -> Result<(), String> {
@@ -933,5 +936,40 @@ mod tests {
         assert_eq!(back, m);
         assert!(Manifest::parse("{}").is_err());
         assert!(Manifest::parse("not json").is_err());
+    }
+
+    #[test]
+    fn stage_file_errors_when_path_has_no_parent() {
+        for bad in [Path::new("/"), Path::new("settings.json")] {
+            let err = stage_file(bad, b"{}").unwrap_err();
+            assert!(err.contains("no parent directory"), "{err}");
+        }
+    }
+
+    #[test]
+    fn restore_and_recover_respect_the_restore_lock() {
+        let dir = temp("lock");
+        fs::write(dir.join(SETTINGS), "live settings").unwrap();
+        let guard = restore_lock(&dir).unwrap();
+
+        let err = restore(&bundle(), &dir).unwrap_err();
+        assert!(err.contains("could not lock setup restoration"), "{err}");
+        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "live settings");
+
+        let journal = dir.join(JOURNAL);
+        fs::create_dir_all(journal.join(STAGED)).unwrap();
+        fs::create_dir_all(journal.join(PREVIOUS)).unwrap();
+        fs::write(journal.join(PLAN), r#"["settings.json"]"#).unwrap();
+        fs::write(journal.join(PREVIOUS).join(SETTINGS), "recovered settings").unwrap();
+
+        let err = recover(&dir).unwrap_err();
+        assert!(err.contains("could not lock setup restoration"), "{err}");
+        assert!(journal.is_dir(), "locked recovery must leave the journal intact");
+
+        drop(guard);
+        assert!(recover(&dir).unwrap().is_some());
+        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "recovered settings");
+        assert!(restore(&bundle(), &dir).is_ok());
+        fs::remove_dir_all(dir).unwrap();
     }
 }
