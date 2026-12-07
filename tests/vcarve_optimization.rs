@@ -1000,6 +1000,174 @@ fn oracle_determinism_cold_warm_and_repeated() {
     assert_eq!(plain1.time_min.to_bits(), warm.time_min.to_bits());
 }
 
+// ---------------------------------------------------------------------------
+// Phase 1 integration gates: endpoint routing, closed-loop winding,
+// >2,000-path ordering, and motion-parameter cache invalidation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn phase1_disconnected_long_strokes_and_grid_improve_travel() {
+    // 1. Disconnected pointed horizontal strokes (each 50 mm long, 4 mm wide, 1-pass depth 2 mm):
+    //    their medial axis runs tip-to-tip (start and exit 50 mm apart).
+    let mut d = base_project(260.0, 140.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.5), 4.0, None, None);
+    for row in 0..8usize {
+        for col in 0..4usize {
+            let x0 = 10.0 + col as f64 * 60.0;
+            let y0 = 12.0 + row as f64 * 14.0;
+            let stroke = [
+                [x0, y0],
+                [x0 + 4.0, y0 + 2.0],
+                [x0 + 46.0, y0 + 2.0],
+                [x0 + 50.0, y0],
+                [x0 + 46.0, y0 - 2.0],
+                [x0 + 4.0, y0 - 2.0],
+            ];
+            d.loops.push(shapes::new_poly(&stroke, true, 1).unwrap());
+        }
+    }
+    let out = generate(&d, Units::Metric).unwrap();
+    let rep = evaluate_sharp_vcarve(&d, &out, 1.0, 0.10, 0.012, 0.015);
+    assert_eq!(rep.envelope_violations, 0, "{rep:?}");
+    assert_eq!(rep.stepdown_violations, 0, "{rep:?}");
+
+    // Compare against the old start-based travel lower bound: alternating rows with open-path
+    // reversal and endpoint exits keeps total XY rapid very short (< 520 mm for 32 strokes,
+    // vs > 1,300 mm when nearest_order assumes each stroke exits at its start!).
+    let xy_rapid: f64 = out.moves.iter().filter(|m| !m.cut)
+        .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1])).sum();
+    assert!(xy_rapid < 650.0, "expected short endpoint-aware XY rapid (< 650 mm), got {xy_rapid:.1} mm");
+
+    // 2. Standard disconnected_48 benchmark fixture improves rapid distance without safety regression.
+    let d48 = fixture_disconnected_paths(8, 6);
+    let out48 = generate(&d48, Units::Metric).unwrap();
+    let rep48 = evaluate_sharp_vcarve(&d48, &out48, 1.0, 0.10, 0.012, 0.015);
+    assert_eq!(rep48.envelope_violations, 0);
+    assert_eq!(rep48.stepdown_violations, 0);
+    let rapid48: f64 = out48.moves.iter().filter(|m| !m.cut).map(move_len).sum();
+    assert!(rapid48 < 1020.0, "disconnected_48 rapid should beat Phase 0 1148.13 mm: got {rapid48:.2}");
+}
+
+#[test]
+fn phase1_motion_cache_invalidation_keeps_prepare_warm_and_unrelated_cached() {
+    let mut d = fixture_disconnected_paths(4, 3);
+    // Add an unrelated Outside profile operation BEFORE VCarve so its `from` does not move
+    // and its plan should stay cached when only machine motion parameters change.
+    let mill = flat_mill("f6_prof", 6.0, 2.0);
+    d.tools.push(mill);
+    let mut prof = shapes::default_op_params("f6_prof");
+    prof.kind = OpKind::Outside;
+    prof.depth = 2.0;
+    d.ops.insert(0, Operation { name: "Profile".into(), id: 2, p: prof });
+    d.loops.push(shapes::new_rect([10.0, 90.0], [30.0, 110.0], 0.0, 2));
+
+    let cache = Cache::with_budget(256 * 1024 * 1024, 128 * 1024 * 1024);
+    let never = Cancel::never();
+    let base_out = generate_cached(&d, Units::Metric, &cache, &never).unwrap();
+    assert_eq!(cache.stats().prepare_runs, 2);
+    assert_eq!(cache.stats().plan_runs, 2);
+
+    // Changing acceleration, Z rate, and rapid must:
+    // - keep BOTH ops' Prepared geometry warm (prepare_runs == 0, prepare_hits == 2)
+    // - keep op 0 (Outside profile) plan warm (plan_hits == 1)
+    // - re-plan op 1 (VCarve) (plan_runs == 1)
+    // - match cold generation byte for byte!
+    for mutate in [
+        (|m: &mut Machine| m.accel = Some(40.0)) as fn(&mut Machine),
+        |m| m.rate_z = Some(150.0),
+        |m| m.rapid = 600.0,
+        |m| m.junction = Some(0.05),
+    ] {
+        cache.reset_counts();
+        mutate(d.machine.as_mut().unwrap());
+        let cached = generate_cached(&d, Units::Metric, &cache, &never).unwrap();
+        let cold = generate(&d, Units::Metric).unwrap();
+        assert_eq!(cached.lines, cold.lines, "warm and cold G-code must match after motion edit");
+        assert_eq!(cached.time_min.to_bits(), cold.time_min.to_bits());
+        let s = cache.stats();
+        assert_eq!(s.prepare_runs, 0, "motion edit must not re-prepare Voronoi geometry: {s:?}");
+        assert_eq!(s.prepare_hits, 2, "both ops reuse Prepared geometry: {s:?}");
+        assert_eq!(s.plan_hits, 1, "unrelated Profile op stays cached: {s:?}");
+        assert_eq!(s.plan_runs, 1, "VCarve op replans with new motion key: {s:?}");
+    }
+    let _ = base_out;
+}
+
+#[test]
+fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
+    // `path_f(&p, ctx.rev, true)` reverses CCW interior contours when `dir == "climb"` (`ctx.rev == true`),
+    // so in PutiaCNC stock coordinates (and `replay`, which maps back to stock coordinates):
+    // climb has negative signed area (-1) and conventional has positive signed area (+1).
+    for (dir, expected_sign) in [("climb", -1.0_f64), ("conv", 1.0_f64)] {
+        let mut d = fixture_large_floor(false);
+        d.ops[0].p.dir = dir.into();
+        let out = generate(&d, Units::Metric).unwrap();
+        let r = replay(&out.lines, &d);
+
+        // 1. Check every individual closed floor ring (isolated by `m.pass`).
+        let mut by_pass: std::collections::BTreeMap<usize, Vec<[f64; 2]>> = std::collections::BTreeMap::new();
+        for m in out.moves.iter().filter(|m| m.cut && !m.alt && (m.from[2] + 2.0).abs() < 0.01 && (m.to[2] + 2.0).abs() < 0.01) {
+            let entry = by_pass.entry(m.pass).or_default();
+            if entry.is_empty() {
+                entry.push([m.from[0], m.from[1]]);
+            }
+            entry.push([m.to[0], m.to[1]]);
+        }
+        let mut checked_rings = 0usize;
+        for pts in by_pass.values() {
+            // Strip an optional leading stay-down link segment so the loop starts at the ring's closed vertex.
+            let closed_slice = if pts.len() >= 5 && pts.first() == pts.last() {
+                &pts[..]
+            } else if pts.len() >= 6 && pts[1] == *pts.last().unwrap() {
+                &pts[1..]
+            } else {
+                continue;
+            };
+            let area: f64 = closed_slice.windows(2)
+                .map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1])
+                .sum::<f64>() * 0.5;
+            if area.abs() > 100.0 {
+                assert!(area * expected_sign > 0.0, "dir={dir}: ring expected sign {expected_sign}, got area {area:.2}");
+                checked_rings += 1;
+            }
+        }
+        assert!(checked_rings >= 100, "dir={dir}: expected >= 100 closed floor rings, got {checked_rings}");
+
+        // 2. Also verify the replayed G-code floor run carries the same winding sign.
+        let mut replayed_floor_area = 0.0_f64;
+        for run in r.moves.split(|m| !m.cut) {
+            let flat: Vec<[f64; 2]> = run.iter()
+                .filter(|m| (m.from[2] + 2.0).abs() < 0.01 && (m.to[2] + 2.0).abs() < 0.01)
+                .map(|m| [m.to[0], m.to[1]])
+                .collect();
+            if flat.len() >= 40 {
+                replayed_floor_area += flat.windows(2)
+                    .map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1])
+                    .sum::<f64>() * 0.5;
+            }
+        }
+        assert!(
+            replayed_floor_area * expected_sign > 100_000.0,
+            "dir={dir}: replayed floor run expected sign {expected_sign}, got area {replayed_floor_area:.2}"
+        );
+    }
+}
+
+#[test]
+fn phase1_over_2000_paths_end_to_end_is_deterministic_and_bounded() {
+    // 280 x 280 mm square, 30° V-bit, 1.0 mm flat depth -> > 2,000 floor rings (< 4,000 budget).
+    let mut d = base_project(320.0, 320.0, 12.0, sharp_vbit("v30", 30.0, 12.0, 2.0), 3.0, Some(1.0), None);
+    d.loops.push(shapes::new_rect([20.0, 20.0], [300.0, 300.0], 0.0, 1));
+    let out1 = generate(&d, Units::Metric).unwrap();
+    let out2 = generate(&d, Units::Metric).unwrap();
+    assert_eq!(out1.lines, out2.lines, ">2,000-path V-carve must be deterministic");
+    assert!(trace(&out1.lines).hazards.is_empty());
+    // Spatial-grid ordering should link almost all >2,000 rings with minimal retracts and rapid travel.
+    let rapid: f64 = out1.moves.iter().filter(|m| !m.cut).map(move_len).sum();
+    let retracts = out1.moves.iter().filter(|m| !m.cut && m.to[2] > m.from[2] + 1e-6).count();
+    assert!(retracts <= 15, ">2,000-path rings should link with few retracts, got {retracts}");
+    assert!(rapid < 600.0, ">2,000-path rings should stay ordered with low rapid travel, got {rapid:.1} mm");
+}
+
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`

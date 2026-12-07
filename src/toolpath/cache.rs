@@ -130,6 +130,34 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
     w.finish()
 }
 
+/// Computes the motion-parameter key for operation `k`'s `plan` cache entry.
+///
+/// Strategies whose planning depends on machine motion parameters (`OpKind::VCarve`)
+/// hash rapid speed, axis top speeds, acceleration, junction deviation and time correction
+/// here so changing machine motion invalidates only the affected plan while keeping
+/// position-free `Prepared` geometry warm and leaving unrelated operations cached.
+pub(super) fn plan_motion_key(data: &ProjectData, machine: &Machine, k: usize) -> OpKey {
+    let Some(o) = data.ops.get(k) else {
+        return OpKey([0, 0]);
+    };
+    if o.p.kind != OpKind::VCarve {
+        return OpKey([0, 0]);
+    }
+    let mut w = DualHashWriter::new();
+    write_json(&mut w, &(
+        machine.rapid,
+        machine.tsc,
+        machine.rate,
+        machine.rate_y,
+        machine.rate_z,
+        machine.accel,
+        machine.accel_y,
+        machine.accel_z,
+        machine.junction,
+    ));
+    w.finish()
+}
+
 /// Bit-exact representation of a 3D starting point `[f64; 3]`, used beside `OpKey` in the plan memo.
 #[inline]
 fn from_bits(from: [f64; 3]) -> [u64; 3] {
@@ -194,7 +222,7 @@ pub struct CacheStats {
 
 struct CacheState {
     prep: LruMap<OpKey, Arc<Prepared>>,
-    plan: LruMap<(OpKey, [u64; 3]), Arc<Planned>>,
+    plan: LruMap<(OpKey, OpKey, [u64; 3]), Arc<Planned>>,
 }
 
 struct CacheInner {
@@ -312,9 +340,9 @@ impl Cache {
         }
     }
 
-    pub(super) fn get_plan(&self, key: OpKey, from: [f64; 3]) -> Option<Arc<Planned>> {
+    pub(super) fn get_plan(&self, key: OpKey, motion_key: OpKey, from: [f64; 3]) -> Option<Arc<Planned>> {
         if !self.0.enabled { return None; }
-        let hit = self.0.state.lock().ok()?.plan.get(&(key, from_bits(from)));
+        let hit = self.0.state.lock().ok()?.plan.get(&(key, motion_key, from_bits(from)));
         if hit.is_some() {
             self.0.plan_hits.fetch_add(1, Ordering::Relaxed);
         }
@@ -325,11 +353,11 @@ impl Cache {
         self.0.plan_runs.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn insert_plan(&self, key: OpKey, from: [f64; 3], planned: Arc<Planned>) {
+    pub(super) fn insert_plan(&self, key: OpKey, motion_key: OpKey, from: [f64; 3], planned: Arc<Planned>) {
         if !self.0.enabled || !planned.produced { return; }
         let bytes = planned.estimated_bytes();
         if let Ok(mut s) = self.0.state.lock() {
-            s.plan.insert((key, from_bits(from)), bytes, planned);
+            s.plan.insert((key, motion_key, from_bits(from)), bytes, planned);
         }
     }
 }

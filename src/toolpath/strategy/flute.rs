@@ -118,7 +118,7 @@ impl Strategy for Flute {
         Ok(Prepared::new(notes, FlutePrep::Ready(Box::new(FluteReady { tool, geo, tracks, z0, sz, alt: f.alt })), bytes))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
         let Some(fp) = prep.inner.downcast_ref::<FlutePrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for Flute".into()));
         };
