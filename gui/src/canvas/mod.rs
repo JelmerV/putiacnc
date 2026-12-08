@@ -1741,4 +1741,51 @@ mod interaction_tests {
         assert_eq!(shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),[150.0,150.0,250.0,250.0]);
         assert_ne!(r.app.doc.data().loops[0].pts,r.app.doc.data().loops[1].pts);
     }
+
+    #[test]
+    fn multi_frame_drag_move_is_one_undo_step_and_marks_toolpath_stale() {
+        let mut r = Rig::new();
+        r.app.edit(None, |d| d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]);
+        let before = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        let ver_before = r.app.doc.edit_ver();
+        let undo_before = r.app.doc.history().undo.len();
+        let at = |x: f64, y: f64| Pos2::new((2.0 * x + 8.0) as f32, (708.0 - 2.0 * y) as f32);
+        // Multi-frame drag across 4 intermediate pointer positions must coalesce into one undo step
+        r.frame(vec![], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerMoved(at(150.0, 180.0))], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerButton { pos: at(150.0, 180.0), button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        for x in [160.0, 175.0, 190.0, 200.0] {
+            r.frame(vec![egui::Event::PointerMoved(at(x, 180.0))], Modifiers::NONE);
+        }
+        r.frame(vec![egui::Event::PointerButton { pos: at(200.0, 180.0), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.app.doc.end_continuous();
+        let moved = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        assert!((moved[0] - (before[0] + 50.0)).abs() < 1e-3, "expected +50mm move: {moved:?}");
+        assert!(r.app.doc.edit_ver() > ver_before, "edit version must advance");
+        assert!(r.app.gen_stale(), "toolpath must be marked stale after drag");
+        assert_eq!(r.app.doc.history().undo.len(), undo_before + 1, "multi-frame drag must produce exactly one undo step");
+        r.app.do_undo();
+        let restored = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        assert_eq!(restored, before, "single undo must restore exact pre-drag bbox");
+    }
+
+    #[test]
+    fn escape_cancels_draw_drag_without_adding_shape_or_undo_step() {
+        let mut r = Rig::new();
+        r.app.canvas.mode = Mode::Rect;
+        let undo_before = r.app.doc.history().undo.len();
+        let start = Pos2::new(300.0, 400.0);
+        let mid = Pos2::new(380.0, 320.0);
+        r.frame(vec![egui::Event::PointerMoved(start)], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerButton { pos: start, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.frame(vec![egui::Event::PointerMoved(mid)], Modifiers::NONE);
+        assert!(matches!(r.app.canvas.drag, Drag::Draw { .. }), "draw drag should be active");
+        // Pressing Escape clears the active drag before mouse release
+        r.frame(vec![egui::Event::Key { key: Key::Escape, physical_key: Some(Key::Escape), pressed: true, repeat: false, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        handle_keys(&r.ctx, &mut r.app);
+        assert!(matches!(r.app.canvas.drag, Drag::None), "Escape must cancel active drag");
+        r.frame(vec![egui::Event::PointerButton { pos: mid, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        assert!(r.app.doc.data().loops.is_empty(), "cancelled draw must add no shape");
+        assert_eq!(r.app.doc.history().undo.len(), undo_before, "cancelled draw must add no undo entry");
+    }
 }

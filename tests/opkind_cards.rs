@@ -67,12 +67,23 @@ fn the_core_gives_the_rows_the_card_drew() {
 /// The panels draw what the core says: they never decide a row by comparing the operation kind themselves.
 #[test]
 fn the_panels_do_not_compare_operation_kinds() {
+    fn collect_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for f in std::fs::read_dir(dir).unwrap() {
+            let p = f.unwrap().path();
+            if p.is_dir() {
+                collect_rs(&p, out);
+            } else if p.extension().is_some_and(|e| e == "rs") {
+                out.push(p);
+            }
+        }
+    }
     // an operation kind is `p.kind`, `op.p.kind`, `k` (the card's local copy) or an `OpKind::` value
     let pats = ["p.kind ==", "p.kind !=", "k == OpKind", "k != OpKind", "== OpKind::", "!= OpKind::", "match p.kind", "match k {"];
+    let mut files = vec![];
+    collect_rs(&root().join("gui/src/panels"), &mut files);
+    files.sort();
     let mut hits = vec![];
-    for f in std::fs::read_dir(root().join("gui/src/panels")).unwrap() {
-        let f = f.unwrap().path();
-        if f.extension().is_none_or(|e| e != "rs") { continue; }
+    for f in files {
         for (i, line) in std::fs::read_to_string(&f).unwrap().lines().enumerate() {
             let code = line.split("//").next().unwrap();
             let kind_match = code.contains("matches!(") && (code.contains("p.kind") || code.contains("OpKind::") || code.contains("matches!(k,"));
