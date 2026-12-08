@@ -2163,6 +2163,182 @@ fn phase5_flat_cusp_setting_controls_quality_and_rejects_infeasible() {
     );
 }
 
+/// Phase 6: bounded XYZ trajectory simplification cuts exported command count sharply
+/// on dense curved lettering, uncapped circles, and stars while preserving sharp corners,
+/// depth extrema, and independent safety proofs.
+#[test]
+fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detail() {
+    let count_cmds = |out: &Output| -> usize {
+        out.lines
+            .iter()
+            .filter(|l| {
+                let t = l.trim();
+                t.starts_with("G0 ") || t.starts_with("G1 ") || t.starts_with("G2 ") || t.starts_with("G3 ")
+                    || t.starts_with("G00 ") || t.starts_with("G01 ")
+            })
+            .count()
+    };
+
+    // 1. Real shipped dense curved lettering project (`examples/projects/oval-sign.project.json`):
+    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5; Phase 6 must cut >=25% with arcs
+    //    (Op 1 drops -33.7%, Op 2 drops -25.5%) and >=23% even without arcs, with zero check hazards.
+    let oval_raw = std::fs::read_to_string("examples/projects/oval-sign.project.json").unwrap();
+    let oval_proj = putiacnc_core::load_project(&oval_raw).unwrap().data;
+    let out_oval = generate(&oval_proj, Units::Metric).unwrap();
+    assert!(putiacnc_core::checks::run(&oval_proj, &out_oval).is_empty());
+    let oval_cmds = count_cmds(&out_oval);
+    assert!(
+        oval_cmds <= (39_588.0 * 0.77) as usize,
+        "oval-sign exported commands must drop >=23% vs Phase 5 (39588), got {oval_cmds}"
+    );
+    let mut oval_arcs = oval_proj.clone();
+    putiacnc_core::machines::set_prop(
+        oval_arcs.machine.get_or_insert_with(Default::default),
+        "arcs",
+        putiacnc_core::post::PropValue::Bool(true),
+    );
+    let out_oval_arcs = generate(&oval_arcs, Units::Metric).unwrap();
+    assert!(putiacnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
+    let oval_arc_cmds = count_cmds(&out_oval_arcs);
+    assert!(
+        oval_arc_cmds <= (34_241.0 * 0.75) as usize,
+        "oval-sign (arcs) exported commands must drop >=25% vs Phase 5 (34241), got {oval_arc_cmds}"
+    );
+
+    // 2. Dense near-collinear curved lettering (240-gon smooth curves, arcs disabled):
+    //    must cut exported motion commands sharply with 0 envelope/stepdown violations.
+    let mut d_dense = base_project(140.0, 90.0, 14.0, sharp_vbit("v90", 90.0, 14.0, 2.0), 5.0, None, None);
+    let dense_ellipse = |cx: f64, cy: f64, rx: f64, ry: f64, n: usize| -> Vec<[f64; 2]> {
+        (0..n).map(|i| {
+            let a = i as f64 * std::f64::consts::TAU / n as f64;
+            [cx + rx * a.cos(), cy + ry * a.sin()]
+        }).collect()
+    };
+    d_dense.loops.push(shapes::new_poly(&dense_ellipse(45.0, 45.0, 22.0, 26.0, 240), true, 1).unwrap());
+    d_dense.loops.push(shapes::new_poly(&dense_ellipse(45.0, 45.0, 16.0, 20.0, 240), true, 1).unwrap());
+    let m_dense = collect_metrics("dense_240_letter", &d_dense, 0.8, 1);
+    assert_eq!(m_dense.envelope_violations, 0);
+    assert_eq!(m_dense.analytic_envelope_violations, 0);
+    assert!(m_dense.max_stepdown_excess_mm <= 0.015, "dense_240 stepdown {}", m_dense.max_stepdown_excess_mm);
+    assert!(m_dense.max_overcut_mm <= 0.01, "dense_240 overcut {}", m_dense.max_overcut_mm);
+    assert!(
+        m_dense.motion_commands < 2200,
+        "240-gon smooth ring letter should simplify well below 2200 commands, got {}",
+        m_dense.motion_commands
+    );
+
+    // 3. Uncapped circle (was 2,385 commands in Phase 5): verify >60% reduction + tight accuracy.
+    let d_circ = fixture_circle_20(None, false);
+    let m_circ = collect_metrics("circle_20_uncapped", &d_circ, 0.5, 1);
+    assert_eq!(m_circ.envelope_violations, 0);
+    assert_eq!(m_circ.analytic_envelope_violations, 0);
+    assert!(m_circ.max_stepdown_excess_mm <= 0.015);
+    assert!(m_circ.max_overcut_mm <= 0.01 && m_circ.max_undercut_mm <= 0.02);
+    assert!(
+        m_circ.motion_commands <= 950,
+        "circle_20_uncapped commands should drop >60% from 2385, got {}",
+        m_circ.motion_commands
+    );
+
+    // 4. Acute star (sharp corners & tips preserved) and dense_polygon_text (zero violations).
+    let d_star = fixture_acute_star();
+    let m_star = collect_metrics("acute_star", &d_star, 0.5, 1);
+    assert_eq!(m_star.envelope_violations, 0);
+    assert_eq!(m_star.analytic_envelope_violations, 0);
+    assert!(m_star.max_stepdown_excess_mm <= 0.015);
+    assert!(m_star.max_overcut_mm <= 0.01 && m_star.max_undercut_mm <= 0.14);
+
+    let d_text = fixture_dense_polygon_text();
+    let m_text = collect_metrics("dense_polygon_text", &d_text, 0.8, 1);
+    assert_eq!(m_text.envelope_violations, 0);
+    assert_eq!(m_text.analytic_envelope_violations, 0);
+    assert!(m_text.max_stepdown_excess_mm <= 0.015);
+    assert!(m_text.max_overcut_mm <= 0.01);
+}
+
+/// Phase 6: verify actual exported G-code across arcs-enabled, arcs-disabled, metric/imperial
+/// rounding, and nonlinear rounded-tip V-bit fallback.
+#[test]
+fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
+    // 1. Arcs-enabled vs arcs-disabled on circle with flat floor (metric AND imperial),
+    //    verifying post-level G2/G3 arc fitting stays active and envelope/stepdown proofs hold.
+    let mut d_noarcs = fixture_circle_20(Some(3.0), true);
+    putiacnc_core::machines::set_prop(
+        d_noarcs.machine.get_or_insert_with(Default::default),
+        "arcs",
+        putiacnc_core::post::PropValue::Bool(false),
+    );
+    let mut d_arcs = d_noarcs.clone();
+    putiacnc_core::machines::set_prop(
+        d_arcs.machine.get_or_insert_with(Default::default),
+        "arcs",
+        putiacnc_core::post::PropValue::Bool(true),
+    );
+    for (unit_label, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
+        let out_noarcs = generate(&d_noarcs, units).unwrap();
+        let out_arcs = generate(&d_arcs, units).unwrap();
+        assert!(
+            out_arcs.lines.iter().any(|l| l.starts_with("G2 ") || l.starts_with("G3 ")),
+            "{unit_label}: arcs-enabled export must still fit G2/G3 arcs after Phase 6 simplification"
+        );
+        assert!(
+            out_arcs.lines.len() < out_noarcs.lines.len(),
+            "{unit_label}: arcs-enabled export ({}) must be shorter than noarcs ({})",
+            out_arcs.lines.len(),
+            out_noarcs.lines.len()
+        );
+        for (label, out) in [("noarcs", &out_noarcs), ("arcs", &out_arcs)] {
+            let rep = evaluate_sharp_vcarve(&d_noarcs, out, 0.5, 0.12, 0.015, 0.02);
+            assert_eq!(rep.envelope_violations, 0, "{unit_label} {label} envelope violations");
+            assert_eq!(rep.analytic_envelope_violations, 0, "{unit_label} {label} analytic violations");
+            assert!(
+                rep.max_stepdown_excess_mm <= 0.02,
+                "{unit_label} {label} stepdown {}",
+                rep.max_stepdown_excess_mm
+            );
+        }
+    }
+
+    // 2. Imperial output rounding on dense_polygon_text (noarcs: strict stepdown + envelope;
+    //    arcs: verifies G2/G3 arc reduction >=25% with zero envelope/analytic violations).
+    let mut d_imp = fixture_dense_polygon_text();
+    let out_imp_noarcs = generate(&d_imp, Units::Imperial).unwrap();
+    let rep_imp_noarcs = evaluate_sharp_vcarve_lines(&d_imp, &out_imp_noarcs.lines, 0.8, 0.20, 0.015, 0.02);
+    assert_eq!(rep_imp_noarcs.envelope_violations, 0, "imperial noarcs envelope violations");
+    assert_eq!(rep_imp_noarcs.analytic_envelope_violations, 0, "imperial noarcs analytic violations");
+    assert!(
+        rep_imp_noarcs.max_stepdown_excess_mm <= 0.02,
+        "imperial noarcs stepdown {}",
+        rep_imp_noarcs.max_stepdown_excess_mm
+    );
+    putiacnc_core::machines::set_prop(
+        d_imp.machine.get_or_insert_with(Default::default),
+        "arcs",
+        putiacnc_core::post::PropValue::Bool(true),
+    );
+    let out_imp_arcs = generate(&d_imp, Units::Imperial).unwrap();
+    let g2g3 = out_imp_arcs.lines.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).count();
+    assert!(g2g3 > 100, "expected G2/G3 arcs on dense_polygon_text, got {g2g3}");
+    assert!(
+        out_imp_arcs.lines.len() <= (6485.0 * 0.75) as usize,
+        "dense_polygon_text with post arc fitting must cut >=25% vs 6485, got {}",
+        out_imp_arcs.lines.len()
+    );
+    let rep_imp_arcs = evaluate_sharp_vcarve_lines(&d_imp, &out_imp_arcs.lines, 0.8, 0.20, 0.015, 0.08);
+    assert_eq!(rep_imp_arcs.envelope_violations, 0, "imperial arcs envelope violations");
+    assert_eq!(rep_imp_arcs.analytic_envelope_violations, 0, "imperial arcs analytic violations");
+
+    // 3. Nonlinear rounded-tip V-bit fallback: deterministic, safe, and uses conservative constant-Z only.
+    let mut d_nl = fixture_circle_20(Some(2.0), false);
+    let v_id = d_nl.ops[0].p.tool.clone();
+    d_nl.tools.iter_mut().find(|t| t.id == v_id).unwrap().tip = 0.4;
+    let out_nl1 = generate(&d_nl, Units::Metric).unwrap();
+    let out_nl2 = generate(&d_nl, Units::Metric).unwrap();
+    assert_eq!(out_nl1.gcode(), out_nl2.gcode(), "nonlinear simplification must be deterministic");
+    assert!(out_nl1.notes.iter().any(|n| n.text.contains("offset paths")));
+    assert!(putiacnc_core::checks::run(&d_nl, &out_nl1).is_empty());
+}
+
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`

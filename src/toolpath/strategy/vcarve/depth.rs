@@ -15,6 +15,7 @@ use super::medial::{Boundary, CutPath};
 use super::route::{
     emit_best_multipass_candidate, emit_stage_tasks, PathRole, SegmentKind, Stage, StageTask, VPath,
 };
+use super::simplify::{simplify_stage_tasks, simplify_vpath, SimplifyConfig};
 use super::stock::{ObstacleChecker, StockEvidence};
 use crate::model::{Machine, ProjectData, Tool};
 use crate::toolpath::oppath::{Cancel, GenError, PathBuilder};
@@ -397,7 +398,15 @@ pub(super) fn emit_depth_plan(
     if medial_graphs.is_empty() && contour_paths.is_empty() && floor_strategies.is_empty() {
         return Ok(());
     }
-    let mut plan = build_depth_plan(contour_paths, boundary, geo, pass_depth, cancel)?;
+    let simp_cfg = SimplifyConfig::default();
+    // Phase 6: simplify constant-Z contour paths (WallPerimeter / OffsetFallback / FloorInterior)
+    // ONCE at their full target depth so every derived VRough level and VFinish pass walks
+    // bit-for-bit identical XY vertices (zero pass-to-pass lateral mismatch).
+    let mut simplified_contours: Vec<VPath> = Vec::with_capacity(contour_paths.len());
+    for vp in contour_paths {
+        simplified_contours.push(simplify_vpath(vp, boundary, geo, pass_depth, &simp_cfg, cancel)?);
+    }
+    let mut plan = build_depth_plan(&simplified_contours, boundary, geo, pass_depth, cancel)?;
     let sharp = geo.cone && geo.rt == 0.0;
 
     // Plan preserved medial graphs directly (streaming roughing subgraphs level-by-level + full finish graph).
@@ -453,10 +462,13 @@ pub(super) fn emit_depth_plan(
     for lvl_tasks in &plan.rough_levels {
         // Phase 4: omit/clip V-bit roughing intervals whose full cone envelope is already
         // proven cleared by committed prior sweeps (e.g. flat-end-mill clearance).
-        let active_tasks = stock.filter_rough_tasks(lvl_tasks, geo, &obs, cancel)?;
+        let mut active_tasks = stock.filter_rough_tasks(lvl_tasks, geo, &obs, cancel)?;
         if active_tasks.is_empty() {
             continue;
         }
+        // Phase 6: bounded deterministic XYZ simplification on medial roughing tasks
+        // (contour tasks were already simplified once at full target depth).
+        simplify_stage_tasks(&mut active_tasks, boundary, geo, pass_depth, &simp_cfg, true, cancel)?;
         emit_stage_tasks(
             b, &active_tasks, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
@@ -475,6 +487,9 @@ pub(super) fn emit_depth_plan(
         }
     }
     if !floor_cands.is_empty() {
+        for cand in &mut floor_cands {
+            simplify_stage_tasks(cand, boundary, geo, pass_depth, &simp_cfg, false, cancel)?;
+        }
         emit_best_multipass_candidate(
             b, &floor_cands, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
@@ -484,6 +499,7 @@ pub(super) fn emit_depth_plan(
 
     // Complete final variable-depth engraving and wall finish is NEVER omitted based on stock.
     if !plan.v_finish.is_empty() {
+        simplify_stage_tasks(&mut plan.v_finish, boundary, geo, pass_depth, &simp_cfg, true, cancel)?;
         emit_stage_tasks(
             b, &plan.v_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
