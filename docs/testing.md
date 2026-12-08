@@ -29,13 +29,13 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   through the engine, which takes the fitter's position from the program's moves only, never from the text of a stop or a tool
   line (the golden case `arc-start-after-stop`); the tests read text into the fitter's items with `arcs::text`. To try a package by hand:
   `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
-- **Machines and the CLI** (`src/machines.rs`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
+- **Machines and the CLI** (`src/machines/`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
   folders, `.putiamachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
   comments, line numbers and CRLF. Nothing from before v0.8.0 is converted, and the tests hold that: an old project
   (`tests/fixtures/old-project/`, two files from history) opens with the note and cannot export until a machine is chosen (in the
-  core, `src/machines.rs`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
+  core, `src/machines/`; in the app, `gui/src/machmgr.rs`; on the command line, `tests/cli.rs`), a config folder with only an old
   `machines.json` starts with the default machine and one note and leaves the file as it is, and an old post value (`""`, `"mach"`,
   `"grblhal"`, none) is refused with its name wherever a machine is read, imported or exported (`src/post/machine.rs`).
 - **The TX-35 package** (`tests/tx35.rs`): `examples/machines/tx35` on `tests/data/tx35_two_tools.project.json`, as the file is
@@ -69,7 +69,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   value the form and the export share, a field read in the app's units, the values kept when the post changes, the form's order),
   `src/post/describe.rs` (the capabilities in one line for the five built-ins and the TX-35, the export window's warnings),
   `src/post/check.rs` (Test post and `--check-post` are one function, `check_machine`), `src/toolnum.rs` (`rack_problems`, the rule
-  `resolve` refuses by), `src/machines.rs` (`tests_4c`: the safe Z of a machine loaded without one, Customise and its question, Reload,
+  `resolve` refuses by), `src/machines/manager.rs` (`tests_4c`: the safe Z of a machine loaded without one, Customise and its question, Reload,
   `post_issues`, `post_difference` and keeping the project's post, the import preview and replacing a machine) and `src/gcodelink.rs` (the
   source map after the summary, a split and a plug piece, numbered, and the line ↔ step link on the TX-35 program). In the app:
   `gui/src/machmgr.rs` (the question and its answers, keeping the project's post, the safe Z, the rack and the post tab reaching the project)
