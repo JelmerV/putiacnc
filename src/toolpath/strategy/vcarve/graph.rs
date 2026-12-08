@@ -1,5 +1,5 @@
 //! Preserved medial-axis graph seam, depth-restricted roughing subgraphs, and
-//! topology-aware traversal optimization (Phase 3).
+//! iterative topology-aware traversal optimization (Phase 3 + Stage A stabilization).
 //!
 //! Private seam aligned with `docs/devlog/toolpath-architecture-followup/spec.md` R2:
 //! retains finite nodes, sampled edges, clearances, target depths and required-vs-transit
@@ -7,9 +7,8 @@
 //! graph connectivity instead of DFS-flattened polylines.
 use super::depth::{rough_depth, split_at_thresholds};
 use super::medial::{Boundary, CutPath};
-use super::route::{estimate_items_time, PathRole, VPath};
-use crate::model::{Machine, Tool};
-use crate::toolpath::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::route::{PathRole, SegmentKind, Stage, StageTask, VPath};
+use crate::toolpath::oppath::{Cancel, GenError};
 use crate::toolpath::ToolGeo;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
@@ -17,6 +16,10 @@ use std::collections::{BinaryHeap, HashMap};
 const EPS: f64 = 1e-6;
 const MAX_CYCLIC_ODD_NODES: usize = 64;
 const MAX_EXACT_DP_ODD_NODES: usize = 14;
+/// Work budget per Dijkstra search; exhaustion falls back safely to validated DFS.
+const MAX_DIJKSTRA_POPS: usize = 250_000;
+/// Cancellation check cadence inside graph loops.
+const CANCEL_STRIDE: usize = 1024;
 
 /// One sampled point along a medial-axis edge.
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +48,32 @@ pub(super) struct AxisEdge {
     pub(super) required_finish: bool,
 }
 
+/// A traversed polyline emitted from a `MedialGraph` with per-segment machining provenance.
+#[derive(Clone, Debug)]
+pub(super) struct GraphRoute {
+    pub(super) points: CutPath,
+    pub(super) seg_kinds: Vec<SegmentKind>,
+}
+
+impl GraphRoute {
+    fn new() -> Self {
+        Self { points: Vec::new(), seg_kinds: Vec::new() }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    fn truncate_points(&mut self, len: usize) {
+        self.points.truncate(len);
+        self.seg_kinds.truncate(len.saturating_sub(1));
+    }
+
+    fn into_vpath(self, stage: Stage) -> VPath {
+        VPath::with_provenance(self.points, self.seg_kinds, PathRole::Medial, stage, true)
+    }
+}
+
 impl AxisEdge {
     /// 3D polyline length of this edge (mm).
     pub(super) fn length_3d(&self) -> f64 {
@@ -70,10 +99,19 @@ impl AxisEdge {
             .collect()
     }
 
-    fn append_to_route(&self, route: &mut CutPath, reversed: bool) {
-        let skip = usize::from(!route.is_empty());
+    fn append_to_route(&self, route: &mut GraphRoute, reversed: bool, kind: SegmentKind) {
+        let skip = usize::from(!route.points.is_empty());
+        let added_pts = self.samples.len().saturating_sub(skip);
+        if added_pts == 0 {
+            return;
+        }
+        let added_segs = if skip == 1 {
+            added_pts
+        } else {
+            added_pts.saturating_sub(1)
+        };
         if reversed {
-            route.extend(
+            route.points.extend(
                 self.samples
                     .iter()
                     .zip(&self.depths_mm)
@@ -82,7 +120,7 @@ impl AxisEdge {
                     .map(|(s, &d)| [s.xy_mm[0], s.xy_mm[1], -d]),
             );
         } else {
-            route.extend(
+            route.points.extend(
                 self.samples
                     .iter()
                     .zip(&self.depths_mm)
@@ -90,6 +128,7 @@ impl AxisEdge {
                     .map(|(s, &d)| [s.xy_mm[0], s.xy_mm[1], -d]),
             );
         }
+        route.seg_kinds.extend(std::iter::repeat_n(kind, added_segs));
     }
 
     fn bytes(&self) -> usize {
@@ -161,19 +200,23 @@ impl MedialGraph {
     /// Construct the depth-restricted roughing subgraph for roughing `level >= 1` (`threshold = level * P`),
     /// splitting edges at exact `k * P` crossings, retaining active component connectivity, and
     /// revalidating every split subsegment against `boundary.permits_cone` and same-centerline axial
-    /// stepdown proof. Returns `None` if any safety proof fails (triggering conservative fallback).
+    /// stepdown proof. Returns `Ok(None)` if any safety proof fails (triggering conservative fallback).
     pub(super) fn roughing_subgraph(
         &self,
         level: usize,
         pass_depth: f64,
         boundary: &Boundary,
         geo: &ToolGeo,
-    ) -> Option<MedialGraph> {
+        cancel: &Cancel,
+    ) -> Result<Option<MedialGraph>, GenError> {
         let threshold = level as f64 * pass_depth;
         let mut nodes = self.nodes.clone();
         let mut edges = Vec::new();
 
-        for edge in &self.edges {
+        for (ei, edge) in self.edges.iter().enumerate() {
+            if ei.is_multiple_of(256) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             if !edge.required_finish {
                 continue;
             }
@@ -181,7 +224,9 @@ impl MedialGraph {
                 continue;
             }
             let raw = edge.to_cut_path();
-            let split = split_at_thresholds(&raw, pass_depth);
+            let Some(split) = split_at_thresholds(&raw, pass_depth, cancel)? else {
+                return Ok(None);
+            };
             if split.len() < 2 {
                 continue;
             }
@@ -189,6 +234,9 @@ impl MedialGraph {
             let mut cur: Option<(bool, Vec<[f64; 3]>)> = None;
 
             for (seg_idx, seg) in split.windows(2).enumerate() {
+                if seg_idx.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
                 let u = seg[0];
                 let v = seg[1];
                 let du = -u[2];
@@ -200,16 +248,20 @@ impl MedialGraph {
                     let prev_u = if level == 1 { 0.0 } else { rough_depth(du, level - 1, pass_depth) };
                     let prev_v = if level == 1 { 0.0 } else { rough_depth(dv, level - 1, pass_depth) };
                     if ru > prev_u + pass_depth + EPS || rv > prev_v + pass_depth + EPS {
-                        return None;
+                        return Ok(None);
                     }
                     if !boundary.permits_cone([u[0], u[1]], [v[0], v[1]], geo.r_at(ru), geo.r_at(rv)) {
-                        return None;
+                        return Ok(None);
                     }
                     let pu = [u[0], u[1], ru];
                     let pv = [v[0], v[1], rv];
                     match &mut cur {
                         Some((_, pts)) => {
-                            if pts.last().is_none_or(|p| (p[0] - pv[0]).abs() > 1e-9 || (p[1] - pv[1]).abs() > 1e-9 || (p[2] - pv[2]).abs() > 1e-9) {
+                            if pts.last().is_none_or(|p| {
+                                (p[0] - pv[0]).abs() > 1e-9
+                                    || (p[1] - pv[1]).abs() > 1e-9
+                                    || (p[2] - pv[2]).abs() > 1e-9
+                            }) {
                                 pts.push(pv);
                             }
                         }
@@ -231,61 +283,77 @@ impl MedialGraph {
             }
         }
 
-        Some(compact_graph(nodes, edges))
+        Ok(Some(compact_graph(nodes, edges)))
     }
 
     /// Constructively verify that after `levels` roughing levels, every split subsegment of
     /// every required edge obeys `d_f <= prior_rough + pass_depth + EPS`.
-    pub(super) fn verify_final_axial_proof(&self, levels: usize, pass_depth: f64) -> bool {
-        for edge in &self.edges {
+    pub(super) fn verify_final_axial_proof(
+        &self,
+        levels: usize,
+        pass_depth: f64,
+        cancel: &Cancel,
+    ) -> Result<bool, GenError> {
+        for (ei, edge) in self.edges.iter().enumerate() {
+            if ei.is_multiple_of(256) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             if !edge.required_finish {
                 continue;
             }
             let raw = edge.to_cut_path();
-            let split = split_at_thresholds(&raw, pass_depth);
+            let Some(split) = split_at_thresholds(&raw, pass_depth, cancel)? else {
+                return Ok(false);
+            };
             for seg in split.windows(2) {
                 let du = -seg[0][2];
                 let dv = -seg[1][2];
                 let prior_u = if levels == 0 { 0.0 } else { rough_depth(du, levels, pass_depth) };
                 let prior_v = if levels == 0 { 0.0 } else { rough_depth(dv, levels, pass_depth) };
                 if du > prior_u + pass_depth + EPS || dv > prior_v + pass_depth + EPS {
-                    return false;
+                    return Ok(false);
                 }
             }
         }
-        true
+        Ok(true)
     }
 
-    /// Convert this graph into one optimized `VPath` per connected component of required edges,
-    /// comparing the topology-optimized traversal against the validated DFS baseline using the
-    /// exact machine-time model (`estimate_items_time`) and retaining the cheaper equally-safe route.
-    pub(super) fn plan_paths(
+    /// Convert this graph into one bounded `StageTask` per connected component of required edges,
+    /// preserving per-segment machining provenance and retaining both the topology-optimized
+    /// traversal and the validated DFS baseline for complete-plan selection in `route.rs`.
+    pub(super) fn plan_stage_tasks(
         &self,
-        tool: &Tool,
-        machine: &Machine,
-        z0: f64,
+        stage: Stage,
         cancel: &Cancel,
-    ) -> Result<Vec<VPath>, GenError> {
-        let components = required_components(self);
+    ) -> Result<Vec<StageTask>, GenError> {
+        let primary_kind = match stage {
+            Stage::VRough(_) | Stage::FlatRough => SegmentKind::Roughing,
+            Stage::FloorFinish => SegmentKind::RequiredFinish,
+            Stage::VFinish => SegmentKind::RequiredEngraving,
+        };
+        let components = required_components(self, cancel)?;
         let mut out = Vec::with_capacity(components.len());
         for comp in components {
             if cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            let dfs_route = dfs_component_route(self, &comp);
-            let opt_route = optimize_component_route(self, &comp, cancel)?;
-            let chosen = match (opt_route, dfs_route) {
-                (Some(opt), Some(dfs)) => {
-                    let t_opt = best_route_time_min(&opt, tool, machine, z0);
-                    let t_dfs = best_route_time_min(&dfs, tool, machine, z0);
-                    if t_opt + 1e-9 < t_dfs { opt } else { dfs }
+            let dfs_route = dfs_component_route(self, &comp, primary_kind, cancel)?;
+            let opt_route = optimize_component_route(self, &comp, primary_kind, cancel)?;
+            match (opt_route, dfs_route) {
+                (Some(opt), Some(dfs)) if opt.points.len() >= 2 && dfs.points.len() >= 2 => {
+                    if opt.points == dfs.points {
+                        out.push(StageTask::single(opt.into_vpath(stage)));
+                    } else {
+                        out.push(StageTask::with_baseline(opt.into_vpath(stage), dfs.into_vpath(stage)));
+                    }
                 }
-                (Some(opt), None) => opt,
-                (None, Some(dfs)) => dfs,
-                (None, None) => continue,
-            };
-            if chosen.len() >= 2 {
-                out.push(VPath::with_role(chosen, PathRole::Medial, true));
+                (Some(opt), _) if opt.points.len() >= 2 => {
+                    out.push(StageTask::single(opt.into_vpath(stage)));
+                }
+                (_, Some(dfs)) if dfs.points.len() >= 2 => {
+                    out.push(StageTask::single(dfs.into_vpath(stage)));
+                }
+                _ => {}
             }
         }
         Ok(out)
@@ -357,10 +425,13 @@ struct RequiredComponent {
     all_edges: Vec<usize>,
 }
 
-fn required_components(graph: &MedialGraph) -> Vec<RequiredComponent> {
+fn required_components(graph: &MedialGraph, cancel: &Cancel) -> Result<Vec<RequiredComponent>, GenError> {
     let n = graph.nodes.len();
     let mut req_adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
     for (ei, e) in graph.edges.iter().enumerate() {
+        if ei.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         if e.required_finish {
             req_adj[e.from].push((ei, e.to));
             req_adj[e.to].push((ei, e.from));
@@ -368,6 +439,7 @@ fn required_components(graph: &MedialGraph) -> Vec<RequiredComponent> {
     }
     let mut comp_of = vec![usize::MAX; n];
     let mut components = Vec::new();
+    let mut steps = 0usize;
     for start in 0..n {
         if req_adj[start].is_empty() || comp_of[start] != usize::MAX {
             continue;
@@ -377,6 +449,10 @@ fn required_components(graph: &MedialGraph) -> Vec<RequiredComponent> {
         comp_of[start] = cid;
         let mut nodes = Vec::new();
         while let Some(u) = stack.pop() {
+            steps += 1;
+            if steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             nodes.push(u);
             for &(_, v) in &req_adj[u] {
                 if comp_of[v] == usize::MAX {
@@ -402,14 +478,19 @@ fn required_components(graph: &MedialGraph) -> Vec<RequiredComponent> {
             }
         }
     }
-    components
+    Ok(components)
 }
 
 /// Validated deterministic DFS baseline matching `medial.rs` (degree-1 roots first, backtrack on dead ends,
-/// truncate trailing return moves after the last newly-covered edge).
-fn dfs_component_route(graph: &MedialGraph, comp: &RequiredComponent) -> Option<CutPath> {
+/// truncate trailing return moves after the last newly-covered edge), preserving per-segment provenance.
+fn dfs_component_route(
+    graph: &MedialGraph,
+    comp: &RequiredComponent,
+    primary_kind: SegmentKind,
+    cancel: &Cancel,
+) -> Result<Option<GraphRoute>, GenError> {
     if comp.req_edges.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut local_idx: HashMap<usize, usize> = HashMap::with_capacity(comp.nodes.len());
     for (i, &u) in comp.nodes.iter().enumerate() {
@@ -429,42 +510,48 @@ fn dfs_component_route(graph: &MedialGraph, comp: &RequiredComponent) -> Option<
     let start = roots[0];
 
     let mut used = vec![false; graph.edges.len()];
-    let mut route = Vec::new();
+    let mut route = GraphRoute::new();
     let mut last_cut = 0usize;
     let mut stack = Vec::new();
     let mut node = start;
+    let mut steps = 0usize;
     loop {
+        steps += 1;
+        if steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         if let Some((ei, next, rev)) = adj[node].pop() {
             if used[ei] {
                 continue;
             }
             used[ei] = true;
-            graph.edges[ei].append_to_route(&mut route, rev);
-            last_cut = route.len();
+            graph.edges[ei].append_to_route(&mut route, rev, primary_kind);
+            last_cut = route.points.len();
             stack.push((node, ei, rev));
             node = next;
         } else if let Some((prev, ei, rev)) = stack.pop() {
-            graph.edges[ei].append_to_route(&mut route, !rev);
+            graph.edges[ei].append_to_route(&mut route, !rev, SegmentKind::RepeatedTraversal);
             node = prev;
         } else {
             break;
         }
     }
-    route.truncate(last_cut);
-    (!route.is_empty()).then_some(route)
+    route.truncate_points(last_cut);
+    Ok((!route.is_empty()).then_some(route))
 }
 
 /// Topology-aware route optimizer for one connected required component:
-/// - Acyclic tree (`E == V - 1`): exact weighted diameter (`2*sum(w) - weighted_diameter`).
+/// - Acyclic tree (`E == V - 1`): exact iterative O(V) weighted diameter (`2*sum(w) - weighted_diameter`).
 /// - Eulerian (`0` odd nodes) or semi-Eulerian (`2` odd nodes): deterministic Hierholzer (`0` repeats).
 /// - General cyclic (`>= 4` odd nodes): bounded deterministic Open Route Inspection (exact bitmask
 ///   DP matching for `<= 14` odd nodes, greedy nearest-odd dropping heaviest pair for `16..=64` odd
-///   nodes) using shortest paths over required + transit edges, then Hierholzer.
+///   nodes) using budgeted Dijkstra shortest paths over required + transit edges, then Hierholzer.
 fn optimize_component_route(
     graph: &MedialGraph,
     comp: &RequiredComponent,
+    primary_kind: SegmentKind,
     cancel: &Cancel,
-) -> Result<Option<CutPath>, GenError> {
+) -> Result<Option<GraphRoute>, GenError> {
     if comp.req_edges.is_empty() {
         return Ok(None);
     }
@@ -478,7 +565,7 @@ fn optimize_component_route(
     // Check if the required edges form a tree (connected, E == V - 1, no self-loops).
     let has_self_loop = comp.req_edges.iter().any(|&ei| graph.edges[ei].from == graph.edges[ei].to);
     if !has_self_loop && e_count + 1 == v_count {
-        return Ok(Some(tree_diameter_route(graph, comp, &local_idx)));
+        return Ok(Some(tree_diameter_route(graph, comp, &local_idx, primary_kind, cancel)?));
     }
 
     // Count required degrees to find odd-degree vertices.
@@ -492,7 +579,7 @@ fn optimize_component_route(
 
     if odd.is_empty() || odd.len() == 2 {
         let start = odd.first().copied().unwrap_or(0);
-        return Ok(hierholzer_route(graph, &local_idx, v_count, &comp.req_edges, &[], start));
+        return hierholzer_route(graph, &local_idx, v_count, &comp.req_edges, &[], start, primary_kind, cancel);
     }
 
     if odd.len() > MAX_CYCLIC_ODD_NODES {
@@ -518,7 +605,10 @@ fn optimize_component_route(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let (dists, parents) = dijkstra(&all_adj, odd[i]);
+        let Some((dists, parents)) = dijkstra(&all_adj, odd[i], cancel)? else {
+            // Dijkstra work budget exceeded: fall back conservatively to validated DFS.
+            return Ok(None);
+        };
         for j in (i + 1)..k {
             let target = odd[j];
             if !dists[target].is_finite() {
@@ -536,23 +626,43 @@ fn optimize_component_route(
     let (unpaired_start, pairs) = if k <= MAX_EXACT_DP_ODD_NODES {
         exact_open_matching(&dist_mat, cancel)?
     } else {
-        greedy_open_matching(&dist_mat)
+        greedy_open_matching(&dist_mat, cancel)?
     };
 
     let mut transit_edges = Vec::new();
     for (i, j) in pairs {
         transit_edges.extend_from_slice(&sp_edges[i][j]);
     }
-    Ok(hierholzer_route(graph, &local_idx, v_count, &comp.req_edges, &transit_edges, odd[unpaired_start]))
+    hierholzer_route(
+        graph,
+        &local_idx,
+        v_count,
+        &comp.req_edges,
+        &transit_edges,
+        odd[unpaired_start],
+        primary_kind,
+        cancel,
+    )
 }
 
-/// Exact O(V) weighted-diameter open edge-covering route for a tree component.
-/// Under symmetric edge weights, achieves exact cost `2 * sum(w(e)) - weighted_diameter`.
+/// Iterative stack frame for off-spine subtree emission in `tree_diameter_route`.
+enum TreeEmitStep {
+    EnterNode { node: usize, parent: usize },
+    EnterEdge { ei: usize, rev: bool },
+    ExitEdge { ei: usize, rev: bool },
+}
+
+/// Exact iterative O(V) weighted-diameter open edge-covering route for a tree component.
+/// Replaces recursive subtree-weight calculation and recursive emission with a single
+/// iterative post-order pass and an explicit traversal stack (zero stack-overflow risk).
+/// Under symmetric edge weights, attains exact cost `2 * sum(w(e)) - weighted_diameter`.
 fn tree_diameter_route(
     graph: &MedialGraph,
     comp: &RequiredComponent,
     local_idx: &HashMap<usize, usize>,
-) -> CutPath {
+    primary_kind: SegmentKind,
+    cancel: &Cancel,
+) -> Result<GraphRoute, GenError> {
     let v_count = comp.nodes.len();
     let mut adj: Vec<Vec<(usize, usize, bool, f64)>> = vec![Vec::new(); v_count];
     for &ei in &comp.req_edges {
@@ -565,15 +675,20 @@ fn tree_diameter_route(
     }
 
     type TreeParent = Option<(usize, usize, bool)>;
-    // Two-pass DFS to find the exact weighted diameter path `(u_star -> ... -> v_star)`.
-    let farthest = |src: usize| -> (usize, Vec<TreeParent>) {
+    // Two-pass iterative DFS to find the exact weighted diameter path `(u_star -> ... -> v_star)`.
+    let farthest = |src: usize| -> Result<(usize, Vec<TreeParent>), GenError> {
         let mut dist = vec![f64::NEG_INFINITY; v_count];
         let mut parent: Vec<TreeParent> = vec![None; v_count];
         dist[src] = 0.0;
         let mut stack = vec![src];
         let mut best_u = src;
         let mut best_d = 0.0;
+        let mut steps = 0usize;
         while let Some(u) = stack.pop() {
+            steps += 1;
+            if steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             let du = dist[u];
             if du > best_d + 1e-12 || ((du - best_d).abs() <= 1e-12 && u < best_u) {
                 best_d = du;
@@ -587,11 +702,11 @@ fn tree_diameter_route(
                 }
             }
         }
-        (best_u, parent)
+        Ok((best_u, parent))
     };
 
-    let (u_star, _) = farthest(0);
-    let (v_star, parent) = farthest(u_star);
+    let (u_star, _) = farthest(0)?;
+    let (v_star, parent) = farthest(u_star)?;
 
     // Reconstruct spine from u_star to v_star.
     let mut spine_nodes = vec![v_star];
@@ -609,56 +724,102 @@ fn tree_diameter_route(
     spine_nodes.reverse();
     spine_edges.reverse();
 
-    // Compute subtree weight for deterministic off-spine branch ordering.
-    fn subtree_weight(
-        u: usize,
-        parent: usize,
-        adj: &[Vec<(usize, usize, bool, f64)>],
-        on_spine: &[bool],
-    ) -> f64 {
-        let mut total = 0.0;
-        for &(v, _, _, w) in &adj[u] {
-            if v != parent && !on_spine[v] {
-                total += w + subtree_weight(v, u, adj, on_spine);
+    // Single iterative O(V) post-order computation of off-spine subtree weights.
+    let mut sub_weight = vec![0.0_f64; v_count];
+    let mut post_order: Vec<(usize, usize, f64)> = Vec::with_capacity(v_count);
+    let mut disc_stack: Vec<(usize, usize)> = Vec::new();
+    let mut steps = 0usize;
+    for &spine_u in &spine_nodes {
+        for &(v, _, _, w) in &adj[spine_u] {
+            if !on_spine[v] {
+                post_order.push((v, spine_u, w));
+                disc_stack.push((v, spine_u));
             }
         }
-        total
+        while let Some((u, p)) = disc_stack.pop() {
+            steps += 1;
+            if steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
+            for &(v, _, _, w) in &adj[u] {
+                if v != p && !on_spine[v] {
+                    post_order.push((v, u, w));
+                    disc_stack.push((v, u));
+                }
+            }
+        }
     }
-
-    // Recursively traverse an off-spine subtree out and back to `u`.
-    fn emit_subtree(
-        u: usize,
-        parent: usize,
-        graph: &MedialGraph,
-        adj: &[Vec<(usize, usize, bool, f64)>],
-        on_spine: &[bool],
-        route: &mut CutPath,
-    ) {
-        let mut children: Vec<(f64, usize, usize, bool)> = adj[u]
-            .iter()
-            .filter(|&&(v, _, _, _)| v != parent && !on_spine[v])
-            .map(|&(v, ei, rev, w)| (w + subtree_weight(v, u, adj, on_spine), ei, v, rev))
-            .collect();
-        children.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-        for (_, ei, v, rev) in children {
-            graph.edges[ei].append_to_route(route, rev);
-            emit_subtree(v, u, graph, adj, on_spine, route);
-            graph.edges[ei].append_to_route(route, !rev);
+    for (idx, &(child, par, w)) in post_order.iter().enumerate().rev() {
+        if idx.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        if !on_spine[par] {
+            sub_weight[par] += w + sub_weight[child];
         }
     }
 
-    let mut route = Vec::new();
+    // Iterative explicit-stack emission of off-spine subtrees (sorted deterministically by
+    // `(edge_weight + subtree_weight, edge_index)`) and single-pass traversal of the spine.
+    let mut route = GraphRoute::new();
+    let mut visited_req = vec![false; graph.edges.len()];
+    let mut emit_stack: Vec<TreeEmitStep> = Vec::new();
+    let mut children: Vec<(f64, usize, usize, bool)> = Vec::new();
+    let mut emit_steps = 0usize;
+
     for (idx, &u) in spine_nodes.iter().enumerate() {
-        emit_subtree(u, usize::MAX, graph, &adj, &on_spine, &mut route);
+        emit_stack.push(TreeEmitStep::EnterNode { node: u, parent: usize::MAX });
+        while let Some(step) = emit_stack.pop() {
+            emit_steps += 1;
+            if emit_steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
+            match step {
+                TreeEmitStep::EnterEdge { ei, rev } => {
+                    let kind = if !visited_req[ei] {
+                        visited_req[ei] = true;
+                        primary_kind
+                    } else {
+                        SegmentKind::RepeatedTraversal
+                    };
+                    graph.edges[ei].append_to_route(&mut route, rev, kind);
+                }
+                TreeEmitStep::ExitEdge { ei, rev } => {
+                    graph.edges[ei].append_to_route(&mut route, rev, SegmentKind::RepeatedTraversal);
+                }
+                TreeEmitStep::EnterNode { node, parent: par } => {
+                    children.clear();
+                    for &(v, ei, rev, w) in &adj[node] {
+                        if v != par && !on_spine[v] {
+                            children.push((w + sub_weight[v], ei, v, rev));
+                        }
+                    }
+                    children.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+                    // Push in reverse order so LIFO stack visits smallest `(weight, ei)` first.
+                    for &(_, ei, v, rev) in children.iter().rev() {
+                        emit_stack.push(TreeEmitStep::ExitEdge { ei, rev: !rev });
+                        emit_stack.push(TreeEmitStep::EnterNode { node: v, parent: node });
+                        emit_stack.push(TreeEmitStep::EnterEdge { ei, rev });
+                    }
+                }
+            }
+        }
         if idx < spine_edges.len() {
             let (ei, rev) = spine_edges[idx];
-            graph.edges[ei].append_to_route(&mut route, rev);
+            let kind = if !visited_req[ei] {
+                visited_req[ei] = true;
+                primary_kind
+            } else {
+                SegmentKind::RepeatedTraversal
+            };
+            graph.edges[ei].append_to_route(&mut route, rev, kind);
         }
     }
-    route
+    Ok(route)
 }
 
-/// Deterministic Hierholzer trail over `req_edges` + `transit_edges` starting at `start`.
+/// Deterministic Hierholzer trail over `req_edges` + `transit_edges` starting at `start`,
+/// preserving per-segment provenance (`primary_kind`, `RepeatedTraversal`, `OptionalTransit`).
+#[allow(clippy::too_many_arguments)]
 fn hierholzer_route(
     graph: &MedialGraph,
     local_idx: &HashMap<usize, usize>,
@@ -666,10 +827,12 @@ fn hierholzer_route(
     req_edges: &[usize],
     transit_edges: &[usize],
     start: usize,
-) -> Option<CutPath> {
+    primary_kind: SegmentKind,
+    cancel: &Cancel,
+) -> Result<Option<GraphRoute>, GenError> {
     let total_m = req_edges.len() + transit_edges.len();
     if total_m == 0 {
-        return None;
+        return Ok(None);
     }
     // Each multigraph edge has a unique id `mid in 0..total_m` pointing to `graph.edges[ei]`.
     let mut adj: Vec<Vec<(usize, usize, usize, bool)>> = vec![Vec::new(); v_count];
@@ -690,8 +853,13 @@ fn hierholzer_route(
     let mut used = vec![false; total_m];
     let mut node_stack: Vec<(usize, Option<(usize, bool)>)> = vec![(start, None)];
     let mut trail_edges: Vec<(usize, bool)> = Vec::with_capacity(total_m);
+    let mut steps = 0usize;
 
     while let Some(&(u, _)) = node_stack.last() {
+        steps += 1;
+        if steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let mut stepped = false;
         while let Some((m, v, ei, rev)) = adj[u].pop() {
             if !used[m] {
@@ -710,13 +878,23 @@ fn hierholzer_route(
     }
     trail_edges.reverse();
     if trail_edges.len() != total_m {
-        return None;
+        return Ok(None);
     }
-    let mut route = Vec::new();
+    let mut route = GraphRoute::new();
+    let mut visited_req = vec![false; graph.edges.len()];
     for (ei, rev) in trail_edges {
-        graph.edges[ei].append_to_route(&mut route, rev);
+        let edge = &graph.edges[ei];
+        let kind = if !edge.required_finish {
+            SegmentKind::OptionalTransit
+        } else if !visited_req[ei] {
+            visited_req[ei] = true;
+            primary_kind
+        } else {
+            SegmentKind::RepeatedTraversal
+        };
+        edge.append_to_route(&mut route, rev, kind);
     }
-    (!route.is_empty()).then_some(route)
+    Ok((!route.is_empty()).then_some(route))
 }
 
 #[derive(Clone, Copy)]
@@ -741,17 +919,28 @@ impl Ord for HeapItem {
     }
 }
 
+type DijkstraResult = (Vec<f64>, Vec<Option<(usize, usize)>>);
+
 fn dijkstra(
     adj: &[Vec<(usize, usize, f64)>],
     src: usize,
-) -> (Vec<f64>, Vec<Option<(usize, usize)>>) {
+    cancel: &Cancel,
+) -> Result<Option<DijkstraResult>, GenError> {
     let n = adj.len();
     let mut dist = vec![f64::INFINITY; n];
     let mut parent = vec![None; n];
     dist[src] = 0.0;
     let mut heap = BinaryHeap::new();
     heap.push(HeapItem { dist: 0.0, node: src });
+    let mut pops = 0usize;
     while let Some(HeapItem { dist: d, node: u }) = heap.pop() {
+        pops += 1;
+        if pops > MAX_DIJKSTRA_POPS {
+            return Ok(None);
+        }
+        if pops.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         if d > dist[u] + 1e-12 {
             continue;
         }
@@ -764,7 +953,7 @@ fn dijkstra(
             }
         }
     }
-    (dist, parent)
+    Ok(Some((dist, parent)))
 }
 
 fn reconstruct_edge_path(parent: &[Option<(usize, usize)>], src: usize, dst: usize) -> Vec<usize> {
@@ -797,7 +986,7 @@ fn exact_open_matching(
         if mask.count_ones() % 2 != 0 {
             continue;
         }
-        if mask.is_multiple_of(1024) && cancel.is_cancelled() {
+        if mask.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
         let i = mask.trailing_zeros() as usize;
@@ -842,11 +1031,17 @@ fn exact_open_matching(
 
 /// Deterministic bounded greedy matching for `16 <= k <= 64` odd vertices:
 /// pairs closest odd vertices iteratively, then drops the heaviest matched pair so 2 remain unpaired.
-fn greedy_open_matching(dist: &[Vec<f64>]) -> (usize, Vec<(usize, usize)>) {
+fn greedy_open_matching(
+    dist: &[Vec<f64>],
+    cancel: &Cancel,
+) -> Result<(usize, Vec<(usize, usize)>), GenError> {
     let k = dist.len();
     let mut used = vec![false; k];
     let mut pairs: Vec<(usize, usize, f64)> = Vec::with_capacity(k / 2);
     for _ in 0..(k / 2) {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let mut best = (0usize, 1usize, f64::INFINITY);
         for i in 0..k {
             if used[i] {
@@ -869,41 +1064,14 @@ fn greedy_open_matching(dist: &[Vec<f64>]) -> (usize, Vec<(usize, usize)>) {
         .max_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then_with(|| b.0.cmp(&a.0)))
         .map_or(0, |(idx, _)| idx);
     let dropped = pairs.remove(drop_idx);
-    (dropped.0, pairs.into_iter().map(|(a, b, _)| (a, b)).collect())
-}
-
-/// Evaluate the faster orientation (forward vs reversed) of a single route under the exact
-/// `motion::retime` + `cap_speed` machine model.
-fn best_route_time_min(pts: &[[f64; 3]], tool: &Tool, machine: &Machine, z0: f64) -> f64 {
-    if pts.len() < 2 {
-        return 0.0;
-    }
-    let eval_dir = |rev: bool| -> f64 {
-        let at = |i: usize| pts[if rev { pts.len() - 1 - i } else { i }];
-        let p0 = at(0);
-        let start = [p0[0], p0[1], z0 + p0[2]];
-        let mut b = PathBuilder::new(0, start);
-        for i in 1..pts.len() {
-            let [px, py, pz] = at(i);
-            let z = z0 + pz;
-            let dz = b.cur[2] - z;
-            let len = (px - b.cur[0]).hypot(py - b.cur[1]).hypot(dz);
-            let feed = if dz > 0.0 {
-                tool.feed.min(tool.plunge * len / dz)
-            } else {
-                tool.feed
-            };
-            b.feed(Some(px), Some(py), Some(z), feed, MoveKind::Cut);
-        }
-        estimate_items_time(&b.items, start, machine)
-    };
-    eval_dir(false).min(eval_dir(true))
+    Ok((dropped.0, pairs.into_iter().map(|(a, b, _)| (a, b)).collect()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::clip::Path;
+    use crate::model::{Machine, Tool};
     use crate::toolpath::geom::S;
 
     fn mk_edge(nodes: &[AxisNode], from: usize, to: usize, da: f64, db: f64, req: bool) -> AxisEdge {
@@ -966,15 +1134,15 @@ mod tests {
         (t, geo, m)
     }
 
-    fn covers_all_required_edges(graph: &MedialGraph, paths: &[VPath]) -> bool {
+    fn covers_all_required_edges(graph: &MedialGraph, tasks: &[StageTask]) -> bool {
         let seg_match = |a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]| {
             ((a[0] - p[0]).hypot(a[1] - p[1]) < 1e-4 && (b[0] - q[0]).hypot(b[1] - q[1]) < 1e-4)
                 || ((a[0] - q[0]).hypot(a[1] - q[1]) < 1e-4 && (b[0] - p[0]).hypot(b[1] - p[1]) < 1e-4)
         };
         for e in graph.edges.iter().filter(|e| e.required_finish) {
             for w in e.samples.windows(2) {
-                let found = paths.iter().any(|vp| {
-                    vp.points.windows(2).any(|pw| {
+                let found = tasks.iter().any(|t| {
+                    t.primary.points.windows(2).any(|pw| {
                         seg_match(w[0].xy_mm, w[1].xy_mm, [pw[0][0], pw[0][1]], [pw[1][0], pw[1][1]])
                     })
                 });
@@ -988,11 +1156,6 @@ mod tests {
 
     #[test]
     fn synthetic_weighted_tree_attains_exact_2l_minus_diameter() {
-        // Asymmetric branching tree (flat depth 2.0 so 3D weight == XY length):
-        // Edges: 0(0,0)-1(10,0) [10], 1(10,0)-2(90,0) [80], 2(90,0)-3(100,0) [10],
-        //        1(10,0)-4(10,8) [8], 2(90,0)-5(90,12) [12], 2(90,0)-6(90,-6) [6].
-        // Total edge weight L = 126. True weighted diameter is 0->1->2->5 = 10 + 80 + 12 = 102.
-        // Exact optimal open edge-covering length = 2*L - diameter = 252 - 102 = 150.
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [10.0, 0.0] },
@@ -1012,23 +1175,83 @@ mod tests {
         ];
         let g = MedialGraph { nodes, edges };
         assert!(g.validate());
-        let comps = required_components(&g);
-        assert_eq!(comps.len(), 1);
         let cancel = Cancel::never();
-        let opt = optimize_component_route(&g, &comps[0], &cancel).unwrap().unwrap();
-        let opt_len = route_length_3d(&opt);
+        let comps = required_components(&g, &cancel).unwrap();
+        assert_eq!(comps.len(), 1);
+        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel).unwrap().unwrap();
+        let opt_len = route_length_3d(&opt.points);
         let total_w: f64 = g.edges.iter().map(AxisEdge::length_3d).sum();
         let expected = 2.0 * total_w - 102.0;
         assert!((opt_len - expected).abs() < 1e-6, "tree route {opt_len:.6} != exact 2L - diameter {expected:.6}");
-        assert!(covers_all_required_edges(&g, &[VPath::with_role(opt, PathRole::Medial, true)]));
+        // Provenance: 6 required edges traversed once as RequiredEngraving + 3 off-spine returns as RepeatedTraversal.
+        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(), 6);
+        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RepeatedTraversal).count(), 3);
+        assert!(covers_all_required_edges(&g, &[StageTask::single(opt.into_vpath(Stage::VFinish))]));
+    }
+
+    #[test]
+    fn large_deeply_branched_trees_stay_iterative_deterministic_and_cancellable() {
+        // 1. Deep chain of 15,000 nodes with a 6,000-node off-spine side chain at the midpoint.
+        //    Recursive subtree_weight / emit_subtree would stack-overflow AND take O(V^2).
+        let spine_n = 15_000usize;
+        let branch_n = 6_000usize;
+        let mut nodes = Vec::with_capacity(spine_n + branch_n);
+        let mut edges = Vec::with_capacity(spine_n + branch_n);
+        for i in 0..spine_n {
+            nodes.push(AxisNode { xy_mm: [i as f64, 0.0] });
+            if i > 0 {
+                edges.push(mk_edge(&nodes, i - 1, i, 2.0, 2.0, true));
+            }
+        }
+        let mid = spine_n / 2;
+        for j in 0..branch_n {
+            let id = nodes.len();
+            nodes.push(AxisNode { xy_mm: [mid as f64, (j + 1) as f64] });
+            let parent = if j == 0 { mid } else { id - 1 };
+            edges.push(mk_edge(&nodes, parent, id, 2.0, 2.0, true));
+        }
+        let g = MedialGraph { nodes, edges };
+        assert!(g.validate());
+        let cancel = Cancel::never();
+        let tasks1 = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        let tasks2 = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert_eq!(tasks1.len(), 1);
+        assert_eq!(tasks1[0].primary.points, tasks2[0].primary.points, "large tree output must be deterministic");
+        // Diameter is spine (14,999), off-spine branch (6,000) traversed out & back -> 14,999 + 12,000 = 26,999!
+        let got_len = route_length_3d(&tasks1[0].primary.points);
+        let expected_len = (spine_n - 1) as f64 + 2.0 * branch_n as f64;
+        assert!((got_len - expected_len).abs() < 1e-4, "got {got_len:.2} != expected {expected_len:.2}");
+
+        // 2. Deeply branched binary-like tree (4,095 nodes, depth 12).
+        let mut bnodes = Vec::with_capacity(4095);
+        let mut bedges = Vec::with_capacity(4094);
+        for i in 0..4095usize {
+            let depth = (usize::BITS - (i + 1).leading_zeros() - 1) as f64;
+            let offset = (i + 1 - (1usize << (depth as u32))) as f64;
+            bnodes.push(AxisNode { xy_mm: [offset * 2.0, depth * 5.0] });
+            if i > 0 {
+                bedges.push(mk_edge(&bnodes, (i - 1) / 2, i, 1.5, 1.5, true));
+            }
+        }
+        let bg = MedialGraph { nodes: bnodes, edges: bedges };
+        assert!(bg.validate());
+        let btasks = bg.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert_eq!(btasks.len(), 1);
+        assert_eq!(
+            btasks[0].primary.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(),
+            4094,
+            "all 4,094 required edges must appear as RequiredEngraving once"
+        );
+
+        // 3. Cancellation inside large graph traversal aborts cleanly.
+        let cancelled = Cancel::new();
+        cancelled.cancel();
+        assert_eq!(g.plan_stage_tasks(Stage::VFinish, &cancelled).err(), Some(GenError::Cancelled));
     }
 
     #[test]
     fn euler_cycle_and_semi_euler_cover_all_edges_with_zero_repeats() {
-        let (tool, _, machine) = test_tool_and_machine();
         let cancel = Cancel::never();
-
-        // 0 odd nodes: 4-cycle (square of side 20, total L = 80).
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [20.0, 0.0] },
@@ -1042,28 +1265,24 @@ mod tests {
             mk_edge(&nodes, 3, 0, 2.0, 2.0, true),
         ];
         let g = MedialGraph { nodes, edges };
-        let paths = g.plan_paths(&tool, &machine, 0.0, &cancel).unwrap();
-        assert_eq!(paths.len(), 1);
-        assert!((route_length_3d(&paths[0].points) - 80.0).abs() < 1e-6);
-        assert!(covers_all_required_edges(&g, &paths));
+        let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert!((route_length_3d(&tasks[0].primary.points) - 80.0).abs() < 1e-6);
+        assert!(tasks[0].primary.seg_kinds.iter().all(|&k| k == SegmentKind::RequiredEngraving));
+        assert!(covers_all_required_edges(&g, &tasks));
 
-        // 2 odd nodes: 4-cycle + diagonal (0-2, len 20*sqrt(2)). Total L = 80 + 28.28427...
         let mut g2 = g.clone();
         g2.edges.push(mk_edge(&g2.nodes, 0, 2, 2.0, 2.0, true));
-        let paths2 = g2.plan_paths(&tool, &machine, 0.0, &cancel).unwrap();
-        assert_eq!(paths2.len(), 1);
+        let tasks2 = g2.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert_eq!(tasks2.len(), 1);
         let expected2: f64 = g2.edges.iter().map(AxisEdge::length_3d).sum();
-        assert!((route_length_3d(&paths2[0].points) - expected2).abs() < 1e-6);
-        assert!(covers_all_required_edges(&g2, &paths2));
+        assert!((route_length_3d(&tasks2[0].primary.points) - expected2).abs() < 1e-6);
+        assert!(covers_all_required_edges(&g2, &tasks2));
     }
 
     #[test]
-    fn cyclic_graph_with_odd_nodes_uses_optimal_open_route_inspection() {
-        let (tool, _, machine) = test_tool_and_machine();
+    fn cyclic_graph_with_odd_nodes_and_optional_transit_preserves_provenance() {
         let cancel = Cancel::never();
-        // Square 0-1-2-3 (side 30) with 4 short corner whiskers (len 5 each):
-        // corners (deg 3) + tips (deg 1) = 8 odd nodes. Optimal Open Chinese Postman pairs
-        // 3 whisker pairs (3 * 5 = 15) and leaves 1 corner+tip unpaired -> total = 140 + 15 = 155!
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [30.0, 0.0] },
@@ -1083,19 +1302,22 @@ mod tests {
             mk_edge(&nodes, 1, 5, 2.0, 2.0, true),
             mk_edge(&nodes, 2, 6, 2.0, 2.0, true),
             mk_edge(&nodes, 3, 7, 2.0, 2.0, true),
+            // Optional transit diagonal (not a required cut)
+            mk_edge(&nodes, 0, 2, 2.0, 2.0, false),
         ];
         let g = MedialGraph { nodes, edges };
-        let comps = required_components(&g);
-        let opt = optimize_component_route(&g, &comps[0], &cancel).unwrap().unwrap();
-        let opt_len = route_length_3d(&opt);
+        let comps = required_components(&g, &cancel).unwrap();
+        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel).unwrap().unwrap();
+        let opt_len = route_length_3d(&opt.points);
         assert!((opt_len - 155.0).abs() < 1e-6, "expected optimal open postman length 155.0, got {opt_len:.3}");
-        let paths = g.plan_paths(&tool, &machine, 0.0, &cancel).unwrap();
-        assert!(covers_all_required_edges(&g, &paths));
+        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(), 8);
+        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RepeatedTraversal).count(), 3);
+        let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert!(covers_all_required_edges(&g, &tasks));
     }
 
     #[test]
     fn disconnected_components_produce_separate_paths_without_invented_edges() {
-        let (tool, _, machine) = test_tool_and_machine();
         let cancel = Cancel::never();
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
@@ -1108,9 +1330,9 @@ mod tests {
             mk_edge(&nodes, 2, 3, 2.0, 2.0, true),
         ];
         let g = MedialGraph { nodes, edges };
-        let paths = g.plan_paths(&tool, &machine, 0.0, &cancel).unwrap();
-        assert_eq!(paths.len(), 2, "must preserve 2 separate components without connecting edge");
-        assert!(covers_all_required_edges(&g, &paths));
+        let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
+        assert_eq!(tasks.len(), 2, "must preserve 2 separate components without connecting edge");
+        assert!(covers_all_required_edges(&g, &tasks));
     }
 
     #[test]
@@ -1119,9 +1341,7 @@ mod tests {
         let s = S as i64;
         let big: Path = vec![[-100 * s, -100 * s], [300 * s, -100 * s], [300 * s, 300 * s], [-100 * s, 300 * s]];
         let boundary = Boundary::new(&[big]);
-        // Y-shaped tree:
-        // 0(0,0,d=0) -> 1(30,0,d=6) -> 2(60,0,d=6) -> 3(90,0,d=0)
-        // plus shallow branch 1(30,0,d=6) -> 4(30,10,d=1.5)
+        let cancel = Cancel::never();
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [30.0, 0.0] },
@@ -1137,17 +1357,18 @@ mod tests {
         ];
         let g = MedialGraph { nodes, edges };
         assert!(g.validate());
-        assert!(g.verify_final_axial_proof(2, 2.0));
+        assert!(g.verify_final_axial_proof(2, 2.0, &cancel).unwrap());
 
-        let r1 = g.roughing_subgraph(1, 2.0, &boundary, &geo).unwrap();
+        let r1 = g.roughing_subgraph(1, 2.0, &boundary, &geo, &cancel).unwrap().unwrap();
         assert!(r1.validate());
-        // All 4 clipped edges meet at junction 1 -> still 1 connected component!
-        assert_eq!(required_components(&r1).len(), 1);
+        assert_eq!(required_components(&r1, &cancel).unwrap().len(), 1);
         assert!(r1.max_depth() <= 2.0 + 1e-6);
+        let r1_tasks = r1.plan_stage_tasks(Stage::VRough(1), &cancel).unwrap();
+        assert!(r1_tasks[0].primary.seg_kinds.contains(&SegmentKind::Roughing));
 
-        let r2 = g.roughing_subgraph(2, 2.0, &boundary, &geo).unwrap();
+        let r2 = g.roughing_subgraph(2, 2.0, &boundary, &geo, &cancel).unwrap().unwrap();
         assert!(r2.validate());
-        assert_eq!(required_components(&r2).len(), 1);
+        assert_eq!(required_components(&r2, &cancel).unwrap().len(), 1);
         assert!(r2.max_depth() <= 4.0 + 1e-6);
 
         // Full finish graph untouched: still covers 0..90 and 0..6 mm!

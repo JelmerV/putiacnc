@@ -368,7 +368,7 @@ impl Strategy for VCarve {
             for (p, role) in rings {
                 if cancel.is_cancelled() { return Err(GenError::Cancelled); }
                 let points = path_f(&p, ctx.rev, true);
-                let Some(path) = boundary.floor_path(&points, geo, zmax) else {
+                let Some(path) = boundary.floor_path(&points, geo, zmax, cancel)? else {
                     return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
                 };
                 paths.push(VPath::with_role(path, role, false));

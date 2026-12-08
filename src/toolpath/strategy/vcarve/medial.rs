@@ -12,6 +12,11 @@ type Segment = [Point; 2];
 // Allow for coordinate and depth rounding in metric and imperial posts.
 const MARGIN: f64 = 0.006;
 const CHORD_TOLERANCE: f64 = 0.015;
+// Explicit resource budgets preventing runaway memory/CPU on hostile or degenerate input.
+const MAX_EDGE_SAMPLES: usize = 4_096;
+const MAX_GRAPH_NODES: usize = 100_000;
+const MAX_GRAPH_EDGES: usize = 200_000;
+const MAX_GRAPH_SAMPLES: usize = 1_000_000;
 
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
@@ -292,24 +297,28 @@ impl Boundary {
         self.safe(a, b, ra, rb)
     }
 
-    pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64) -> Option<CutPath> {
+    pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64, cancel: &Cancel) -> Result<Option<CutPath>, GenError> {
         let radius = geo.r_at(depth);
         let samples = Sampling {
             boundary: self,
             max_radius: radius,
         };
-        let mut path = vec![samples.point(*pts.first()?)];
+        let Some(&first) = pts.first() else { return Ok(None); };
+        let mut path = vec![samples.point(first)];
         for pair in pts.windows(2) {
+            if cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             let curve = Curve {
                 a: pair[0],
                 b: pair[1],
                 parabola: None,
             };
-            if !samples.append(&curve, 0.0, 1.0, 0, &mut path) {
-                return None;
+            if !samples.append(&curve, 0.0, 1.0, 0, &mut path, cancel)? {
+                return Ok(None);
             }
         }
-        Some(to_depths(path, geo))
+        Ok(Some(to_depths(path, geo)))
     }
 }
 
@@ -364,7 +373,13 @@ impl Sampling<'_> {
         [p[0], p[1], radius]
     }
 
-    fn append(&self, curve: &Curve, lo: f64, hi: f64, level: u32, out: &mut CutPath) -> bool {
+    fn append(&self, curve: &Curve, lo: f64, hi: f64, level: u32, out: &mut CutPath, cancel: &Cancel) -> Result<bool, GenError> {
+        if out.len() >= MAX_EDGE_SAMPLES {
+            return Ok(false);
+        }
+        if out.len().is_multiple_of(128) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let a = curve.at(lo);
         let b = curve.at(hi);
         let mid = (lo + hi) / 2.0;
@@ -378,11 +393,15 @@ impl Sampling<'_> {
             && self.boundary.safe(a, b, ra, end[2])
         {
             out.push(end);
-            return true;
+            return Ok(true);
         }
-        level < 20
-            && self.append(curve, lo, mid, level + 1, out)
-            && self.append(curve, mid, hi, level + 1, out)
+        if level >= 20 {
+            return Ok(false);
+        }
+        if !self.append(curve, lo, mid, level + 1, out, cancel)? {
+            return Ok(false);
+        }
+        self.append(curve, mid, hi, level + 1, out, cancel)
     }
 }
 
@@ -510,8 +529,12 @@ fn component_graph(
     };
     let tolerance = 0.045 * geo.tn;
     let v_len = diagram.vertices().len();
+    if v_len > MAX_GRAPH_NODES {
+        return Ok(None);
+    }
     let mut degrees = vec![0; v_len];
     let mut candidates = Vec::new();
+    let mut total_samples = 0usize;
     for edge in diagram.edges() {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -564,11 +587,15 @@ fn component_graph(
             continue;
         }
         let mut path = vec![sampling.point(curve.a)];
-        if !sampling.append(&curve, 0.0, 1.0, 0, &mut path) {
+        if !sampling.append(&curve, 0.0, 1.0, 0, &mut path, cancel)? {
             return Ok(None);
         }
         if path.iter().all(|p| p[2] == 0.0) {
             continue;
+        }
+        total_samples += path.len();
+        if candidates.len() >= MAX_GRAPH_EDGES || total_samples > MAX_GRAPH_SAMPLES {
+            return Ok(None);
         }
         let (a, b) = (a.usize(), b.usize());
         degrees[a] += 1;
@@ -579,6 +606,7 @@ fn component_graph(
     let mut remap = vec![usize::MAX; v_len];
     let mut nodes = Vec::new();
     let mut edges = Vec::new();
+    let mut optional_floor_transit: Vec<(usize, usize, CutPath)> = Vec::new();
     let mut remaining = degrees.clone();
     for (a, b, path) in candidates {
         if cancel.is_cancelled() {
@@ -601,9 +629,19 @@ fn component_graph(
             && path
                 .windows(2)
                 .all(|p| covered_by_floor(p[0], p[1], floor, &sampling, tolerance));
-        if covered_by_neighbor || covered_by_floor {
+        if covered_by_neighbor {
             remaining[a] -= 1;
             remaining[b] -= 1;
+            continue;
+        }
+        if covered_by_floor {
+            remaining[a] -= 1;
+            remaining[b] -= 1;
+            // Retain non-leaf floor-covered edges as optional transit candidates (never forced
+            // cuts) if both endpoints remain active in the required engraving graph.
+            if degrees[a] > 1 && degrees[b] > 1 {
+                optional_floor_transit.push((a, b, path));
+            }
             continue;
         }
         let mut map_vertex = |v: usize, xy_mm: [f64; 2]| -> usize {
@@ -626,6 +664,29 @@ fn component_graph(
             samples,
             depths_mm,
             required_finish: true,
+        });
+    }
+
+    // Attach optional transit edges whose endpoints both belong to active required vertices.
+    for (a, b, path) in optional_floor_transit {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        let (from, to) = (remap[a], remap[b]);
+        if from == usize::MAX || to == usize::MAX {
+            continue;
+        }
+        let samples: Vec<AxisSample> = path
+            .iter()
+            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .collect();
+        let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
+        edges.push(AxisEdge {
+            from,
+            to,
+            samples,
+            depths_mm,
+            required_finish: false,
         });
     }
 
