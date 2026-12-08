@@ -1,0 +1,361 @@
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+use crate::model::{Job, LoopData, ProjectData, ProjectFile, Stock, Tool};
+
+use super::loop_from;
+
+/// Rounded rectangle outline. Returns the points and the corner radius that was actually used
+/// (clamped to half the shorter side).
+pub fn rounded_rect(a: [f64; 2], b: [f64; 2], r: f64) -> (Vec<[f64; 2]>, f64) {
+    let (x0, x1) = (a[0].min(b[0]), a[0].max(b[0]));
+    let (y0, y1) = (a[1].min(b[1]), a[1].max(b[1]));
+    let r = r.max(0.0).min((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
+    if r < 1e-6 {
+        return (vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], 0.0);
+    }
+    let n = ((r * FRAC_PI_2 / 0.2).ceil() as usize).clamp(4, 64);
+    let mut p = Vec::new();
+    for (cx, cy, s) in [
+        (x1 - r, y0 + r, -FRAC_PI_2),
+        (x1 - r, y1 - r, 0.0),
+        (x0 + r, y1 - r, FRAC_PI_2),
+        (x0 + r, y0 + r, PI),
+    ] {
+        for i in 0..=n {
+            let t = s + FRAC_PI_2 * i as f64 / n as f64;
+            p.push([cx + r * t.cos(), cy + r * t.sin()]);
+        }
+    }
+    (p, r)
+}
+
+pub fn new_rect(a: [f64; 2], b: [f64; 2], r: f64, op: i64) -> LoopData {
+    let (p, used) = rounded_rect(a, b, r);
+    let mut l = loop_from(&p, true, op);
+    l.rc = Some(used);
+    l
+}
+
+pub fn new_ellipse(a: [f64; 2], b: [f64; 2], op: i64) -> LoopData {
+    let (cx, cy) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+    let (rx, ry) = ((b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
+    let per = PI * (3.0 * (rx + ry) - ((3.0 * rx + ry) * (rx + 3.0 * ry)).sqrt());
+    let n = ((per / 0.2).ceil() as usize).clamp(32, 2000);
+    let p: Vec<[f64; 2]> = (0..n)
+        .map(|i| {
+            let t = TAU * i as f64 / n as f64;
+            [cx + rx * t.cos(), cy + ry * t.sin()]
+        })
+        .collect();
+    let mut l = loop_from(&p, true, op);
+    l.el = Some(1.0);
+    if (rx - ry).abs() <= 1e-6 * rx.max(ry).max(1e-9) {
+        l.cr = Some(1.0);
+    }
+    l
+}
+
+/// A regular polygon (`inner` = None) or a star (`inner` = Some(ratio of the inner to the outer radius)).
+/// `c` is the centre, `r` the outer radius and `angle` the direction of the first corner in radians.
+pub fn new_polygon(
+    c: [f64; 2],
+    r: f64,
+    angle: f64,
+    sides: usize,
+    inner: Option<f64>,
+    op: i64,
+) -> Option<LoopData> {
+    let n = sides.clamp(3, 200);
+    if r < 1e-6 {
+        return None;
+    }
+    let mut p: Vec<[f64; 2]> = Vec::new();
+    for k in 0..n {
+        let a = angle + 2.0 * PI * k as f64 / n as f64;
+        p.push([c[0] + r * a.cos(), c[1] + r * a.sin()]);
+        if let Some(q) = inner {
+            let b = a + PI / n as f64;
+            let ri = r * q.clamp(0.05, 0.98);
+            p.push([c[0] + ri * b.cos(), c[1] + ri * b.sin()]);
+        }
+    }
+    Some(loop_from(&p, true, op))
+}
+
+/// A drill point: a tiny octagon (0.4 mm across) flagged as a point. Moves, copies and arrays like any shape.
+pub fn new_point(c: [f64; 2], op: i64) -> LoopData {
+    let p: Vec<[f64; 2]> = (0..8)
+        .map(|k| {
+            let a = 2.0 * PI * k as f64 / 8.0;
+            [c[0] + 0.2 * a.cos(), c[1] + 0.2 * a.sin()]
+        })
+        .collect();
+    let mut l = loop_from(&p, true, op);
+    l.pt = Some(1.0);
+    l
+}
+
+/// `n` drill points evenly spaced on a circle of radius `r` around `c`; the first at `angle` (radians).
+/// `sweep` is how far round the circle they go, in degrees (counter-clockwise; negative = clockwise):
+/// 360 or more is the full circle, anything less puts the last hole at the end of the arc.
+pub fn bolt_circle(
+    c: [f64; 2],
+    r: f64,
+    angle: f64,
+    n: usize,
+    sweep: f64,
+    op: i64,
+) -> Vec<LoopData> {
+    let n = n.clamp(1, 200);
+    if r < 1e-6 {
+        return vec![];
+    }
+    let full = sweep.abs() >= 360.0 - 1e-9;
+    let sw = if full {
+        2.0 * PI * if sweep < 0.0 { -1.0 } else { 1.0 }
+    } else {
+        sweep.to_radians()
+    };
+    let steps = if full || n < 2 {
+        n as f64
+    } else {
+        (n - 1) as f64
+    };
+    (0..n)
+        .map(|k| {
+            let a = angle + sw * k as f64 / steps;
+            new_point([c[0] + r * a.cos(), c[1] + r * a.sin()], op)
+        })
+        .collect()
+}
+
+/// A grid of drill points filling the box between two corners, `cols` x `rows`, edges included.
+/// A single column or row sits on the first corner's line.
+pub fn point_grid(a: [f64; 2], b: [f64; 2], cols: usize, rows: usize, op: i64) -> Vec<LoopData> {
+    let (cols, rows) = (cols.clamp(1, 100), rows.clamp(1, 100));
+    let step = |from: f64, to: f64, n: usize, k: usize| {
+        if n < 2 {
+            from
+        } else {
+            from + (to - from) * k as f64 / (n - 1) as f64
+        }
+    };
+    let mut v = Vec::new();
+    for j in 0..rows {
+        for i in 0..cols {
+            v.push(new_point(
+                [step(a[0], b[0], cols, i), step(a[1], b[1], rows, j)],
+                op,
+            ));
+        }
+    }
+    v
+}
+
+pub fn is_point(l: &LoopData) -> bool {
+    l.pt.is_some()
+}
+
+pub fn new_circle(c: [f64; 2], r: f64, op: i64) -> LoopData {
+    new_ellipse([c[0] - r, c[1] - r], [c[0] + r, c[1] + r], op)
+}
+
+/// Open or closed polyline. Consecutive duplicate points are dropped; returns None when
+/// fewer than two distinct points remain (or fewer than three for a closed shape).
+pub fn new_poly(pts: &[[f64; 2]], closed: bool, op: i64) -> Option<LoopData> {
+    let mut v: Vec<[f64; 2]> = Vec::new();
+    for p in pts {
+        if v.last() != Some(p) {
+            v.push(*p);
+        }
+    }
+    if v.len() < 2 {
+        return None;
+    }
+    let closed = closed && v.len() > 2;
+    Some(loop_from(&v, closed, op))
+}
+
+pub fn is_circle(l: &LoopData) -> bool {
+    l.cr.is_some_and(|v| v != 0.0)
+}
+
+pub fn is_rect(l: &LoopData) -> bool {
+    l.rc.is_some()
+}
+
+/// Rectangle/ellipse corners from a pointer drag. Shift makes equal axes; Alt mirrors about the start.
+pub fn drag_corners(
+    a: [f64; 2],
+    mut b: [f64; 2],
+    square: bool,
+    centre: bool,
+) -> ([f64; 2], [f64; 2]) {
+    if square {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let m = d[0].abs().max(d[1].abs());
+        b = [
+            a[0] + if d[0] < 0.0 { -m } else { m },
+            a[1] + if d[1] < 0.0 { -m } else { m },
+        ];
+    }
+    (
+        if centre {
+            [2.0 * a[0] - b[0], 2.0 * a[1] - b[1]]
+        } else {
+            a
+        },
+        b,
+    )
+}
+
+pub fn seed_tools() -> Vec<Tool> {
+    crate::toollib::seed_tools()
+}
+
+pub fn blank_project() -> ProjectFile {
+    ProjectFile {
+        app: "putia-cnc".into(),
+        v: 1,
+        name: "Untitled".into(),
+        data: ProjectData {
+            stock: Stock {
+                w: 200.0,
+                h: 150.0,
+                t: 12.0,
+                mat: "wood".into(),
+                cut: String::new(),
+                zr: "ll".into(),
+                zm: "top".into(),
+                zh: 0.0,
+            },
+            job: Job {
+                safe: 5.0,
+                ..Job::default()
+            },
+            machine: None,
+            ops: vec![],
+            tools: seed_tools(),
+            loops: vec![],
+            groups: vec![],
+            clamps: vec![],
+            backdrop: None,
+            relief: None,
+            notes: String::new(),
+            act: 0,
+            oid: 0,
+            hidden_ops: vec![],
+            layers: vec![],
+            active_layer: 0,
+            arrays: vec![],
+            parts: vec![],
+            instances: vec![],
+            sid: 0,
+        },
+    }
+}
+
+#[cfg(test)]
+mod point_tests {
+    use super::super::*;
+    use std::collections::BTreeSet;
+
+    fn set(v: &[usize]) -> BTreeSet<usize> {
+        v.iter().copied().collect()
+    }
+
+    #[test]
+    fn move_insert_delete() {
+        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1);
+        assert_eq!(points(&l).len(), 4);
+        move_points(&mut l, &set(&[2]), 3.0, -1.0);
+        assert!(
+            l.rc.is_none(),
+            "editing a point makes the rectangle a polygon"
+        );
+        let p = points(&l);
+        assert!((p[2][0] - 13.0).abs() < 1e-9 && (p[2][1] - 9.0).abs() < 1e-9);
+        // add a point on the first edge (0,0)-(10,0)
+        let i = insert_point(&mut l, [4.0, 0.2], 0.5).unwrap();
+        assert_eq!(i, 1);
+        let p = points(&l);
+        assert_eq!(p.len(), 5);
+        assert!((p[1][0] - 4.0).abs() < 1e-9 && p[1][1].abs() < 1e-9);
+        assert!(
+            insert_point(&mut l, [4.0, 3.0], 0.5).is_none(),
+            "too far from any edge"
+        );
+        assert!(delete_points(&mut l, &set(&[1])));
+        assert_eq!(points(&l).len(), 4);
+        // a closed shape keeps at least three points
+        assert!(delete_points(&mut l, &set(&[0])));
+        assert!(!delete_points(&mut l, &set(&[0])));
+        assert_eq!(points(&l).len(), 3);
+    }
+
+    #[test]
+    fn insert_on_the_closing_edge() {
+        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1);
+        let i = insert_point(&mut l, [0.1, 5.0], 0.5).unwrap(); // edge (0,10)-(0,0)
+        assert_eq!(i, 4);
+        assert_eq!(points(&l).len(), 5);
+    }
+
+    #[test]
+    fn simplify_removes_collinear_points_and_keeps_corners() {
+        let mut pts = vec![];
+        for i in 0..=10 {
+            pts.push([i as f64, 0.0]);
+        }
+        for i in 1..=10 {
+            pts.push([10.0, i as f64]);
+        }
+        for i in (0..10).rev() {
+            pts.push([i as f64, 10.0]);
+        }
+        for i in (1..10).rev() {
+            pts.push([0.0, i as f64]);
+        }
+        let mut l = new_poly(&pts, true, 1).unwrap();
+        let (before, after) = simplify(&mut l, 0.01);
+        assert_eq!(before, 40);
+        assert_eq!(after, 4);
+        let b = bbox(&l).unwrap();
+        assert_eq!(b, [0.0, 0.0, 10.0, 10.0]);
+        // open polyline
+        let mut o = new_poly(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0]], false, 1).unwrap();
+        assert_eq!(simplify(&mut o, 0.01), (4, 3));
+    }
+
+    #[test]
+    fn simplify_a_circle_keeps_its_shape() {
+        let mut l = new_circle([0.0, 0.0], 20.0, 1);
+        let (before, after) = simplify(&mut l, 0.05);
+        assert!(after < before && after >= 8, "{before} -> {after}");
+        for p in points(&l) {
+            assert!(((p[0] * p[0] + p[1] * p[1]).sqrt() - 20.0).abs() < 0.05);
+        }
+    }
+}
+
+#[cfg(test)]
+mod drag_tests {
+    use super::super::*;
+
+    #[test]
+    fn drawing_modifiers_keep_centre_and_proportions() {
+        for end in [[14.0, 22.0], [6.0, 18.0], [14.0, 18.0], [6.0, 22.0]] {
+            for square in [false, true] {
+                let (a, b) = drag_corners([10.0, 20.0], end, square, true);
+                assert_eq!([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], [10.0, 20.0]);
+                if square {
+                    assert_eq!((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
+                }
+                assert_eq!(
+                    drag_corners([10.0, 20.0], end, square, false).0,
+                    [10.0, 20.0]
+                );
+            }
+        }
+    }
+}
