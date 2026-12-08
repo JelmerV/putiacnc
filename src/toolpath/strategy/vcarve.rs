@@ -4,6 +4,7 @@ mod floor;
 mod graph;
 mod medial;
 mod route;
+mod simplify;
 mod stock;
 
 use crate::opkind::OpKind;
