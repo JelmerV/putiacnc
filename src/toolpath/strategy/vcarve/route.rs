@@ -1847,6 +1847,78 @@ pub(super) fn emit_multipass_stage_tasks(
     )
 }
 
+/// Evaluates multiple alternative floor-clearing strategies (e.g., connected contour-parallel,
+/// clipped boustrophedon raster, and concentric rings) by exact estimated machine time via
+/// streaming `TimeEvalSink` + `StockEvidence` rollback, and emits the fastest legal strategy ONCE.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_best_multipass_candidate(
+    b: &mut PathBuilder,
+    candidates: &[Vec<StageTask>],
+    boundary: &Boundary,
+    geo: &ToolGeo,
+    tool: &Tool,
+    machine: &Machine,
+    z0: f64,
+    sz: f64,
+    pass_depth: f64,
+    link_step: f64,
+    pass_counter: &mut u32,
+    allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    if candidates.len() == 1 {
+        return emit_multipass_stage_tasks(
+            b, &candidates[0], boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
+            pass_counter, allow_link_first, obs, stock, cancel,
+        );
+    }
+    let start = b.cur;
+    let cost = MotionCost::new(machine, tool, z0, sz, pass_depth);
+    let mut best: Option<(usize, Vec<ScheduledPath>, f64)> = None;
+
+    for (cand_idx, tasks) in candidates.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        if tasks.is_empty() {
+            continue;
+        }
+        let cut_costs = TaskCutCosts::compute(tasks, false, &cost, tool, machine, z0, cancel)?;
+        let opt_sched = build_optimized_schedule(
+            tasks, start, &cost, &cut_costs, boundary, geo, z0, pass_depth, link_step, allow_link_first, cancel,
+        )?;
+        let opt_time = score_schedule_multipass(
+            start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        )?;
+        let base_sched = build_baseline_schedule(tasks, start, false);
+        let base_time = score_schedule_multipass(
+            start, tasks, &base_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        )?;
+        let (sched, time) = if opt_time + 1e-9 < base_time {
+            (opt_sched, opt_time)
+        } else {
+            (base_sched, base_time)
+        };
+        if best.as_ref().is_none_or(|(_, _, bt)| time + 1e-9 < *bt) {
+            best = Some((cand_idx, sched, time));
+        }
+    }
+
+    if let Some((cand_idx, sched, _)) = best {
+        let mut sink = PathBuilderSink(b);
+        emit_scheduled_multipass_into(
+            &mut sink, &candidates[cand_idx], &sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
+            pass_counter, allow_link_first, obs, stock, cancel,
+        )?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

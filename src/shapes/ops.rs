@@ -255,6 +255,7 @@ pub fn default_op_params(tool: &str) -> OpParams {
         flat: None,
         flat_pass: None,
         flat_stock: None,
+        flat_cusp: None,
         fit: None,
         piece: None,
         d_man: false,
@@ -437,6 +438,7 @@ pub fn add_operation(
         p.flat = None;
         p.flat_pass = None;
         p.flat_stock = None;
+        p.flat_cusp = None;
         p.d_man = false;
         p.r_off = false;
         p.f_off = false;

@@ -274,6 +274,8 @@ pub enum Setting {
     FlatPass,
     /// V-carve: the wall stock the clearing tool leaves.
     FlatStock,
+    /// V-carve: maximum floor cusp height for sharp V-bit floor clearing.
+    FlatCusp,
     /// Holding tabs.
     Tabs,
     /// The tabs' placement, count, width and height.
@@ -334,11 +336,11 @@ pub enum Setting {
 
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
-    pub const ROWS: [Setting; 46] = [
+    pub const ROWS: [Setting; 47] = [
         Setting::Shapes, Setting::Layers, Setting::Preset, Setting::Dir, Setting::Tool, Setting::Ramp, Setting::Rest, Setting::Corners, Setting::WallLeave,
         Setting::FinishPass, Setting::Depth, Setting::PassDepth, Setting::Lift, Setting::Repeat, Setting::Dwell, Setting::Join,
         Setting::Hatch, Setting::HatchLines, Setting::Tool2, Setting::Fit, Setting::Piece, Setting::PieceStock, Setting::Flat,
-        Setting::FlatPass, Setting::FlatStock, Setting::Tabs, Setting::TabLayout, Setting::Helix, Setting::Clearing, Setting::Adaptive,
+        Setting::FlatPass, Setting::FlatStock, Setting::FlatCusp, Setting::Tabs, Setting::TabLayout, Setting::Helix, Setting::Clearing, Setting::Adaptive,
         Setting::Trochoidal, Setting::CornerSlow, Setting::Lead, Setting::Air, Setting::Pause, Setting::Custom, Setting::Custom2,
         Setting::Rough, Setting::RoughStepover, Setting::RoughLeave, Setting::Finish, Setting::FinishStepover, Setting::FinishLines,
         Setting::DetailStepover, Setting::FluteProfile, Setting::FlutePattern,
@@ -391,6 +393,7 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::PieceStock => kind == K::Plug && p.piece.is_some(),
         S::Flat => kind == K::VCarve,
         S::FlatPass | S::FlatStock => kind == K::VCarve && p.flat_mill().is_some(),
+        S::FlatCusp => kind == K::VCarve && p.flat.is_some_and(|v| v > 1e-6),
         S::Tabs => kind.is_profile(),
         S::TabLayout => kind.is_profile() && p.tabs,
         S::Clearing => kind == K::Pocket,
@@ -419,6 +422,10 @@ pub fn tools_allow(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bo
         S::Rest => main_shape == Some("flat"),
         S::WallLeave | S::FinishPass => matches!(main_shape, Some("flat" | "ball")),
         S::FlatPass | S::FlatStock => clearing_tool(p, tools).is_some(),
+        S::FlatCusp => find(&p.tool).is_some_and(|t| {
+            let g = crate::toolpath::ToolGeo::new(t);
+            g.cone && g.rt == 0.0
+        }),
         S::DetailStepover => main_shape == Some("ball") && p.rest.as_deref().and_then(find).is_some(),
         _ => true,
     }
@@ -452,7 +459,7 @@ pub fn group(kind: OpKind, s: Setting) -> Group {
     match s.row() {
         S::Custom | S::Custom2 if kind == K::Relief => Group::Basic,
         S::Helix | S::Clearing | S::Adaptive | S::Trochoidal | S::CornerSlow | S::Lead | S::Air | S::Pause | S::Custom | S::Custom2
-        | S::FlatStock | S::FlutePattern => Group::Advanced,
+        | S::FlatStock | S::FlatCusp | S::FlutePattern => Group::Advanced,
         _ => Group::Basic,
     }
 }
@@ -470,6 +477,7 @@ pub fn is_on(s: Setting, p: &OpParams) -> bool {
         S::Pause => p.pause.is_some(),
         S::Custom | S::Custom2 => p.custom.is_some() || p.custom2.is_some(),
         S::FlatStock => p.vcarve_wall_stock() > 0.0,
+        S::FlatCusp => p.vcarve_floor_cusp().is_some(),
         S::FlutePattern => p.flute.as_ref().is_some_and(|f| f.rise.is_some() || f.side.is_some()),
         _ => false,
     }
@@ -480,7 +488,7 @@ pub fn is_on(s: Setting, p: &OpParams) -> bool {
 pub fn folded(kind: OpKind, s: Setting, p: &OpParams) -> bool {
     match group(kind, s) {
         Group::Basic => true,
-        Group::Advanced => s.row() != S::FlatStock && is_on(s, p),
+        Group::Advanced => !matches!(s.row(), S::FlatStock | S::FlatCusp) && is_on(s, p),
     }
 }
 
@@ -496,6 +504,7 @@ pub fn advanced_on(p: &OpParams, tools: &[Tool]) -> usize {
         p.pause.is_some(),
         p.custom.is_some() || p.custom2.is_some(),
         clearing_tool(p, tools).is_some() && p.vcarve_wall_stock() > 0.0,
+        visible(K::VCarve, S::FlatCusp, p, tools) && p.vcarve_floor_cusp().is_some(),
         p.kind == K::Flute && is_on(S::FlutePattern, p),
     ]
     .iter()
@@ -511,6 +520,7 @@ pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
         S::PassDepth | S::Flat => (0.01, 1000.0),
         S::FlatPass => (0.01, f64::INFINITY),
         S::FlatStock => (0.0, 1000.0),
+        S::FlatCusp => (0.005, 1.0),
         S::FinishPass => (0.1, 1000.0),
         S::WallLeave | S::Fit => (0.0, 2.0),
         S::Lift => (0.1, 50.0),
@@ -634,6 +644,9 @@ pub fn on_change(kind: OpKind, s: Setting, p: &mut OpParams) {
         }
         S::FlatStock => {
             if p.flat_stock.is_some_and(|v| v <= 0.0) { p.flat_stock = None; }
+        }
+        S::FlatCusp => {
+            if p.flat_cusp.is_some_and(|v| v <= 0.0) { p.flat_cusp = None; }
         }
         S::FinishStepover if kind == K::Photo && p.f_so.is_some_and(|v| (v - 100.0).abs() < 1e-9) => p.f_so = None,
         _ => {}
