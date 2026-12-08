@@ -1,4 +1,4 @@
-//! Depth-aware roughing and complete variable-depth finishing planner (Phase 2).
+//! Depth-aware roughing and complete variable-depth finishing planner (Phase 2 + Stage A).
 //!
 //! Replaces whole-path capped pass repetition with explicit machining stages:
 //! 1. Optional flat-end-mill clearing (`FlatRough`, emitted by `vcarve.rs` on tool slot 1).
@@ -11,34 +11,48 @@
 //!
 //! Shallow paths (`max d_f <= P`) emit zero roughing tasks and are cut once on their final pass.
 use super::medial::{Boundary, CutPath};
-use super::route::{emit_multipass_stage_paths, emit_stage_paths, PathRole, VPath};
+use super::route::{
+    emit_multipass_stage_tasks, emit_stage_tasks, PathRole, SegmentKind, Stage, StageTask, VPath,
+};
 use crate::model::{Machine, Tool};
 use crate::toolpath::oppath::{Cancel, GenError, PathBuilder};
 use crate::toolpath::ToolGeo;
 
 const EPS: f64 = 1e-6;
+/// Explicit cap on V-bit depth roughing levels (matches flat clearing's 5,000-pass guard).
+const MAX_ROUGH_LEVELS: usize = 5_000;
+/// Explicit cap on total interpolated points produced by threshold splitting on a single polyline.
+const MAX_SPLIT_POINTS: usize = 500_000;
 
-/// Stage-partitioned single-pass tasks ready for ordered emission.
+/// Stage-partitioned tasks ready for ordered emission (preserving provenance and optional DFS baselines).
 #[derive(Debug)]
 pub(super) struct DepthPlan {
-    /// `rough_levels[j - 1]` holds all active V-bit roughing paths for rough level `j >= 1`.
-    pub(super) rough_levels: Vec<Vec<VPath>>,
+    /// `rough_levels[j - 1]` holds all active V-bit roughing tasks for rough level `j >= 1`.
+    pub(super) rough_levels: Vec<Vec<StageTask>>,
     /// Interior/residual V-bit floor rings finished at target depth before `v_finish`.
-    pub(super) floor_finish: Vec<VPath>,
-    /// Complete final variable-depth medial engraving, wall perimeter, and offset-fallback paths.
-    pub(super) v_finish: Vec<VPath>,
+    pub(super) floor_finish: Vec<StageTask>,
+    /// Complete final variable-depth medial engraving, wall perimeter, and offset-fallback tasks.
+    pub(super) v_finish: Vec<StageTask>,
 }
 
 /// Split a polyline at every exact crossing `d_f(s) = k * pass_depth` (`k >= 1`) so that
 /// every resulting subsegment lies wholly within one band `[(k - 1) * P, k * P]` and
 /// `rough_depth_j(s) = min(max(0, d_f(s) - P), j * P)` is exact linear on every subsegment.
-pub(super) fn split_at_thresholds(points: &[[f64; 3]], pass_depth: f64) -> CutPath {
+/// Returns `Ok(None)` if splitting would exceed the explicit point/level budget.
+pub(super) fn split_at_thresholds(
+    points: &[[f64; 3]],
+    pass_depth: f64,
+    cancel: &Cancel,
+) -> Result<Option<CutPath>, GenError> {
     if points.len() < 2 || pass_depth <= 0.0 {
-        return points.to_vec();
+        return Ok(Some(points.to_vec()));
     }
     let mut out = Vec::with_capacity(points.len() + 8);
     out.push(points[0]);
-    for seg in points.windows(2) {
+    for (seg_idx, seg) in points.windows(2).enumerate() {
+        if seg_idx.is_multiple_of(1024) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let a = seg[0];
         let b = seg[1];
         let da = -a[2];
@@ -50,6 +64,9 @@ pub(super) fn split_at_thresholds(points: &[[f64; 3]], pass_depth: f64) -> CutPa
             let k_start = ((lo / pass_depth).floor() as i64 + 1).max(1);
             let k_end = ((hi / pass_depth).ceil() as i64 - 1).max(0);
             if k_start <= k_end {
+                if (k_end - k_start) as usize > MAX_ROUGH_LEVELS {
+                    return Ok(None);
+                }
                 let iter: Box<dyn Iterator<Item = i64>> = if diff > 0.0 {
                     Box::new(k_start..=k_end)
                 } else {
@@ -66,6 +83,9 @@ pub(super) fn split_at_thresholds(points: &[[f64; 3]], pass_depth: f64) -> CutPa
                         ];
                         if out.last().is_none_or(|prev| !same_pt(*prev, p)) {
                             out.push(p);
+                            if out.len() > MAX_SPLIT_POINTS {
+                                return Ok(None);
+                            }
                         }
                     }
                 }
@@ -73,9 +93,12 @@ pub(super) fn split_at_thresholds(points: &[[f64; 3]], pass_depth: f64) -> CutPa
         }
         if out.last().is_none_or(|prev| !same_pt(*prev, b)) {
             out.push(b);
+            if out.len() > MAX_SPLIT_POINTS {
+                return Ok(None);
+            }
         }
     }
-    out
+    Ok(Some(out))
 }
 
 #[inline]
@@ -90,30 +113,39 @@ pub(super) fn rough_depth(df: f64, level: usize, pass_depth: f64) -> f64 {
 }
 
 /// Extract depth-restricted roughing runs for a variable-depth sharp-cone medial path across
-/// levels `1..=levels`. Returns `None` if any split subsegment fails either the swept-cone
-/// boundary revalidation or the constructive same-centerline axial-increment proof, signaling
-/// conservative fallback.
+/// levels `1..=levels`. Returns `Ok(None)` if any split subsegment fails either the swept-cone
+/// boundary revalidation, budget limit, or constructive same-centerline axial-increment proof,
+/// signaling conservative fallback.
 fn extract_variable_rough_levels(
     vp: &VPath,
     levels: usize,
     pass_depth: f64,
     boundary: &Boundary,
     geo: &ToolGeo,
-) -> Option<Vec<Vec<VPath>>> {
-    let split = split_at_thresholds(&vp.points, pass_depth);
+    cancel: &Cancel,
+) -> Result<Option<Vec<Vec<VPath>>>, GenError> {
+    let Some(split) = split_at_thresholds(&vp.points, pass_depth, cancel)? else {
+        return Ok(None);
+    };
     if split.len() < 2 {
-        return Some(vec![Vec::new(); levels]);
+        return Ok(Some(vec![Vec::new(); levels]));
     }
     let is_closed = vp.is_closed();
     let mut per_level: Vec<Vec<VPath>> = Vec::with_capacity(levels);
 
     for level in 1..=levels {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let threshold = level as f64 * pass_depth;
-        let mut runs: Vec<(bool, bool, CutPath)> = Vec::new(); // (touches_start, touches_end, pts)
+        let mut runs: Vec<(bool, bool, CutPath)> = Vec::new();
         let mut cur: Option<(bool, CutPath)> = None;
         let seg_count = split.len() - 1;
 
         for (seg_idx, seg) in split.windows(2).enumerate() {
+            if seg_idx.is_multiple_of(1024) && cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             let u = seg[0];
             let v = seg[1];
             let du = -u[2];
@@ -124,13 +156,11 @@ fn extract_variable_rough_levels(
                 let rv = rough_depth(dv, level, pass_depth);
                 let prev_u = if level == 1 { 0.0 } else { rough_depth(du, level - 1, pass_depth) };
                 let prev_v = if level == 1 { 0.0 } else { rough_depth(dv, level - 1, pass_depth) };
-                // Constructive same-centerline axial-increment proof.
                 if ru > prev_u + pass_depth + EPS || rv > prev_v + pass_depth + EPS {
-                    return None;
+                    return Ok(None);
                 }
-                // Revalidate the interpolated roughing subsegment against the wall boundary.
                 if !boundary.permits_cone([u[0], u[1]], [v[0], v[1]], geo.r_at(ru), geo.r_at(rv)) {
-                    return None;
+                    return Ok(None);
                 }
                 let pu = [u[0], u[1], -ru];
                 let pv = [v[0], v[1], -rv];
@@ -157,8 +187,6 @@ fn extract_variable_rough_levels(
             runs.push((touches_start, false, pts));
         }
 
-        // Closed variable-depth loop seam wrap-around: if both seam ends are active in separate
-        // runs, merge the trailing run into the leading run so the seam does not split a lobe.
         if is_closed && runs.len() >= 2 && runs[0].0 && runs.last().unwrap().1 {
             let (_, _, first_pts) = runs.remove(0);
             let (_, _, mut last_pts) = runs.pop().unwrap();
@@ -168,10 +196,6 @@ fn extract_variable_rough_levels(
             runs.push((false, false, last_pts));
         }
 
-        // Trim leading/trailing backtrack tails and drop completely redundant runs whose
-        // exact roughing subsegments were already emitted earlier in this same level.
-        // Internal stay-down backtracks within a single run are preserved to avoid creating
-        // extra retracts; Phase 3's medial graph eliminates those at the topology level.
         let mut seen_edges: std::collections::HashSet<([i64; 3], [i64; 3])> =
             std::collections::HashSet::new();
         let edge_key = |a: [f64; 3], b: [f64; 3]| -> ([i64; 3], [i64; 3]) {
@@ -215,23 +239,23 @@ fn extract_variable_rough_levels(
             let final_pts = slice.to_vec();
             let is_closed_final = is_closed && same_pt(final_pts[0], *final_pts.last().unwrap());
             let rev = !is_closed_final;
-            level_paths.push(VPath::with_role(final_pts, vp.role, rev));
+            let seg_kinds = vec![SegmentKind::Roughing; final_pts.len().saturating_sub(1)];
+            level_paths.push(VPath::with_provenance(final_pts, seg_kinds, vp.role, Stage::VRough(level), rev));
         }
         per_level.push(level_paths);
     }
 
-    // Verify constructive final-pass axial-increment proof on every split subsegment.
     for seg in split.windows(2) {
         let du = -seg[0][2];
         let dv = -seg[1][2];
         let prior_u = rough_depth(du, levels, pass_depth);
         let prior_v = rough_depth(dv, levels, pass_depth);
         if du > prior_u + pass_depth + EPS || dv > prior_v + pass_depth + EPS {
-            return None;
+            return Ok(None);
         }
     }
 
-    Some(per_level)
+    Ok(Some(per_level))
 }
 
 /// Conservative fallback: emit complete depth-capped copies of `vp` for `1..=levels`
@@ -243,12 +267,36 @@ fn conservative_capped_rough_levels(vp: &VPath, levels: usize) -> Vec<VPath> {
         .map(|level| {
             let cap_z = -d_max * level as f64 / total_passes as f64;
             let pts: CutPath = vp.points.iter().map(|&[x, y, z]| [x, y, z.max(cap_z)]).collect();
-            VPath::with_role(pts, vp.role, vp.reversible)
+            let seg_kinds: Vec<SegmentKind> = vp
+                .seg_kinds
+                .iter()
+                .map(|&k| match k {
+                    SegmentKind::RepeatedTraversal | SegmentKind::OptionalTransit => k,
+                    _ => SegmentKind::Roughing,
+                })
+                .collect();
+            VPath::with_provenance(pts, seg_kinds, vp.role, Stage::VRough(level), vp.reversible)
         })
         .collect()
 }
 
-/// Build the complete stage-ordered `DepthPlan` from prepared V-carve paths.
+fn checked_rough_levels(d_max: f64, pass_depth: f64) -> Result<usize, GenError> {
+    if d_max <= pass_depth + EPS {
+        return Ok(0);
+    }
+    if !(pass_depth.is_finite() && pass_depth > 0.0) {
+        return Err(GenError::Failed("V-carve pass depth must be positive and finite.".into()));
+    }
+    let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
+    if levels > MAX_ROUGH_LEVELS {
+        return Err(GenError::Failed(format!(
+            "V-carve depth planning would require {levels} roughing levels (limit {MAX_ROUGH_LEVELS}); raise the pass depth."
+        )));
+    }
+    Ok(levels)
+}
+
+/// Build the complete stage-ordered `DepthPlan` from prepared contour V-carve paths.
 pub(super) fn build_depth_plan(
     paths: &[VPath],
     boundary: &Boundary,
@@ -258,47 +306,38 @@ pub(super) fn build_depth_plan(
 ) -> Result<DepthPlan, GenError> {
     let mut max_levels = 0usize;
     for vp in paths {
-        let d_max = vp.max_depth();
-        if d_max > pass_depth + EPS {
-            let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
-            max_levels = max_levels.max(levels);
-        }
+        let levels = checked_rough_levels(vp.max_depth(), pass_depth)?;
+        max_levels = max_levels.max(levels);
     }
 
-    let mut rough_levels: Vec<Vec<VPath>> = vec![Vec::new(); max_levels];
-    let mut floor_finish: Vec<VPath> = Vec::new();
-    let mut v_finish: Vec<VPath> = Vec::new();
+    let mut rough_levels: Vec<Vec<StageTask>> = vec![Vec::new(); max_levels];
+    let mut floor_finish: Vec<StageTask> = Vec::new();
+    let mut v_finish: Vec<StageTask> = Vec::new();
     let sharp = geo.cone && geo.rt == 0.0;
 
     for (idx, vp) in paths.iter().enumerate() {
         if idx.is_multiple_of(128) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        // Interior/residual flat-floor rings are bulk floor work: complete them in place
-        // (with legal <= pass_depth stepdowns) during FloorFinish before VFinish, avoiding
-        // repeated cross-panel rapids across disconnected residual floor patches while never
-        // repeating them in VFinish.
         if vp.role == PathRole::FloorInterior {
-            floor_finish.push(vp.clone());
+            floor_finish.push(StageTask::single(vp.clone()));
             continue;
         }
-        let d_max = vp.max_depth();
-        if d_max > pass_depth + EPS {
-            let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
+        let levels = checked_rough_levels(vp.max_depth(), pass_depth)?;
+        if levels > 0 {
             if vp.role == PathRole::Medial && sharp {
-                if let Some(extracted) = extract_variable_rough_levels(vp, levels, pass_depth, boundary, geo) {
+                if let Some(extracted) =
+                    extract_variable_rough_levels(vp, levels, pass_depth, boundary, geo, cancel)?
+                {
                     for (lvl_idx, lvl_paths) in extracted.into_iter().enumerate() {
-                        rough_levels[lvl_idx].extend(lvl_paths);
+                        rough_levels[lvl_idx].extend(lvl_paths.into_iter().map(StageTask::single));
                     }
                 } else {
-                    // Proof inconclusive: fall back conservatively to complete capped passes.
                     for (lvl_idx, capped) in conservative_capped_rough_levels(vp, levels).into_iter().enumerate() {
-                        rough_levels[lvl_idx].push(capped);
+                        rough_levels[lvl_idx].push(StageTask::single(capped));
                     }
                 }
             } else {
-                // Constant-depth wall perimeter or nonlinear offset contours:
-                // rough at `rough_depth(d_f, level, pass_depth)` preserving winding & closure.
                 for level in 1..=levels {
                     let pts: CutPath = vp
                         .points
@@ -309,26 +348,32 @@ pub(super) fn build_depth_plan(
                         })
                         .collect();
                     if pts.iter().any(|p| p[2] < -EPS) {
-                        rough_levels[level - 1].push(VPath::with_role(pts, vp.role, vp.reversible));
+                        let seg_kinds = vec![SegmentKind::Roughing; pts.len().saturating_sub(1)];
+                        rough_levels[level - 1].push(StageTask::single(VPath::with_provenance(
+                            pts,
+                            seg_kinds,
+                            vp.role,
+                            Stage::VRough(level),
+                            vp.reversible,
+                        )));
                     }
                 }
             }
         }
 
         // Complete final pass at exact target depth in VFinish.
-        v_finish.push(vp.clone());
+        v_finish.push(StageTask::single(vp.clone()));
     }
 
-    rough_levels.retain(|lvl| !lvl.is_empty());
     Ok(DepthPlan { rough_levels, floor_finish, v_finish })
 }
 
 /// Emit all V-bit stages in normative Phase 2/3 order:
 /// `VRough (level 1..=L) -> FloorFinish -> VFinish`.
 ///
-/// Preserved `medial_graphs` construct depth-restricted roughing subgraphs directly on the
-/// medial topology (avoiding DFS flattening before roughing) while keeping the full finish
-/// graph intact for `VFinish`.
+/// Streams depth-restricted roughing subgraphs one level at a time so all intermediate
+/// roughing graphs are never retained simultaneously, and passes bounded `(opt, dfs)`
+/// candidates into complete-plan stage routing (`route::emit_stage_tasks`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_depth_plan(
     b: &mut PathBuilder,
@@ -350,61 +395,65 @@ pub(super) fn emit_depth_plan(
     let mut plan = build_depth_plan(contour_paths, boundary, geo, pass_depth, cancel)?;
     let sharp = geo.cone && geo.rt == 0.0;
 
-    // Plan preserved medial graphs directly (roughing subgraphs per level + full finish graph).
+    // Plan preserved medial graphs directly (streaming roughing subgraphs level-by-level + full finish graph).
     for g in medial_graphs {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let d_max = g.max_depth();
-        let finish_paths = g.plan_paths(tool, machine, z0, cancel)?;
-        if d_max > pass_depth + EPS {
-            let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
+        let finish_tasks = g.plan_stage_tasks(Stage::VFinish, cancel)?;
+        let levels = checked_rough_levels(g.max_depth(), pass_depth)?;
+        if levels > 0 {
             if plan.rough_levels.len() < levels {
                 plan.rough_levels.resize_with(levels, Vec::new);
             }
-            let mut graph_rough_ok = sharp && g.verify_final_axial_proof(levels, pass_depth);
-            let mut subgraphs = Vec::with_capacity(levels);
+            let saved_lens: Vec<usize> = plan.rough_levels[..levels].iter().map(Vec::len).collect();
+            let mut graph_rough_ok = sharp && g.verify_final_axial_proof(levels, pass_depth, cancel)?;
             if graph_rough_ok {
                 for level in 1..=levels {
-                    if let Some(sub) = g.roughing_subgraph(level, pass_depth, boundary, geo) {
-                        subgraphs.push(sub);
-                    } else {
+                    // Build, plan, and immediately drop each level's roughing subgraph (no multi-level retention).
+                    let Some(sub) = g.roughing_subgraph(level, pass_depth, boundary, geo, cancel)? else {
                         graph_rough_ok = false;
                         break;
-                    }
+                    };
+                    let lvl_tasks = sub.plan_stage_tasks(Stage::VRough(level), cancel)?;
+                    plan.rough_levels[level - 1].extend(lvl_tasks);
                 }
             }
-            if graph_rough_ok {
-                for (lvl_idx, sub) in subgraphs.iter().enumerate() {
-                    let lvl_paths = sub.plan_paths(tool, machine, z0, cancel)?;
-                    plan.rough_levels[lvl_idx].extend(lvl_paths);
+            if !graph_rough_ok {
+                // Roll back any partial roughing levels from this graph and fall back conservatively.
+                for (lvl_idx, &saved) in saved_lens.iter().enumerate() {
+                    plan.rough_levels[lvl_idx].truncate(saved);
                 }
-            } else {
-                // Proof inconclusive: fall back conservatively to complete capped passes.
-                for vp in &finish_paths {
-                    for (lvl_idx, capped) in conservative_capped_rough_levels(vp, levels).into_iter().enumerate() {
-                        plan.rough_levels[lvl_idx].push(capped);
+                for task in &finish_tasks {
+                    let opt_caps = conservative_capped_rough_levels(&task.primary, levels);
+                    let alt_caps = task.alt.as_ref().map(|a| conservative_capped_rough_levels(a, levels));
+                    for lvl_idx in 0..levels {
+                        let st = match &alt_caps {
+                            Some(ac) => StageTask::with_baseline(opt_caps[lvl_idx].clone(), ac[lvl_idx].clone()),
+                            None => StageTask::single(opt_caps[lvl_idx].clone()),
+                        };
+                        plan.rough_levels[lvl_idx].push(st);
                     }
                 }
             }
         }
-        plan.v_finish.extend(finish_paths);
+        plan.v_finish.extend(finish_tasks);
     }
     plan.rough_levels.retain(|lvl| !lvl.is_empty());
 
     let mut pass_counter = 0u32;
     let mut had_prior_v_cut = false;
 
-    for lvl_paths in &plan.rough_levels {
-        emit_stage_paths(
-            b, lvl_paths, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
+    for lvl_tasks in &plan.rough_levels {
+        emit_stage_tasks(
+            b, lvl_tasks, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, cancel,
         )?;
         had_prior_v_cut = true;
     }
 
     if !plan.floor_finish.is_empty() {
-        emit_multipass_stage_paths(
+        emit_multipass_stage_tasks(
             b, &plan.floor_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, cancel,
         )?;
@@ -412,7 +461,7 @@ pub(super) fn emit_depth_plan(
     }
 
     if !plan.v_finish.is_empty() {
-        emit_stage_paths(
+        emit_stage_tasks(
             b, &plan.v_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, cancel,
         )?;
@@ -457,7 +506,6 @@ mod tests {
     }
 
     fn big_safe_boundary() -> Boundary {
-        // Huge 400x400 mm region around (-100,-100)..(300,300) so clearance >> 10 mm everywhere.
         let s = S as i64;
         let rect: Path = vec![[-100 * s, -100 * s], [300 * s, -100 * s], [300 * s, 300 * s], [-100 * s, 300 * s]];
         Boundary::new(&[rect])
@@ -468,7 +516,6 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        // Linear ramp 0 -> 6 mm over x = 0..60, flat plateau at 6 mm over x = 60..80, ramp 6 -> 0 over x = 80..140.
         let vp = VPath::with_role(
             vec![[0.0, 0.0, 0.0], [60.0, 0.0, -6.0], [80.0, 0.0, -6.0], [140.0, 0.0, 0.0]],
             PathRole::Medial,
@@ -478,25 +525,25 @@ mod tests {
         assert_eq!(plan.rough_levels.len(), 2, "6 mm depth with 2 mm stepdown needs 2 rough levels");
         assert!(plan.floor_finish.is_empty());
         assert_eq!(plan.v_finish.len(), 1);
-        // Level 1 active only on x = 20..120 (where d_f > 2 mm), roughing depth 0 -> 2 -> 2 -> 0.
         assert_eq!(plan.rough_levels[0].len(), 1);
-        let r1 = &plan.rough_levels[0][0].points;
+        let r1 = &plan.rough_levels[0][0].primary.points;
         assert!((r1[0][0] - 20.0).abs() < 1e-6 && r1[0][2].abs() < 1e-6, "r1 start: {:?}", r1[0]);
         assert!((r1.last().unwrap()[0] - 120.0).abs() < 1e-6 && r1.last().unwrap()[2].abs() < 1e-6);
         assert!(r1.iter().all(|p| p[2] >= -2.0 - 1e-9 && p[2] <= 1e-9));
         assert!(r1.iter().any(|p| (p[2] + 2.0).abs() < 1e-6));
+        assert_eq!(plan.rough_levels[0][0].primary.stage, Stage::VRough(1));
+        assert!(plan.rough_levels[0][0].primary.seg_kinds.iter().all(|&k| k == SegmentKind::Roughing));
 
-        // Level 2 active only on x = 40..100 (where d_f > 4 mm), roughing depth 2 -> 4 -> 4 -> 2.
         assert_eq!(plan.rough_levels[1].len(), 1);
-        let r2 = &plan.rough_levels[1][0].points;
+        let r2 = &plan.rough_levels[1][0].primary.points;
         assert!((r2[0][0] - 40.0).abs() < 1e-6 && (r2[0][2] + 2.0).abs() < 1e-6, "r2 start: {:?}", r2[0]);
         assert!((r2.last().unwrap()[0] - 100.0).abs() < 1e-6 && (r2.last().unwrap()[2] + 2.0).abs() < 1e-6);
         assert!(r2.iter().all(|p| p[2] >= -4.0 - 1e-9 && p[2] <= -2.0 + 1e-9));
         assert!(r2.iter().any(|p| (p[2] + 4.0).abs() < 1e-6));
 
-        // Finish covers complete original 0..140 at exact 0..6 mm.
-        assert_eq!(plan.v_finish[0].points.first().unwrap()[0], 0.0);
-        assert_eq!(plan.v_finish[0].points.last().unwrap()[0], 140.0);
+        assert_eq!(plan.v_finish[0].primary.points.first().unwrap()[0], 0.0);
+        assert_eq!(plan.v_finish[0].primary.points.last().unwrap()[0], 140.0);
+        assert_eq!(plan.v_finish[0].primary.stage, Stage::VFinish);
     }
 
     #[test]
@@ -504,7 +551,6 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        // Vertex sits directly on d_f = 2.0 (threshold), then rises to a 3.0 mm plateau.
         let vp = VPath::with_role(
             vec![
                 [0.0, 0.0, 0.0],
@@ -519,10 +565,9 @@ mod tests {
         );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
         assert_eq!(plan.rough_levels.len(), 1);
-        let r1 = &plan.rough_levels[0][0].points;
+        let r1 = &plan.rough_levels[0][0].primary.points;
         assert!((r1[0][0] - 20.0).abs() < 1e-6 && r1[0][2].abs() < 1e-6);
         assert!((r1.last().unwrap()[0] - 80.0).abs() < 1e-6 && r1.last().unwrap()[2].abs() < 1e-6);
-        // 3 mm plateau roughed to 1 mm so finish cuts 2 mm.
         assert!(r1.iter().any(|p| (p[0] - 30.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
         assert!(r1.iter().any(|p| (p[0] - 70.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
     }
@@ -532,7 +577,6 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        // Two 5 mm lobes separated by a long 1.5 mm shallow bridge.
         let vp = VPath::with_role(
             vec![
                 [0.0, 0.0, 0.0],
@@ -557,8 +601,6 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        // Closed square loop where the seam vertex (0,0) is in the middle of a deep 5 mm zone,
-        // and the opposite side (20,20) is shallow (1 mm).
         let vp = VPath::with_role(
             vec![
                 [0.0, 0.0, -5.0],
@@ -590,7 +632,6 @@ mod tests {
     #[test]
     fn unsafe_boundary_triggers_conservative_capped_fallback() {
         let geo = sharp_90_geo();
-        // Tiny 2x2 mm box that cannot hold a 2 mm roughing radius: permits_cone fails -> conservative fallback.
         let s = S as i64;
         let tiny: Path = vec![[0, 0], [2 * s, 0], [2 * s, 2 * s], [0, 2 * s]];
         let boundary = Boundary::new(&[tiny]);
@@ -598,8 +639,17 @@ mod tests {
         let vp = VPath::with_role(vec![[0.0, 1.0, 0.0], [1.0, 1.0, -6.0], [2.0, 1.0, 0.0]], PathRole::Medial, true);
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
         assert_eq!(plan.rough_levels.len(), 2);
-        // Conservative fallback preserves full-span capped passes (-2, -4) instead of dropping segments.
-        assert_eq!(plan.rough_levels[0][0].points.first().unwrap()[0], 0.0);
-        assert_eq!(plan.rough_levels[0][0].points.last().unwrap()[0], 2.0);
+        assert_eq!(plan.rough_levels[0][0].primary.points.first().unwrap()[0], 0.0);
+        assert_eq!(plan.rough_levels[0][0].primary.points.last().unwrap()[0], 2.0);
+    }
+
+    #[test]
+    fn excessive_roughing_levels_returns_actionable_error() {
+        let geo = sharp_90_geo();
+        let boundary = big_safe_boundary();
+        let cancel = Cancel::never();
+        let vp = VPath::with_role(vec![[0.0, 0.0, 0.0], [10.0, 0.0, -10.0]], PathRole::Medial, true);
+        let err = build_depth_plan(&[vp], &boundary, &geo, 0.0005, &cancel).unwrap_err();
+        assert!(matches!(err, GenError::Failed(msg) if msg.contains("roughing levels")));
     }
 }
