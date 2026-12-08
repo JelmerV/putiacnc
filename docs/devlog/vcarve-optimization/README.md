@@ -11,9 +11,10 @@ Starts from `main` at `0cf87c4de446164f61d2f6f02dd9469cc87f752c` (after PR #79),
 | [0: Baseline, oracle and benchmarks](phase-0-baseline.md) | Independent analytical oracle, swept-cutter/stepdown replay checks, deterministic fixtures and reproducible baseline metrics | PR #82 (draft) | Golden unchanged, oracle & safety baseline green | CI green |
 | [1: Endpoint-aware routing](phase-1-routing-basics.md) | Actual exit parity, open reversal, closed-loop rotation, bounded >2,000-path search, motion-aware cache keys and plan cancellation | PR #83 (draft) | Focused gate, motion test & V-carve golden review green | CI green |
 | [2: Depth-aware roughing and full finish](phase-2-depth-and-finish.md) | Optional flat clearing, threshold-split V-roughing, local FloorFinish, complete final variable-depth V-carve engraving and wall finish | PR #84 (draft) | 0–6 mm rough/finish gate & V-carve golden review green | CI green |
-| [3: Medial graph preservation and traversal](phase-3-medial-graph.md) | Private medial graph seam, depth-restricted roughing subgraphs, iterative weighted tree diameter, bounded spatial routing, complete-plan optimization, provenance & resource budgets | PR #85 (draft) | Tree `2L - diameter`, Stage A stabilization (A1–A6), cyclic/island, diamond spine & V-carve golden review green | locally validated |
+| [3: Medial graph preservation and traversal](phase-3-medial-graph.md) | Private medial graph seam, depth-restricted roughing subgraphs, iterative weighted tree diameter, bounded spatial routing, complete-plan optimization, provenance & resource budgets | PR #85 (draft) | Tree `2L - diameter`, Stage A stabilization (A1–A6), cyclic/island, diamond spine & V-carve golden review green | CI green |
+| [4: Stock-aware machining and linking](phase-4-stock-and-links.md) | Operation-local swept-stock evidence, flat-cleared V-roughing omission, stay-down/medial-backtrack/partial-retract links, clamp/holder/shank checks & obstacle cache keys | Phase 4 PR (draft) | >0.45 mm legal links, clamp/holder/island safety, flat-cleared roughing omission, metric/imperial replay & golden review green | locally validated |
 
-Next: Phase 4 (`phase-4-stock-and-links.md`), after Phases 0–3 are reviewed and merged.
+Next: Phase 5 (`phase-5-floor-clearing.md`).
 
 ## Decisions
 
@@ -25,6 +26,7 @@ Next: Phase 4 (`phase-4-stock-and-links.md`), after Phases 0–3 are reviewed an
 | 2026-12-07 | 1 | Retain cheaper of optimized vs baseline schedule under `estimate_items_time` | Guarantees no estimated machine-time regression while preserving safety and machining obligations |
 | 2026-12-07 | 2 | Execute `FloorInterior` residual rings multi-pass in place in `FloorFinish` before `VFinish`; cap horizontal stay-down links at `z0 - pass_depth` | Avoids 3x cross-panel rapids on disconnected residual patches while completing all floor clearing before final engraving and guaranteeing stepdown-safe links |
 | 2026-12-07 | 3 | Exact `O(V)` weighted diameter on trees, Hierholzer on Eulerian/semi-Eulerian, exact bitmask DP Open Chinese Postman (`|O| <= 14`) + bounded greedy (`<= 64`) vs validated DFS | Minimizes repeated required-edge travel and preserves connected roughing subgraphs with guaranteed machine-time non-regression |
+| 2026-12-08 | 4 | Operation-local `StockEvidence` with zero-clone checkpoint/rollback, triangle-inequality covering grid, `ObstacleChecker`, and `G1`-only partial retract (`z0 + 1.0 mm`) | Proves stock clearance strictly from committed sweeps, eliminates redundant V-bit roughing over flat-cleared stock, avoids low-Z rapids, and keeps clamps/holders/shanks strictly protected |
 
 ## Where the code lives
 
@@ -35,11 +37,11 @@ Next: Phase 4 (`phase-4-stock-and-links.md`), after Phases 0–3 are reviewed an
 | `src/toolpath/strategy/vcarve/medial.rs` | Segment-Voronoi computation, wall BVH, sampling/pruning proofs, and `MedialGraph` builder |
 | `src/toolpath/strategy/vcarve/depth.rs` | Threshold-split roughing, stage ordering (`VRough -> FloorFinish -> VFinish`), and conservative fallback |
 | `src/toolpath/strategy/vcarve/route.rs` | Endpoint-aware V-carve scheduler, closed-loop rotation, spatial grid, stage emitters, and machine-time scorer |
-| `src/toolpath/cache.rs` | Motion-aware `plan_motion_key` for `OpKind::VCarve` |
+| `src/toolpath/strategy/vcarve/stock.rs` | Conservative swept-stock evidence, obstacle/holder/shank checker, traversed medial-edge graph, and transition selector |
+| `src/toolpath/cache.rs` | Motion- and obstacle-aware `plan_motion_key` for `OpKind::VCarve` |
 | `tests/vcarve_optimization.rs` | Independent oracle, deterministic fixtures, Phase 1–3 tests, and reproducible benchmark collector |
 
 ## Open problems carried forward
 
-- Operation-local conservative swept-stock evidence and stock-aware links (`> 0.45 mm` stay-down / skipping flat-mill-cleared V-roughing) are deferred to Phase 4.
 - Broad flat-floor raster clearing and cusp-tolerance control are deferred to Phase 5; safe XYZ trajectory simplification to Phase 6.
 - Physical coupon validation on hardware remains required before claiming improved physical surface finish or real-machine cycle time.

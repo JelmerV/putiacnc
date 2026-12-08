@@ -1,6 +1,7 @@
 //! Endpoint-aware path routing, closed-loop entry rotation, machine-time transition
 //! scoring, machining provenance, and deterministic bounded spatial search for V-carve toolpaths.
 use super::medial::{Boundary, CutPath};
+use super::stock::{select_transition, ObstacleChecker, StockEvidence};
 use crate::model::{Machine, Tool};
 use crate::motion::{cap_speed, retime, Motion, Rates};
 use crate::moves::Move;
@@ -450,6 +451,36 @@ impl MotionCost {
         t
     }
 
+    /// Time in minutes for one isolated rest-to-rest move from `a` to `b`.
+    #[inline]
+    pub(super) fn move_min(&self, a: [f64; 3], b: [f64; 3], rapid: bool, feed: f64) -> f64 {
+        self.single_move_min(a, b, rapid, feed)
+    }
+
+    /// Time in minutes to approach (if above `z0 + 0.5`) and plunge vertically from `pos` to `target_z`.
+    pub(super) fn plunge_from_min(&self, mut pos: [f64; 3], target_z: f64) -> f64 {
+        let mut t = 0.0;
+        if pos[2] > self.z0 + 0.5 {
+            let near = [pos[0], pos[1], self.z0 + 0.5];
+            t += self.single_move_min(pos, near, true, 0.0);
+            pos = near;
+        }
+        if (pos[2] - target_z).abs() > 1e-9 {
+            let down = [pos[0], pos[1], target_z];
+            t += self.single_move_min(pos, down, false, self.plunge);
+        }
+        t
+    }
+
+    /// Full safe-Z retract + XY rapid + approach + plunge time in minutes.
+    pub(super) fn full_retract_min(&self, cur: [f64; 3], entry_xy: [f64; 2], entry_z: f64) -> f64 {
+        let up = [cur[0], cur[1], self.sz];
+        let over = [entry_xy[0], entry_xy[1], self.sz];
+        self.single_move_min(cur, up, true, 0.0)
+            + self.single_move_min(up, over, true, 0.0)
+            + self.plunge_from_min(over, entry_z)
+    }
+
     /// Retract time from an exit position back up to `sz`.
     #[inline]
     pub(super) fn retract_min(&self, exit: [f64; 3]) -> f64 {
@@ -472,7 +503,7 @@ pub(super) fn cut_feed(cur: [f64; 3], to: [f64; 3], tool: &Tool) -> f64 {
 /// Unified motion sink shared between materializing `PathBuilder` items and streaming time
 /// evaluation so motion physics is never duplicated and two full `PathBuilder`s are never
 /// retained simultaneously.
-trait MoveSink {
+pub(super) trait MoveSink {
     fn cur(&self) -> [f64; 3];
     fn set_pass(&mut self, pn: u32);
     fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, kind: MoveKind);
@@ -699,7 +730,9 @@ pub(super) fn path_endpoints(
     }
 }
 
-/// Emit a scheduled list of multi-pass `StageTask`s stepping each path down locally in place.
+/// Emit a scheduled list of multi-pass `StageTask`s stepping each path down locally in place,
+/// using stock-aware transition selection and omitting upper roughing passes that are 100%
+/// proven cleared by prior committed sweeps (while ALWAYS executing the final pass at target depth).
 #[allow(clippy::too_many_arguments)]
 fn emit_scheduled_multipass_into<S: MoveSink>(
     sink: &mut S,
@@ -708,15 +741,19 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
+    cost: &MotionCost,
     z0: f64,
     sz: f64,
     pass_depth: f64,
     link_step: f64,
     pass_counter: &mut u32,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     let link_step_sq = link_step * link_step;
+    let mut scratch = Vec::with_capacity(64);
     for (idx, item) in schedule.iter().enumerate() {
         if idx.is_multiple_of(128) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -732,35 +769,56 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
         let is_closed = vp.meta.is_closed;
         let depth = vp.meta.max_depth;
         let passes = vp.passes(pass_depth);
-        let start_pt = if !is_closed && item.reversed { *points.last().unwrap() } else { points[0] };
+        // Determine first non-cleared pass (upper roughing passes 1..passes may be skipped ONLY
+        // if 100% proven cleared by prior sweeps; final pass `passes` is ALWAYS executed).
+        let mut first_pass = 1usize;
+        if stock.has_sweeps() && passes > 1 {
+            while first_pass < passes {
+                let limit = -depth * first_pass as f64 / passes as f64;
+                if stock.is_path_cleared(points, limit, geo, obs, cancel)? {
+                    first_pass += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        let first_pass_rev = if is_closed {
+            false
+        } else {
+            item.reversed ^ first_pass.is_multiple_of(2)
+        };
+        let start_pt = if first_pass_rev { *points.last().unwrap() } else { points[0] };
         let [x, y, start_z] = start_pt;
+        let first_limit = -depth * first_pass as f64 / passes as f64;
+        let first_z = z0 + start_z.max(first_limit);
         *pass_counter += 1;
         sink.set_pass(*pass_counter);
         let cur = sink.cur();
         let here = [cur[0], cur[1]];
         let entry = [x, y];
         if here != entry {
-            let first_z = z0 + start_z.max(-depth / passes as f64);
-            let link_z = cur[2].max(first_z).max(z0 - pass_depth);
-            let radius = geo.r_at(z0 - link_z);
-            if (idx > 0 || allow_link_first)
-                && link_z < z0
-                && dist2(here, entry) <= link_step_sq
-                && boundary.permits_flat(here, entry, radius)
-            {
-                if cur[2] < link_z {
-                    sink.feed(None, None, Some(link_z), tool.plunge, MoveKind::Link);
-                }
-                sink.feed(Some(x), Some(y), None, tool.feed, MoveKind::Link);
-            } else {
-                sink.rapid(None, None, Some(sz), MoveKind::Retract);
-                sink.rapid(Some(x), Some(y), None, MoveKind::Approach);
-            }
+            let trans = select_transition(
+                cur,
+                [x, y, first_z],
+                idx > 0 || allow_link_first,
+                link_step_sq,
+                z0,
+                pass_depth,
+                boundary,
+                geo,
+                tool,
+                cost,
+                obs,
+                stock,
+                true,
+                &mut scratch,
+            );
+            trans.emit(sink, entry, sz, tool);
         }
         if sink.cur()[2] > z0 + 0.5 {
             sink.rapid(None, None, Some(z0 + 0.5), MoveKind::Approach);
         }
-        for pass in 1..=passes {
+        for pass in first_pass..=passes {
             if pass.is_multiple_of(32) && cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
@@ -772,7 +830,21 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
             };
             let at = |i| points[if pass_rev { points.len() - 1 - i } else { i }];
             let entry_z = z0 + at(0)[2].max(limit);
-            if sink.cur()[2] != entry_z {
+            if sink.cur()[2] > entry_z {
+                let mut z_top = sink.cur()[2].min(z0);
+                while z_top - entry_z > pass_depth + 1e-6 {
+                    let next_z = (z_top - pass_depth).max(entry_z);
+                    let prev = sink.cur();
+                    sink.feed(None, None, Some(next_z), tool.plunge, MoveKind::Plunge);
+                    stock.record_v_move(prev, sink.cur(), z0, geo);
+                    z_top = next_z;
+                }
+                if sink.cur()[2] != entry_z {
+                    let prev = sink.cur();
+                    sink.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
+                    stock.record_v_move(prev, sink.cur(), z0, geo);
+                }
+            } else if sink.cur()[2] < entry_z {
                 sink.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
             }
             for i in 1..points.len() {
@@ -781,8 +853,10 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
                 }
                 let [px, py, pz] = at(i);
                 let z = z0 + pz.max(limit);
-                let fd = cut_feed(sink.cur(), [px, py, z], tool);
+                let prev = sink.cur();
+                let fd = cut_feed(prev, [px, py, z], tool);
                 sink.feed(Some(px), Some(py), Some(z), fd, MoveKind::Cut);
+                stock.record_v_move(prev, sink.cur(), z0, geo);
             }
         }
     }
@@ -1430,7 +1504,9 @@ fn build_baseline_schedule(tasks: &[StageTask], start: [f64; 3], prefer_alt: boo
         .collect()
 }
 
-/// Emit a scheduled list of single-pass `StageTask`s within one machining stage.
+/// Emit a scheduled list of single-pass `StageTask`s within one machining stage, selecting
+/// stock- and obstacle-validated transitions by machine time and recording committed sweeps
+/// strictly in execution order.
 #[allow(clippy::too_many_arguments)]
 fn emit_scheduled_single_pass_into<S: MoveSink>(
     sink: &mut S,
@@ -1439,15 +1515,19 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
+    cost: &MotionCost,
     z0: f64,
     sz: f64,
     pass_depth: f64,
     link_step: f64,
     pass_counter: &mut u32,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     let link_step_sq = link_step * link_step;
+    let mut scratch = Vec::with_capacity(64);
     for (idx, item) in schedule.iter().enumerate() {
         if idx.is_multiple_of(128) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -1472,21 +1552,23 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
         let here = [cur[0], cur[1]];
         let entry = [x, y];
         if here != entry {
-            let link_z = cur[2].max(entry_z).max(z0 - pass_depth);
-            let radius = geo.r_at(z0 - link_z);
-            if (idx > 0 || allow_link_first)
-                && link_z < z0
-                && dist2(here, entry) <= link_step_sq
-                && boundary.permits_flat(here, entry, radius)
-            {
-                if cur[2] < link_z {
-                    sink.feed(None, None, Some(link_z), tool.plunge, MoveKind::Link);
-                }
-                sink.feed(Some(x), Some(y), None, tool.feed, MoveKind::Link);
-            } else {
-                sink.rapid(None, None, Some(sz), MoveKind::Retract);
-                sink.rapid(Some(x), Some(y), None, MoveKind::Approach);
-            }
+            let trans = select_transition(
+                cur,
+                [x, y, entry_z],
+                idx > 0 || allow_link_first,
+                link_step_sq,
+                z0,
+                pass_depth,
+                boundary,
+                geo,
+                tool,
+                cost,
+                obs,
+                stock,
+                true,
+                &mut scratch,
+            );
+            trans.emit(sink, entry, sz, tool);
         }
         if sink.cur()[2] > z0 + 0.5 {
             sink.rapid(None, None, Some(z0 + 0.5), MoveKind::Approach);
@@ -1497,11 +1579,15 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
             let mut z_top = sink.cur()[2].min(z0);
             while z_top - entry_z > pass_depth + 1e-6 {
                 let next_z = (z_top - pass_depth).max(entry_z);
+                let prev = sink.cur();
                 sink.feed(None, None, Some(next_z), tool.plunge, MoveKind::Plunge);
+                stock.record_v_move(prev, sink.cur(), z0, geo);
                 z_top = next_z;
             }
             if sink.cur()[2] != entry_z {
+                let prev = sink.cur();
                 sink.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
+                stock.record_v_move(prev, sink.cur(), z0, geo);
             }
         } else if sink.cur()[2] < entry_z {
             sink.feed(None, None, Some(entry_z), tool.plunge, MoveKind::Plunge);
@@ -1513,15 +1599,17 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
             }
             let [px, py, pz] = at(i);
             let z = z0 + pz;
-            let fd = cut_feed(sink.cur(), [px, py, z], tool);
+            let prev = sink.cur();
+            let fd = cut_feed(prev, [px, py, z], tool);
             sink.feed(Some(px), Some(py), Some(z), fd, MoveKind::Cut);
+            stock.record_v_move(prev, sink.cur(), z0, geo);
         }
     }
     Ok(())
 }
 
 /// Stream-score a single-pass stage schedule (including final retract to `sz`) using `TimeEvalSink`
-/// and drop its temporary move buffer immediately after scoring.
+/// with zero-clone stock checkpoint/rollback so speculative candidates never leak sweeps.
 #[allow(clippy::too_many_arguments)]
 fn score_schedule_single_pass(
     start: [f64; 3],
@@ -1531,25 +1619,32 @@ fn score_schedule_single_pass(
     geo: &ToolGeo,
     tool: &Tool,
     machine: &Machine,
+    cost: &MotionCost,
     z0: f64,
     sz: f64,
     pass_depth: f64,
     link_step: f64,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<f64, GenError> {
+    let cp = stock.checkpoint();
     let mut sink = TimeEvalSink::new(start, machine);
     let mut dummy_pass = 0u32;
-    emit_scheduled_single_pass_into(
-        &mut sink, tasks, schedule, boundary, geo, tool, z0, sz, pass_depth, link_step,
-        &mut dummy_pass, allow_link_first, cancel,
-    )?;
+    let res = emit_scheduled_single_pass_into(
+        &mut sink, tasks, schedule, boundary, geo, tool, cost, z0, sz, pass_depth, link_step,
+        &mut dummy_pass, allow_link_first, obs, stock, cancel,
+    );
+    stock.rollback(cp);
+    res?;
     // Account for complete exit retract to safe Z at the end of the stage.
     sink.rapid(None, None, Some(sz), MoveKind::Retract);
     Ok(sink.finish())
 }
 
-/// Stream-score a multi-pass stage schedule (including final retract to `sz`) using `TimeEvalSink`.
+/// Stream-score a multi-pass stage schedule (including final retract to `sz`) using `TimeEvalSink`
+/// with zero-clone stock checkpoint/rollback.
 #[allow(clippy::too_many_arguments)]
 fn score_schedule_multipass(
     start: [f64; 3],
@@ -1559,27 +1654,33 @@ fn score_schedule_multipass(
     geo: &ToolGeo,
     tool: &Tool,
     machine: &Machine,
+    cost: &MotionCost,
     z0: f64,
     sz: f64,
     pass_depth: f64,
     link_step: f64,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<f64, GenError> {
+    let cp = stock.checkpoint();
     let mut sink = TimeEvalSink::new(start, machine);
     let mut dummy_pass = 0u32;
-    emit_scheduled_multipass_into(
-        &mut sink, tasks, schedule, boundary, geo, tool, z0, sz, pass_depth, link_step,
-        &mut dummy_pass, allow_link_first, cancel,
-    )?;
+    let res = emit_scheduled_multipass_into(
+        &mut sink, tasks, schedule, boundary, geo, tool, cost, z0, sz, pass_depth, link_step,
+        &mut dummy_pass, allow_link_first, obs, stock, cancel,
+    );
+    stock.rollback(cp);
+    res?;
     sink.rapid(None, None, Some(sz), MoveKind::Retract);
     Ok(sink.finish())
 }
 
 /// Plans and emits one single-pass V-carve stage (`VRough` level or `VFinish`),
 /// comparing complete-plan optimized scheduling (including graph candidate choice, entry/exit,
-/// transitions, plunges and retracts) against deterministic safe baseline candidates via
-/// streaming machine-time evaluation, and materializing `PathBuilder` items ONCE.
+/// stock-aware transitions, plunges and retracts) against deterministic safe baseline candidates
+/// via streaming machine-time evaluation, and materializing `PathBuilder` items ONCE.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_stage_tasks(
     b: &mut PathBuilder,
@@ -1594,6 +1695,8 @@ pub(super) fn emit_stage_tasks(
     link_step: f64,
     pass_counter: &mut u32,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if tasks.is_empty() {
@@ -1610,7 +1713,7 @@ pub(super) fn emit_stage_tasks(
         tasks, start, &cost, &cut_costs, boundary, geo, z0, f64::INFINITY, link_step, allow_link_first, cancel,
     )?;
     let opt_time = score_schedule_single_pass(
-        start, tasks, &opt_sched, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+        start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
     )?;
 
     let mut best_sched = opt_sched;
@@ -1656,7 +1759,7 @@ pub(super) fn emit_stage_tasks(
             sp.use_alt = pre_use_alt[sp.index];
         }
         let p_time = score_schedule_single_pass(
-            start, tasks, &p_sched, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+            start, tasks, &p_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
         )?;
         if p_time + 1e-9 < best_time {
             best_time = p_time;
@@ -1667,7 +1770,7 @@ pub(super) fn emit_stage_tasks(
     // Deterministic start-point baseline on primary candidates (Phase 1 non-regression guard).
     let base_primary = build_baseline_schedule(tasks, start, false);
     let base_primary_time = score_schedule_single_pass(
-        start, tasks, &base_primary, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+        start, tasks, &base_primary, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
     )?;
     if base_primary_time + 1e-9 < best_time {
         best_time = base_primary_time;
@@ -1679,7 +1782,7 @@ pub(super) fn emit_stage_tasks(
     if tasks.iter().any(|t| t.alt.is_some()) {
         let base_dfs = build_baseline_schedule(tasks, start, true);
         let base_dfs_time = score_schedule_single_pass(
-            start, tasks, &base_dfs, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+            start, tasks, &base_dfs, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
         )?;
         if base_dfs_time + 1e-9 < best_time {
             best_sched = base_dfs;
@@ -1688,8 +1791,8 @@ pub(super) fn emit_stage_tasks(
 
     let mut sink = PathBuilderSink(b);
     emit_scheduled_single_pass_into(
-        &mut sink, tasks, &best_sched, boundary, geo, tool, z0, sz, pass_depth, link_step,
-        pass_counter, allow_link_first, cancel,
+        &mut sink, tasks, &best_sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
+        pass_counter, allow_link_first, obs, stock, cancel,
     )
 }
 
@@ -1710,6 +1813,8 @@ pub(super) fn emit_multipass_stage_tasks(
     link_step: f64,
     pass_counter: &mut u32,
     allow_link_first: bool,
+    obs: &ObstacleChecker<'_>,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if tasks.is_empty() {
@@ -1726,19 +1831,19 @@ pub(super) fn emit_multipass_stage_tasks(
         tasks, start, &cost, &cut_costs, boundary, geo, z0, pass_depth, link_step, allow_link_first, cancel,
     )?;
     let opt_time = score_schedule_multipass(
-        start, tasks, &opt_sched, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+        start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
     )?;
 
     let base_sched = build_baseline_schedule(tasks, start, false);
     let base_time = score_schedule_multipass(
-        start, tasks, &base_sched, boundary, geo, tool, machine, z0, sz, pass_depth, link_step, allow_link_first, cancel,
+        start, tasks, &base_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
     )?;
 
     let chosen = if opt_time + 1e-9 < base_time { opt_sched } else { base_sched };
     let mut sink = PathBuilderSink(b);
     emit_scheduled_multipass_into(
-        &mut sink, tasks, &chosen, boundary, geo, tool, z0, sz, pass_depth, link_step,
-        pass_counter, allow_link_first, cancel,
+        &mut sink, tasks, &chosen, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
+        pass_counter, allow_link_first, obs, stock, cancel,
     )
 }
 
@@ -1809,12 +1914,16 @@ mod tests {
         let base = build_baseline_schedule(&tasks, [0.0, 0.0, 5.0], false);
         assert_eq!(base.iter().map(|s| s.index).collect::<Vec<_>>(), vec![0, 1, 2], "old start-based order makes the mistake");
 
+        let data = crate::shapes::blank_project().data;
+        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let mut stock1 = StockEvidence::new();
         let mut opt_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut c1 = 0;
-        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut opt_b), &tasks, &opt, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c1, false, &cancel).unwrap();
+        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut opt_b), &tasks, &opt, &boundary, &geo, &tool, &cost, 0.0, 5.0, 2.0, 0.45, &mut c1, false, &obs, &mut stock1, &cancel).unwrap();
+        let mut stock2 = StockEvidence::new();
         let mut base_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut c2 = 0;
-        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut base_b), &tasks, &base, &boundary, &geo, &tool, 0.0, 5.0, 2.0, 0.45, &mut c2, false, &cancel).unwrap();
+        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut base_b), &tasks, &base, &boundary, &geo, &tool, &cost, 0.0, 5.0, 2.0, 0.45, &mut c2, false, &obs, &mut stock2, &cancel).unwrap();
 
         let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &machine);
         let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &machine);
@@ -1876,9 +1985,12 @@ mod tests {
             s2.iter().map(|s| (s.index, s.reversed)).collect::<Vec<_>>(),
             "ordering above 2,000 paths must be deterministic"
         );
+        let data = crate::shapes::blank_project().data;
+        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let mut stock = StockEvidence::new();
         let base = build_baseline_schedule(&tasks, [0.0, 0.0, 5.0], false);
-        let t_opt = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &s1, &boundary, &geo, &tool, &machine, 0.0, 5.0, 2.0, 0.45, false, &cancel).unwrap();
-        let t_base = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &base, &boundary, &geo, &tool, &machine, 0.0, 5.0, 2.0, 0.45, false, &cancel).unwrap();
+        let t_opt = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &s1, &boundary, &geo, &tool, &machine, &cost, 0.0, 5.0, 2.0, 0.45, false, &obs, &mut stock, &cancel).unwrap();
+        let t_base = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &base, &boundary, &geo, &tool, &machine, &cost, 0.0, 5.0, 2.0, 0.45, false, &obs, &mut stock, &cancel).unwrap();
         assert!(t_opt < t_base * 0.75, "spatial >2000 ordering {t_opt:.3} should greatly beat unsorted {t_base:.3}");
     }
 
@@ -1960,9 +2072,12 @@ mod tests {
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
         let cancel = Cancel::never();
+        let data = crate::shapes::blank_project().data;
+        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let mut stock = StockEvidence::new();
         let mut b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut pass_counter = 0u32;
-        emit_stage_tasks(&mut b, &tasks, &boundary, &geo, &tool, &machine, 0.0, 5.0, 2.0, 0.45, &mut pass_counter, false, &cancel).unwrap();
+        emit_stage_tasks(&mut b, &tasks, &boundary, &geo, &tool, &machine, 0.0, 5.0, 2.0, 0.45, &mut pass_counter, false, &obs, &mut stock, &cancel).unwrap();
         // Verify emitted plunge stops at Z=0 (the shallow-entry `alt`), not Z=-6.
         let deepest = b.items.iter().filter_map(|it| match it {
             Item::Move(s) => s.z(),

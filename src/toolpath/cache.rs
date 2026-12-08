@@ -130,12 +130,13 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
     w.finish()
 }
 
-/// Computes the motion-parameter key for operation `k`'s `plan` cache entry.
+/// Computes the motion- and obstacle-dependency key for operation `k`'s `plan` cache entry.
 ///
-/// Strategies whose planning depends on machine motion parameters (`OpKind::VCarve`)
-/// hash rapid speed, axis top speeds, acceleration, junction deviation and time correction
-/// here so changing machine motion invalidates only the affected plan while keeping
-/// position-free `Prepared` geometry warm and leaving unrelated operations cached.
+/// Strategies whose planning depends on machine motion parameters or fixture/envelope
+/// obstacles (`OpKind::VCarve`) hash rapid speed, axis top speeds, acceleration, junction
+/// deviation, time correction, machine work envelope, holder settings, and project clamps
+/// here so edits invalidate only the affected plan while keeping position-free `Prepared`
+/// geometry warm and leaving unrelated operations cached.
 pub(super) fn plan_motion_key(data: &ProjectData, machine: &Machine, k: usize) -> OpKey {
     let Some(o) = data.ops.get(k) else {
         return OpKey([0, 0]);
@@ -154,6 +155,12 @@ pub(super) fn plan_motion_key(data: &ProjectData, machine: &Machine, k: usize) -
         machine.accel_y,
         machine.accel_z,
         machine.junction,
+        machine.x,
+        machine.y,
+        machine.z,
+        machine.holder,
+        machine.holder_on,
+        &data.clamps,
     ));
     w.finish()
 }

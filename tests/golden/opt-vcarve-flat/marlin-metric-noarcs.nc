@@ -10,7 +10,7 @@
 ; then touch off Z 0 and resume', 'Start the spindle at 18000 rpm, then
 ; resume', 'Stop the spindle, then resume'. Resume it when you are
 ; ready; the spindle starts again by itself.
-; Cutting:                Down to Z -2 mm. 4034 mm of cutting, about 3 min 11 s in all.
+; Cutting:                Down to Z -2 mm. 4173 mm of cutting, about 3 min 10 s in all.
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; PutiaCNC - Marlin (no spindle control)
 ; Stock 100 x 80 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
@@ -229,8 +229,9 @@ G1 X22.075
 G1 Y23.368
 G1 X22.094 Y23.204
 G1 X22.207 Y22.885
-G0 Z5
-G0 X22.189 Y57.077
+; Pass 5
+G1 Z1
+G1 X22.189 Y57.077
 G0 Z0.5
 ; Pass 5
 G1 Z-2 F600
@@ -258,8 +259,9 @@ G1 X22.302 Y57.629
 G1 Y57.698
 G1 X22.369
 G1 X22.302 Y57.629
-G0 Z5
-G0 X77.077 Y57.811
+; Pass 9
+G1 Z1
+G1 X77.077 Y57.811
 G0 Z0.5
 ; Pass 9
 G1 Z-2 F600
@@ -287,8 +289,9 @@ G1 X77.629 Y57.698
 G1 X77.698
 G1 Y57.631
 G1 X77.629 Y57.698
-G0 Z5
-G0 X77.811 Y22.923
+; Pass 13
+G1 Z1
+G1 X77.811 Y22.923
 G0 Z0.5
 ; Pass 13
 G1 Z-2 F600
@@ -324,8 +327,9 @@ G1 X22
 G1 Y58
 G1 X78
 G1 Y22.371
-G0 Z5
-G0 X80 Y20
+; Pass 18
+G1 Z1
+G1 X80 Y20
 G0 Z0.5
 ; Pass 18
 G1 Z0 F600
