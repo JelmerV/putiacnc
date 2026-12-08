@@ -11,7 +11,7 @@ Starts from `main` at `0cf87c4de446164f61d2f6f02dd9469cc87f752c` (after PR #79),
 | [0: Baseline, oracle and benchmarks](phase-0-baseline.md) | Independent analytical oracle, swept-cutter/stepdown replay checks, deterministic fixtures and reproducible baseline metrics | PR #82 (draft) | Golden unchanged, oracle & safety baseline green | CI green |
 | [1: Endpoint-aware routing](phase-1-routing-basics.md) | Actual exit parity, open reversal, closed-loop rotation, bounded >2,000-path search, motion-aware cache keys and plan cancellation | PR #83 (draft) | Focused gate, motion test & V-carve golden review green | CI green |
 | [2: Depth-aware roughing and full finish](phase-2-depth-and-finish.md) | Optional flat clearing, threshold-split V-roughing, local FloorFinish, complete final variable-depth V-carve engraving and wall finish | PR #84 (draft) | 0–6 mm rough/finish gate & V-carve golden review green | CI green |
-| [3: Medial graph preservation and traversal](phase-3-medial-graph.md) | Private medial graph seam, depth-restricted roughing subgraphs, weighted tree diameter and bounded cyclic route optimization | draft PR | Tree `2L - diameter`, cyclic/island, diamond spine & V-carve golden review green | locally validated |
+| [3: Medial graph preservation and traversal](phase-3-medial-graph.md) | Private medial graph seam, depth-restricted roughing subgraphs, iterative weighted tree diameter, bounded spatial routing, complete-plan optimization, provenance & resource budgets | PR #85 (draft) | Tree `2L - diameter`, Stage A stabilization (A1–A6), cyclic/island, diamond spine & V-carve golden review green | locally validated |
 
 Next: Phase 4 (`phase-4-stock-and-links.md`), after Phases 0–3 are reviewed and merged.
 

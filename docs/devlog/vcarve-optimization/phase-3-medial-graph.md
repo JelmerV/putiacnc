@@ -61,6 +61,40 @@ Only 3 V-carve golden matrix cases changed (even `tests/data/vcarve_circle.snaps
   - `putia-gcode examples/projects/oval-sign.project.json -o /tmp/phase3_oval_sign.nc`: exit 0, `note: Op 1: Effective V-carve depth limit: 2.4 mm.`, `note: Op 2: Effective V-carve depth limit: 1 mm.`, `37575 lines, cutting 16622.7 mm, estimated 43.7 min`.
 - Unmeasured claims / remaining scope: physical CNC coupon validation has not been performed on hardware; GUI was not modified (no new UI settings in Phases 0–3, so Xvfb GUI screenshot sweep skipped by scope).
 
+## Stage A stabilization fixes (A1–A6)
+
+Verified and resolved all six Phase 0–3 stabilization findings on `vcarve-opt/phase-3`:
+
+- **A1 (Graph scalability — `vcarve/graph.rs`)**: Replaced recursive `subtree_weight` and recursive `emit_subtree` in `tree_diameter_route` with a single iterative $O(V)$ post-order weight pass and an explicit `Vec<TreeEmitStep>` traversal stack. Preserved exact `2L - diameter` optimality and added 21,000-node deep-chain, 4,095-node deep binary-tree, determinism, and cancellation unit tests.
+- **A2 (Bounded spatial routing & cached metadata — `vcarve/route.rs`)**: Cached immutable `PathMeta` (`is_closed`, `max_depth`, `length_3d`, endpoints, XY bbox) once on `VPath`. Upgraded `SpatialGrid` with generation-stamped $O(1)$ deduplication (removing $O(k^2)$ `Vec::contains`), hard candidate cap (`out.len() <= target`), distance-ordered ring-1 neighbor traversal, amortized $O(1)$ lazy bucket compaction, and bounded fallback search across widely separated clusters. Added >2,000-path tests for dense single-bucket clusters (2,500 paths), concentric contours (2,200), and widely separated clusters (2,100).
+- **A3 (Complete-plan optimization — `vcarve/graph.rs`, `vcarve/route.rs`)**: Removed internal-only `best_route_time_min` from `graph.rs`. `MedialGraph::plan_stage_tasks` now emits bounded `StageTask` candidates (`opt` + validated `dfs` baseline), and `route.rs` evaluates complete entry plunge, cutting time, exit retract, and transitions via shared `cut_feed` + `MotionCost` + streaming `TimeEvalSink` (`cap_speed` + `motion::retime`).
+- **A4 (Machining provenance — `vcarve/medial.rs`, `vcarve/graph.rs`, `vcarve/route.rs`, `vcarve/depth.rs`)**: Preserved private per-segment `SegmentKind` (`RequiredEngraving`, `RequiredFinish`, `Roughing`, `RepeatedTraversal`, `OptionalTransit`, `ConnectingLink`) and `Stage` (`FlatRough`, `VRough(level)`, `FloorFinish`, `VFinish`) through graph traversal and depth planning, retaining floor-covered internal connectivity edges as `OptionalTransit` (`required_finish: false`) without removing required final engraving.
+- **A5 (Independent validation & stage metrics — `tests/vcarve_optimization.rs`)**: Distinguished intentional final finishing over cleared stock (`finish_over_cleared_mm`) from avoidable redundant roughing (`redundant_rough_mm`), backtracking (`backtrack_len_mm`), and feed links (`feed_link_len_mm`), plus stage-specific retimed durations (`flat_rough_time_min`, `v_rough_time_min`, `v_finish_time_min`). Strengthened the independent oracle with coalesced vertical plunge validation (catching split G1 Z plunges into uncut stock), continuous steep XYZ sampling in both XY and Z, sampled cone-flank engagement checks, and an analytical continuous swept-segment boundary clearance check.
+- **A6 (Resource limits & cancellation — `vcarve/medial.rs`, `vcarve/graph.rs`, `vcarve/depth.rs`, `vcarve/route.rs`)**: Added explicit work/memory budgets (`MAX_EDGE_SAMPLES`, `MAX_GRAPH_NODES/EDGES/SAMPLES`, `MAX_DIJKSTRA_POPS`, `MAX_ROUGH_LEVELS`, `MAX_SPLIT_POINTS`, `MAX_LOCAL_SEARCH_STEPS`), streamed roughing subgraphs level-by-level in `depth.rs`, replaced dual `PathBuilder` materialization with streaming `TimeEvalSink` scoring, and checked `Cancel` inside inner loops.
+
+### Stage A benchmark highlights (fixed `bench_machine()`, `--profile fast`)
+
+All 14 fixtures recorded `0` sampled envelope violations, `0` analytical swept-segment envelope violations, `0` coalesced stepdown violations, and `0` overcut/undercut regressions:
+
+| Fixture | Time (m) | Flat / VRgh / VFin (m) | RedRgh (mm) | Bktrk (mm) | Links (mm) | Rapid (mm) | Pl/Rt | Over / Under (mm) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `rectangle_40x20_pd2.5` | 0.510 | 0.000 / 0.324 / 0.152 | 0.0 | 82.9 | 0.0 | 95.0 | 5/4 | 0.0000 / 0.0060 |
+| `circle_20_uncapped` | 1.391 | 0.000 / 0.912 / 0.445 | 0.0 | 381.8 | 0.0 | 73.3 | 4/1 | 0.0000 / 0.0068 |
+| `circle_20_flat3_mill` | 0.906 | 0.236 / 0.293 / 0.311 | 94.6 | 100.7 | 0.0 | 126.2 | 8/5 | 0.0000 / 0.0375 |
+| `asymmetric_tree` | 0.742 | 0.000 / 0.417 / 0.292 | 0.0 | 148.8 | 0.0 | 157.1 | 3/3 | 0.0004 / 0.0070 |
+| `mixed_width_0_to_6` | 0.499 | 0.000 / 0.248 / 0.218 | 0.0 | 68.8 | 0.0 | 145.0 | 3/3 | 0.0000 / 0.0301 |
+| `two_deep_lobes` | 0.834 | 0.000 / 0.464 / 0.337 | 0.0 | 136.2 | 0.0 | 234.3 | 5/5 | 0.0000 / 0.0061 |
+| `diamond` | 0.561 | 0.066 / 0.007 / 0.421 | 0.0 | 23.4 | 2.7 | 150.8 | 5/5 | 0.0000 / 0.1110 |
+| `decorative_panel` | 8.475 | 2.723 / 2.196 / 3.489 | 1277.7 | 979.1 | 0.0 | 1854.5 | 140/45 | 0.0000 / 0.0550 |
+| `large_floor_with_mill` | 3.776 | 2.519 / 0.030 / 1.160 | 0.0 | 146.4 | 4.2 | 592.0 | 10/10 | 0.0000 / 0.0349 |
+| `large_floor_vbit_only` | 33.431 | 0.000 / 0.019 / 33.379 | 0.0 | 247.8 | 67.5 | 134.6 | 3/3 | 0.0000 / 0.1000 |
+| `acute_star` | 7.227 | 0.000 / 1.042 / 6.151 | 0.0 | 3235.5 | 0.0 | 907.3 | 167/34 | 0.0000 / 0.1267 |
+| `island_and_nested` | 7.451 | 3.994 / 1.243 / 2.148 | 1205.2 | 215.9 | 0.0 | 1398.7 | 84/33 | 0.0000 / 0.0395 |
+| `disconnected_48` | 3.144 | 0.000 / 0.013 / 3.098 | 0.0 | 332.2 | 0.0 | 1100.3 | 48/48 | 0.0000 / 0.0060 |
+| `dense_polygon_text` | 9.243 | 0.000 / 1.564 / 7.645 | 0.0 | 3883.5 | 0.2 | 1165.1 | 149/36 | 0.0000 / 0.2027 |
+
+Golden matrix update (Stage A): only `oval-sign` (`43 min 44 s -> 43 min 42 s`, `tool-1` `16 min 53 s -> 16 min 45 s`) and `sample-oval` (`25 min 44 s -> 25 min 40 s`, `tool-1` `8 min 21 s -> 8 min 17 s`) changed due to A3 complete-plan entry/retract candidate selection and A4 optional floor-transit edges; all 61 other golden sets (including `vcarve_circle`, `opt-vcarve-flat`, `tx35`, and all non-V-carve cases) remain byte-identical.
+
 ## Next phase (after Phase 3 merges)
 
 Phase 4 (`phase-4-stock-and-links.md`): operation-local conservative swept-stock evidence and stock-aware stay-down/partial-lift feed links (replacing the fixed `0.45 mm` stay-down threshold where full swept clearance is proven, and omitting redundant V-bit roughing already cleared by the flat end mill while preserving the full final engraving pass).

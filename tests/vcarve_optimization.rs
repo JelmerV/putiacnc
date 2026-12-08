@@ -207,6 +207,78 @@ impl IndependentRegion {
             (c / k).min(cap_depth)
         }
     }
+
+    /// Analytical exact minimum signed excess `required_radius(t) - dist_to_walls(p(t))` over
+    /// `t in [0, 1]` for a linear move `a -> b` with linearly varying radius `ra -> rb`.
+    /// Independent of `toolpath::strategy::vcarve::medial::Boundary`.
+    fn analytic_swept_excess(&self, a: [f64; 2], b: [f64; 2], ra: f64, rb: f64) -> f64 {
+        let ab = [b[0] - a[0], b[1] - a[1]];
+        let dr = rb - ra;
+        let max_r = ra.max(rb);
+        let seg_lo = [a[0].min(b[0]) - max_r - 1.0, a[1].min(b[1]) - max_r - 1.0];
+        let seg_hi = [a[0].max(b[0]) + max_r + 1.0, a[1].max(b[1]) + max_r + 1.0];
+        let mut worst_excess = f64::NEG_INFINITY;
+        for t in [0.0_f64, 0.5, 1.0] {
+            let p = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+            let r = ra + dr * t;
+            let sc = self.signed_clearance(p[0], p[1]);
+            worst_excess = worst_excess.max(r - sc);
+        }
+        for &([px, py], [qx, qy]) in &self.segments {
+            if px.max(qx) < seg_lo[0]
+                || px.min(qx) > seg_hi[0]
+                || py.max(qy) < seg_lo[1]
+                || py.min(qy) > seg_hi[1]
+            {
+                continue;
+            }
+            let wx = qx - px;
+            let wy = qy - py;
+            let norm = wx * wx + wy * wy;
+            if norm <= 1e-18 {
+                continue;
+            }
+            let u0 = ((a[0] - px) * wx + (a[1] - py) * wy) / norm;
+            let du = (ab[0] * wx + ab[1] * wy) / norm;
+            let mut cuts = [0.0_f64, 1.0, 1.0, 1.0];
+            if du.abs() > 1e-15 {
+                cuts[2] = (-u0 / du).clamp(0.0, 1.0);
+                cuts[3] = ((1.0 - u0) / du).clamp(0.0, 1.0);
+                cuts.sort_by(f64::total_cmp);
+            }
+            for w in cuts.windows(2) {
+                let (t0, t1) = (w[0], w[1]);
+                if t1 - t0 < 1e-15 {
+                    continue;
+                }
+                let u_mid = u0 + du * 0.5 * (t0 + t1);
+                let (bx, by, rx, ry) = if u_mid <= 0.0 {
+                    (a[0] - px, a[1] - py, ab[0], ab[1])
+                } else if u_mid >= 1.0 {
+                    (a[0] - qx, a[1] - qy, ab[0], ab[1])
+                } else {
+                    (a[0] - (px + wx * u0), a[1] - (py + wy * u0), ab[0] - wx * du, ab[1] - wy * du)
+                };
+                let mut ts = [t0, t1, t0, t0];
+                let d_a = rx * rx + ry * ry;
+                if d_a > 1e-18 {
+                    let d_b = bx * rx + by * ry;
+                    ts[2] = (-d_b / d_a).clamp(t0, t1);
+                }
+                let q_a = d_a - dr * dr;
+                if q_a > 1e-18 {
+                    let q_b = (bx * rx + by * ry) - ra * dr;
+                    ts[3] = (-q_b / q_a).clamp(t0, t1);
+                }
+                for s in ts {
+                    let dist = (bx + rx * s).hypot(by + ry * s);
+                    let r = ra + dr * s;
+                    worst_excess = worst_excess.max(r - dist);
+                }
+            }
+        }
+        worst_excess
+    }
 }
 
 /// Independent sharp-cone & flat-mill tool parameters (not using `ToolGeo`).
@@ -337,10 +409,18 @@ impl SweptSeg {
 
 #[derive(Debug, Default, Clone, Serialize)]
 struct OracleReport {
+    /// Sampled swept-cutter envelope violations along replayed moves (step <= 0.15 mm in XY & Z).
     envelope_violations: usize,
     max_envelope_excess_mm: f64,
+    /// Analytical continuous swept-segment envelope violations (exact quadratic minimization).
+    analytic_envelope_violations: usize,
+    max_analytic_envelope_excess_mm: f64,
+    /// Coalesced continuous prior-sweep tip stepdown violations (split plunges cannot hide excess).
     stepdown_violations: usize,
     max_stepdown_excess_mm: f64,
+    /// Sampled cone-flank local axial increment violations against prior removed stock.
+    flank_stepdown_violations: usize,
+    max_flank_stepdown_excess_mm: f64,
     max_overcut_mm: f64,
     max_undercut_mm: f64,
     max_floor_err_mm: f64,
@@ -349,7 +429,17 @@ struct OracleReport {
     area_outside_tol_mm2: f64,
     worst_overcut_xy: [f64; 2],
     worst_undercut_xy: [f64; 2],
+    /// Legacy combined zero-removal travel (retained for direct Phase 0-3 comparisons).
     redundant_cut_len_mm: f64,
+    /// Avoidable V-bit roughing travel shallower than target depth over already-cleared stock
+    /// (explicitly excludes intentional final finishing traversal).
+    redundant_rough_mm: f64,
+    /// Intentional final finishing travel at target depth over previously cleared stock.
+    finish_over_cleared_mm: f64,
+    /// Repeated V-bit travel over already-cut V-bit geometry at equal or shallower depth (backtracking).
+    backtrack_len_mm: f64,
+    /// Connecting stay-down horizontal feed links between cutting passes.
+    feed_link_len_mm: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -359,9 +449,18 @@ struct FixtureMetrics {
     cut_time_min: f64,
     travel_time_min: f64,
     waits_min: f64,
+    flat_rough_time_min: f64,
+    v_rough_time_min: f64,
+    v_finish_time_min: f64,
     cut_len_mm: f64,
     redundant_cut_len_mm: f64,
+    redundant_rough_mm: f64,
+    finish_over_cleared_mm: f64,
+    backtrack_len_mm: f64,
+    feed_link_len_mm: f64,
     rapid_len_mm: f64,
+    plunge_len_mm: f64,
+    retract_len_mm: f64,
     plunges: usize,
     retracts: usize,
     cutting_runs: usize,
@@ -370,7 +469,9 @@ struct FixtureMetrics {
     max_overcut_mm: f64,
     max_undercut_mm: f64,
     max_stepdown_excess_mm: f64,
+    max_flank_stepdown_excess_mm: f64,
     envelope_violations: usize,
+    analytic_envelope_violations: usize,
     cold_gen_ms: f64,
     warm_gen_ms: f64,
     prep_bytes: usize,
@@ -421,18 +522,21 @@ impl PriorSweepIndex {
 
 /// Independently verifies replayed G-code for a sharp V-carve operation:
 /// 1. `verify::trace` has zero hazards.
-/// 2. Continuous swept-cutter boundary clearance for both flat mill and V-bit.
-/// 3. Continuous prior-sweep axial stepdown limit along every cutting move.
-/// 4. Analytical surface error (overcut/undercut) on a uniform grid over the region bbox.
-fn evaluate_sharp_vcarve(
+/// 2. Analytical continuous swept-segment envelope + dense sampled boundary clearance (XY & Z).
+/// 3. Coalesced continuous prior-sweep axial stepdown (splitting a deep plunge into multiple
+///    G-code lines cannot mask solid-stock over-engagement) plus sampled cone-flank engagement.
+/// 4. Stage-aware classification separating avoidable redundant roughing, backtracking,
+///    connecting feed links, and intentional final finishing travel.
+/// 5. Analytical surface error (overcut/undercut) on a uniform grid over the region bbox.
+fn evaluate_sharp_vcarve_lines(
     d: &ProjectData,
-    out: &Output,
+    lines: &[String],
     grid_step: f64,
     surface_tol: f64,
     envelope_tol: f64,
     stepdown_tol: f64,
 ) -> OracleReport {
-    let tr = trace(&out.lines);
+    let tr = trace(lines);
     assert!(tr.hazards.is_empty(), "verify::trace hazards: {:?}", tr.hazards);
 
     let op = &d.ops[0];
@@ -448,25 +552,137 @@ fn evaluate_sharp_vcarve(
         .min(op.p.flat.filter(|v| *v > 1e-6).unwrap_or(op.p.depth));
 
     let region = IndependentRegion::from_project(d, op.id);
-    let rep = replay(&out.lines, d);
+    let rep = replay(lines, d);
     assert!(rep.unknown.is_empty(), "replay had unknown lines: {:?}", rep.unknown);
 
     let mut report = OracleReport::default();
     let mut prior = PriorSweepIndex::new(4.0);
+    let mut prior_vbit = PriorSweepIndex::new(4.0);
     let mut redundant_len = 0.0_f64;
+    let mut redundant_rough_mm = 0.0_f64;
+    let mut finish_over_cleared_mm = 0.0_f64;
+    let mut backtrack_len_mm = 0.0_f64;
+    let mut feed_link_len_mm = 0.0_f64;
 
-    for mv in rep.moves.iter().filter(|m| m.cut) {
+    // Coalesce consecutive purely vertical descending plunges at the same (x, y) before
+    // committing them to `prior`, so splitting a deep plunge into multiple G1 Z commands
+    // cannot mask an unsafe plunge into previously unremoved stock.
+    let mut pending_plunge_xy: Option<([f64; 2], bool)> = None;
+    let mut pending_plunge_segs: Vec<(SweptSeg, bool)> = Vec::new();
+    let flush_plunges = |pending_xy: &mut Option<([f64; 2], bool)>,
+                         pending: &mut Vec<(SweptSeg, bool)>,
+                         prior: &mut PriorSweepIndex,
+                         prior_vbit: &mut PriorSweepIndex| {
+        *pending_xy = None;
+        for (seg, is_v) in pending.drain(..) {
+            if is_v {
+                prior_vbit.push(SweptSeg::new(seg.a, seg.b, seg.tool));
+            }
+            prior.push(seg);
+        }
+    };
+
+    const FLANK_ANGLES: [[f64; 2]; 8] = [
+        [1.0, 0.0],
+        [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
+        [0.0, 1.0],
+        [-std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2],
+        [-1.0, 0.0],
+        [-std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2],
+        [0.0, -1.0],
+        [std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2],
+    ];
+
+    let mut prev_pass: Option<usize> = None;
+    let mut prev_was_cut = false;
+    for mv in &rep.moves {
+        if !mv.cut {
+            flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
+            prev_was_cut = false;
+            continue;
+        }
         let tool = if mv.alt {
             m_tool.expect("alt move without flat mill")
         } else {
             v_tool
         };
         let xy_len = (mv.to[0] - mv.from[0]).hypot(mv.to[1] - mv.from[1]);
-        let seg_len = xy_len.hypot(mv.to[2] - mv.from[2]);
+        let dz = mv.to[2] - mv.from[2];
+        let seg_len = xy_len.hypot(dz);
         if seg_len < 1e-12 {
+            prev_was_cut = true;
+            prev_pass = Some(mv.pass);
             continue;
         }
-        let steps = (xy_len / 0.15).ceil().max(1.0) as usize;
+
+        let is_vertical_plunge = xy_len <= 1e-6 && dz < -1e-9;
+        if is_vertical_plunge {
+            let same_spot = pending_plunge_xy.is_some_and(|(pxy, alt)| {
+                alt == mv.alt && (pxy[0] - mv.to[0]).hypot(pxy[1] - mv.to[1]) <= 1e-5
+            });
+            if !same_spot {
+                flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
+                pending_plunge_xy = Some(([mv.to[0], mv.to[1]], mv.alt));
+            }
+        } else {
+            flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
+        }
+
+        // Detect horizontal connecting stay-down feed links (first horizontal move when pass
+        // increments without a retract in between).
+        let is_feed_link = !mv.alt
+            && prev_was_cut
+            && prev_pass.is_some_and(|pp| pp != mv.pass)
+            && xy_len > 1e-6
+            && dz.abs() <= 1e-6;
+        if is_feed_link {
+            feed_link_len_mm += seg_len;
+        }
+
+        // Analytical continuous swept-segment boundary clearance guarantee (independent of sampling).
+        if mv.from[2] < -1e-9 || mv.to[2] < -1e-9 {
+            let req_at = |z: f64| -> f64 {
+                if z >= -1e-9 {
+                    0.0
+                } else if tool.is_flat {
+                    tool.radius + (-z) * v_tool.k + wall_stock
+                } else {
+                    ((-z) * v_tool.k).min(tool.radius)
+                }
+            };
+            // Clip segment to below-stock portion (z <= 0) for exact linear radius sweep.
+            let (sa, sb) = if mv.from[2] <= 0.0 && mv.to[2] <= 0.0 {
+                (mv.from, mv.to)
+            } else if mv.from[2] > 0.0 && mv.to[2] < 0.0 {
+                let t0 = mv.from[2] / (mv.from[2] - mv.to[2]);
+                let p0 = [
+                    mv.from[0] + t0 * (mv.to[0] - mv.from[0]),
+                    mv.from[1] + t0 * (mv.to[1] - mv.from[1]),
+                    0.0,
+                ];
+                (p0, mv.to)
+            } else {
+                let t1 = mv.from[2] / (mv.from[2] - mv.to[2]);
+                let p1 = [
+                    mv.from[0] + t1 * (mv.to[0] - mv.from[0]),
+                    mv.from[1] + t1 * (mv.to[1] - mv.from[1]),
+                    0.0,
+                ];
+                (mv.from, p1)
+            };
+            let ra = req_at(sa[2]);
+            let rb = req_at(sb[2]);
+            let a_excess = region.analytic_swept_excess([sa[0], sa[1]], [sb[0], sb[1]], ra, rb);
+            if a_excess > report.max_analytic_envelope_excess_mm {
+                report.max_analytic_envelope_excess_mm = a_excess;
+            }
+            if a_excess > envelope_tol {
+                report.analytic_envelope_violations += 1;
+            }
+        }
+
+        // Dense sampling in BOTH XY and Z so steep XYZ moves are thoroughly validated.
+        let steps = (xy_len / 0.15).max(dz.abs() / 0.15).ceil().max(1.0) as usize;
         let sub_len = seg_len / steps as f64;
         for i in 0..=steps {
             let t = i as f64 / steps as f64;
@@ -476,7 +692,7 @@ fn evaluate_sharp_vcarve(
             if z >= -1e-9 {
                 continue;
             }
-            // 1. Swept-cutter boundary clearance check.
+            // 1. Sampled swept-cutter boundary clearance check.
             let clearance = region.signed_clearance(x, y);
             let required = if tool.is_flat {
                 tool.radius + (-z) * v_tool.k + wall_stock
@@ -491,7 +707,7 @@ fn evaluate_sharp_vcarve(
                 report.envelope_violations += 1;
             }
 
-            // 2. Continuous prior-sweep stepdown check.
+            // 2. Continuous prior-sweep tip stepdown check (against coalesced pre-plunge stock).
             let prev_z = prior.carved_z(x, y);
             let fresh_axial = (prev_z - z).max(0.0);
             let step_excess = fresh_axial - tool.pass_depth;
@@ -501,17 +717,74 @@ fn evaluate_sharp_vcarve(
             if step_excess > stepdown_tol {
                 report.stepdown_violations += 1;
             }
+
+            // 3. Sampled cone-flank engagement check for V-bit cuts (catches narrow flat-mill
+            //    clearance where the tip is clear but the outer V-bit cone flank hits uncut stock).
+            if !tool.is_flat && -z > tool.pass_depth + stepdown_tol {
+                let r_surf = ((-z) * v_tool.k).min(tool.radius);
+                for frac in [0.5_f64, 0.85_f64] {
+                    let rho = r_surf * frac;
+                    let z_cone = z + rho / v_tool.k;
+                    if z_cone >= -tool.pass_depth - stepdown_tol {
+                        continue;
+                    }
+                    for [ca, sa] in FLANK_ANGLES {
+                        let fx = x + rho * ca;
+                        let fy = y + rho * sa;
+                        let prev_flank_z = prior.carved_z(fx, fy);
+                        let flank_excess = (prev_flank_z - z_cone) - tool.pass_depth;
+                        if flank_excess > report.max_flank_stepdown_excess_mm {
+                            report.max_flank_stepdown_excess_mm = flank_excess;
+                        }
+                        if flank_excess > stepdown_tol + 0.02 {
+                            report.flank_stepdown_violations += 1;
+                        }
+                    }
+                }
+            }
+
+            // 4. Stage-aware classification of zero-removal travel:
+            //    Distinguish intentional final finishing over cleared stock from avoidable
+            //    redundant roughing and V-bit backtracking.
             if i > 0 && fresh_axial < 0.005 {
                 redundant_len += sub_len;
+                if !mv.alt && xy_len > 1e-6 && !is_feed_link {
+                    let target_d = region.ideal_depth(x, y, v_tool.k, cap_depth);
+                    let at_finish_depth = (-z - target_d).abs() <= 0.06;
+                    let prev_v_z = prior_vbit.carved_z(x, y);
+                    let vbit_already_here = (prev_v_z - z) < 0.005;
+                    if vbit_already_here {
+                        backtrack_len_mm += sub_len;
+                    } else if at_finish_depth {
+                        finish_over_cleared_mm += sub_len;
+                    } else {
+                        redundant_rough_mm += sub_len;
+                    }
+                }
             }
         }
         if mv.from[2] < 0.0 || mv.to[2] < 0.0 {
-            prior.push(SweptSeg::new(mv.from, mv.to, tool));
+            if is_vertical_plunge {
+                pending_plunge_segs.push((SweptSeg::new(mv.from, mv.to, tool), !mv.alt));
+            } else {
+                if !mv.alt {
+                    prior_vbit.push(SweptSeg::new(mv.from, mv.to, tool));
+                }
+                prior.push(SweptSeg::new(mv.from, mv.to, tool));
+            }
         }
+        prev_was_cut = true;
+        prev_pass = Some(mv.pass);
     }
-    report.redundant_cut_len_mm = redundant_len;
+    flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
 
-    // 3. Analytical surface evaluation over the region bounding box + margin.
+    report.redundant_cut_len_mm = redundant_len;
+    report.redundant_rough_mm = redundant_rough_mm;
+    report.finish_over_cleared_mm = finish_over_cleared_mm;
+    report.backtrack_len_mm = backtrack_len_mm;
+    report.feed_link_len_mm = feed_link_len_mm;
+
+    // 5. Analytical surface evaluation over the region bounding box + margin.
     if region.lo[0].is_finite() {
         let pad = 2.0;
         let x0 = (region.lo[0] - pad).max(0.0);
@@ -554,6 +827,17 @@ fn evaluate_sharp_vcarve(
     report
 }
 
+fn evaluate_sharp_vcarve(
+    d: &ProjectData,
+    out: &Output,
+    grid_step: f64,
+    surface_tol: f64,
+    envelope_tol: f64,
+    stepdown_tol: f64,
+) -> OracleReport {
+    evaluate_sharp_vcarve_lines(d, &out.lines, grid_step, surface_tol, envelope_tol, stepdown_tol)
+}
+
 fn move_len(m: &Move) -> f64 {
     (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]).hypot(m.to[2] - m.from[2])
 }
@@ -590,8 +874,54 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
     let cut_time_min: f64 = timing.ops.iter().map(|o| o.cut).sum();
     let travel_time_min: f64 = timing.ops.iter().map(|o| o.travel).sum();
     let rapid_len_mm: f64 = out.moves.iter().filter(|m| !m.cut).map(move_len).sum();
+    let plunge_len_mm: f64 = out.moves.iter()
+        .filter(|m| m.cut && m.from[..2] == m.to[..2] && m.from[2] > m.to[2])
+        .map(move_len)
+        .sum();
+    let retract_len_mm: f64 = out.moves.iter()
+        .filter(|m| !m.cut && m.from[..2] == m.to[..2] && m.to[2] > m.from[2])
+        .map(move_len)
+        .sum();
     let plunges = out.moves.iter().filter(|m| m.cut && m.from[..2] == m.to[..2] && m.from[2] > m.to[2]).count();
     let retracts = out.moves.iter().filter(|m| !m.cut && m.from[..2] == m.to[..2] && m.to[2] > m.from[2]).count();
+
+    // Stage-specific retimed machine time breakdown (FlatRough vs VRough vs VFinish/Floor).
+    let op = &d.ops[0];
+    let v_raw = d.tools.iter().find(|t| t.id == op.p.tool).expect("main V-bit");
+    let v_tool = OracleTool::sharp_cone(v_raw, op.p.pass_depth);
+    let cap_depth = op.p.depth
+        .min(v_tool.z_full)
+        .min(op.p.flat.filter(|v| *v > 1e-6).unwrap_or(op.p.depth));
+    let region = IndependentRegion::from_project(d, op.id);
+    let mut flat_rough_time_min = 0.0_f64;
+    let mut v_rough_time_min = 0.0_f64;
+    let mut v_finish_time_min = 0.0_f64;
+    let mut pass_reaches_finish: std::collections::HashMap<usize, bool> = std::collections::HashMap::new();
+    for m in out.moves.iter().filter(|m| m.cut && !m.alt && m.from[..2] != m.to[..2]) {
+        let mid_x = 0.5 * (m.from[0] + m.to[0]);
+        let mid_y = 0.5 * (m.from[1] + m.to[1]);
+        let mid_d = -0.5 * (m.from[2] + m.to[2]);
+        let target_d = region.ideal_depth(mid_x, mid_y, v_tool.k, cap_depth);
+        if (mid_d - target_d).abs() <= 0.08 {
+            pass_reaches_finish.insert(m.pass, true);
+        }
+    }
+    let mut in_v_finish_stage = false;
+    for m in &out.moves {
+        if m.alt {
+            flat_rough_time_min += m.dt;
+        } else {
+            if m.cut && *pass_reaches_finish.get(&m.pass).unwrap_or(&false) {
+                in_v_finish_stage = true;
+            }
+            if in_v_finish_stage {
+                v_finish_time_min += m.dt;
+            } else {
+                v_rough_time_min += m.dt;
+            }
+        }
+    }
+
     let cutting_runs = out.moves.iter().enumerate().filter(|(i, m)| {
         m.cut && (*i == 0 || !out.moves[*i - 1].cut || out.moves[*i - 1].pass != m.pass
             || out.moves[*i - 1].which() != m.which())
@@ -615,9 +945,18 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
         cut_time_min,
         travel_time_min,
         waits_min: timing.waits,
+        flat_rough_time_min,
+        v_rough_time_min,
+        v_finish_time_min,
         cut_len_mm: out.cut_len_mm,
         redundant_cut_len_mm: oracle.redundant_cut_len_mm,
+        redundant_rough_mm: oracle.redundant_rough_mm,
+        finish_over_cleared_mm: oracle.finish_over_cleared_mm,
+        backtrack_len_mm: oracle.backtrack_len_mm,
+        feed_link_len_mm: oracle.feed_link_len_mm,
         rapid_len_mm,
+        plunge_len_mm,
+        retract_len_mm,
         plunges,
         retracts,
         cutting_runs,
@@ -626,7 +965,9 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
         max_overcut_mm: oracle.max_overcut_mm,
         max_undercut_mm: oracle.max_undercut_mm,
         max_stepdown_excess_mm: oracle.max_stepdown_excess_mm,
+        max_flank_stepdown_excess_mm: oracle.max_flank_stepdown_excess_mm,
         envelope_violations: oracle.envelope_violations,
+        analytic_envelope_violations: oracle.analytic_envelope_violations,
         cold_gen_ms,
         warm_gen_ms,
         prep_bytes,
@@ -1418,6 +1759,90 @@ fn phase3_diamond_preserves_continuous_final_spine_and_island_cyclic_safe() {
     assert!(rep_i.max_undercut_mm < 0.16);
 }
 
+#[test]
+fn stage_a_oracle_catches_split_deep_plunge_steep_xyz_and_flank_overengagement() {
+    // 40 x 20 rectangle (center at (40, 30), max depth 10 mm), 90 deg V-bit with pass_depth = 2.0 mm.
+    let d = fixture_rectangle_40x20(2.0);
+
+    // 1. Splitting a raw 6 mm plunge into three 2 mm G1 Z commands into uncut solid stock MUST
+    //    be caught as a stepdown violation (coalesced plunge validation against prior removed stock).
+    let split_plunge_gcode: Vec<String> = vec![
+        "G21".into(),
+        "G90".into(),
+        "M3 S16000".into(),
+        "G0 Z5".into(),
+        "G0 X40 Y30".into(),
+        "G0 Z0.5".into(),
+        "G1 Z-2 F400".into(),
+        "G1 Z-4 F400".into(),
+        "G1 Z-6 F400".into(),
+        "G0 Z5".into(),
+        "M5".into(),
+        "M2".into(),
+    ];
+    let rep_split = evaluate_sharp_vcarve_lines(&d, &split_plunge_gcode, 100.0, 0.1, 0.012, 0.015);
+    assert!(
+        rep_split.stepdown_violations > 0 && rep_split.max_stepdown_excess_mm > 3.9,
+        "split 6 mm plunge into solid stock must be rejected: {rep_split:?}"
+    );
+
+    // 2. Steep XYZ dive (0.05 mm XY, 5.0 mm Z) into solid stock must be caught continuously in Z.
+    let steep_xyz_gcode: Vec<String> = vec![
+        "G21".into(),
+        "G90".into(),
+        "M3 S16000".into(),
+        "G0 Z5".into(),
+        "G0 X40 Y30".into(),
+        "G0 Z0.5".into(),
+        "G1 Z0 F400".into(),
+        "G1 X40.05 Y30 Z-5 F400".into(),
+        "G0 Z5".into(),
+        "M5".into(),
+        "M2".into(),
+    ];
+    let rep_steep = evaluate_sharp_vcarve_lines(&d, &steep_xyz_gcode, 100.0, 0.1, 0.012, 0.015);
+    assert!(
+        rep_steep.stepdown_violations > 0 && rep_steep.max_stepdown_excess_mm > 2.9,
+        "steep XYZ dive into solid stock must be caught: {rep_steep:?}"
+    );
+
+    // 3. Flank over-engagement: a narrow 3 mm flat mill clears (40, 30) to -4 mm (radius 1.5 mm),
+    //    then a 90 deg V-bit plunges to -6 mm at (40, 30). Tip sees 2 mm fresh axial, but the
+    //    outer cone flank at r = 3 mm (> 1.5 mm) plunges 3 mm into uncut stock (> 2 mm pass_depth)!
+    let mut d_mill = fixture_rectangle_40x20(2.0);
+    let narrow_mill = flat_mill("f3", 3.0, 2.0);
+    d_mill.tools.push(narrow_mill);
+    d_mill.ops[0].p.tool2 = Some("f3".into());
+    let flank_gcode: Vec<String> = vec![
+        "G21".into(),
+        "G90".into(),
+        "(Tool 1: 3.0mm flat end mill)".into(),
+        "(Operation 1: V-carve, flat floor, tool 3 mm)".into(),
+        "M3 S16000".into(),
+        "G0 Z5".into(),
+        "G0 X40 Y30".into(),
+        "G1 Z-2 F450".into(),
+        "G1 X41 Y30 F1500".into(),
+        "G1 Z-4 F450".into(),
+        "G1 X40 Y30 F1500".into(),
+        "G0 Z5".into(),
+        "M5".into(),
+        "(Tool 2: 90 deg 24mm V-bit)".into(),
+        "(Operation 1: vcarve, tool 24 mm, 90 deg)".into(),
+        "M3 S16000".into(),
+        "G0 X40 Y30".into(),
+        "G1 Z-6 F400".into(),
+        "G0 Z5".into(),
+        "M5".into(),
+        "M2".into(),
+    ];
+    let rep_flank = evaluate_sharp_vcarve_lines(&d_mill, &flank_gcode, 100.0, 0.1, 0.012, 0.015);
+    assert!(
+        rep_flank.flank_stepdown_violations > 0 && rep_flank.max_flank_stepdown_excess_mm > 0.9,
+        "V-bit cone flank hitting uncut stock outside narrow flat-mill slot must be caught: {rep_flank:?}"
+    );
+}
+
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`
@@ -1444,19 +1869,21 @@ fn vcarve_benchmarks() {
 
     let mut results = Vec::with_capacity(cases.len());
     eprintln!(
-        "| {:<24} | {:>8} | {:>9} | {:>9} | {:>9} | {:>5} | {:>5} | {:>5} | {:>6} | {:>7} | {:>7} | {:>6} | {:>6} |",
-        "Fixture", "Time(m)", "Cut(mm)", "Redund", "Rapid", "Runs", "Plng", "Rtrc", "Cmds", "Over", "Under", "Coldms", "Warmms"
+        "| {:<24} | {:>7} | {:>6} | {:>6} | {:>6} | {:>8} | {:>7} | {:>7} | {:>7} | {:>7} | {:>5} | {:>6} | {:>7} | {:>7} | {:>6} |",
+        "Fixture", "Time(m)", "Flat(m)", "VRgh(m)", "VFin(m)", "Cut(mm)", "RedRgh", "Bktrk", "Links", "Rapid", "Pl/Rt", "Cmds", "Over", "Under", "Coldms"
     );
-    eprintln!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    eprintln!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     for (name, data, step) in &cases {
         let m = collect_metrics(name, data, *step, 5);
         assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
+        assert_eq!(m.analytic_envelope_violations, 0, "{name} analytic envelope violations");
         assert!(m.max_stepdown_excess_mm <= 0.015, "{name} stepdown excess {}", m.max_stepdown_excess_mm);
         eprintln!(
-            "| {:<24} | {:>8.3} | {:>9.2} | {:>9.2} | {:>9.2} | {:>5} | {:>5} | {:>5} | {:>6} | {:>7.4} | {:>7.4} | {:>6.2} | {:>6.2} |",
-            m.fixture, m.time_min, m.cut_len_mm, m.redundant_cut_len_mm, m.rapid_len_mm,
-            m.cutting_runs, m.plunges, m.retracts, m.motion_commands,
-            m.max_overcut_mm, m.max_undercut_mm, m.cold_gen_ms, m.warm_gen_ms
+            "| {:<24} | {:>7.3} | {:>6.3} | {:>6.3} | {:>6.3} | {:>8.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>2}/{:<2} | {:>6} | {:>7.4} | {:>7.4} | {:>6.2} |",
+            m.fixture, m.time_min, m.flat_rough_time_min, m.v_rough_time_min, m.v_finish_time_min,
+            m.cut_len_mm, m.redundant_rough_mm, m.backtrack_len_mm, m.feed_link_len_mm, m.rapid_len_mm,
+            m.plunges, m.retracts, m.motion_commands,
+            m.max_overcut_mm, m.max_undercut_mm, m.cold_gen_ms
         );
         results.push(m);
     }
