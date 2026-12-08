@@ -1537,6 +1537,27 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
                         }
                     });
                 }
+                if row_on(p, Setting::FlatCusp, &tools, adv) {
+                    let tip = tr("Maximum ridge height left by a sharp V-bit when clearing a flat floor.");
+                    let default_cusp = if clearing_tool.is_some() { 0.065 } else { 0.12 };
+                    let mut cusp = p.vcarve_floor_cusp().unwrap_or(default_cusp);
+                    ui.horizontal(|ui| {
+                        let label = tr("Floor cusp");
+                        rlabel(ui, l1.max(tw_of(ui, label)), label).tip(tip);
+                        rec(Setting::FlatCusp);
+                        let (lo, hi) = opkind::range(k, Setting::FlatCusp);
+                        if dl_r(ui, 58.0, &mut cusp, lo, hi, "").tip(tip).changed() {
+                            p.flat_cusp = Some(cusp);
+                            opkind::on_change(k, Setting::FlatCusp, p);
+                            changed = true;
+                        }
+                        ui.weak(crate::widgets::len_unit(ui));
+                        if p.flat_cusp.is_some() && reset_button(ui, tr("Use default floor finish tolerance")) {
+                            p.flat_cusp = None;
+                            changed = true;
+                        }
+                    });
+                }
                 if row_on(p, Setting::Helix, &tools, adv) {
                     ui.horizontal(|ui| {
                         ui.add_space(6.0);

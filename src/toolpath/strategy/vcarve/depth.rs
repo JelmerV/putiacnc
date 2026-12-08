@@ -10,9 +10,10 @@
 //!    `d_f(s)`, plus capped wall perimeters and offset-fallback contours at target depth.
 //!
 //! Shallow paths (`max d_f <= P`) emit zero roughing tasks and are cut once on their final pass.
+use super::floor::FloorStrategies;
 use super::medial::{Boundary, CutPath};
 use super::route::{
-    emit_multipass_stage_tasks, emit_stage_tasks, PathRole, SegmentKind, Stage, StageTask, VPath,
+    emit_best_multipass_candidate, emit_stage_tasks, PathRole, SegmentKind, Stage, StageTask, VPath,
 };
 use super::stock::{ObstacleChecker, StockEvidence};
 use crate::model::{Machine, ProjectData, Tool};
@@ -380,6 +381,7 @@ pub(super) fn emit_depth_plan(
     b: &mut PathBuilder,
     medial_graphs: &[super::graph::MedialGraph],
     contour_paths: &[VPath],
+    floor_strategies: &FloorStrategies,
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
@@ -392,7 +394,7 @@ pub(super) fn emit_depth_plan(
     stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
-    if medial_graphs.is_empty() && contour_paths.is_empty() {
+    if medial_graphs.is_empty() && contour_paths.is_empty() && floor_strategies.is_empty() {
         return Ok(());
     }
     let mut plan = build_depth_plan(contour_paths, boundary, geo, pass_depth, cancel)?;
@@ -462,9 +464,19 @@ pub(super) fn emit_depth_plan(
         had_prior_v_cut = true;
     }
 
+    let mut floor_cands = floor_strategies.as_stage_task_candidates();
     if !plan.floor_finish.is_empty() {
-        emit_multipass_stage_tasks(
-            b, &plan.floor_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
+        if floor_cands.is_empty() {
+            floor_cands.push(plan.floor_finish);
+        } else {
+            for cand in &mut floor_cands {
+                cand.extend(plan.floor_finish.iter().cloned());
+            }
+        }
+    }
+    if !floor_cands.is_empty() {
+        emit_best_multipass_candidate(
+            b, &floor_cands, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
             &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
         )?;
         had_prior_v_cut = true;

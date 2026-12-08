@@ -1,11 +1,13 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
 mod depth;
+mod floor;
 mod graph;
 mod medial;
 mod route;
 mod stock;
 
 use crate::opkind::OpKind;
+use floor::FloorStrategies;
 use graph::MedialGraph;
 use medial::Boundary;
 use route::{PathRole, VPath};
@@ -38,6 +40,7 @@ struct VCarveReady {
     geo: ToolGeo,
     medial_graphs: Vec<MedialGraph>,
     paths: Vec<VPath>,
+    floor_strategies: FloorStrategies,
     boundary: Boundary,
     link_step: f64,
     flat_clear: Option<FlatClear>,
@@ -332,86 +335,72 @@ impl Strategy for VCarve {
         let medial_graphs_opt = if sharp {
             medial::graphs(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
         } else { None };
-        let (medial_graphs, paths): (Vec<MedialGraph>, Vec<VPath>) = if let Some(graphs) = medial_graphs_opt {
-            let mut paths: Vec<VPath> = Vec::new();
-            // The skeleton generates the slopes up to the depth cap. Its
-            // interior alone cannot level a two-dimensional flat floor.
-            let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
-            let perimeter_count = perimeter.len();
-            let rings: Vec<(Path, PathRole)> = if floor_clear.is_some() {
-                let mut rings: Vec<_> = perimeter.into_iter().map(|p| (p, PathRole::WallPerimeter)).collect();
-                // The perimeter pass already cuts within the floor tolerance in
-                // a thin strip beside the wall. Avoid tracing this strip twice.
-                let interior = off_raw(&floor, -0.075 * geo.tn * S);
-                let rest = clip::boolean(clip::BoolKind::Intersect, &left, &interior);
-                rings.extend(
-                    floor_rings_cancel(&rest, step, -zmax, k, cancel)?
-                        .into_iter()
-                        .map(|(p, _)| (p, PathRole::FloorInterior)),
-                );
-                rings
+        let (medial_graphs, paths, floor_strategies): (Vec<MedialGraph>, Vec<VPath>, FloorStrategies) =
+            if let Some(graphs) = medial_graphs_opt {
+                let mut paths: Vec<VPath> = Vec::with_capacity(perimeter.len());
+                // Preserve required WallPerimeter contours for VFinish.
+                for p in perimeter {
+                    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+                    let points = path_f(&p, ctx.rev, true);
+                    let Some(path) = boundary.floor_path(&points, geo, zmax, cancel)? else {
+                        return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
+                    };
+                    paths.push(VPath::with_role(path, PathRole::WallPerimeter, false));
+                }
+                // Phase 5: geometry-derived stepover and multi-strategy interior/residual floor clearing.
+                let floor_strategies = floor::prepare_floor_strategies(
+                    &floor,
+                    &left,
+                    floor_clear.is_some(),
+                    o.p.vcarve_floor_cusp(),
+                    &boundary,
+                    geo,
+                    &setup.tool,
+                    zmax,
+                    ctx.rev,
+                    k,
+                    cancel,
+                )?;
+                (graphs, paths, floor_strategies)
             } else {
-                // `floor_rings_cancel(&floor, ...)` emits `clean_paths(&floor)` (the wall perimeter)
-                // first, followed by inward interior floor clearing rings.
-                floor_rings_cancel(&floor, step, -zmax, k, cancel)?
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, (p, _))| {
-                        let role = if i < perimeter_count {
-                            PathRole::WallPerimeter
-                        } else {
-                            PathRole::FloorInterior
-                        };
-                        (p, role)
-                    })
-                    .collect()
+                if sharp && !region.is_empty() {
+                    notes.push(tr_f("{pre}The medial axis was unavailable; using offset paths.", &[("pre", &pre)]));
+                } else if !sharp {
+                    notes.push(tr_f("{pre}This cutter profile uses offset paths.", &[("pre", &pre)]));
+                }
+                let dmax = if floor_clear.is_some() { geo.r_at(zmax) } else { f64::INFINITY };
+                let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
+                // The absolute floor remains valid if the iterative offsets stop early.
+                if floor_clear.is_some() {
+                    rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
+                    rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
+                }
+                let paths = rings.into_iter().filter_map(|(p, z)| {
+                    boundary
+                        .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
+                        .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
+                }).collect();
+                (Vec::new(), paths, FloorStrategies::empty())
             };
-            for (p, role) in rings {
-                if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-                let points = path_f(&p, ctx.rev, true);
-                let Some(path) = boundary.floor_path(&points, geo, zmax, cancel)? else {
-                    return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
-                };
-                paths.push(VPath::with_role(path, role, false));
-            }
-            (graphs, paths)
-        } else {
-            if sharp && !region.is_empty() {
-                notes.push(tr_f("{pre}The medial axis was unavailable; using offset paths.", &[("pre", &pre)]));
-            } else if !sharp {
-                notes.push(tr_f("{pre}This cutter profile uses offset paths.", &[("pre", &pre)]));
-            }
-            let dmax = if floor_clear.is_some() { geo.r_at(zmax) } else { f64::INFINITY };
-            let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
-            // The absolute floor remains valid if the iterative offsets stop early.
-            if floor_clear.is_some() {
-                rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
-                rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
-            }
-            let paths = rings.into_iter().filter_map(|(p, z)| {
-                boundary
-                    .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
-                    .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
-            }).collect();
-            (Vec::new(), paths)
-        };
         if !left.is_empty() {
             notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
         }
-        if medial_graphs.is_empty() && paths.is_empty() && flat_clear.is_none() {
+        if medial_graphs.is_empty() && paths.is_empty() && floor_strategies.is_empty() && flat_clear.is_none() {
             notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
         let v_bytes = boundary.bytes()
             + medial_graphs.iter().map(MedialGraph::bytes).sum::<usize>()
-            + paths.iter().map(VPath::bytes).sum::<usize>();
+            + paths.iter().map(VPath::bytes).sum::<usize>()
+            + floor_strategies.bytes();
         let fc_bytes = flat_clear.as_ref().map_or(0, |fc| fc.layers.iter()
             .map(|layer| jobs_bytes(&layer.jobs) + paths_bytes(&layer.area)).sum());
         let v_depth = medial_graphs
             .iter()
             .map(MedialGraph::max_depth)
             .chain(paths.iter().map(VPath::max_depth))
+            .chain(std::iter::once(floor_strategies.max_depth()))
             .fold(0.0_f64, f64::max);
         let clear_depth = flat_clear.as_ref().and_then(|fc| fc.layers.last()).map_or(0.0, |layer| -layer.depth);
         let reached = v_depth.max(clear_depth);
@@ -429,6 +418,7 @@ impl Strategy for VCarve {
                 geo: setup.geo,
                 medial_graphs,
                 paths,
+                floor_strategies,
                 boundary,
                 link_step: sv * 1.5,
                 flat_clear,
@@ -479,6 +469,7 @@ impl Strategy for VCarve {
             &mut b,
             &ready.medial_graphs,
             &ready.paths,
+            &ready.floor_strategies,
             &ready.boundary,
             &ready.geo,
             &ready.tool,

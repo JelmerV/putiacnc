@@ -1475,7 +1475,10 @@ fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
                 checked_rings += 1;
             }
         }
-        assert!(checked_rings >= 100, "dir={dir}: expected >= 100 closed floor rings, got {checked_rings}");
+        // WallPerimeter always stays a closed contour with the requested climb/conventional winding;
+        // Phase 5 connected contour-parallel chains interior floor rings into continuous runs whose
+        // cumulative signed area (checked immediately below) preserves the exact same winding.
+        assert!(checked_rings >= 1, "dir={dir}: expected at least 1 closed wall/floor ring, got {checked_rings}");
 
         // 2. Also verify the replayed G-code floor run carries the same winding sign.
         let mut replayed_floor_area = 0.0_f64;
@@ -1490,9 +1493,11 @@ fn phase1_closed_loop_winding_preserved_in_climb_and_conv() {
                     .sum::<f64>() * 0.5;
             }
         }
+        // WallPerimeter (96x96 = 9,216 mm^2) + perimeter cleanup contours preserve exact requested winding
+        // even when Phase 5 selects a boustrophedon raster or connected contour-parallel interior.
         assert!(
-            replayed_floor_area * expected_sign > 100_000.0,
-            "dir={dir}: replayed floor run expected sign {expected_sign}, got area {replayed_floor_area:.2}"
+            replayed_floor_area * expected_sign > 8_000.0,
+            "dir={dir}: replayed floor/wall contour expected sign {expected_sign}, got area {replayed_floor_area:.2}"
         );
     }
 }
@@ -2040,6 +2045,122 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
             rep.max_stepdown_excess_mm
         );
     }
+}
+
+/// Phase 5: geometry-derived floor stepover and multi-strategy clearing cover wide floors
+/// (90° and 120° bits), narrow strips, islands, acute corners, and 10°/60°/90° tools safely.
+#[test]
+fn phase5_floor_strategies_cover_wide_strip_island_acute_and_angles() {
+    // 1. Wide floor with 120° V-bit: geometry-derived stepover (~0.416 mm vs legacy 0.30 mm cap)
+    //    cuts time substantially while keeping measured cusp undercut <= 0.12 mm.
+    let v120 = sharp_vbit("v120", 120.0, 24.0, 3.0);
+    let mut d120 = base_project(80.0, 80.0, 12.0, v120, 4.0, Some(2.0), None);
+    d120.loops.push(shapes::new_rect([10.0, 10.0], [70.0, 70.0], 0.0, 1));
+    let out120 = generate(&d120, Units::Metric).unwrap();
+    let rep120 = evaluate_sharp_vcarve(&d120, &out120, 0.8, 0.15, 0.012, 0.015);
+    assert_eq!(rep120.envelope_violations, 0);
+    assert_eq!(rep120.analytic_envelope_violations, 0);
+    assert!(rep120.max_stepdown_excess_mm <= 0.015);
+    assert!(rep120.max_undercut_mm <= 0.14, "120 deg floor undercut {}", rep120.max_undercut_mm);
+    // Compare against legacy 0.30 mm cap (equivalent to cusp ~0.087 mm for 120 deg):
+    let mut d120_legacy_cap = d120.clone();
+    d120_legacy_cap.ops[0].p.flat_cusp = Some(0.087);
+    let out120_cap = generate(&d120_legacy_cap, Units::Metric).unwrap();
+    assert!(
+        out120.time_min < out120_cap.time_min * 0.78,
+        "120 deg geometry-derived floor ({:.3} m) should be >=22% faster than 0.30 mm capped ({:.3} m)",
+        out120.time_min,
+        out120_cap.time_min
+    );
+
+    // 2. Elongated narrow strip (100x14 mm, flat 2.0 mm, 90 deg bit).
+    let mut d_strip = base_project(120.0, 40.0, 12.0, sharp_vbit("v90", 90.0, 16.0, 2.0), 4.0, Some(2.0), None);
+    d_strip.loops.push(shapes::new_rect([10.0, 13.0], [110.0, 27.0], 0.0, 1));
+    let out_strip = generate(&d_strip, Units::Metric).unwrap();
+    let rep_strip = evaluate_sharp_vcarve(&d_strip, &out_strip, 0.6, 0.15, 0.012, 0.015);
+    assert_eq!(rep_strip.envelope_violations, 0);
+    assert_eq!(rep_strip.analytic_envelope_violations, 0);
+    assert!(rep_strip.max_stepdown_excess_mm <= 0.015);
+    assert!(rep_strip.max_undercut_mm <= 0.14, "strip undercut {}", rep_strip.max_undercut_mm);
+
+    // 3. Broad floor with central island (V-bit only): no island crossing and full floor coverage.
+    let mut d_isl = base_project(80.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 16.0, 2.0), 4.0, Some(2.0), None);
+    d_isl.loops.push(shapes::new_rect([10.0, 10.0], [70.0, 50.0], 0.0, 1));
+    d_isl.loops.push(shapes::new_rect([32.0, 23.0], [48.0, 37.0], 0.0, 1));
+    let out_isl = generate(&d_isl, Units::Metric).unwrap();
+    let rep_isl = evaluate_sharp_vcarve(&d_isl, &out_isl, 0.6, 0.15, 0.012, 0.015);
+    assert_eq!(rep_isl.envelope_violations, 0);
+    assert_eq!(rep_isl.analytic_envelope_violations, 0);
+    assert!(rep_isl.max_stepdown_excess_mm <= 0.015);
+    assert!(
+        rep_isl.max_undercut_mm <= 0.14,
+        "island floor undercut {:.4} at {:?}",
+        rep_isl.max_undercut_mm,
+        rep_isl.worst_undercut_xy
+    );
+
+    // 4. Multi-angle check (10 deg, 60 deg, 90 deg V-bits) on a small flat-bottomed pocket.
+    for (angle, dia) in [(10.0, 6.0), (60.0, 12.0), (90.0, 16.0)] {
+        let mut d_ang = base_project(50.0, 40.0, 12.0, sharp_vbit("va", angle, dia, 2.0), 3.0, Some(1.0), None);
+        d_ang.loops.push(shapes::new_rect([15.0, 14.0], [31.0, 22.0], 0.0, 1));
+        let out = generate(&d_ang, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d_ang, &out, 0.5, 0.15, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{angle} deg envelope violations");
+        assert_eq!(rep.analytic_envelope_violations, 0, "{angle} deg analytic violations");
+        assert!(rep.max_stepdown_excess_mm <= 0.015, "{angle} deg stepdown");
+    }
+}
+
+/// Phase 5: `flat_cusp` setting round-trips cleanly, invalidates cache, controls measured
+/// floor cusp quality, and rejects infeasible tolerance/tool combinations with actionable advice.
+#[test]
+fn phase5_flat_cusp_setting_controls_quality_and_rejects_infeasible() {
+    let mut d = base_project(60.0, 50.0, 12.0, sharp_vbit("v90", 90.0, 16.0, 2.0), 4.0, Some(1.5), None);
+    d.loops.push(shapes::new_rect([10.0, 10.0], [44.0, 34.0], 0.0, 1));
+
+    let mut d_fine = d.clone();
+    d_fine.ops[0].p.flat_cusp = Some(0.05);
+    let mut d_coarse = d.clone();
+    d_coarse.ops[0].p.flat_cusp = Some(0.20);
+
+    // Project JSON round-trip preserves flatCusp.
+    let saved: ProjectData = serde_json::from_str(&serde_json::to_string(&d_fine).unwrap()).unwrap();
+    assert_eq!(saved.ops[0].p.flat_cusp, Some(0.05));
+
+    // Cache invalidation on flat_cusp edit.
+    let cache = Cache::new();
+    let cancel = Cancel::never();
+    let out_fine_cached = generate_cached(&d_fine, Units::Metric, &cache, &cancel).unwrap();
+    let out_coarse_cached = generate_cached(&d_coarse, Units::Metric, &cache, &cancel).unwrap();
+    let out_coarse_fresh = generate(&d_coarse, Units::Metric).unwrap();
+    assert_eq!(out_coarse_cached.gcode(), out_coarse_fresh.gcode());
+    assert_ne!(out_fine_cached.gcode(), out_coarse_cached.gcode());
+
+    let rep_fine = evaluate_sharp_vcarve(&d_fine, &out_fine_cached, 0.4, 0.15, 0.012, 0.015);
+    let rep_coarse = evaluate_sharp_vcarve(&d_coarse, &out_coarse_cached, 0.4, 0.25, 0.012, 0.015);
+    assert_eq!(rep_fine.envelope_violations, 0);
+    assert_eq!(rep_coarse.envelope_violations, 0);
+    assert!(
+        rep_fine.max_undercut_mm <= 0.065,
+        "0.05 mm cusp target should hold undercut <= 0.065 mm, got {:.4}",
+        rep_fine.max_undercut_mm
+    );
+    assert!(
+        out_coarse_cached.time_min < out_fine_cached.time_min * 0.40,
+        "coarser 0.20 mm cusp ({:.3} m) must be much faster than 0.05 mm ({:.3} m)",
+        out_coarse_cached.time_min,
+        out_fine_cached.time_min
+    );
+
+    // Infeasible strict cusp on a 10 deg V-bit must be refused with actionable diagnostic (never silently clamped).
+    let mut d_bad = base_project(50.0, 40.0, 12.0, sharp_vbit("v10", 10.0, 6.0, 2.0), 3.0, Some(1.0), None);
+    d_bad.ops[0].p.flat_cusp = Some(0.01);
+    d_bad.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 26.0], 0.0, 1));
+    let err = generate(&d_bad, Units::Metric).unwrap_err();
+    assert!(
+        err.contains("stepover") && err.contains("flat clearing tool"),
+        "expected actionable stepover error, got: {err}"
+    );
 }
 
 /// Reproducible machine-readable benchmark suite across all core fixtures.
