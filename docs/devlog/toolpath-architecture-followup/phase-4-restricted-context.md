@@ -104,3 +104,33 @@ Within run-to-run noise; no regression beyond the 5 % limit. Projects with live 
   `depth_of(relief, stock_t, params)`.
 - Phase 3's descriptors will want to declare the inputs a kind reads (relief, alternatives); today the resolver decides by `OpKind`
   in two small `matches!`.
+
+## After phase 4: generation orchestration in stages
+
+`generate_cached_with` was one 230-line function. It is now a short orchestrator over the stages in the new `src/toolpath/pipeline.rs`.
+Each stage is a function with a typed result and takes only what the stages before it made:
+
+| Stage | Function | Result |
+|---|---|---|
+| 1. resolve the job | `resolve_job`: inlay conflicts, `expand::cutting`, `sanity`, machine normalized, inches refused on a post without them, used tools held to the limits | `Job { data: Cow<ProjectData>, machine, notes }` |
+| 2. start the program | `start_program` (`new_emitter` for the post's capabilities, project-wide notes, header comments, setup, first lift) | `Started { em, notes, start_at }` |
+| 3. prepare | `prepare_ops`: every operation resolved and keyed once, cache hits taken, misses prepared (in parallel when there are several) | `Vec<PreparedOp { input, key, strategy, prep }>` |
+| 4. plan and emit | `plan_and_emit`: in order, plan memo by `(key, from)`, emit, notes and tab marks; the first failing operation in order is the error | `Emitted { notes, marks, any, ts }` |
+| 5. finish | `finish_program`: no-toolpath error, spindle stop, park, tool numbers and length offsets | `Program` |
+| 6. render | `render`: the post writes the text, its notes | `Rendered` |
+| 7. verify | `verify`: `read_back`, the independent reader (`verify`, `crosscheck`, ATC checks) | notes, or the error that stops the export |
+| 8. retime | `retime`: acceleration-aware move times | total and cutting time |
+
+`Target { post, props, units }` is what stages 2 and 5 to 7 write for. Nothing changed in behaviour. The cancellation checks sit where
+they were: after `sanity`, before the single miss or each parallel miss, after preparing, before every operation, after the last
+operation, before render and before read-back. A finished prepare still stays in the cache when a later operation fails or the run is
+cancelled. Strategy errors are still reported in operation order, and the reader still shares no code with the generator. The test
+helper `oppath_end_matches_emitter_position_across_ops_and_posts` now builds its emitter with `pipeline::new_emitter` instead of a
+copy of the struct literal.
+
+Tests added: `pipeline::tests::the_first_failing_operation_is_the_error_and_finished_prepares_stay_cached` (also runs the stages by
+hand and checks their keys against `op_keys`) and `pipeline::tests::a_cancelled_generation_stops_before_preparing`.
+
+Gate: `cargo test --locked --workspace --no-fail-fast` 1410 passed, 0 failed; clippy clean; release `putia-gcode` output on the 17
+projects byte-identical to `0cf87c4`; `gen_time` medians relief 0.109 s, `BUSY=60` 2.676 s (base build on the same run: 2.619 s, within
+noise).
