@@ -78,8 +78,7 @@ fn diagram(data: &ProjectData) -> String {
         s += &format!("<{tag} points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", path.join(" "));
     }
     // the work zero: a cross with a ring, labelled
-    let (zx, zy) = match st.zr.as_str() { "lr" | "ur" => (w, 0.0), "c" => (w / 2.0, 0.0), _ => (0.0, 0.0) };
-    let zy = match st.zr.as_str() { "ul" | "ur" => h, "c" => h / 2.0, _ => zy };
+    let (zx, zy) = st.work_zero_xy();
     let (cx, cy) = (zx, h - zy);
     let r = w.max(h) * 0.025;
     s += &format!("<g stroke=\"#d1453b\" stroke-width=\"{sw}\" fill=\"none\"><circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r}\"/><line x1=\"{}\" y1=\"{cy}\" x2=\"{}\" y2=\"{cy}\"/><line x1=\"{cx}\" y1=\"{}\" x2=\"{cx}\" y2=\"{}\"/></g>", cx - r * 1.6, cx + r * 1.6, cy - r * 1.6, cy + r * 1.6);
