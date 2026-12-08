@@ -31,11 +31,19 @@ The window's placement and recent projects stay local. The open project retains 
 
 | Path | What |
 |---|---|
-| `src/backup.rs` | The format: the bundle, the manifest, the zip, `collect`, `restore` |
-| `gui/src/backup.rs` | The File menu rows, the Preferences section, the import window, applying the restore |
-| `gui/src/app/actions.rs` | The two File menu rows (*Export app setup…*, *Import app setup…*) |
+| `src/backup.rs` | The format: the bundle, the manifest, the zip, the shared validator, `collect`, the journalled `restore_and_load`, `recover` |
+| `src/persist.rs` | `try_lock_file`: the restore lock |
+| `src/machines.rs`, `src/toollib.rs` | `parse_folder` and `ToolLibs::parse_json`, so a bundle's machines and libraries are parsed without touching disk |
+| `gui/src/backup.rs` | The export, the import window and its summary, applying the restore to the running app |
+| `gui/src/app/actions.rs`, `gui/src/panels/menu.rs` | The two File menu rows (*Export app setup…*, *Import app setup…*) |
+| `gui/src/app/mod.rs`, `gui/src/app/files.rs` | The `SetupExport` and `SetupImport` file dialogs |
+| `gui/src/app/session.rs`, `gui/src/app/libraries.rs`, `gui/src/app/edit.rs`, `gui/src/machmgr.rs`, `gui/src/toolmgr.rs` | `apply_settings` and `current_settings`, `try_save_machines`, and the open project keeping its own tools and machine after an import |
+| `gui/src/main.rs` | Rolls back an interrupted restore before the settings load |
 | `gui/src/prefwin.rs` | The Backup section of the Preferences window |
 | `gui/src/audit.rs` | The import window in the dialog audit's list |
+| `gui/src/scenes.rs`, `docs/testing.md` | The scene hook `PUTIACNC_SHOW_SETUP_IMPORT=file` |
+| `locales/template.json`, `locales/it.json` | The new texts and their Italian translations |
+| `.github/workflows/ci.yml` | The backup regression tests on Windows |
 
 ## Recovering a setup
 
