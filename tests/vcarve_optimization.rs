@@ -1843,6 +1843,205 @@ fn stage_a_oracle_catches_split_deep_plunge_steep_xyz_and_flank_overengagement()
     );
 }
 
+/// Phase 4: long legal links (>0.45 mm) replace retracts, while clamps, tool holders,
+/// islands, and uncut stock force full retracts with zero safety findings.
+#[test]
+fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
+    // 1. Two adjacent V-carve pockets separated by 18 mm with high safe-Z (16 mm):
+    //    without clamps, validated partial-retract feed link (>0.45 mm) replaces full safe-Z retract;
+    //    with a clamp placed cleanly in the gap (outside both pockets' cutting envelopes), the
+    //    planner MUST retract over the clamp.
+    let vbit = sharp_vbit("v90", 90.0, 8.0, 2.0);
+    let mut d = base_project(100.0, 70.0, 12.0, vbit, 2.0, None, None);
+    d.job.safe = 16.0;
+    if let Some(m) = d.machine.as_mut() {
+        m.safe = Some(16.0);
+    }
+    d.loops.push(shapes::new_rect([10.0, 20.0], [22.0, 32.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([40.0, 20.0], [52.0, 32.0], 0.0, 1));
+
+    let out_free = generate(&d, Units::Metric).unwrap();
+    let free_links = out_free
+        .moves
+        .iter()
+        .filter(|m| {
+            m.cut
+                && !m.alt
+                && (m.from[2] - m.to[2]).abs() < 1e-6
+                && m.from[2] > 0.0
+                && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) > 0.45
+        })
+        .count();
+    assert!(
+        free_links >= 1,
+        "without obstacles, a validated >0.45 mm feed link should replace full retract"
+    );
+    let free_findings = putiacnc_core::checks::run(&d, &out_free);
+    assert!(free_findings.is_empty(), "unexpected findings without clamps: {free_findings:?}");
+
+    // Place a tall clamp (height 8 mm) cleanly in the middle of the gap (x = 28..34, y = 10..42),
+    // leaving 6 mm (> 4 mm cutter radius) clearance from both pockets' cuts.
+    let mut d_clamp = d.clone();
+    d_clamp.clamps.push(Clamp { x: 28.0, y: 10.0, w: 6.0, h: 32.0, height: 8.0 });
+    let out_clamp = generate(&d_clamp, Units::Metric).unwrap();
+    let clamp_findings: Vec<_> = putiacnc_core::checks::run(&d_clamp, &out_clamp)
+        .into_iter()
+        .filter(|f| f.kind.about_clamps())
+        .collect();
+    assert!(
+        clamp_findings.is_empty(),
+        "clamp between pockets must force full retract above clamp: {clamp_findings:?}"
+    );
+    assert!(
+        out_clamp.moves.iter().any(|m| !m.cut && m.from[2] >= 15.99 && m.to[2] >= 15.99 && m.from[0] < 28.0 && m.to[0] > 34.0),
+        "crossing the clamp must happen at full safe Z (16 mm)"
+    );
+
+    // 2. Wide tool holder (dia 30 mm, radius 15 mm, stick-out 10 mm) with a tall clamp (height 16 mm)
+    //    offset to y = 44..54 (12 mm from pocket top at y=32, 18 mm from transition centerline y=26):
+    //    at z = 1 mm, holder underside is 11 <= 16 and radius 15 reaches y=41..44, so place clamp at y=40..48
+    //    (cutter radius 4 clears it easily, holder radius 15 hits it at z=1mm if crossing at y=26,
+    //    while pocket cuts at y<=30 stay > 10 mm away? Wait: holder is checked on ALL moves in checks.rs,
+    //    so put pockets at y=16..24 and clamp at y=42..50 with holder dia 40 mm / r=20? No, if pockets are at
+    //    y=16..24, distance from pocket center (20) to clamp (42) is 22 mm > 20 mm, while we can put clamp at
+    //    x=28..34, y=42..50 so pocket cuts at x<=22 (dist >= 22.8 mm > 20 mm!) never hit the holder,
+    //    while the transition crossing x=31 at y=20 is only 22 mm? With y=38..48: dist from (20,22) to (28,38)
+    //    is hypot(8,16) = 17.9 mm, while dist from (31,20) to (31,38) is 18.0 mm — so use pockets at y=12..20
+    //    (centers y=16, x=14 and x=48) and clamp at x=29..33, y=34..44 with holder r=19 mm:
+    //    pocket corner (20, 20) to clamp (29, 34): hypot(9, 14) = 16.6 < 19! Let's space x wider: x=8..16 and x=46..54,
+    //    clamp at x=29..33, y=31..41, holder dia 34 mm (r=17 mm):
+    //    - pocket corner (16, 20) to clamp (29, 31): hypot(13, 11) = 17.03 mm > 17 mm (holder clears both pockets!)
+    //    - transition midpoint (31, 16) to clamp (31, 31): 15.0 mm < 17 mm (holder HITS clamp at z = 1 mm!)
+    let mut d_holder = base_project(100.0, 70.0, 12.0, sharp_vbit("v90", 90.0, 8.0, 2.0), 2.0, None, None);
+    d_holder.job.safe = 22.0;
+    d_holder.tools[0].stick = 10.0;
+    if let Some(m) = d_holder.machine.as_mut() {
+        m.safe = Some(22.0);
+        m.holder_on = true;
+        m.holder = Some(34.0);
+    }
+    d_holder.loops.push(shapes::new_rect([8.0, 12.0], [16.0, 20.0], 0.0, 1));
+    d_holder.loops.push(shapes::new_rect([46.0, 12.0], [54.0, 20.0], 0.0, 1));
+    d_holder.clamps.push(Clamp { x: 29.0, y: 31.0, w: 4.0, h: 10.0, height: 16.0 });
+    let out_holder = generate(&d_holder, Units::Metric).unwrap();
+    let holder_findings: Vec<_> = putiacnc_core::checks::run(&d_holder, &out_holder)
+        .into_iter()
+        .filter(|f| f.kind.about_clamps())
+        .collect();
+    assert!(
+        holder_findings.is_empty(),
+        "holder collision near transition must force safe retract: {holder_findings:?}"
+    );
+
+    // 3. Island obstruction: ensure no stay-down link ever crosses the central island.
+    let d_island = fixture_island_and_nested();
+    let out_island = generate(&d_island, Units::Metric).unwrap();
+    let rep_island = evaluate_sharp_vcarve(&d_island, &out_island, 0.8, 0.1, 0.012, 0.015);
+    assert_eq!(rep_island.envelope_violations, 0);
+    assert_eq!(rep_island.analytic_envelope_violations, 0);
+    assert!(rep_island.max_stepdown_excess_mm <= 0.015);
+}
+
+/// Phase 4: flat-end-mill clearance omits redundant V-bit roughing while preserving complete
+/// final engraving, wall stock, shallow-only clearance, and missing-tool fallback.
+#[test]
+fn phase4_flat_clearance_omits_redundant_roughing_and_preserves_finish() {
+    // 1. Circle with 3 mm flat mill & 1 mm V-bit pass depth: redundant roughing should drop sharply
+    //    while final surface accuracy and stepdown stay strictly within tolerance.
+    let d_circle = fixture_circle_20(Some(3.0), true);
+    let m_circle = collect_metrics("circle_20_flat3_mill", &d_circle, 0.5, 1);
+    assert_eq!(m_circle.envelope_violations, 0);
+    assert_eq!(m_circle.analytic_envelope_violations, 0);
+    assert!(m_circle.max_stepdown_excess_mm <= 0.015, "stepdown excess {}", m_circle.max_stepdown_excess_mm);
+    assert!(m_circle.max_overcut_mm <= 0.08, "overcut {}", m_circle.max_overcut_mm);
+    assert!(m_circle.max_undercut_mm <= 0.14, "undercut {}", m_circle.max_undercut_mm);
+
+    // 2. Decorative panel with 8 mm flat mill: verify safety, finish completeness, and reduced roughing.
+    let d_dec = fixture_decorative_panel();
+    let m_dec = collect_metrics("decorative_panel", &d_dec, 0.8, 1);
+    assert_eq!(m_dec.envelope_violations, 0);
+    assert_eq!(m_dec.analytic_envelope_violations, 0);
+    assert!(m_dec.max_stepdown_excess_mm <= 0.015, "stepdown excess {}", m_dec.max_stepdown_excess_mm);
+    assert!(
+        m_dec.redundant_rough_mm < 600.0,
+        "Phase 4 should omit flat-cleared V-bit roughing (was 1277.7 mm in Stage A), got {:.1} mm",
+        m_dec.redundant_rough_mm
+    );
+
+    // 3. Positive wall stock (1.0 mm): flat mill stays 1.0 mm away from walls; V-bit must finish cleanly.
+    let mut d_ws = fixture_circle_20(Some(3.0), true);
+    d_ws.ops[0].p.flat_stock = Some(1.0);
+    let out_ws = generate(&d_ws, Units::Metric).unwrap();
+    let rep_ws = evaluate_sharp_vcarve(&d_ws, &out_ws, 0.5, 0.1, 0.012, 0.015);
+    assert_eq!(rep_ws.envelope_violations, 0);
+    assert_eq!(rep_ws.analytic_envelope_violations, 0);
+    assert!(rep_ws.max_stepdown_excess_mm <= 0.015);
+    assert!(rep_ws.max_undercut_mm <= 0.18, "wall stock undercut {}", rep_ws.max_undercut_mm);
+
+    // 4. Missing secondary tool: no phantom flat sweeps assumed; V-bit roughs and finishes safely.
+    let mut d_missing = fixture_circle_20(Some(3.0), false);
+    d_missing.ops[0].p.tool2 = Some("nonexistent-flat".into());
+    let out_missing = generate(&d_missing, Units::Metric).unwrap();
+    assert!(!out_missing.moves.iter().any(|m| m.alt), "missing tool2 must emit zero flat moves");
+    let rep_missing = evaluate_sharp_vcarve(&d_missing, &out_missing, 0.5, 0.1, 0.012, 0.015);
+    assert_eq!(rep_missing.envelope_violations, 0);
+    assert!(rep_missing.max_stepdown_excess_mm <= 0.015);
+}
+
+/// Phase 4: clamp & holder edits invalidate only V-carve cache/stale state, and both metric
+/// and imperial post outputs replay safely.
+#[test]
+fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
+    // Two-op project: op 0 is VCarve, op 1 is an unrelated Pocket.
+    let vbit = sharp_vbit("v90", 90.0, 12.0, 2.0);
+    let mut d = base_project(120.0, 80.0, 12.0, vbit, 2.0, None, None);
+    d.job.safe = 12.0;
+    if let Some(m) = d.machine.as_mut() {
+        m.safe = Some(12.0);
+    }
+    d.loops.push(shapes::new_rect([10.0, 20.0], [26.0, 36.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([34.0, 20.0], [50.0, 36.0], 0.0, 1));
+
+    let flat = flat_mill("f4", 4.0, 2.0);
+    d.tools.push(flat);
+    let mut p_pocket = shapes::default_op_params("f4");
+    p_pocket.kind = OpKind::Pocket;
+    p_pocket.depth = 2.0;
+    d.ops.push(Operation { name: "Unrelated pocket".into(), id: 2, p: p_pocket });
+    d.oid = 3;
+    d.loops.push(shapes::new_rect([70.0, 20.0], [100.0, 50.0], 0.0, 2));
+
+    let cache = Cache::new();
+    let cancel = Cancel::never();
+    let out1 = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
+    let mut d_clamped = d.clone();
+    d_clamped.clamps.push(Clamp { x: 27.0, y: 10.0, w: 6.0, h: 36.0, height: 8.0 });
+
+    // Stale check marks ONLY op 0 (VCarve), leaving op 1 (Pocket) clean.
+    let stale = putiacnc_core::stale::stale_ops(&d, &d_clamped);
+    assert_eq!(stale, [0].into(), "clamp edit should mark only VCarve op stale");
+
+    // Warm cache with clamp edit must equal cold fresh output (and differ from unclamped).
+    let out_cached = generate_cached(&d_clamped, Units::Metric, &cache, &cancel).unwrap();
+    let out_fresh = generate(&d_clamped, Units::Metric).unwrap();
+    assert_eq!(out_cached.gcode(), out_fresh.gcode(), "cached output after clamp edit must match fresh");
+    assert_ne!(out1.gcode(), out_cached.gcode(), "clamp edit must change V-carve transition");
+
+    // Metric and imperial replay on decorative panel both pass strict independent checks.
+    let d_dec = fixture_decorative_panel();
+    for units in [Units::Metric, Units::Imperial] {
+        let out = generate(&d_dec, units).unwrap();
+        let rep = evaluate_sharp_vcarve_lines(&d_dec, &out.lines, 0.8, 0.1, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{units:?} envelope violations");
+        assert_eq!(rep.analytic_envelope_violations, 0, "{units:?} analytic envelope violations");
+        assert!(
+            rep.max_stepdown_excess_mm <= 0.02,
+            "{units:?} stepdown excess {}",
+            rep.max_stepdown_excess_mm
+        );
+    }
+}
+
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`

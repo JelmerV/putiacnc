@@ -21,10 +21,15 @@ pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> 
     let (made_from, now) = (made_exp.as_ref(), now_exp.as_ref());
     let mut machine = now.machine_or_default().into_owned();
     crate::machines::normalize(&mut machine);
+    let clamps_changed = made_from.clamps != now.clamps;
     let mut out = BTreeSet::new();
     for (k, o) in made_from.ops.iter().enumerate() {
         let Some((j, _)) = now.ops.iter().enumerate().find(|(_, x)| x.id == o.id) else { out.insert(k); continue };
         if j != k { out.insert(k); continue; }
+        if clamps_changed && o.p.kind == crate::opkind::OpKind::VCarve {
+            out.insert(k);
+            continue;
+        }
         let ka = crate::toolpath::op_key(made_from, &machine, k, Units::Metric);
         let kb = crate::toolpath::op_key(now, &machine, j, Units::Metric);
         if ka != kb { out.insert(k); }

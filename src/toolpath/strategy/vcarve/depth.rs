@@ -14,7 +14,8 @@ use super::medial::{Boundary, CutPath};
 use super::route::{
     emit_multipass_stage_tasks, emit_stage_tasks, PathRole, SegmentKind, Stage, StageTask, VPath,
 };
-use crate::model::{Machine, Tool};
+use super::stock::{ObstacleChecker, StockEvidence};
+use crate::model::{Machine, ProjectData, Tool};
 use crate::toolpath::oppath::{Cancel, GenError, PathBuilder};
 use crate::toolpath::ToolGeo;
 
@@ -382,11 +383,13 @@ pub(super) fn emit_depth_plan(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
+    data: &ProjectData,
     machine: &Machine,
     z0: f64,
     sz: f64,
     pass_depth: f64,
     link_step: f64,
+    stock: &mut StockEvidence,
     cancel: &Cancel,
 ) -> Result<(), GenError> {
     if medial_graphs.is_empty() && contour_paths.is_empty() {
@@ -441,13 +444,20 @@ pub(super) fn emit_depth_plan(
     }
     plan.rough_levels.retain(|lvl| !lvl.is_empty());
 
+    let obs = ObstacleChecker::new(data, machine, tool, z0, sz);
     let mut pass_counter = 0u32;
     let mut had_prior_v_cut = false;
 
     for lvl_tasks in &plan.rough_levels {
+        // Phase 4: omit/clip V-bit roughing intervals whose full cone envelope is already
+        // proven cleared by committed prior sweeps (e.g. flat-end-mill clearance).
+        let active_tasks = stock.filter_rough_tasks(lvl_tasks, geo, &obs, cancel)?;
+        if active_tasks.is_empty() {
+            continue;
+        }
         emit_stage_tasks(
-            b, lvl_tasks, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, cancel,
+            b, &active_tasks, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
+            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
         )?;
         had_prior_v_cut = true;
     }
@@ -455,15 +465,16 @@ pub(super) fn emit_depth_plan(
     if !plan.floor_finish.is_empty() {
         emit_multipass_stage_tasks(
             b, &plan.floor_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, cancel,
+            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
         )?;
         had_prior_v_cut = true;
     }
 
+    // Complete final variable-depth engraving and wall finish is NEVER omitted based on stock.
     if !plan.v_finish.is_empty() {
         emit_stage_tasks(
             b, &plan.v_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, cancel,
+            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
         )?;
     }
 

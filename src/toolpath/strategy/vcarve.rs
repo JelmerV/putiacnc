@@ -3,6 +3,7 @@ mod depth;
 mod graph;
 mod medial;
 mod route;
+mod stock;
 
 use crate::opkind::OpKind;
 use graph::MedialGraph;
@@ -453,8 +454,22 @@ impl Strategy for VCarve {
             ready.flat_clear.as_ref().map(|fc| (fc.tool.clone(), Some(4))),
             None,
         ];
+        let cell = ready
+            .flat_clear
+            .as_ref()
+            .map_or(ready.geo.r, |fc| (fc.tool.dia * 0.5).max(ready.geo.r))
+            .clamp(4.0, 32.0);
+        let mut stock = stock::StockEvidence::with_cell(cell);
         if let Some(fc) = &ready.flat_clear {
+            let flat_start = b.cur;
+            let flat_item_start = b.items.len();
             cut_floor(&mut b, ready, fc, input);
+            stock.record_committed_flat_moves(
+                &b.items[flat_item_start..],
+                flat_start,
+                ready.z0,
+                fc.tool.dia * 0.5,
+            );
             b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
         }
 
@@ -467,11 +482,13 @@ impl Strategy for VCarve {
             &ready.boundary,
             &ready.geo,
             &ready.tool,
+            input.data,
             input.machine,
             ready.z0,
             ready.sz,
             ready.pass_depth,
             ready.link_step,
+            &mut stock,
             cancel,
         )?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
