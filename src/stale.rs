@@ -11,23 +11,21 @@ pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Optio
 
 /// The operations (indices into `made_from.ops`) whose cutting may differ in `now`. Everything, when what all operations share changed
 /// (stock, job, machine); otherwise each operation whose [`crate::toolpath::OpKey`] or place in the order changed, and every one
-/// that was removed. Built on the same [`crate::toolpath::op_key`] definition as the per-operation cache so "updating" marks and
+/// that was removed. Built on the same [`crate::toolpath::op_keys`] definition as the per-operation cache so "updating" marks and
 /// recomputation cannot disagree.
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
     if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine { return all(); }
-    let made_exp = crate::expand::cutting(made_from);
-    let now_exp = crate::expand::cutting(now);
-    let (made_from, now) = (made_exp.as_ref(), now_exp.as_ref());
     let mut machine = now.machine_or_default().into_owned();
     crate::machines::normalize(&mut machine);
+    // each project is expanded and its operations resolved once (`toolpath::op_keys`), not once per operation
+    let ka = crate::toolpath::op_keys(made_from, &machine, Units::Metric);
+    let kb = crate::toolpath::op_keys(now, &machine, Units::Metric);
     let mut out = BTreeSet::new();
     for (k, o) in made_from.ops.iter().enumerate() {
         let Some((j, _)) = now.ops.iter().enumerate().find(|(_, x)| x.id == o.id) else { out.insert(k); continue };
         if j != k { out.insert(k); continue; }
-        let ka = crate::toolpath::op_key(made_from, &machine, k, Units::Metric);
-        let kb = crate::toolpath::op_key(now, &machine, j, Units::Metric);
-        if ka != kb { out.insert(k); }
+        if ka.get(k) != kb.get(j) { out.insert(k); }
     }
     out
 }

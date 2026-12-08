@@ -30,7 +30,7 @@ impl Strategy for Draw {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Draw] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, o, k) = (input.data, input.op, input.k);
+        let (env, o, k) = (&input.env, &input.params, input.k);
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let mut mine = input.shapes.clone();
@@ -51,10 +51,10 @@ impl Strategy for Draw {
         if !(tool.feed > 0.0 && tool.plunge > 0.0) {
             return Err(tr_f("Operation {n}: check the pen's draw speed and pen-down speed", &[("n", &(k + 1))]).into());
         }
-        let z0 = if o.p.air || data.job.air { air_lift(o.p.depth) } else { 0.0 };
-        let sz = data.job.safe + z0;
-        let down = z0 - o.p.depth.max(0.0);
-        let lift = o.p.lift.filter(|v| *v > 0.0).unwrap_or(2.0).min(data.job.safe.max(0.1));
+        let z0 = if o.air || env.air { air_lift(o.depth) } else { 0.0 };
+        let sz = env.safe + z0;
+        let down = z0 - o.depth.max(0.0);
+        let lift = o.lift.filter(|v| *v > 0.0).unwrap_or(2.0).min(env.safe.max(0.1));
         let up = z0 + lift;
         // what is drawn: every outline, closed or open; a drill point has none
         let mut strokes: Vec<(Vec<[f64; 2]>, bool)> = vec![];
@@ -72,7 +72,7 @@ impl Strategy for Draw {
         let mut strokes: Vec<(Vec<[f64; 2]>, bool, bool)> = strokes.into_iter().map(|(v, c)| (v, c, false)).collect();
         // the closed shapes and the line spacing, kept to check that a join between two lines of the fill stays inside the shapes
         let mut fill: Option<(Vec<Vec<[f64; 2]>>, f64)> = None;
-        if let Some(h) = &o.p.hatch {
+        if let Some(h) = &o.hatch {
             let gap = h.gap.filter(|g| *g > 0.0).unwrap_or(tool.dia).max(0.05);
             let polys: Vec<Vec<[f64; 2]>> = strokes.iter().filter(|(_, c, _)| *c).map(|(v, _, _)| v.clone()).collect();
             if polys.is_empty() { notes.push(tr_f("{pre}there are no closed shapes to fill.", &[("pre", &pre)])); }
@@ -105,7 +105,7 @@ impl Strategy for Draw {
             return Ok(Planned::empty(from));
         };
         let DrawReady { tool, strokes, fill, sz, down, lift, up } = &**ready;
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         let (sz, down, lift, up) = (*sz, *down, *lift, *up);
         let mut b = PathBuilder::new(k, from);
         if strokes.is_empty() {
@@ -117,12 +117,12 @@ impl Strategy for Draw {
         let imp = input.units == Units::Imperial;
         let dec = if imp { 4 } else { 3 };
         b.tool(0, sz);
-        b.op_comment(format!("Operation {}: draw with {}, pen down at {} {} below Z0, up at {} {} above it", k + 1, tool_label(&tool.name), num(to_fixed(o.p.depth.max(0.0) / ku, dec)), if imp { "in" } else { "mm" }, num(to_fixed(lift / ku, dec)), if imp { "in" } else { "mm" }));
+        b.op_comment(format!("Operation {}: draw with {}, pen down at {} {} below Z0, up at {} {} above it", k + 1, tool_label(&tool.name), num(to_fixed(o.depth.max(0.0) / ku, dec)), if imp { "in" } else { "mm" }, num(to_fixed(lift / ku, dec)), if imp { "in" } else { "mm" }));
         b.rapid(None, None, Some(sz), MoveKind::Retract);
-        let join_under = o.p.join.filter(|v| *v > 0.0).unwrap_or(0.0);
+        let join_under = o.join.filter(|v| *v > 0.0).unwrap_or(0.0);
         let mut here = [from[0], from[1]];
-        let reps = o.p.repeat.unwrap_or(1).clamp(1, 20);
-        let dwell = o.p.dwell.filter(|v| *v > 0.0).map(|v| v.min(30.0));
+        let reps = o.repeat.unwrap_or(1).clamp(1, 20);
+        let dwell = o.dwell.filter(|v| *v > 0.0).map(|v| v.min(30.0));
         let mut idx = 0u32;
         // whether the pen is down at `here`, and whether the stroke it just drew was a line of the fill
         let (mut pen_down, mut last_fill) = (false, false);

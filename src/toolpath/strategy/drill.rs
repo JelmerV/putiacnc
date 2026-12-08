@@ -27,7 +27,7 @@ impl Strategy for Drill {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Drill] }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, k) = (input.data, input.k);
+        let (env, k) = (&input.env, input.k);
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Drill, "", &mut notes)? else {
@@ -58,7 +58,7 @@ impl Strategy for Drill {
                 zs: setup.zs,
                 z0: setup.z0,
                 sz: setup.sz,
-                hop: data.job.safe.min(1.0),
+                hop: env.safe.min(1.0),
             })),
             bytes,
         ))
@@ -71,7 +71,7 @@ impl Strategy for Drill {
         let DrillPrep::Ready(ready) = dp else {
             return Ok(Planned::empty(from));
         };
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         // visit the holes in a short order: always the nearest one next, starting from where the tool is
         let mut cur = [from[0], from[1]];
         let mut left = ready.holes.clone();

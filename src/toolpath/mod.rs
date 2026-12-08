@@ -10,21 +10,22 @@ pub mod cache;
 mod dressup;
 mod emit;
 mod geom;
+pub mod input;
 pub mod note;
 pub mod oppath;
 mod plan;
 mod strategy;
 
-pub use cache::{op_key, Cache, CacheStats, OpKey};
+pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
 pub use note::{Note, NoteCode, NoteLevel};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
-pub use strategy::relief::relief_depth;
+pub use input::relief_depth;
 pub use strategy::STRATEGIES;
 pub(crate) use emit::{zero_offsets, zero_text};
 pub(crate) use geom::inside_eo;
 use emit::{Em, ToolSt};
-use strategy::{OpInput, OpTools};
+use input::{OpEnv, OpInput};
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
 pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
@@ -269,14 +270,14 @@ impl ToolGeo {
 fn air_lift(depth: f64) -> f64 { 10.0_f64.max(depth + 2.0) }
 
 /// `tool` with an operation's custom feeds and speeds, held to the machine's limits (with a note when they were held).
-fn custom_tool(cf: &CustomFeeds, tool: &Tool, machine: &Machine, notes: &mut Vec<String>, pre: &str, which: &str) -> Tool {
+fn custom_tool(cf: &CustomFeeds, tool: &Tool, limits: &crate::model::Limits, notes: &mut Vec<String>, pre: &str, which: &str) -> Tool {
     let asked = cf.apply(tool);
-    let what = machine.hold_text(&asked);
+    let what = limits.hold_text(&asked);
     if !what.is_empty() {
         let who = if which.is_empty() { String::new() } else { format!(" ({which})") };
         notes.push(tr_f("⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.", &[("pre", &pre), ("who", &who), ("what", &what)])); // the sign first, like every warning note
     }
-    machine.hold(&asked)
+    limits.hold(&asked)
 }
 
 /// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
@@ -413,22 +414,12 @@ pub fn generate_cached_with(
     let mut preps: Vec<Option<Result<std::sync::Arc<strategy::Prepared>, GenError>>> = (0..n_ops).map(|_| None).collect();
     let mut misses: Vec<(usize, OpKey, &'static dyn strategy::Strategy)> = Vec::new();
 
+    // every operation's inputs are resolved once, from the expanded and machine-held project; the key is a hash of exactly these
+    let env = OpEnv::of(data, &machine);
     for (k, o) in data.ops.iter().enumerate() {
         let strat = strategy::find(o.p.kind, k);
-        let input = OpInput {
-            k,
-            op: o,
-            shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
-            tools: OpTools {
-                main: data.tools.iter().find(|t| t.id == o.p.tool),
-                second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-            },
-            data,
-            machine: &machine,
-            units,
-        };
-        let key = cache::op_key(data, &machine, k, units);
+        let Some(input) = input::resolve(data, env, k, units) else { return Err(GenError::Failed(format!("operation {} was not resolved", k + 1))) };
+        let key = cache::key_of(&input);
         match strat {
             Ok(s) => {
                 if let Some(hit) = cache.get_prep(key) {
@@ -814,6 +805,43 @@ mod tests {
         assert!(bad.is_empty(), "dependency boundary violations:\n{}", bad.join("\n"));
     }
 
+    /// Strategies, dressups and the planning helpers read only their resolved [`OpInput`]: no path back to the whole project or the
+    /// machine, whose other values are not in the operation's cache key.
+    #[test]
+    fn strategies_read_only_their_resolved_inputs() {
+        fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for ent in std::fs::read_dir(d).expect("read dir") {
+                let p = ent.expect("dir entry").path();
+                if p.is_dir() { rs_files(&p, out); } else if p.extension().and_then(|e| e.to_str()) == Some("rs") { out.push(p); }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath");
+        let mut files = vec![root.join("plan.rs"), root.join("geom.rs"), root.join("oppath.rs")];
+        rs_files(&root.join("strategy"), &mut files);
+        rs_files(&root.join("dressup"), &mut files);
+        let forbidden = ["ProjectData", "Machine", "input.data", "input.machine", "Document", "crate::expand", "crate::parts"];
+        let mut bad = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).expect("read source");
+            // the unit tests below a module may build a whole project to drive it
+            let code = src.split("#[cfg(test)]").next().unwrap_or("");
+            for (i, line) in code.lines().enumerate() {
+                let t = line.trim();
+                if t.starts_with("//") { continue; }
+                for &pat in &forbidden {
+                    let hit = t.match_indices(pat).any(|(at, _)| {
+                        let before = t[..at].chars().next_back();
+                        let after = t[at + pat.len()..].chars().next();
+                        !before.is_some_and(|c| c.is_alphanumeric() || c == '_') && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                    });
+                    if hit { bad.push(format!("{}:{}: `{pat}` in `{t}`", f.display(), i + 1)); }
+                }
+            }
+        }
+        assert!(files.len() > 15, "the strategy and dressup sources were not found: {files:?}");
+        assert!(bad.is_empty(), "a strategy reaches past its OpInput (pass the value through toolpath::input and its key instead):\n{}", bad.join("\n"));
+    }
+
     #[test]
     fn dressups_never_read_operation_kinds() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/dressup");
@@ -867,16 +895,7 @@ mod tests {
             for (k, o) in data.ops.iter().enumerate() {
                 e.oi = k;
                 let strat = strategy::find(o.p.kind, k).expect("known kind");
-                let input = OpInput {
-                    k, op: o,
-                    shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
-                    tools: OpTools {
-                        main: data.tools.iter().find(|t| t.id == o.p.tool),
-                        second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                        detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                    },
-                    data, machine: &machine, units,
-                };
+                let input = input::resolve(data, OpEnv::of(data, &machine), k, units).expect("operation");
                 let prep = strat.prepare(&input, &cancel).expect("prepare");
                 let planned = strat.plan(&prep, &input, e.cur).expect("plan");
                 e.emit_op(&mut ts, &planned.path, &planned.tools);

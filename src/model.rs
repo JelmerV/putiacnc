@@ -470,6 +470,24 @@ impl Machine {
     /// The wait after the spindle starts, in seconds.
     pub fn spin_up_s(&self) -> f64 { self.spin_up.unwrap_or(2.0).clamp(0.0, 60.0) }
     /// The tool as this machine can run it: spindle speed, feed and plunge held to the machine's limits.
+    pub fn hold(&self, t: &Tool) -> Tool { self.limits().hold(t) }
+    /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
+    pub fn hold_text(&self, t: &Tool) -> String { self.limits().hold_text(t) }
+    /// The machine's feed and speed limits.
+    pub fn limits(&self) -> Limits { Limits { rpm_min: self.rpm_min, rpm_max: self.rpm_max, feed_max: self.feed_max, plunge_max: self.plunge_max } }
+}
+
+/// A machine's spindle, feed and plunge limits (`None` = no limit): what [`Machine::hold`] holds a tool to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Limits {
+    pub rpm_min: Option<f64>,
+    pub rpm_max: Option<f64>,
+    pub feed_max: Option<f64>,
+    pub plunge_max: Option<f64>,
+}
+
+impl Limits {
+    /// The tool held to these limits.
     pub fn hold(&self, t: &Tool) -> Tool {
         let mut h = t.clone();
         if let Some(m) = self.rpm_max { if h.rpm > m { h.rpm = m; } }
@@ -478,7 +496,7 @@ impl Machine {
         if let Some(m) = self.plunge_max { if h.plunge > m { h.plunge = m; } }
         h
     }
-    /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
+    /// What `hold` changes, as words; empty when nothing changes. Feeds are in mm/min.
     pub fn hold_text(&self, t: &Tool) -> String {
         let h = self.hold(t);
         let n = |v: f64| format!("{}", (v * 100.0).round() / 100.0);

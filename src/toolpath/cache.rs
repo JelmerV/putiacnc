@@ -1,10 +1,10 @@
 //! Per-operation cache (`OpKey`, bounded LRU `Cache`) for `Strategy::prepare` and `Strategy::plan`.
 //!
-//! `OpKey` hashes everything a strategy's `prepare` and `plan` read (except the tool's starting position
-//! `from`, which keys the plan memo beside `OpKey`). `stale::stale_ops` builds on the exact same key so
+//! `OpKey` is a hash of an operation's resolved [`OpInput`], which is everything a strategy's `prepare` and `plan` can read (except
+//! the tool's starting position `from`, which keys the plan memo beside `OpKey`). `stale::stale_ops` builds on the exact same key so
 //! the UI's "updating" marks and cache invalidation cannot disagree.
-use crate::opkind::OpKind;
 use crate::model::{Machine, ProjectData, Units};
+use super::input::{OpEnv, OpInput};
 use super::strategy::{Planned, Prepared};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -62,69 +62,62 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
     w.feed(&[0xff]);
 }
 
-/// Computes the [`OpKey`] for operation `k` in `data` under normalized `machine` and output `units`.
-///
-/// Covers every input that `Strategy::prepare` and `Strategy::plan` read (apart from the tool's start
-/// position `from`, which is paired with `OpKey` in the plan memo):
-/// - operation index `k`, output `units`, active locale (for translated notes)
-/// - `OpParams` with `preset` and `tab_pts` cleared (the preset link is only a name; manual tabs are keyed with their
-///   shape below), plus whether manual tabs are on at all
-/// - the cut parts of shapes used by the operation (`stale::cut_part`), each paired with the `(u, v)` of the tabs
-///   anchored to that shape when manual tabs exist (never a shape id or a tab's `s`)
-/// - the operation's tools (`main`, `second`, `detail`) after `Machine::hold`
-/// - stock dimensions `(w, h, t)`, job `(safe, air)`, machine limits and rigidity
-/// - relief height map for `"relief"` and `"photo"` operations
+/// Computes the [`OpKey`] for operation `k` in `data` under normalized `machine` and output `units`: expands the project, resolves
+/// the operation's inputs ([`super::input::resolve`]) and hashes them ([`key_of`]). For every operation at once, use [`op_keys`].
 pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> OpKey {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
-    let mut w = DualHashWriter::new();
-    let Some(o) = data.ops.get(k) else {
-        write_json(&mut w, &(k, "missing"));
-        return w.finish();
-    };
-    write_json(&mut w, &(k, matches!(units, Units::Imperial), crate::i18n::language()));
-    let mut params = o.p.clone();
-    params.preset = None;
-    params.tab_pts = None;
-    write_json(&mut w, &params);
+    match super::input::resolve(data, OpEnv::of(data, machine), k, units) {
+        Some(input) => key_of(&input),
+        None => missing(k),
+    }
+}
 
-    // `None` (evenly spaced tabs) differs from `Some(vec![])` (manual placement with no tab placed yet)
-    write_json(&mut w, &o.p.tab_pts.is_some());
-    for l in data.loops.iter().filter(|l| l.uses_operation(o.id)) {
-        let tabs = o.p.tab_pts.as_ref().map(|v| {
-            v.iter().filter(|t| t.s == l.id).map(|t| (t.u, t.v)).collect::<Vec<_>>()
-        });
-        write_json(&mut w, &(crate::stale::cut_part(l), tabs));
+/// The [`OpKey`] of every operation of `data`, resolving the expanded project once (the same keys as [`op_key`] gives one by one).
+pub fn op_keys(data: &ProjectData, machine: &Machine, units: Units) -> Vec<OpKey> {
+    let expanded = crate::expand::cutting(data);
+    let data = expanded.as_ref();
+    super::input::resolve_all(data, OpEnv::of(data, machine), units).iter().map(key_of).collect()
+}
+
+fn missing(k: usize) -> OpKey {
+    let mut w = DualHashWriter::new();
+    write_json(&mut w, &(k, "missing"));
+    w.finish()
+}
+
+/// The [`OpKey`] of a resolved operation: a hash of every field of [`OpInput`], and so of everything `Strategy::prepare` and
+/// `Strategy::plan` can read (apart from the tool's start position `from`, which is paired with `OpKey` in the plan memo):
+/// - operation index `k`, output `units`, active locale (for translated notes)
+/// - `OpInput::params` (preset and manual tab references already cleared), and the manual tabs resolved to points (`None`, evenly
+///   spaced tabs, differs from `Some([])`, manual placement with no tab placed)
+/// - the cut parts of the operation's shapes (`stale::cut_part`: never a shape id or name)
+/// - the operation's tools (`main`, `second`, `detail`) held to the machine's limits, and the name and diameter of the library tools the
+///   too-wide-tool advice may name (Pocket and Profile inside only)
+/// - [`OpEnv`]: stock size, job safe height and air flag, machine limits
+/// - the relief model, for `"relief"` and `"photo"` operations only
+pub fn key_of(input: &OpInput) -> OpKey {
+    let mut w = DualHashWriter::new();
+    write_json(&mut w, &(input.k, matches!(input.units, Units::Imperial), crate::i18n::language()));
+    write_json(&mut w, &input.params);
+    write_json(&mut w, &input.manual_tabs);
+    for l in &input.shapes {
+        write_json(&mut w, &crate::stale::cut_part(l));
     }
     w.feed(&[0xfe]);
 
-    let held = |id: &str| data.tools.iter().find(|t| t.id == id).map(|t| machine.hold(t));
-    let main = held(&o.p.tool);
-    let second = o.p.second_tool().and_then(held);
-    let detail = o.p.detail_tool().and_then(held);
-    write_json(&mut w, &(main, second, detail));
+    let limits = input.env.limits;
+    let held = |t: Option<&crate::model::Tool>| t.map(|t| limits.hold(t));
+    write_json(&mut w, &(held(input.tools.main), held(input.tools.second), held(input.tools.detail)));
+    write_json(&mut w, &input.alternatives.iter().map(|t| (&t.name, t.dia)).collect::<Vec<_>>());
+    write_json(&mut w, &input.env);
 
-    write_json(&mut w, &(
-        data.stock.w,
-        data.stock.h,
-        data.stock.t,
-        data.job.safe,
-        data.job.air,
-        machine.rpm_min,
-        machine.rpm_max,
-        machine.feed_max,
-        machine.plunge_max,
-        &machine.rigid,
-    ));
-
-    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
-        if let Some(rel) = &data.relief {
-            write_json(&mut w, &(true, rel.nx, rel.ny, rel.res, rel.zmax, rel.x, rel.y, rel.scale, rel.edge));
-            w.feed(rel.hm.as_bytes());
-            w.feed(&[0xfd]);
-        } else {
-            write_json(&mut w, &false);
-        }
+    if let Some(rel) = input.relief {
+        write_json(&mut w, &(true, rel.nx, rel.ny, rel.res, rel.zmax, rel.x, rel.y, rel.scale, rel.edge));
+        w.feed(rel.hm.as_bytes());
+        w.feed(&[0xfd]);
+    } else {
+        write_json(&mut w, &false);
     }
 
     w.finish()
@@ -337,6 +330,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::opkind::OpKind;
     use crate::model::{GridArray, Operation, TabPt};
 
     #[test]
@@ -551,5 +545,121 @@ mod tests {
                 assert!(s.plan_hits >= 1, "manual-tab op on live array 2 should hit plan cache when array 1 grows: {s:?}");
             }
         }
+    }
+
+    /// A V-carve with a flat clearing tool (op 0) and a pocket (op 1) on their own shapes, plus a shape no operation uses.
+    fn input_project() -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        let flat = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let vbit = d.tools.iter().find(|t| t.shape == "vbit").unwrap().id.clone();
+        let mut v = crate::shapes::default_op_params(&vbit);
+        v.kind = OpKind::VCarve;
+        v.flat = Some(2.0);
+        v.tool2 = Some(flat.clone());
+        d.ops.push(Operation { name: String::new(), id: 1, p: v });
+        let mut p = crate::shapes::default_op_params(&flat);
+        p.kind = OpKind::Pocket;
+        d.ops.push(Operation { name: String::new(), id: 2, p });
+        for (id, op, x) in [(1, 1, 10.0), (2, 2, 40.0), (3, 0, 80.0)] {
+            let mut l = crate::shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, op);
+            l.id = id;
+            d.loops.push(l);
+        }
+        d
+    }
+
+    fn keys(d: &ProjectData) -> Vec<OpKey> { (0..d.ops.len()).map(|k| op_key(d, &Machine::default(), k, Units::Metric)).collect() }
+
+    #[test]
+    fn op_keys_resolves_the_same_keys_as_op_key() {
+        let d = input_project();
+        assert_eq!(op_keys(&d, &Machine::default(), Units::Metric), keys(&d));
+        let mut arrayed = d.clone();
+        arrayed.loops[0].arr = Some(1);
+        arrayed.arrays.push(GridArray { id: 1, cols: 3, rows: 2, sx: 5.0, sy: 5.0, ..GridArray::default() });
+        assert_eq!(op_keys(&arrayed, &Machine::default(), Units::Metric), keys(&arrayed));
+        assert_ne!(keys(&arrayed)[0], keys(&d)[0], "the array's copies are the V-carve's shapes");
+        assert_eq!(keys(&arrayed)[1], keys(&d)[1], "the pocket has no copies");
+    }
+
+    /// Every value an operation's strategy reads changes that operation's key (and only its own when it is not shared).
+    #[test]
+    fn every_resolved_input_changes_the_key() {
+        let base = input_project();
+        let k0 = keys(&base);
+        let tool_of = |d: &ProjectData, k: usize| d.ops[k].p.tool.clone();
+        type Edit = Box<dyn Fn(&mut ProjectData)>;
+        let edits: Vec<(&str, Edit, [bool; 2])> = vec![
+            ("V-bit angle", Box::new(move |d| { let t = tool_of(d, 0); d.tools.iter_mut().find(|x| x.id == t).unwrap().angle += 10.0; }), [true, false]),
+            ("flat depth", Box::new(|d| d.ops[0].p.flat = Some(1.0)), [true, false]),
+            ("clearing pass depth", Box::new(|d| d.ops[0].p.flat_pass = Some(0.5)), [true, false]),
+            ("clearing stock", Box::new(|d| d.ops[0].p.flat_stock = Some(0.2)), [true, false]),
+            ("wall stock", Box::new(|d| d.ops[1].p.w_leave = Some(0.3)), [false, true]),
+            ("custom feeds", Box::new(|d| d.ops[1].p.custom = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [false, true]),
+            ("second custom feeds", Box::new(|d| d.ops[0].p.custom2 = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [true, false]),
+            ("selected geometry", Box::new(|d| crate::shapes::translate(&mut d.loops[1], 1.0, 0.0)), [false, true]),
+            ("start point", Box::new(|d| d.loops[1].start = Some(0.25)), [false, true]),
+            // the flat end mill is the V-carve's clearing tool and the pocket's tool
+            ("shared tool diameter", Box::new(move |d| { let t = tool_of(d, 1); d.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 0.5; }), [true, true]),
+            ("safe height", Box::new(|d| d.job.safe += 1.0), [true, true]),
+            ("air cut", Box::new(|d| d.job.air = true), [true, true]),
+            ("stock thickness", Box::new(|d| d.stock.t += 1.0), [true, true]),
+            ("machine feed limit", Box::new(|d| d.machine = Some(Machine { feed_max: Some(500.0), ..Machine::default() })), [true, true]),
+            // the pocket's too-wide-tool advice may name any flat end mill of the library
+            ("a flat end mill added to the library", Box::new(|d| {
+                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                t.id = "spare".into(); t.dia = 0.8; t.name = "Spare 0.8".into();
+                d.tools.push(t);
+            }), [false, true]),
+        ];
+        for (what, edit, changes) in edits {
+            let mut d = base.clone();
+            edit(&mut d);
+            let m = d.machine.clone().unwrap_or_default();
+            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            for k in 0..2 {
+                assert_eq!(k1[k] != k0[k], changes[k], "{what}: op {k} key {}", if changes[k] { "should change" } else { "should not change" });
+            }
+        }
+    }
+
+    /// Values no strategy reads never invalidate a cached operation.
+    #[test]
+    fn values_no_strategy_reads_keep_the_key() {
+        let base = input_project();
+        let k0 = keys(&base);
+        type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
+        let edits: Vec<(&str, Edit)> = vec![
+            ("a shape's name and lock", Box::new(|d, _| { d.loops[0].name = "Sign".into(); d.loops[0].lock = true; })),
+            ("the unused shape", Box::new(|d, _| crate::shapes::translate(&mut d.loops[2], 5.0, 5.0))),
+            ("the operation's name", Box::new(|d, _| d.ops[1].name = "Clear".into())),
+            ("the operation's preset link", Box::new(|d, _| d.ops[1].p.preset = Some("x".into()))),
+            ("a ball nose added to the library", Box::new(|d, _| {
+                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                t.id = "ball".into(); t.shape = "ball".into(); t.dia = 0.8;
+                d.tools.push(t);
+            })),
+            ("work zero and WCS", Box::new(|d, _| { d.stock.zr = "c".into(); d.job.wcs = 2; })),
+            ("machine rapid, size, rigidity and post", Box::new(|_, m| { m.rapid = 9000.0; m.x = 900.0; m.rigid = "heavy".into(); m.post = Some("builtin:mach3".into()); })),
+        ];
+        for (what, edit) in edits {
+            let mut d = base.clone();
+            let mut m = Machine::default();
+            edit(&mut d, &mut m);
+            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            assert_eq!(k1, k0, "{what} must not change any operation's key");
+        }
+    }
+
+    #[test]
+    fn the_relief_model_is_keyed_only_for_relief_operations() {
+        let mut d = input_project();
+        let k0 = keys(&d);
+        d.relief = Some(crate::model::Relief { name: "m".into(), nx: 2, ny: 2, res: 1.0, zmax: 3.0, hm: "AAAAAAAAAAA=".into(), x: 0.0, y: 0.0, scale: 1.0, edge: false });
+        assert_eq!(keys(&d), k0, "a V-carve and a pocket do not read the relief");
+        d.ops[1].p.kind = OpKind::Relief;
+        let k1 = keys(&d)[1];
+        d.relief.as_mut().unwrap().scale = 2.0;
+        assert_ne!(keys(&d)[1], k1, "a relief operation reads the model");
     }
 }

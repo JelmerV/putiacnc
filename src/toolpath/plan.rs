@@ -288,9 +288,9 @@ pub(super) fn assign_manual_tabs(c: &OpCtx, jobs: &mut [Job], tabs: &[[f64; 2]],
     d_tabs::assign_manual(c.dia, c.tab_w, c.rev, jobs, tabs, notes, pre, |j| &j.p, |j| j.closed, |j, iv| j.iv = Some(iv));
 }
 
-/// The start points placed on the closed shapes of operation `op` (mm).
-pub(super) fn start_points(data: &ProjectData, op: i64) -> Vec<[f64; 2]> {
-    data.loops.iter().filter(|l| l.uses_operation(op)).filter_map(|l| l.start.and_then(|f| crate::shapes::point_at_fraction(l, f))).collect()
+/// The start points placed on an operation's shapes (mm).
+pub(super) fn start_points(shapes: &[&LoopData]) -> Vec<[f64; 2]> {
+    shapes.iter().filter_map(|l| l.start.and_then(|f| crate::shapes::point_at_fraction(l, f))).collect()
 }
 
 /// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start, in the
@@ -455,7 +455,7 @@ fn cut_checked(
 /// Why an operation that should cut something produced no toolpath, in words that tell the user what to change. `None` when it is not a case
 /// we can name (the caller then says what it always said).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn no_toolpath_reason(data: &ProjectData, k: usize, kind: OpKind, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
+pub(super) fn no_toolpath_reason(alternatives: &[&Tool], k: usize, kind: OpKind, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
     if !matches!(kind, OpKind::Pocket | OpKind::Inside) { return None; }
     let pre = format!("Op {}: ", k + 1);
     let kname = if kind == OpKind::Pocket { "Pocket" } else { "Profile inside" };
@@ -465,8 +465,8 @@ pub(super) fn no_toolpath_reason(data: &ProjectData, k: usize, kind: OpKind, too
         return Some(format!("{pre}{kname} needs closed shapes, and this operation has none (open lines cannot be pocketed: close them, or use Profile on the line)."));
     }
     let width = narrowest_width(region, tool.dia);
-    // the biggest cutter of the same kind (flat, ball...) in the project that does fit
-    let fits = data.tools.iter().filter(|t| t.shape == tool.shape && t.dia > 0.0 && t.dia <= width - 0.05).max_by(|a, b| a.dia.total_cmp(&b.dia));
+    // the biggest cutter of the same kind (flat, ball...) in the project that does fit (`OpInput::alternatives`: already of that kind)
+    let fits = alternatives.iter().filter(|t| t.shape == tool.shape && t.dia > 0.0 && t.dia <= width - 0.05).max_by(|a, b| a.dia.total_cmp(&b.dia));
     let advice = match fits {
         Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), tool_label(&t.name)),
         None => format!("Use a tool of {} {un} or less (none of your tools is that small), or make the shape bigger.", fl(width)),

@@ -49,9 +49,9 @@ impl Strategy for Inlay {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Inlay, OpKind::Plug] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
-        let female = o.p.kind == OpKind::Inlay;
-        let kind = o.p.kind;
+        let (env, o, k) = (&input.env, &input.params, input.k);
+        let female = o.kind == OpKind::Inlay;
+        let kind = o.kind;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -66,7 +66,7 @@ impl Strategy for Inlay {
         let region = &setup.region;
         let (depth, z0, sz) = (setup.depth, setup.z0, setup.sz);
         let (dia, so) = (tool.dia, tool.so);
-        let st = &data.stock;
+
 
         if !geo.cone {
             return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]).into());
@@ -77,8 +77,8 @@ impl Strategy for Inlay {
         if ToolGeo::new(ft).cone {
             return Err(tr_f("Operation {n}: the clearing tool of an inlay must be a flat end mill", &[("n", &(k + 1))]).into());
         }
-        let ft = match &o.p.custom2 {
-            Some(cf) => custom_tool(cf, ft, machine, &mut notes, &pre, "flat end mill"),
+        let ft = match &o.custom2 {
+            Some(cf) => custom_tool(cf, ft, &env.limits, &mut notes, &pre, "flat end mill"),
             None => ft.clone(),
         };
         if !(ft.dia > 0.0 && ft.pd > 0.0 && ft.so > 0.0 && ft.feed > 0.0 && ft.plunge > 0.0) {
@@ -94,15 +94,15 @@ impl Strategy for Inlay {
         if depth > geo.z_full + 1e-6 { notes.push(tr_f("{pre}depth limited to {v} {un} (the V-bit diameter is reached).", &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)])); }
         // how far the walls slope sideways over the whole depth
         let total = pdepth * tn;
-        let fit = o.p.fit.unwrap_or(0.05).max(0.0);
+        let fit = o.fit.unwrap_or(0.05).max(0.0);
         let rf = ft.dia / 2.0;
-        let hop = data.job.safe.min(1.0);
+        let hop = env.safe.min(1.0);
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
-        let fpd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
-        let conv = o.p.dir == "conv";
+        let fpd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
+        let conv = o.dir == "conv";
         let mkzs = |d: f64| -> Vec<f64> { let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize; (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect() };
         let fctx = |kind: OpKind, zs: Vec<f64>, rev: bool| OpCtx {
-            kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.p.ramp, rev, helix: None, adapt: false, z0, sz, zs,
+            kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.ramp, rev, helix: None, adapt: false, z0, sz, zs,
             tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None, corners: None,
         };
         let ring_rev = !conv;
@@ -158,7 +158,7 @@ impl Strategy for Inlay {
             (c, zsf, jobs)
         } else {
             let base = if fit > 0.0 { off(region, -fit * S) } else { region.to_vec() };
-            let zso = mkzs(st.t);
+            let zso = mkzs(env.stock_t);
             let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
             if jobs.is_empty() {

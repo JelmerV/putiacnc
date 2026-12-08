@@ -44,7 +44,7 @@ impl Strategy for Flute {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Flute] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
+        let (env, o, k) = (&input.env, &input.params, input.k);
         let ku = input.units.factor();
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
@@ -66,29 +66,29 @@ impl Strategy for Flute {
         if tool.shape == "pen" {
             return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
         }
-        let tool = match &o.p.custom {
-            Some(cf) => custom_tool(cf, tool, machine, &mut notes, &pre, ""),
+        let tool = match &o.custom {
+            Some(cf) => custom_tool(cf, tool, &env.limits, &mut notes, &pre, ""),
             None => tool.clone(),
         };
-        let f = o.p.flute.clone().unwrap_or_default();
-        let depth = o.p.depth;
+        let f = o.flute.clone().unwrap_or_default();
+        let depth = o.depth;
         let deepest = flute::max_depth(&f, depth);
         if !(tool.dia > 0.0 && depth > 0.0 && tool.pd > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
             return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
         }
-        let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd);
+        let pd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd);
         if (deepest / pd).ceil() > 5000.0 {
             return Err(tr_f("Operation {n}: a pass depth of {v2} {un} for a depth of {v3} {un2} would take {nz} passes; raise the pass depth.", &[("n", &(k + 1)), ("v2", &fl(pd)), ("un", &un), ("v3", &fl(deepest)), ("un2", &un), ("nz", &((deepest / pd).ceil() as usize))]).into());
         }
-        if deepest > data.stock.t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
-        let z0 = if o.p.air || data.job.air { air_lift(deepest) } else { 0.0 };
-        let sz = data.job.safe + z0;
+        if deepest > env.stock_t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
+        let z0 = if o.air || env.air { air_lift(deepest) } else { 0.0 };
+        let sz = env.safe + z0;
         let geo = ToolGeo::new(&tool);
         if geo.cone || matches!(geo.shape, super::super::ShapeKind::Ball) {
             notes.push(tr_f("{pre}the groove is {w} {un} wide at its deepest.", &[("pre", &pre), ("w", &fl(geo.r_at(deepest) * 2.0)), ("un", &un)]));
         }
 
-        let starts = start_points(data, o.id);
+        let starts = start_points(&input.shapes);
         let mut seen = std::collections::HashSet::new();
         let mut tracks = Vec::new();
         for l in &mine {
@@ -124,7 +124,7 @@ impl Strategy for Flute {
         };
         let FlutePrep::Ready(ready) = fp else { return Ok(Planned::empty(from)); };
         let FluteReady { tool, geo, tracks, z0, sz, alt } = &**ready;
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         let (z0, sz) = (*z0, *sz);
         let mut b = PathBuilder::new(k, from);
         b.tool(0, sz);
