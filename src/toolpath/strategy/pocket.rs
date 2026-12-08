@@ -63,7 +63,7 @@ fn prepare_rest(
     let pre = format!("Op {}: ", k + 1);
     let ku = input.units.factor();
     let un = input.units.name();
-    let Some(rt) = input.tools.second else {
+    let Some(rt) = input.tools.second.as_ref() else {
         notes.push(tr_f("{pre}rest machining skipped: its tool is not in the tool list.", &[("pre", &pre)]));
         return Ok(None);
     };

@@ -2,7 +2,7 @@
 use crate::opkind::OpKind;
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
-use crate::model::{LoopData, Tool, Units};
+use crate::model::{Tool, Units};
 use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, OpCtx};
 use super::{air_lift, custom_tool, no_shapes_note, num, to_fixed, TabMark, ToolGeo};
@@ -124,7 +124,7 @@ pub(super) fn find(kind: OpKind, op_index: usize) -> Result<&'static dyn Strateg
 /// Shared preamble for cutting operations (`profile`, `pocket`, `vcarve`, `drill`, `inlay`/`plug`):
 /// shape filtering, tool validation, custom feeds, contours, depths and `OpCtx`.
 pub(super) struct CutSetup<'a> {
-    pub(super) mine: Vec<&'a LoopData>,
+    pub(super) mine: Vec<super::input::Contour<'a>>,
     pub(super) tool: Tool,
     pub(super) geo: ToolGeo,
     pub(super) rr: f64,
@@ -160,7 +160,7 @@ pub(super) fn prepare_cut<'a>(
     let mut mine = input.shapes.clone();
     if kind != OpKind::Drill {
         let n = mine.len();
-        mine.retain(|l| !crate::shapes::is_point(l));
+        mine.retain(|l| !l.is_point());
         if mine.len() < n {
             notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))]));
         }
@@ -169,7 +169,7 @@ pub(super) fn prepare_cut<'a>(
         notes.push(no_shapes_note(k));
         return Ok(None);
     }
-    let tool = input.tools.main
+    let tool = input.tools.main.as_ref()
         .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
     if tool.shape == "pen" {
         return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
@@ -191,8 +191,8 @@ pub(super) fn prepare_cut<'a>(
     // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
     // Feeding it twice to the even-odd region would cancel it (and duplicate on-line profile cuts).
     let mut seen_closed = std::collections::HashSet::new();
-    let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2)
-        .filter(|l| seen_closed.insert(l.pts.as_slice())).map(|l| l.path()).collect();
+    let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts().len() / 2 > 2)
+        .filter(|l| seen_closed.insert(l.pts())).map(|l| l.path()).collect();
     let open: Vec<Path> = mine.iter().filter(|l| !l.closed()).map(|l| l.path()).collect();
     if depth > env.stock_t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
     // drilling goes by each shape's centre; the union of the shapes (slow when there are many) is not needed

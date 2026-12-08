@@ -4,6 +4,7 @@ use crate::i18n::tr_f;
 use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
+use super::super::input::HeightMap;
 use super::{OpInput, Planned, Prepared, ResolvedTools, Strategy};
 
 /// Stock left for the finishing pass after roughing a relief, mm.
@@ -11,9 +12,9 @@ const RELIEF_LEAVE: f64 = 0.3;
 
 /// How deep a relief operation cuts: what was typed in, or else the model's height at its current size (never more than the stock is
 /// thick). `toolpath::relief_depth` is the same for a whole project.
-pub(in crate::toolpath) fn depth_of(relief: Option<&crate::model::Relief>, stock_t: f64, p: &crate::model::OpParams) -> f64 {
+pub(in crate::toolpath) fn depth_of(relief: Option<HeightMap>, stock_t: f64, p: &crate::model::OpParams) -> f64 {
     match (relief, p.d_man) {
-        (Some(r), false) => ((r.zmax * r.scale).max(0.1)).min(stock_t),
+        (Some(r), false) => (r.height().max(0.1)).min(stock_t),
         _ => p.depth,
     }
 }
@@ -60,7 +61,7 @@ impl Strategy for Relief {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Relief] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        use crate::relief::{detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared, Field, Footprint, Rough};
+        use crate::relief::{detail_lines_cancel, dilate, finish_lines_cancel, leftover_mask_cancel, Cleared, Footprint, Rough};
         let (env, o, k) = (&input.env, &input.params, input.k);
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
@@ -73,8 +74,8 @@ impl Strategy for Relief {
             return Err(tr_f("Operation {n}: import a 3D model first (File menu, Import 3D Model)", &[("n", &(k + 1))]).into());
         };
         let depth = depth_of(Some(rel), env.stock_t, o);
-        let tool_opt = input.tools.main;
-        let rough = if o.r_off { None } else { input.tools.second };
+        let tool_opt = input.tools.main.as_ref();
+        let rough = if o.r_off { None } else { input.tools.second.as_ref() };
         if o.r_off && o.f_off {
             return Err(tr_f("Operation {n}: roughing and finishing are both switched off, so there is nothing to cut", &[("n", &(k + 1))]).into());
         }
@@ -107,14 +108,14 @@ impl Strategy for Relief {
 
         if depth > env.stock_t + 1e-6 { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
         let (mw, mh) = rel.size();
-        if rel.x < -1e-6 || rel.y < -1e-6 || rel.x + mw > env.stock_w + 1e-6 || rel.y + mh > env.stock_h + 1e-6 {
+        if rel.x() < -1e-6 || rel.y() < -1e-6 || rel.x() + mw > env.stock_w + 1e-6 || rel.y() + mh > env.stock_h + 1e-6 {
             notes.push(tr_f("⚠ {pre}the model ({mw} x {mh} mm) extends beyond the stock.", &[("pre", &pre), ("mw", &format!("{:.0}", mw)), ("mh", &format!("{:.0}", mh))]));
         }
         let fgeo = ToolGeo::new(tool);
         let rmax = tool.dia / 2.0 + 0.2;
         let rmax = rough.map_or(rmax, |r| rmax.max(r.dia / 2.0 + 0.2));
         // (the roughing plan's footprint is a little wider than its cutter, to cover the rounding of its coarse grid)
-        let f = Field::new(rel, depth, rmax + 1.0 + rough.map_or(0.0, |r| 0.8 * r.dia / 6.0));
+        let f = rel.field(depth, rmax + 1.0 + rough.map_or(0.0, |r| 0.8 * r.dia / 6.0));
         let g = f.g;
 
         // 1. roughing with the second tool
@@ -237,7 +238,7 @@ impl Strategy for Relief {
 
         // 3. detail: a smaller ball finishes only what the finishing ball could not reach
         let mut detail_plan: Option<DetailPlan> = None;
-        let detail = if o.f_off { None } else { input.tools.detail };
+        let detail = if o.f_off { None } else { input.tools.detail.as_ref() };
         if let Some(dt) = detail {
             if !(dt.dia > 0.0 && dt.so > 0.0 && dt.feed > 0.0 && dt.plunge > 0.0) {
                 return Err(tr_f("Operation {n}: check the detail tool's values", &[("n", &(k + 1))]).into());

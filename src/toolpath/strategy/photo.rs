@@ -24,7 +24,7 @@ impl Strategy for Photo {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Photo] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        use crate::photo::{lines_cancel, Pass, Tones};
+        use crate::photo::{lines_cancel, Pass};
         let (env, o, k) = (&input.env, &input.params, input.k);
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
@@ -33,7 +33,7 @@ impl Strategy for Photo {
         let Some(rel) = input.relief else {
             return Err(tr_f("Operation {n}: import a picture first (File menu, Import picture)", &[("n", &(k + 1))]).into());
         };
-        let tool = input.tools.main
+        let tool = input.tools.main.as_ref()
             .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
         if !matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper") {
             return Err(tr_f("Operation {n}: Photo V-carve needs a V-bit or an engraving bit", &[("n", &(k + 1))]).into());
@@ -61,14 +61,14 @@ impl Strategy for Photo {
 
         if depth > env.stock_t + 1e-6 { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
         let (mw, mh) = rel.size();
-        if rel.x < -1e-6 || rel.y < -1e-6 || rel.x + mw > env.stock_w + 1e-6 || rel.y + mh > env.stock_h + 1e-6 {
+        if rel.x() < -1e-6 || rel.y() < -1e-6 || rel.x() + mw > env.stock_w + 1e-6 || rel.y() + mh > env.stock_h + 1e-6 {
             notes.push(tr_f("⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.", &[("pre", &pre), ("mw", &format!("{:.0}", mw)), ("mh", &format!("{:.0}", mh))]));
         }
         if spacing < 0.15 {
             notes.push(tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]));
         }
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-        let tones = Tones::new(rel);
+        let tones = rel.tones();
         let dir = o.f_dir.as_deref().unwrap_or("x");
         let mut sets = Vec::new();
         let (p1, p2) = if dir == "xy" { (Pass::First, Pass::Second) } else { (Pass::Single, Pass::Single) };

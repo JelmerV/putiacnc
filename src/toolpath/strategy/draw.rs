@@ -35,7 +35,7 @@ impl Strategy for Draw {
         let mut notes = Vec::new();
         let mut mine = input.shapes.clone();
         let n = mine.len();
-        mine.retain(|l| !crate::shapes::is_point(l));
+        mine.retain(|l| !l.is_point());
         if mine.len() < n {
             notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))]));
         }
@@ -43,7 +43,7 @@ impl Strategy for Draw {
             notes.push(no_shapes_note(k));
             return Ok(Prepared::new(notes, DrawPrep::Empty, 0));
         }
-        let tool = input.tools.main
+        let tool = input.tools.main.as_ref()
             .ok_or_else(|| tr_f("Operation {n}: choose a pen (Manage… to create one)", &[("n", &(k + 1))]))?;
         if tool.shape != "pen" {
             return Err(tr_f("Operation {n}: Draw needs a pen or marker; choose one in Manage… (type: Pen / marker)", &[("n", &(k + 1))]).into());
@@ -59,7 +59,7 @@ impl Strategy for Draw {
         // what is drawn: every outline, closed or open; a drill point has none
         let mut strokes: Vec<(Vec<[f64; 2]>, bool)> = vec![];
         for l in &mine {
-            let n = l.pts.len() / 2;
+            let n = l.pts().len() / 2;
             if n < 2 { continue; }
             let p = l.path();
             let closed = l.closed() && n > 2;

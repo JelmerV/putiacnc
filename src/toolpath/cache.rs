@@ -86,40 +86,16 @@ fn missing(k: usize) -> OpKey {
     w.finish()
 }
 
-/// The [`OpKey`] of a resolved operation: a hash of every field of [`OpInput`], and so of everything `Strategy::prepare` and
-/// `Strategy::plan` can read (apart from the tool's start position `from`, which is paired with `OpKey` in the plan memo):
-/// - operation index `k`, output `units`, active locale (for translated notes)
-/// - `OpInput::params` (preset and manual tab references already cleared), and the manual tabs resolved to points (`None`, evenly
-///   spaced tabs, differs from `Some([])`, manual placement with no tab placed)
-/// - the cut parts of the operation's shapes (`stale::cut_part`: never a shape id or name)
-/// - the operation's tools (`main`, `second`, `detail`) held to the machine's limits, and the name and diameter of the library tools the
-///   too-wide-tool advice may name (Pocket and Profile inside only)
-/// - [`OpEnv`]: stock size, job safe height and air flag, machine limits
-/// - the relief model, for `"relief"` and `"photo"` operations only
+/// The [`OpKey`] of a resolved operation: a hash of the serialization of its [`OpInput`] (every field of it, so everything
+/// `Strategy::prepare` and `Strategy::plan` can read, apart from the tool's start position `from`, which is paired with `OpKey` in the
+/// plan memo), and of the active language.
+///
+/// The language stays in the key while strategies write their notes as translated text at prepare time: a cached `Prepared` or
+/// `Planned` holds sentences in one language. It can leave once notes are typed and translated when the output is assembled
+/// (`docs/devlog/toolpath-architecture-followup/spec.md`, R4 and R5).
 pub fn key_of(input: &OpInput) -> OpKey {
     let mut w = DualHashWriter::new();
-    write_json(&mut w, &(input.k, matches!(input.units, Units::Imperial), crate::i18n::language()));
-    write_json(&mut w, &input.params);
-    write_json(&mut w, &input.manual_tabs);
-    for l in &input.shapes {
-        write_json(&mut w, &crate::stale::cut_part(l));
-    }
-    w.feed(&[0xfe]);
-
-    let limits = input.env.limits;
-    let held = |t: Option<&crate::model::Tool>| t.map(|t| limits.hold(t));
-    write_json(&mut w, &(held(input.tools.main), held(input.tools.second), held(input.tools.detail)));
-    write_json(&mut w, &input.alternatives.iter().map(|t| (&t.name, t.dia)).collect::<Vec<_>>());
-    write_json(&mut w, &input.env);
-
-    if let Some(rel) = input.relief {
-        write_json(&mut w, &(true, rel.nx, rel.ny, rel.res, rel.zmax, rel.x, rel.y, rel.scale, rel.edge));
-        w.feed(rel.hm.as_bytes());
-        w.feed(&[0xfd]);
-    } else {
-        write_json(&mut w, &false);
-    }
-
+    write_json(&mut w, &(crate::i18n::language(), input));
     w.finish()
 }
 
@@ -631,6 +607,12 @@ mod tests {
         type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
         let edits: Vec<(&str, Edit)> = vec![
             ("a shape's name and lock", Box::new(|d, _| { d.loops[0].name = "Sign".into(); d.loops[0].lock = true; })),
+            ("a shape's id, layer, group and eye", Box::new(|d, _| { d.loops[0].id = 77; d.loops[0].lay = Some(4); d.loops[0].grp = Some(2); d.loops[0].hide = true; })),
+            ("a used tool's notes, colour and unit system", Box::new(|d, _| {
+                let id = d.ops[1].p.tool.clone();
+                let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+                t.notes = "sharpen".into(); t.sys = "in".into();
+            })),
             ("the unused shape", Box::new(|d, _| crate::shapes::translate(&mut d.loops[2], 5.0, 5.0))),
             ("the operation's name", Box::new(|d, _| d.ops[1].name = "Clear".into())),
             ("the operation's preset link", Box::new(|d, _| d.ops[1].p.preset = Some("x".into()))),
@@ -657,6 +639,11 @@ mod tests {
         let k0 = keys(&d);
         d.relief = Some(crate::model::Relief { name: "m".into(), nx: 2, ny: 2, res: 1.0, zmax: 3.0, hm: "AAAAAAAAAAA=".into(), x: 0.0, y: 0.0, scale: 1.0, edge: false });
         assert_eq!(keys(&d), k0, "a V-carve and a pocket do not read the relief");
+        d.ops[1].p.kind = OpKind::Relief;
+        let k1 = keys(&d)[1];
+        d.relief.as_mut().unwrap().name = "renamed".into();
+        assert_eq!(keys(&d)[1], k1, "the model's name is not read");
+        d.ops[1].p.kind = OpKind::Pocket;
         d.ops[1].p.kind = OpKind::Relief;
         let k1 = keys(&d)[1];
         d.relief.as_mut().unwrap().scale = 2.0;

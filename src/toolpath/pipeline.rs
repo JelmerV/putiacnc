@@ -1,7 +1,7 @@
 //! The stages of one generation, in the order [`super::generate_cached_with`] runs them:
 //!
-//! 1. [`resolve_job`]: refuse what cannot be cut, expand arrays and Parts, check the numbers, normalize the machine and hold the used tools
-//!    to its limits ([`Job`]).
+//! 1. [`resolve_job`]: refuse what cannot be cut, expand arrays and Parts, check the numbers, normalize the machine and say which used
+//!    tools its limits hold ([`Job`]; the tools are held by `input::resolve`).
 //! 2. [`start_program`]: the emitter for the post's capabilities, the project-wide notes and the program's opening events ([`Started`]).
 //! 3. [`prepare_ops`]: every operation's inputs resolved and keyed once, cache hits taken, misses prepared in parallel ([`PreparedOp`]).
 //! 4. [`plan_and_emit`]: in operation order, each plan (memoised by key and start position) emitted as events ([`Emitted`]).
@@ -45,7 +45,7 @@ fn out_len(units: Units) -> impl Fn(f64) -> f64 {
 
 /// Stage 1: the project as it is cut.
 pub(super) struct Job<'a> {
-    /// Expanded (`expand::cutting`), with the tools the operations use held to the machine's limits.
+    /// Expanded (`expand::cutting`); borrowed when there is nothing to expand. Its tools are not held: `input::resolve` holds them.
     pub data: Cow<'a, ProjectData>,
     /// The project's machine copy (or the default), normalized.
     pub machine: Machine,
@@ -54,37 +54,17 @@ pub(super) struct Job<'a> {
 }
 
 /// Stage 1: refuses an inlay without one placement, expands the project, refuses numbers no machine could use and inches on a post
-/// that writes none, and holds the used tools to the machine's limits.
+/// that writes none, and words which used tools the machine's limits hold.
 pub(super) fn resolve_job<'a>(data: &'a ProjectData, units: Units, post: &dyn Post, cancel: &Cancel) -> Result<Job<'a>, GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
     if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() { return Err(GenError::Failed(e)); }
-    let mut data = crate::expand::cutting(data);
+    let data = crate::expand::cutting(data);
     sanity(&data).map_err(GenError::Failed)?;
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-    let mut machine = data.machine.clone().unwrap_or_default();
-    // a speed or time factor of zero would make the time infinite
-    crate::machines::normalize(&mut machine);
+    let machine = input::machine_of(&data);
     if units == Units::Imperial && !post.writes_inches() { return Err(GenError::Failed(crate::post::inch_refused(post, &machine))); }
-    let mut notes = Vec::new();
-    if machine.rpm_min.is_some() || machine.rpm_max.is_some() || machine.feed_max.is_some() || machine.plunge_max.is_some() {
-        let (fl, un) = (out_len(units), units.name());
-        let d = data.to_mut();
-        let used = serde_json::to_string(&d.ops).unwrap_or_default();
-        for t in d.tools.iter_mut() {
-            if !used.contains(&format!("\"{}\"", t.id)) { continue; }
-            let (r0, f0, p0) = (t.rpm, t.feed, t.plunge);
-            let h = machine.hold(t);
-            let mut what: Vec<String> = vec![];
-            if h.rpm != r0 { what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(r0))); }
-            if h.feed != f0 { what.push(format!("feed {} {}/min (tool: {})", num(fl(h.feed)), un, num(fl(f0)))); }
-            if h.plunge != p0 { what.push(format!("plunge {} {}/min (tool: {})", num(fl(h.plunge)), un, num(fl(p0)))); }
-            if !what.is_empty() {
-                let text = tr_f("⚠ {tool}: held to the machine's limits, {what}.", &[("tool", &if t.name.is_empty() { tr("Tool") } else { &t.name }), ("what", &what.join(", "))]);
-                notes.push(Note::warning(text).code(NoteCode::MachineLimits));
-            }
-        }
-        for t in d.tools.iter_mut() { *t = machine.hold(t); }
-    }
+    // the tools themselves are held when each operation's inputs are resolved (`input::resolve`); here only what was held is said
+    let notes = input::held_tool_notes(&data, &machine.limits(), units).into_iter().map(|t| Note::warning(t).code(NoteCode::MachineLimits)).collect();
     Ok(Job { data, machine, notes })
 }
 

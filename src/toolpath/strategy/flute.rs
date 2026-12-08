@@ -53,7 +53,7 @@ impl Strategy for Flute {
         let mut notes = Vec::new();
         let mut mine = input.shapes.clone();
         let n = mine.len();
-        mine.retain(|l| !crate::shapes::is_point(l));
+        mine.retain(|l| !l.is_point());
         if mine.len() < n {
             notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))]));
         }
@@ -61,7 +61,7 @@ impl Strategy for Flute {
             notes.push(no_shapes_note(k));
             return Ok(Prepared::new(notes, FlutePrep::Empty, 0));
         }
-        let tool = input.tools.main
+        let tool = input.tools.main.as_ref()
             .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
         if tool.shape == "pen" {
             return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
@@ -92,9 +92,9 @@ impl Strategy for Flute {
         let mut seen = std::collections::HashSet::new();
         let mut tracks = Vec::new();
         for l in &mine {
-            if l.pts.len() / 2 < 2 || !seen.insert(l.pts.as_slice()) { continue; }
+            if l.pts().len() / 2 < 2 || !seen.insert(l.pts()) { continue; }
             if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-            let closed = l.closed() && l.pts.len() / 2 > 2;
+            let closed = l.closed() && l.pts().len() / 2 > 2;
             let mut pts = path_f(&l.path(), false, closed);
             // a closed path begins at the start point placed on it: the profile and the pattern are measured from there
             if closed {

@@ -71,7 +71,7 @@ impl Strategy for Inlay {
         if !geo.cone {
             return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]).into());
         }
-        let Some(ft) = input.tools.second else {
+        let Some(ft) = input.tools.second.as_ref() else {
             return Err(tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]).into());
         };
         if ToolGeo::new(ft).cone {

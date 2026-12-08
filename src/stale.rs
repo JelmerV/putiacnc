@@ -1,13 +1,8 @@
 //! Which operations of a toolpath an edit has made out of date. The window keeps the last toolpath on screen while the new one is worked
 //! out (so it does not blink off with every change); the operations listed here are drawn as "updating", the others are still exactly what
 //! will be cut. Operations are named by their index in the project the toolpath was made from (`Move::op`).
-use crate::model::{LoopData, ProjectData, Units};
+use crate::model::{ProjectData, Units};
 use std::collections::BTreeSet;
-
-/// What of a shape decides its toolpath (its name, eye and lock do not).
-pub(crate) fn cut_part(l: &LoopData) -> CutPart<'_> { (l.c, &l.pts, l.rc, l.cr, l.el, l.pt, l.start) }
-
-pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>, Option<f64>);
 
 /// The operations (indices into `made_from.ops`) whose cutting may differ in `now`. Everything, when what all operations share changed
 /// (stock, job, machine); otherwise each operation whose [`crate::toolpath::OpKey`] or place in the order changed, and every one
@@ -16,8 +11,7 @@ pub(crate) type CutPart<'a> = (u8, &'a Vec<i64>, Option<f64>, Option<f64>, Optio
 pub fn stale_ops(made_from: &ProjectData, now: &ProjectData) -> BTreeSet<usize> {
     let all = || (0..made_from.ops.len()).collect();
     if made_from.stock != now.stock || made_from.job != now.job || made_from.machine != now.machine { return all(); }
-    let mut machine = now.machine_or_default().into_owned();
-    crate::machines::normalize(&mut machine);
+    let machine = crate::toolpath::input::machine_of(now);
     // each project is expanded and its operations resolved once (`toolpath::op_keys`), not once per operation
     let ka = crate::toolpath::op_keys(made_from, &machine, Units::Metric);
     let kb = crate::toolpath::op_keys(now, &machine, Units::Metric);

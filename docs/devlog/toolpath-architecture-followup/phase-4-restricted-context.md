@@ -1,6 +1,6 @@
 # Phase 4: explicit computational inputs (restricted strategy context)
 
-[Index](README.md) · previous: phase 3 (open) · next: phase 5 (open)
+[Index](README.md) · previous: phase 3 (open) · next: [Phase 4b](phase-4b-input-hardening.md)
 
 A strategy no longer gets the whole project: `OpInput` lost its `data: &ProjectData` and `machine: &Machine` fields. Every operation's
 inputs are resolved once, before any operation is prepared, by the new `src/toolpath/input.rs` (`resolve`, `resolve_all`), and the

@@ -314,8 +314,7 @@ pub fn generate(data: &ProjectData, units: Units) -> Result<Output, String> {
 
 /// Like [`generate`], reusing `cache` across edits and honouring `cancel`.
 pub fn generate_cached(data: &ProjectData, units: Units, cache: &Cache, cancel: &Cancel) -> Result<Output, GenError> {
-    let mut m = data.machine.clone().unwrap_or_default();
-    crate::machines::normalize(&mut m);
+    let m = input::machine_of(data);
     let post = crate::post::for_machine(&m).map_err(GenError::Failed)?;
     generate_cached_with(data, units, &*post, &m.post_props, cache, cancel)
 }
@@ -621,7 +620,7 @@ mod tests {
         let mut files = vec![root.join("plan.rs"), root.join("geom.rs"), root.join("oppath.rs")];
         rs_files(&root.join("strategy"), &mut files);
         rs_files(&root.join("dressup"), &mut files);
-        let forbidden = ["ProjectData", "Machine", "input.data", "input.machine", "Document", "crate::expand", "crate::parts"];
+        let forbidden = ["ProjectData", "Machine", "LoopData", "model::Relief", "input.data", "input.machine", "Document", "crate::expand", "crate::parts", "crate::stale"];
         let mut bad = Vec::new();
         for f in &files {
             let src = std::fs::read_to_string(f).expect("read source");

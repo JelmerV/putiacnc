@@ -289,8 +289,8 @@ pub(super) fn assign_manual_tabs(c: &OpCtx, jobs: &mut [Job], tabs: &[[f64; 2]],
 }
 
 /// The start points placed on an operation's shapes (mm).
-pub(super) fn start_points(shapes: &[&LoopData]) -> Vec<[f64; 2]> {
-    shapes.iter().filter_map(|l| l.start.and_then(|f| crate::shapes::point_at_fraction(l, f))).collect()
+pub(super) fn start_points(shapes: &[super::input::Contour]) -> Vec<[f64; 2]> {
+    shapes.iter().filter_map(|l| l.start_point()).collect()
 }
 
 /// Each closed profile ring nearest to a start point (within `reach` mm of it) begins at the point of its path nearest to that start, in the
@@ -455,7 +455,7 @@ fn cut_checked(
 /// Why an operation that should cut something produced no toolpath, in words that tell the user what to change. `None` when it is not a case
 /// we can name (the caller then says what it always said).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn no_toolpath_reason(alternatives: &[&Tool], k: usize, kind: OpKind, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
+pub(super) fn no_toolpath_reason(alternatives: &[super::input::ToolChoice], k: usize, kind: OpKind, tool: &Tool, region: &[Path], closed: &[Path], ku: f64, un: &str) -> Option<String> {
     if !matches!(kind, OpKind::Pocket | OpKind::Inside) { return None; }
     let pre = format!("Op {}: ", k + 1);
     let kname = if kind == OpKind::Pocket { "Pocket" } else { "Profile inside" };
@@ -466,7 +466,7 @@ pub(super) fn no_toolpath_reason(alternatives: &[&Tool], k: usize, kind: OpKind,
     }
     let width = narrowest_width(region, tool.dia);
     // the biggest cutter of the same kind (flat, ball...) in the project that does fit (`OpInput::alternatives`: already of that kind)
-    let fits = alternatives.iter().filter(|t| t.shape == tool.shape && t.dia > 0.0 && t.dia <= width - 0.05).max_by(|a, b| a.dia.total_cmp(&b.dia));
+    let fits = alternatives.iter().filter(|t| t.dia > 0.0 && t.dia <= width - 0.05).max_by(|a, b| a.dia.total_cmp(&b.dia));
     let advice = match fits {
         Some(t) => format!("Use a tool of {} {un} or less (your {} fits), or make the shape bigger.", fl(width), tool_label(&t.name)),
         None => format!("Use a tool of {} {un} or less (none of your tools is that small), or make the shape bigger.", fl(width)),
