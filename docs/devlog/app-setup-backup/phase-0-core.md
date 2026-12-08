@@ -82,6 +82,73 @@ not read.
 - `zip_files` in `src/machines.rs` is `pub`: the same zip writer can be used, but the backup needs its own reader with its own rules
   (a machine file holds one machine; a setup holds many).
 
+## What was built
+
+Landed as commit `005f149` on `feat/app-setup-backup`, squashed into `main` with [PR #79](https://github.com/JelmerV/putiacnc/pull/79)
+(`0cf87c4`). This section describes the module as it was at `005f149`. The stabilization below changed it before the merge.
+
+### What moved where
+
+- New core module `src/backup.rs`, added to `src/lib.rs` (`pub mod backup;`). No other file changed.
+- It holds the constants (`APP`, `V` = 1, `EXTENSION`, `MANIFEST`, `SETTINGS`, `TOOL_LIBS`, `WORKSPACES`, `MACHINES`, `INDEX`), the
+  `Manifest` (`now`, `to_json`, `parse`), the `Bundle` (`new`, `put`, `get`, `has`, `manifest`, `to_zip`, `from_zip`), the path
+  check `setup_path`, `collect(config) -> Bundle` and `restore(bundle, config) -> Result<Restore, String>`.
+
+### Decisions
+
+- **A zip, like a `.putiamachine`.** Machine folders and their post files travel as they are on disk. `to_zip` deflates every entry
+  with a fixed date, so the same bundle always gives the same bytes. It has its own writer and reader and does not reuse
+  `machines::zip_files`, because a setup holds many machines and has its own rules.
+- **Every path goes through `setup_path`**, both when a zip is read (`from_zip`) and again in `restore` before anything is written.
+  It accepts only the four top-level files, `machines/index.json` and `machines/<folder>/{machine.json,post.toml,post.rhai}`. Folder
+  names may contain only letters, digits, `.`, `-` and `_`. Anything else refuses the whole file. Symlinks are refused too.
+- **Limits:** at most 64 entries (`MAX_ENTRIES`) and 4 MB per entry (`MAX_FILE`). The read is capped at the limit plus one byte, so
+  a size in the header that lies does not get past it.
+- **Text only.** An entry that is not UTF-8 refuses the file on import. On export, `collect` leaves out a part that is not UTF-8,
+  so one odd file cannot make the export fail.
+- **No partial import.** The manifest decides whether the file is ours. A missing manifest, another `app` or a higher `v` refuses
+  it with the core's sentence.
+- **A restore replaces the setup and keeps the replaced one aside.** It never deletes anything. Each replaced file is renamed to
+  `<name>.replaced` (or `-2`, `-3`, … when that name is taken), and the whole `machines/` folder is moved to
+  `machines-replaced-<seconds>`. Each new file is written with `persist::write_atomic`. `Restore` lists what was written and what
+  was kept aside.
+- **Out of the file:** `collect` reads only the setup parts and skips `machines/.deleted`, the recovery copies and the crash
+  reports. Keeping the window's place and size and the recent projects out of a restore was left to the app (phase 1). The core
+  only moves text.
+
+### Tests added
+
+There are ten unit tests in `src/backup.rs`:
+
+1. `a_bundle_survives_a_zip_round_trip`: the same bundle gives the same bytes.
+2. `a_path_outside_the_config_folder_is_refused`: `../`, absolute and drive-letter paths, backslashes.
+3. `an_unknown_name_is_refused`.
+4. `a_file_that_is_not_a_setup_backup_is_refused`: not a zip, or no manifest.
+5. `too_many_entries_are_refused`.
+6. `collect_reads_the_setup_and_leaves_the_rest_out`: recovery copies, crash reports and `machines/.deleted` are left out.
+7. `a_restore_writes_the_parts_and_keeps_the_old_ones_aside`.
+8. `a_restore_into_an_empty_folder_works`.
+9. `a_bundle_that_is_not_ours_is_refused_before_anything_is_written`.
+10. `the_manifest_says_what_the_file_is`.
+
+### The gate and what was run
+
+The gate was `cargo test -p putiacnc-core` and `cargo clippy --workspace --all-targets -- -D warnings`, both green, with no golden
+file changed. The commit records no other commands. The merged result of PR #79 passed CI: Linux unit tests, Linux integration
+tests, and the Windows build and smoke run.
+
+### Open problems
+
+None beyond what the code shows. A restore that failed halfway left the files it had already written, with the replaced ones kept
+aside, and had no rollback. The stabilization below replaced it with a journalled restore.
+
+### Traps for the next phase
+
+- The core only moves text. The GUI owns what the settings mean. It must parse `settings.json` itself and keep this computer's
+  window and recent projects.
+- Each file is written atomically on its own, but the restore as a whole is not atomic.
+- Reuse the machine names `machines::MACHINE_JSON` and `machines::POST_FILES`; do not spell them out again.
+
 ## PR #79 stabilization
 
 A shared validator now checks export and import for the same entry, path and size limits and parses each included core component.
