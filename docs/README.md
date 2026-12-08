@@ -7,6 +7,8 @@
 | [`controllers.md`](controllers.md) | What Smoothieware and Duet / RepRapFirmware expect, the gaps against the post manifest, and future golden cases; a research page, nothing run on hardware | post authors |
 | [`posts/authoring.md`](posts/authoring.md) | Writing a post package: the manifest keys, templates, `--check-post` | post authors |
 | [`testing.md`](testing.md) | The tests, the golden files, screenshots with `scripts/shot.sh` | contributors |
+| [`engineering/rust-standards.md`](engineering/rust-standards.md) | Rust engineering standards: formatting, visibility, error handling, safety, dependencies | contributors |
+| [`engineering/testing-and-performance.md`](engineering/testing-and-performance.md) | Verification gates, golden immutability, reproducible benchmarks, PR evidence checklist | contributors |
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
