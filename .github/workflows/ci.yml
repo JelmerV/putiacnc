@@ -88,7 +88,7 @@ jobs:
           shared-key: workspace-${{ matrix.suite }}
           cache-bin: false
           # Only main writes the cache; PRs restore main's, so they do not fill the 10 GB limit and evict each other.
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ai/blissful-lamport-gzkeqe' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Prepare diagnostics
         run: |
           diagnostics="$RUNNER_TEMP/workspace-diagnostics"
@@ -221,7 +221,7 @@ jobs:
         with:
           key: native-smoke
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ai/blissful-lamport-gzkeqe' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the CLI, the desktop app and the smoke tests
         # One build for the three test steps below, so each of them only runs. They select packages as this does (--workspace,
         # or the GUI, which depends on everything): `-p putiacnc-core` alone resolves fewer dependency features and would build
