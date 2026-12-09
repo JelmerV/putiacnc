@@ -465,6 +465,51 @@ mod interaction_tests {
                 },
             );
         }
+        fn app_frame(&mut self, events: Vec<egui::Event>, modifiers: Modifiers) -> Rect {
+            self.t += 0.1;
+            let mut canvas_rect = Rect::NOTHING;
+            let _ = self.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1500.0, 900.0))),
+                    time: Some(self.t),
+                    events,
+                    modifiers,
+                    ..Default::default()
+                },
+                |ctx| {
+                    self.app.ui_frame(ctx);
+                    canvas_rect = ctx.available_rect();
+                },
+            );
+            canvas_rect
+        }
+        fn app_drag(&mut self, points: &[Pos2], modifiers: Modifiers) {
+            let start = points[0];
+            let end = points[points.len() - 1];
+            self.app_frame(vec![], modifiers);
+            self.app_frame(vec![egui::Event::PointerMoved(start)], modifiers);
+            self.app_frame(
+                vec![egui::Event::PointerButton {
+                    pos: start,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers,
+                }],
+                modifiers,
+            );
+            for &pt in &points[1..] {
+                self.app_frame(vec![egui::Event::PointerMoved(pt)], modifiers);
+            }
+            self.app_frame(
+                vec![egui::Event::PointerButton {
+                    pos: end,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers,
+                }],
+                Modifiers::NONE,
+            );
+        }
         fn drag(&mut self, start: Pos2, end: Pos2, modifiers: Modifiers) {
             self.frame(vec![], modifiers);
             self.frame(vec![egui::Event::PointerMoved(start)], modifiers);
@@ -724,79 +769,142 @@ mod interaction_tests {
     #[test]
     fn multi_frame_drag_move_is_one_undo_step_and_marks_toolpath_stale() {
         let mut r = Rig::new();
-        r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]
-        });
-        let before = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
-        let ver_before = r.app.doc.edit_ver();
-        let undo_before = r.app.doc.history().undo.len();
-        let at = |x: f64, y: f64| Pos2::new((2.0 * x + 8.0) as f32, (708.0 - 2.0 * y) as f32);
-        // Multi-frame drag across 4 intermediate pointer positions must coalesce into one undo step
-        r.frame(vec![], Modifiers::NONE);
-        r.frame(
-            vec![egui::Event::PointerMoved(at(150.0, 180.0))],
-            Modifiers::NONE,
-        );
-        r.frame(
-            vec![egui::Event::PointerButton {
-                pos: at(150.0, 180.0),
-                button: PointerButton::Primary,
-                pressed: true,
-                modifiers: Modifiers::NONE,
-            }],
-            Modifiers::NONE,
-        );
-        for x in [160.0, 175.0, 190.0, 200.0] {
-            r.frame(
-                vec![egui::Event::PointerMoved(at(x, 180.0))],
-                Modifiers::NONE,
-            );
-        }
-        r.frame(
-            vec![egui::Event::PointerButton {
-                pos: at(200.0, 180.0),
-                button: PointerButton::Primary,
-                pressed: false,
-                modifiers: Modifiers::NONE,
-            }],
-            Modifiers::NONE,
-        );
-        r.app.doc.end_continuous();
-        let moved = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        r.app.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
+        r.app.finish_generation();
         assert!(
-            (moved[0] - (before[0] + 50.0)).abs() < 1e-3,
-            "expected +50mm move: {moved:?}"
+            r.app.tp.state.output.is_some(),
+            "test fixture must produce a generated toolpath before dragging"
         );
         assert!(
-            r.app.doc.edit_ver() > ver_before,
-            "edit version must advance"
+            !r.app.gen_stale(),
+            "toolpath must be current (not stale) before the drag begins"
+        );
+
+        r.app.ui.step = crate::app::Step::Design;
+        r.app.canvas.snap.snap_on = false;
+        r.app.canvas.snap.osnap_on = false;
+        r.app.canvas.fit_pending = false;
+        r.app.canvas.view_touched = true;
+        r.app.canvas.scale = 2.0;
+        r.app.canvas.offset = Vec2::new(80.0, 500.0);
+
+        let rect = r.app_frame(vec![], Modifiers::NONE);
+        let view = View {
+            scale: r.app.canvas.scale,
+            offset: r.app.canvas.offset,
+            origin: rect.min,
+        };
+        let at = |x: f64, y: f64| view.w2s([x, y]);
+        assert!(
+            !r.app.gen_stale(),
+            "idle warmup frame must not invalidate the generated toolpath"
+        );
+
+        let b0 = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        let ver0 = r.app.doc.edit_ver();
+        let undo0 = r.app.doc.history().undo.len();
+        let mid_y = (b0[1] + b0[3]) / 2.0;
+
+        // First multi-frame drag (+20 mm in X across 4 pointer updates), finalized by production ui_frame.
+        let drag1 = [
+            at(b0[0], mid_y),
+            at(b0[0] + 5.0, mid_y),
+            at(b0[0] + 10.0, mid_y),
+            at(b0[0] + 15.0, mid_y),
+            at(b0[0] + 20.0, mid_y),
+        ];
+        r.app_drag(&drag1, Modifiers::NONE);
+
+        let b1 = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        assert!(
+            (b1[0] - (b0[0] + 20.0)).abs() < 1e-2 && (b1[1] - b0[1]).abs() < 1e-2,
+            "expected +20mm X move from {b0:?}, got {b1:?}"
+        );
+        assert!(
+            r.app.doc.edit_ver() > ver0,
+            "edit version must advance after drag"
         );
         assert!(
             r.app.gen_stale(),
-            "toolpath must be marked stale after drag"
+            "toolpath must transition from current to stale via production invalidation"
         );
         assert_eq!(
             r.app.doc.history().undo.len(),
-            undo_before + 1,
-            "multi-frame drag must produce exactly one undo step"
+            undo0 + 1,
+            "first multi-frame drag must finalize into exactly one undo entry without manual end_continuous()"
         );
-        r.app.do_undo();
-        let restored = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+
+        // Second independent multi-frame drag (+15 mm in Y across 3 pointer updates),
+        // grabbing inside the now-selected shape (clear of the 8 selection resize handles).
+        let grab_x = (b1[0] + b1[2]) / 2.0;
+        let grab_y = (b1[1] + b1[3]) / 2.0;
+        let drag2 = [
+            at(grab_x, grab_y),
+            at(grab_x, grab_y + 5.0),
+            at(grab_x, grab_y + 10.0),
+            at(grab_x, grab_y + 15.0),
+        ];
+        r.app_drag(&drag2, Modifiers::NONE);
+
+        let b2 = shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
+        assert!(
+            (b2[0] - b1[0]).abs() < 1e-2 && (b2[1] - (b1[1] + 15.0)).abs() < 1e-2,
+            "expected +15mm Y move from {b1:?}, got {b2:?}"
+        );
         assert_eq!(
-            restored, before,
-            "single undo must restore exact pre-drag bbox"
+            r.app.doc.history().undo.len(),
+            undo0 + 2,
+            "two consecutive independent drags must produce one undo entry each"
         );
+
+        // Exact undo restoration across both steps, followed by exact redo.
+        r.app.do_undo();
+        assert_eq!(
+            shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),
+            b1,
+            "first undo must restore exact post-drag-1 bbox"
+        );
+        assert_eq!(r.app.doc.history().undo.len(), undo0 + 1);
+
+        r.app.do_undo();
+        assert_eq!(
+            shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),
+            b0,
+            "second undo must restore exact initial bbox"
+        );
+        assert_eq!(r.app.doc.history().undo.len(), undo0);
+
+        r.app.do_redo();
+        assert_eq!(
+            shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),
+            b1,
+            "first redo must restore exact post-drag-1 bbox"
+        );
+        r.app.do_redo();
+        assert_eq!(
+            shapes::bbox(&r.app.doc.data().loops[0]).unwrap(),
+            b2,
+            "second redo must restore exact post-drag-2 bbox"
+        );
+        assert_eq!(r.app.doc.history().undo.len(), undo0 + 2);
     }
 
     #[test]
     fn escape_cancels_draw_drag_without_adding_shape_or_undo_step() {
         let mut r = Rig::new();
+        r.app.ui.step = crate::app::Step::Design;
         r.app.canvas.mode = Mode::Rect;
+        let rect = r.app_frame(vec![], Modifiers::NONE);
         let undo_before = r.app.doc.history().undo.len();
-        let start = Pos2::new(300.0, 400.0);
-        let mid = Pos2::new(380.0, 320.0);
-        r.frame(vec![egui::Event::PointerMoved(start)], Modifiers::NONE);
-        r.frame(
+        let loops_before = r.app.doc.data().loops.len();
+        let start = rect.center();
+        let mid = start + Vec2::new(80.0, -60.0);
+
+        r.app_frame(vec![egui::Event::PointerMoved(start)], Modifiers::NONE);
+        r.app_frame(
             vec![egui::Event::PointerButton {
                 pos: start,
                 button: PointerButton::Primary,
@@ -805,13 +913,14 @@ mod interaction_tests {
             }],
             Modifiers::NONE,
         );
-        r.frame(vec![egui::Event::PointerMoved(mid)], Modifiers::NONE);
+        r.app_frame(vec![egui::Event::PointerMoved(mid)], Modifiers::NONE);
         assert!(
             matches!(r.app.canvas.drag, Drag::Draw { .. }),
             "draw drag should be active"
         );
-        // Pressing Escape clears the active drag before mouse release
-        r.frame(
+
+        // Escape goes through the production App::ui_frame keyboard lifecycle (no direct handle_keys call).
+        r.app_frame(
             vec![egui::Event::Key {
                 key: Key::Escape,
                 physical_key: Some(Key::Escape),
@@ -821,12 +930,11 @@ mod interaction_tests {
             }],
             Modifiers::NONE,
         );
-        handle_keys(&r.ctx, &mut r.app);
         assert!(
             matches!(r.app.canvas.drag, Drag::None),
-            "Escape must cancel active drag"
+            "Escape must cancel active drag via production keyboard handling"
         );
-        r.frame(
+        r.app_frame(
             vec![egui::Event::PointerButton {
                 pos: mid,
                 button: PointerButton::Primary,
@@ -835,8 +943,9 @@ mod interaction_tests {
             }],
             Modifiers::NONE,
         );
-        assert!(
-            r.app.doc.data().loops.is_empty(),
+        assert_eq!(
+            r.app.doc.data().loops.len(),
+            loops_before,
             "cancelled draw must add no shape"
         );
         assert_eq!(
