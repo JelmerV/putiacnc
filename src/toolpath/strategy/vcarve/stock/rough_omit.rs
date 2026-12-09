@@ -30,7 +30,11 @@ impl StockEvidence {
             if si.is_multiple_of(256) && cancel.is_cancelled() {
                 return Err(GenError::Cancelled);
             }
-            let kind = vp.seg_kinds.get(si).copied().unwrap_or(SegmentKind::Roughing);
+            let kind = vp
+                .seg_kinds
+                .get(si)
+                .copied()
+                .unwrap_or(SegmentKind::Roughing);
             let len = dist2_xy([w[0][0], w[0][1]], [w[1][0], w[1][1]]).sqrt();
             let pieces = (len / 1.2).ceil().clamp(1.0, 64.0) as usize;
             for k in 1..=pieces {
@@ -55,7 +59,15 @@ impl StockEvidence {
             let b = sub_pts[si + 1];
             let da = (-a[2]).max(0.0);
             let db = (-b[2]).max(0.0);
-            if self.is_cone_segment_cleared([a[0], a[1]], da, [b[0], b[1]], db, geo, obs, &mut scratch) {
+            if self.is_cone_segment_cleared(
+                [a[0], a[1]],
+                da,
+                [b[0], b[1]],
+                db,
+                geo,
+                obs,
+                &mut scratch,
+            ) {
                 keep[si] = false;
                 cleared_count += 1;
             }
@@ -87,7 +99,11 @@ impl StockEvidence {
                         kinds.push(sub_kinds[si]);
                     }
                     None => {
-                        cur = Some((si == 0, vec![sub_pts[si], sub_pts[si + 1]], vec![sub_kinds[si]]));
+                        cur = Some((
+                            si == 0,
+                            vec![sub_pts[si], sub_pts[si + 1]],
+                            vec![sub_kinds[si]],
+                        ));
                     }
                 }
                 if si + 1 == n_seg {
@@ -120,7 +136,11 @@ impl StockEvidence {
                 && (pts[0][0] - pts.last().unwrap()[0]).abs() <= 1e-6
                 && (pts[0][1] - pts.last().unwrap()[1]).abs() <= 1e-6
                 && (pts[0][2] - pts.last().unwrap()[2]).abs() <= 1e-6;
-            let rev = if closed_run { false } else { vp.reversible || vp.role == PathRole::WallPerimeter };
+            let rev = if closed_run {
+                false
+            } else {
+                vp.reversible || vp.role == PathRole::WallPerimeter
+            };
             out.push(VPath::with_provenance(pts, kinds, vp.role, vp.stage, rev));
         }
         Ok(out)

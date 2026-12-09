@@ -1,7 +1,7 @@
 //! Endpoint-aware path routing, closed-loop entry rotation, machine-time transition
 //! scoring, machining provenance, and deterministic bounded spatial search for V-carve toolpaths.
 use super::medial::{Boundary, CutPath};
-use super::stock::{select_transition, ObstacleChecker, StockEvidence};
+use super::stock::{select_transition, ObstacleChecker, StockEvidence, TransitionFailure};
 use crate::model::{Machine, Tool};
 use crate::motion::{cap_speed, retime, Motion, Rates};
 use crate::moves::Move;
@@ -721,6 +721,30 @@ pub(super) fn path_endpoints(
     }
 }
 
+/// Why emitting one candidate schedule stopped.
+#[derive(Debug)]
+pub(super) enum RouteError {
+    Gen(GenError),
+    /// No legal transition exists somewhere in the schedule (see [`TransitionFailure`]).
+    NoTransition(TransitionFailure),
+}
+
+impl From<GenError> for RouteError {
+    fn from(e: GenError) -> Self {
+        RouteError::Gen(e)
+    }
+}
+
+impl RouteError {
+    /// The structured transition failure becomes the operation's error.
+    pub(super) fn into_gen(self) -> GenError {
+        match self {
+            RouteError::Gen(e) => e,
+            RouteError::NoTransition(f) => GenError::Failed(f.to_string()),
+        }
+    }
+}
+
 /// Emit a scheduled list of multi-pass `StageTask`s stepping each path down locally in place,
 /// using stock-aware transition selection and omitting upper roughing passes that are 100%
 /// proven cleared by prior committed sweeps (while ALWAYS executing the final pass at target depth).
@@ -742,12 +766,12 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
     obs: &ObstacleChecker<'_>,
     stock: &mut StockEvidence,
     cancel: &Cancel,
-) -> Result<(), GenError> {
+) -> Result<(), RouteError> {
     let link_step_sq = link_step * link_step;
     let mut scratch = Vec::with_capacity(64);
     for (idx, item) in schedule.iter().enumerate() {
         if idx.is_multiple_of(128) && cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
+            return Err(GenError::Cancelled.into());
         }
         let vp = tasks[item.index].path(item.use_alt);
         let rotated;
@@ -804,7 +828,8 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
                 stock,
                 true,
                 &mut scratch,
-            );
+            )
+            .map_err(RouteError::NoTransition)?;
             trans.emit(sink);
         }
         if sink.cur()[2] > z0 + 0.5 {
@@ -812,7 +837,7 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
         }
         for pass in first_pass..=passes {
             if pass.is_multiple_of(32) && cancel.is_cancelled() {
-                return Err(GenError::Cancelled);
+                return Err(GenError::Cancelled.into());
             }
             let limit = -depth * pass as f64 / passes as f64;
             let pass_rev = if is_closed {
@@ -841,7 +866,7 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
             }
             for i in 1..points.len() {
                 if i.is_multiple_of(1024) && cancel.is_cancelled() {
-                    return Err(GenError::Cancelled);
+                    return Err(GenError::Cancelled.into());
                 }
                 let [px, py, pz] = at(i);
                 let z = z0 + pz.max(limit);
@@ -1517,12 +1542,12 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
     obs: &ObstacleChecker<'_>,
     stock: &mut StockEvidence,
     cancel: &Cancel,
-) -> Result<(), GenError> {
+) -> Result<(), RouteError> {
     let link_step_sq = link_step * link_step;
     let mut scratch = Vec::with_capacity(64);
     for (idx, item) in schedule.iter().enumerate() {
         if idx.is_multiple_of(128) && cancel.is_cancelled() {
-            return Err(GenError::Cancelled);
+            return Err(GenError::Cancelled.into());
         }
         let vp = tasks[item.index].path(item.use_alt);
         let rotated;
@@ -1560,7 +1585,8 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
                 stock,
                 true,
                 &mut scratch,
-            );
+            )
+            .map_err(RouteError::NoTransition)?;
             trans.emit(sink);
         }
         if sink.cur()[2] > z0 + 0.5 {
@@ -1588,7 +1614,7 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
 
         for i in 1..points.len() {
             if i.is_multiple_of(1024) && cancel.is_cancelled() {
-                return Err(GenError::Cancelled);
+                return Err(GenError::Cancelled.into());
             }
             let [px, py, pz] = at(i);
             let z = z0 + pz;
@@ -1630,7 +1656,12 @@ fn score_schedule_single_pass(
         &mut dummy_pass, allow_link_first, obs, stock, cancel,
     );
     stock.rollback(cp);
-    res?;
+    match res {
+        Ok(()) => {}
+        // A schedule with an illegal transition can never be chosen.
+        Err(RouteError::NoTransition(_)) => return Ok(f64::INFINITY),
+        Err(RouteError::Gen(e)) => return Err(e),
+    }
     // Account for complete exit retract to safe Z at the end of the stage.
     sink.rapid(None, None, Some(sz), MoveKind::Retract);
     Ok(sink.finish())
@@ -1665,7 +1696,12 @@ fn score_schedule_multipass(
         &mut dummy_pass, allow_link_first, obs, stock, cancel,
     );
     stock.rollback(cp);
-    res?;
+    match res {
+        Ok(()) => {}
+        // A schedule with an illegal transition can never be chosen.
+        Err(RouteError::NoTransition(_)) => return Ok(f64::INFINITY),
+        Err(RouteError::Gen(e)) => return Err(e),
+    }
     sink.rapid(None, None, Some(sz), MoveKind::Retract);
     Ok(sink.finish())
 }
@@ -1787,6 +1823,7 @@ pub(super) fn emit_stage_tasks(
         &mut sink, tasks, &best_sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
         pass_counter, allow_link_first, obs, stock, cancel,
     )
+    .map_err(RouteError::into_gen)
 }
 
 /// Plans and emits a multi-pass-in-place stage (`FloorFinish` residual floor rings) before `VFinish`,
@@ -1838,6 +1875,7 @@ pub(super) fn emit_multipass_stage_tasks(
         &mut sink, tasks, &chosen, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
         pass_counter, allow_link_first, obs, stock, cancel,
     )
+    .map_err(RouteError::into_gen)
 }
 
 /// Evaluates multiple alternative floor-clearing strategies (e.g., connected contour-parallel,
@@ -1907,7 +1945,8 @@ pub(super) fn emit_best_multipass_candidate(
         emit_scheduled_multipass_into(
             &mut sink, &candidates[cand_idx], &sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
             pass_counter, allow_link_first, obs, stock, cancel,
-        )?;
+        )
+        .map_err(RouteError::into_gen)?;
     }
     Ok(())
 }

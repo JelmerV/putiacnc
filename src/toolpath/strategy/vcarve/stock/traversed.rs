@@ -102,14 +102,18 @@ impl TraversedGraph {
         if let Some(&id) = self.key_to_node.get(&key) {
             if depth > self.nodes[id as usize].max_depth {
                 if record_log {
-                    self.node_depth_log.push((id, self.nodes[id as usize].max_depth));
+                    self.node_depth_log
+                        .push((id, self.nodes[id as usize].max_depth));
                 }
                 self.nodes[id as usize].max_depth = depth;
             }
             return id;
         }
         let id = self.nodes.len() as u32;
-        self.nodes.push(TravNode { xy, max_depth: depth });
+        self.nodes.push(TravNode {
+            xy,
+            max_depth: depth,
+        });
         self.adj.push(Vec::new());
         self.key_to_node.insert(key, id);
         self.node_keys.push(key);
@@ -117,7 +121,14 @@ impl TraversedGraph {
         id
     }
 
-    pub(super) fn add_edge(&mut self, a_xy: [f64; 2], da: f64, b_xy: [f64; 2], db: f64, record_log: bool) {
+    pub(super) fn add_edge(
+        &mut self,
+        a_xy: [f64; 2],
+        da: f64,
+        b_xy: [f64; 2],
+        db: f64,
+        record_log: bool,
+    ) {
         if self.edges_total >= MAX_TRAVERSED_EDGES {
             return;
         }
@@ -143,8 +154,16 @@ impl TraversedGraph {
             }
             return;
         }
-        self.adj[u as usize].push(TravEdge { to: v, min_depth, len_xy });
-        self.adj[v as usize].push(TravEdge { to: u, min_depth, len_xy });
+        self.adj[u as usize].push(TravEdge {
+            to: v,
+            min_depth,
+            len_xy,
+        });
+        self.adj[v as usize].push(TravEdge {
+            to: u,
+            min_depth,
+            len_xy,
+        });
         self.edge_log.push((u, v));
         self.edges_total += 1;
     }
@@ -192,7 +211,9 @@ impl TraversedGraph {
         let mut best: Option<(u32, f64)> = None;
         for dx in -1..=1 {
             for dy in -1..=1 {
-                let Some(ids) = self.spatial.get(&(cx + dx, cy + dy)) else { continue };
+                let Some(ids) = self.spatial.get(&(cx + dx, cy + dy)) else {
+                    continue;
+                };
                 for &id in ids {
                     let d2 = dist2_xy(xy, self.nodes[id as usize].xy);
                     if d2 <= max_d2
@@ -210,7 +231,11 @@ impl TraversedGraph {
 
     /// Propose a bounded shortest-XY candidate chain from near `from_xy` to near `to_xy`.
     /// Caller MUST independently prove every materialized segment safe before accepting.
-    pub(super) fn find_candidate_chain(&self, from_xy: [f64; 2], to_xy: [f64; 2]) -> Option<CandidateChain> {
+    pub(super) fn find_candidate_chain(
+        &self,
+        from_xy: [f64; 2],
+        to_xy: [f64; 2],
+    ) -> Option<CandidateChain> {
         let start_node = self.nearest_node(from_xy, 1.0)?;
         let goal_node = self.nearest_node(to_xy, 1.0)?;
         if start_node == goal_node {
@@ -229,7 +254,10 @@ impl TraversedGraph {
         impl Eq for State {}
         impl Ord for State {
             fn cmp(&self, other: &Self) -> Ordering {
-                other.dist.total_cmp(&self.dist).then_with(|| other.node.cmp(&self.node))
+                other
+                    .dist
+                    .total_cmp(&self.dist)
+                    .then_with(|| other.node.cmp(&self.node))
             }
         }
         impl PartialOrd for State {
@@ -242,7 +270,10 @@ impl TraversedGraph {
         let mut prev: HashMap<u32, u32> = HashMap::new();
         let mut heap = BinaryHeap::new();
         dist.insert(start_node, 0.0);
-        heap.push(State { dist: 0.0, node: start_node });
+        heap.push(State {
+            dist: 0.0,
+            node: start_node,
+        });
 
         let mut pops = 0usize;
         let mut found = false;
@@ -266,7 +297,10 @@ impl TraversedGraph {
                 if nd + 1e-9 < dist.get(&e.to).copied().unwrap_or(f64::INFINITY) {
                     dist.insert(e.to, nd);
                     prev.insert(e.to, u);
-                    heap.push(State { dist: nd, node: e.to });
+                    heap.push(State {
+                        dist: nd,
+                        node: e.to,
+                    });
                 }
             }
         }
@@ -290,9 +324,14 @@ impl TraversedGraph {
             .collect();
         let mut edge_min_depths = Vec::with_capacity(chain.len() - 1);
         for pair in chain.windows(2) {
-            let edge = self.adj[pair[0] as usize].iter().find(|e| e.to == pair[1])?;
+            let edge = self.adj[pair[0] as usize]
+                .iter()
+                .find(|e| e.to == pair[1])?;
             edge_min_depths.push(edge.min_depth);
         }
-        Some(CandidateChain { nodes, edge_min_depths })
+        Some(CandidateChain {
+            nodes,
+            edge_min_depths,
+        })
     }
 }

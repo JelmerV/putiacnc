@@ -50,10 +50,9 @@ impl StockEvidence {
                 [center[0], center[1] + r_edge],
                 [center[0], center[1] - r_edge],
             ] {
-                if !cands
-                    .iter()
-                    .any(|&id| self.sweeps[id as usize].covers_disk_at(probe, XY_CLEAR_MARGIN, need_h))
-                {
+                if !cands.iter().any(|&id| {
+                    self.sweeps[id as usize].covers_disk_at(probe, XY_CLEAR_MARGIN, need_h)
+                }) {
                     return false;
                 }
             }
@@ -66,9 +65,9 @@ impl StockEvidence {
                 if dist2_xy([gx, gy], center) > overlap_r2 {
                     continue;
                 }
-                let covered = cands
-                    .iter()
-                    .any(|&id| self.sweeps[id as usize].covers_disk_at([gx, gy], sub_need_r, need_h));
+                let covered = cands.iter().any(|&id| {
+                    self.sweeps[id as usize].covers_disk_at([gx, gy], sub_need_r, need_h)
+                });
                 if !covered {
                     return false;
                 }
@@ -117,13 +116,19 @@ impl StockEvidence {
         let lo = [a_xy[0].min(b_xy[0]) - max_r, a_xy[1].min(b_xy[1]) - max_r];
         let hi = [a_xy[0].max(b_xy[0]) + max_r, a_xy[1].max(b_xy[1]) + max_r];
         let min_h = (da.min(db) * 0.25).max(Z_CLEAR_MARGIN);
-        if !self.grid.query_aabb_candidates(&self.sweeps, self.max_depth, lo, hi, min_h, scratch) {
+        if !self
+            .grid
+            .query_aabb_candidates(&self.sweeps, self.max_depth, lo, hi, min_h, scratch)
+        {
             return false;
         }
 
         for i in 0..=n_steps {
             let t = i as f64 / n_steps as f64;
-            let p = [a_xy[0] + (b_xy[0] - a_xy[0]) * t, a_xy[1] + (b_xy[1] - a_xy[1]) * t];
+            let p = [
+                a_xy[0] + (b_xy[0] - a_xy[0]) * t,
+                a_xy[1] + (b_xy[1] - a_xy[1]) * t,
+            ];
             let d_eff = da + (db - da) * t + pad_z;
             if d_eff <= 1e-6 {
                 continue;
@@ -173,7 +178,15 @@ impl StockEvidence {
             }
             let da = (-w[0][2].max(cap_z)).max(0.0);
             let db = (-w[1][2].max(cap_z)).max(0.0);
-            if !self.is_cone_segment_cleared([w[0][0], w[0][1]], da, [w[1][0], w[1][1]], db, geo, obs, &mut scratch) {
+            if !self.is_cone_segment_cleared(
+                [w[0][0], w[0][1]],
+                da,
+                [w[1][0], w[1][1]],
+                db,
+                geo,
+                obs,
+                &mut scratch,
+            ) {
                 return Ok(false);
             }
         }

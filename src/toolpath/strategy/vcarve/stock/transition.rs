@@ -9,9 +9,14 @@
 //!   independently proven clear against committed `StockEvidence`, `Boundary`, and `ObstacleChecker`.
 //! - Every non-full-retract transition requires `obs.obstacles_known`, machine XY/Z limits,
 //!   clamp + holder-vs-clamp + holder-vs-stock clearance, and cutter/shank boundary clearance.
+//! - The full-retract fallback is validated too ([`validate_full_retract`]): clamps (cutter and
+//!   holder), holder stick-out at the entry depth, a rapid approach that stops above the stock and,
+//!   with known machine travel, machine X/Y/Z travel. It is a [`ValidatedTransition`] only when all
+//!   of that is proven; with unknown machine information it is an [`UnverifiedRetract`] (a
+//!   different type); with a known hazard and no other legal candidate, a [`TransitionFailure`].
 
 use super::evidence::StockEvidence;
-use super::obstacles::ObstacleChecker;
+use super::obstacles::{MachineKnowledge, ObstacleChecker, RetractHazard};
 use super::traversed::MAX_BACKTRACK_LEN_MM;
 use super::{dist2_xy, Z_CLEAR_MARGIN};
 use crate::model::Tool;
@@ -30,16 +35,114 @@ pub(in crate::toolpath::strategy::vcarve) struct TransitionSeg {
     pub(super) kind: MoveKind,
 }
 
-/// A concrete, validated sequence of transition moves from `cur` to `[entry[0], entry[1], end[2]]`,
-/// ready for the caller to plunge vertically down to `entry[2]`.
+/// A concrete sequence of transition moves from `cur` to `[entry[0], entry[1], end[2]]`, ready for
+/// the caller to plunge vertically down to `entry[2]`. A bare `TransitionPath` is only a
+/// candidate: it proves nothing until [`validate_transition`] or [`validate_full_retract`] wraps it.
 #[derive(Clone, Debug)]
-pub(in crate::toolpath::strategy::vcarve) struct ValidatedTransition {
+pub(in crate::toolpath::strategy::vcarve) struct TransitionPath {
     pub(super) segs: Vec<TransitionSeg>,
     pub(super) end: [f64; 3],
 }
 
+/// A transition whose every segment was proven legal. Only the validators construct it.
+#[derive(Clone, Debug)]
+pub(in crate::toolpath::strategy::vcarve) struct ValidatedTransition(TransitionPath);
+
+/// A full retract emitted without a machine-travel proof because that machine information is
+/// unknown (`ObstacleChecker::knowledge`). Deliberately not a [`ValidatedTransition`].
+#[derive(Clone, Debug)]
+pub(in crate::toolpath::strategy::vcarve) struct UnverifiedRetract {
+    path: TransitionPath,
+}
+
+/// The transition chosen for one move between cuts.
+#[derive(Clone, Debug)]
+pub(in crate::toolpath::strategy::vcarve) enum Transition {
+    Validated(ValidatedTransition),
+    UnverifiedRetract(UnverifiedRetract),
+}
+
+/// No legal transition exists between two cuts: every candidate was refused and the full retract
+/// meets a known hazard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::toolpath::strategy::vcarve) struct TransitionFailure {
+    pub(in crate::toolpath::strategy::vcarve) from: [f64; 3],
+    pub(in crate::toolpath::strategy::vcarve) to: [f64; 3],
+    pub(in crate::toolpath::strategy::vcarve) hazard: RetractHazard,
+}
+
+impl std::fmt::Display for TransitionFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use super::obstacles::ConfigViolation;
+        use crate::i18n::tr_f;
+        let n2 = |v: f64| format!("{v:.2}");
+        let at = tr_f(
+            "no safe move between V-carve cuts from X{x0} Y{y0} to X{x1} Y{y1}",
+            &[
+                ("x0", &n2(self.from[0])),
+                ("y0", &n2(self.from[1])),
+                ("x1", &n2(self.to[0])),
+                ("y1", &n2(self.to[1])),
+            ],
+        );
+        let why = match self.hazard {
+            RetractHazard::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => tr_f(
+                "stock thickness plus safe Z needs {needed} mm of Z travel, the machine has {travel} mm",
+                &[("needed", &n2(needed)), ("travel", &n2(travel))],
+            ),
+            RetractHazard::Config(ConfigViolation::SafeZBelowStock { sz, z0 }) => tr_f(
+                "safe Z ({sz} mm) is below the stock top ({z0} mm)",
+                &[("sz", &n2(sz)), ("z0", &n2(z0))],
+            ),
+            RetractHazard::OutsideTravel { x, y } => {
+                tr_f("X{x} Y{y} is outside the machine's travel", &[("x", &n2(x)), ("y", &n2(y))])
+            }
+            RetractHazard::ClampCutter { clamp } => {
+                tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
+            }
+            RetractHazard::ClampHolder { clamp } => {
+                tr_f("the tool holder runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
+            }
+            RetractHazard::InsufficientStickout { stick, depth } => tr_f(
+                "the tool sticks out {stick} mm below its holder but must plunge {depth} mm into the stock",
+                &[("stick", &n2(stick)), ("depth", &n2(depth))],
+            ),
+            RetractHazard::NonFinite => tr_f("a coordinate is not a number", &[]),
+        };
+        write!(f, "{at}: {why}")
+    }
+}
+
 impl ValidatedTransition {
-    fn full_retract(cur: [f64; 3], entry_xy: [f64; 2], sz: f64) -> Self {
+    pub(in crate::toolpath::strategy::vcarve) fn path(&self) -> &TransitionPath {
+        &self.0
+    }
+}
+
+impl UnverifiedRetract {
+    pub(in crate::toolpath::strategy::vcarve) fn path(&self) -> &TransitionPath {
+        &self.path
+    }
+}
+
+impl Transition {
+    pub(in crate::toolpath::strategy::vcarve) fn path(&self) -> &TransitionPath {
+        match self {
+            Transition::Validated(v) => v.path(),
+            Transition::UnverifiedRetract(u) => u.path(),
+        }
+    }
+
+    /// Emit the chosen segments verbatim to `sink`.
+    pub(in crate::toolpath::strategy::vcarve) fn emit<S: MoveSink>(&self, sink: &mut S) {
+        self.path().emit(sink);
+    }
+}
+
+impl TransitionPath {
+    /// Lift to `sz`, traverse to the entry at `sz`, then rapid down to `approach_z` (just above the
+    /// stock) when `sz` is higher than that.
+    fn full_retract(cur: [f64; 3], entry_xy: [f64; 2], sz: f64, approach_z: f64) -> Self {
         let mut segs = Vec::with_capacity(2);
         let mut pos = cur;
         if (pos[2] - sz).abs() > 1e-9 {
@@ -64,6 +167,17 @@ impl ValidatedTransition {
             });
             pos = to_xy;
         }
+        if pos[2] > approach_z + 1e-9 {
+            let down = [pos[0], pos[1], approach_z];
+            segs.push(TransitionSeg {
+                from: pos,
+                to: down,
+                rapid: true,
+                feed: 0.0,
+                kind: MoveKind::Approach,
+            });
+            pos = down;
+        }
         Self { segs, end: pos }
     }
 
@@ -77,8 +191,8 @@ impl ValidatedTransition {
         t
     }
 
-    /// Emit the exact validated `segs` verbatim to `sink`.
-    pub(in crate::toolpath::strategy::vcarve) fn emit<S: MoveSink>(&self, sink: &mut S) {
+    /// Emit the exact `segs` verbatim to `sink`.
+    fn emit<S: MoveSink>(&self, sink: &mut S) {
         for s in &self.segs {
             let cur = sink.cur();
             let dx = (s.to[0] - cur[0]).abs();
@@ -140,7 +254,7 @@ fn build_lift_traverse(
     travel_z: f64,
     lift_feed: f64,
     xy_feed: f64,
-) -> Option<ValidatedTransition> {
+) -> Option<TransitionPath> {
     // Never descend into unvalidated stock before traversing; only lift or stay level.
     if travel_z < cur[2] - 1e-9 {
         return None;
@@ -149,7 +263,7 @@ fn build_lift_traverse(
     let mut pos = cur;
     push_z_move(&mut segs, &mut pos, travel_z, lift_feed);
     push_xy_move(&mut segs, &mut pos, entry_xy, xy_feed);
-    Some(ValidatedTransition { segs, end: pos })
+    Some(TransitionPath { segs, end: pos })
 }
 
 /// Build an explicit, piecewise lift-then-traverse backtrack candidate from a raw
@@ -161,8 +275,10 @@ fn build_backtrack_candidate(
     z0: f64,
     tool: &Tool,
     stock: &StockEvidence,
-) -> Option<ValidatedTransition> {
-    let chain = stock.traversed.find_candidate_chain([cur[0], cur[1]], [entry[0], entry[1]])?;
+) -> Option<TransitionPath> {
+    let chain = stock
+        .traversed
+        .find_candidate_chain([cur[0], cur[1]], [entry[0], entry[1]])?;
     let safe_z = |depth: f64| -> f64 {
         let d = (depth - Z_CLEAR_MARGIN).max(0.0);
         (z0 - d).min(z0 - 0.05)
@@ -173,7 +289,10 @@ fn build_backtrack_candidate(
     // 1. Entry connector from `cur` to `chain.nodes[0]` (lift vertically first, then traverse).
     let (n0_xy, n0_depth) = chain.nodes[0];
     let first_edge_z = safe_z(chain.edge_min_depths[0]);
-    let entry_z = safe_z(n0_depth).max(first_edge_z).max(pos[2]).min(z0 - 0.05);
+    let entry_z = safe_z(n0_depth)
+        .max(first_edge_z)
+        .max(pos[2])
+        .min(z0 - 0.05);
     if entry_z < pos[2] - 1e-9 {
         return None;
     }
@@ -214,7 +333,51 @@ fn build_backtrack_candidate(
         push_xy_move(&mut segs, &mut pos, target_xy, tool.feed);
     }
 
-    Some(ValidatedTransition { segs, end: pos })
+    Some(TransitionPath { segs, end: pos })
+}
+
+/// Validate the full-retract fallback (lift to `sz`, traverse at `sz`, rapid approach down to just
+/// above the stock, then the feed plunge to `entry`).
+///
+/// - `Ok(Transition::Validated)` when machine information is known and no hazard is found.
+/// - `Ok(Transition::UnverifiedRetract)` when the machine information needed for the proof is
+///   unknown; the clamp and holder checks that need no machine data are still applied.
+/// - `Err(hazard)` for a known unsafe configuration or a collision on the retract path.
+pub(super) fn validate_full_retract(
+    path: TransitionPath,
+    entry: [f64; 3],
+    z0: f64,
+    obs: &ObstacleChecker<'_>,
+) -> Result<Transition, RetractHazard> {
+    if dist2_xy([path.end[0], path.end[1]], [entry[0], entry[1]]) > 1e-9 {
+        return Err(RetractHazard::NonFinite);
+    }
+    // Plunge depth below the real stock top (Z = 0), for the holder stick-out check.
+    let entry_depth = (-entry[2]).max(0.0);
+    for s in &path.segs {
+        // A rapid never moves horizontally, or down, at or below the stock top.
+        let has_xy = dist2_xy([s.from[0], s.from[1]], [s.to[0], s.to[1]]) > 1e-12;
+        if s.rapid && (has_xy || s.to[2] < s.from[2]) && s.to[2].min(s.from[2]) < z0 + 1e-6 {
+            return Err(RetractHazard::Config(
+                super::obstacles::ConfigViolation::SafeZBelowStock {
+                    sz: s.to[2].min(s.from[2]),
+                    z0,
+                },
+            ));
+        }
+        if let Some(h) = obs.full_retract_move_hazard(s.from, s.to, entry_depth) {
+            return Err(h);
+        }
+    }
+    if let Some(h) = obs.full_retract_move_hazard(path.end, entry, entry_depth) {
+        return Err(h);
+    }
+    match obs.knowledge() {
+        MachineKnowledge::Known => Ok(Transition::Validated(ValidatedTransition(path))),
+        MachineKnowledge::Unknown(_) => {
+            Ok(Transition::UnverifiedRetract(UnverifiedRetract { path }))
+        }
+    }
 }
 
 /// Strictly validate EVERY concrete segment of a candidate transition (plus the final vertical
@@ -226,7 +389,7 @@ fn build_backtrack_candidate(
 ///   `seg_clear_of_obstacles` + `boundary_permits_with_shank` + depth `<= pass_depth`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn validate_transition(
-    plan: &ValidatedTransition,
+    plan: &TransitionPath,
     entry: [f64; 3],
     z0: f64,
     pass_depth: f64,
@@ -278,7 +441,9 @@ pub(super) fn validate_transition(
             } else {
                 // Legacy short stay-down link: never deeper than pass_depth unless proven cleared.
                 let within_pd = da <= pass_depth + 1e-6 && db <= pass_depth + 1e-6;
-                if !within_pd && !stock.is_cone_segment_cleared(a_xy, da, b_xy, db, geo, obs, scratch) {
+                if !within_pd
+                    && !stock.is_cone_segment_cleared(a_xy, da, b_xy, db, geo, obs, scratch)
+                {
                     return false;
                 }
             }
@@ -293,8 +458,16 @@ pub(super) fn validate_transition(
     true
 }
 
+/// Height the full retract's rapid approach stops at above the stock top before the feed plunge.
+pub(in crate::toolpath::strategy::vcarve) const APPROACH_CLEARANCE: f64 = 0.5;
+
 /// Evaluate all legal transition candidates from `cur` to `entry` and return the fastest
-/// proven-safe `ValidatedTransition` according to `MotionCost`.
+/// proven-safe one according to `MotionCost`.
+///
+/// The full retract competes like any other candidate but only once it is validated. With
+/// unknown machine information (no other candidate is then allowed) it is returned as
+/// [`Transition::UnverifiedRetract`]. When the retract meets a known hazard and no other candidate
+/// is proven legal, the result is a [`TransitionFailure`].
 #[allow(clippy::too_many_arguments)]
 pub(in crate::toolpath::strategy::vcarve) fn select_transition(
     cur: [f64; 3],
@@ -312,15 +485,33 @@ pub(in crate::toolpath::strategy::vcarve) fn select_transition(
     stock: &StockEvidence,
     allow_backtrack: bool,
     scratch: &mut Vec<u32>,
-) -> ValidatedTransition {
+) -> Result<Transition, TransitionFailure> {
     let here = [cur[0], cur[1]];
     let target = [entry[0], entry[1]];
     let d2 = dist2_xy(here, target);
-    let mut best = ValidatedTransition::full_retract(cur, target, sz);
-    let mut best_t = best.estimate_min(entry, cost);
+    let retract = TransitionPath::full_retract(cur, target, sz, z0 + APPROACH_CLEARANCE);
+    let retract_t = retract.estimate_min(entry, cost);
+    let (mut best, mut best_t, retract_hazard) =
+        match validate_full_retract(retract, entry, z0, obs) {
+            Ok(Transition::Validated(v)) => (Some(v.0), retract_t, None),
+            Ok(unverified @ Transition::UnverifiedRetract(_)) => {
+                // Unknown machine information: no low or partial link can be proven either.
+                debug_assert!(!obs.obstacles_known);
+                return Ok(unverified);
+            }
+            Err(h) => (None, f64::INFINITY, Some(h)),
+        };
+    let finish = |best: Option<TransitionPath>| match best {
+        Some(p) => Ok(Transition::Validated(ValidatedTransition(p))),
+        None => Err(TransitionFailure {
+            from: cur,
+            to: entry,
+            hazard: retract_hazard.unwrap_or(RetractHazard::NonFinite),
+        }),
+    };
 
     if !allow_link || !obs.obstacles_known {
-        return best;
+        return finish(best);
     }
 
     let in_cavity = cur[2] < z0 - 1e-6;
@@ -338,7 +529,7 @@ pub(in crate::toolpath::strategy::vcarve) fn select_transition(
                     )
                 {
                     best_t = t;
-                    best = cand;
+                    best = Some(cand);
                 }
             }
         }
@@ -383,7 +574,7 @@ pub(in crate::toolpath::strategy::vcarve) fn select_transition(
                     &cand, entry, z0, pass_depth, true, boundary, geo, obs, stock, scratch,
                 ) {
                     best_t = t;
-                    best = cand;
+                    best = Some(cand);
                     break;
                 }
             }
@@ -410,7 +601,7 @@ pub(in crate::toolpath::strategy::vcarve) fn select_transition(
                     )
                 {
                     best_t = t;
-                    best = cand;
+                    best = Some(cand);
                 }
             }
         }
@@ -426,11 +617,11 @@ pub(in crate::toolpath::strategy::vcarve) fn select_transition(
                         &cand, entry, z0, pass_depth, true, boundary, geo, obs, stock, scratch,
                     )
                 {
-                    best = cand;
+                    best = Some(cand);
                 }
             }
         }
     }
 
-    best
+    finish(best)
 }

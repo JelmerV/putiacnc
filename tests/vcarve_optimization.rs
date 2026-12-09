@@ -324,10 +324,17 @@ struct SweptSeg {
     lo: [f64; 2],
     hi: [f64; 2],
     tool: OracleTool,
+    /// How far (mm, XY) the real tool path may be from this straight piece: 0 for a linear move,
+    /// the replay chord deviation for a piece of a G2/G3 arc.
+    slack: f64,
 }
 
 impl SweptSeg {
     fn new(a: [f64; 3], b: [f64; 3], tool: OracleTool) -> Self {
+        Self::with_slack(a, b, tool, 0.0)
+    }
+
+    fn with_slack(a: [f64; 3], b: [f64; 3], tool: OracleTool, slack: f64) -> Self {
         let max_r = if tool.is_flat {
             tool.radius
         } else {
@@ -340,46 +347,48 @@ impl SweptSeg {
             lo: [a[0].min(b[0]) - max_r, a[1].min(b[1]) - max_r],
             hi: [a[0].max(b[0]) + max_r, a[1].max(b[1]) + max_r],
             tool,
+            slack,
         }
     }
 
-    /// Lowest Z carved at `(x, y)` by this move (0.0 if unaffected).
-    fn carved_z(&self, x: f64, y: f64) -> f64 {
+    /// A Z this move is guaranteed to have carved at every point within `erode` of `(x, y)`
+    /// (never deeper than the real sweep: the tool is shrunk by `erode + slack`).
+    fn carved_z_within(&self, x: f64, y: f64, erode: f64) -> f64 {
         if x < self.lo[0] || x > self.hi[0] || y < self.lo[1] || y > self.hi[1] {
             return 0.0;
         }
+        let e = erode + self.slack;
         let (dx, dy, dz) = (self.b[0] - self.a[0], self.b[1] - self.a[1], self.b[2] - self.a[2]);
         let l2 = dx * dx + dy * dy;
         if self.tool.is_flat {
-            let t = if l2 > 1e-18 {
-                (((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let px = self.a[0] + t * dx;
-            let py = self.a[1] + t * dy;
-            if (x - px).hypot(y - py) <= self.tool.radius + 1e-9 {
-                let z = self.a[2] + t * dz;
-                // If descending or horizontal along a flat segment, endpoints may also cover `(x, y)`.
-                let mut best = z.min(0.0);
-                if (x - self.a[0]).hypot(y - self.a[1]) <= self.tool.radius + 1e-9 {
-                    best = best.min(self.a[2]);
-                }
-                if (x - self.b[0]).hypot(y - self.b[1]) <= self.tool.radius + 1e-9 {
-                    best = best.min(self.b[2]);
-                }
-                return best;
+            let reach = self.tool.radius - e;
+            if reach <= 0.0 {
+                return 0.0;
             }
-            return 0.0;
+            if l2 <= 1e-18 {
+                return if (x - self.a[0]).hypot(y - self.a[1]) <= reach + 1e-9 { self.a[2].min(self.b[2]).min(0.0) } else { 0.0 };
+            }
+            // Exact contact interval: the disk of radius `reach` around (x, y) cuts the line
+            // through the move in [u - h, u + h] (u the unclamped projection), then [0, 1].
+            let u = ((x - self.a[0]) * dx + (y - self.a[1]) * dy) / l2;
+            let perp2 = (x - self.a[0] - u * dx).powi(2) + (y - self.a[1] - u * dy).powi(2);
+            if perp2 > reach * reach + 1e-12 {
+                return 0.0;
+            }
+            let h = ((reach * reach - perp2).max(0.0) / l2).sqrt();
+            let (t1, t2) = ((u - h).max(0.0), (u + h).min(1.0));
+            if t1 > t2 {
+                return 0.0;
+            }
+            return (self.a[2] + t1 * dz).min(self.a[2] + t2 * dz).min(0.0);
         }
-        // Sharp cone: minimize f(t) = a.z + t*dz + hypot(x - (a.x + t*dx), y - (a.y + t*dy)) / k
-        // over t in [0, 1]. Convex function of t! Check endpoints + closest XY projection +
-        // analytical stationary point (where derivative = 0).
+        // Sharp cone: minimize f(t) = a.z + t*dz + rise(rho(t) + e) over t in [0, 1]. Convex in t;
+        // check endpoints, the closest XY projection and the analytical stationary point.
         let eval = |t: f64| -> f64 {
             let px = self.a[0] + t * dx;
             let py = self.a[1] + t * dy;
             let pz = self.a[2] + t * dz;
-            let rho = (x - px).hypot(y - py);
+            let rho = (x - px).hypot(y - py) + e;
             match self.tool.rise(rho) {
                 Some(r) => (pz + r).min(0.0),
                 None => 0.0,
@@ -527,19 +536,56 @@ impl PriorSweepIndex {
     }
 
     fn carved_z(&self, x: f64, y: f64) -> f64 {
+        self.carved_z_within(x, y, 0.0)
+    }
+
+    /// A Z every point within `erode` of `(x, y)` is guaranteed to be carved to.
+    fn carved_z_within(&self, x: f64, y: f64, erode: f64) -> f64 {
         let key = ((x / self.cell).floor() as i32, (y / self.cell).floor() as i32);
         let Some(ids) = self.buckets.get(&key) else {
             return 0.0;
         };
         let mut best = 0.0_f64;
         for &id in ids {
-            let cz = self.segs[id].carved_z(x, y);
+            let cz = self.segs[id].carved_z_within(x, y, erode);
             if cz < best {
                 best = cz;
             }
         }
         best
     }
+}
+
+/// For a G-code line that is a G2/G3 arc (a move with I/J words), how far `replay`'s chords of it
+/// may lie from the real arc (mm): replay's chord sagitta (pieces of at most `step` radians, as
+/// `replay::replay` cuts them) plus the start/end radius mismatch the controller blends in.
+/// `None` for any other line. Independent of the generator: it reads only the text.
+fn arc_line_slack(line: &str, ku: f64, start_mm: [f64; 2], end_mm: [f64; 2]) -> Option<f64> {
+    let code = line.split(';').next().unwrap_or("");
+    let mut out = String::new();
+    let mut depth = 0;
+    for ch in code.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let word = |l: char| {
+        out.split_whitespace()
+            .find(|w| w.starts_with(l) && w[1..].parse::<f64>().is_ok())
+            .and_then(|w| w[1..].parse::<f64>().ok())
+    };
+    let (i, j) = (word('I'), word('J'));
+    if i.is_none() && j.is_none() {
+        return None;
+    }
+    let c = [start_mm[0] + i.unwrap_or(0.0) * ku, start_mm[1] + j.unwrap_or(0.0) * ku];
+    let r0 = (start_mm[0] - c[0]).hypot(start_mm[1] - c[1]);
+    let r1 = (end_mm[0] - c[0]).hypot(end_mm[1] - c[1]);
+    let step = if r0 > 0.02 { 2.0 * (1.0 - 0.01 / r0).clamp(-1.0, 1.0).acos() } else { 0.5 }.clamp(0.02, 0.5);
+    Some(r0 * (1.0 - (0.5 * step).cos()) + (r1 - r0).abs() + 1e-6)
 }
 
 /// Independently verifies replayed G-code for a sharp V-carve operation:
@@ -617,6 +663,11 @@ fn evaluate_sharp_vcarve_lines(
 
     let mut prev_pass: Option<usize> = None;
     let mut prev_was_cut = false;
+    // Transition phase of a pass entered without a retract (see the link detection below).
+    let mut in_transition = false;
+    let mut prev_was_lift = false;
+    // Program units, read from the text only (G20 inch / G21 mm).
+    let ku = if lines.iter().any(|l| l.split_whitespace().any(|w| w == "G20")) { 25.4 } else { 1.0 };
     let machine_ref = d.machine.as_ref();
     let v_holder = putiacnc_core::checks::holder_of(d, 0, 0);
     let m_holder = putiacnc_core::checks::holder_of(d, 0, 1);
@@ -625,10 +676,25 @@ fn evaluate_sharp_vcarve_lines(
     let m_raw = op.p.tool2.as_deref().and_then(|id| d.tools.iter().find(|t| t.id == id));
     let m_body_r = m_raw.map_or(0.0, |t| (t.shank * 0.5).max(t.dia * 0.5));
 
-    for mv in &rep.moves {
+    for (mi, mv) in rep.moves.iter().enumerate() {
+        // Pieces of a G2/G3 arc: replay's chords may lie up to `slack` from the real arc.
+        let slack = rep
+            .info
+            .get(mi)
+            .and_then(|inf| lines.get(inf.line))
+            .and_then(|l| {
+                // the arc's own start and end are those of its first and last piece
+                let line_no = rep.info[mi].line;
+                let first = (0..=mi).rev().take_while(|&k| rep.info[k].line == line_no).last().unwrap_or(mi);
+                let last = (mi..rep.moves.len()).take_while(|&k| rep.info[k].line == line_no).last().unwrap_or(mi);
+                let (st, en) = (rep.moves[first].from, rep.moves[last].to);
+                arc_line_slack(l, ku, [st[0], st[1]], [en[0], en[1]])
+            })
+            .unwrap_or(0.0);
         // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
-        let body_r = if mv.alt { m_body_r } else { v_body_r };
-        let holder = if mv.alt { m_holder } else { v_holder };
+        let body_r = if mv.alt { m_body_r } else { v_body_r } + slack;
+        let holder = if mv.alt { m_holder } else { v_holder }
+            .map(|h| putiacnc_core::checks::Holder { r: h.r + slack, stick: h.stick });
         for c in &d.clamps {
             if putiacnc_core::checks::clamp_contact_seg(c, mv.from, mv.to, body_r, holder).is_some() {
                 report.clamp_holder_violations += 1;
@@ -653,6 +719,12 @@ fn evaluate_sharp_vcarve_lines(
                 if (d.job.safe - low_z) > mc.z + 0.02 {
                     report.machine_bound_violations += 1;
                 }
+                // With the stock on the table, the spindle reaches at most `z - stock.t` above the
+                // stock top: a retract (or any move) above that is beyond the machine's Z travel.
+                let high_z = mv.from[2].max(mv.to[2]);
+                if high_z > mc.z - d.stock.t + 0.02 {
+                    report.machine_bound_violations += 1;
+                }
             }
         }
 
@@ -665,6 +737,8 @@ fn evaluate_sharp_vcarve_lines(
             }
             flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
             prev_was_cut = false;
+            in_transition = false;
+            prev_was_lift = false;
             continue;
         }
         let tool = if mv.alt {
@@ -694,13 +768,30 @@ fn evaluate_sharp_vcarve_lines(
             flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
         }
 
-        // Detect connecting stay-down feed links (horizontal or diagonal below-stock moves when pass
-        // increments without a retract in between).
-        let is_feed_link = !mv.alt
-            && prev_was_cut
-            && prev_pass.is_some_and(|pp| pp != mv.pass)
-            && xy_len > 1e-6
-            && (mv.from[2] < -1e-6 || mv.to[2] < -1e-6);
+        // Detect connecting stay-down feed links. A pass entered without a retract opens a transition
+        // phase; in it, the move that opens the pass and every horizontal move that directly follows
+        // a vertical lift is a link (the same-pass traverse of a lift-then-traverse link shares the
+        // new pass's number, so the pass change alone misses it). The phase ends at the first
+        // descending or diagonal move, or at a horizontal move that follows another horizontal one
+        // (a constant-Z cut entered at the link's own Z, with no plunge in between).
+        let below = mv.from[2] < -1e-6 || mv.to[2] < -1e-6;
+        let opens_pass = !mv.alt && prev_was_cut && prev_pass.is_some_and(|pp| pp != mv.pass) && below;
+        let horizontal = dz.abs() <= 1e-9;
+        let lifting = xy_len <= 1e-6 && dz > 1e-9;
+        let link_now = if opens_pass {
+            in_transition = true;
+            horizontal || lifting
+        } else if in_transition {
+            let ok = lifting || (horizontal && prev_was_lift);
+            if !ok {
+                in_transition = false;
+            }
+            ok
+        } else {
+            false
+        };
+        prev_was_lift = lifting && in_transition;
+        let is_feed_link = link_now && !mv.alt && xy_len > 1e-6 && below;
         if is_feed_link {
             feed_link_len_mm += seg_len;
         }
@@ -736,8 +827,8 @@ fn evaluate_sharp_vcarve_lines(
                 ];
                 (mv.from, p1)
             };
-            let ra = req_at(sa[2]);
-            let rb = req_at(sb[2]);
+            let ra = req_at(sa[2]) + slack;
+            let rb = req_at(sb[2]) + slack;
             let a_excess = region.analytic_swept_excess([sa[0], sa[1]], [sb[0], sb[1]], ra, rb);
             if a_excess > report.max_analytic_envelope_excess_mm {
                 report.max_analytic_envelope_excess_mm = a_excess;
@@ -765,25 +856,30 @@ fn evaluate_sharp_vcarve_lines(
             } else {
                 ((-z) * v_tool.k).min(tool.radius)
             };
-            let excess = required - clearance;
+            let excess = required + slack - clearance;
             if excess > report.max_envelope_excess_mm {
                 report.max_envelope_excess_mm = excess;
             }
             if excess > envelope_tol {
                 report.envelope_violations += 1;
             }
-            if !mv.alt && v_raw.flute > 0.0 && -z > v_raw.flute + 0.01 && v_actual_shank_r - clearance > envelope_tol {
+            if !mv.alt && v_raw.flute > 0.0 && -z > v_raw.flute + 0.01 && v_actual_shank_r + slack - clearance > envelope_tol {
                 report.shank_violations += 1;
             }
 
             // 2. Continuous prior-sweep tip stepdown check (against coalesced pre-plunge stock).
-            let prev_z = prior.carved_z(x, y);
+            // the real tip is within `slack` of this sample on an arc: ask for the depth carved there
+            let prev_z = prior.carved_z_within(x, y, slack);
             let fresh_axial = (prev_z - z).max(0.0);
             if fresh_axial > report.max_fresh_engagement_mm {
                 report.max_fresh_engagement_mm = fresh_axial;
             }
             // Emitted below-stock transition moves (> 0.5 mm) must traverse already-cleared stock.
             if is_feed_link && xy_len > 0.5 && fresh_axial > 0.03 {
+                if std::env::var("ORACLE_DEBUG").is_ok() && report.uncleared_transition_violations < 6 {
+                    let li = rep.info[mi].line;
+                    eprintln!("UNCLEARED mv{mi} pass{} {:?}->{:?} fresh {fresh_axial:.3} slack {slack:.4}\n  lines: {:?}", mv.pass, mv.from, mv.to, &lines[li.saturating_sub(4)..=li]);
+                }
                 report.uncleared_transition_violations += 1;
             }
             let step_excess = fresh_axial - tool.pass_depth;
@@ -807,7 +903,7 @@ fn evaluate_sharp_vcarve_lines(
                     for [ca, sa] in FLANK_ANGLES {
                         let fx = x + rho * ca;
                         let fy = y + rho * sa;
-                        let prev_flank_z = prior.carved_z(fx, fy);
+                        let prev_flank_z = prior.carved_z_within(fx, fy, slack);
                         let flank_excess = (prev_flank_z - z_cone) - tool.pass_depth;
                         if flank_excess > report.max_flank_stepdown_excess_mm {
                             report.max_flank_stepdown_excess_mm = flank_excess;
@@ -844,9 +940,9 @@ fn evaluate_sharp_vcarve_lines(
                 pending_plunge_segs.push((SweptSeg::new(mv.from, mv.to, tool), !mv.alt));
             } else {
                 if !mv.alt {
-                    prior_vbit.push(SweptSeg::new(mv.from, mv.to, tool));
+                    prior_vbit.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
                 }
-                prior.push(SweptSeg::new(mv.from, mv.to, tool));
+                prior.push(SweptSeg::with_slack(mv.from, mv.to, tool, slack));
             }
         }
         prev_was_cut = true;
@@ -2088,8 +2184,10 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
     if let Some(m) = d.machine.as_mut() {
         m.safe = Some(12.0);
     }
+    // 20 mm gap between the pockets: a clamp in its middle keeps 7 mm from both, clear of the 12 mm
+    // V-bit's body (radius 6) while cutting, but across the low and partial links between them.
     d.loops.push(shapes::new_rect([10.0, 20.0], [26.0, 36.0], 0.0, 1));
-    d.loops.push(shapes::new_rect([34.0, 20.0], [50.0, 36.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([46.0, 20.0], [62.0, 36.0], 0.0, 1));
 
     let flat = flat_mill("f4", 4.0, 2.0);
     d.tools.push(flat);
@@ -2104,7 +2202,7 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
     let cancel = Cancel::never();
     let out1 = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
     let mut d_clamped = d.clone();
-    d_clamped.clamps.push(Clamp { x: 27.0, y: 10.0, w: 6.0, h: 36.0, height: 8.0 });
+    d_clamped.clamps.push(Clamp { x: 33.0, y: 10.0, w: 6.0, h: 36.0, height: 8.0 });
 
     // Stale check marks ONLY op 0 (VCarve), leaving op 1 (Pocket) clean.
     let stale = putiacnc_core::stale::stale_ops(&d, &d_clamped);
@@ -2486,26 +2584,24 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
         .count();
     assert_eq!(mid_moves_low, 0, "missing machine X must refuse partial/low links between pockets");
 
-    // 2b. Insufficient machine Z travel (`z = 20 < stock 12 + safe 16`) -> must conservatively refuse partial/low links,
-    //     and editing `machine.z` MUST invalidate the cached plan while keeping Prepared geometry warm!
+    // 2b. Insufficient machine Z travel (`z = 20 < stock 12 + safe 16`) is a KNOWN unsafe configuration:
+    //     even the full retract is illegal, so generation fails with a structured reason (it used to emit an
+    //     unvalidated full retract). Editing `machine.z` MUST invalidate the cached plan while keeping
+    //     Prepared geometry warm, and the cached failure must equal the fresh one.
     let cache = Cache::new();
     let cancel = Cancel::never();
     let cached_ok = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
     let prep_before = cache.stats().prepare_runs;
     let mut d_low_z = d.clone();
     d_low_z.machine.as_mut().unwrap().z = 20.0;
-    let cached_low_z = generate_cached(&d_low_z, Units::Metric, &cache, &cancel).unwrap();
-    let fresh_low_z = generate(&d_low_z, Units::Metric).unwrap();
-    assert_eq!(cached_low_z.gcode(), fresh_low_z.gcode(), "machine.z cache invalidation must match fresh");
+    let cached_low_z = generate_cached(&d_low_z, Units::Metric, &cache, &cancel).map(|o| o.gcode());
+    let fresh_low_z = generate(&d_low_z, Units::Metric).map(|o| o.gcode());
+    let Err(GenError::Failed(msg)) = &cached_low_z else { panic!("insufficient Z travel must fail, got {cached_low_z:?}") };
+    assert!(msg.contains("Z travel"), "{msg}");
+    assert_eq!(fresh_low_z, Err(msg.clone()), "machine.z cache invalidation must match fresh");
     assert_eq!(cache.stats().prepare_runs, prep_before, "machine.z edit should keep Prepared geometry warm");
-    assert_ne!(cached_ok.gcode(), cached_low_z.gcode(), "insufficient machine.z must disable partial retract");
-    let r_low_z = replay(&cached_low_z.lines, &d_low_z);
-    let mid_low_z = r_low_z
-        .moves
-        .iter()
-        .filter(|m| m.from[0].min(m.to[0]) < 46.0 && m.from[0].max(m.to[0]) > 36.0 && m.from[2].min(m.to[2]) < 15.5)
-        .count();
-    assert_eq!(mid_low_z, 0, "insufficient machine.z must fall back to full safe-Z retract");
+    // Back to enough travel: the cached plan is valid again.
+    assert_eq!(generate_cached(&d, Units::Metric, &cache, &cancel).unwrap().gcode(), cached_ok.gcode());
 
     // 2c. Enabled wide tool holder (dia = 40 mm -> radius = 20 mm) vs tall clamp (height = 12 mm)
     //     placed between two pockets with >= 24 mm XY clearance from cutting zones so cutting is
@@ -2534,9 +2630,9 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
         .count();
     assert_eq!(mid_low_h, 0, "holder-vs-clamp clearance must force full safe-Z retract over clamp");
 
-    // 2d. Holder-vs-stock clearance with short stickout (`stick = 2.0 mm` on `3.0 mm` deep pocket):
-    //     below-stock links where `low_z + stick <= z0 + Z_CLEAR_MARGIN` must be refused, and
-    //     above-stock partial/full retracts remain strictly above stock (`z >= 1.0`).
+    // 2d. Holder-vs-stock clearance with short stickout (`stick = 2.0 mm` on a `3.0 mm` deep pocket): the
+    //     holder would reach the stock during the cut itself, so the operation is refused with a structured
+    //     reason (it used to be generated with the holder in the stock).
     let mut d_short_stick = base_project(120.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 3.0), 3.0, None, None);
     d_short_stick.job.safe = 16.0;
     d_short_stick.machine.as_mut().unwrap().holder_on = true;
@@ -2545,15 +2641,16 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     d_short_stick.tools.iter_mut().find(|t| t.id == vs_id).unwrap().stick = 2.0;
     d_short_stick.loops.push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, 1));
     d_short_stick.loops.push(shapes::new_rect([62.0, 15.0], [102.0, 45.0], 0.0, 1));
+    match generate(&d_short_stick, Units::Metric) {
+        Err(e) => assert!(e.contains("sticks out"), "{e}"),
+        Ok(_) => panic!("short stickout must be refused"),
+    }
+    // With enough stickout the same job is generated and the holder stays clear of the stock.
+    d_short_stick.tools.iter_mut().find(|t| t.id == vs_id).unwrap().stick = 20.0;
     let out_ss = generate(&d_short_stick, Units::Metric).unwrap();
-    let r_ss = replay(&out_ss.lines, &d_short_stick);
-    let below_stock_cross = r_ss
-        .moves
-        .iter()
-        .filter(|m| m.from[0].min(m.to[0]) < 60.0 && m.from[0].max(m.to[0]) > 52.0 && m.from[2].min(m.to[2]) < 0.0)
-        .count();
-    assert_eq!(below_stock_cross, 0, "short stickout must refuse below-stock links");
-    assert_eq!(evaluate_sharp_vcarve(&d_short_stick, &out_ss, 0.8, 0.14, 0.012, 0.015).low_rapid_violations, 0);
+    let rep_ss = evaluate_sharp_vcarve(&d_short_stick, &out_ss, 0.8, 0.14, 0.012, 0.015);
+    assert_eq!(rep_ss.holder_stock_violations, 0);
+    assert_eq!(rep_ss.low_rapid_violations, 0);
 
     // 2e. Shank interference guard: physically consistent short flute (`flute = 2.0 mm`,
     //     `shank = 4.0 mm` -> `shank_r = 2.0 mm == r_at(flute)`, `dia = 12.0 mm`, 90 deg) cutting
@@ -2691,6 +2788,180 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
 /// Run with:
 /// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`
 /// Optionally set `VCARVE_BENCH_JSON=/path/to/out.json` to save the JSON report.
+/// Negative controls for the independent oracle: every documented hazard, planted in (or judged
+/// against) a real generated program, is detected. Covers same-pass transitions, short
+/// transitions, unsafe full retracts (clamp, machine Z and XY travel), insufficient stick-out,
+/// the shank, a non-default work origin, and metric/imperial G2/G3 arc output.
+#[test]
+fn oracle_negative_controls_detect_every_documented_hazard() {
+    // Two pockets 30 mm apart: the full retract between them crosses x = 50..62.
+    let mut d = base_project(140.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.0, None, None);
+    d.job.safe = 10.0;
+    d.loops.push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([80.0, 15.0], [120.0, 45.0], 0.0, 1));
+    let out = generate(&d, Units::Metric).unwrap();
+    let judge = |d: &ProjectData, lines: &[String]| evaluate_sharp_vcarve_lines(d, lines, 1.0, 0.2, 0.012, 0.015);
+    let clean = judge(&d, &out.lines);
+    for (what, n) in [
+        ("envelope", clean.envelope_violations),
+        ("analytic", clean.analytic_envelope_violations),
+        ("stepdown", clean.stepdown_violations),
+        ("flank", clean.flank_stepdown_violations),
+        ("low rapid", clean.low_rapid_violations),
+        ("uncleared", clean.uncleared_transition_violations),
+        ("clamp", clean.clamp_holder_violations),
+        ("holder-stock", clean.holder_stock_violations),
+        ("machine", clean.machine_bound_violations),
+        ("shank", clean.shank_violations),
+    ] {
+        assert_eq!(n, 0, "positive control: the generated program is clean ({what})");
+    }
+
+    // The first plunge below the stock: insertion point for planted moves.
+    let fmt = |v: f64| format!("{v:.3}");
+    let first_plunge = out
+        .lines
+        .iter()
+        .position(|l| l.starts_with("G1") && l.split_whitespace().any(|w| w.strip_prefix('Z').and_then(|z| z.parse::<f64>().ok()).is_some_and(|z| z < -0.5)))
+        .expect("a plunge below the stock");
+    let r = replay(&out.lines[..=first_plunge], &d);
+    let at = r.moves.last().unwrap().to;
+    let plant = |extra: &[String]| {
+        let mut l = out.lines.clone();
+        for (i, e) in extra.iter().enumerate() {
+            l.insert(first_plunge + 1 + i, e.clone());
+        }
+        l
+    };
+    // Toward the pocket's middle (y = 30) from the entry.
+    let toward = if at[1] < 30.0 { 1.0 } else { -1.0 };
+
+    // 1. Low rapid: a G0 below the stock top.
+    let rep = judge(&d, &plant(&[format!("G0 X{} Y{}", fmt(at[0]), fmt(at[1] + toward * 2.0))]));
+    assert!(rep.low_rapid_violations > 0, "low rapid not detected");
+
+    // 2. Same-pass transition: a new pass opens with a vertical lift (still below the stock), then a
+    //    6 mm horizontal traverse through uncut stock in the SAME pass. Before the oracle's
+    //    transition phase, only the lift (no XY) was classified and the traverse escaped.
+    let lift_z = at[2] + 0.1;
+    let rep = judge(
+        &d,
+        &plant(&[
+            "(Pass 9001)".into(),
+            format!("G1 Z{}", fmt(lift_z)),
+            format!("G1 Y{}", fmt(at[1] + toward * 6.0)),
+            format!("G1 Y{}", fmt(at[1])),
+            format!("G1 Z{}", fmt(at[2])),
+        ]),
+    );
+    assert!(rep.uncleared_transition_violations > 0, "same-pass uncleared transition not detected");
+
+    // 3. Short transition (0.3 mm, under the 0.5 mm link threshold) that dives 2.6 mm deeper: caught
+    //    by the continuous stepdown check, which applies to every move whatever its length.
+    let rep = judge(
+        &d,
+        &plant(&["(Pass 9002)".into(), format!("G1 Y{} Z{}", fmt(at[1] + toward * 0.3), fmt(at[2] - 2.6))]),
+    );
+    assert!(rep.stepdown_violations > 0, "short deep transition not detected");
+
+    // 4. Envelope: a horizontal move out through the pocket wall at depth.
+    let rep = judge(&d, &plant(&[format!("G1 X{} Y{}", fmt(at[0]), fmt(at[1] - toward * 20.0))]));
+    assert!(rep.envelope_violations > 0 && rep.analytic_envelope_violations > 0, "wall overcut not detected");
+
+    // 5. Unsafe full retract through a clamp taller than safe Z between the pockets.
+    let mut d_clamp = d.clone();
+    d_clamp.clamps.push(Clamp { x: 62.0, y: 0.0, w: 6.0, h: 60.0, height: 15.0 });
+    assert!(judge(&d_clamp, &out.lines).clamp_holder_violations > 0, "retract through a clamp not detected");
+    // ... and through the holder: clamp below safe Z but above the holder's underside.
+    let mut d_hclamp = d.clone();
+    d_hclamp.clamps.push(Clamp { x: 62.0, y: 0.0, w: 6.0, h: 60.0, height: 9.0 });
+    d_hclamp.machine.as_mut().unwrap().holder_on = true;
+    d_hclamp.machine.as_mut().unwrap().holder = Some(40.0);
+    let vid = d_hclamp.ops[0].p.tool.clone();
+    d_hclamp.tools.iter_mut().find(|t| t.id == vid).unwrap().stick = 0.5;
+    assert!(judge(&d_hclamp, &out.lines).clamp_holder_violations > 0, "holder over a clamp not detected");
+
+    // 6. Unsafe full retract beyond the machine's Z travel (stock 12 + safe 10 > 20).
+    let mut d_z = d.clone();
+    d_z.machine.as_mut().unwrap().z = 20.0;
+    assert!(judge(&d_z, &out.lines).machine_bound_violations > 0, "retract beyond Z travel not detected");
+    // ... and beyond X travel.
+    let mut d_x = d.clone();
+    d_x.machine.as_mut().unwrap().x = 100.0;
+    assert!(judge(&d_x, &out.lines).machine_bound_violations > 0, "move beyond X travel not detected");
+
+    // 7. Insufficient stick-out: the holder underside reaches the stock on the 3 mm deep cuts.
+    let mut d_stick = d.clone();
+    d_stick.machine.as_mut().unwrap().holder_on = true;
+    d_stick.machine.as_mut().unwrap().holder = Some(30.0);
+    let vid = d_stick.ops[0].p.tool.clone();
+    d_stick.tools.iter_mut().find(|t| t.id == vid).unwrap().stick = 2.0;
+    assert!(judge(&d_stick, &out.lines).holder_stock_violations > 0, "insufficient stick-out not detected");
+
+    // 8. Shank: a 0.5 mm flute with a 30 mm shank cannot go 3 mm deep beside a wall.
+    let mut d_shank = d.clone();
+    {
+        let t = d_shank.tools.iter_mut().find(|t| t.id == vid).unwrap();
+        t.flute = 0.5;
+        t.shank = 30.0;
+    }
+    assert!(judge(&d_shank, &out.lines).shank_violations > 0, "shank rubbing not detected");
+
+    // 9. Non-default work origin: generated with work zero at the stock centre, the oracle (which
+    //    reads the origin from the project) finds it clean; read with the wrong origin it is not.
+    let mut d_c = d.clone();
+    d_c.stock.zr = "c".into();
+    let out_c = generate(&d_c, Units::Metric).unwrap();
+    let rep_c = judge(&d_c, &out_c.lines);
+    assert_eq!(rep_c.envelope_violations + rep_c.stepdown_violations + rep_c.low_rapid_violations, 0, "centre origin clean");
+    let rep_wrong = judge(&d, &out_c.lines);
+    assert!(rep_wrong.envelope_violations > 0, "a program read with the wrong work origin must fail the envelope");
+
+    // 10. Metric and imperial G2/G3 arc output: clean as generated; an arc with its centre mirrored
+    //     through its start (I/J negated, so it bows outward through the wall) is detected in both
+    //     units.
+    let mut d_arc = fixture_circle_20(Some(3.0), true);
+    putiacnc_core::machines::set_prop(d_arc.machine.get_or_insert_with(Default::default), "arcs", putiacnc_core::post::PropValue::Bool(true));
+    for (label, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
+        let out_a = generate(&d_arc, units).unwrap();
+        let rep_a = evaluate_sharp_vcarve_lines(&d_arc, &out_a.lines, 0.5, 0.12, 0.015, 0.02);
+        assert_eq!(rep_a.envelope_violations + rep_a.analytic_envelope_violations, 0, "{label}: arcs clean");
+        assert!(rep_a.max_stepdown_excess_mm <= 0.02, "{label}: arcs stepdown {}", rep_a.max_stepdown_excess_mm);
+        let Some(ai) = out_a.lines.iter().position(|l| l.starts_with("G2 ") || l.starts_with("G3 ")) else {
+            panic!("{label}: the circle fixture writes arcs");
+        };
+        let mut bad = out_a.lines.clone();
+        bad[ai] = bad[ai]
+            .split(' ')
+            .map(|w| match w.chars().next() {
+                Some(c @ ('I' | 'J')) => match w[1..].parse::<f64>() {
+                    Ok(v) => format!("{c}{}", -v),
+                    Err(_) => w.to_string(),
+                },
+                _ => w.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let rep_b = evaluate_sharp_vcarve_lines(&d_arc, &bad, 0.5, 0.12, 0.015, 0.02);
+        assert!(
+            rep_b.envelope_violations + rep_b.analytic_envelope_violations + rep_b.stepdown_violations > 0,
+            "{label}: a reversed arc must be detected"
+        );
+    }
+}
+
+fn bench_assert_clean(name: &str, m: &FixtureMetrics) {
+    assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
+    assert_eq!(m.analytic_envelope_violations, 0, "{name} analytic envelope violations");
+    assert_eq!(m.low_rapid_violations, 0, "{name} low rapid violations");
+    assert_eq!(m.uncleared_transition_violations, 0, "{name} uncleared transition violations");
+    assert_eq!(m.clamp_holder_violations, 0, "{name} clamp/holder violations");
+    assert_eq!(m.holder_stock_violations, 0, "{name} holder/stock violations");
+    assert_eq!(m.machine_bound_violations, 0, "{name} machine bound violations");
+    assert_eq!(m.shank_violations, 0, "{name} shank violations");
+    assert!(m.max_stepdown_excess_mm <= 0.015, "{name} stepdown excess {}", m.max_stepdown_excess_mm);
+}
+
 #[test]
 #[ignore]
 fn vcarve_benchmarks() {
@@ -2717,17 +2988,14 @@ fn vcarve_benchmarks() {
         "Fixture", "Time(m)", "Flat(m)", "VRgh(m)", "VFin(m)", "Cut(mm)", "RedRgh", "Bktrk", "Links", "Rapid", "Pl/Rt", "Cmds", "Over", "Under", "Coldms"
     );
     eprintln!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    // `VCARVE_BENCH_NO_ASSERT=1` measures an older checkpoint with this same harness without
+    // stopping at its known violations (the cross-phase comparison runs one identical harness).
+    let strict = std::env::var("VCARVE_BENCH_NO_ASSERT").is_err();
     for (name, data, step) in &cases {
         let m = collect_metrics(name, data, *step, 5);
-        assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
-        assert_eq!(m.analytic_envelope_violations, 0, "{name} analytic envelope violations");
-        assert_eq!(m.low_rapid_violations, 0, "{name} low rapid violations");
-        assert_eq!(m.uncleared_transition_violations, 0, "{name} uncleared transition violations");
-        assert_eq!(m.clamp_holder_violations, 0, "{name} clamp/holder violations");
-        assert_eq!(m.holder_stock_violations, 0, "{name} holder/stock violations");
-        assert_eq!(m.machine_bound_violations, 0, "{name} machine bound violations");
-        assert_eq!(m.shank_violations, 0, "{name} shank violations");
-        assert!(m.max_stepdown_excess_mm <= 0.015, "{name} stepdown excess {}", m.max_stepdown_excess_mm);
+        if strict {
+            bench_assert_clean(name, &m);
+        }
         eprintln!(
             "| {:<24} | {:>7.3} | {:>6.3} | {:>6.3} | {:>6.3} | {:>8.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>2}/{:<2} | {:>6} | {:>7.4} | {:>7.4} | {:>6.2} |",
             m.fixture, m.time_min, m.flat_rough_time_min, m.v_rough_time_min, m.v_finish_time_min,
@@ -2738,6 +3006,12 @@ fn vcarve_benchmarks() {
         results.push(m);
     }
 
+    // Peak resident memory of this process (Linux `VmHWM`), when the platform reports it.
+    if let Ok(st) = std::fs::read_to_string("/proc/self/status") {
+        if let Some(l) = st.lines().find(|l| l.starts_with("VmHWM:")) {
+            eprintln!("Peak RSS {}", l.trim_start_matches("VmHWM:").trim());
+        }
+    }
     let json = serde_json::to_string_pretty(&results).unwrap();
     if let Ok(path) = std::env::var("VCARVE_BENCH_JSON") {
         std::fs::write(&path, &json).unwrap();
@@ -2746,3 +3020,4 @@ fn vcarve_benchmarks() {
         println!("{json}");
     }
 }
+

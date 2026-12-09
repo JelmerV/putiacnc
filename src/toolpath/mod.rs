@@ -481,7 +481,7 @@ pub fn generate_cached_with(
         let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
         let prep = prep?;
         if o.p.kind == crate::opkind::OpKind::VCarve {
-            vcarve_arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, o);
+            vcarve_arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, o, data, &machine);
         }
         let key = keys[k];
         let motion_key = cache::plan_motion_key(data, &machine, k);

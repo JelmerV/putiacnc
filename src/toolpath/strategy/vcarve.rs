@@ -17,7 +17,7 @@ use graph::MedialGraph;
 use medial::Boundary;
 use route::{PathRole, VPath};
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use crate::model::*;
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
@@ -55,7 +55,12 @@ struct VCarveReady {
 }
 
 /// Extract reusable V-carve geometry/tool context from a prepared operation for per-arc post validation.
-pub(in crate::toolpath) fn arc_ctx_from_prepared(prep: &Prepared, op: &Operation) -> Option<VCarveOpArcCtx> {
+pub(in crate::toolpath) fn arc_ctx_from_prepared(
+    prep: &Prepared,
+    op: &Operation,
+    data: &ProjectData,
+    machine: &Machine,
+) -> Option<VCarveOpArcCtx> {
     let VCarvePrep::Ready(ready) = prep.inner.downcast_ref::<VCarvePrep>()? else {
         return None;
     };
@@ -82,6 +87,8 @@ pub(in crate::toolpath) fn arc_ctx_from_prepared(prep: &Prepared, op: &Operation
         v_max_depth,
         flat_tool,
         z0: ready.z0,
+        obstacles: arc_guard::ArcObstacles::new(data, machine, &ready.tool),
+        flat_obstacles: ready.flat_clear.as_ref().map(|fc| arc_guard::ArcObstacles::new(data, machine, &fc.tool)),
     })
 }
 
@@ -474,6 +481,7 @@ impl Strategy for VCarve {
             return Ok(Planned::empty(from));
         };
         let (o, k) = (input.op, input.k);
+        stickout_check(input, ready, k)?;
         let mut b = PathBuilder::new(k, from);
         let tools: ResolvedTools = [
             Some((ready.tool.clone(), None)),
@@ -517,13 +525,59 @@ impl Strategy for VCarve {
             ready.link_step,
             &mut stock,
             cancel,
-        )?;
+        )
+        .map_err(|e| match e {
+            GenError::Failed(m) => GenError::Failed(format!("Op {}: {m}", k + 1)),
+            other => other,
+        })?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
         b.pause(o, k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
-        Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
+        let mut notes = Vec::new();
+        let obs = stock::ObstacleChecker::new(input.data, input.machine, &ready.tool, ready.z0, ready.sz);
+        if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {
+            let what = match why {
+                stock::UnknownMachineInfo::Travel => tr("the machine's travel is not known"),
+                stock::UnknownMachineInfo::Holder => tr("the holder diameter or the tool's stick-out is not known"),
+                stock::UnknownMachineInfo::Clamps => tr("a clamp's size is not valid"),
+            };
+            notes.push(tr_f(
+                "Op {n}: {what}, so the V-carve retracts to safe Z between cuts without checking machine travel, and uses no stay-down links.",
+                &[("n", &(k + 1)), ("what", &what)],
+            ));
+        }
+        Ok(Planned { path, tools, notes, marks, lead_skipped, helix_skipped, produced: true })
     }
+}
+
+/// With the machine's holder check on, refuse an operation whose V-bit or flat end mill would cut
+/// deeper below the real stock top (Z = 0) than it sticks out of its holder: the holder would
+/// reach the stock during the cut itself, not only between cuts.
+fn stickout_check(input: &OpInput, ready: &VCarveReady, k: usize) -> Result<(), GenError> {
+    let m = input.machine;
+    if !(m.holder_on && m.holder.is_some_and(|d| d.is_finite() && d > 0.0)) {
+        return Ok(());
+    }
+    let v_depth = ready
+        .medial_graphs
+        .iter()
+        .map(MedialGraph::max_depth)
+        .chain(ready.paths.iter().map(VPath::max_depth))
+        .chain(std::iter::once(ready.floor_strategies.max_depth()))
+        .fold(0.0_f64, f64::max);
+    let flat = ready.flat_clear.as_ref().map(|fc| (&fc.tool, fc.layers.iter().map(|l| -l.depth).fold(0.0_f64, f64::max)));
+    for (tool, depth) in std::iter::once((&ready.tool, v_depth)).chain(flat) {
+        // planner depths are below `z0` (the air-cut lift); the stock top is at Z = 0
+        let real = depth - ready.z0;
+        if tool.stick.is_finite() && tool.stick > 0.0 && real > 0.0 && real + 0.015 >= tool.stick {
+            return Err(GenError::Failed(tr_f(
+                "Op {n}: {tool} sticks out {stick} mm below its holder but cuts {depth} mm into the stock: the holder would reach the stock.",
+                &[("n", &(k + 1)), ("tool", &tool.name), ("stick", &num(to_fixed(tool.stick, 2))), ("depth", &num(to_fixed(real, 2)))],
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {

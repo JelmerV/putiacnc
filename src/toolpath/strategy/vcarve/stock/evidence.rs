@@ -28,9 +28,10 @@ impl CommittedSweep {
     pub(super) fn max_radius(&self) -> f64 {
         match self.tool {
             SweepTool::Flat { radius } => radius,
-            SweepTool::SharpCone { tan_half, max_radius } => {
-                (self.a[2].max(self.b[2]) * tan_half).min(max_radius)
-            }
+            SweepTool::SharpCone {
+                tan_half,
+                max_radius,
+            } => (self.a[2].max(self.b[2]) * tan_half).min(max_radius),
         }
     }
 
@@ -59,7 +60,11 @@ impl CommittedSweep {
                         return false;
                     }
                     let tc = ((need_h - da) / denom).clamp(0.0, 1.0);
-                    if da >= need_h { (0.0, tc) } else { (tc, 1.0) }
+                    if da >= need_h {
+                        (0.0, tc)
+                    } else {
+                        (tc, 1.0)
+                    }
                 };
                 let ax = self.a[0] + (self.b[0] - self.a[0]) * t0;
                 let ay = self.a[1] + (self.b[1] - self.a[1]) * t0;
@@ -75,13 +80,17 @@ impl CommittedSweep {
                 };
                 d2 <= slack2
             }
-            SweepTool::SharpCone { tan_half, max_radius } => {
+            SweepTool::SharpCone {
+                tan_half,
+                max_radius,
+            } => {
                 let (dx, dy) = (self.b[0] - self.a[0], self.b[1] - self.a[1]);
                 let l2 = dx * dx + dy * dy;
                 let t_proj = if l2 <= 1e-12 {
                     0.0
                 } else {
-                    (((center[0] - self.a[0]) * dx + (center[1] - self.a[1]) * dy) / l2).clamp(0.0, 1.0)
+                    (((center[0] - self.a[0]) * dx + (center[1] - self.a[1]) * dy) / l2)
+                        .clamp(0.0, 1.0)
                 };
                 for t in [t_proj, 0.0, 1.0] {
                     let d = da + (db - da) * t;
@@ -210,8 +219,14 @@ impl StockEvidence {
             return;
         }
         let id = self.sweeps.len() as u32;
-        let lo = [sweep.a[0].min(sweep.b[0]) - r, sweep.a[1].min(sweep.b[1]) - r];
-        let hi = [sweep.a[0].max(sweep.b[0]) + r, sweep.a[1].max(sweep.b[1]) + r];
+        let lo = [
+            sweep.a[0].min(sweep.b[0]) - r,
+            sweep.a[1].min(sweep.b[1]) - r,
+        ];
+        let hi = [
+            sweep.a[0].max(sweep.b[0]) + r,
+            sweep.a[1].max(sweep.b[1]) + r,
+        ];
         if !self.grid.insert_aabb(id, lo, hi) {
             self.overflowed = true;
             return;
@@ -289,10 +304,14 @@ impl StockEvidence {
         self.push_sweep(CommittedSweep {
             a: [a[0], a[1], da],
             b: [b[0], b[1], db],
-            tool: SweepTool::SharpCone { tan_half: geo.tn, max_radius: geo.r },
+            tool: SweepTool::SharpCone {
+                tan_half: geo.tn,
+                max_radius: geo.r,
+            },
         });
         if dist2_xy([a[0], a[1]], [b[0], b[1]]) > 1e-6 && da > 1e-6 && db > 1e-6 {
-            self.traversed.add_edge([a[0], a[1]], da, [b[0], b[1]], db, self.recording_rollback);
+            self.traversed
+                .add_edge([a[0], a[1]], da, [b[0], b[1]], db, self.recording_rollback);
         }
     }
 }

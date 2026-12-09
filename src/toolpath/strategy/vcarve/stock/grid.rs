@@ -64,7 +64,8 @@ impl SweepGrid {
         let ix1 = (hi[0] / self.cell).floor() as i32;
         let iy0 = (lo[1] / self.cell).floor() as i32;
         let iy1 = (hi[1] / self.cell).floor() as i32;
-        let count = ((ix1 as i64 - ix0 as i64 + 1).max(0) * (iy1 as i64 - iy0 as i64 + 1).max(0)) as usize;
+        let count =
+            ((ix1 as i64 - ix0 as i64 + 1).max(0) * (iy1 as i64 - iy0 as i64 + 1).max(0)) as usize;
         if self.bucket_entries.saturating_add(count) > MAX_BUCKET_ENTRIES {
             return false;
         }
@@ -99,7 +100,8 @@ impl SweepGrid {
         let ix1 = (hi[0] / self.cell).floor() as i32;
         let iy0 = (lo[1] / self.cell).floor() as i32;
         let iy1 = (hi[1] / self.cell).floor() as i32;
-        let n_cells = ((ix1 as i64 - ix0 as i64 + 1).max(0) * (iy1 as i64 - iy0 as i64 + 1).max(0)) as usize;
+        let n_cells =
+            ((ix1 as i64 - ix0 as i64 + 1).max(0) * (iy1 as i64 - iy0 as i64 + 1).max(0)) as usize;
         if n_cells > MAX_QUERY_CELLS {
             return false;
         }
