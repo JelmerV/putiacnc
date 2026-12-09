@@ -2,4 +2,4 @@
 # debug test binaries. Linux x86_64 already links with rust-lld by default. release.yml keeps link.exe through
 # CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER. To go back to link.exe locally, set that variable to link.exe.
 [target.x86_64-pc-windows-msvc]
-linker = "rust-lld.exe"
+linker = "link.exe"
