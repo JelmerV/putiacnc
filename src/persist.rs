@@ -61,10 +61,10 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
             }
         }
         let err = last.unwrap_or_else(|| io::Error::other("rename failed"));
-        return Err(io::Error::new(
+        Err(io::Error::new(
             err.kind(),
             format!("{err} (the file may be open in another program)"),
-        ));
+        ))
     }
     #[cfg(not(windows))]
     {
