@@ -46,14 +46,23 @@ jobs:
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
   linux:
-    # One runner builds every test target once and runs them all with nextest; Clippy runs beside it on its own runner.
+    # Three runners side by side: the core's tests, the GUI's tests (each built once and run with nextest), and Clippy.
     name: Linux ${{ matrix.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: [tests, clippy]
+        include:
+          # Both test jobs select the whole workspace, so the dependencies get the features they have in the app, and filter
+          # the targets: the core's library, binaries and integration tests here, the GUI's binary below.
+          - suite: core
+            targets: --workspace --lib --bin putia-gcode --bin putia-i18n --test integration --test i18n
+          - suite: gui
+            targets: --workspace --bin putiacnc
+            libraries: true
+          - suite: clippy
+            libraries: true
     defaults:
       run:
         shell: bash
@@ -62,6 +71,7 @@ jobs:
         with:
           persist-credentials: false
       - name: System libraries for the window (in the background)
+        if: matrix.libraries
         # The build needs them only when it reaches the GUI's crates; the toolchain and cache steps run meanwhile.
         run: |
           nohup bash .github/ci/install-linux-deps.sh > "$RUNNER_TEMP/apt.log" 2>&1 &
@@ -70,7 +80,7 @@ jobs:
         with:
           components: ${{ matrix.suite == 'clippy' && 'clippy' || '' }}
       - uses: taiki-e/install-action@v2
-        if: matrix.suite == 'tests'
+        if: matrix.targets
         with:
           tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
@@ -85,6 +95,7 @@ jobs:
           mkdir -p "$diagnostics"
           printf 'DIAGNOSTICS=%s\n' "$diagnostics" >> "$GITHUB_ENV"
       - name: Wait for the system libraries
+        if: matrix.libraries
         run: |
           while kill -0 "$APT_PID" 2>/dev/null; do sleep 1; done
           cat "$RUNNER_TEMP/apt.log" > "$DIAGNOSTICS/apt-${{ matrix.suite }}.log"
@@ -92,30 +103,32 @@ jobs:
           pkg-config --exists x11 xkbcommon wayland-client openssl || { tail -n 40 "$RUNNER_TEMP/apt.log"; exit 1; }
       - name: Build the tests
         id: build
-        if: matrix.suite == 'tests'
-        run: cargo nextest run --profile ci --locked --workspace --no-run 2>&1 | tee "$DIAGNOSTICS/build.log"
-      - name: Workspace tests
+        if: matrix.targets
+        run: cargo nextest run --profile ci --locked ${{ matrix.targets }} --no-run 2>&1 | tee "$DIAGNOSTICS/build-${{ matrix.suite }}.log"
+      - name: Tests
         id: tests
-        if: ${{ matrix.suite == 'tests' && !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ matrix.targets && !cancelled() && steps.build.outcome == 'success' }}
         run: |
           status=0
-          cargo nextest run --profile ci --locked --workspace --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/tests.log" || status=$?
-          cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit.xml" 2>/dev/null || true
+          cargo nextest run --profile ci --locked ${{ matrix.targets }} --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/tests-${{ matrix.suite }}.log" || status=$?
+          cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" 2>/dev/null || true
           exit "$status"
-      - name: Workspace doc tests
+      - name: Doc tests
         id: doctests
-        if: ${{ matrix.suite == 'tests' && !cancelled() && steps.build.outcome == 'success' }}
+        # Only the core has a library, so only it has doc tests.
+        if: ${{ matrix.suite == 'core' && !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --locked --workspace --doc 2>&1 | tee "$DIAGNOSTICS/doc-tests.log"
       - name: Clippy
         id: clippy
         if: matrix.suite == 'clippy'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee "$DIAGNOSTICS/clippy.log"
       - name: Summarize test results
-        if: ${{ !cancelled() && matrix.suite == 'tests' }}
+        if: ${{ !cancelled() && matrix.targets }}
         env:
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
           DOCTESTS_OUTCOME: ${{ steps.doctests.outcome }}
-        run: python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/junit.xml" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize Clippy
         if: ${{ !cancelled() && matrix.suite == 'clippy' }}
         env:
@@ -131,7 +144,7 @@ jobs:
           retention-days: 1
 
   test:
-    # Preserve the existing check name and require both Linux jobs.
+    # Preserve the existing check name and require all three Linux jobs.
     needs: linux
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
@@ -169,7 +182,7 @@ jobs:
           LINUX_RESULT: ${{ needs.linux.result }}
         run: |
           if [[ $LINUX_RESULT != success ]]; then
-            echo "::error::Linux tests or Clippy concluded with $LINUX_RESULT. See the Linux jobs for details."
+            echo "::error::Linux core, GUI or Clippy checks concluded with $LINUX_RESULT. See the Linux jobs for details."
             exit 1
           fi
 
@@ -189,6 +202,11 @@ jobs:
     continue-on-error: ${{ matrix.os == 'macos-15' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # The smoke tests run for seconds, so the workspace crates are built unoptimised here: at Cargo.toml's opt-level 1 the
+      # build took 245 s instead of about 130. An environment variable, not --profile, so that the walkthrough's own
+      # `cargo build` of the CLI uses it too.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
     defaults:
       run:
         shell: bash
