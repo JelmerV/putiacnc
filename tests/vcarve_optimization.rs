@@ -876,10 +876,6 @@ fn evaluate_sharp_vcarve_lines(
             }
             // Emitted below-stock transition moves (> 0.5 mm) must traverse already-cleared stock.
             if is_feed_link && xy_len > 0.5 && fresh_axial > 0.03 {
-                if std::env::var("ORACLE_DEBUG").is_ok() && report.uncleared_transition_violations < 6 {
-                    let li = rep.info[mi].line;
-                    eprintln!("UNCLEARED mv{mi} pass{} {:?}->{:?} fresh {fresh_axial:.3} slack {slack:.4}\n  lines: {:?}", mv.pass, mv.from, mv.to, &lines[li.saturating_sub(4)..=li]);
-                }
                 report.uncleared_transition_violations += 1;
             }
             let step_excess = fresh_axial - tool.pass_depth;
