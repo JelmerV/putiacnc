@@ -627,29 +627,18 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         }
     }
 
-    // toolpath
+    // toolpath (pre-tessellated mesh cached per camera, viewport, step, and overlay state)
     let rp_arc = app.ui.v3.rp.clone();
     {
         let o = &*rp_arc;
         let done = sim.done;
-        let hover_ops=crate::hoverlink::ids(ui.ctx());
-        let mut run: Vec<Pos2> = Vec::new();
-        let mut run_key: Option<(usize, bool)> = None;
-        let flush = |run: &mut Vec<Pos2>, key: Option<(usize, bool)>| {
-            if run.len() >= 2 {
-                if let Some((op, executed)) = key {
-                    let c = crate::theme::op_color(op, dark);
-                    let hot=app.v3_data().ops.get(op).is_some_and(|o|hover_ops.contains(&o.id));
-                    let (c, wd) = if hot {(c,2.8_f32)} else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
-                    painter.add(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
-                }
-            }
-            run.clear();
-        };
+        let hover_ops = crate::hoverlink::ids(ui.ctx());
+        let v3_ops = &app.v3_data().ops;
+        let v3_tools = &app.v3_data().tools;
         // a pen leaves ink: a line as wide as the pen, on the paper, as far as the replay has got
-        let pen_dia: Vec<Option<(f64, Color32)>> = app.v3_data().ops.iter().map(|op| {
+        let pen_dia: Vec<Option<(f64, Color32)>> = v3_ops.iter().map(|op| {
             if op.p.kind != putiacnc_core::opkind::OpKind::Draw { return None; }
-            app.v3_data().tools.iter().find(|t| t.id == op.p.tool).map(|t| {
+            v3_tools.iter().find(|t| t.id == op.p.tool).map(|t| {
                 let c = t.ink_rgb().unwrap_or(crate::toolmgr::DEFAULT_INK);
                 (t.dia, Color32::from_rgb(c[0], c[1], c[2]))
             })
@@ -657,50 +646,65 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let ink_w = |at: [f32; 3], dia: f64| -> f32 {
             match (cam.p(at), cam.p([at[0] + dia as f32, at[1], at[2]])) { (Some(a), Some(b)) => a.distance(b).clamp(2.0, 40.0), _ => 1.6 }
         };
-        let progress = {
-            let st = &app.ui.v3;
-            if (done > 0 || st.t > 0.0) && done < o.moves.len() {
-                let m = &o.moves[done];
-                let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-                if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 }
-            } else { 1.0 }
+        let hot_ops: Vec<bool> = v3_ops.iter().map(|op| hover_ops.contains(&op.id)).collect();
+        let ppp = ui.ctx().pixels_per_point();
+        let cache_key = Toolpath3dMeshKey::new(
+            &app.ui.v3,
+            done,
+            rect,
+            ppp,
+            dark,
+            app.canvas.overlays.toolpath,
+            app.canvas.overlays.rapids,
+            &hot_ops,
+            &sim.skip,
+            &pen_dia,
+        );
+        let cache_id = egui::Id::new(("v3_toolpath_mesh", app.ui.v3.part));
+        let cached: Arc<Cached3dToolpathMesh> = match ui.ctx().data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id)) {
+            Some(c) if c.key == cache_key => c,
+            _ => {
+                let mesh = build_3d_toolpath_mesh(
+                    o,
+                    done,
+                    &cam,
+                    ppp,
+                    dark,
+                    app.canvas.overlays.toolpath,
+                    app.canvas.overlays.rapids,
+                    &hot_ops,
+                    &sim.skip,
+                    &pen_dia,
+                );
+                let arc = Arc::new(Cached3dToolpathMesh { key: cache_key, mesh });
+                ui.ctx().data_mut(|d| d.insert_temp(cache_id, Arc::clone(&arc)));
+                arc
+            }
         };
-        for (i, m) in o.moves.iter().enumerate() {
-            if sim.skip.get(m.op).copied().unwrap_or(false) { flush(&mut run, run_key); run_key = None; continue; }
-            let executed = i < done;
-            if let Some((dia, ink_col)) = pen_dia.get(m.op).copied().flatten() {
-                // only the moves along the paper draw (not the pen going down or up), and only those the replay has reached
-                let sideways = (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9;
-                if m.cut && sideways && (executed || i == done && (done > 0 || app.ui.v3.t > 0.0)) {
-                    let f = if executed { 1.0 } else { progress };
-                    let end = [0, 1, 2].map(|k| (m.from[k] + (m.to[k] - m.from[k]) * f) as f32);
-                    let beg = [m.from[0] as f32, m.from[1] as f32, m.from[2] as f32];
-                    if let (Some(a), Some(b)) = (cam.p(beg), cam.p(end)) {
-                        let w = ink_w(beg, dia);
-                        painter.line_segment([a, b], Stroke::new(w, ink_col));
-                        painter.circle_filled(b, w / 2.0, ink_col);
-                    }
-                }
-                // what is drawn is shown as ink, not as a coloured toolpath line over it; what is still to come stays a faint line
-                if m.cut && executed { flush(&mut run, run_key); run_key = None; continue; }
-            }
-            if !m.cut {
-                flush(&mut run, run_key); run_key = None;
-                if app.canvas.overlays.rapids {
-                    if let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) {
-                        painter.line_segment([a, b], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 })));
-                    }
-                }
-                continue;
-            }
-            if !app.canvas.overlays.toolpath { flush(&mut run, run_key); run_key = None; continue; }
-            let key = (m.op, executed);
-            if run_key != Some(key) { flush(&mut run, run_key); run_key = Some(key); }
-            let (Some(a), Some(b)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) else { flush(&mut run, run_key); continue };
-            if run.is_empty() { run.push(a); }
-            run.push(b);
+        if !cached.mesh.is_empty() {
+            painter.add(Shape::mesh(cached.mesh.clone()));
         }
-        flush(&mut run, run_key);
+        // In-progress partial pen stroke for the single active move `done` (changes smoothly with `st.t` without invalidating the cached mesh).
+        if (done > 0 || app.ui.v3.t > 0.0) && done < o.moves.len() {
+            let m = &o.moves[done];
+            if !sim.skip.get(m.op).copied().unwrap_or(false) {
+                if let Some((dia, ink_col)) = pen_dia.get(m.op).copied().flatten() {
+                    let sideways = (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9;
+                    if m.cut && sideways {
+                        let st = &app.ui.v3;
+                        let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
+                        let progress = if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 };
+                        let end = [0, 1, 2].map(|k| (m.from[k] + (m.to[k] - m.from[k]) * progress) as f32);
+                        let beg = [m.from[0] as f32, m.from[1] as f32, m.from[2] as f32];
+                        if let (Some(a), Some(b)) = (cam.p(beg), cam.p(end)) {
+                            let w = ink_w(beg, dia);
+                            painter.line_segment([a, b], Stroke::new(w, ink_col));
+                            painter.circle_filled(b, w / 2.0, ink_col);
+                        }
+                    }
+                }
+            }
+        }
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
         if let Some(r) = app.current_gcode_lines() {
             let st = &app.ui.v3;
@@ -878,6 +882,231 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     } else if rp_arc.moves.is_empty() {
         painter.text(rect.center_top() + Vec2::new(0.0, 14.0), egui::Align2::CENTER_TOP, tr("No toolpaths yet: add an operation to preview the cut"), FontId::proportional(13.0), ui.visuals().weak_text_color());
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pre-tessellated 3D toolpath mesh cache (avoids re-projecting & re-tessellating every idle frame)
+
+#[derive(Clone, PartialEq, Eq)]
+struct Toolpath3dMeshKey {
+    v3_gen: u64,
+    part: usize,
+    done: usize,
+    yaw_bits: u32,
+    pitch_bits: u32,
+    dist_bits: u32,
+    target_bits: [u32; 3],
+    ortho: bool,
+    back_bits: u32,
+    rect_bits: [u32; 4],
+    ppp_bits: u32,
+    dark: bool,
+    show_toolpath: bool,
+    show_rapids: bool,
+    hover_hash: u64,
+    skip_hash: u64,
+    pen_hash: u64,
+}
+
+impl Toolpath3dMeshKey {
+    #[allow(clippy::too_many_arguments)] // Cache key bundling all visual dependencies of the 3D toolpath mesh
+    fn new(
+        st: &State,
+        done: usize,
+        rect: Rect,
+        ppp: f32,
+        dark: bool,
+        show_toolpath: bool,
+        show_rapids: bool,
+        hot_ops: &[bool],
+        skip: &[bool],
+        pen_dia: &[Option<(f64, Color32)>],
+    ) -> Self {
+        use std::hash::{Hash, Hasher};
+        let hash_bools = |xs: &[bool]| -> u64 {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            xs.hash(&mut h);
+            h.finish()
+        };
+        let pen_hash = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            pen_dia.len().hash(&mut h);
+            for p in pen_dia {
+                p.map(|(d, c)| (d.to_bits(), c)).hash(&mut h);
+            }
+            h.finish()
+        };
+        Self {
+            v3_gen: st.gen,
+            part: st.part,
+            done,
+            yaw_bits: st.yaw.to_bits(),
+            pitch_bits: st.pitch.to_bits(),
+            dist_bits: st.dist.to_bits(),
+            target_bits: [
+                st.target[0].to_bits(),
+                st.target[1].to_bits(),
+                st.target[2].to_bits(),
+            ],
+            ortho: st.ortho,
+            back_bits: st.back.to_bits(),
+            rect_bits: [
+                rect.min.x.to_bits(),
+                rect.min.y.to_bits(),
+                rect.max.x.to_bits(),
+                rect.max.y.to_bits(),
+            ],
+            ppp_bits: ppp.to_bits(),
+            dark,
+            show_toolpath,
+            show_rapids,
+            hover_hash: hash_bools(hot_ops),
+            skip_hash: hash_bools(skip),
+            pen_hash,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Cached3dToolpathMesh {
+    key: Toolpath3dMeshKey,
+    mesh: egui::Mesh,
+}
+
+#[allow(clippy::too_many_arguments)] // Pre-tessellated 3D toolpath mesh builder taking replay, camera, and style state
+fn build_3d_toolpath_mesh(
+    o: &Replay,
+    done: usize,
+    cam: &Cam,
+    ppp: f32,
+    dark: bool,
+    show_toolpath: bool,
+    show_rapids: bool,
+    hot_ops: &[bool],
+    skip: &[bool],
+    pen_dia: &[Option<(f64, Color32)>],
+) -> egui::Mesh {
+    if o.moves.is_empty() {
+        return egui::Mesh::default();
+    }
+    let mut tess = egui::epaint::Tessellator::new(
+        ppp,
+        egui::epaint::TessellationOptions {
+            feathering: o.moves.len() <= 20_000,
+            ..Default::default()
+        },
+        [1, 1],
+        vec![],
+    );
+    let mut mesh = egui::Mesh::default();
+    let mut run_path = egui::epaint::PathShape::line(Vec::with_capacity(256), Stroke::NONE);
+    let mut seg_path = egui::epaint::PathShape::line(Vec::with_capacity(2), Stroke::NONE);
+    let mut run_key: Option<(usize, bool)> = None;
+
+    let flush = |tess: &mut egui::epaint::Tessellator,
+                 mesh: &mut egui::Mesh,
+                 run_path: &mut egui::epaint::PathShape,
+                 key: Option<(usize, bool)>| {
+        if run_path.points.len() >= 2 {
+            if let Some((op, executed)) = key {
+                let c = crate::theme::op_color(op, dark);
+                let hot = hot_ops.get(op).copied().unwrap_or(false);
+                let (c, wd) = if hot {
+                    (c, 2.8_f32)
+                } else if executed {
+                    (c, 1.6_f32)
+                } else {
+                    (c.gamma_multiply(0.35), 1.0_f32)
+                };
+                run_path.stroke = Stroke::new(wd, c);
+                tess.tessellate_path(run_path, mesh);
+            }
+        }
+        run_path.points.clear();
+    };
+
+    let ink_w = |at: [f32; 3], dia: f64| -> f32 {
+        match (cam.p(at), cam.p([at[0] + dia as f32, at[1], at[2]])) {
+            (Some(a), Some(b)) => a.distance(b).clamp(2.0, 40.0),
+            _ => 1.6,
+        }
+    };
+
+    for (i, m) in o.moves.iter().enumerate() {
+        if skip.get(m.op).copied().unwrap_or(false) {
+            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run_key = None;
+            continue;
+        }
+        let executed = i < done;
+        if let Some((dia, ink_col)) = pen_dia.get(m.op).copied().flatten() {
+            let sideways = (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9;
+            if m.cut && sideways && executed {
+                let beg = [m.from[0] as f32, m.from[1] as f32, m.from[2] as f32];
+                let end = [m.to[0] as f32, m.to[1] as f32, m.to[2] as f32];
+                if let (Some(a), Some(b)) = (cam.p(beg), cam.p(end)) {
+                    let w = ink_w(beg, dia);
+                    seg_path.points.clear();
+                    seg_path.points.push(a);
+                    seg_path.points.push(b);
+                    seg_path.stroke = Stroke::new(w, ink_col);
+                    tess.tessellate_path(&seg_path, &mut mesh);
+                    tess.tessellate_circle(
+                        egui::epaint::CircleShape::filled(b, w / 2.0, ink_col),
+                        &mut mesh,
+                    );
+                }
+            }
+            if m.cut && executed {
+                flush(&mut tess, &mut mesh, &mut run_path, run_key);
+                run_key = None;
+                continue;
+            }
+        }
+        if !m.cut {
+            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run_key = None;
+            if show_rapids {
+                if let (Some(a), Some(b)) = (
+                    cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]),
+                    cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32]),
+                ) {
+                    seg_path.points.clear();
+                    seg_path.points.push(a);
+                    seg_path.points.push(b);
+                    seg_path.stroke = Stroke::new(
+                        1.0_f32,
+                        Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 }),
+                    );
+                    tess.tessellate_path(&seg_path, &mut mesh);
+                }
+            }
+            continue;
+        }
+        if !show_toolpath {
+            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run_key = None;
+            continue;
+        }
+        let key = (m.op, executed);
+        if run_key != Some(key) {
+            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            run_key = Some(key);
+        }
+        let (Some(a), Some(b)) = (
+            cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]),
+            cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32]),
+        ) else {
+            flush(&mut tess, &mut mesh, &mut run_path, run_key);
+            continue;
+        };
+        if run_path.points.is_empty() {
+            run_path.points.push(a);
+        }
+        run_path.points.push(b);
+    }
+    flush(&mut tess, &mut mesh, &mut run_path, run_key);
+    mesh
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1250,5 +1479,65 @@ mod scrub_tests {
             let work = (sim.replayed - before) as usize;
             assert!(work <= n / 4 && work < idx, "at {frac}: {work} moves cut again to reach step {idx} of {n}");
         }
+    }
+
+    #[test]
+    fn toolpath_3d_mesh_cache_reuses_on_idle_and_invalidates_on_view_change() {
+        let mut app = App::new(None);
+        app.doc.replace(
+            putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(),
+            String::new(),
+        );
+        app.regenerate();
+        app.ui.step = crate::app::Step::Export;
+        let ctx = egui::Context::default();
+        let mut t = 0.0;
+        let mut frame = |app: &mut App| {
+            t += 0.1;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
+                    time: Some(t),
+                    ..Default::default()
+                },
+                |ctx| app.ui_frame(ctx),
+            );
+        };
+        for _ in 0..40 {
+            frame(&mut app);
+            if app.ui.v3.sim.is_some() && !app.ui.v3.catching_up && app.ui.v3.ver == app.tp.state.out_ver {
+                break;
+            }
+        }
+        let cache_id = egui::Id::new(("v3_toolpath_mesh", app.ui.v3.part));
+        frame(&mut app);
+        let first = ctx
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+            .expect("3D toolpath mesh cached");
+        assert!(!first.mesh.is_empty());
+
+        // Idle frame with identical state must reuse the exact same cached Arc.
+        frame(&mut app);
+        let second = ctx
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+            .expect("cached after idle");
+        assert!(Arc::ptr_eq(&first, &second), "idle frame must hit the 3D mesh cache");
+
+        // Camera orbit must invalidate and rebuild the mesh.
+        app.ui.v3.yaw += 0.25;
+        frame(&mut app);
+        let orbited = ctx
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+            .expect("cached after orbit");
+        assert!(!Arc::ptr_eq(&first, &orbited), "camera orbit must invalidate the 3D mesh cache");
+
+        // Toggling toolpath overlay off must produce an empty mesh (only rapids if enabled).
+        app.canvas.overlays.toolpath = false;
+        app.canvas.overlays.rapids = false;
+        frame(&mut app);
+        let hidden = ctx
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+            .expect("cached after hiding overlays");
+        assert!(hidden.mesh.is_empty(), "hiding toolpath and rapids must clear the 3D mesh");
     }
 }
