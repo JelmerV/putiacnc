@@ -191,7 +191,7 @@ jobs:
         run: cargo build --locked --workspace --bin putia-gcode --bin putiacnc
       - name: CLI smoke
         id: cli
-        run: cargo test --locked -p putiacnc-core --test cli
+        run: cargo test --locked -p putiacnc-core --test integration cli::
       - name: Headless GUI and CLI export walkthrough
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |

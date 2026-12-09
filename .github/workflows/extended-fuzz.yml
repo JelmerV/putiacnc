@@ -45,7 +45,7 @@ jobs:
         run: |
           output="$RUNNER_TEMP/fuzz-diagnostics"
           export TMPDIR="$output/random-projects"
-          timeout --kill-after=30s 40m cargo test --locked --release --test random_projects thousands_of_random_projects_are_clean -- --ignored --exact --nocapture 2>&1 | tee "$output/random-projects.log"
+          timeout --kill-after=30s 40m cargo test --locked --release --test integration random_projects::thousands_of_random_projects_are_clean -- --ignored --exact --nocapture 2>&1 | tee "$output/random-projects.log"
       - name: Hostile project values (3000)
         id: hostile
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
@@ -53,7 +53,7 @@ jobs:
           COUNT: "3000"
           SEED: "1000"
         run: |
-          timeout --kill-after=30s 40m cargo test --locked --release --test hostile thousands_of_hostile_projects -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/fuzz-diagnostics/hostile.log"
+          timeout --kill-after=30s 40m cargo test --locked --release --test integration hostile::thousands_of_hostile_projects -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/fuzz-diagnostics/hostile.log"
       - name: Random GUI actions (500)
         id: gui
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}

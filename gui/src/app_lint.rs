@@ -167,9 +167,13 @@ fn crate_roots(repo_root: &Path) -> Vec<String> {
     let mut roots = Vec::new();
     for (manifest, prefix) in [(repo_root.join("Cargo.toml"), ""), (repo_root.join("gui/Cargo.toml"), "gui/")] {
         let Ok(src) = std::fs::read_to_string(&manifest) else { continue };
-        // a `[[bin]]`/`[lib]` block names its entry point; a bare package has `src/main.rs` or `src/lib.rs` as its target
+        // a `[[bin]]`/`[lib]` block names its entry point; a bare package has `src/main.rs` or `src/lib.rs` as its target.
+        // A `[[test]]` block is a test binary, not a production crate root.
+        let mut in_test = false;
         for line in src.lines() {
             let line = line.trim();
+            if line.starts_with('[') { in_test = line == "[[test]]"; }
+            if in_test { continue; }
             if let Some(path) = line.strip_prefix("path = ") {
                 let path = path.trim().trim_matches('"');
                 if path.ends_with(".rs") { roots.push(format!("{prefix}{path}")); }

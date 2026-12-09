@@ -1,11 +1,11 @@
 //! Random projects through the generator and the independent checker.
 //!
 //! Every project comes from a seed (a tiny xorshift generator, no dependency), so a failure can be repeated:
-//! `SEED=1234 cargo test --test random_projects one_seed -- --nocapture` runs only that project and writes it to
+//! `SEED=1234 cargo test --test integration random_projects::one_seed -- --nocapture` runs only that project and writes it to
 //! the temp folder as `putia-random-1234.project.json`, ready to open in the app.
-//! The normal run covers 20 seeds (a few seconds); `cargo test --release --test random_projects -- --ignored --nocapture`
+//! The normal run covers 20 seeds (a few seconds); `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
 //! runs 5000 (or `COUNT=...`).
-mod common;
+use crate::common;
 use putiacnc_core::model::{CustomFeeds, LoopData, Machine, Operation, ProjectFile, Tool};
 use putiacnc_core::verify::trace;
 use putiacnc_core::{generate, shapes, Output, Units};
@@ -273,7 +273,7 @@ fn thousands_of_random_projects_are_clean() {
     run(0..n);
 }
 
-/// One seed, for looking at a failure: `SEED=1234 cargo test --test random_projects one_seed -- --nocapture --ignored`
+/// One seed, for looking at a failure: `SEED=1234 cargo test --test integration random_projects::one_seed -- --nocapture --ignored`
 #[test]
 #[ignore]
 fn one_seed() {

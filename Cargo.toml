@@ -5,6 +5,8 @@ edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
 description = "PutiaCNC core: project model, geometry and G-code generation"
+# The integration tests are one binary (tests/main.rs) instead of one per file: see [[test]] below.
+autotests = false
 
 [workspace]
 members = ["gui"]
@@ -32,6 +34,16 @@ path = "src/bin/putia-gcode.rs"
 [[bin]]
 name = "putia-i18n"
 path = "src/bin/putia-i18n.rs"
+
+# Every file in tests/ is a module of this one binary, except those that change state of the whole process.
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+# Own binary: i18n::set_language changes the language of the whole process, which would change the text under other tests.
+[[test]]
+name = "i18n"
+path = "tests/i18n.rs"
 
 [profile.release]
 opt-level = 3

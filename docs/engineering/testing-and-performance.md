@@ -10,7 +10,7 @@ Run focused tests matching the subsystem you touched:
 
 ```bash
 cargo test --locked -p putiacnc-core --lib <filter>
-cargo test --locked -p putiacnc-core --test <suite>
+cargo test --locked -p putiacnc-core --test integration <suite>::
 cargo test --locked -p putiacnc-gui --lib <filter>
 cargo clippy --locked -p putiacnc-core --all-targets -- -D warnings
 ```
@@ -91,4 +91,4 @@ Include the following in every modernization PR and phase devlog entry:
 - [ ] Golden diff check (`git diff --stat <base> -- tests/data tests/golden`).
 - [ ] CLI smoke output (for CAM/core changes) or screenshot captures inspected (for GUI changes).
 - [ ] Benchmark comparison against R0 baseline (for performance-sensitive or pipeline changes).
-- [ ] Relative link check (`cargo test --locked --test docs_links`) and updated `docs/devlog/` phase record & index.
+- [ ] Relative link check (`cargo test --locked --test integration docs_links::`) and updated `docs/devlog/` phase record & index.

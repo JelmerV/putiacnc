@@ -35,7 +35,7 @@ reduce build and cache size while retaining source locations for backtraces.
 The Linux workspace uses optimization level 1 to speed up compute-heavy
 tests while retaining debug assertions and overflow checks.
 For a focused local loop, run `cargo test --locked -p putiacnc-core`,
-`cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
+`cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test integration golden::`.
 For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
 [`docs/engineering/rust-standards.md`](../../docs/engineering/rust-standards.md) and
 [`docs/engineering/testing-and-performance.md`](../../docs/engineering/testing-and-performance.md).
@@ -107,8 +107,8 @@ with `N` replaced by the seed. The GUI log also records the reduced action
 sequence when the test can shrink the failure.
 
 ```sh
-SEED=N cargo test --locked --release --test random_projects one_seed -- --ignored --exact --nocapture
-COUNT=1 SEED=N cargo test --locked --release --test hostile thousands_of_hostile_projects -- --ignored --exact --nocapture
+SEED=N cargo test --locked --release --test integration random_projects::one_seed -- --ignored --exact --nocapture
+COUNT=1 SEED=N cargo test --locked --release --test integration hostile::thousands_of_hostile_projects -- --ignored --exact --nocapture
 COUNT=1 SEED=N cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
 ```
 

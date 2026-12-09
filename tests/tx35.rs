@@ -46,7 +46,7 @@ fn output(d: &ProjectData) -> Output {
 /// Writes the comparison project: `rack_two_tools` (a pocket, then an outside profile of a circle with a ramped entry) with two tools
 /// at VCarve's speeds (T11 at 14000 rpm first, then T10 at 18000 rpm), VCarve's feeds and safe Z, on the TX-35 machine of the folder
 /// (whose rack names these tool ids). Run it after the package changes:
-/// `cargo test --test tx35 -- --ignored write_the_comparison_project`.
+/// `cargo test --test integration tx35::write_the_comparison_project -- --ignored`.
 #[test]
 #[ignore]
 fn write_the_comparison_project() {

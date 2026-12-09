@@ -2,8 +2,8 @@
 //! them with zero, negatives, tiny, huge and wrong-typed values, as a hand-edited or damaged project file could. Whatever loads must
 //! never panic or hang, and must not write NaN or inf into the G-code. Also: the same project gives the same program twice, and
 //! saving and loading a project does not change its program.
-//!   cargo test --release --test hostile                 (150 cases)
-//!   COUNT=3000 SEED=7 cargo test --release --test hostile -- --ignored --nocapture
+//!   cargo test --release --test integration hostile::                 (150 cases)
+//!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
 use putiacnc_core::{checks, generate, load_project, replay::replay, save_project, summary, Units};
 use serde_json::Value;
 use std::sync::mpsc;

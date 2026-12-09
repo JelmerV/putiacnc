@@ -1,6 +1,6 @@
 //! False-positive sweep for the "against the drawing" checks (Overcut, TooSmall): every combination of
 //! tool shape, operation kind, outline and depth below is a job that is fine as drawn, so none may be reported.
-//! Slow (about a minute in release): `cargo test --release --test checks_sweep -- --ignored --nocapture`.
+//! Slow (about a minute in release): `cargo test --release --test integration checks_sweep:: -- --ignored --nocapture`.
 //! A second part checks that parts packed closer than the tool are reported (true positives).
 use putiacnc_core::checks::{self, Kind};
 use putiacnc_core::model::{LoopData, Operation, ProjectData, Tool};
