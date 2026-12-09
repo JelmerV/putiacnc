@@ -113,7 +113,7 @@ pub trait Strategy: Send + Sync {
     /// Checks and expensive, position-free work (offsets, rings, rasters). Pure: same input gives same result on any thread.
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError>;
     /// From where the tool is (`from`), plans the order, start points, cuts and dressups as an `OpPath`.
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError>;
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], cancel: &Cancel) -> Result<Planned, GenError>;
 }
 
 /// All registered operation strategies. Every `OpKind` maps to exactly one strategy here.

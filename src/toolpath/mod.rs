@@ -468,6 +468,7 @@ pub fn generate_cached_with(
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
 
     // 2. Plan (memoised by `(key, from)`) and emit in operation order.
+    let mut vcarve_arc_ctxs: Vec<Option<strategy::vcarve::VCarveOpArcCtx>> = (0..n_ops).map(|_| None).collect();
     for (k, o) in data.ops.iter().enumerate() {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         e.end_op();
@@ -479,14 +480,18 @@ pub fn generate_cached_with(
         // caller asked for an operation that was never resolved; report that instead of panicking on it
         let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
         let prep = prep?;
+        if o.p.kind == crate::opkind::OpKind::VCarve {
+            vcarve_arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, o, data, &machine);
+        }
         let key = keys[k];
+        let motion_key = cache::plan_motion_key(data, &machine, k);
         let from = e.cur;
-        let planned = if let Some(hit) = cache.get_plan(key, from) {
+        let planned = if let Some(hit) = cache.get_plan(key, motion_key, from) {
             hit
         } else {
             cache.record_plan_run();
-            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from)?);
-            cache.insert_plan(key, from, std::sync::Arc::clone(&p));
+            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from, cancel)?);
+            cache.insert_plan(key, motion_key, from, std::sync::Arc::clone(&p));
             p
         };
         notes.extend(prep.notes.iter().chain(&planned.notes).map(|t| Note::of_op(k, t.clone())));
@@ -540,7 +545,14 @@ pub fn generate_cached_with(
     };
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
-    let r = post.render(&program, &PostCtx { machine: &machine, props, safe_z: data.job.safe }).map_err(|e| GenError::Failed(e.to_string()))?;
+    let post_ctx = PostCtx { machine: &machine, props, safe_z: data.job.safe };
+    let r = if vcarve_arc_ctxs.iter().any(Option::is_some) {
+        let mut arc_guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, vcarve_arc_ctxs);
+        post.render_guarded(&program, &post_ctx, &mut arc_guard)
+            .map_err(|e| GenError::Failed(e.to_string()))?
+    } else {
+        post.render(&program, &post_ctx).map_err(|e| GenError::Failed(e.to_string()))?
+    };
     if r.troch_arcs > 0 { notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)]))); }
     if r.arcs > 0 { notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."))); }
     notes.extend(r.notes.iter().map(|t| Note::signed(t.clone())));
@@ -878,7 +890,7 @@ mod tests {
                     data, machine: &machine, units,
                 };
                 let prep = strat.prepare(&input, &cancel).expect("prepare");
-                let planned = strat.plan(&prep, &input, e.cur).expect("plan");
+                let planned = strat.plan(&prep, &input, e.cur, &cancel).expect("plan");
                 e.emit_op(&mut ts, &planned.path, &planned.tools);
                 assert_eq!(planned.path.end, e.cur, "OpPath.end != Em.cur on op {} ({}) post {}", k + 1, o.p.kind, post.name());
             }

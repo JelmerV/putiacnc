@@ -1,12 +1,25 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
+mod arc_guard;
+mod depth;
+mod floor;
+mod graph;
 mod medial;
+mod route;
+mod simplify;
+mod stock;
+
+pub(in crate::toolpath) use arc_guard::{VCarveArcGuard, VCarveOpArcCtx};
+use std::sync::Arc;
 
 use crate::opkind::OpKind;
-use medial::{Boundary, CutPath};
+use floor::FloorStrategies;
+use graph::MedialGraph;
+use medial::Boundary;
+use route::{PathRole, VPath};
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use crate::model::*;
-use super::super::geom::{clean_paths, dist2, nearest_order, off_raw, path_f, S};
+use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, run_jobs_checked, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
@@ -30,13 +43,53 @@ struct ClearLayer {
 struct VCarveReady {
     tool: Tool,
     geo: ToolGeo,
-    paths: Vec<CutPath>,
-    boundary: Boundary,
+    medial_graphs: Vec<MedialGraph>,
+    paths: Vec<VPath>,
+    floor_strategies: FloorStrategies,
+    boundary: Arc<Boundary>,
     link_step: f64,
     flat_clear: Option<FlatClear>,
     z0: f64,
     sz: f64,
     pass_depth: f64,
+}
+
+/// Extract reusable V-carve geometry/tool context from a prepared operation for per-arc post validation.
+pub(in crate::toolpath) fn arc_ctx_from_prepared(
+    prep: &Prepared,
+    op: &Operation,
+    data: &ProjectData,
+    machine: &Machine,
+) -> Option<VCarveOpArcCtx> {
+    let VCarvePrep::Ready(ready) = prep.inner.downcast_ref::<VCarvePrep>()? else {
+        return None;
+    };
+    let flat_tool = ready.flat_clear.as_ref().map(|fc| {
+        (
+            fc.tool.id.clone(),
+            fc.tool.dia * 0.5,
+            op.p.vcarve_clear_pass(&fc.tool),
+            op.p.vcarve_wall_stock(),
+        )
+    });
+    let v_max_depth = ready
+        .medial_graphs
+        .iter()
+        .map(MedialGraph::max_depth)
+        .chain(ready.paths.iter().map(VPath::max_depth))
+        .chain(std::iter::once(ready.floor_strategies.max_depth()))
+        .fold(0.0_f64, f64::max);
+    Some(VCarveOpArcCtx {
+        boundary: Arc::clone(&ready.boundary),
+        geo: ready.geo,
+        v_tool_id: ready.tool.id.clone(),
+        v_pass_depth: ready.pass_depth,
+        v_max_depth,
+        flat_tool,
+        z0: ready.z0,
+        obstacles: arc_guard::ArcObstacles::new(data, machine, &ready.tool),
+        flat_obstacles: ready.flat_clear.as_ref().map(|fc| arc_guard::ArcObstacles::new(data, machine, &fc.tool)),
+    })
 }
 
 enum VCarvePrep {
@@ -322,62 +375,76 @@ impl Strategy for VCarve {
         };
         let perimeter = clean_paths(&floor);
         let keep_floor_connections = o.p.flat_mill().is_some();
-        let medial_paths = if sharp {
-            medial::paths(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
+        let medial_graphs_opt = if sharp {
+            medial::graphs(region, &perimeter, geo, zmax, keep_floor_connections, cancel)?
         } else { None };
-        let paths = if let Some(mut paths) = medial_paths {
-            // The skeleton generates the slopes up to the depth cap. Its
-            // interior alone cannot level a two-dimensional flat floor.
-            let step = sv.min(if floor_clear.is_some() { 0.13 } else { 0.24 } * geo.tn).max(0.02);
-            let rings = if floor_clear.is_some() {
-                let mut rings: Vec<_> = perimeter.into_iter().map(|p| (p, -zmax)).collect();
-                // The perimeter pass already cuts within the floor tolerance in
-                // a thin strip beside the wall. Avoid tracing this strip twice.
-                let interior = off_raw(&floor, -0.075 * geo.tn * S);
-                let rest = clip::boolean(clip::BoolKind::Intersect, &left, &interior);
-                rings.extend(floor_rings_cancel(&rest, step, -zmax, k, cancel)?);
-                rings
+        let (medial_graphs, paths, floor_strategies): (Vec<MedialGraph>, Vec<VPath>, FloorStrategies) =
+            if let Some(graphs) = medial_graphs_opt {
+                let mut paths: Vec<VPath> = Vec::with_capacity(perimeter.len());
+                // Preserve required WallPerimeter contours for VFinish.
+                for p in perimeter {
+                    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+                    let points = path_f(&p, ctx.rev, true);
+                    let Some(path) = boundary.floor_path(&points, geo, zmax, cancel)? else {
+                        return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
+                    };
+                    paths.push(VPath::with_role(path, PathRole::WallPerimeter, false));
+                }
+                // Phase 5: geometry-derived stepover and multi-strategy interior/residual floor clearing.
+                let floor_strategies = floor::prepare_floor_strategies(
+                    &floor,
+                    &left,
+                    floor_clear.is_some(),
+                    o.p.vcarve_floor_cusp(),
+                    &boundary,
+                    geo,
+                    &setup.tool,
+                    zmax,
+                    ctx.rev,
+                    k,
+                    cancel,
+                )?;
+                (graphs, paths, floor_strategies)
             } else {
-                floor_rings_cancel(&floor, step, -zmax, k, cancel)?
+                if sharp && !region.is_empty() {
+                    notes.push(tr_f("{pre}The medial axis was unavailable; using offset paths.", &[("pre", &pre)]));
+                } else if !sharp {
+                    notes.push(tr_f("{pre}This cutter profile uses offset paths.", &[("pre", &pre)]));
+                }
+                let dmax = if floor_clear.is_some() { geo.r_at(zmax) } else { f64::INFINITY };
+                let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
+                // The absolute floor remains valid if the iterative offsets stop early.
+                if floor_clear.is_some() {
+                    rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
+                    rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
+                }
+                let paths = rings.into_iter().filter_map(|(p, z)| {
+                    boundary
+                        .constant_path(&path_f(&p, ctx.rev, true), geo, -z)
+                        .map(|cp| VPath::with_role(cp, PathRole::OffsetFallback, false))
+                }).collect();
+                (Vec::new(), paths, FloorStrategies::empty())
             };
-            for (p, _) in rings {
-                if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-                let points = path_f(&p, ctx.rev, true);
-                let Some(path) = boundary.floor_path(&points, geo, zmax) else {
-                    return Err(tr_f("Operation {n}: could not validate the V-carve floor path.", &[("n", &(k + 1))]).into());
-                };
-                paths.push(path);
-            }
-            paths
-        } else {
-            if sharp && !region.is_empty() {
-                notes.push(tr_f("{pre}The medial axis was unavailable; using offset paths.", &[("pre", &pre)]));
-            } else if !sharp {
-                notes.push(tr_f("{pre}This cutter profile uses offset paths.", &[("pre", &pre)]));
-            }
-            let dmax = if floor_clear.is_some() { geo.r_at(zmax) } else { f64::INFINITY };
-            let mut rings = offset_paths(region, geo, sv, zmax, dmax, cancel)?;
-            // The absolute floor remains valid if the iterative offsets stop early.
-            if floor_clear.is_some() {
-                rings.extend(perimeter.into_iter().map(|p| (p, -zmax)));
-                rings.extend(floor_rings_cancel(&left, sv, -zmax, k, cancel)?);
-            }
-            rings.into_iter().filter_map(|(p, z)| {
-                boundary.constant_path(&path_f(&p, ctx.rev, true), geo, -z)
-            }).collect()
-        };
         if !left.is_empty() {
             notes.push(tr_f("{pre}the V-bit clears the corners and narrow parts of the floor that the flat end mill is too big for.", &[("pre", &pre)]));
         }
-        if paths.is_empty() && flat_clear.is_none() {
+        if medial_graphs.is_empty() && paths.is_empty() && floor_strategies.is_empty() && flat_clear.is_none() {
             notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 
-        let v_bytes = boundary.bytes() + paths.iter().map(|p| 32 + p.len() * std::mem::size_of::<[f64; 3]>()).sum::<usize>();
+        let v_bytes = boundary.bytes()
+            + medial_graphs.iter().map(MedialGraph::bytes).sum::<usize>()
+            + paths.iter().map(VPath::bytes).sum::<usize>()
+            + floor_strategies.bytes();
         let fc_bytes = flat_clear.as_ref().map_or(0, |fc| fc.layers.iter()
             .map(|layer| jobs_bytes(&layer.jobs) + paths_bytes(&layer.area)).sum());
-        let v_depth = paths.iter().flatten().map(|p| -p[2]).fold(0.0_f64, f64::max);
+        let v_depth = medial_graphs
+            .iter()
+            .map(MedialGraph::max_depth)
+            .chain(paths.iter().map(VPath::max_depth))
+            .chain(std::iter::once(floor_strategies.max_depth()))
+            .fold(0.0_f64, f64::max);
         let clear_depth = flat_clear.as_ref().and_then(|fc| fc.layers.last()).map_or(0.0, |layer| -layer.depth);
         let reached = v_depth.max(clear_depth);
         if reached < zmax - 0.02 {
@@ -392,8 +459,10 @@ impl Strategy for VCarve {
             VCarvePrep::Ready(Box::new(VCarveReady {
                 tool: setup.tool,
                 geo: setup.geo,
+                medial_graphs,
                 paths,
-                boundary,
+                floor_strategies,
+                boundary: Arc::new(boundary),
                 link_step: sv * 1.5,
                 flat_clear,
                 z0: setup.z0,
@@ -404,7 +473,7 @@ impl Strategy for VCarve {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], cancel: &Cancel) -> Result<Planned, GenError> {
         let Some(vp) = prep.inner.downcast_ref::<VCarvePrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for VCarve".into()));
         };
@@ -412,77 +481,103 @@ impl Strategy for VCarve {
             return Ok(Planned::empty(from));
         };
         let (o, k) = (input.op, input.k);
+        stickout_check(input, ready, k)?;
         let mut b = PathBuilder::new(k, from);
         let tools: ResolvedTools = [
             Some((ready.tool.clone(), None)),
             ready.flat_clear.as_ref().map(|fc| (fc.tool.clone(), Some(4))),
             None,
         ];
+        let cell = ready
+            .flat_clear
+            .as_ref()
+            .map_or(ready.geo.r, |fc| (fc.tool.dia * 0.5).max(ready.geo.r))
+            .clamp(4.0, 32.0);
+        let mut stock = stock::StockEvidence::with_cell(cell);
         if let Some(fc) = &ready.flat_clear {
+            let flat_start = b.cur;
+            let flat_item_start = b.items.len();
             cut_floor(&mut b, ready, fc, input);
+            stock.record_committed_flat_moves(
+                &b.items[flat_item_start..],
+                flat_start,
+                ready.z0,
+                fc.tool.dia * 0.5,
+            );
             b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
         }
 
         b.tool(0, ready.sz);
         b.op_comment(op_header_comment(k, OpKind::VCarve, &ready.tool, &ready.geo, input.units));
-        let order = if ready.paths.len() <= 2000 {
-            let starts: Vec<_> = ready.paths.iter().map(|p| [p[0][0], p[0][1]]).collect();
-            nearest_order(&starts, [b.cur[0], b.cur[1]])
-        } else {
-            (0..ready.paths.len()).collect()
-        };
-        for (idx, i) in order.into_iter().enumerate() {
-            let points = &ready.paths[i];
-            let [x, y, start_z] = points[0];
-            let depth = points.iter().map(|p| -p[2]).fold(0.0_f64, f64::max);
-            let passes = (depth / ready.pass_depth - 1e-9).ceil().max(1.0) as usize;
-            b.pn = (idx + 1) as u32;
-            let here = [b.cur[0], b.cur[1]];
-            let entry = [x, y];
-            if here != entry {
-                // A connector never enters fresh material below the first-pass
-                // cap. Lift in place first if the previous path ended deeper.
-                let link_z = b.cur[2].max(ready.z0 + start_z.max(-depth / passes as f64));
-                let radius = ready.geo.r_at(ready.z0 - link_z);
-                if idx > 0 && link_z < ready.z0 && dist2(here, entry) <= ready.link_step.powi(2)
-                    && ready.boundary.permits_flat(here, entry, radius)
-                {
-                    if b.cur[2] < link_z {
-                        b.feed(None, None, Some(link_z), ready.tool.plunge, MoveKind::Link);
-                    }
-                    b.feed(Some(x), Some(y), None, ready.tool.feed, MoveKind::Link);
-                } else {
-                    b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
-                    b.rapid(Some(x), Some(y), None, MoveKind::Approach);
-                }
-            }
-            if b.cur[2] > ready.z0 + 0.5 {
-                b.rapid(None, None, Some(ready.z0 + 0.5), MoveKind::Approach);
-            }
-            for pass in 1..=passes {
-                let limit = -depth * pass as f64 / passes as f64;
-                let reversed = pass.is_multiple_of(2) && points.first() != points.last();
-                let at = |i| points[if reversed { points.len() - 1 - i } else { i }];
-                let entry_z = ready.z0 + at(0)[2].max(limit);
-                if b.cur[2] != entry_z {
-                    b.feed(None, None, Some(entry_z), ready.tool.plunge, MoveKind::Plunge);
-                }
-                for i in 1..points.len() {
-                    let [x, y, z] = at(i);
-                    let z = ready.z0 + z.max(limit);
-                    let dz = b.cur[2] - z;
-                    let len = (x - b.cur[0]).hypot(y - b.cur[1]).hypot(dz);
-                    let feed = if dz > 0.0 { ready.tool.feed.min(ready.tool.plunge * len / dz) } else { ready.tool.feed };
-                    b.feed(Some(x), Some(y), Some(z), feed, MoveKind::Cut);
-                }
-            }
-        }
+        depth::emit_depth_plan(
+            &mut b,
+            &ready.medial_graphs,
+            &ready.paths,
+            &ready.floor_strategies,
+            &ready.boundary,
+            &ready.geo,
+            &ready.tool,
+            input.data,
+            input.machine,
+            ready.z0,
+            ready.sz,
+            ready.pass_depth,
+            ready.link_step,
+            &mut stock,
+            cancel,
+        )
+        .map_err(|e| match e {
+            GenError::Failed(m) => GenError::Failed(format!("Op {}: {m}", k + 1)),
+            other => other,
+        })?;
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
         b.pause(o, k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
-        Ok(Planned { path, tools, notes: vec![], marks, lead_skipped, helix_skipped, produced: true })
+        let mut notes = Vec::new();
+        let obs = stock::ObstacleChecker::new(input.data, input.machine, &ready.tool, ready.z0, ready.sz);
+        if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {
+            let what = match why {
+                stock::UnknownMachineInfo::Travel => tr("the machine's travel is not known"),
+                stock::UnknownMachineInfo::Holder => tr("the holder diameter or the tool's stick-out is not known"),
+                stock::UnknownMachineInfo::Clamps => tr("a clamp's size is not valid"),
+            };
+            notes.push(tr_f(
+                "Op {n}: {what}, so the V-carve retracts to safe Z between cuts without checking machine travel, and uses no stay-down links.",
+                &[("n", &(k + 1)), ("what", &what)],
+            ));
+        }
+        Ok(Planned { path, tools, notes, marks, lead_skipped, helix_skipped, produced: true })
     }
+}
+
+/// With the machine's holder check on, refuse an operation whose V-bit or flat end mill would cut
+/// deeper below the real stock top (Z = 0) than it sticks out of its holder: the holder would
+/// reach the stock during the cut itself, not only between cuts.
+fn stickout_check(input: &OpInput, ready: &VCarveReady, k: usize) -> Result<(), GenError> {
+    let m = input.machine;
+    if !(m.holder_on && m.holder.is_some_and(|d| d.is_finite() && d > 0.0)) {
+        return Ok(());
+    }
+    let v_depth = ready
+        .medial_graphs
+        .iter()
+        .map(MedialGraph::max_depth)
+        .chain(ready.paths.iter().map(VPath::max_depth))
+        .chain(std::iter::once(ready.floor_strategies.max_depth()))
+        .fold(0.0_f64, f64::max);
+    let flat = ready.flat_clear.as_ref().map(|fc| (&fc.tool, fc.layers.iter().map(|l| -l.depth).fold(0.0_f64, f64::max)));
+    for (tool, depth) in std::iter::once((&ready.tool, v_depth)).chain(flat) {
+        // planner depths are below `z0` (the air-cut lift); the stock top is at Z = 0
+        let real = depth - ready.z0;
+        if tool.stick.is_finite() && tool.stick > 0.0 && real > 0.0 && real + 0.015 >= tool.stick {
+            return Err(GenError::Failed(tr_f(
+                "Op {n}: {tool} sticks out {stick} mm below its holder but cuts {depth} mm into the stock: the holder would reach the stock.",
+                &[("n", &(k + 1)), ("tool", &tool.name), ("stick", &num(to_fixed(tool.stick, 2))), ("depth", &num(to_fixed(real, 2)))],
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &OpInput) {

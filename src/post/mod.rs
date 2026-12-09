@@ -30,6 +30,29 @@ pub use builtin::{builtin, Dialect};
 pub use machine::{for_machine, package_hash, MachinePost};
 pub use manifest::Package;
 
+/// A candidate fitted G2/G3 arc evaluated by [`ArcGuard`] on exact post-rounded coordinates (work mm).
+#[doc(hidden)]
+pub struct ArcCandidate<'a> {
+    pub op: Option<usize>,
+    pub tool_id: &'a str,
+    pub start_work_mm: [f64; 2],
+    pub end_work_mm: [f64; 2],
+    pub center_work_mm: [f64; 2],
+    pub z_work_mm: f64,
+    pub cw: bool,
+    /// Maximum lateral sagitta (mm) between the fitted circular arc and the original linear chords it replaces.
+    pub max_chord_sagitta_mm: f64,
+}
+
+/// Optional per-arc safety filter allowing the generator to reject individual post-fitted arcs
+/// that invalidate boundary, swept-stock, or axial-stepdown guarantees and fall back locally
+/// to linear segments.
+#[doc(hidden)]
+pub trait ArcGuard {
+    fn observe_linear(&mut self, op: Option<usize>, tool_id: &str, from_work: [f64; 3], to_work: [f64; 3]);
+    fn accept_arc(&mut self, cand: &ArcCandidate<'_>) -> bool;
+}
+
 /// A post-processor: what the controller can do, the user's options, and the program written as text.
 pub trait Post: Send + Sync {
     /// The post's name, shown in the machine manager and written in the program's first comment.
@@ -38,6 +61,10 @@ pub trait Post: Send + Sync {
     /// The user's options (Fusion's `properties`), edited in the machine manager.
     fn properties(&self) -> &[PropDef];
     fn render(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError>;
+    #[doc(hidden)]
+    fn render_guarded(&self, prog: &Program, ctx: &PostCtx, _guard: &mut dyn ArcGuard) -> Result<Rendered, PostError> {
+        self.render(prog, ctx)
+    }
     /// How the post writes its text, for `verify` to read it back in these units: plain data, so that the read-back shares no code
     /// with the post. The generator adds what the program decides (line numbers, which tools are pens).
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack;
