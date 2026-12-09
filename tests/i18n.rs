@@ -55,6 +55,30 @@ fn languages_switch_and_fall_back_to_english() {
         for (a, b) in en.iter().zip(&it) { assert_eq!(a.out.lines, b.out.lines, "{name}: the G-code depends on the language"); }
         assert!(rows_en.iter().zip(&rows_it).any(|(a, b)| a.text != b.text), "{name}: the summary rows are not translated");
     }
+    // the language is in the prepare key while cached notes are translated text: a cache warmed in English prepares and plans
+    // again in Italian (its notes then in Italian, as without a cache), and serves the English entries again when English returns
+    {
+        use putiacnc_core::toolpath::{generate_cached, Cache, Cancel};
+        let d = data("vcarve_circle");
+        let never = Cancel::never();
+        i18n::set_language("en");
+        let cache = Cache::new();
+        let en = generate_cached(&d, putiacnc_core::Units::Metric, &cache, &never).unwrap();
+        i18n::set_language("it");
+        cache.reset_counts();
+        let it = generate_cached(&d, putiacnc_core::Units::Metric, &cache, &never).unwrap();
+        let s = cache.stats();
+        assert_eq!((s.prepare_runs, s.plan_runs), (d.ops.len(), d.ops.len()), "a language change prepares and plans again: {s:?}");
+        let it_fresh = generate_cached(&d, putiacnc_core::Units::Metric, &Cache::disabled(), &never).unwrap();
+        assert_eq!(it.notes, it_fresh.notes, "cached notes follow the language");
+        assert_eq!(it.lines, en.lines, "the G-code does not depend on the language");
+        assert_ne!(it.notes, en.notes, "the notes are translated");
+        i18n::set_language("en");
+        cache.reset_counts();
+        let back = generate_cached(&d, putiacnc_core::Units::Metric, &cache, &never).unwrap();
+        assert_eq!(cache.stats().prepare_runs + cache.stats().plan_runs, 0, "the English entries are still cached");
+        assert_eq!(back.notes, en.notes);
+    }
     i18n::set_language("pseudo");
     assert!(tr("Copies").starts_with("[! ") && tr("Copies").ends_with(" !]"));
     assert_eq!(tr_f("shape {n}", &[("n", &4)]).matches('4').count(), 1);
