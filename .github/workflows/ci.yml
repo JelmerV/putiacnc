@@ -15,9 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # The build profile (debug info, optimisation) is in Cargo.toml, the same for CI and for local builds.
   CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  CARGO_PROFILE_TEST_DEBUG: line-tables-only
   CARGO_TERM_COLOR: never
   RUST_BACKTRACE: "1"
 
@@ -54,10 +53,6 @@ jobs:
       fail-fast: false
       matrix:
         suite: [unit, integration]
-    env:
-      # Speed up compute-heavy tests while retaining the debug profile's assertions.
-      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
     defaults:
       run:
         shell: bash
