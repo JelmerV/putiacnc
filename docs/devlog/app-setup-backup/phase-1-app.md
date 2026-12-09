@@ -79,6 +79,79 @@ Every text goes through `tr` (`putiacnc_core::i18n`). Then:
 - A machine's rack points at tool ids: the tools are in the libraries of the file, so they exist after the restore. When the file has
   no libraries, `sync_tools` points the operations at the first tool.
 
+## What was built
+
+Landed as commits `08be1d6` (export and import), `71aa518` (plurals in the import window and the scene hook) and `aa55e7e`
+(wording, the audit and the Italian texts) on `feat/app-setup-backup`. All three were squashed into `main` with
+[PR #79](https://github.com/JelmerV/putiacnc/pull/79) (`0cf87c4`). This section describes the app side as it was at `aa55e7e`. The
+stabilization below changed the restore before the merge.
+
+### What moved where
+
+- `gui/src/backup.rs` (new, module in `gui/src/main.rs`):
+  - the export (`export_setup_dialog`, `finish_setup_export`);
+  - the import window (`read_setup_import`, `window`, `Summary`);
+  - the restore (`restore_setup`);
+  - the start folder of the file dialogs (`setup_dir`: the machine folder, then the project folder, then home).
+- `gui/src/app/actions.rs`: two File menu rows, *Export app setup…* and *Import app setup…* (`ExportSetup`, `ImportSetup`), which
+  can also be found in the command palette. `gui/src/panels/menu.rs` draws them in the File menu.
+- `gui/src/app/mod.rs`: `DlgKind::SetupExport` and `DlgKind::SetupImport`. They remember the folder in `dir_machine`, like the
+  machine dialogs do.
+- `gui/src/prefwin.rs`: the *Backup* section of the Preferences window, with a *Settings and libraries* row, *Export…* and
+  *Import…* buttons and a line that says what each does.
+- `gui/src/audit.rs`: the import window is in the dialog audit's list, drawn with a setup that has a library, a machine with a rack
+  and its own TX-35 post.
+- `gui/src/scenes.rs` and `docs/testing.md`: the scene hook `PUTIACNC_SHOW_SETUP_IMPORT=file` opens the import window for that file.
+- `locales/template.json` and `locales/it.json`: the 36 new texts, translated into Italian.
+
+### Decisions
+
+- **The export saves first.** It calls `save_machines()` and `save_tool_libs()` and puts the settings in the bundle as they are in
+  memory, so the file holds what is on screen. Then it writes the zip with `persist::write_atomic`.
+- **The import checks before it writes.** `read_setup_import` runs `Bundle::from_zip`. A file that is not a setup backup is
+  refused with the core's sentence, and the window opens only for a file that passes.
+- **The window says what the file holds:** when it was made and by which version, the settings, every library with its number of
+  tools, every machine with its post (built-in or its own) and rack slots, and the workspaces. The counts use `tr_n`, so the plurals
+  are right (`71aa518`).
+- **A restore replaces the setup and keeps the old one aside** through `backup::restore`. Then the app reloads the settings,
+  libraries, machines and workspaces from disk and follows them, through `after_lib_switch`, `sync_machine` and
+  `gen_pending = true`.
+- **This computer's settings stay.** The window's place and size and the recent projects are taken from the current settings, not
+  from the file. The merged settings are saved, and `prefs_saved` is set to them, so that `sync_prefs` does not write over them.
+- **The dialog audit draws the import window.** It is checked like every other dialog.
+
+### Tests added
+
+There are three tests in `gui/src/backup.rs`:
+
+1. `the_moment_of_the_export_is_a_date_and_a_time`: the manifest's seconds shown as `YYYY-MM-DD HH:MM`.
+2. `a_summary_says_what_the_file_holds`: libraries with their tool counts, machines with their post and rack slots.
+3. `the_setup_survives_the_way_round`: the whole way round in the running app. The setup is exported, the library and machines are
+   changed, then the setup is imported, and the library with its tools and the machine come back.
+
+### The gate and what was run
+
+The gate was `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings`, both green. The audit draws the
+new window, a screenshot of the Preferences section was looked at, and no golden file changed. The merged result of PR #79 passed
+CI.
+
+### Open problems
+
+- The restore pointed the open project at the restored tools and machine. If the file lacked a tool or machine that the project
+  used, the project silently changed. The stabilization below changed this, so the open project keeps its copies and the banner
+  names what is missing.
+- A failure between the core's restore and the app reloading left a half-applied setup. The journalled `restore_and_load` of the
+  stabilization fixes this.
+
+### Traps for the next phase
+
+- `sync_prefs` writes the settings whenever they changed. After a restore, `prefs_saved` must match the restored settings, or the
+  old ones are written back.
+- `apply_prefs` is reused for the restore. It also applies the theme and the language, which a restore wants.
+- The other computer's window place and recent projects must never come in from the file.
+- After a restore, the machine folder names are the file's. A machine's `post_package` names its folder, so they match.
+- A rack points at tool ids. When the file has no libraries, the rack can point at tools that do not exist.
+
 ## PR #79 stabilization
 
 The dialog caches its summary on read. The app parses settings with its normal settings type and captures pending edits before the

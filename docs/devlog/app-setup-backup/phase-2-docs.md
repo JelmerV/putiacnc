@@ -31,3 +31,9 @@ The feature list, the sprint's pages and the devlog's table.
 The feature list and Unreleased changelog describe the backup. The [sprint index](README.md) lists the implementation and provides
 recovery instructions, component rules and limits. The [devlog table](../README.md) links to the sprint and PR. Relative links are
 covered by the `docs_links` integration test.
+
+## After PR #79 (8 Dec 2026)
+
+Phases 0 and 1 had no "What was built" section. Their files now have one, written from the code as it stood at each phase's commit
+(`005f149`, `aa55e7e`). The sprint README's "Where the code lives" table now lists every file PR #79 changed for the feature,
+including the Italian texts, the restore lock, the startup recovery and the Windows CI step. No code changed.
