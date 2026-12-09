@@ -10,6 +10,10 @@ autotests = false
 
 [workspace]
 members = ["gui"]
+# Plain cargo commands in the root (`cargo test --test integration golden::`, `cargo check`) select the whole workspace, so the
+# dependencies get the same features as in `cargo test --workspace` and the app, and nothing is built twice. `-p putiacnc-core`
+# still builds the core alone, with fewer dependency features: a second build of part of the dependencies and of the core.
+default-members = [".", "gui"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
