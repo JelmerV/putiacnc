@@ -62,21 +62,40 @@ fn number_prefix(l: &str) -> &str {
     l
 }
 
-/// Splits a line into its words and its comments (the text inside brackets, or after a semicolon).
-fn split(line: &str) -> (Vec<(char, f64)>, Vec<String>) {
-    let mut words = Vec::new();
-    let mut comments = Vec::new();
-    let (mut depth, mut cur) = (0u32, String::new());
-    let mut code = String::with_capacity(line.len());
-    for (i, c) in line.char_indices() {
-        match c {
-            '(' => { depth += 1; if depth == 1 { cur.clear(); } else { cur.push(c); } }
-            ')' if depth > 0 => { depth -= 1; if depth == 0 { comments.push(std::mem::take(&mut cur)); } else { cur.push(c); } }
-            ';' if depth == 0 => { comments.push(line[i + 1..].trim().to_string()); break; }
-            _ if depth > 0 => cur.push(c),
-            _ => code.push(c),
+/// Splits a line into its words and its comments (the text inside brackets, or after a semicolon),
+/// reusing caller-owned scratch buffers to avoid per-line heap allocations on plain move lines.
+fn split_into(
+    line: &str,
+    words: &mut Vec<(char, f64)>,
+    comments: &mut Vec<String>,
+    code_buf: &mut String,
+    cur_comment: &mut String,
+) {
+    words.clear();
+    comments.clear();
+    let code: &str = if line.as_bytes().iter().any(|&b| b == b'(' || b == b';') {
+        code_buf.clear();
+        cur_comment.clear();
+        let mut depth = 0u32;
+        for (i, c) in line.char_indices() {
+            match c {
+                '(' => {
+                    depth += 1;
+                    if depth == 1 { cur_comment.clear(); } else { cur_comment.push(c); }
+                }
+                ')' if depth > 0 => {
+                    depth -= 1;
+                    if depth == 0 { comments.push(std::mem::take(cur_comment)); } else { cur_comment.push(c); }
+                }
+                ';' if depth == 0 => { comments.push(line[i + 1..].trim().to_string()); break; }
+                _ if depth > 0 => cur_comment.push(c),
+                _ => code_buf.push(c),
+            }
         }
-    }
+        code_buf.as_str()
+    } else {
+        line
+    };
     let b = code.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -88,7 +107,6 @@ fn split(line: &str) -> (Vec<(char, f64)>, Vec<String>) {
             i = j;
         } else { i += 1; }
     }
-    (words, comments)
 }
 
 /// Where the job's XY zero is on the drawing, from the stock: the text's X0 Y0 is this point. `zr` names a corner of the stock, its
@@ -153,22 +171,31 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         (name(&o.p.tool), o.p.second_tool().map(name), o.p.detail_tool().map(name))
     }).collect();
 
-    let mut r = Replay::default();
+    let mut r = Replay {
+        moves: Vec::with_capacity(lines.len()),
+        info: Vec::with_capacity(lines.len()),
+        unknown: Vec::new(),
+    };
     let mut ku = 1.0; // mm per program unit
     let mut pos = [ox, oy, f64::NAN];
     let (mut feed, mut mode) = (0.0f64, 0u8);
     let (mut op, mut pass, mut lap) = (0usize, 0usize, false);
     let mut tool = String::new();
+    let mut w: Vec<(char, f64)> = Vec::with_capacity(16);
+    let mut comments: Vec<String> = Vec::new();
+    let mut code_buf = String::new();
+    let mut cur_comment = String::new();
+    let mut m_codes: Vec<i32> = Vec::new();
     for (li, raw) in lines.iter().enumerate() {
         let text = number_prefix(raw);
         if text.is_empty() { continue; }
-        let (w, comments) = split(text);
+        split_into(text, &mut w, &mut comments, &mut code_buf, &mut cur_comment);
         for c in &comments {
             if let Some(rest) = c.strip_prefix("Operation ") {
                 if let Some(k) = rest.split(':').next().and_then(|n| n.trim().parse::<usize>().ok()) { op = k.saturating_sub(1); pass = 0; lap = false; }
             } else if let Some(rest) = c.strip_prefix("Pass ") {
-                let n: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
-                if let Ok(n) = n.parse::<usize>() { pass = n; lap = rest.contains("levelling lap"); }
+                let n_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+                if let Ok(n) = rest[..n_len].parse::<usize>() { pass = n; lap = rest.contains("levelling lap"); }
             } else if let Some(name) = tool_in(c) {
                 tool = name.clone();
                 r.moves.push(zero(pos, op, pass, 0.0));
@@ -178,7 +205,8 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         if w.is_empty() { continue; }
         let mut g_motion: Option<u8> = None;
         let (mut x, mut y, mut z, mut i_, mut j_, mut f, mut p_) = (None, None, None, None, None, None, None);
-        let (mut m_codes, mut unplaceable) = (Vec::new(), false);
+        m_codes.clear();
+        let mut unplaceable = false;
         for &(c, v) in &w {
             match c {
                 'G' => match v as i32 {
@@ -196,7 +224,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
             }
         }
         if let Some(v) = f { feed = v * ku; }
-        for m in m_codes {
+        for &m in &m_codes {
             match m {
                 4 => { let secs = p_.unwrap_or(0.0).max(0.0) * p_secs; r.moves.push(zero(pos, op, pass, secs / 60.0)); r.info.push(Info { line: li, kind: Kind::Wait(secs) }); }
                 1003 | 1004 => { r.moves.push(zero(pos, op, pass, 0.0)); r.info.push(Info { line: li, kind: Kind::Spindle(true) }); }
@@ -212,8 +240,7 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         let has_axes = x.is_some() || y.is_some() || z.is_some();
         if let Some(g) = g_motion { mode = g; }
         if !has_axes { if unplaceable { r.unknown.push(li); } continue; }
-        if unplaceable { r.unknown.push(li); continue; }
-        if text.contains("G53") { r.unknown.push(li); continue; }
+        if unplaceable || (!comments.is_empty() && text.contains("G53")) { r.unknown.push(li); continue; }
         let to = [x.map_or(pos[0], |v| v * ku + ox), y.map_or(pos[1], |v| v * ku + oy), z.map_or(pos[2], |v| v * ku - zt)];
         if pos[2].is_nan() { pos[2] = if to[2].is_nan() { 0.0 } else { to[2] }; }
         let to = [to[0], to[1], if to[2].is_nan() { pos[2] } else { to[2] }];
@@ -224,35 +251,38 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         // a rapid ends the pass: the cuts after it say their pass again
         if !cut { pass = 0; lap = false; }
         let asked = if cut { feed } else { rapid };
-        let mut pieces: Vec<[f64; 3]> = Vec::new();
+        let mut emit_seg = |pos: &mut [f64; 3], q: [f64; 3]| {
+            let d = ((q[0] - pos[0]).powi(2) + (q[1] - pos[1]).powi(2) + (q[2] - pos[2]).powi(2)).sqrt();
+            if d > 0.0 {
+                let speed = crate::motion::cap_speed(&rates, asked, *pos, q);
+                let secs_per_mm = if speed > 0.0 { tsc / speed } else { 0.0 };
+                r.moves.push(Move { from: *pos, to: q, cut, dt: d * secs_per_mm, feed: speed, stop: false, pass, op, alt, det, lap: lap && cut });
+                r.info.push(Info { line: li, kind: Kind::Move });
+            }
+            *pos = q;
+        };
         if (mode == 2 || mode == 3) && (i_.is_some() || j_.is_some()) {
-            let (cx, cy) = (pos[0] + i_.unwrap_or(0.0) * ku, pos[1] + j_.unwrap_or(0.0) * ku);
-            let rad = ((pos[0] - cx).powi(2) + (pos[1] - cy).powi(2)).sqrt();
-            let a0 = (pos[1] - cy).atan2(pos[0] - cx);
+            let start = pos;
+            let (cx, cy) = (start[0] + i_.unwrap_or(0.0) * ku, start[1] + j_.unwrap_or(0.0) * ku);
+            let rad = ((start[0] - cx).powi(2) + (start[1] - cy).powi(2)).sqrt();
+            let a0 = (start[1] - cy).atan2(start[0] - cx);
             let a1 = (to[1] - cy).atan2(to[0] - cx);
             let tau = std::f64::consts::TAU;
             // G2 turns clockwise (the angle falls), G3 counter-clockwise; the same start and end is a full circle
             let mut sweep = a1 - a0;
-            if mode == 2 { while sweep >= 0.0 { sweep -= tau; } if (to[0] - pos[0]).abs() < 1e-9 && (to[1] - pos[1]).abs() < 1e-9 { sweep = -tau; } }
-            else { while sweep <= 0.0 { sweep += tau; } if (to[0] - pos[0]).abs() < 1e-9 && (to[1] - pos[1]).abs() < 1e-9 { sweep = tau; } }
+            if mode == 2 { while sweep >= 0.0 { sweep -= tau; } if (to[0] - start[0]).abs() < 1e-9 && (to[1] - start[1]).abs() < 1e-9 { sweep = -tau; } }
+            else { while sweep <= 0.0 { sweep += tau; } if (to[0] - start[0]).abs() < 1e-9 && (to[1] - start[1]).abs() < 1e-9 { sweep = tau; } }
             // pieces short enough that the chord stays within 0.01 mm of the curve
             let step = if rad > 0.02 { 2.0 * (1.0 - 0.01 / rad).clamp(-1.0, 1.0).acos() } else { 0.5 }.clamp(0.02, 0.5);
             let n = ((sweep.abs() / step).ceil() as usize).max(1);
             for k in 1..=n {
                 let t = k as f64 / n as f64;
                 let a = a0 + sweep * t;
-                pieces.push(if k == n { to } else { [cx + rad * a.cos(), cy + rad * a.sin(), pos[2] + (to[2] - pos[2]) * t] });
+                let q = if k == n { to } else { [cx + rad * a.cos(), cy + rad * a.sin(), start[2] + (to[2] - start[2]) * t] };
+                emit_seg(&mut pos, q);
             }
-        } else { pieces.push(to); }
-        for q in pieces {
-            let d = ((q[0] - pos[0]).powi(2) + (q[1] - pos[1]).powi(2) + (q[2] - pos[2]).powi(2)).sqrt();
-            if d > 0.0 {
-                let speed = crate::motion::cap_speed(&rates, asked, pos, q);
-                let secs_per_mm = if speed > 0.0 { tsc / speed } else { 0.0 };
-                r.moves.push(Move { from: pos, to: q, cut, dt: d * secs_per_mm, feed: speed, stop: false, pass, op, alt, det, lap: lap && cut });
-                r.info.push(Info { line: li, kind: Kind::Move });
-            }
-            pos = q;
+        } else {
+            emit_seg(&mut pos, to);
         }
     }
     // with an acceleration set, the moves take what the machine really needs
@@ -297,5 +327,30 @@ mod tests {
         assert_eq!(stop_text("M0   "), None);
         assert_eq!(stop_text("M1 Look"), None, "the text after the word is read on M0 only (an M1 gives its message in a comment)");
         assert_eq!(stop_text("G0 X0"), None);
+    }
+
+    #[test]
+    fn scratch_buffer_replay_handles_comments_arcs_and_g53() {
+        let d = crate::shapes::blank_project().data;
+        let lines: Vec<String> = vec![
+            "(Operation 1: Test)".into(),
+            "(Tool: 6 mm flat)".into(),
+            "(Pass 1)".into(),
+            "G21 G90 G0 Z5.0".into(),
+            "G0 X0.0 Y0.0".into(),
+            "M3 S12000".into(),
+            "G1 Z-1.0 F300".into(),
+            "G1 X10.0 Y0.0 F800 (cut ; semi)".into(),
+            "G2 X10.0 Y0.0 I-5.0 J0.0".into(),
+            "G53 G0 Z0.0".into(),
+            "M0 ; Flip stock".into(),
+            "M5".into(),
+        ];
+        let rp = replay(&lines, &d);
+        assert_eq!(rp.unknown, vec![9], "G53 line is recorded as unknown");
+        assert!(rp.info.iter().any(|i| matches!(&i.kind, Kind::Stop(s) if s == "Flip stock")));
+        assert!(rp.moves.iter().filter(|m| m.cut).count() > 20, "arc is subdivided into chord segments");
+        let last_cut = rp.moves.iter().rev().find(|m| m.cut).unwrap();
+        assert!((last_cut.to[0] - 10.0).abs() < 1e-6 && last_cut.to[1].abs() < 1e-6);
     }
 }
