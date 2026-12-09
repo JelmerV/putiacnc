@@ -5,11 +5,18 @@
 Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
 runs for the same PR or branch when a new one starts.
 
-- The Linux `test` check requires both Linux jobs. Unit tests for the core
-  and GUI and warnings-as-errors Clippy run on one runner. The integration
-  and doc tests run in parallel on a second runner. Each job lists its test
-  counts and timings. Use the job logs or the **workspace-diagnostics**
-  artifact for compiler errors, test failures and Clippy output.
+- The Linux `test` check requires both Linux jobs, which run side by side.
+  **Linux tests** builds every test target once and runs them all with
+  [cargo-nextest](https://nexte.st) (profile `ci` in
+  [`.config/nextest.toml`](../../.config/nextest.toml)): each test in its own
+  process, all binaries at once, a test still running after five minutes is
+  stopped, and failures do not stop the others. The doc tests run after it
+  with `cargo test --doc` (nextest does not run them). **Linux clippy** runs
+  warnings-as-errors Clippy. The tests job's summary lists the counts per
+  crate and the 15 slowest tests, from nextest's JUnit file. Use the job logs
+  or the **workspace-diagnostics** artifact (`build.log`, `tests.log`,
+  `junit.xml`, `doc-tests.log`, `clippy.log`) for compiler errors, test
+  failures and Clippy output.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
@@ -28,14 +35,19 @@ runs for the same PR or branch when a new one starts.
   golden change in the commit and review its diff as described in
   [AGENTS.md](../../AGENTS.md).
 
-Rust caches are isolated by runner, toolchain and profile. Linux screenshots
-and extended fuzz share the release dependency cache. The workspace and
-native jobs disable incremental compilation and use line-table debug info to
-reduce build and cache size while retaining source locations for backtraces.
-The Linux workspace uses optimization level 1 to speed up compute-heavy
-tests while retaining debug assertions and overflow checks.
-For a focused local loop, run `cargo test --locked -p putiacnc-core`,
-`cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test integration golden::`.
+Rust caches are isolated by runner, toolchain and job. Only pushes to `main`
+save them; a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
+limit and evict each other (the Linux tests cache is about 0.6 GB). Linux
+screenshots and extended fuzz share the release dependency cache. The build
+profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
+for the workspace, line-table debug info, none for dependencies), the same
+locally and in CI; CI only adds `CARGO_INCREMENTAL=0`. Windows links debug
+builds with rust-lld ([`.cargo/config.toml`](../../.cargo/config.toml));
+`release.yml` keeps `link.exe`. The measurements behind these choices are in
+[`docs/devlog/build-speed/`](../../docs/devlog/build-speed/README.md).
+For a focused local loop (and the expected times), see "Narrower loops" in
+[AGENTS.md](../../AGENTS.md); `cargo nextest run` uses the same
+[`.config/nextest.toml`](../../.config/nextest.toml) locally.
 For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
 [`docs/engineering/rust-standards.md`](../../docs/engineering/rust-standards.md) and
 [`docs/engineering/testing-and-performance.md`](../../docs/engineering/testing-and-performance.md).

@@ -46,13 +46,14 @@ jobs:
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
   linux:
-    name: Linux ${{ matrix.suite }} tests
+    # One runner builds every test target once and runs them all with nextest; Clippy runs beside it on its own runner.
+    name: Linux ${{ matrix.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        suite: [unit, integration]
+        suite: [tests, clippy]
     defaults:
       run:
         shell: bash
@@ -60,46 +61,66 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: System libraries for the window (in the background)
+        # The build needs them only when it reaches the GUI's crates; the toolchain and cache steps run meanwhile.
+        run: |
+          nohup bash .github/ci/install-linux-deps.sh > "$RUNNER_TEMP/apt.log" 2>&1 &
+          printf 'APT_PID=%s\n' "$!" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: ${{ matrix.suite == 'clippy' && 'clippy' || '' }}
+      - uses: taiki-e/install-action@v2
+        if: matrix.suite == 'tests'
+        with:
+          tool: cargo-nextest
       - uses: Swatinem/rust-cache@v2
         with:
-          # Reuse the cache key from the former single Linux job.
-          shared-key: workspace-tests-test
+          shared-key: workspace-${{ matrix.suite }}
           cache-bin: false
-          save-if: ${{ matrix.suite == 'unit' }}
-      - name: System libraries for the window
-        if: matrix.suite == 'unit'
-        run: bash .github/ci/install-linux-deps.sh
+          # Only main writes the cache; PRs restore main's, so they do not fill the 10 GB limit and evict each other.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Prepare diagnostics
         run: |
           diagnostics="$RUNNER_TEMP/workspace-diagnostics"
           mkdir -p "$diagnostics"
           printf 'DIAGNOSTICS=%s\n' "$diagnostics" >> "$GITHUB_ENV"
-      - name: Workspace unit tests
-        id: unit
-        if: matrix.suite == 'unit'
-        run: cargo test --locked --workspace --lib --bins --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/unit-tests.log"
-      - name: Workspace integration tests
-        id: integration
-        if: matrix.suite == 'integration'
-        run: cargo test --locked --workspace --test '*' --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/integration-tests.log"
+      - name: Wait for the system libraries
+        run: |
+          while kill -0 "$APT_PID" 2>/dev/null; do sleep 1; done
+          cat "$RUNNER_TEMP/apt.log" > "$DIAGNOSTICS/apt-${{ matrix.suite }}.log"
+          # The install's exit status is lost in the background: check that what it installs is there.
+          pkg-config --exists x11 xkbcommon wayland-client openssl || { tail -n 40 "$RUNNER_TEMP/apt.log"; exit 1; }
+      - name: Build the tests
+        id: build
+        if: matrix.suite == 'tests'
+        run: cargo nextest run --profile ci --locked --workspace --no-run 2>&1 | tee "$DIAGNOSTICS/build.log"
+      - name: Workspace tests
+        id: tests
+        if: ${{ matrix.suite == 'tests' && !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          status=0
+          cargo nextest run --profile ci --locked --workspace --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/tests.log" || status=$?
+          cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit.xml" 2>/dev/null || true
+          exit "$status"
       - name: Workspace doc tests
         id: doctests
-        if: ${{ !cancelled() && (steps.integration.outcome == 'success' || steps.integration.outcome == 'failure') }}
+        if: ${{ matrix.suite == 'tests' && !cancelled() && steps.build.outcome == 'success' }}
         run: cargo test --locked --workspace --doc 2>&1 | tee "$DIAGNOSTICS/doc-tests.log"
       - name: Clippy
         id: clippy
-        if: ${{ !cancelled() && (steps.unit.outcome == 'success' || steps.unit.outcome == 'failure') }}
+        if: matrix.suite == 'clippy'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee "$DIAGNOSTICS/clippy.log"
       - name: Summarize test results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.suite == 'tests' }}
         env:
-          TESTS_OUTCOME: ${{ matrix.suite == 'unit' && steps.unit.outcome || steps.integration.outcome }}
-          DOCTESTS_OUTCOME: ${{ matrix.suite == 'integration' && steps.doctests.outcome || '' }}
-          CLIPPY_OUTCOME: ${{ matrix.suite == 'unit' && steps.clippy.outcome || '' }}
-        run: python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/${{ matrix.suite }}-tests.log" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          DOCTESTS_OUTCOME: ${{ steps.doctests.outcome }}
+        run: python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/junit.xml" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarize Clippy
+        if: ${{ !cancelled() && matrix.suite == 'clippy' }}
+        env:
+          CLIPPY_OUTCOME: ${{ steps.clippy.outcome }}
+        run: printf '## Clippy\n\n- warnings as errors — **%s**\n' "$CLIPPY_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
       - name: Stage diagnostic logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -148,7 +169,7 @@ jobs:
           LINUX_RESULT: ${{ needs.linux.result }}
         run: |
           if [[ $LINUX_RESULT != success ]]; then
-            echo "::error::Linux unit or integration checks concluded with $LINUX_RESULT. See the Linux jobs for details."
+            echo "::error::Linux tests or Clippy concluded with $LINUX_RESULT. See the Linux jobs for details."
             exit 1
           fi
 
@@ -182,11 +203,16 @@ jobs:
         with:
           key: native-smoke
           cache-bin: false
-      - name: Build the CLI and desktop app
-        run: cargo build --locked --workspace --bin putia-gcode --bin putiacnc
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the CLI, the desktop app and the smoke tests
+        # One build for the three test steps below, so each of them only runs.
+        run: |
+          cargo build --locked --workspace --bin putia-gcode --bin putiacnc
+          cargo test --locked --workspace --lib --bins --test integration --no-run
       - name: CLI smoke
         id: cli
-        run: cargo test --locked -p putiacnc-core --test integration cli::
+        run: |
+          cargo test --locked -p putiacnc-core --test integration cli::
       - name: Headless GUI and CLI export walkthrough
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |

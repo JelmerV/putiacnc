@@ -1,0 +1,18 @@
+# cargo-nextest settings. CI runs `cargo nextest run --profile ci`; plain `cargo test` keeps working and ignores this file.
+# nextest runs every test in its own process, all binaries at once, so the slowest test (not the slowest binary) sets the time.
+# It does not run doc tests: CI runs `cargo test --doc` beside it.
+
+[profile.default]
+# Name a test that runs past a minute; stop one that runs past ten.
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[profile.ci]
+fail-fast = false
+# A hung test is stopped after five minutes instead of holding the job to its timeout.
+slow-timeout = { period = "60s", terminate-after = 5 }
+failure-output = "immediate-final"
+final-status-level = "slow"
+
+[profile.ci.junit]
+# target/nextest/ci/junit.xml: read by .github/ci/summarize-tests.py for the run summary and the slowest tests.
+path = "junit.xml"
