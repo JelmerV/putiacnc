@@ -56,22 +56,32 @@ pub fn mirror_placement(inst: &mut PartInstance, left_right: bool, c: f64) {
     }
 }
 
+#[inline]
+fn reverse_pairs_in_place(pts: &mut Vec<i64>) {
+    let n = pts.len() / 2;
+    pts.truncate(n * 2);
+    pts.as_chunks_mut::<2>().0.reverse();
+}
+
 /// A shape of a Part as the instance places it on the stock. A mirrored instance reverses the point order of every closed shape
 /// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. The start
 /// point is measured again on the placed shape. Circles and drill points stay what they are; rectangles and ellipses only under a
 /// whole number of quarter turns. The id, groups and live array are the caller's to set.
 pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
-    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f)).map(|p| to_world(inst, p));
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let to_w = |p: [f64; 2]| {
+        let x = if inst.mirror { -p[0] } else { p[0] };
+        [inst.x + x * c - p[1] * s, inst.y + x * s + p[1] * c]
+    };
+    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f)).map(to_w);
     let mut o = l.clone();
-    for c in o.pts.chunks_exact_mut(2) {
-        let w = to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
-        c[0] = to_i(w[0]);
-        c[1] = to_i(w[1]);
+    for pt in o.pts.chunks_exact_mut(2) {
+        let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
+        pt[0] = to_i(w[0]);
+        pt[1] = to_i(w[1]);
     }
     if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        let mut v: Vec<[i64; 2]> = o.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-        v.reverse();
-        o.pts = v.into_iter().flatten().collect();
+        reverse_pairs_in_place(&mut o.pts);
     }
     if let Some(p) = start { o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start); }
     if !quarter_turn(inst.rot_deg) { o.rc = None; o.el = None; }
@@ -90,8 +100,24 @@ pub fn instance(d: &ProjectData, id: u64) -> Option<&PartInstance> { d.instances
 /// The bounding box (mm) of an instance's shapes on the stock.
 pub fn part_bbox(d: &ProjectData, inst: &PartInstance) -> Option<[f64; 4]> {
     let p = part_of(d, inst)?;
-    let placed: Vec<LoopData> = p.loops.iter().map(|l| shape_world(inst, l)).collect();
-    shapes::bbox_many(placed.iter())
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let mut any = false;
+    let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+    for l in &p.loops {
+        for pt in l.pts.chunks_exact(2) {
+            let lx = pt[0] as f64 / S;
+            let ly = pt[1] as f64 / S;
+            let x = if inst.mirror { -lx } else { lx };
+            let wx = to_i(inst.x + x * c - ly * s);
+            let wy = to_i(inst.y + x * s + ly * c);
+            x0 = x0.min(wx);
+            x1 = x1.max(wx);
+            y0 = y0.min(wy);
+            y1 = y1.max(wy);
+            any = true;
+        }
+    }
+    any.then_some([x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S])
 }
 
 fn bbox_of_instances(d: &ProjectData, ids: &BTreeSet<u64>) -> Option<[f64; 4]> {
@@ -392,17 +418,22 @@ pub fn instances_in_box(d: &ProjectData, r: [f64; 4], touch: bool) -> Vec<u64> {
 
 /// The inverse of [`shape_world`]: a shape placed by `inst` brought back into the Part's own coordinates.
 pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
-    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f)).map(|p| to_local(inst, p));
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let to_l = |w: [f64; 2]| {
+        let (dx, dy) = (w[0] - inst.x, w[1] - inst.y);
+        let x = dx * c + dy * s;
+        let y = -dx * s + dy * c;
+        [if inst.mirror { -x } else { x }, y]
+    };
+    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f)).map(to_l);
     let mut o = l.clone();
-    for c in o.pts.chunks_exact_mut(2) {
-        let w = to_local(inst, [c[0] as f64 / S, c[1] as f64 / S]);
-        c[0] = to_i(w[0]);
-        c[1] = to_i(w[1]);
+    for pt in o.pts.chunks_exact_mut(2) {
+        let w = to_l([pt[0] as f64 / S, pt[1] as f64 / S]);
+        pt[0] = to_i(w[0]);
+        pt[1] = to_i(w[1]);
     }
     if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        let mut v: Vec<[i64; 2]> = o.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-        v.reverse();
-        o.pts = v.into_iter().flatten().collect();
+        reverse_pairs_in_place(&mut o.pts);
     }
     if let Some(p) = start { o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start); }
     if !quarter_turn(inst.rot_deg) { o.rc = None; o.el = None; }
@@ -488,16 +519,119 @@ pub fn session_ghosts(main: &ProjectData, inst: u64, sub: &ProjectData) -> Vec<L
 
 // ---------- Part features in the Operations step ----------
 
+/// Conservative world-space AABB for a Part's local bounding box under `inst`, padded by 0.002 mm
+/// to strictly enclose 1/1000 mm integer rounding in `shape_world`.
+fn inst_world_aabb(inst: &PartInstance, local_bb: [f64; 4]) -> [f64; 4] {
+    let (s, c) = inst.rot_deg.to_radians().sin_cos();
+    let corners = [
+        [local_bb[0], local_bb[1]],
+        [local_bb[2], local_bb[1]],
+        [local_bb[2], local_bb[3]],
+        [local_bb[0], local_bb[3]],
+    ];
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for [lx, ly] in corners {
+        let x = if inst.mirror { -lx } else { lx };
+        let wx = inst.x + x * c - ly * s;
+        let wy = inst.y + x * s + ly * c;
+        x0 = x0.min(wx);
+        x1 = x1.max(wx);
+        y0 = y0.min(wy);
+        y1 = y1.max(wy);
+    }
+    [x0 - 0.002, y0 - 0.002, x1 + 0.002, y1 + 0.002]
+}
+
+#[inline]
+fn point_to_aabb_dist_sq(p: [f64; 2], b: [f64; 4]) -> f64 {
+    let dx = if p[0] < b[0] { b[0] - p[0] } else if p[0] > b[2] { p[0] - b[2] } else { 0.0 };
+    let dy = if p[1] < b[1] { b[1] - p[1] } else if p[1] > b[3] { p[1] - b[3] } else { 0.0 };
+    dx * dx + dy * dy
+}
+
 /// The feature under the point `p` (mm), within `tol`: the Part shape's id and the instance it was picked on, from what is drawn
 /// (`expand::for_display`). A live-array copy of an instance picks on its original.
 pub fn pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64, u64)> {
-    if d.instances.is_empty() { return None; }
-    let shown = crate::expand::for_display(d);
-    let keep: Vec<usize> = shown.refs.iter().enumerate().filter(|(_, r)| r.instance.is_some()).map(|(k, _)| k).collect();
-    let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
-    let hit = shapes::pick_where(&loops, p, tol, |_| true)?;
-    let r = &shown.refs[keep[hit]];
-    Some((r.shape, r.instance?))
+    if d.instances.is_empty() || !p[0].is_finite() || !p[1].is_finite() { return None; }
+    let local_bbs: Vec<(u64, Option<[f64; 4]>)> = d
+        .parts
+        .iter()
+        .map(|part| {
+            let bb = shapes::bbox_many(part.loops.iter().filter(|l| !d.shape_hidden(l)));
+            (part.id, bb)
+        })
+        .collect();
+    let part_local_bb = |pid: u64| local_bbs.iter().find(|(id, _)| *id == pid).and_then(|(_, b)| *b);
+
+    let arrayed;
+    let placed: Vec<(&PartInstance, &PartDef, [f64; 4])> = if d.arrays.is_empty() {
+        d.instances
+            .iter()
+            .filter(|i| !i.hide)
+            .filter_map(|i| {
+                let part = part_of(d, i)?;
+                let lbb = part_local_bb(part.id)?;
+                Some((i, part, inst_world_aabb(i, lbb)))
+            })
+            .collect()
+    } else {
+        arrayed = crate::expand::placements(d);
+        arrayed
+            .iter()
+            .filter(|(i, _)| !i.hide)
+            .filter_map(|(i, _)| {
+                let part = part_of(d, i)?;
+                let lbb = part_local_bb(part.id)?;
+                Some((i, part, inst_world_aabb(i, lbb)))
+            })
+            .collect()
+    };
+    if placed.is_empty() { return None; }
+
+    let prune_tol = tol.is_finite() && p[0].abs().max(p[1].abs()) < 1e100;
+    let mut best_edge: Option<(u64, u64, f64)> = None;
+    if !(prune_tol && tol < 0.0) {
+        for &(inst, part, wb) in &placed {
+            if prune_tol {
+                let limit = best_edge.map_or(tol, |(_, _, bd)| bd);
+                if point_to_aabb_dist_sq(p, wb) > limit * limit + 1e-9 {
+                    continue;
+                }
+            }
+            for pl in part.loops.iter().filter(|l| !d.shape_hidden(l)) {
+                let w = shape_world(inst, pl);
+                let dist = shapes::dist_to_loop(&w, p);
+                if dist <= tol && best_edge.is_none_or(|(_, _, bd)| dist < bd) {
+                    best_edge = Some((pl.id, inst.id, dist));
+                }
+            }
+        }
+    }
+    if let Some((shape_id, inst_id, _)) = best_edge {
+        return Some((shape_id, inst_id));
+    }
+
+    let mut best_inner: Option<(u64, u64, f64)> = None;
+    for &(inst, part, wb) in &placed {
+        if p[0] < wb[0] || p[0] > wb[2] || p[1] < wb[1] || p[1] > wb[3] {
+            continue;
+        }
+        for pl in part.loops.iter().filter(|l| l.closed() && !d.shape_hidden(l)) {
+            let w = shape_world(inst, pl);
+            let Some(b) = shapes::bbox(&w) else { continue };
+            if p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3] {
+                continue;
+            }
+            let area = (b[2] - b[0]) * (b[3] - b[1]);
+            if best_inner.is_some_and(|(_, _, a)| area >= a) {
+                continue;
+            }
+            if shapes::point_in_loop(&w, p) {
+                best_inner = Some((pl.id, inst.id, area));
+            }
+        }
+    }
+    best_inner.map(|(shape_id, inst_id, _)| (shape_id, inst_id))
 }
 
 /// The features (Part shape ids) placed inside (or, with `touch`, touching) the box `r` on any shown instance.
