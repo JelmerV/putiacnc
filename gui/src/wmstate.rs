@@ -42,10 +42,13 @@ pub fn find(frame: &eframe::Frame) {
 /// its full-screen size saved as its normal size.
 pub fn apply(raw: &mut egui::RawInput) {
     let m = STATE.with(|s| {
-        let mut s = s.borrow_mut();
+        // only the X11 connection updates the state; elsewhere it is read as the window last reported it
         #[cfg(target_os = "linux")]
-        if let Some(now) = s.x.as_ref().and_then(|c| c.maximized()) { s.maximized = Some(now); }
-        s.maximized
+        {
+            let mut s = s.borrow_mut();
+            if let Some(now) = s.x.as_ref().and_then(|c| c.maximized()) { s.maximized = Some(now); }
+        }
+        s.borrow().maximized
     });
     let Some(m) = m else { return };
     if let Some(v) = raw.viewports.get_mut(&raw.viewport_id) { v.maximized = Some(m); }
