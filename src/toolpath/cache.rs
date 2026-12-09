@@ -709,7 +709,8 @@ mod tests {
         let mut with = base.clone();
         with.clamps.push(Clamp { x: -30.0, y: 0.0, w: 20.0, h: 20.0, height: 15.0 });
         let kc = all(&with, &known);
-        let clamp_edits: [(&str, fn(&mut Clamp)); 5] = [("x", |c| c.x += 1.0), ("y", |c| c.y += 1.0), ("w", |c| c.w += 1.0), ("h", |c| c.h += 1.0), ("height", |c| c.height += 1.0)];
+        type ClampEdit = (&'static str, fn(&mut Clamp));
+        let clamp_edits: [ClampEdit; 5] = [("x", |c| c.x += 1.0), ("y", |c| c.y += 1.0), ("w", |c| c.w += 1.0), ("h", |c| c.h += 1.0), ("height", |c| c.height += 1.0)];
         for (what, f) in clamp_edits {
             let mut d = with.clone();
             f(&mut d.clamps[0]);
