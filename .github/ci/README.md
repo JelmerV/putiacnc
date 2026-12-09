@@ -36,6 +36,16 @@ The Linux workspace uses optimization level 1 to speed up compute-heavy
 tests while retaining debug assertions and overflow checks.
 For a focused local loop, run `cargo test --locked -p putiacnc-core`,
 `cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
+For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
+[`docs/engineering/rust-standards.md`](../../docs/engineering/rust-standards.md) and
+[`docs/engineering/testing-and-performance.md`](../../docs/engineering/testing-and-performance.md).
+
+### Reproducible local benchmarks
+
+```sh
+cargo run --locked --release --example bench_baseline -- --runs 5 --json /tmp/bench-baseline.json
+cargo test --locked --release -p putiacnc-gui perf:: -- --nocapture
+```
 
 Push to an open PR to start the checks automatically, or dispatch them for a
 pushed branch. Find your branch and commit in the run list, then use its run ID

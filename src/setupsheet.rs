@@ -77,9 +77,8 @@ fn diagram(data: &ProjectData) -> String {
         let tag = if l.closed() { "polygon" } else { "polyline" };
         s += &format!("<{tag} points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", path.join(" "));
     }
-    // the work zero: a cross with a ring, labelled
-    let (zx, zy) = match st.zr.as_str() { "lr" | "ur" => (w, 0.0), "c" => (w / 2.0, 0.0), _ => (0.0, 0.0) };
-    let zy = match st.zr.as_str() { "ul" | "ur" => h, "c" => h / 2.0, _ => zy };
+    // the work zero: a cross with a ring, labelled (placed on the clamped display box so sub-1mm stock still draws cleanly)
+    let (zx, zy) = st.work_zero_xy_for(w, h);
     let (cx, cy) = (zx, h - zy);
     let r = w.max(h) * 0.025;
     s += &format!("<g stroke=\"#d1453b\" stroke-width=\"{sw}\" fill=\"none\"><circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r}\"/><line x1=\"{}\" y1=\"{cy}\" x2=\"{}\" y2=\"{cy}\"/><line x1=\"{cx}\" y1=\"{}\" x2=\"{cx}\" y2=\"{}\"/></g>", cx - r * 1.6, cx + r * 1.6, cy - r * 1.6, cy + r * 1.6);
@@ -295,5 +294,56 @@ mod tests {
         let parts = generate_parts(&f.data, Units::Metric).unwrap();
         let s = html(&f.data, &parts, Units::Metric, &SheetInfo { version: "0".into() }, "t");
         assert!(s.contains("air cut: nothing is cut") && s.contains("Vacuum the chips"));
+    }
+
+    #[test]
+    fn diagram_work_zero_handles_all_modes_and_small_stock_clamping() {
+        let mut f = shapes::blank_project();
+        // Normal stock (200 x 150): diagram origin matches physical coordinates (SVG Y is inverted: cy = h - zy).
+        f.data.stock.w = 200.0;
+        f.data.stock.h = 150.0;
+        for (zr, want_cx, want_cy) in [
+            ("ll", 0.0, 150.0),
+            ("lr", 200.0, 150.0),
+            ("ul", 0.0, 0.0),
+            ("ur", 200.0, 0.0),
+            ("c", 100.0, 75.0),
+            ("", 0.0, 150.0),
+            ("unknown", 0.0, 150.0),
+        ] {
+            f.data.stock.zr = zr.into();
+            let svg = diagram(&f.data);
+            let want = format!("<circle cx=\"{want_cx}\" cy=\"{want_cy}\"");
+            assert!(svg.contains(&want), "normal stock mode {zr:?}: missing {want} in {svg}");
+        }
+
+        // Small stock (< 1 mm): SVG display box clamps to (1.0, 1.0), and the origin marker tracks the clamped box
+        // while Stock::work_zero_xy() keeps physical coordinates unclamped.
+        for (sw, sh) in [(0.4, 0.2), (0.0, 0.0)] {
+            f.data.stock.w = sw;
+            f.data.stock.h = sh;
+            for (zr, want_cx, want_cy, phys_x, phys_y) in [
+                ("ll", 0.0, 1.0, 0.0, 0.0),
+                ("lr", 1.0, 1.0, sw, 0.0),
+                ("ul", 0.0, 0.0, 0.0, sh),
+                ("ur", 1.0, 0.0, sw, sh),
+                ("c", 0.5, 0.5, sw / 2.0, sh / 2.0),
+                ("", 0.0, 1.0, 0.0, 0.0),
+                ("unknown", 0.0, 1.0, 0.0, 0.0),
+            ] {
+                f.data.stock.zr = zr.into();
+                assert_eq!(
+                    f.data.stock.work_zero_xy(),
+                    (phys_x, phys_y),
+                    "physical work_zero_xy must stay unclamped for ({sw}, {sh}) mode {zr:?}"
+                );
+                let svg = diagram(&f.data);
+                let want = format!("<circle cx=\"{want_cx}\" cy=\"{want_cy}\"");
+                assert!(
+                    svg.contains(&want),
+                    "small stock ({sw}x{sh}) mode {zr:?}: missing clamped marker {want} in {svg}"
+                );
+            }
+        }
     }
 }

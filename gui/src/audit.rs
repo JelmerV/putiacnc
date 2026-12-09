@@ -410,7 +410,7 @@ fn cards_in_one_language() {
     let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else { return };
     putiacnc_core::i18n::set_language(&code);
     let mut problems = vec![];
-    for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
+    for kind in putiacnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
         for state in 0..5 {
@@ -532,7 +532,7 @@ fn survey_of_number_fields() {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches; setup(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Relief, putiacnc_core::opkind::OpKind::Photo, putiacnc_core::opkind::OpKind::Draw] {
+            for kind in putiacnc_core::opkind::OpKind::ALL {
                 let mut a = project(); a.ui.disp_in = inches; a.ui.frac_in = inches;
                 a.edit(None, |d| {
                     let id = |shape: &str| d.tools.iter().find(|t| t.shape == shape).map(|t| t.id.clone());

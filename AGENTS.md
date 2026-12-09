@@ -60,6 +60,11 @@ Doc tests and Clippy also run in the workflow, and all of these checks must pass
 - Phases of a sprint land in order, each only when the gate its spec gives passes.
 - Each sprint has its own folder in `docs/devlog/`, and each phase of it writes its log there as a new file (the post-processor
   and machine work: `docs/devlog/post-processors-and-machines/`; conventions in `docs/devlog/README.md`).
+- **Rust standards & verification policy.** Follow [`docs/engineering/rust-standards.md`](docs/engineering/rust-standards.md)
+  (standard `rustfmt` on new/refactored files, narrow visibility, no new production `.unwrap()`/`.expect()` or blanket
+  lint allows, `Document` as sole writer, no new `&mut App` allowlist growth, justified dependencies with `rhai` pinned)
+  and [`docs/engineering/testing-and-performance.md`](docs/engineering/testing-and-performance.md) (exact-SHA integration
+  gates, golden immutability, reproducible `--release` benchmarks, and PR evidence checklist).
 
 ## Testing like the end user
 

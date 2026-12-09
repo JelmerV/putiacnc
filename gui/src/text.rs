@@ -536,8 +536,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     // text starts at the XY zero until a position is clicked or typed
     if app.tools.text.pos.is_none() {
-        let st = &app.doc.data().stock;
-        app.tools.text.pos = Some([match st.zr.as_str() { "lr" | "ur" => st.w, "c" => st.w / 2.0, _ => 0.0 }, match st.zr.as_str() { "ul" | "ur" => st.h, "c" => st.h / 2.0, _ => 0.0 }]);
+        let (zx, zy) = app.doc.data().stock.work_zero_xy();
+        app.tools.text.pos = Some([zx, zy]);
     }
     app.tools.text.refresh();
     let stock = app.doc.data().stock.clone();
@@ -558,8 +558,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         let te = ui.add(egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
         ui.add_space(6.0);
-        let st = &stock;
-        let (zx, zy) = (match st.zr.as_str() { "lr" | "ur" => st.w, "c" => st.w / 2.0, _ => 0.0 }, match st.zr.as_str() { "ul" | "ur" => st.h, "c" => st.h / 2.0, _ => 0.0 });
+        let (zx, zy) = stock.work_zero_xy();
         // one label column width for the whole dialog, so every field lines up whichever section it is in
         let lw = [tr("Font"), tr("Height"), tr("Align"), tr("Letters"), tr("Words"), tr("Layout"), tr("Width"), tr("Radius"), tr("Position"), tr("Start"), tr("Angle"), tr("Shadow")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         // the things set every time stay in view: font, height, alignment

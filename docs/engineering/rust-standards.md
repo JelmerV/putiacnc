@@ -1,0 +1,42 @@
+# Rust Engineering Standards
+
+Concise, enforceable standards for `putiacnc-core` and `putiacnc-gui`. For system architecture see [`ARCHITECTURE.md`](../../ARCHITECTURE.md); for test workflows and benchmarks see [`testing-and-performance.md`](testing-and-performance.md).
+
+## 1. Formatting and toolchain
+
+- **Formatter:** Standard `rustfmt` (default Rust 2021 settings, no custom style overrides unless justified). All newly added files and refactored modules must be `rustfmt`-clean. Global workspace enforcement (`cargo fmt --all -- --check` in CI) is gated by the R0.3 formatting boundary once active overlapping branches (`vcarve-opt`) land or rebase.
+- **MSRV and CI toolchain:** `rust-version = "1.89"` is declared in `Cargo.toml` and `gui/Cargo.toml`. Linux and Windows CI run `stable`; manual macOS native smoke pins `1.99.1` while `objc2 0.4` remains incompatible with newer toolchains on macOS. Update `rust-version` only intentionally and verify CI/packaging together.
+- **Locked builds:** Always run CI-equivalent checks with `--locked` so `Cargo.lock` stays authoritative.
+
+## 2. Module boundaries and visibility
+
+- **Core decides; GUI displays and edits.** Any rule that affects G-code, geometry, tool numbers, post behaviour, selection semantics, or validation belongs in `putiacnc-core` with unit/integration tests.
+- **Narrow visibility by default:** Prefer private items, `pub(super)`, and `pub(crate)`. Expose `pub` items only when consumed across crate boundaries (`putiacnc-gui`, CLI binaries, integration tests) or part of an intentional core API.
+- **Document is the sole writer:** Never expose `&mut ProjectData`, `&mut ProjectFile`, or an unrestricted mutation closure from `src/document.rs` (enforced by `tests/document_lint.rs`).
+- **Independent verification boundary:** `verify`, `replay`, `crosscheck`, and `moves` must never import or call `toolpath` or `post` (enforced by `tests/independence.rs`). Do not share number parsers, coordinate helpers, or post logic across this boundary.
+- **Single authorities:** Keep one settings catalogue (`src/opkind.rs`), one action catalogue (`gui/src/app/actions.rs`), one expansion stage (`src/expand.rs`), and one thread launcher (`gui/src/jobs.rs`). Architectural lints (`tests/opkind_cards.rs`, `gui/src/app_lint.rs`, `gui/src/disabled_lint.rs`) enforce these invariants.
+- **Shrinking `&mut App` surface:** Pass narrow borrowed/mutable slices of `App` (`Document`, `CanvasState`, `UiState`, etc.) to child modules rather than adding new `&mut App` functions to `gui/src/app_lint.rs::mut_app_functions_allowlist`.
+- **File and function size:** Large files and functions are a review signal to inspect cohesion and testability, not an arbitrary CI line-count cutoff. Split by clear responsibility, not by scattering tiny wrappers.
+
+## 3. Error handling, safety, and lints
+
+- **No production panics:** Workspace crate roots enforce `#![deny(clippy::unwrap_used, clippy::expect_used)]`, while `clippy.toml` permits `.unwrap()`/`.expect()` in tests.
+  - Do not add new `#[allow(clippy::unwrap_used)]` or `#[allow(clippy::expect_used)]` exemptions.
+  - The legacy module-level `#[allow(clippy::unwrap_used)]` on `src/toolpath` is slated for incremental removal (8 production `.unwrap()` calls remain at baseline `0cf87c4`).
+  - Use `Result`/`Option` combinators, explicit error types, or safe fallbacks (`unwrap_or*`).
+- **Local, documented Clippy allows only:** Never add blanket crate-wide lint suppressions. Keep existing `#[allow(clippy::too_many_arguments)]` local and commented where justified, and prefer small parameter structs over adding new `too_many_arguments` allows.
+- **Geometry loops:** Existing index-based geometry loops over flat coordinate slices (`chunks_exact(2)`, parallel arrays) may stay when clearer and measurably safe; do not rewrite them solely to satisfy pedantic lints.
+- **`unsafe`:** Keep `unsafe` strictly confined to required FFI/graphics boundaries (currently 3 OpenGL `glow` blocks in `gui/src/about.rs` and `gui/src/view3d.rs`). Every `unsafe` block must document its safety invariant. Never introduce `unsafe` for optimization without measured need and review.
+
+## 4. Ownership, naming, and domain semantics
+
+- **Express units and frames in names:** Make millimetres (`_mm`), inches (`_in`), radians/degrees (`_rad`/`_deg`), screen pixels (`_px`), and coordinate frames (stock vs part-local vs work-zero) explicit in field/parameter names or types.
+- **Intentional borrowing:** Avoid cloning `ProjectData`, `Output`, relief height maps, or large geometry buffers solely to satisfy the borrow checker. Reuse `Arc` snapshots and borrowed slices.
+- **Fail closed:** Reject invalid geometry, unsupported settings, unknown operation kinds, and broken posts explicitly rather than substituting silent default cuts.
+- **No legacy readers and no browser-parity requirement:** Follow `AGENTS.md` — do not add converters for pre-v0.8.0 settings/formats. When touching code with stale comments that imply browser-app parity is a requirement, update the comment to state the actual numerical/machining invariant without changing numerical behavior.
+
+## 5. Dependencies
+
+- **Justify every dependency:** Do not add new crates when `std` or existing workspace dependencies suffice. Check license compatibility (`GPL-3.0-or-later`), maintenance health, transitive footprint, and platform support (Linux, Windows, macOS).
+- **Sandbox-sensitive pins:** `rhai = "=1.27.0"` is pinned intentionally so AST validation and post-processor sandbox invariants are audited before any upgrade. Never bump it casually.
+- **No speculative abstractions:** Extract traits, registries, or crates only for concrete, tested consumers and proven dependency boundaries.

@@ -5,7 +5,6 @@ use crate::app::{fmt_time, Action, App, ExportTab, Level, Step};
 use eframe::egui::{self, Color32, Ui};
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
-use putiacnc_core::shapes;
 mod menu;
 mod bottom;
 mod dialogs;
