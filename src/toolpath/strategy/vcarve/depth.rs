@@ -157,8 +157,16 @@ fn extract_variable_rough_levels(
             if active {
                 let ru = rough_depth(du, level, pass_depth);
                 let rv = rough_depth(dv, level, pass_depth);
-                let prev_u = if level == 1 { 0.0 } else { rough_depth(du, level - 1, pass_depth) };
-                let prev_v = if level == 1 { 0.0 } else { rough_depth(dv, level - 1, pass_depth) };
+                let prev_u = if level == 1 {
+                    0.0
+                } else {
+                    rough_depth(du, level - 1, pass_depth)
+                };
+                let prev_v = if level == 1 {
+                    0.0
+                } else {
+                    rough_depth(dv, level - 1, pass_depth)
+                };
                 if ru > prev_u + pass_depth + EPS || rv > prev_v + pass_depth + EPS {
                     return Ok(None);
                 }
@@ -202,9 +210,21 @@ fn extract_variable_rough_levels(
         let mut seen_edges: std::collections::HashSet<([i64; 3], [i64; 3])> =
             std::collections::HashSet::new();
         let edge_key = |a: [f64; 3], b: [f64; 3]| -> ([i64; 3], [i64; 3]) {
-            let qa = [(a[0] * 1e5).round() as i64, (a[1] * 1e5).round() as i64, (a[2] * 1e5).round() as i64];
-            let qb = [(b[0] * 1e5).round() as i64, (b[1] * 1e5).round() as i64, (b[2] * 1e5).round() as i64];
-            if qa <= qb { (qa, qb) } else { (qb, qa) }
+            let qa = [
+                (a[0] * 1e5).round() as i64,
+                (a[1] * 1e5).round() as i64,
+                (a[2] * 1e5).round() as i64,
+            ];
+            let qb = [
+                (b[0] * 1e5).round() as i64,
+                (b[1] * 1e5).round() as i64,
+                (b[2] * 1e5).round() as i64,
+            ];
+            if qa <= qb {
+                (qa, qb)
+            } else {
+                (qb, qa)
+            }
         };
 
         let mut level_paths = Vec::with_capacity(runs.len());
@@ -214,24 +234,31 @@ fn extract_variable_rough_levels(
             }
             let closed_run = is_closed && same_pt(pts[0], *pts.last().unwrap());
             let slice = if closed_run {
-                if pts.windows(2).all(|w| seen_edges.contains(&edge_key(w[0], w[1]))) {
+                if pts
+                    .windows(2)
+                    .all(|w| seen_edges.contains(&edge_key(w[0], w[1])))
+                {
                     continue;
                 }
                 &pts[..]
             } else {
                 let mut start = 0usize;
                 let mut end = pts.len();
-                while end - start >= 2 && seen_edges.contains(&edge_key(pts[start], pts[start + 1])) {
+                while end - start >= 2 && seen_edges.contains(&edge_key(pts[start], pts[start + 1]))
+                {
                     start += 1;
                 }
-                while end - start >= 2 && seen_edges.contains(&edge_key(pts[end - 2], pts[end - 1])) {
+                while end - start >= 2 && seen_edges.contains(&edge_key(pts[end - 2], pts[end - 1]))
+                {
                     end -= 1;
                 }
                 if end - start < 2 {
                     continue;
                 }
                 let s = &pts[start..end];
-                if s.windows(2).all(|w| seen_edges.contains(&edge_key(w[0], w[1]))) {
+                if s.windows(2)
+                    .all(|w| seen_edges.contains(&edge_key(w[0], w[1])))
+                {
                     continue;
                 }
                 s
@@ -243,7 +270,13 @@ fn extract_variable_rough_levels(
             let is_closed_final = is_closed && same_pt(final_pts[0], *final_pts.last().unwrap());
             let rev = !is_closed_final;
             let seg_kinds = vec![SegmentKind::Roughing; final_pts.len().saturating_sub(1)];
-            level_paths.push(VPath::with_provenance(final_pts, seg_kinds, vp.role, Stage::VRough(level), rev));
+            level_paths.push(VPath::with_provenance(
+                final_pts,
+                seg_kinds,
+                vp.role,
+                Stage::VRough(level),
+                rev,
+            ));
         }
         per_level.push(level_paths);
     }
@@ -269,7 +302,11 @@ fn conservative_capped_rough_levels(vp: &VPath, levels: usize) -> Vec<VPath> {
     (1..=levels)
         .map(|level| {
             let cap_z = -d_max * level as f64 / total_passes as f64;
-            let pts: CutPath = vp.points.iter().map(|&[x, y, z]| [x, y, z.max(cap_z)]).collect();
+            let pts: CutPath = vp
+                .points
+                .iter()
+                .map(|&[x, y, z]| [x, y, z.max(cap_z)])
+                .collect();
             let seg_kinds: Vec<SegmentKind> = vp
                 .seg_kinds
                 .iter()
@@ -288,7 +325,9 @@ fn checked_rough_levels(d_max: f64, pass_depth: f64) -> Result<usize, GenError> 
         return Ok(0);
     }
     if !(pass_depth.is_finite() && pass_depth > 0.0) {
-        return Err(GenError::Failed("V-carve pass depth must be positive and finite.".into()));
+        return Err(GenError::Failed(
+            "V-carve pass depth must be positive and finite.".into(),
+        ));
     }
     let levels = ((d_max - pass_depth) / pass_depth - 1e-9).ceil().max(1.0) as usize;
     if levels > MAX_ROUGH_LEVELS {
@@ -336,7 +375,10 @@ pub(super) fn build_depth_plan(
                         rough_levels[lvl_idx].extend(lvl_paths.into_iter().map(StageTask::single));
                     }
                 } else {
-                    for (lvl_idx, capped) in conservative_capped_rough_levels(vp, levels).into_iter().enumerate() {
+                    for (lvl_idx, capped) in conservative_capped_rough_levels(vp, levels)
+                        .into_iter()
+                        .enumerate()
+                    {
                         rough_levels[lvl_idx].push(StageTask::single(capped));
                     }
                 }
@@ -368,7 +410,11 @@ pub(super) fn build_depth_plan(
         v_finish.push(StageTask::single(vp.clone()));
     }
 
-    Ok(DepthPlan { rough_levels, floor_finish, v_finish })
+    Ok(DepthPlan {
+        rough_levels,
+        floor_finish,
+        v_finish,
+    })
 }
 
 /// Emit all V-bit stages in normative Phase 2/3 order:
@@ -404,7 +450,9 @@ pub(super) fn emit_depth_plan(
     // bit-for-bit identical XY vertices (zero pass-to-pass lateral mismatch).
     let mut simplified_contours: Vec<VPath> = Vec::with_capacity(contour_paths.len());
     for vp in contour_paths {
-        simplified_contours.push(simplify_vpath(vp, boundary, geo, pass_depth, &simp_cfg, cancel)?);
+        simplified_contours.push(simplify_vpath(
+            vp, boundary, geo, pass_depth, &simp_cfg, cancel,
+        )?);
     }
     let mut plan = build_depth_plan(&simplified_contours, boundary, geo, pass_depth, cancel)?;
     let sharp = geo.cone && geo.rt == 0.0;
@@ -421,11 +469,14 @@ pub(super) fn emit_depth_plan(
                 plan.rough_levels.resize_with(levels, Vec::new);
             }
             let saved_lens: Vec<usize> = plan.rough_levels[..levels].iter().map(Vec::len).collect();
-            let mut graph_rough_ok = sharp && g.verify_final_axial_proof(levels, pass_depth, cancel)?;
+            let mut graph_rough_ok =
+                sharp && g.verify_final_axial_proof(levels, pass_depth, cancel)?;
             if graph_rough_ok {
                 for level in 1..=levels {
                     // Build, plan, and immediately drop each level's roughing subgraph (no multi-level retention).
-                    let Some(sub) = g.roughing_subgraph(level, pass_depth, boundary, geo, cancel)? else {
+                    let Some(sub) =
+                        g.roughing_subgraph(level, pass_depth, boundary, geo, cancel)?
+                    else {
                         graph_rough_ok = false;
                         break;
                     };
@@ -440,10 +491,16 @@ pub(super) fn emit_depth_plan(
                 }
                 for task in &finish_tasks {
                     let opt_caps = conservative_capped_rough_levels(&task.primary, levels);
-                    let alt_caps = task.alt.as_ref().map(|a| conservative_capped_rough_levels(a, levels));
+                    let alt_caps = task
+                        .alt
+                        .as_ref()
+                        .map(|a| conservative_capped_rough_levels(a, levels));
                     for lvl_idx in 0..levels {
                         let st = match &alt_caps {
-                            Some(ac) => StageTask::with_baseline(opt_caps[lvl_idx].clone(), ac[lvl_idx].clone()),
+                            Some(ac) => StageTask::with_baseline(
+                                opt_caps[lvl_idx].clone(),
+                                ac[lvl_idx].clone(),
+                            ),
                             None => StageTask::single(opt_caps[lvl_idx].clone()),
                         };
                         plan.rough_levels[lvl_idx].push(st);
@@ -468,10 +525,31 @@ pub(super) fn emit_depth_plan(
         }
         // Phase 6: bounded deterministic XYZ simplification on medial roughing tasks
         // (contour tasks were already simplified once at full target depth).
-        simplify_stage_tasks(&mut active_tasks, boundary, geo, pass_depth, &simp_cfg, true, cancel)?;
+        simplify_stage_tasks(
+            &mut active_tasks,
+            boundary,
+            geo,
+            pass_depth,
+            &simp_cfg,
+            true,
+            cancel,
+        )?;
         emit_stage_tasks(
-            b, &active_tasks, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
+            b,
+            &active_tasks,
+            boundary,
+            geo,
+            tool,
+            machine,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            &mut pass_counter,
+            had_prior_v_cut,
+            &obs,
+            stock,
+            cancel,
         )?;
         had_prior_v_cut = true;
     }
@@ -491,18 +569,52 @@ pub(super) fn emit_depth_plan(
             simplify_stage_tasks(cand, boundary, geo, pass_depth, &simp_cfg, false, cancel)?;
         }
         emit_best_multipass_candidate(
-            b, &floor_cands, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
+            b,
+            &floor_cands,
+            boundary,
+            geo,
+            tool,
+            machine,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            &mut pass_counter,
+            had_prior_v_cut,
+            &obs,
+            stock,
+            cancel,
         )?;
         had_prior_v_cut = true;
     }
 
     // Complete final variable-depth engraving and wall finish is NEVER omitted based on stock.
     if !plan.v_finish.is_empty() {
-        simplify_stage_tasks(&mut plan.v_finish, boundary, geo, pass_depth, &simp_cfg, true, cancel)?;
+        simplify_stage_tasks(
+            &mut plan.v_finish,
+            boundary,
+            geo,
+            pass_depth,
+            &simp_cfg,
+            true,
+            cancel,
+        )?;
         emit_stage_tasks(
-            b, &plan.v_finish, boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            &mut pass_counter, had_prior_v_cut, &obs, stock, cancel,
+            b,
+            &plan.v_finish,
+            boundary,
+            geo,
+            tool,
+            machine,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            &mut pass_counter,
+            had_prior_v_cut,
+            &obs,
+            stock,
+            cancel,
         )?;
     }
 
@@ -546,7 +658,12 @@ mod tests {
 
     fn big_safe_boundary() -> Boundary {
         let s = S as i64;
-        let rect: Path = vec![[-100 * s, -100 * s], [300 * s, -100 * s], [300 * s, 300 * s], [-100 * s, 300 * s]];
+        let rect: Path = vec![
+            [-100 * s, -100 * s],
+            [300 * s, -100 * s],
+            [300 * s, 300 * s],
+            [-100 * s, 300 * s],
+        ];
         Boundary::new(&[rect])
     }
 
@@ -556,28 +673,54 @@ mod tests {
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
         let vp = VPath::with_role(
-            vec![[0.0, 0.0, 0.0], [60.0, 0.0, -6.0], [80.0, 0.0, -6.0], [140.0, 0.0, 0.0]],
+            vec![
+                [0.0, 0.0, 0.0],
+                [60.0, 0.0, -6.0],
+                [80.0, 0.0, -6.0],
+                [140.0, 0.0, 0.0],
+            ],
             PathRole::Medial,
             true,
         );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
-        assert_eq!(plan.rough_levels.len(), 2, "6 mm depth with 2 mm stepdown needs 2 rough levels");
+        assert_eq!(
+            plan.rough_levels.len(),
+            2,
+            "6 mm depth with 2 mm stepdown needs 2 rough levels"
+        );
         assert!(plan.floor_finish.is_empty());
         assert_eq!(plan.v_finish.len(), 1);
         assert_eq!(plan.rough_levels[0].len(), 1);
         let r1 = &plan.rough_levels[0][0].primary.points;
-        assert!((r1[0][0] - 20.0).abs() < 1e-6 && r1[0][2].abs() < 1e-6, "r1 start: {:?}", r1[0]);
+        assert!(
+            (r1[0][0] - 20.0).abs() < 1e-6 && r1[0][2].abs() < 1e-6,
+            "r1 start: {:?}",
+            r1[0]
+        );
         assert!((r1.last().unwrap()[0] - 120.0).abs() < 1e-6 && r1.last().unwrap()[2].abs() < 1e-6);
         assert!(r1.iter().all(|p| p[2] >= -2.0 - 1e-9 && p[2] <= 1e-9));
         assert!(r1.iter().any(|p| (p[2] + 2.0).abs() < 1e-6));
         assert_eq!(plan.rough_levels[0][0].primary.stage, Stage::VRough(1));
-        assert!(plan.rough_levels[0][0].primary.seg_kinds.iter().all(|&k| k == SegmentKind::Roughing));
+        assert!(plan.rough_levels[0][0]
+            .primary
+            .seg_kinds
+            .iter()
+            .all(|&k| k == SegmentKind::Roughing));
 
         assert_eq!(plan.rough_levels[1].len(), 1);
         let r2 = &plan.rough_levels[1][0].primary.points;
-        assert!((r2[0][0] - 40.0).abs() < 1e-6 && (r2[0][2] + 2.0).abs() < 1e-6, "r2 start: {:?}", r2[0]);
-        assert!((r2.last().unwrap()[0] - 100.0).abs() < 1e-6 && (r2.last().unwrap()[2] + 2.0).abs() < 1e-6);
-        assert!(r2.iter().all(|p| p[2] >= -4.0 - 1e-9 && p[2] <= -2.0 + 1e-9));
+        assert!(
+            (r2[0][0] - 40.0).abs() < 1e-6 && (r2[0][2] + 2.0).abs() < 1e-6,
+            "r2 start: {:?}",
+            r2[0]
+        );
+        assert!(
+            (r2.last().unwrap()[0] - 100.0).abs() < 1e-6
+                && (r2.last().unwrap()[2] + 2.0).abs() < 1e-6
+        );
+        assert!(r2
+            .iter()
+            .all(|p| p[2] >= -4.0 - 1e-9 && p[2] <= -2.0 + 1e-9));
         assert!(r2.iter().any(|p| (p[2] + 4.0).abs() < 1e-6));
 
         assert_eq!(plan.v_finish[0].primary.points.first().unwrap()[0], 0.0);
@@ -607,8 +750,12 @@ mod tests {
         let r1 = &plan.rough_levels[0][0].primary.points;
         assert!((r1[0][0] - 20.0).abs() < 1e-6 && r1[0][2].abs() < 1e-6);
         assert!((r1.last().unwrap()[0] - 80.0).abs() < 1e-6 && r1.last().unwrap()[2].abs() < 1e-6);
-        assert!(r1.iter().any(|p| (p[0] - 30.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
-        assert!(r1.iter().any(|p| (p[0] - 70.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
+        assert!(r1
+            .iter()
+            .any(|p| (p[0] - 30.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
+        assert!(r1
+            .iter()
+            .any(|p| (p[0] - 70.0).abs() < 1e-6 && (p[2] + 1.0).abs() < 1e-6));
     }
 
     #[test]
@@ -630,9 +777,21 @@ mod tests {
         );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
         assert_eq!(plan.rough_levels.len(), 2);
-        assert_eq!(plan.rough_levels[0].len(), 2, "level 1 must split into two separate lobe runs");
-        assert_eq!(plan.rough_levels[1].len(), 2, "level 2 must split into two separate core runs");
-        assert_eq!(plan.v_finish.len(), 1, "finish stays one continuous traversal including the shallow bridge");
+        assert_eq!(
+            plan.rough_levels[0].len(),
+            2,
+            "level 1 must split into two separate lobe runs"
+        );
+        assert_eq!(
+            plan.rough_levels[1].len(),
+            2,
+            "level 2 must split into two separate core runs"
+        );
+        assert_eq!(
+            plan.v_finish.len(),
+            1,
+            "finish stays one continuous traversal including the shallow bridge"
+        );
     }
 
     #[test]
@@ -653,8 +812,16 @@ mod tests {
         );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
         assert_eq!(plan.rough_levels.len(), 2);
-        assert_eq!(plan.rough_levels[0].len(), 1, "seam wrap-around must merge into 1 continuous roughing arc");
-        assert_eq!(plan.rough_levels[1].len(), 1, "level 2 seam wrap-around must merge into 1 arc");
+        assert_eq!(
+            plan.rough_levels[0].len(),
+            1,
+            "seam wrap-around must merge into 1 continuous roughing arc"
+        );
+        assert_eq!(
+            plan.rough_levels[1].len(),
+            1,
+            "level 2 seam wrap-around must merge into 1 arc"
+        );
     }
 
     #[test]
@@ -662,9 +829,16 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        let vp = VPath::with_role(vec![[0.0, 0.0, 0.0], [50.0, 0.0, -1.9], [100.0, 0.0, 0.0]], PathRole::Medial, true);
+        let vp = VPath::with_role(
+            vec![[0.0, 0.0, 0.0], [50.0, 0.0, -1.9], [100.0, 0.0, 0.0]],
+            PathRole::Medial,
+            true,
+        );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
-        assert!(plan.rough_levels.is_empty(), "single-pass path must not generate roughing tasks");
+        assert!(
+            plan.rough_levels.is_empty(),
+            "single-pass path must not generate roughing tasks"
+        );
         assert_eq!(plan.v_finish.len(), 1);
     }
 
@@ -675,11 +849,21 @@ mod tests {
         let tiny: Path = vec![[0, 0], [2 * s, 0], [2 * s, 2 * s], [0, 2 * s]];
         let boundary = Boundary::new(&[tiny]);
         let cancel = Cancel::never();
-        let vp = VPath::with_role(vec![[0.0, 1.0, 0.0], [1.0, 1.0, -6.0], [2.0, 1.0, 0.0]], PathRole::Medial, true);
+        let vp = VPath::with_role(
+            vec![[0.0, 1.0, 0.0], [1.0, 1.0, -6.0], [2.0, 1.0, 0.0]],
+            PathRole::Medial,
+            true,
+        );
         let plan = build_depth_plan(&[vp], &boundary, &geo, 2.0, &cancel).unwrap();
         assert_eq!(plan.rough_levels.len(), 2);
-        assert_eq!(plan.rough_levels[0][0].primary.points.first().unwrap()[0], 0.0);
-        assert_eq!(plan.rough_levels[0][0].primary.points.last().unwrap()[0], 2.0);
+        assert_eq!(
+            plan.rough_levels[0][0].primary.points.first().unwrap()[0],
+            0.0
+        );
+        assert_eq!(
+            plan.rough_levels[0][0].primary.points.last().unwrap()[0],
+            2.0
+        );
     }
 
     #[test]
@@ -687,7 +871,11 @@ mod tests {
         let geo = sharp_90_geo();
         let boundary = big_safe_boundary();
         let cancel = Cancel::never();
-        let vp = VPath::with_role(vec![[0.0, 0.0, 0.0], [10.0, 0.0, -10.0]], PathRole::Medial, true);
+        let vp = VPath::with_role(
+            vec![[0.0, 0.0, 0.0], [10.0, 0.0, -10.0]],
+            PathRole::Medial,
+            true,
+        );
         let err = build_depth_plan(&[vp], &boundary, &geo, 0.0005, &cancel).unwrap_err();
         assert!(matches!(err, GenError::Failed(msg) if msg.contains("roughing levels")));
     }

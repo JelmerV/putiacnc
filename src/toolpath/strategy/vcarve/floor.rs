@@ -60,7 +60,10 @@ pub(super) struct FloorStrategies {
 
 impl FloorStrategies {
     pub(super) fn empty() -> Self {
-        Self { candidates: Vec::new(), simp_xy_tol_mm: 0.012 }
+        Self {
+            candidates: Vec::new(),
+            simp_xy_tol_mm: 0.012,
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -184,7 +187,8 @@ pub(super) fn derive_floor_step(
     requested_cusp: Option<f64>,
     op_index: usize,
 ) -> Result<f64, GenError> {
-    derive_floor_budget(geo, tool, zmax, has_flat_clear, requested_cusp, op_index).map(|b| b.step_mm)
+    derive_floor_budget(geo, tool, zmax, has_flat_clear, requested_cusp, op_index)
+        .map(|b| b.step_mm)
 }
 
 /// Split a simplified even-odd region into components (each exterior followed by its holes).
@@ -478,7 +482,9 @@ fn build_connected_contours(
                 if next_chain.is_none() {
                     let (v_in, dist) = closest_vertex(rings[ch], exit_xy);
                     let target_xy = [rings[ch][v_in][0], rings[ch][v_in][1]];
-                    if dist <= max_bridge && bridge_is_safe(exit_xy, target_xy, mask, boundary, cone_r) {
+                    if dist <= max_bridge
+                        && bridge_is_safe(exit_xy, target_xy, mask, boundary, cone_r)
+                    {
                         next_chain = Some((ch, v_in));
                         continue;
                     }
@@ -552,7 +558,8 @@ fn raster_component_at_angle(
     cancel: &Cancel,
 ) -> Result<Option<(Vec<VPath>, f64)>, GenError> {
     let (sin_t, cos_t) = theta.sin_cos();
-    let to_uv = |p: [f64; 2]| -> [f64; 2] { [p[0] * cos_t + p[1] * sin_t, -p[0] * sin_t + p[1] * cos_t] };
+    let to_uv =
+        |p: [f64; 2]| -> [f64; 2] { [p[0] * cos_t + p[1] * sin_t, -p[0] * sin_t + p[1] * cos_t] };
     let to_xy = |u: f64, v: f64| -> [f64; 2] { [u * cos_t - v * sin_t, u * sin_t + v * cos_t] };
 
     // Collect edges in (u, v) frame.
@@ -566,7 +573,10 @@ fn raster_component_at_angle(
         }
         for i in 0..n {
             let a = to_uv([ring[i][0] as f64 / S, ring[i][1] as f64 / S]);
-            let b = to_uv([ring[(i + 1) % n][0] as f64 / S, ring[(i + 1) % n][1] as f64 / S]);
+            let b = to_uv([
+                ring[(i + 1) % n][0] as f64 / S,
+                ring[(i + 1) % n][1] as f64 / S,
+            ]);
             v_min = v_min.min(a[1]).min(b[1]);
             v_max = v_max.max(a[1]).max(b[1]);
             edges.push((a, b));
@@ -710,7 +720,15 @@ fn raster_component_at_angle(
     let proxy_score = total_len + turn_count as f64 * 0.4 + n_chains as f64 * 12.0;
     let paths = finished
         .into_iter()
-        .map(|(pts, kinds)| VPath::with_provenance(pts, kinds, PathRole::FloorInterior, Stage::FloorFinish, true))
+        .map(|(pts, kinds)| {
+            VPath::with_provenance(
+                pts,
+                kinds,
+                PathRole::FloorInterior,
+                Stage::FloorFinish,
+                true,
+            )
+        })
         .collect();
     Ok(Some((paths, proxy_score)))
 }
@@ -760,7 +778,9 @@ fn build_raster_strategy(
         // cleanup contour with max half-spacing <= 0.5 * step even at acute corners and islands.
         let p_ang = principal_angle(&comp[0]);
         let mut angles = vec![0.0_f64, std::f64::consts::FRAC_PI_2];
-        if p_ang.min((p_ang - std::f64::consts::FRAC_PI_2).abs()).min((std::f64::consts::PI - p_ang).abs())
+        if p_ang
+            .min((p_ang - std::f64::consts::FRAC_PI_2).abs())
+            .min((std::f64::consts::PI - p_ang).abs())
             > 5.0_f64.to_radians()
         {
             angles.push(p_ang);
@@ -818,7 +838,8 @@ fn candidate_matches_baseline_coverage(
     // 1. Validate every segment in `cand` against the continuous boundary clearance proof.
     let cell = (step * 4.0).clamp(1.0, 16.0);
     let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
-    let mut grid: std::collections::HashMap<(i32, i32), Vec<usize>> = std::collections::HashMap::new();
+    let mut grid: std::collections::HashMap<(i32, i32), Vec<usize>> =
+        std::collections::HashMap::new();
     for (pi, vp) in cand.iter().enumerate() {
         if pi.is_multiple_of(64) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -956,7 +977,9 @@ fn build_complete_raster_candidate(
             }
             continue;
         }
-        let Some(r_paths) = build_raster_strategy(&inner, mask, step, zmax, rev, boundary, geo, cancel)? else {
+        let Some(r_paths) =
+            build_raster_strategy(&inner, mask, step, zmax, rev, boundary, geo, cancel)?
+        else {
             return Ok(None);
         };
         if !r_paths.is_empty() {
@@ -1029,19 +1052,28 @@ pub(super) fn prepare_floor_strategies(
             left.to_vec()
         };
         if rest.is_empty() {
-            return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
+            return Ok(FloorStrategies {
+                candidates: Vec::new(),
+                simp_xy_tol_mm: budget.simp_xy_tol_mm,
+            });
         }
         let gens = ring_generations(&rest, step, false, op_index, cancel)?;
         (gens, Some(rest))
     } else {
         let gens = ring_generations(floor, step, true, op_index, cancel)?;
         if gens.is_empty() {
-            return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
+            return Ok(FloorStrategies {
+                candidates: Vec::new(),
+                simp_xy_tol_mm: budget.simp_xy_tol_mm,
+            });
         }
         (gens, None)
     };
     if gens.is_empty() {
-        return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
+        return Ok(FloorStrategies {
+            candidates: Vec::new(),
+            simp_xy_tol_mm: budget.simp_xy_tol_mm,
+        });
     }
 
     // Validate all baseline rings once via `boundary.floor_path`.
@@ -1079,7 +1111,14 @@ pub(super) fn prepare_floor_strategies(
     // 2. Build connected contour-parallel candidate and verify equivalent coverage.
     let connected = build_connected_contours(&val_gens, mask, step, boundary, cone_r, cancel)?;
     let connected_ok = !connected.is_empty()
-        && candidate_matches_baseline_coverage(&connected, &flat_rings, step, boundary, cone_r, cancel)?;
+        && candidate_matches_baseline_coverage(
+            &connected,
+            &flat_rings,
+            step,
+            boundary,
+            cone_r,
+            cancel,
+        )?;
 
     // 3. Build coverage-complete clipped boustrophedon raster candidate and verify equivalent coverage.
     let raster = build_complete_raster_candidate(
@@ -1095,9 +1134,14 @@ pub(super) fn prepare_floor_strategies(
         cancel,
     )?;
     let raster_ok = match &raster {
-        Some(r_paths) if !r_paths.is_empty() => {
-            candidate_matches_baseline_coverage(r_paths, &flat_rings, step, boundary, cone_r, cancel)?
-        }
+        Some(r_paths) if !r_paths.is_empty() => candidate_matches_baseline_coverage(
+            r_paths,
+            &flat_rings,
+            step,
+            boundary,
+            cone_r,
+            cancel,
+        )?,
         _ => false,
     };
 
@@ -1169,15 +1213,23 @@ mod tests {
         // 120 deg (tn = sqrt(3) = 1.732): default full = 2 * 0.12 * 1.732 = 0.4157 mm (not throttled to 0.30!).
         let (t120, g120) = sharp_vbit(120.0, 24.0);
         let s_full_120 = derive_floor_step(&g120, &t120, 2.0, false, None, 0).unwrap();
-        assert!(s_full_120 > 0.41 && s_full_120 < 0.42, "120 deg full stepover: {s_full_120}");
+        assert!(
+            s_full_120 > 0.41 && s_full_120 < 0.42,
+            "120 deg full stepover: {s_full_120}"
+        );
 
         // 10 deg (tn = 0.0875): default full = 0.021 mm; strict requested cusp 0.02 mm needs 0.00297 mm -> MUST refuse!
         let (t10, g10) = sharp_vbit(10.0, 6.0);
         let s_full_10 = derive_floor_step(&g10, &t10, 2.0, false, None, 0).unwrap();
         assert!((s_full_10 - 2.0 * 0.12 * g10.tn).abs() < 1e-6);
         let err = derive_floor_step(&g10, &t10, 2.0, false, Some(0.02), 0).unwrap_err();
-        let GenError::Failed(msg) = err else { panic!("expected actionable GenError::Failed") };
-        assert!(msg.contains("stepover") && msg.contains("flat clearing tool"), "{msg}");
+        let GenError::Failed(msg) = err else {
+            panic!("expected actionable GenError::Failed")
+        };
+        assert!(
+            msg.contains("stepover") && msg.contains("flat clearing tool"),
+            "{msg}"
+        );
     }
 
     #[test]
@@ -1185,20 +1237,45 @@ mod tests {
         let s = S as i64;
         // 40x24 outer with 10x8 central island.
         let outer: Path = vec![[0, 0], [40 * s, 0], [40 * s, 24 * s], [0, 24 * s]];
-        let island: Path = vec![[15 * s, 8 * s], [15 * s, 16 * s], [25 * s, 16 * s], [25 * s, 8 * s]];
+        let island: Path = vec![
+            [15 * s, 8 * s],
+            [15 * s, 16 * s],
+            [25 * s, 16 * s],
+            [25 * s, 8 * s],
+        ];
         let region = vec![outer, island];
         let (tool, geo) = sharp_vbit(90.0, 16.0);
         let zmax = 1.5;
         let boundary = Boundary::new(&region);
         let floor = off_raw(&region, -geo.r_at(zmax) * S);
         let cancel = Cancel::never();
-        let strats = prepare_floor_strategies(&floor, &[], false, None, &boundary, &geo, &tool, zmax, false, 0, &cancel).unwrap();
-        assert!(strats.candidates.len() >= 2, "must produce both connected contour and raster candidates");
+        let strats = prepare_floor_strategies(
+            &floor,
+            &[],
+            false,
+            None,
+            &boundary,
+            &geo,
+            &tool,
+            zmax,
+            false,
+            0,
+            &cancel,
+        )
+        .unwrap();
+        assert!(
+            strats.candidates.len() >= 2,
+            "must produce both connected contour and raster candidates"
+        );
         for cand in &strats.candidates {
             for vp in cand {
                 for w in vp.points.windows(2) {
                     assert!(
-                        boundary.permits_flat([w[0][0], w[0][1]], [w[1][0], w[1][1]], geo.r_at(zmax)),
+                        boundary.permits_flat(
+                            [w[0][0], w[0][1]],
+                            [w[1][0], w[1][1]],
+                            geo.r_at(zmax)
+                        ),
                         "floor candidate segment must never violate island boundary"
                     );
                 }

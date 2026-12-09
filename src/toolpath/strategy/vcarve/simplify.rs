@@ -211,7 +211,11 @@ fn check_chord(
     } else {
         cfg.xy_tol_mm
     };
-    let z_tol = if is_rough { cfg.z_tol_mm.min(0.004) } else { cfg.z_tol_mm };
+    let z_tol = if is_rough {
+        cfg.z_tol_mm.min(0.004)
+    } else {
+        cfg.z_tol_mm
+    };
     let env_tol = if matches!(role, PathRole::FloorInterior | PathRole::WallPerimeter) {
         cfg.floor_xy_tol_mm.min(cfg.env_tol_mm)
     } else if role == PathRole::Medial && is_rough {
@@ -251,7 +255,11 @@ fn check_chord(
 
         let z_interp = a[2] + dz * t;
         let z_err = (p[2] - z_interp).abs();
-        let env_err = if sharp { xy_err + z_err * geo.tn } else { xy_err };
+        let env_err = if sharp {
+            xy_err + z_err * geo.tn
+        } else {
+            xy_err
+        };
 
         let rough_ratio = if is_rough && z_interp > p[2] + cfg.rough_floor_raise_tol_mm {
             (z_interp - p[2]) / cfg.rough_floor_raise_tol_mm
@@ -375,7 +383,13 @@ pub(super) fn simplify_vpath(
     let sharp = geo.cone && geo.rt == 0.0;
     let is_rough = matches!(vp.stage, Stage::VRough(_));
     let cos_corner = cfg.corner_angle_deg.to_radians().cos();
-    let prot = mark_protected(&vp.points, &vp.seg_kinds, pass_depth, cos_corner, cfg.z_tol_mm);
+    let prot = mark_protected(
+        &vp.points,
+        &vp.seg_kinds,
+        pass_depth,
+        cos_corner,
+        cfg.z_tol_mm,
+    );
 
     let mut keep = vec![false; n];
     let mut stack: Vec<(usize, usize)> = Vec::new();
@@ -473,7 +487,14 @@ pub(super) fn simplify_vpath(
     // Revalidate roughing-to-finishing engagement on multi-pass medial paths; fall back
     // conservatively to the original path if engagement proof does not hold.
     if vp.role == PathRole::Medial
-        && !revalidate_rough_finish_engagement(&vp.points, &kept_indices, is_rough, geo, pass_depth, cfg)
+        && !revalidate_rough_finish_engagement(
+            &vp.points,
+            &kept_indices,
+            is_rough,
+            geo,
+            pass_depth,
+            cfg,
+        )
     {
         return Ok(vp.clone());
     }
@@ -568,7 +589,12 @@ mod tests {
 
     fn big_boundary() -> Boundary {
         let s = S as i64;
-        let rect: Path = vec![[-100 * s, -100 * s], [200 * s, -100 * s], [200 * s, 200 * s], [-100 * s, 200 * s]];
+        let rect: Path = vec![
+            [-100 * s, -100 * s],
+            [200 * s, -100 * s],
+            [200 * s, 200 * s],
+            [-100 * s, 200 * s],
+        ];
         Boundary::new(&[rect])
     }
 
@@ -602,9 +628,18 @@ mod tests {
         let simp = simplify_vpath(&vp, &boundary, &geo, 2.0, &cfg, &cancel).unwrap();
 
         assert!(simp.points.len() <= 6, "got {}", simp.points.len());
-        assert!(simp.points.iter().any(|p| (p[0] - 10.0).abs() < 1e-6 && (p[2] + 2.0).abs() < 1e-6));
-        assert!(simp.points.iter().any(|p| (p[0] - 20.0).abs() < 1e-6 && p[1].abs() < 1e-6 && (p[2] + 4.0).abs() < 1e-6));
-        assert!(simp.points.iter().any(|p| (p[0] - 20.0).abs() < 1e-6 && (p[1] - 10.0).abs() < 1e-6));
+        assert!(simp
+            .points
+            .iter()
+            .any(|p| (p[0] - 10.0).abs() < 1e-6 && (p[2] + 2.0).abs() < 1e-6));
+        assert!(simp
+            .points
+            .iter()
+            .any(|p| (p[0] - 20.0).abs() < 1e-6 && p[1].abs() < 1e-6 && (p[2] + 4.0).abs() < 1e-6));
+        assert!(simp
+            .points
+            .iter()
+            .any(|p| (p[0] - 20.0).abs() < 1e-6 && (p[1] - 10.0).abs() < 1e-6));
         assert!(simp.seg_kinds.contains(&SegmentKind::RequiredEngraving));
         assert!(simp.seg_kinds.contains(&SegmentKind::RepeatedTraversal));
     }
@@ -631,7 +666,11 @@ mod tests {
             true,
         );
         let simp = simplify_vpath(&vp, &boundary, &geo, 2.0, &cfg, &cancel).unwrap();
-        assert_eq!(simp.points.len(), 3, "boundary violation must preserve interior safety vertex");
+        assert_eq!(
+            simp.points.len(),
+            3,
+            "boundary violation must preserve interior safety vertex"
+        );
     }
 
     #[test]
@@ -650,13 +689,25 @@ mod tests {
         // Tight vertex-eval budget (even with huge max_ops!) must stop conservatively without dropping vertices.
         let mut tiny_eval_cfg = SimplifyConfig::default();
         tiny_eval_cfg.max_vertex_evals = 50;
-        let kept = simplify_vpath(&vp, &boundary, &geo, 2.0, &tiny_eval_cfg, &Cancel::never()).unwrap();
-        assert_eq!(kept.points.len(), vp.points.len(), "vertex eval budget exhaustion must be conservative");
+        let kept =
+            simplify_vpath(&vp, &boundary, &geo, 2.0, &tiny_eval_cfg, &Cancel::never()).unwrap();
+        assert_eq!(
+            kept.points.len(),
+            vp.points.len(),
+            "vertex eval budget exhaustion must be conservative"
+        );
 
         // Pre-triggered cancel stops cleanly with GenError::Cancelled.
         let cancel = Cancel::new();
         cancel.cancel();
-        let res = simplify_vpath(&vp, &boundary, &geo, 2.0, &SimplifyConfig::default(), &cancel);
+        let res = simplify_vpath(
+            &vp,
+            &boundary,
+            &geo,
+            2.0,
+            &SimplifyConfig::default(),
+            &cancel,
+        );
         assert!(matches!(res, Err(GenError::Cancelled)));
     }
 
@@ -664,8 +715,15 @@ mod tests {
     fn narrow_angle_and_floor_cusp_scale_simplification_tolerances() {
         let geo10 = sharp_geo(10.0); // tan(5°) = 0.0875
         let cfg = SimplifyConfig::for_operation(&geo10, 0.0015);
-        assert!(cfg.xy_tol_mm <= 0.0012, "10 deg V-bit xy_tol must scale with tan(5°), got {}", cfg.xy_tol_mm);
-        assert!(cfg.floor_xy_tol_mm <= 0.0012, "floor_xy_tol must respect strict cusp budget");
+        assert!(
+            cfg.xy_tol_mm <= 0.0012,
+            "10 deg V-bit xy_tol must scale with tan(5°), got {}",
+            cfg.xy_tol_mm
+        );
+        assert!(
+            cfg.floor_xy_tol_mm <= 0.0012,
+            "floor_xy_tol must respect strict cusp budget"
+        );
 
         // A 0.005 mm lateral bow (which would be accepted at 90 deg) MUST be rejected on a 10 deg V-bit
         // because 0.005 / tan(5°) = 0.057 mm vertical error!
@@ -676,7 +734,11 @@ mod tests {
             true,
         );
         let simp = simplify_vpath(&vp, &boundary, &geo10, 2.0, &cfg, &Cancel::never()).unwrap();
-        assert_eq!(simp.points.len(), 3, "10 deg V-bit must preserve 0.005 mm bow");
+        assert_eq!(
+            simp.points.len(),
+            3,
+            "10 deg V-bit must preserve 0.005 mm bow"
+        );
     }
 
     #[test]
@@ -710,10 +772,16 @@ mod tests {
         let cfg = SimplifyConfig::default();
         let cancel = Cancel::never();
 
-        let ramp: Vec<[f64; 3]> = (0..20).map(|i| [i as f64, 0.0, -(i as f64) * 0.1]).collect();
+        let ramp: Vec<[f64; 3]> = (0..20)
+            .map(|i| [i as f64, 0.0, -(i as f64) * 0.1])
+            .collect();
         let vp_ramp = VPath::with_role(ramp.clone(), PathRole::OffsetFallback, true);
         let out_ramp = simplify_vpath(&vp_ramp, &boundary, &geo, 2.0, &cfg, &cancel).unwrap();
-        assert_eq!(out_ramp.points.len(), ramp.len(), "nonlinear tool must not simplify variable-Z");
+        assert_eq!(
+            out_ramp.points.len(),
+            ramp.len(),
+            "nonlinear tool must not simplify variable-Z"
+        );
 
         let flat: Vec<[f64; 3]> = (0..20).map(|i| [i as f64, 0.0, -2.0]).collect();
         let vp_flat = VPath::with_role(flat, PathRole::OffsetFallback, true);

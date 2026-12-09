@@ -218,8 +218,9 @@ in order (phases 0, 1 ×2, 2, 3, stage A ×2, 4, 5, 6, stabilization, final). It
   `origin/main` or the sprint tip (`03b6bc6`, verified per file). In the V-carve paths (`src/toolpath`, `tests`, `locales`, this devlog)
   the only differences from the sprint tip are R1's `Stock::work_zero_xy` helper in `emit.rs` and R1's `tests/opkind_cards.rs`
   characterization, both taken from `main`.
-- R0.3 (the workspace-wide `rustfmt` commit) waited on this stack. It is unblocked once this PR lands. The V-carve files
-  this sprint added or rewrote are already `rustfmt`-clean.
+- R0.3 (the workspace-wide `rustfmt` commit) waited on this stack. It is unblocked once this PR lands. Every `.rs` file
+  this sprint adds is `rustfmt`-clean: a formatting-only commit at the tip formats `depth.rs`, `floor.rs`, `graph.rs`, `route.rs`,
+  `simplify.rs` and `tests/vcarve_optimization.rs`. Apart from whitespace, it only adds or removes braces around closure and match-arm bodies (checked by script).
 
 ## PR #87 (explicit computational inputs): conflicts and what it must keep
 
@@ -274,6 +275,7 @@ On the integration tree (`2d83209`, plus this devlog and the removal of a debug 
 | | `vcarve_circle` + a clamp over the carving | exit 1, no file: *"Op 1: no safe move between V-carve cuts from X54.99 Y40.38 to X63.73 Y35.31: the tool runs into clamp 1 even at safe Z"* |
 | | `vcarve_circle` with Z travel 20, safe Z 10 | exit 1, no file: *"… stock thickness plus safe Z needs 22.00 mm of Z travel, the machine has 20.00 mm"* |
 | Benchmarks | `cargo test --release --test vcarve_optimization vcarve_benchmarks -- --ignored` | above; 0 oracle violations |
+| Re-gate after the formatting commit | clippy (workspace, all targets), \`cargo test --locked -p putiacnc-core --lib\`, \`cargo test --locked -p putiacnc-core --test '*'\`, doc tests | pass: 1091 passed, 0 failed, 11 ignored (core lib + every integration suite, golden and oracle included); GUI code untouched by that commit (389 GUI unit tests passed in the full run) |
 
 UI: `scripts/shot.sh -e PUTIACNC_STEP=operations -e PUTIACNC_OP=1` on `vcarve_circle` with `flat: 1` and `flatCusp: 0.05`.
 The card draws and reads *Advanced options (1 on)*: the ported setting is read and counted. Like *Wall stock*, the row itself is

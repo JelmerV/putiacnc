@@ -104,7 +104,15 @@ impl PathMeta {
             bbox_hi[1] = bbox_hi[1].max(p[1]);
             length_3d += (p[0] - w[0][0]).hypot(p[1] - w[0][1]).hypot(p[2] - w[0][2]);
         }
-        Self { is_closed, max_depth, length_3d, first, last, bbox_lo, bbox_hi }
+        Self {
+            is_closed,
+            max_depth,
+            length_3d,
+            first,
+            last,
+            bbox_lo,
+            bbox_hi,
+        }
     }
 }
 
@@ -133,7 +141,9 @@ impl VPath {
         let (stage, default_kind) = match role {
             PathRole::Medial => (Stage::VFinish, SegmentKind::RequiredEngraving),
             PathRole::FloorInterior => (Stage::FloorFinish, SegmentKind::RequiredFinish),
-            PathRole::WallPerimeter | PathRole::OffsetFallback => (Stage::VFinish, SegmentKind::RequiredFinish),
+            PathRole::WallPerimeter | PathRole::OffsetFallback => {
+                (Stage::VFinish, SegmentKind::RequiredFinish)
+            }
         };
         let seg_kinds = vec![default_kind; points.len().saturating_sub(1)];
         Self::with_provenance(points, seg_kinds, role, stage, reversible)
@@ -159,7 +169,14 @@ impl VPath {
             seg_kinds.resize(expected, fill);
         }
         let meta = PathMeta::compute(&points);
-        Self { points, seg_kinds, role, stage, reversible: reversible && !meta.is_closed, meta }
+        Self {
+            points,
+            seg_kinds,
+            role,
+            stage,
+            reversible: reversible && !meta.is_closed,
+            meta,
+        }
     }
 
     #[inline]
@@ -200,11 +217,17 @@ pub(super) struct StageTask {
 
 impl StageTask {
     pub(super) fn single(vp: VPath) -> Self {
-        Self { primary: vp, alt: None }
+        Self {
+            primary: vp,
+            alt: None,
+        }
     }
 
     pub(super) fn with_baseline(primary: VPath, baseline: VPath) -> Self {
-        Self { primary, alt: Some(baseline) }
+        Self {
+            primary,
+            alt: Some(baseline),
+        }
     }
 
     #[inline]
@@ -264,14 +287,22 @@ pub(super) fn rotate_closed(pts: &[[f64; 3]], entry: ClosedEntry) -> CutPath {
 /// Closest point on a closed polyline to `target_xy`, with deterministic tie-breaking.
 pub(super) fn best_closed_entry(pts: &[[f64; 3]], target_xy: [f64; 2]) -> ClosedEntry {
     let n = pts.len().saturating_sub(1);
-    let mut best = ClosedEntry { edge: 0, t: 0.0, pt: pts[0] };
+    let mut best = ClosedEntry {
+        edge: 0,
+        t: 0.0,
+        pt: pts[0],
+    };
     let mut best_d2 = dist2([pts[0][0], pts[0][1]], target_xy);
     // Prefer exact vertices unless an interior projection is strictly closer by > 0.05 mm.
     for (i, pt) in pts.iter().enumerate().take(n).skip(1) {
         let d2 = dist2([pt[0], pt[1]], target_xy);
         if d2 < best_d2 - 1e-12 {
             best_d2 = d2;
-            best = ClosedEntry { edge: i, t: 0.0, pt: *pt };
+            best = ClosedEntry {
+                edge: i,
+                t: 0.0,
+                pt: *pt,
+            };
         }
     }
     let best_v_dist = best_d2.sqrt();
@@ -322,17 +353,29 @@ fn best_closed_entry_between(
         let link_bonus = if d_in <= link_step { -25.0 } else { 0.0 };
         d_in + d_out + link_bonus
     };
-    let mut best = ClosedEntry { edge: 0, t: 0.0, pt: pts[0] };
+    let mut best = ClosedEntry {
+        edge: 0,
+        t: 0.0,
+        pt: pts[0],
+    };
     let mut best_score = score(pts[0]);
     for (i, pt) in pts.iter().enumerate().take(n).skip(1) {
         let s = score(*pt);
         if s < best_score - 1e-9 {
             best_score = s;
-            best = ClosedEntry { edge: i, t: 0.0, pt: *pt };
+            best = ClosedEntry {
+                edge: i,
+                t: 0.0,
+                pt: *pt,
+            };
         }
     }
     // Also evaluate direct projections of prev, next, and midpoint onto edges.
-    for target in [prev_xy, next, [(prev_xy[0] + next[0]) * 0.5, (prev_xy[1] + next[1]) * 0.5]] {
+    for target in [
+        prev_xy,
+        next,
+        [(prev_xy[0] + next[0]) * 0.5, (prev_xy[1] + next[1]) * 0.5],
+    ] {
         let cand = best_closed_entry(pts, target);
         let s = score(cand.pt);
         if s < best_score - 0.05 {
@@ -552,7 +595,11 @@ impl TimeEvalSink {
             .hypot(to[1] - self.cur[1])
             .hypot(to[2] - self.cur[2]);
         if len > 1e-12 {
-            let asked = if rapid { self.rapid_rate } else { feed_asked.max(1e-6) };
+            let asked = if rapid {
+                self.rapid_rate
+            } else {
+                feed_asked.max(1e-6)
+            };
             let feed = cap_speed(&self.rates, asked, self.cur, to);
             let dt = len / feed * self.tsc;
             self.plain_time += dt;
@@ -593,12 +640,20 @@ impl MoveSink for TimeEvalSink {
     fn set_pass(&mut self, _pn: u32) {}
     #[inline]
     fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, _kind: MoveKind) {
-        let to = [x.unwrap_or(self.cur[0]), y.unwrap_or(self.cur[1]), z.unwrap_or(self.cur[2])];
+        let to = [
+            x.unwrap_or(self.cur[0]),
+            y.unwrap_or(self.cur[1]),
+            z.unwrap_or(self.cur[2]),
+        ];
         self.record(to, true, 0.0);
     }
     #[inline]
     fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64, _kind: MoveKind) {
-        let to = [x.unwrap_or(self.cur[0]), y.unwrap_or(self.cur[1]), z.unwrap_or(self.cur[2])];
+        let to = [
+            x.unwrap_or(self.cur[0]),
+            y.unwrap_or(self.cur[1]),
+            z.unwrap_or(self.cur[2]),
+        ];
         self.record(to, false, fd);
     }
 }
@@ -622,7 +677,10 @@ pub(super) fn estimate_items_time(items: &[Item], start: [f64; 3], machine: &Mac
                     seg.y().unwrap_or(cur[1]),
                     seg.z().unwrap_or(cur[2]),
                 ];
-                let len = ((to[0] - cur[0]).powi(2) + (to[1] - cur[1]).powi(2) + (to[2] - cur[2]).powi(2)).sqrt();
+                let len = ((to[0] - cur[0]).powi(2)
+                    + (to[1] - cur[1]).powi(2)
+                    + (to[2] - cur[2]).powi(2))
+                .sqrt();
                 if len > 1e-12 {
                     let asked = if seg.rapid { rapid } else { seg.feed.max(1e-6) };
                     let feed = cap_speed(&rates, asked, cur, to);
@@ -711,13 +769,25 @@ pub(super) fn path_endpoints(
         let exit_z = z0 + p[2];
         ([p[0], p[1], entry_z], entry_z, [p[0], p[1], exit_z])
     } else {
-        let first = if reversed { vp.meta.last } else { vp.meta.first };
-        let other = if reversed { vp.meta.first } else { vp.meta.last };
+        let first = if reversed {
+            vp.meta.last
+        } else {
+            vp.meta.first
+        };
+        let other = if reversed {
+            vp.meta.first
+        } else {
+            vp.meta.last
+        };
         let entry_z = z0 + first[2].max(first_limit);
         // Pass 1: first -> other. Pass 2: other -> first. Odd passes exit at `other`, even at `first`.
         let exit_pt = if passes % 2 == 1 { other } else { first };
         let exit_z = z0 + exit_pt[2];
-        ([first[0], first[1], entry_z], entry_z, [exit_pt[0], exit_pt[1], exit_z])
+        (
+            [first[0], first[1], entry_z],
+            entry_z,
+            [exit_pt[0], exit_pt[1], exit_z],
+        )
     }
 }
 
@@ -802,7 +872,11 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
         } else {
             item.reversed ^ first_pass.is_multiple_of(2)
         };
-        let start_pt = if first_pass_rev { *points.last().unwrap() } else { points[0] };
+        let start_pt = if first_pass_rev {
+            *points.last().unwrap()
+        } else {
+            points[0]
+        };
         let [x, y, start_z] = start_pt;
         let first_limit = -depth * first_pass as f64 / passes as f64;
         let first_z = z0 + start_z.max(first_limit);
@@ -908,11 +982,17 @@ impl SpatialGrid {
             hi[1] = hi[1].max(m.first[1]).max(m.last[1]);
         }
         let area = ((hi[0] - lo[0]).max(1.0) * (hi[1] - lo[1]).max(1.0)).max(1.0);
-        let cell = (area / (tasks.len() as f64).max(1.0)).sqrt().clamp(2.0, 50.0);
+        let cell = (area / (tasks.len() as f64).max(1.0))
+            .sqrt()
+            .clamp(2.0, 50.0);
         let key_of = |p: [f64; 2]| {
             (
-                (p[0] / cell).floor().clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32,
-                (p[1] / cell).floor().clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32,
+                (p[0] / cell)
+                    .floor()
+                    .clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32,
+                (p[1] / cell)
+                    .floor()
+                    .clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32,
             )
         };
         let mut buckets: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
@@ -1025,8 +1105,12 @@ impl SpatialGrid {
             return Ok(());
         }
         let stamp = self.next_stamp();
-        let cx = (xy[0] / self.cell).floor().clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32;
-        let cy = (xy[1] / self.cell).floor().clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32;
+        let cx = (xy[0] / self.cell)
+            .floor()
+            .clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32;
+        let cy = (xy[1] / self.cell)
+            .floor()
+            .clamp(i32::MIN as f64 / 4.0, i32::MAX as f64 / 4.0) as i32;
         let max_r = (cx.saturating_sub(self.min_cell.0))
             .saturating_abs()
             .max((self.max_cell.0.saturating_sub(cx)).saturating_abs())
@@ -1045,9 +1129,14 @@ impl SpatialGrid {
                 // Visit the 8 immediate neighbor cells in ascending distance from `xy` so a
                 // full bucket on the far side never hides an adjacent path 0.1 mm across a cell edge.
                 let mut ring1 = [
-                    (cx - 1, cy - 1), (cx, cy - 1), (cx + 1, cy - 1),
-                    (cx - 1, cy),                   (cx + 1, cy),
-                    (cx - 1, cy + 1), (cx, cy + 1), (cx + 1, cy + 1),
+                    (cx - 1, cy - 1),
+                    (cx, cy - 1),
+                    (cx + 1, cy - 1),
+                    (cx - 1, cy),
+                    (cx + 1, cy),
+                    (cx - 1, cy + 1),
+                    (cx, cy + 1),
+                    (cx + 1, cy + 1),
                 ];
                 let cell = self.cell;
                 ring1.sort_by(|&a, &b| {
@@ -1143,7 +1232,10 @@ impl TaskCutCosts {
         let mut primary_excess = vec![[0.0; 2]; n];
         let mut alt_excess = vec![None; n];
         if !single_pass {
-            return Ok(Self { primary_excess, alt_excess });
+            return Ok(Self {
+                primary_excess,
+                alt_excess,
+            });
         }
         let exit_ret = |vp: &VPath, rev: bool| -> f64 {
             let ex = if vp.meta.is_closed || rev {
@@ -1188,7 +1280,10 @@ impl TaskCutCosts {
                 primary_excess[i] = [(pf - base).max(0.0), (pr - base).max(0.0)];
             }
         }
-        Ok(Self { primary_excess, alt_excess })
+        Ok(Self {
+            primary_excess,
+            alt_excess,
+        })
     }
 
     #[inline]
@@ -1223,7 +1318,11 @@ fn build_optimized_schedule(
     }
     let link_step_sq = link_step * link_step;
     let use_grid = n > 512;
-    let mut grid = if use_grid { Some(SpatialGrid::build(tasks, cancel)?) } else { None };
+    let mut grid = if use_grid {
+        Some(SpatialGrid::build(tasks, cancel)?)
+    } else {
+        None
+    };
     let mut visited = vec![false; n];
     let mut schedule = Vec::with_capacity(n);
     let mut cur = start;
@@ -1266,30 +1365,63 @@ fn build_optimized_schedule(
         let mut best: Option<(f64, ScheduledPath, [f64; 3])> = None;
         for &i in candidates {
             let task = &tasks[i];
-            let variants: &[bool] = if task.alt.is_some() { &[false, true] } else { &[false] };
+            let variants: &[bool] = if task.alt.is_some() {
+                &[false, true]
+            } else {
+                &[false]
+            };
             for &use_alt in variants {
                 let vp = task.path(use_alt);
                 if vp.is_closed() {
                     let ce = best_closed_entry(&vp.points, [cur[0], cur[1]]);
-                    let (entry, first_z, exit) = path_endpoints(vp, false, Some(ce), z0, pass_depth);
-                    let t = cost.transition_min(cur, [entry[0], entry[1]], first_z, allow_link, link_step_sq, boundary, geo)
-                        + cut_costs.excess(i, use_alt, false);
+                    let (entry, first_z, exit) =
+                        path_endpoints(vp, false, Some(ce), z0, pass_depth);
+                    let t = cost.transition_min(
+                        cur,
+                        [entry[0], entry[1]],
+                        first_z,
+                        allow_link,
+                        link_step_sq,
+                        boundary,
+                        geo,
+                    ) + cut_costs.excess(i, use_alt, false);
                     let better = match best {
                         None => true,
                         Some((bt, bp, _)) => {
                             t < bt - 1e-12
-                                || ((t - bt).abs() <= 1e-12 && (i, use_alt) < (bp.index, bp.use_alt))
+                                || ((t - bt).abs() <= 1e-12
+                                    && (i, use_alt) < (bp.index, bp.use_alt))
                         }
                     };
                     if better {
-                        best = Some((t, ScheduledPath { index: i, use_alt, reversed: false, closed_entry: Some(ce) }, exit));
+                        best = Some((
+                            t,
+                            ScheduledPath {
+                                index: i,
+                                use_alt,
+                                reversed: false,
+                                closed_entry: Some(ce),
+                            },
+                            exit,
+                        ));
                     }
                 } else {
-                    let orientations: &[bool] = if vp.reversible { &[false, true] } else { &[false] };
+                    let orientations: &[bool] = if vp.reversible {
+                        &[false, true]
+                    } else {
+                        &[false]
+                    };
                     for &rev in orientations {
                         let (entry, first_z, exit) = path_endpoints(vp, rev, None, z0, pass_depth);
-                        let t = cost.transition_min(cur, [entry[0], entry[1]], first_z, allow_link, link_step_sq, boundary, geo)
-                            + cut_costs.excess(i, use_alt, rev);
+                        let t = cost.transition_min(
+                            cur,
+                            [entry[0], entry[1]],
+                            first_z,
+                            allow_link,
+                            link_step_sq,
+                            boundary,
+                            geo,
+                        ) + cut_costs.excess(i, use_alt, rev);
                         let better = match best {
                             None => true,
                             Some((bt, bp, _)) => {
@@ -1299,7 +1431,16 @@ fn build_optimized_schedule(
                             }
                         };
                         if better {
-                            best = Some((t, ScheduledPath { index: i, use_alt, reversed: rev, closed_entry: None }, exit));
+                            best = Some((
+                                t,
+                                ScheduledPath {
+                                    index: i,
+                                    use_alt,
+                                    reversed: rev,
+                                    closed_entry: None,
+                                },
+                                exit,
+                            ));
                         }
                     }
                 }
@@ -1327,17 +1468,39 @@ fn build_optimized_schedule(
 
         let trans_cost = |prev: [f64; 3], sp: ScheduledPath, allow_link: bool| -> f64 {
             let vp = tasks[sp.index].path(sp.use_alt);
-            let (entry, first_z, _) = path_endpoints(vp, sp.reversed, sp.closed_entry, z0, pass_depth);
-            cost.transition_min(prev, [entry[0], entry[1]], first_z, allow_link, link_step_sq, boundary, geo)
+            let (entry, first_z, _) =
+                path_endpoints(vp, sp.reversed, sp.closed_entry, z0, pass_depth);
+            cost.transition_min(
+                prev,
+                [entry[0], entry[1]],
+                first_z,
+                allow_link,
+                link_step_sq,
+                boundary,
+                geo,
+            )
         };
 
-        let slice_cost = |prev: [f64; 3], slice: &[ScheduledPath], first_idx: usize, next_sp: Option<ScheduledPath>| -> f64 {
+        let slice_cost = |prev: [f64; 3],
+                          slice: &[ScheduledPath],
+                          first_idx: usize,
+                          next_sp: Option<ScheduledPath>|
+         -> f64 {
             let mut pos = prev;
             let mut total = 0.0;
             for (off, sp) in slice.iter().enumerate() {
                 let vp = tasks[sp.index].path(sp.use_alt);
-                let (entry, first_z, exit) = path_endpoints(vp, sp.reversed, sp.closed_entry, z0, pass_depth);
-                total += cost.transition_min(pos, [entry[0], entry[1]], first_z, first_idx + off > 0 || allow_link_first, link_step_sq, boundary, geo);
+                let (entry, first_z, exit) =
+                    path_endpoints(vp, sp.reversed, sp.closed_entry, z0, pass_depth);
+                total += cost.transition_min(
+                    pos,
+                    [entry[0], entry[1]],
+                    first_z,
+                    first_idx + off > 0 || allow_link_first,
+                    link_step_sq,
+                    boundary,
+                    geo,
+                );
                 total += cut_costs.excess(sp.index, sp.use_alt, sp.reversed);
                 pos = exit;
             }
@@ -1373,14 +1536,23 @@ fn build_optimized_schedule(
                 let variants: &[bool] = if has_alt { &[false, true] } else { &[false] };
                 for &use_alt in variants {
                     let vp = task.path(use_alt);
-                    let revs: &[bool] = if vp.reversible { &[false, true] } else { &[false] };
+                    let revs: &[bool] = if vp.reversible {
+                        &[false, true]
+                    } else {
+                        &[false]
+                    };
                     for &rev in revs {
                         let ce = if vp.is_closed() {
                             Some(best_closed_entry(&vp.points, [prev[0], prev[1]]))
                         } else {
                             None
                         };
-                        let cand = ScheduledPath { index: schedule[i].index, use_alt, reversed: rev, closed_entry: ce };
+                        let cand = ScheduledPath {
+                            index: schedule[i].index,
+                            use_alt,
+                            reversed: rev,
+                            closed_entry: ce,
+                        };
                         let cand_t = slice_cost(prev, &[cand], i, next_sp);
                         work_steps += 1;
                         if cand_t + 1e-9 < best_t {
@@ -1389,10 +1561,13 @@ fn build_optimized_schedule(
                         }
                     }
                 }
-                if best_sp.use_alt != schedule[i].use_alt || best_sp.reversed != schedule[i].reversed {
+                if best_sp.use_alt != schedule[i].use_alt
+                    || best_sp.reversed != schedule[i].reversed
+                {
                     schedule[i] = best_sp;
                     let vp = tasks[best_sp.index].path(best_sp.use_alt);
-                    let (_, _, ex) = path_endpoints(vp, best_sp.reversed, best_sp.closed_entry, z0, pass_depth);
+                    let (_, _, ex) =
+                        path_endpoints(vp, best_sp.reversed, best_sp.closed_entry, z0, pass_depth);
                     exits[i] = ex;
                     improved = true;
                 }
@@ -1474,11 +1649,13 @@ fn build_optimized_schedule(
                 let next_sp = schedule.get(i + 1).copied();
                 let next_xy = next_sp.map(|nsp| {
                     let nvp = tasks[nsp.index].path(nsp.use_alt);
-                    let (ne, _, _) = path_endpoints(nvp, nsp.reversed, nsp.closed_entry, z0, pass_depth);
+                    let (ne, _, _) =
+                        path_endpoints(nvp, nsp.reversed, nsp.closed_entry, z0, pass_depth);
                     [ne[0], ne[1]]
                 });
                 let old_t = slice_cost(prev, &schedule[i..=i], i, next_sp);
-                let cand_ce = best_closed_entry_between(&vp.points, [prev[0], prev[1]], next_xy, link_step);
+                let cand_ce =
+                    best_closed_entry_between(&vp.points, [prev[0], prev[1]], next_xy, link_step);
                 let old_ce = schedule[i].closed_entry;
                 schedule[i].closed_entry = Some(cand_ce);
                 let new_t = slice_cost(prev, &schedule[i..=i], i, next_sp);
@@ -1497,7 +1674,11 @@ fn build_optimized_schedule(
 
 /// Deterministic safe baseline schedule (`nearest_order` by start point for <= 2,000 paths,
 /// identity above; selects `alt` validated DFS when present) used as the non-regression guard.
-fn build_baseline_schedule(tasks: &[StageTask], start: [f64; 3], prefer_alt: bool) -> Vec<ScheduledPath> {
+fn build_baseline_schedule(
+    tasks: &[StageTask],
+    start: [f64; 3],
+    prefer_alt: bool,
+) -> Vec<ScheduledPath> {
     let order = if tasks.len() <= 2000 {
         let starts: Vec<_> = tasks
             .iter()
@@ -1652,8 +1833,22 @@ fn score_schedule_single_pass(
     let mut sink = TimeEvalSink::new(start, machine);
     let mut dummy_pass = 0u32;
     let res = emit_scheduled_single_pass_into(
-        &mut sink, tasks, schedule, boundary, geo, tool, cost, z0, sz, pass_depth, link_step,
-        &mut dummy_pass, allow_link_first, obs, stock, cancel,
+        &mut sink,
+        tasks,
+        schedule,
+        boundary,
+        geo,
+        tool,
+        cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        &mut dummy_pass,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     );
     stock.rollback(cp);
     match res {
@@ -1692,8 +1887,22 @@ fn score_schedule_multipass(
     let mut sink = TimeEvalSink::new(start, machine);
     let mut dummy_pass = 0u32;
     let res = emit_scheduled_multipass_into(
-        &mut sink, tasks, schedule, boundary, geo, tool, cost, z0, sz, pass_depth, link_step,
-        &mut dummy_pass, allow_link_first, obs, stock, cancel,
+        &mut sink,
+        tasks,
+        schedule,
+        boundary,
+        geo,
+        tool,
+        cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        &mut dummy_pass,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     );
     stock.rollback(cp);
     match res {
@@ -1739,10 +1948,35 @@ pub(super) fn emit_stage_tasks(
     let cut_costs = TaskCutCosts::compute(tasks, true, &cost, tool, machine, z0, cancel)?;
 
     let opt_sched = build_optimized_schedule(
-        tasks, start, &cost, &cut_costs, boundary, geo, z0, f64::INFINITY, link_step, allow_link_first, cancel,
+        tasks,
+        start,
+        &cost,
+        &cut_costs,
+        boundary,
+        geo,
+        z0,
+        f64::INFINITY,
+        link_step,
+        allow_link_first,
+        cancel,
     )?;
     let opt_time = score_schedule_single_pass(
-        start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        start,
+        tasks,
+        &opt_sched,
+        boundary,
+        geo,
+        tool,
+        machine,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )?;
 
     let mut best_sched = opt_sched;
@@ -1757,7 +1991,12 @@ pub(super) fn emit_stage_tasks(
         let standalone_min = |vp: &VPath, rev: bool| -> f64 {
             let (entry, first_z, exit) = path_endpoints(vp, rev, None, z0, f64::INFINITY);
             let approach_z = (z0 + 0.5).max(first_z);
-            let plunge = cost.single_move_min([entry[0], entry[1], approach_z], [entry[0], entry[1], first_z], false, tool.plunge);
+            let plunge = cost.single_move_min(
+                [entry[0], entry[1], approach_z],
+                [entry[0], entry[1], first_z],
+                false,
+                tool.plunge,
+            );
             let cut = estimate_polyline_cut_min(&vp.points, rev, tool, machine, z0);
             plunge + cut + cost.retract_min(exit)
         };
@@ -1780,15 +2019,41 @@ pub(super) fn emit_stage_tasks(
             pre_use_alt[i] = use_alt;
             preselected.push(StageTask::single(t.path(use_alt).clone()));
         }
-        let p_cut_costs = TaskCutCosts::compute(&preselected, true, &cost, tool, machine, z0, cancel)?;
+        let p_cut_costs =
+            TaskCutCosts::compute(&preselected, true, &cost, tool, machine, z0, cancel)?;
         let mut p_sched = build_optimized_schedule(
-            &preselected, start, &cost, &p_cut_costs, boundary, geo, z0, f64::INFINITY, link_step, allow_link_first, cancel,
+            &preselected,
+            start,
+            &cost,
+            &p_cut_costs,
+            boundary,
+            geo,
+            z0,
+            f64::INFINITY,
+            link_step,
+            allow_link_first,
+            cancel,
         )?;
         for sp in &mut p_sched {
             sp.use_alt = pre_use_alt[sp.index];
         }
         let p_time = score_schedule_single_pass(
-            start, tasks, &p_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+            start,
+            tasks,
+            &p_sched,
+            boundary,
+            geo,
+            tool,
+            machine,
+            &cost,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         )?;
         if p_time + 1e-9 < best_time {
             best_time = p_time;
@@ -1799,7 +2064,22 @@ pub(super) fn emit_stage_tasks(
     // Deterministic start-point baseline on primary candidates (Phase 1 non-regression guard).
     let base_primary = build_baseline_schedule(tasks, start, false);
     let base_primary_time = score_schedule_single_pass(
-        start, tasks, &base_primary, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        start,
+        tasks,
+        &base_primary,
+        boundary,
+        geo,
+        tool,
+        machine,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )?;
     if base_primary_time + 1e-9 < best_time {
         best_time = base_primary_time;
@@ -1811,7 +2091,22 @@ pub(super) fn emit_stage_tasks(
     if tasks.iter().any(|t| t.alt.is_some()) {
         let base_dfs = build_baseline_schedule(tasks, start, true);
         let base_dfs_time = score_schedule_single_pass(
-            start, tasks, &base_dfs, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+            start,
+            tasks,
+            &base_dfs,
+            boundary,
+            geo,
+            tool,
+            machine,
+            &cost,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         )?;
         if base_dfs_time + 1e-9 < best_time {
             best_sched = base_dfs;
@@ -1820,8 +2115,22 @@ pub(super) fn emit_stage_tasks(
 
     let mut sink = PathBuilderSink(b);
     emit_scheduled_single_pass_into(
-        &mut sink, tasks, &best_sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
-        pass_counter, allow_link_first, obs, stock, cancel,
+        &mut sink,
+        tasks,
+        &best_sched,
+        boundary,
+        geo,
+        tool,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        pass_counter,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )
     .map_err(RouteError::into_gen)
 }
@@ -1858,22 +2167,80 @@ pub(super) fn emit_multipass_stage_tasks(
     let cut_costs = TaskCutCosts::compute(tasks, false, &cost, tool, machine, z0, cancel)?;
 
     let opt_sched = build_optimized_schedule(
-        tasks, start, &cost, &cut_costs, boundary, geo, z0, pass_depth, link_step, allow_link_first, cancel,
+        tasks,
+        start,
+        &cost,
+        &cut_costs,
+        boundary,
+        geo,
+        z0,
+        pass_depth,
+        link_step,
+        allow_link_first,
+        cancel,
     )?;
     let opt_time = score_schedule_multipass(
-        start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        start,
+        tasks,
+        &opt_sched,
+        boundary,
+        geo,
+        tool,
+        machine,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )?;
 
     let base_sched = build_baseline_schedule(tasks, start, false);
     let base_time = score_schedule_multipass(
-        start, tasks, &base_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+        start,
+        tasks,
+        &base_sched,
+        boundary,
+        geo,
+        tool,
+        machine,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )?;
 
-    let chosen = if opt_time + 1e-9 < base_time { opt_sched } else { base_sched };
+    let chosen = if opt_time + 1e-9 < base_time {
+        opt_sched
+    } else {
+        base_sched
+    };
     let mut sink = PathBuilderSink(b);
     emit_scheduled_multipass_into(
-        &mut sink, tasks, &chosen, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
-        pass_counter, allow_link_first, obs, stock, cancel,
+        &mut sink,
+        tasks,
+        &chosen,
+        boundary,
+        geo,
+        tool,
+        &cost,
+        z0,
+        sz,
+        pass_depth,
+        link_step,
+        pass_counter,
+        allow_link_first,
+        obs,
+        stock,
+        cancel,
     )
     .map_err(RouteError::into_gen)
 }
@@ -1904,8 +2271,21 @@ pub(super) fn emit_best_multipass_candidate(
     }
     if candidates.len() == 1 {
         return emit_multipass_stage_tasks(
-            b, &candidates[0], boundary, geo, tool, machine, z0, sz, pass_depth, link_step,
-            pass_counter, allow_link_first, obs, stock, cancel,
+            b,
+            &candidates[0],
+            boundary,
+            geo,
+            tool,
+            machine,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            pass_counter,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         );
     }
     let start = b.cur;
@@ -1921,14 +2301,54 @@ pub(super) fn emit_best_multipass_candidate(
         }
         let cut_costs = TaskCutCosts::compute(tasks, false, &cost, tool, machine, z0, cancel)?;
         let opt_sched = build_optimized_schedule(
-            tasks, start, &cost, &cut_costs, boundary, geo, z0, pass_depth, link_step, allow_link_first, cancel,
+            tasks,
+            start,
+            &cost,
+            &cut_costs,
+            boundary,
+            geo,
+            z0,
+            pass_depth,
+            link_step,
+            allow_link_first,
+            cancel,
         )?;
         let opt_time = score_schedule_multipass(
-            start, tasks, &opt_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+            start,
+            tasks,
+            &opt_sched,
+            boundary,
+            geo,
+            tool,
+            machine,
+            &cost,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         )?;
         let base_sched = build_baseline_schedule(tasks, start, false);
         let base_time = score_schedule_multipass(
-            start, tasks, &base_sched, boundary, geo, tool, machine, &cost, z0, sz, pass_depth, link_step, allow_link_first, obs, stock, cancel,
+            start,
+            tasks,
+            &base_sched,
+            boundary,
+            geo,
+            tool,
+            machine,
+            &cost,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         )?;
         let (sched, time) = if opt_time + 1e-9 < base_time {
             (opt_sched, opt_time)
@@ -1943,8 +2363,22 @@ pub(super) fn emit_best_multipass_candidate(
     if let Some((cand_idx, sched, _)) = best {
         let mut sink = PathBuilderSink(b);
         emit_scheduled_multipass_into(
-            &mut sink, &candidates[cand_idx], &sched, boundary, geo, tool, &cost, z0, sz, pass_depth, link_step,
-            pass_counter, allow_link_first, obs, stock, cancel,
+            &mut sink,
+            &candidates[cand_idx],
+            &sched,
+            boundary,
+            geo,
+            tool,
+            &cost,
+            z0,
+            sz,
+            pass_depth,
+            link_step,
+            pass_counter,
+            allow_link_first,
+            obs,
+            stock,
+            cancel,
         )
         .map_err(RouteError::into_gen)?;
     }
@@ -2005,33 +2439,93 @@ mod tests {
         let tasks = vec![
             StageTask::single(VPath::new(vec![[0.0, 0.0, -1.5], [100.0, 0.0, -1.5]], true)),
             StageTask::single(VPath::new(vec![[5.0, 0.0, -1.5], [15.0, 0.0, -1.5]], true)),
-            StageTask::single(VPath::new(vec![[102.0, 0.0, -1.5], [112.0, 0.0, -1.5]], true)),
+            StageTask::single(VPath::new(
+                vec![[102.0, 0.0, -1.5], [112.0, 0.0, -1.5]],
+                true,
+            )),
         ];
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
         let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
-        let cut_costs = TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_costs =
+            TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
 
-        let opt = build_optimized_schedule(&tasks, [0.0, 0.0, 5.0], &cost, &cut_costs, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let opt = build_optimized_schedule(
+            &tasks,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_costs,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
         let base = build_baseline_schedule(&tasks, [0.0, 0.0, 5.0], false);
-        assert_eq!(base.iter().map(|s| s.index).collect::<Vec<_>>(), vec![0, 1, 2], "old start-based order makes the mistake");
+        assert_eq!(
+            base.iter().map(|s| s.index).collect::<Vec<_>>(),
+            vec![0, 1, 2],
+            "old start-based order makes the mistake"
+        );
 
         let data = crate::shapes::blank_project().data;
         let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
         let mut stock1 = StockEvidence::new();
         let mut opt_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut c1 = 0;
-        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut opt_b), &tasks, &opt, &boundary, &geo, &tool, &cost, 0.0, 5.0, 2.0, 0.45, &mut c1, false, &obs, &mut stock1, &cancel).unwrap();
+        emit_scheduled_multipass_into(
+            &mut PathBuilderSink(&mut opt_b),
+            &tasks,
+            &opt,
+            &boundary,
+            &geo,
+            &tool,
+            &cost,
+            0.0,
+            5.0,
+            2.0,
+            0.45,
+            &mut c1,
+            false,
+            &obs,
+            &mut stock1,
+            &cancel,
+        )
+        .unwrap();
         let mut stock2 = StockEvidence::new();
         let mut base_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut c2 = 0;
-        emit_scheduled_multipass_into(&mut PathBuilderSink(&mut base_b), &tasks, &base, &boundary, &geo, &tool, &cost, 0.0, 5.0, 2.0, 0.45, &mut c2, false, &obs, &mut stock2, &cancel).unwrap();
+        emit_scheduled_multipass_into(
+            &mut PathBuilderSink(&mut base_b),
+            &tasks,
+            &base,
+            &boundary,
+            &geo,
+            &tool,
+            &cost,
+            0.0,
+            5.0,
+            2.0,
+            0.45,
+            &mut c2,
+            false,
+            &obs,
+            &mut stock2,
+            &cancel,
+        )
+        .unwrap();
 
         let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &machine);
         let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &machine);
-        assert!(t_opt < t_base * 0.90, "endpoint-aware time {t_opt:.4} should clearly beat baseline {t_base:.4}");
+        assert!(
+            t_opt < t_base * 0.90,
+            "endpoint-aware time {t_opt:.4} should clearly beat baseline {t_base:.4}"
+        );
     }
 
     #[test]
@@ -2058,13 +2552,19 @@ mod tests {
             [0.0, 0.0, -2.0],
         ];
         let signed_area = |pts: &[[f64; 3]]| -> f64 {
-            pts.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>() * 0.5
+            pts.windows(2)
+                .map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1])
+                .sum::<f64>()
+                * 0.5
         };
         let ce = best_closed_entry(&sq, [45.0, 20.0]);
         let rot = rotate_closed(&sq, ce);
         assert_eq!(rot.first(), rot.last(), "must remain closed");
         assert!((rot[0][0] - 40.0).abs() < 1e-6 && (rot[0][1] - 20.0).abs() < 1e-6);
-        assert!((signed_area(&rot) - signed_area(&sq)).abs() < 1e-6, "winding and area must be preserved");
+        assert!(
+            (signed_area(&rot) - signed_area(&sq)).abs() < 1e-6,
+            "winding and area must be preserved"
+        );
     }
 
     #[test]
@@ -2073,17 +2573,47 @@ mod tests {
         for i in 0..2100usize {
             let x = ((i * 73) % 50) as f64 * 10.0;
             let y = ((i * 41) % 42) as f64 * 10.0;
-            tasks.push(StageTask::single(VPath::new(vec![[x, y, -1.0], [x + 4.0, y, -1.0]], true)));
+            tasks.push(StageTask::single(VPath::new(
+                vec![[x, y, -1.0], [x + 4.0, y, -1.0]],
+                true,
+            )));
         }
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
         let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
-        let cut_costs = TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_costs =
+            TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
 
-        let s1 = build_optimized_schedule(&tasks, [0.0, 0.0, 5.0], &cost, &cut_costs, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
-        let s2 = build_optimized_schedule(&tasks, [0.0, 0.0, 5.0], &cost, &cut_costs, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let s1 = build_optimized_schedule(
+            &tasks,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_costs,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
+        let s2 = build_optimized_schedule(
+            &tasks,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_costs,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(
             s1.iter().map(|s| (s.index, s.reversed)).collect::<Vec<_>>(),
             s2.iter().map(|s| (s.index, s.reversed)).collect::<Vec<_>>(),
@@ -2093,9 +2623,48 @@ mod tests {
         let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
         let mut stock = StockEvidence::new();
         let base = build_baseline_schedule(&tasks, [0.0, 0.0, 5.0], false);
-        let t_opt = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &s1, &boundary, &geo, &tool, &machine, &cost, 0.0, 5.0, 2.0, 0.45, false, &obs, &mut stock, &cancel).unwrap();
-        let t_base = score_schedule_multipass([0.0, 0.0, 5.0], &tasks, &base, &boundary, &geo, &tool, &machine, &cost, 0.0, 5.0, 2.0, 0.45, false, &obs, &mut stock, &cancel).unwrap();
-        assert!(t_opt < t_base * 0.75, "spatial >2000 ordering {t_opt:.3} should greatly beat unsorted {t_base:.3}");
+        let t_opt = score_schedule_multipass(
+            [0.0, 0.0, 5.0],
+            &tasks,
+            &s1,
+            &boundary,
+            &geo,
+            &tool,
+            &machine,
+            &cost,
+            0.0,
+            5.0,
+            2.0,
+            0.45,
+            false,
+            &obs,
+            &mut stock,
+            &cancel,
+        )
+        .unwrap();
+        let t_base = score_schedule_multipass(
+            [0.0, 0.0, 5.0],
+            &tasks,
+            &base,
+            &boundary,
+            &geo,
+            &tool,
+            &machine,
+            &cost,
+            0.0,
+            5.0,
+            2.0,
+            0.45,
+            false,
+            &obs,
+            &mut stock,
+            &cancel,
+        )
+        .unwrap();
+        assert!(
+            t_opt < t_base * 0.75,
+            "spatial >2000 ordering {t_opt:.3} should greatly beat unsorted {t_base:.3}"
+        );
     }
 
     #[test]
@@ -2111,16 +2680,38 @@ mod tests {
         for i in 0..2500usize {
             let x = (i % 50) as f64 * 0.02;
             let y = (i / 50) as f64 * 0.02;
-            dense.push(StageTask::single(VPath::new(vec![[x, y, -1.0], [x + 0.01, y, -1.0]], true)));
+            dense.push(StageTask::single(VPath::new(
+                vec![[x, y, -1.0], [x + 0.01, y, -1.0]],
+                true,
+            )));
         }
         let mut grid = SpatialGrid::build(&dense, &cancel).unwrap();
         let visited = vec![false; dense.len()];
         let mut out = Vec::new();
-        grid.query_unvisited([0.5, 0.5], &visited, 48, &mut out, &cancel).unwrap();
-        assert!(out.len() <= 48, "dense single-bucket query exceeded target cap: {}", out.len());
+        grid.query_unvisited([0.5, 0.5], &visited, 48, &mut out, &cancel)
+            .unwrap();
+        assert!(
+            out.len() <= 48,
+            "dense single-bucket query exceeded target cap: {}",
+            out.len()
+        );
         assert_eq!(out.len(), 48);
-        let cut_costs = TaskCutCosts::compute(&dense, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
-        let s_dense = build_optimized_schedule(&dense, [0.0, 0.0, 5.0], &cost, &cut_costs, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let cut_costs =
+            TaskCutCosts::compute(&dense, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let s_dense = build_optimized_schedule(
+            &dense,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_costs,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(s_dense.len(), 2500);
 
         // 2. Concentric contours: 2,200 nested squares centered at (200, 200).
@@ -2134,11 +2725,42 @@ mod tests {
                 [200.0 - r, 200.0 + r, -1.5],
                 [200.0 - r, 200.0 - r, -1.5],
             ];
-            concentric.push(StageTask::single(VPath::with_role(sq, PathRole::FloorInterior, false)));
+            concentric.push(StageTask::single(VPath::with_role(
+                sq,
+                PathRole::FloorInterior,
+                false,
+            )));
         }
-        let cut_c = TaskCutCosts::compute(&concentric, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
-        let sc1 = build_optimized_schedule(&concentric, [0.0, 0.0, 5.0], &cost, &cut_c, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
-        let sc2 = build_optimized_schedule(&concentric, [0.0, 0.0, 5.0], &cost, &cut_c, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let cut_c = TaskCutCosts::compute(&concentric, false, &cost, &tool, &machine, 0.0, &cancel)
+            .unwrap();
+        let sc1 = build_optimized_schedule(
+            &concentric,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_c,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
+        let sc2 = build_optimized_schedule(
+            &concentric,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_c,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(sc1.len(), 2200);
         assert_eq!(
             sc1.iter().map(|s| s.index).collect::<Vec<_>>(),
@@ -2152,15 +2774,38 @@ mod tests {
             for i in 0..700usize {
                 let x = cluster + (i % 35) as f64 * 0.5;
                 let y = (i / 35) as f64 * 0.5;
-                separated.push(StageTask::single(VPath::new(vec![[x, y, -1.0], [x + 0.3, y, -1.0]], true)));
+                separated.push(StageTask::single(VPath::new(
+                    vec![[x, y, -1.0], [x + 0.3, y, -1.0]],
+                    true,
+                )));
             }
         }
-        let cut_s = TaskCutCosts::compute(&separated, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
-        let ss = build_optimized_schedule(&separated, [0.0, 0.0, 5.0], &cost, &cut_s, &boundary, &geo, 0.0, 2.0, 0.45, false, &cancel).unwrap();
+        let cut_s =
+            TaskCutCosts::compute(&separated, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let ss = build_optimized_schedule(
+            &separated,
+            [0.0, 0.0, 5.0],
+            &cost,
+            &cut_s,
+            &boundary,
+            &geo,
+            0.0,
+            2.0,
+            0.45,
+            false,
+            &cancel,
+        )
+        .unwrap();
         assert_eq!(ss.len(), 2100);
         // Cluster 0 (indices 0..700) should finish before cluster 1 (700..1400), then cluster 2 (1400..2100).
-        let jumps = ss.windows(2).filter(|w| (w[0].index / 700) != (w[1].index / 700)).count();
-        assert_eq!(jumps, 2, "widely separated clusters must jump cleanly once per cluster, got {jumps} jumps");
+        let jumps = ss
+            .windows(2)
+            .filter(|w| (w[0].index / 700) != (w[1].index / 700))
+            .count();
+        assert_eq!(
+            jumps, 2,
+            "widely separated clusters must jump cleanly once per cluster, got {jumps} jumps"
+        );
     }
 
     #[test]
@@ -2170,7 +2815,10 @@ mod tests {
         // - `alt` (dfs): slightly longer internal length (20.0 mm) but starts & ends at 0 mm (no deep plunge).
         // Complete-plan scoring (entry plunge + cut + exit retract) must prefer `alt` over `opt`.
         let opt_vp = VPath::new(vec![[0.0, 0.0, -6.0], [19.5, 0.0, -6.0]], true);
-        let alt_vp = VPath::new(vec![[0.0, 0.0, 0.0], [10.0, 0.0, -2.0], [20.0, 0.0, 0.0]], true);
+        let alt_vp = VPath::new(
+            vec![[0.0, 0.0, 0.0], [10.0, 0.0, -2.0], [20.0, 0.0, 0.0]],
+            true,
+        );
         let tasks = vec![StageTask::with_baseline(opt_vp, alt_vp)];
         let (tool, geo) = test_vbit();
         let machine = test_machine();
@@ -2181,12 +2829,36 @@ mod tests {
         let mut stock = StockEvidence::new();
         let mut b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut pass_counter = 0u32;
-        emit_stage_tasks(&mut b, &tasks, &boundary, &geo, &tool, &machine, 0.0, 5.0, 2.0, 0.45, &mut pass_counter, false, &obs, &mut stock, &cancel).unwrap();
+        emit_stage_tasks(
+            &mut b,
+            &tasks,
+            &boundary,
+            &geo,
+            &tool,
+            &machine,
+            0.0,
+            5.0,
+            2.0,
+            0.45,
+            &mut pass_counter,
+            false,
+            &obs,
+            &mut stock,
+            &cancel,
+        )
+        .unwrap();
         // Verify emitted plunge stops at Z=0 (the shallow-entry `alt`), not Z=-6.
-        let deepest = b.items.iter().filter_map(|it| match it {
-            Item::Move(s) => s.z(),
-            _ => None,
-        }).fold(0.0_f64, f64::min);
-        assert!((deepest + 2.0).abs() < 1e-6, "complete-plan scoring should pick shallow-entry candidate, got deepest {deepest}");
+        let deepest = b
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Item::Move(s) => s.z(),
+                _ => None,
+            })
+            .fold(0.0_f64, f64::min);
+        assert!(
+            (deepest + 2.0).abs() < 1e-6,
+            "complete-plan scoring should pick shallow-entry candidate, got deepest {deepest}"
+        );
     }
 }

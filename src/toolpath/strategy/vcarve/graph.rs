@@ -57,7 +57,10 @@ pub(super) struct GraphRoute {
 
 impl GraphRoute {
     fn new() -> Self {
-        Self { points: Vec::new(), seg_kinds: Vec::new() }
+        Self {
+            points: Vec::new(),
+            seg_kinds: Vec::new(),
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -128,7 +131,9 @@ impl AxisEdge {
                     .map(|(s, &d)| [s.xy_mm[0], s.xy_mm[1], -d]),
             );
         }
-        route.seg_kinds.extend(std::iter::repeat_n(kind, added_segs));
+        route
+            .seg_kinds
+            .extend(std::iter::repeat_n(kind, added_segs));
     }
 
     fn bytes(&self) -> usize {
@@ -149,7 +154,11 @@ impl MedialGraph {
     /// Downstream safety/integrity check: verifies finite coordinates, non-negative clearances
     /// and depths, valid node indices, and endpoint alignment.
     pub(super) fn validate(&self) -> bool {
-        if self.nodes.iter().any(|n| !n.xy_mm[0].is_finite() || !n.xy_mm[1].is_finite()) {
+        if self
+            .nodes
+            .iter()
+            .any(|n| !n.xy_mm[0].is_finite() || !n.xy_mm[1].is_finite())
+        {
             return false;
         }
         for e in &self.edges {
@@ -245,12 +254,25 @@ impl MedialGraph {
                 if active {
                     let ru = rough_depth(du, level, pass_depth);
                     let rv = rough_depth(dv, level, pass_depth);
-                    let prev_u = if level == 1 { 0.0 } else { rough_depth(du, level - 1, pass_depth) };
-                    let prev_v = if level == 1 { 0.0 } else { rough_depth(dv, level - 1, pass_depth) };
+                    let prev_u = if level == 1 {
+                        0.0
+                    } else {
+                        rough_depth(du, level - 1, pass_depth)
+                    };
+                    let prev_v = if level == 1 {
+                        0.0
+                    } else {
+                        rough_depth(dv, level - 1, pass_depth)
+                    };
                     if ru > prev_u + pass_depth + EPS || rv > prev_v + pass_depth + EPS {
                         return Ok(None);
                     }
-                    if !boundary.permits_cone([u[0], u[1]], [v[0], v[1]], geo.r_at(ru), geo.r_at(rv)) {
+                    if !boundary.permits_cone(
+                        [u[0], u[1]],
+                        [v[0], v[1]],
+                        geo.r_at(ru),
+                        geo.r_at(rv),
+                    ) {
                         return Ok(None);
                     }
                     let pu = [u[0], u[1], ru];
@@ -271,15 +293,42 @@ impl MedialGraph {
                     }
                     if seg_idx + 1 == seg_count {
                         if let Some((touches_from, pts)) = cur.take() {
-                            push_sub_edge(&mut nodes, &mut edges, edge.from, edge.to, touches_from, true, pts, geo);
+                            push_sub_edge(
+                                &mut nodes,
+                                &mut edges,
+                                edge.from,
+                                edge.to,
+                                touches_from,
+                                true,
+                                pts,
+                                geo,
+                            );
                         }
                     }
                 } else if let Some((touches_from, pts)) = cur.take() {
-                    push_sub_edge(&mut nodes, &mut edges, edge.from, edge.to, touches_from, false, pts, geo);
+                    push_sub_edge(
+                        &mut nodes,
+                        &mut edges,
+                        edge.from,
+                        edge.to,
+                        touches_from,
+                        false,
+                        pts,
+                        geo,
+                    );
                 }
             }
             if let Some((touches_from, pts)) = cur.take() {
-                push_sub_edge(&mut nodes, &mut edges, edge.from, edge.to, touches_from, false, pts, geo);
+                push_sub_edge(
+                    &mut nodes,
+                    &mut edges,
+                    edge.from,
+                    edge.to,
+                    touches_from,
+                    false,
+                    pts,
+                    geo,
+                );
             }
         }
 
@@ -308,8 +357,16 @@ impl MedialGraph {
             for seg in split.windows(2) {
                 let du = -seg[0][2];
                 let dv = -seg[1][2];
-                let prior_u = if levels == 0 { 0.0 } else { rough_depth(du, levels, pass_depth) };
-                let prior_v = if levels == 0 { 0.0 } else { rough_depth(dv, levels, pass_depth) };
+                let prior_u = if levels == 0 {
+                    0.0
+                } else {
+                    rough_depth(du, levels, pass_depth)
+                };
+                let prior_v = if levels == 0 {
+                    0.0
+                } else {
+                    rough_depth(dv, levels, pass_depth)
+                };
                 if du > prior_u + pass_depth + EPS || dv > prior_v + pass_depth + EPS {
                     return Ok(false);
                 }
@@ -344,7 +401,10 @@ impl MedialGraph {
                     if opt.points == dfs.points {
                         out.push(StageTask::single(opt.into_vpath(stage)));
                     } else {
-                        out.push(StageTask::with_baseline(opt.into_vpath(stage), dfs.into_vpath(stage)));
+                        out.push(StageTask::with_baseline(
+                            opt.into_vpath(stage),
+                            dfs.into_vpath(stage),
+                        ));
                     }
                 }
                 (Some(opt), _) if opt.points.len() >= 2 => {
@@ -378,7 +438,9 @@ fn push_sub_edge(
         orig_from
     } else {
         let id = nodes.len();
-        nodes.push(AxisNode { xy_mm: [pts[0][0], pts[0][1]] });
+        nodes.push(AxisNode {
+            xy_mm: [pts[0][0], pts[0][1]],
+        });
         id
     };
     let to = if touches_to {
@@ -386,15 +448,26 @@ fn push_sub_edge(
     } else {
         let last = *pts.last().unwrap();
         let id = nodes.len();
-        nodes.push(AxisNode { xy_mm: [last[0], last[1]] });
+        nodes.push(AxisNode {
+            xy_mm: [last[0], last[1]],
+        });
         id
     };
     let samples = pts
         .iter()
-        .map(|&[x, y, d]| AxisSample { xy_mm: [x, y], clearance_mm: geo.r_at(d) })
+        .map(|&[x, y, d]| AxisSample {
+            xy_mm: [x, y],
+            clearance_mm: geo.r_at(d),
+        })
         .collect();
     let depths_mm = pts.iter().map(|p| p[2]).collect();
-    edges.push(AxisEdge { from, to, samples, depths_mm, required_finish: true });
+    edges.push(AxisEdge {
+        from,
+        to,
+        samples,
+        depths_mm,
+        required_finish: true,
+    });
 }
 
 fn compact_graph(nodes: Vec<AxisNode>, edges: Vec<AxisEdge>) -> MedialGraph {
@@ -415,7 +488,10 @@ fn compact_graph(nodes: Vec<AxisNode>, edges: Vec<AxisEdge>) -> MedialGraph {
             e
         })
         .collect();
-    MedialGraph { nodes: new_nodes, edges: new_edges }
+    MedialGraph {
+        nodes: new_nodes,
+        edges: new_edges,
+    }
 }
 
 /// Connected component of required edges plus any transit edges whose endpoints lie inside it.
@@ -425,7 +501,10 @@ struct RequiredComponent {
     all_edges: Vec<usize>,
 }
 
-fn required_components(graph: &MedialGraph, cancel: &Cancel) -> Result<Vec<RequiredComponent>, GenError> {
+fn required_components(
+    graph: &MedialGraph,
+    cancel: &Cancel,
+) -> Result<Vec<RequiredComponent>, GenError> {
     let n = graph.nodes.len();
     let mut req_adj: Vec<Vec<(usize, usize)>> = vec![Vec::new(); n];
     for (ei, e) in graph.edges.iter().enumerate() {
@@ -563,9 +642,18 @@ fn optimize_component_route(
     }
 
     // Check if the required edges form a tree (connected, E == V - 1, no self-loops).
-    let has_self_loop = comp.req_edges.iter().any(|&ei| graph.edges[ei].from == graph.edges[ei].to);
+    let has_self_loop = comp
+        .req_edges
+        .iter()
+        .any(|&ei| graph.edges[ei].from == graph.edges[ei].to);
     if !has_self_loop && e_count + 1 == v_count {
-        return Ok(Some(tree_diameter_route(graph, comp, &local_idx, primary_kind, cancel)?));
+        return Ok(Some(tree_diameter_route(
+            graph,
+            comp,
+            &local_idx,
+            primary_kind,
+            cancel,
+        )?));
     }
 
     // Count required degrees to find odd-degree vertices.
@@ -579,7 +667,16 @@ fn optimize_component_route(
 
     if odd.is_empty() || odd.len() == 2 {
         let start = odd.first().copied().unwrap_or(0);
-        return hierholzer_route(graph, &local_idx, v_count, &comp.req_edges, &[], start, primary_kind, cancel);
+        return hierholzer_route(
+            graph,
+            &local_idx,
+            v_count,
+            &comp.req_edges,
+            &[],
+            start,
+            primary_kind,
+            cancel,
+        );
     }
 
     if odd.len() > MAX_CYCLIC_ODD_NODES {
@@ -767,7 +864,10 @@ fn tree_diameter_route(
     let mut emit_steps = 0usize;
 
     for (idx, &u) in spine_nodes.iter().enumerate() {
-        emit_stack.push(TreeEmitStep::EnterNode { node: u, parent: usize::MAX });
+        emit_stack.push(TreeEmitStep::EnterNode {
+            node: u,
+            parent: usize::MAX,
+        });
         while let Some(step) = emit_stack.pop() {
             emit_steps += 1;
             if emit_steps.is_multiple_of(CANCEL_STRIDE) && cancel.is_cancelled() {
@@ -784,7 +884,11 @@ fn tree_diameter_route(
                     graph.edges[ei].append_to_route(&mut route, rev, kind);
                 }
                 TreeEmitStep::ExitEdge { ei, rev } => {
-                    graph.edges[ei].append_to_route(&mut route, rev, SegmentKind::RepeatedTraversal);
+                    graph.edges[ei].append_to_route(
+                        &mut route,
+                        rev,
+                        SegmentKind::RepeatedTraversal,
+                    );
                 }
                 TreeEmitStep::EnterNode { node, parent: par } => {
                     children.clear();
@@ -797,7 +901,10 @@ fn tree_diameter_route(
                     // Push in reverse order so LIFO stack visits smallest `(weight, ei)` first.
                     for &(_, ei, v, rev) in children.iter().rev() {
                         emit_stack.push(TreeEmitStep::ExitEdge { ei, rev: !rev });
-                        emit_stack.push(TreeEmitStep::EnterNode { node: v, parent: node });
+                        emit_stack.push(TreeEmitStep::EnterNode {
+                            node: v,
+                            parent: node,
+                        });
                         emit_stack.push(TreeEmitStep::EnterEdge { ei, rev });
                     }
                 }
@@ -915,7 +1022,10 @@ impl PartialOrd for HeapItem {
 }
 impl Ord for HeapItem {
     fn cmp(&self, other: &Self) -> Ordering {
-        other.dist.total_cmp(&self.dist).then_with(|| other.node.cmp(&self.node))
+        other
+            .dist
+            .total_cmp(&self.dist)
+            .then_with(|| other.node.cmp(&self.node))
     }
 }
 
@@ -931,7 +1041,10 @@ fn dijkstra(
     let mut parent = vec![None; n];
     dist[src] = 0.0;
     let mut heap = BinaryHeap::new();
-    heap.push(HeapItem { dist: 0.0, node: src });
+    heap.push(HeapItem {
+        dist: 0.0,
+        node: src,
+    });
     let mut pops = 0usize;
     while let Some(HeapItem { dist: d, node: u }) = heap.pop() {
         pops += 1;
@@ -1064,7 +1177,10 @@ fn greedy_open_matching(
         .max_by(|a, b| a.1 .2.total_cmp(&b.1 .2).then_with(|| b.0.cmp(&a.0)))
         .map_or(0, |(idx, _)| idx);
     let dropped = pairs.remove(drop_idx);
-    Ok((dropped.0, pairs.into_iter().map(|(a, b, _)| (a, b)).collect()))
+    Ok((
+        dropped.0,
+        pairs.into_iter().map(|(a, b, _)| (a, b)).collect(),
+    ))
 }
 
 #[cfg(test)]
@@ -1074,13 +1190,26 @@ mod tests {
     use crate::model::{Machine, Tool};
     use crate::toolpath::geom::S;
 
-    fn mk_edge(nodes: &[AxisNode], from: usize, to: usize, da: f64, db: f64, req: bool) -> AxisEdge {
+    fn mk_edge(
+        nodes: &[AxisNode],
+        from: usize,
+        to: usize,
+        da: f64,
+        db: f64,
+        req: bool,
+    ) -> AxisEdge {
         AxisEdge {
             from,
             to,
             samples: vec![
-                AxisSample { xy_mm: nodes[from].xy_mm, clearance_mm: da },
-                AxisSample { xy_mm: nodes[to].xy_mm, clearance_mm: db },
+                AxisSample {
+                    xy_mm: nodes[from].xy_mm,
+                    clearance_mm: da,
+                },
+                AxisSample {
+                    xy_mm: nodes[to].xy_mm,
+                    clearance_mm: db,
+                },
             ],
             depths_mm: vec![da, db],
             required_finish: req,
@@ -1089,7 +1218,11 @@ mod tests {
 
     fn route_length_3d(pts: &[[f64; 3]]) -> f64 {
         pts.windows(2)
-            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]).hypot(w[1][2] - w[0][2]))
+            .map(|w| {
+                (w[1][0] - w[0][0])
+                    .hypot(w[1][1] - w[0][1])
+                    .hypot(w[1][2] - w[0][2])
+            })
             .sum()
     }
 
@@ -1137,13 +1270,19 @@ mod tests {
     fn covers_all_required_edges(graph: &MedialGraph, tasks: &[StageTask]) -> bool {
         let seg_match = |a: [f64; 2], b: [f64; 2], p: [f64; 2], q: [f64; 2]| {
             ((a[0] - p[0]).hypot(a[1] - p[1]) < 1e-4 && (b[0] - q[0]).hypot(b[1] - q[1]) < 1e-4)
-                || ((a[0] - q[0]).hypot(a[1] - q[1]) < 1e-4 && (b[0] - p[0]).hypot(b[1] - p[1]) < 1e-4)
+                || ((a[0] - q[0]).hypot(a[1] - q[1]) < 1e-4
+                    && (b[0] - p[0]).hypot(b[1] - p[1]) < 1e-4)
         };
         for e in graph.edges.iter().filter(|e| e.required_finish) {
             for w in e.samples.windows(2) {
                 let found = tasks.iter().any(|t| {
                     t.primary.points.windows(2).any(|pw| {
-                        seg_match(w[0].xy_mm, w[1].xy_mm, [pw[0][0], pw[0][1]], [pw[1][0], pw[1][1]])
+                        seg_match(
+                            w[0].xy_mm,
+                            w[1].xy_mm,
+                            [pw[0][0], pw[0][1]],
+                            [pw[1][0], pw[1][1]],
+                        )
                     })
                 });
                 if !found {
@@ -1160,10 +1299,16 @@ mod tests {
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [10.0, 0.0] },
             AxisNode { xy_mm: [90.0, 0.0] },
-            AxisNode { xy_mm: [100.0, 0.0] },
+            AxisNode {
+                xy_mm: [100.0, 0.0],
+            },
             AxisNode { xy_mm: [10.0, 8.0] },
-            AxisNode { xy_mm: [90.0, 12.0] },
-            AxisNode { xy_mm: [90.0, -6.0] },
+            AxisNode {
+                xy_mm: [90.0, 12.0],
+            },
+            AxisNode {
+                xy_mm: [90.0, -6.0],
+            },
         ];
         let edges = vec![
             mk_edge(&nodes, 0, 1, 2.0, 2.0, true),
@@ -1178,15 +1323,35 @@ mod tests {
         let cancel = Cancel::never();
         let comps = required_components(&g, &cancel).unwrap();
         assert_eq!(comps.len(), 1);
-        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel).unwrap().unwrap();
+        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel)
+            .unwrap()
+            .unwrap();
         let opt_len = route_length_3d(&opt.points);
         let total_w: f64 = g.edges.iter().map(AxisEdge::length_3d).sum();
         let expected = 2.0 * total_w - 102.0;
-        assert!((opt_len - expected).abs() < 1e-6, "tree route {opt_len:.6} != exact 2L - diameter {expected:.6}");
+        assert!(
+            (opt_len - expected).abs() < 1e-6,
+            "tree route {opt_len:.6} != exact 2L - diameter {expected:.6}"
+        );
         // Provenance: 6 required edges traversed once as RequiredEngraving + 3 off-spine returns as RepeatedTraversal.
-        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(), 6);
-        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RepeatedTraversal).count(), 3);
-        assert!(covers_all_required_edges(&g, &[StageTask::single(opt.into_vpath(Stage::VFinish))]));
+        assert_eq!(
+            opt.seg_kinds
+                .iter()
+                .filter(|&&k| k == SegmentKind::RequiredEngraving)
+                .count(),
+            6
+        );
+        assert_eq!(
+            opt.seg_kinds
+                .iter()
+                .filter(|&&k| k == SegmentKind::RepeatedTraversal)
+                .count(),
+            3
+        );
+        assert!(covers_all_required_edges(
+            &g,
+            &[StageTask::single(opt.into_vpath(Stage::VFinish))]
+        ));
     }
 
     #[test]
@@ -1198,7 +1363,9 @@ mod tests {
         let mut nodes = Vec::with_capacity(spine_n + branch_n);
         let mut edges = Vec::with_capacity(spine_n + branch_n);
         for i in 0..spine_n {
-            nodes.push(AxisNode { xy_mm: [i as f64, 0.0] });
+            nodes.push(AxisNode {
+                xy_mm: [i as f64, 0.0],
+            });
             if i > 0 {
                 edges.push(mk_edge(&nodes, i - 1, i, 2.0, 2.0, true));
             }
@@ -1206,7 +1373,9 @@ mod tests {
         let mid = spine_n / 2;
         for j in 0..branch_n {
             let id = nodes.len();
-            nodes.push(AxisNode { xy_mm: [mid as f64, (j + 1) as f64] });
+            nodes.push(AxisNode {
+                xy_mm: [mid as f64, (j + 1) as f64],
+            });
             let parent = if j == 0 { mid } else { id - 1 };
             edges.push(mk_edge(&nodes, parent, id, 2.0, 2.0, true));
         }
@@ -1216,11 +1385,17 @@ mod tests {
         let tasks1 = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
         let tasks2 = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
         assert_eq!(tasks1.len(), 1);
-        assert_eq!(tasks1[0].primary.points, tasks2[0].primary.points, "large tree output must be deterministic");
+        assert_eq!(
+            tasks1[0].primary.points, tasks2[0].primary.points,
+            "large tree output must be deterministic"
+        );
         // Diameter is spine (14,999), off-spine branch (6,000) traversed out & back -> 14,999 + 12,000 = 26,999!
         let got_len = route_length_3d(&tasks1[0].primary.points);
         let expected_len = (spine_n - 1) as f64 + 2.0 * branch_n as f64;
-        assert!((got_len - expected_len).abs() < 1e-4, "got {got_len:.2} != expected {expected_len:.2}");
+        assert!(
+            (got_len - expected_len).abs() < 1e-4,
+            "got {got_len:.2} != expected {expected_len:.2}"
+        );
 
         // 2. Deeply branched binary-like tree (4,095 nodes, depth 12).
         let mut bnodes = Vec::with_capacity(4095);
@@ -1228,17 +1403,27 @@ mod tests {
         for i in 0..4095usize {
             let depth = (usize::BITS - (i + 1).leading_zeros() - 1) as f64;
             let offset = (i + 1 - (1usize << (depth as u32))) as f64;
-            bnodes.push(AxisNode { xy_mm: [offset * 2.0, depth * 5.0] });
+            bnodes.push(AxisNode {
+                xy_mm: [offset * 2.0, depth * 5.0],
+            });
             if i > 0 {
                 bedges.push(mk_edge(&bnodes, (i - 1) / 2, i, 1.5, 1.5, true));
             }
         }
-        let bg = MedialGraph { nodes: bnodes, edges: bedges };
+        let bg = MedialGraph {
+            nodes: bnodes,
+            edges: bedges,
+        };
         assert!(bg.validate());
         let btasks = bg.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
         assert_eq!(btasks.len(), 1);
         assert_eq!(
-            btasks[0].primary.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(),
+            btasks[0]
+                .primary
+                .seg_kinds
+                .iter()
+                .filter(|&&k| k == SegmentKind::RequiredEngraving)
+                .count(),
             4094,
             "all 4,094 required edges must appear as RequiredEngraving once"
         );
@@ -1246,7 +1431,10 @@ mod tests {
         // 3. Cancellation inside large graph traversal aborts cleanly.
         let cancelled = Cancel::new();
         cancelled.cancel();
-        assert_eq!(g.plan_stage_tasks(Stage::VFinish, &cancelled).err(), Some(GenError::Cancelled));
+        assert_eq!(
+            g.plan_stage_tasks(Stage::VFinish, &cancelled).err(),
+            Some(GenError::Cancelled)
+        );
     }
 
     #[test]
@@ -1255,7 +1443,9 @@ mod tests {
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [20.0, 0.0] },
-            AxisNode { xy_mm: [20.0, 20.0] },
+            AxisNode {
+                xy_mm: [20.0, 20.0],
+            },
             AxisNode { xy_mm: [0.0, 20.0] },
         ];
         let edges = vec![
@@ -1268,7 +1458,11 @@ mod tests {
         let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
         assert_eq!(tasks.len(), 1);
         assert!((route_length_3d(&tasks[0].primary.points) - 80.0).abs() < 1e-6);
-        assert!(tasks[0].primary.seg_kinds.iter().all(|&k| k == SegmentKind::RequiredEngraving));
+        assert!(tasks[0]
+            .primary
+            .seg_kinds
+            .iter()
+            .all(|&k| k == SegmentKind::RequiredEngraving));
         assert!(covers_all_required_edges(&g, &tasks));
 
         let mut g2 = g.clone();
@@ -1286,12 +1480,18 @@ mod tests {
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [30.0, 0.0] },
-            AxisNode { xy_mm: [30.0, 30.0] },
+            AxisNode {
+                xy_mm: [30.0, 30.0],
+            },
             AxisNode { xy_mm: [0.0, 30.0] },
             AxisNode { xy_mm: [-5.0, 0.0] },
             AxisNode { xy_mm: [35.0, 0.0] },
-            AxisNode { xy_mm: [35.0, 30.0] },
-            AxisNode { xy_mm: [-5.0, 30.0] },
+            AxisNode {
+                xy_mm: [35.0, 30.0],
+            },
+            AxisNode {
+                xy_mm: [-5.0, 30.0],
+            },
         ];
         let edges = vec![
             mk_edge(&nodes, 0, 1, 2.0, 2.0, true),
@@ -1307,11 +1507,28 @@ mod tests {
         ];
         let g = MedialGraph { nodes, edges };
         let comps = required_components(&g, &cancel).unwrap();
-        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel).unwrap().unwrap();
+        let opt = optimize_component_route(&g, &comps[0], SegmentKind::RequiredEngraving, &cancel)
+            .unwrap()
+            .unwrap();
         let opt_len = route_length_3d(&opt.points);
-        assert!((opt_len - 155.0).abs() < 1e-6, "expected optimal open postman length 155.0, got {opt_len:.3}");
-        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RequiredEngraving).count(), 8);
-        assert_eq!(opt.seg_kinds.iter().filter(|&&k| k == SegmentKind::RepeatedTraversal).count(), 3);
+        assert!(
+            (opt_len - 155.0).abs() < 1e-6,
+            "expected optimal open postman length 155.0, got {opt_len:.3}"
+        );
+        assert_eq!(
+            opt.seg_kinds
+                .iter()
+                .filter(|&&k| k == SegmentKind::RequiredEngraving)
+                .count(),
+            8
+        );
+        assert_eq!(
+            opt.seg_kinds
+                .iter()
+                .filter(|&&k| k == SegmentKind::RepeatedTraversal)
+                .count(),
+            3
+        );
         let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
         assert!(covers_all_required_edges(&g, &tasks));
     }
@@ -1322,8 +1539,12 @@ mod tests {
         let nodes = vec![
             AxisNode { xy_mm: [0.0, 0.0] },
             AxisNode { xy_mm: [20.0, 0.0] },
-            AxisNode { xy_mm: [100.0, 0.0] },
-            AxisNode { xy_mm: [120.0, 0.0] },
+            AxisNode {
+                xy_mm: [100.0, 0.0],
+            },
+            AxisNode {
+                xy_mm: [120.0, 0.0],
+            },
         ];
         let edges = vec![
             mk_edge(&nodes, 0, 1, 2.0, 2.0, true),
@@ -1331,7 +1552,11 @@ mod tests {
         ];
         let g = MedialGraph { nodes, edges };
         let tasks = g.plan_stage_tasks(Stage::VFinish, &cancel).unwrap();
-        assert_eq!(tasks.len(), 2, "must preserve 2 separate components without connecting edge");
+        assert_eq!(
+            tasks.len(),
+            2,
+            "must preserve 2 separate components without connecting edge"
+        );
         assert!(covers_all_required_edges(&g, &tasks));
     }
 
@@ -1339,7 +1564,12 @@ mod tests {
     fn roughing_subgraph_clips_at_thresholds_preserving_connectivity_and_full_finish() {
         let (_, geo, _) = test_tool_and_machine();
         let s = S as i64;
-        let big: Path = vec![[-100 * s, -100 * s], [300 * s, -100 * s], [300 * s, 300 * s], [-100 * s, 300 * s]];
+        let big: Path = vec![
+            [-100 * s, -100 * s],
+            [300 * s, -100 * s],
+            [300 * s, 300 * s],
+            [-100 * s, 300 * s],
+        ];
         let boundary = Boundary::new(&[big]);
         let cancel = Cancel::never();
         let nodes = vec![
@@ -1347,7 +1577,9 @@ mod tests {
             AxisNode { xy_mm: [30.0, 0.0] },
             AxisNode { xy_mm: [60.0, 0.0] },
             AxisNode { xy_mm: [90.0, 0.0] },
-            AxisNode { xy_mm: [30.0, 10.0] },
+            AxisNode {
+                xy_mm: [30.0, 10.0],
+            },
         ];
         let edges = vec![
             mk_edge(&nodes, 0, 1, 0.0, 6.0, true),
@@ -1359,14 +1591,23 @@ mod tests {
         assert!(g.validate());
         assert!(g.verify_final_axial_proof(2, 2.0, &cancel).unwrap());
 
-        let r1 = g.roughing_subgraph(1, 2.0, &boundary, &geo, &cancel).unwrap().unwrap();
+        let r1 = g
+            .roughing_subgraph(1, 2.0, &boundary, &geo, &cancel)
+            .unwrap()
+            .unwrap();
         assert!(r1.validate());
         assert_eq!(required_components(&r1, &cancel).unwrap().len(), 1);
         assert!(r1.max_depth() <= 2.0 + 1e-6);
         let r1_tasks = r1.plan_stage_tasks(Stage::VRough(1), &cancel).unwrap();
-        assert!(r1_tasks[0].primary.seg_kinds.contains(&SegmentKind::Roughing));
+        assert!(r1_tasks[0]
+            .primary
+            .seg_kinds
+            .contains(&SegmentKind::Roughing));
 
-        let r2 = g.roughing_subgraph(2, 2.0, &boundary, &geo, &cancel).unwrap().unwrap();
+        let r2 = g
+            .roughing_subgraph(2, 2.0, &boundary, &geo, &cancel)
+            .unwrap()
+            .unwrap();
         assert!(r2.validate());
         assert_eq!(required_components(&r2, &cancel).unwrap().len(), 1);
         assert!(r2.max_depth() <= 4.0 + 1e-6);
@@ -1379,13 +1620,24 @@ mod tests {
     #[test]
     fn malformed_graph_fails_validation() {
         let bad = MedialGraph {
-            nodes: vec![AxisNode { xy_mm: [f64::NAN, 0.0] }, AxisNode { xy_mm: [10.0, 0.0] }],
+            nodes: vec![
+                AxisNode {
+                    xy_mm: [f64::NAN, 0.0],
+                },
+                AxisNode { xy_mm: [10.0, 0.0] },
+            ],
             edges: vec![AxisEdge {
                 from: 0,
                 to: 1,
                 samples: vec![
-                    AxisSample { xy_mm: [0.0, 0.0], clearance_mm: 1.0 },
-                    AxisSample { xy_mm: [10.0, 0.0], clearance_mm: 1.0 },
+                    AxisSample {
+                        xy_mm: [0.0, 0.0],
+                        clearance_mm: 1.0,
+                    },
+                    AxisSample {
+                        xy_mm: [10.0, 0.0],
+                        clearance_mm: 1.0,
+                    },
                 ],
                 depths_mm: vec![1.0, 1.0],
                 required_finish: true,
