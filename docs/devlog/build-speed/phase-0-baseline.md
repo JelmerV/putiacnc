@@ -1,6 +1,6 @@
 # Phase 0: baseline
 
-[Index](README.md)
+[Index](README.md) · next: [Phase 1](phase-1-one-test-binary.md)
 
 The numbers every later phase is compared with, taken before any change, on `origin/main` at `1082740` (after #93). Three
 sources: the last ten pull-request runs of `ci.yml`, a cold and incremental build in a fresh Linux cloud session, and the

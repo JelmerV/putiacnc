@@ -5,18 +5,21 @@
 Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
 runs for the same PR or branch when a new one starts.
 
-- The Linux `test` check requires both Linux jobs, which run side by side.
-  **Linux tests** builds every test target once and runs them all with
-  [cargo-nextest](https://nexte.st) (profile `ci` in
-  [`.config/nextest.toml`](../../.config/nextest.toml)): each test in its own
-  process, all binaries at once, a test still running after five minutes is
-  stopped, and failures do not stop the others. The doc tests run after it
-  with `cargo test --doc` (nextest does not run them). **Linux clippy** runs
-  warnings-as-errors Clippy. The tests job's summary lists the counts per
-  crate and the 15 slowest tests, from nextest's JUnit file. Use the job logs
-  or the **workspace-diagnostics** artifact (`build.log`, `tests.log`,
-  `junit.xml`, `doc-tests.log`, `clippy.log`) for compiler errors, test
-  failures and Clippy output.
+- The Linux `test` check requires the three Linux jobs, which run side by
+  side. **Linux core** builds the core's library, binaries and the
+  `integration` and `i18n` test binaries once and runs them with
+  [cargo-nextest](https://nexte.st), then the doc tests with
+  `cargo test --doc` (nextest does not run them); it needs no system
+  libraries. **Linux gui** does the same for the GUI's tests. Both select
+  `--workspace` and filter the targets, so the dependencies have the features
+  they have in the app. **Linux clippy** runs warnings-as-errors Clippy.
+  nextest's profile `ci` ([`.config/nextest.toml`](../../.config/nextest.toml))
+  runs every test in its own process, all binaries at once, stops a test
+  still running after five minutes, and does not stop at the first failure.
+  Each test job's summary lists the counts per crate and its 15 slowest tests,
+  from nextest's JUnit file. Use the job logs or the **workspace-diagnostics**
+  artifact (`build-*.log`, `tests-*.log`, `junit-*.xml`, `doc-tests.log`,
+  `clippy.log`) for compiler errors, test failures and Clippy output.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
   The walkthrough opens egui frames, exports through the GUI and compares the
@@ -25,7 +28,7 @@ runs for the same PR or branch when a new one starts.
   or `TODO.md` keep the Linux checks and skip the native jobs. Pushes to
   `main` and manual dispatches always run all three platforms. For native
   window captures, use **Screenshots**.
-- Under **Committed golden-file changes**, the Linux job lists changed
+- Under **Committed golden-file changes**, the `test` job lists changed
   `tests/data/*.snapshot.nc` snapshots and `tests/golden/` G-code and notes.
   Open `golden-files.txt` and `golden.patch` in **workspace-diagnostics** for
   the full list and line-by-line diff, including the matrix files marked
@@ -37,7 +40,7 @@ runs for the same PR or branch when a new one starts.
 
 Rust caches are isolated by runner, toolchain and job. Only pushes to `main`
 save them; a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
-limit and evict each other (the Linux tests cache is about 0.6 GB). Linux
+limit and evict each other (the core, GUI and Clippy caches are 0.2–0.35 GB each). Linux
 screenshots and extended fuzz share the release dependency cache. The build
 profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
 for the workspace, line-table debug info, none for dependencies), the same

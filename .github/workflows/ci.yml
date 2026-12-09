@@ -204,7 +204,7 @@ jobs:
     timeout-minutes: 45
     env:
       # The smoke tests run for seconds, so the workspace crates are built unoptimised here: at Cargo.toml's opt-level 1 the
-      # build took 245 s instead of about 130. An environment variable, not --profile, so that the walkthrough's own
+      # build took 245 s instead of 88-92 s. An environment variable, not --profile, so that the walkthrough's own
       # `cargo build` of the CLI uses it too.
       CARGO_PROFILE_DEV_OPT_LEVEL: "0"
     defaults:
