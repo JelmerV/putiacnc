@@ -347,7 +347,8 @@ pub(super) fn retime(moves: &mut [Move], machine: &Machine, time: f64, cut_time:
     let Some(m) = machine.motion() else { return (time, cut_time) };
     let before: f64 = moves.iter().map(|mv| mv.dt).sum();
     let after = crate::motion::retime(moves, &m, machine.tsc);
-    (time + after - before, moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum())
+    // only the change is added: `time + after - before` rounds differently in the last bit, and the estimate must not move
+    (time + (after - before), moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum())
 }
 
 #[cfg(test)]
@@ -367,6 +368,26 @@ mod tests {
             d.loops.push(crate::shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, id));
         }
         d
+    }
+
+    /// Retiming adds only the change to the time from stage 4 (`time + (after - before)`, the order the estimate has always used):
+    /// re-associating it moves the total and the spindle waits by the last bit.
+    #[test]
+    fn retime_adds_only_the_change() {
+        let machine = Machine { accel: Some(500.0), ..Machine::default() };
+        let mv = |from: [f64; 3], to: [f64; 3], cut: bool, dt: f64| Move { from, to, cut, dt, feed: 1000.0, stop: false, pass: 1, op: 0, alt: false, det: false, lap: false };
+        let base = vec![mv([0.0, 0.0, 5.0], [10.0, 0.0, 5.0], false, 0.01), mv([10.0, 0.0, 5.0], [10.0, 0.0, -1.0], true, 0.0061), mv([10.0, 0.0, -1.0], [37.3, 11.1, -1.0], true, 0.0294)];
+        let waits = 1.0 / 30.0;
+        let before: f64 = base.iter().map(|m| m.dt).sum();
+        let time = waits + before;
+        let mut moves = base.clone();
+        let (t, cut) = retime(&mut moves, &machine, time, 0.0);
+        let after: f64 = moves.iter().map(|m| m.dt).sum();
+        assert!(after > before, "acceleration must slow these moves down");
+        assert_eq!(t.to_bits(), (time + (after - before)).to_bits());
+        assert_eq!(cut.to_bits(), (moves[1].dt + moves[2].dt).to_bits());
+        let mut plain = base.clone();
+        assert_eq!(retime(&mut plain, &Machine::default(), time, 0.25), (time, 0.25), "no acceleration: the times stay");
     }
 
     #[test]
