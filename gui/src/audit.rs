@@ -393,22 +393,32 @@ fn tool_windows_have_the_agreed_buttons() {
 /// (a hint next to a field) used to widen the card past the panel and cut off the text below it.
 /// Since the inch fields were widened, text could also run past a card's own border while staying inside the panel (the unit after the plug
 /// piece's Position Y, issue #11): every text must stay inside the card it is in. Run in English and Italian, each in a process of its own
-/// (the language is global).
-#[test]
-fn operation_cards_do_not_run_out_of_the_panel() {
+/// (the language is global), in millimetres and in inches. The four are separate tests so that they run at the same time.
+fn cards_fit_the_panel(code: &str, inches: bool) {
     let exe = std::env::current_exe().unwrap();
-    for code in ["en", "it"] {
-        let out = std::process::Command::new(&exe).args(["--exact", "audit::cards_in_one_language", "--nocapture"]).env("PUTIACNC_CARDS_LANG", code)
-            .env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putiacnc-cards-{code}"))).output().unwrap();
-        assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    }
+    let units = if inches { "in" } else { "mm" };
+    let out = std::process::Command::new(&exe).args(["--exact", "audit::cards_in_one_language", "--nocapture"]).env("PUTIACNC_CARDS_LANG", code)
+        .env("PUTIACNC_CARDS_INCHES", if inches { "1" } else { "0" })
+        .env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putiacnc-cards-{code}-{units}"))).output().unwrap();
+    assert!(out.status.success(), "{code}, {units}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
 
-/// The child process of `operation_cards_do_not_run_out_of_the_panel`: does nothing unless it is told which language to try.
+#[test]
+fn operation_cards_do_not_run_out_of_the_panel_en_mm() { cards_fit_the_panel("en", false); }
+#[test]
+fn operation_cards_do_not_run_out_of_the_panel_en_in() { cards_fit_the_panel("en", true); }
+#[test]
+fn operation_cards_do_not_run_out_of_the_panel_it_mm() { cards_fit_the_panel("it", false); }
+#[test]
+fn operation_cards_do_not_run_out_of_the_panel_it_in() { cards_fit_the_panel("it", true); }
+
+/// The child process of `operation_cards_do_not_run_out_of_the_panel_*`: does nothing unless it is told which language to try.
+/// `PUTIACNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
 #[test]
 fn cards_in_one_language() {
     let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else { return };
     putiacnc_core::i18n::set_language(&code);
+    let units: &[bool] = match std::env::var("PUTIACNC_CARDS_INCHES").as_deref() { Ok("0") => &[false], Ok("1") => &[true], _ => &[false, true] };
     let mut problems = vec![];
     for kind in putiacnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
@@ -416,7 +426,7 @@ fn cards_in_one_language() {
         for state in 0..5 {
             let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
             if flat_only && kind != putiacnc_core::opkind::OpKind::VCarve || piece && kind != putiacnc_core::opkind::OpKind::Plug { continue; }
-            for inches in [false, true] {
+            for &inches in units {
                 for (sw, sh) in [(1500.0_f32, 1000.0_f32), (1354.0, 640.0)] {
                     let mut a = project();
                     a.ui.disp_in = inches;
