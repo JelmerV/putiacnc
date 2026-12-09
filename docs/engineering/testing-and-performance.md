@@ -6,13 +6,14 @@ Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../
 
 ### Fast iteration (during development)
 
-Run focused tests matching the subsystem you touched:
+Run focused tests matching the subsystem you touched, from the repository root (see "Narrower loops" in
+[`AGENTS.md`](../../AGENTS.md) for why not `-p putiacnc-core`, and the expected times):
 
 ```bash
-cargo test --locked -p putiacnc-core --lib <filter>
-cargo test --locked -p putiacnc-core --test integration <suite>::
-cargo test --locked -p putiacnc-gui --lib <filter>
-cargo clippy --locked -p putiacnc-core --all-targets -- -D warnings
+cargo test --locked --lib <filter>
+cargo test --locked --test integration <suite>::
+cargo test --locked -p putiacnc-gui <filter>
+cargo clippy --locked --all-targets -- -D warnings
 ```
 
 ### Full integration gate (on the exact candidate commit)
@@ -26,10 +27,8 @@ rustfmt --check <touched-files...>
 # Lint gate (warnings are errors)
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
-# Linux CI parity (unit + integration + doc tests)
-cargo test --locked --workspace --lib --bins --no-fail-fast
-cargo test --locked --workspace --test '*' --no-fail-fast
-cargo test --locked --workspace --doc
+# Linux CI parity: every test, doc tests included (CI runs the same tests with cargo nextest run --profile ci, and the doc tests apart)
+cargo test --locked --workspace --no-fail-fast
 ```
 
 For GUI changes, also build `putiacnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.

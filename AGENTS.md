@@ -22,23 +22,53 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Narrower loops while working:
+Narrower loops while working. Run them from the repository root without `-p putiacnc-core`: `default-members` makes a plain
+command select the whole workspace, so it reuses what `cargo test --workspace` built, while `-p putiacnc-core` resolves fewer
+dependency features and builds part of the dependencies and the core a second time (about a minute the first time). Times are
+for a 4-core cloud session after `scripts/agent-setup.sh`, with one function added to `src/lib.rs` before each command:
+
+| Command | What it checks | After an edit to the core |
+|---|---|---:|
+| `cargo check` | the whole workspace compiles | 3 s |
+| `cargo test --lib` | the core's unit tests (685) | 6 s |
+| `cargo test --test integration cli::` | one file of `tests/` (here `tests/cli.rs`): a module of the `integration` binary | 9 s |
+| `cargo test --test integration golden::` | the G-code snapshots in `tests/data` and the matrix in `tests/golden` | 29 s |
+| `cargo test -p putiacnc-gui` | the GUI's tests; only when `gui/` (or what it shows) changed | 43 s |
+| `cargo clippy --all-targets -- -D warnings` | Clippy as CI runs it | 8 s |
+| `cargo nextest run` | every test, in parallel, as CI runs them (`.config/nextest.toml`; install with `cargo install cargo-nextest --locked`) | 80 s |
+| `cargo test` | every test, one binary after another | 85 s |
 
 ```bash
-cargo test --test integration golden::       # G-code snapshots in tests/data and the matrix in tests/golden
-cargo test -p putiacnc-core                   # core only, no GUI build
 cargo run --bin putia-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
 ```
 
-CI (`.github/workflows/ci.yml`) runs every command with `--locked` (dependencies pinned to `Cargo.lock`).
-Linux is a two-job matrix:
+An edit to a file in `tests/` only rebuilds the `integration` binary (1 s). The integration tests are one binary, `integration`
+(`tests/main.rs` declares each file as a module); `tests/i18n.rs` is its own binary because it changes the language of the
+whole process. Filter by module: `cargo test --test integration tx35::write_the_comparison_project -- --ignored`.
 
-- `unit`: `cargo test --locked --workspace --lib --bins --no-fail-fast`, then
-  `cargo clippy --locked --workspace --all-targets -- -D warnings` in the same job.
-- `integration`: `cargo test --locked --workspace --test '*' --no-fail-fast`, then the doc tests
-  `cargo test --locked --workspace --doc`.
+**Cloud sessions.** `scripts/agent-setup.sh` installs the Linux packages (`.github/ci/install-linux-deps.sh`, plus what
+`scripts/shot.sh` needs), fetches the crates and builds every test target and the check and Clippy metadata (about 4.5 minutes
+on 4 cores). Use it as the cloud environment's setup script, which runs as root in the folder that holds the checkout, before
+the session starts:
 
-Doc tests and Clippy also run in the workflow, and all of these checks must pass before a merge.
+```bash
+if [ -d putiacnc ]; then (cd putiacnc && bash scripts/agent-setup.sh); fi
+```
+
+Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
+`cargo test --workspace --no-run`: about 3.5 minutes); with it, the first command after an edit takes the times above. The
+build profile is in `Cargo.toml`, the same as CI's, so the build CI or the setup made is reused.
+
+CI (`.github/workflows/ci.yml`) runs every command with `--locked` (dependencies pinned to `Cargo.lock`). Three Linux jobs run
+side by side (`.github/ci/README.md`):
+
+- `core`: `cargo nextest run --profile ci --workspace --lib --bin putia-gcode --bin putia-i18n --test integration --test i18n`,
+  then the doc tests `cargo test --workspace --doc`.
+- `gui`: `cargo nextest run --profile ci --workspace --bin putiacnc`.
+- `clippy`: `cargo clippy --locked --workspace --all-targets -- -D warnings`.
+
+All of these checks, and the Windows build and smoke job, must pass before a merge. `cargo test --workspace` runs the same
+tests locally.
 
 ## Working rules
 
