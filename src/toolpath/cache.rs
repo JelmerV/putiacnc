@@ -1,10 +1,13 @@
 //! Per-operation cache (`OpKey`, bounded LRU `Cache`) for `Strategy::prepare` and `Strategy::plan`.
 //!
-//! `OpKey` hashes everything a strategy's `prepare` and `plan` read (except the tool's starting position
-//! `from`, which keys the plan memo beside `OpKey`). `stale::stale_ops` builds on the exact same key so
-//! the UI's "updating" marks and cache invalidation cannot disagree.
-use crate::opkind::OpKind;
+//! Three keys come from an operation's resolved [`OpInput`], and nothing else:
+//! - [`prep_key`]: everything `Strategy::prepare` can read (the input without its `plan` part). Prepared geometry is cached by it.
+//! - [`plan_key`]: the input's [`super::input::PlanEnv`], what the plan and its safety proofs read beyond the prepare key. A plan is
+//!   memoised by `(prep_key, plan_key, from)`, `from` being the tool's exact start position.
+//! - [`fingerprint`]: both together, the public [`OpKey`] of [`op_key`] and [`op_keys`]. `stale::stale_ops` compares fingerprints, so
+//!   the UI's "updating" marks agree with what the cache recomputes.
 use crate::model::{Machine, ProjectData, Units};
+use super::input::{OpEnv, OpInput, PlanEnv};
 use super::strategy::{Planned, Prepared};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -18,7 +21,7 @@ pub const DEFAULT_PREP_MAX_BYTES: usize = 256 * 1024 * 1024;
 /// Default memory budget for memoised `Planned` operation toolpaths (128 MB).
 pub const DEFAULT_PLAN_MAX_BYTES: usize = 128 * 1024 * 1024;
 
-/// 128-bit in-process content key for one operation's `prepare` inputs. Never leaves the process.
+/// 128-bit in-process content key (a prepare key, a plan key or a fingerprint; see the module doc). Never leaves the process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpKey([u64; 2]);
 
@@ -62,107 +65,59 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
     w.feed(&[0xff]);
 }
 
-/// Computes the [`OpKey`] for operation `k` in `data` under normalized `machine` and output `units`.
-///
-/// Covers every input that `Strategy::prepare` and `Strategy::plan` read (apart from the tool's start
-/// position `from`, which is paired with `OpKey` in the plan memo):
-/// - operation index `k`, output `units`, active locale (for translated notes)
-/// - `OpParams` with `preset` and `tab_pts` cleared (the preset link is only a name; manual tabs are keyed with their
-///   shape below), plus whether manual tabs are on at all
-/// - the cut parts of shapes used by the operation (`stale::cut_part`), each paired with the `(u, v)` of the tabs
-///   anchored to that shape when manual tabs exist (never a shape id or a tab's `s`)
-/// - the operation's tools (`main`, `second`, `detail`) after `Machine::hold`
-/// - stock dimensions `(w, h, t)`, job `(safe, air)`, machine limits and rigidity
-/// - relief height map for `"relief"` and `"photo"` operations
+/// The full fingerprint of operation `k` in `data` under normalized `machine` and output `units` ([`fingerprint`]): expands the
+/// project, resolves the operation's inputs ([`super::input::resolve`]) and hashes everything its prepare and its plan read. Two
+/// fingerprints differ whenever a cached prepare or plan of the operation could differ (apart from the tool's start position). For
+/// every operation at once, use [`op_keys`].
 pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> OpKey {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
+    match super::input::resolve(data, OpEnv::of(data, machine), &PlanEnv::of(data, machine), k, units) {
+        Some(input) => fingerprint(&input),
+        None => missing(k),
+    }
+}
+
+/// The fingerprint ([`op_key`]) of every operation of `data`, resolving the expanded project once.
+pub fn op_keys(data: &ProjectData, machine: &Machine, units: Units) -> Vec<OpKey> {
+    let expanded = crate::expand::cutting(data);
+    let data = expanded.as_ref();
+    super::input::resolve_all(data, OpEnv::of(data, machine), &PlanEnv::of(data, machine), units).iter().map(fingerprint).collect()
+}
+
+fn missing(k: usize) -> OpKey {
     let mut w = DualHashWriter::new();
-    let Some(o) = data.ops.get(k) else {
-        write_json(&mut w, &(k, "missing"));
-        return w.finish();
-    };
-    write_json(&mut w, &(k, matches!(units, Units::Imperial), crate::i18n::language()));
-    let mut params = o.p.clone();
-    params.preset = None;
-    params.tab_pts = None;
-    write_json(&mut w, &params);
-
-    // `None` (evenly spaced tabs) differs from `Some(vec![])` (manual placement with no tab placed yet)
-    write_json(&mut w, &o.p.tab_pts.is_some());
-    for l in data.loops.iter().filter(|l| l.uses_operation(o.id)) {
-        let tabs = o.p.tab_pts.as_ref().map(|v| {
-            v.iter().filter(|t| t.s == l.id).map(|t| (t.u, t.v)).collect::<Vec<_>>()
-        });
-        write_json(&mut w, &(crate::stale::cut_part(l), tabs));
-    }
-    w.feed(&[0xfe]);
-
-    let held = |id: &str| data.tools.iter().find(|t| t.id == id).map(|t| machine.hold(t));
-    let main = held(&o.p.tool);
-    let second = o.p.second_tool().and_then(held);
-    let detail = o.p.detail_tool().and_then(held);
-    write_json(&mut w, &(main, second, detail));
-
-    write_json(&mut w, &(
-        data.stock.w,
-        data.stock.h,
-        data.stock.t,
-        data.job.safe,
-        data.job.air,
-        machine.rpm_min,
-        machine.rpm_max,
-        machine.feed_max,
-        machine.plunge_max,
-        &machine.rigid,
-    ));
-
-    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
-        if let Some(rel) = &data.relief {
-            write_json(&mut w, &(true, rel.nx, rel.ny, rel.res, rel.zmax, rel.x, rel.y, rel.scale, rel.edge));
-            w.feed(rel.hm.as_bytes());
-            w.feed(&[0xfd]);
-        } else {
-            write_json(&mut w, &false);
-        }
-    }
-
+    write_json(&mut w, &(k, "missing"));
     w.finish()
 }
 
-/// Computes the motion- and obstacle-dependency key for operation `k`'s `plan` cache entry.
+/// The prepare key of a resolved operation: a hash of the serialization of its [`OpInput`] (every field but `plan`, so everything
+/// `Strategy::prepare` can read) and of the active language. A prepared operation is cached under it.
 ///
-/// Strategies whose planning depends on machine motion parameters or fixture/envelope
-/// obstacles (`OpKind::VCarve`) hash rapid speed, axis top speeds, acceleration, junction
-/// deviation, time correction, machine work envelope, holder settings, and project clamps
-/// here so edits invalidate only the affected plan while keeping position-free `Prepared`
-/// geometry warm and leaving unrelated operations cached.
-pub(super) fn plan_motion_key(data: &ProjectData, machine: &Machine, k: usize) -> OpKey {
-    let Some(o) = data.ops.get(k) else {
-        return OpKey([0, 0]);
-    };
-    if o.p.kind != OpKind::VCarve {
-        return OpKey([0, 0]);
-    }
+/// The language stays in the key while strategies write their notes as translated text at prepare time: a cached `Prepared` or
+/// `Planned` holds sentences in one language. It can leave once notes are typed and translated when the output is assembled
+/// (`docs/devlog/toolpath-architecture-followup/spec.md`, R4 and R5).
+pub fn prep_key(input: &OpInput) -> OpKey {
     let mut w = DualHashWriter::new();
-    write_json(&mut w, &(
-        machine.rapid,
-        machine.tsc,
-        machine.rate,
-        machine.rate_y,
-        machine.rate_z,
-        machine.accel,
-        machine.accel_y,
-        machine.accel_z,
-        machine.junction,
-        machine.x,
-        machine.y,
-        machine.z,
-        machine.holder,
-        machine.holder_on,
-        data.machine.as_ref().map(|m| (m.x, m.y, m.z, m.holder, m.holder_on)),
-        &data.clamps,
-    ));
+    write_json(&mut w, &(crate::i18n::language(), input));
+    w.finish()
+}
+
+/// The plan key of a resolved operation: a hash of its [`super::input::PlanEnv`] (the machine travel, raw and effective, holder,
+/// stock, clamps and motion model its plan and safety proofs read), or a constant for the kinds that read none. A plan is memoised
+/// under `(prep_key, plan_key, from)`, so an edit to these re-plans the operation and keeps its prepared geometry.
+pub fn plan_key(input: &OpInput) -> OpKey {
+    let mut w = DualHashWriter::new();
+    write_json(&mut w, &input.plan);
+    w.finish()
+}
+
+/// The full fingerprint of a resolved operation: its [`prep_key`] and [`plan_key`] together. The stale preview (`stale::stale_ops`)
+/// compares these, so an operation is never shown current after an edit that changes what its prepare or its plan reads.
+pub fn fingerprint(input: &OpInput) -> OpKey {
+    let (p, q) = (prep_key(input), plan_key(input));
+    let mut w = DualHashWriter::new();
+    write_json(&mut w, &(p.0, q.0));
     w.finish()
 }
 
@@ -348,9 +303,9 @@ impl Cache {
         }
     }
 
-    pub(super) fn get_plan(&self, key: OpKey, motion_key: OpKey, from: [f64; 3]) -> Option<Arc<Planned>> {
+    pub(super) fn get_plan(&self, key: OpKey, plan_key: OpKey, from: [f64; 3]) -> Option<Arc<Planned>> {
         if !self.0.enabled { return None; }
-        let hit = self.0.state.lock().ok()?.plan.get(&(key, motion_key, from_bits(from)));
+        let hit = self.0.state.lock().ok()?.plan.get(&(key, plan_key, from_bits(from)));
         if hit.is_some() {
             self.0.plan_hits.fetch_add(1, Ordering::Relaxed);
         }
@@ -361,11 +316,11 @@ impl Cache {
         self.0.plan_runs.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn insert_plan(&self, key: OpKey, motion_key: OpKey, from: [f64; 3], planned: Arc<Planned>) {
+    pub(super) fn insert_plan(&self, key: OpKey, plan_key: OpKey, from: [f64; 3], planned: Arc<Planned>) {
         if !self.0.enabled || !planned.produced { return; }
         let bytes = planned.estimated_bytes();
         if let Ok(mut s) = self.0.state.lock() {
-            s.plan.insert((key, motion_key, from_bits(from)), bytes, planned);
+            s.plan.insert((key, plan_key, from_bits(from)), bytes, planned);
         }
     }
 }
@@ -373,6 +328,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::opkind::OpKind;
     use crate::model::{GridArray, Operation, TabPt};
 
     #[test]
@@ -587,5 +543,196 @@ mod tests {
                 assert!(s.plan_hits >= 1, "manual-tab op on live array 2 should hit plan cache when array 1 grows: {s:?}");
             }
         }
+    }
+
+    /// A V-carve with a flat clearing tool (op 0) and a pocket (op 1) on their own shapes, plus a shape no operation uses.
+    fn input_project() -> ProjectData {
+        let mut d = crate::shapes::blank_project().data;
+        let flat = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let vbit = d.tools.iter().find(|t| t.shape == "vbit").unwrap().id.clone();
+        let mut v = crate::shapes::default_op_params(&vbit);
+        v.kind = OpKind::VCarve;
+        v.flat = Some(2.0);
+        v.tool2 = Some(flat.clone());
+        d.ops.push(Operation { name: String::new(), id: 1, p: v });
+        let mut p = crate::shapes::default_op_params(&flat);
+        p.kind = OpKind::Pocket;
+        d.ops.push(Operation { name: String::new(), id: 2, p });
+        for (id, op, x) in [(1, 1, 10.0), (2, 2, 40.0), (3, 0, 80.0)] {
+            let mut l = crate::shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, op);
+            l.id = id;
+            d.loops.push(l);
+        }
+        d
+    }
+
+    fn keys(d: &ProjectData) -> Vec<OpKey> { (0..d.ops.len()).map(|k| op_key(d, &Machine::default(), k, Units::Metric)).collect() }
+
+    #[test]
+    fn op_keys_resolves_the_same_keys_as_op_key() {
+        let d = input_project();
+        assert_eq!(op_keys(&d, &Machine::default(), Units::Metric), keys(&d));
+        let mut arrayed = d.clone();
+        arrayed.loops[0].arr = Some(1);
+        arrayed.arrays.push(GridArray { id: 1, cols: 3, rows: 2, sx: 5.0, sy: 5.0, ..GridArray::default() });
+        assert_eq!(op_keys(&arrayed, &Machine::default(), Units::Metric), keys(&arrayed));
+        assert_ne!(keys(&arrayed)[0], keys(&d)[0], "the array's copies are the V-carve's shapes");
+        assert_eq!(keys(&arrayed)[1], keys(&d)[1], "the pocket has no copies");
+    }
+
+    /// Every value an operation's strategy reads changes that operation's key (and only its own when it is not shared).
+    #[test]
+    fn every_resolved_input_changes_the_key() {
+        let base = input_project();
+        let k0 = keys(&base);
+        let tool_of = |d: &ProjectData, k: usize| d.ops[k].p.tool.clone();
+        type Edit = Box<dyn Fn(&mut ProjectData)>;
+        let edits: Vec<(&str, Edit, [bool; 2])> = vec![
+            ("V-bit angle", Box::new(move |d| { let t = tool_of(d, 0); d.tools.iter_mut().find(|x| x.id == t).unwrap().angle += 10.0; }), [true, false]),
+            ("flat depth", Box::new(|d| d.ops[0].p.flat = Some(1.0)), [true, false]),
+            ("clearing pass depth", Box::new(|d| d.ops[0].p.flat_pass = Some(0.5)), [true, false]),
+            ("clearing stock", Box::new(|d| d.ops[0].p.flat_stock = Some(0.2)), [true, false]),
+            ("wall stock", Box::new(|d| d.ops[1].p.w_leave = Some(0.3)), [false, true]),
+            ("custom feeds", Box::new(|d| d.ops[1].p.custom = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [false, true]),
+            ("second custom feeds", Box::new(|d| d.ops[0].p.custom2 = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [true, false]),
+            ("selected geometry", Box::new(|d| crate::shapes::translate(&mut d.loops[1], 1.0, 0.0)), [false, true]),
+            ("start point", Box::new(|d| d.loops[1].start = Some(0.25)), [false, true]),
+            // the flat end mill is the V-carve's clearing tool and the pocket's tool
+            ("shared tool diameter", Box::new(move |d| { let t = tool_of(d, 1); d.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 0.5; }), [true, true]),
+            ("safe height", Box::new(|d| d.job.safe += 1.0), [true, true]),
+            ("air cut", Box::new(|d| d.job.air = true), [true, true]),
+            ("stock thickness", Box::new(|d| d.stock.t += 1.0), [true, true]),
+            ("machine feed limit", Box::new(|d| d.machine = Some(Machine { feed_max: Some(500.0), ..Machine::default() })), [true, true]),
+            // the pocket's too-wide-tool advice may name any flat end mill of the library
+            ("a flat end mill added to the library", Box::new(|d| {
+                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                t.id = "spare".into(); t.dia = 0.8; t.name = "Spare 0.8".into();
+                d.tools.push(t);
+            }), [false, true]),
+        ];
+        for (what, edit, changes) in edits {
+            let mut d = base.clone();
+            edit(&mut d);
+            let m = d.machine.clone().unwrap_or_default();
+            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            for k in 0..2 {
+                assert_eq!(k1[k] != k0[k], changes[k], "{what}: op {k} key {}", if changes[k] { "should change" } else { "should not change" });
+            }
+        }
+    }
+
+    /// Values no strategy reads never invalidate a cached operation.
+    #[test]
+    fn values_no_strategy_reads_keep_the_key() {
+        let base = input_project();
+        let k0 = keys(&base);
+        type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
+        let edits: Vec<(&str, Edit)> = vec![
+            ("a shape's name and lock", Box::new(|d, _| { d.loops[0].name = "Sign".into(); d.loops[0].lock = true; })),
+            ("a shape's id, layer, group and eye", Box::new(|d, _| { d.loops[0].id = 77; d.loops[0].lay = Some(4); d.loops[0].grp = Some(2); d.loops[0].hide = true; })),
+            ("a used tool's notes, colour and unit system", Box::new(|d, _| {
+                let id = d.ops[1].p.tool.clone();
+                let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+                t.notes = "sharpen".into(); t.sys = "in".into();
+            })),
+            ("the unused shape", Box::new(|d, _| crate::shapes::translate(&mut d.loops[2], 5.0, 5.0))),
+            ("the operation's name", Box::new(|d, _| d.ops[1].name = "Clear".into())),
+            ("the operation's preset link", Box::new(|d, _| d.ops[1].p.preset = Some("x".into()))),
+            ("a ball nose added to the library", Box::new(|d, _| {
+                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                t.id = "ball".into(); t.shape = "ball".into(); t.dia = 0.8;
+                d.tools.push(t);
+            })),
+            ("work zero and WCS", Box::new(|d, _| { d.stock.zr = "c".into(); d.job.wcs = 2; })),
+            // the rapid rate and the travel are V-carve planning inputs (`planning_inputs_change_only_the_plan_key`)
+            ("machine rigidity and post", Box::new(|_, m| { m.rigid = "heavy".into(); m.post = Some("builtin:mach3".into()); })),
+        ];
+        for (what, edit) in edits {
+            let mut d = base.clone();
+            let mut m = Machine::default();
+            edit(&mut d, &mut m);
+            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            assert_eq!(k1, k0, "{what} must not change any operation's key");
+        }
+    }
+
+    /// What a V-carve's plan and safety proofs read (travel, raw machine, holder, clamps, stock, motion) changes its plan key and
+    /// fingerprint and never its prepare key; operations of other kinds keep every key.
+    #[test]
+    fn planning_inputs_change_only_the_plan_key() {
+        use crate::model::Clamp;
+        use super::super::input::{resolve_all, OpEnv, PlanEnv};
+        fn all(d: &ProjectData, m: &Machine) -> Vec<(OpKey, OpKey, OpKey)> {
+            let d = crate::expand::cutting(d);
+            resolve_all(&d, OpEnv::of(&d, m), &PlanEnv::of(&d, m), Units::Metric).iter().map(|i| (prep_key(i), plan_key(i), fingerprint(i))).collect()
+        }
+        let known = Machine { x: 400.0, y: 300.0, z: 80.0, ..Machine::default() };
+        let mut base = input_project();
+        base.machine = Some(known.clone());
+        let k0 = all(&base, &known);
+        type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
+        let both = |d: &mut ProjectData, m: &mut Machine, f: &dyn Fn(&mut Machine)| { f(m); d.machine = Some(m.clone()); };
+        let edits: Vec<(&str, Edit)> = vec![
+            ("no machine selected, same effective numbers", Box::new(|d, _| d.machine = None)),
+            ("X travel", Box::new(move |d, m| both(d, m, &|m| m.x = 410.0))),
+            ("Y travel", Box::new(move |d, m| both(d, m, &|m| m.y = 310.0))),
+            ("Z travel", Box::new(move |d, m| both(d, m, &|m| m.z = 90.0))),
+            ("raw zero travel", Box::new(|d, _| d.machine.as_mut().unwrap().x = 0.0)),
+            ("holder on", Box::new(move |d, m| both(d, m, &|m| { m.holder_on = true; m.holder = Some(20.0); }))),
+            ("holder diameter", Box::new(move |d, m| both(d, m, &|m| m.holder = Some(22.0)))),
+            ("rapid", Box::new(move |d, m| both(d, m, &|m| m.rapid = 9000.0))),
+            ("time correction", Box::new(move |d, m| both(d, m, &|m| m.tsc = 1.5))),
+            ("axis rate X", Box::new(move |d, m| both(d, m, &|m| m.rate = Some(3000.0)))),
+            ("axis rate Y", Box::new(move |d, m| both(d, m, &|m| { m.rate = Some(3000.0); m.rate_y = Some(2000.0); }))),
+            ("axis rate Z", Box::new(move |d, m| both(d, m, &|m| { m.rate = Some(3000.0); m.rate_z = Some(800.0); }))),
+            ("acceleration X", Box::new(move |d, m| both(d, m, &|m| m.accel = Some(500.0)))),
+            ("acceleration Y", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.accel_y = Some(300.0); }))),
+            ("acceleration Z", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.accel_z = Some(200.0); }))),
+            ("junction deviation", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.junction = Some(0.05); }))),
+            ("clamp added", Box::new(|d, _| d.clamps.push(Clamp { x: -30.0, y: 0.0, w: 20.0, h: 20.0, height: 15.0 }))),
+        ];
+        for (what, edit) in edits {
+            let mut d = base.clone();
+            let mut m = known.clone();
+            edit(&mut d, &mut m);
+            let k1 = all(&d, &m);
+            assert_eq!(k1[0].0, k0[0].0, "{what}: the V-carve's prepare key must not change");
+            assert_ne!(k1[0].1, k0[0].1, "{what}: the V-carve's plan key must change");
+            assert_ne!(k1[0].2, k0[0].2, "{what}: the V-carve's fingerprint must change");
+            assert_eq!(k1[1], k0[1], "{what}: the pocket keeps every key");
+        }
+        // an acceleration on Y without one on X leaves the motion model (and so the plan) unchanged
+        let mut d = base.clone();
+        d.machine.as_mut().unwrap().accel_y = Some(300.0);
+        assert_eq!(all(&d, d.machine.as_ref().unwrap()), k0, "accel_y alone is not read");
+        // a clamp edit is the clamp's position, size or height, or its removal
+        let mut with = base.clone();
+        with.clamps.push(Clamp { x: -30.0, y: 0.0, w: 20.0, h: 20.0, height: 15.0 });
+        let kc = all(&with, &known);
+        let clamp_edits: [(&str, fn(&mut Clamp)); 5] = [("x", |c| c.x += 1.0), ("y", |c| c.y += 1.0), ("w", |c| c.w += 1.0), ("h", |c| c.h += 1.0), ("height", |c| c.height += 1.0)];
+        for (what, f) in clamp_edits {
+            let mut d = with.clone();
+            f(&mut d.clamps[0]);
+            let k1 = all(&d, &known);
+            assert!(k1[0].0 == kc[0].0 && k1[0].1 != kc[0].1 && k1[1] == kc[1], "clamp {what}");
+        }
+        assert_eq!(all(&base, &known), k0, "removing the clamp gives the old keys back");
+    }
+
+    #[test]
+    fn the_relief_model_is_keyed_only_for_relief_operations() {
+        let mut d = input_project();
+        let k0 = keys(&d);
+        d.relief = Some(crate::model::Relief { name: "m".into(), nx: 2, ny: 2, res: 1.0, zmax: 3.0, hm: "AAAAAAAAAAA=".into(), x: 0.0, y: 0.0, scale: 1.0, edge: false });
+        assert_eq!(keys(&d), k0, "a V-carve and a pocket do not read the relief");
+        d.ops[1].p.kind = OpKind::Relief;
+        let k1 = keys(&d)[1];
+        d.relief.as_mut().unwrap().name = "renamed".into();
+        assert_eq!(keys(&d)[1], k1, "the model's name is not read");
+        d.ops[1].p.kind = OpKind::Pocket;
+        d.ops[1].p.kind = OpKind::Relief;
+        let k1 = keys(&d)[1];
+        d.relief.as_mut().unwrap().scale = 2.0;
+        assert_ne!(keys(&d)[1], k1, "a relief operation reads the model");
     }
 }

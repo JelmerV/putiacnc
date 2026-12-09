@@ -2,7 +2,7 @@
 //!
 //! All coordinates are in millimetres in stock coordinates (before work-zero offsets), feeds in mm/min,
 //! and dwells in seconds.
-use crate::model::Operation;
+use crate::model::OpParams;
 pub use crate::program::CommentKind;
 use super::TabMark;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -160,9 +160,9 @@ impl PathBuilder {
         self.items.push(Item::Dwell { seconds });
     }
 
-    /// Operator pause after an operation (`o.p.pause`): lifts to `safe_z` and emits `Item::Stop`.
-    pub(super) fn pause(&mut self, o: &Operation, k: usize, safe_z: f64) {
-        if let Some(msg) = &o.p.pause {
+    /// Operator pause after an operation (`OpParams::pause`): lifts to `safe_z` and emits `Item::Stop`.
+    pub(super) fn pause(&mut self, o: &OpParams, k: usize, safe_z: f64) {
+        if let Some(msg) = &o.pause {
             let msg: String = msg
                 .replace(['″', '"'], "in")
                 .replace(['(', ')'], "-")
