@@ -223,7 +223,22 @@ each V-carve, which is a few microseconds. No benchmark baseline was regenerated
 
 ## Gates
 
-Pending: the results on the gated commit are recorded in the next commit.
+All gates ran on **`a29c89a`** (code as in the PR, plus this devlog with the gate results still pending). The only later commit
+changes this file. Each gate used CI's settings (`CARGO_PROFILE_{DEV,TEST}_OPT_LEVEL=1`, `…_DEBUG=line-tables-only`,
+`CARGO_INCREMENTAL=0`, `--locked`) on Linux.
+
+| Gate | Result |
+|---|---|
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass (on `d834630` it flagged a `type_complexity` in the new cache test, fixed in `e0c8efd`) |
+| `cargo test --locked --workspace --lib --bins --no-fail-fast` | pass on the second run: core 737 passed, 1 ignored; GUI 389 passed, 5 ignored. The first run on the same commit failed one GUI test, `panels::bottom::bar_tests::the_bottom_bars_fit_in_every_step` ("Copy" overlapping a G-code preview line). The GUI is byte-identical to `main` (`git diff 4230f55 -- gui` is empty), and the test passed 10/10 alone and 20/20 under CPU stress. It renders only four frames while generation runs on a thread, so it is timing-dependent on `main` too. Not fixed here (out of scope). |
+| `cargo test --locked --workspace --test '*' --no-fail-fast` | pass: 63 test binaries, 372 passed, 0 failed, 10 ignored (`docs_links`, `golden`, `independence`, `cache`, `vcarve_optimization` and `i18n` included) |
+| `cargo test --locked --workspace --doc` | pass |
+| `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored` | pass. Every non-timing metric is bit-identical to `main` on all 14 fixtures. Median timing ratio: cold 0.976, warm 1.008. |
+| `git diff 4230f55 -- tests/data tests/golden` | empty |
+| Release CLI equivalence (above, rebuilt at `d834630`, the last code change) | 135 files identical, exit codes identical |
+| R0 baseline `cargo run --locked --release --example bench_baseline -- --runs 5` (`main` against `a29c89a`) | `gcode_sha256` identical on all 7 fixtures. Cold median: small-cli 2.02 → 1.98, mixed-toolchange 1.19 → 1.23, tx35-atc 1.37 → 1.34, complex-vcarve 914 → 882, large-relief 158 → 151, array-parts 2094 → 2054, grid-5k 791 → 735 ms. Warm and edit times are equal or lower. Peak RSS 297 624 → 296 592 KiB. Cancellation median 0.65 → 0.45 ms. `fixture_sha256` of the two generated fixtures differs between two runs of the same binary on either side, so the harness is not deterministic there and this is not a branch difference. |
+
+Not run here: the Windows build and smoke jobs (CI only), and a GUI screenshot (no window changed). The macOS build is not part of CI.
 
 ## Remaining limitations and R4 work (not started here)
 
