@@ -205,14 +205,16 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ai/blissful-lamport-gzkeqe' }}
       - name: Build the CLI, the desktop app and the smoke tests
-        # One build for the three test steps below, so each of them only runs.
+        # One build for the three test steps below, so each of them only runs. They select packages as this does (--workspace,
+        # or the GUI, which depends on everything): `-p putiacnc-core` alone resolves fewer dependency features and would build
+        # a second copy of the core.
         run: |
           cargo build --locked --workspace --bin putia-gcode --bin putiacnc
           cargo test --locked --workspace --lib --bins --test integration --no-run
       - name: CLI smoke
         id: cli
         run: |
-          cargo test --locked -p putiacnc-core --test integration cli::
+          cargo test --locked --workspace --test integration cli::
       - name: Headless GUI and CLI export walkthrough
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |
