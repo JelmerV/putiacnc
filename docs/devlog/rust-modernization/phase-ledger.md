@@ -23,18 +23,18 @@ Reconciled against `main` at `0cf87c4de446164f61d2f6f02dd9469cc87f752c` on 2026-
 
 | Sprint / Phase | Status | Prerequisites | Overlap / Blockers | Next action |
 |---|---|---|---|---|
-| **R0.0** Reconcile & inventory | In progress | `main` @ `0cf87c4` | None | Complete baseline test evidence + exceptions inventory |
-| **R0.1** Engineering standards | In progress | R0.0 | None | Land `docs/engineering/*` + `AGENTS.md` rules |
-| **R0.2** Baseline benchmarks | In progress | R0.0 | None | Run `--release` `bench_baseline` + `gui::perf` and commit JSON report |
-| **R0.3** Formatting boundary | **Blocked (dated 2026-12-08)** | Active PR coordination | 6,678 `rustfmt` hunks workspace-wide, overlapping active open PRs #82–#85 (`vcarve-opt/phase-0..3`) | Defer global `cargo fmt --all` commit until `#82–#85` land or owners agree to rebase; format all newly touched/split files with `rustfmt` |
-| **R0.4** Verification policy & closeout | In progress | R0.0–R0.3 | None | Update `.github/ci/README.md`, test deliberate failure detection, close R0 |
-| **R1.0** Contract freeze & characterization | Ready (after R0.1/R0.2) | R0.0–R0.2 | Zero overlap with `vcarve-opt` | Characterize `project.rs`, `canvas/mod.rs`, `shapes.rs`, `machines.rs`, capture screenshots |
-| **R1.1** Project panel split (Lane A) | Ready (after R1.0) | R1.0 | Zero overlap with `vcarve-opt` | Split `gui/src/panels/project.rs` into `panels/project/*`; recurse subdir check in `tests/opkind_cards.rs` |
-| **R1.2** Canvas phase split (Lane B) | Ready (after R1.0) | R1.0 | Zero overlap with `vcarve-opt` | Split `gui/src/canvas/mod.rs` into input/interact/render phases preserving snap/modifier semantics |
-| **R1.3** Core module boundaries (Lane C) | Ready (after R1.0) | R1.0 | Zero overlap with `vcarve-opt` | Split `src/shapes.rs` and `src/machines.rs` with stable public facades |
-| **R1.4** Shared helper audit | Ready (after R1.1–R1.3) | R1.1–R1.3 | Keep `src/replay.rs` independent | Consolidate `Stock::work_zero_xy` / `top_z` across GUI + `setupsheet` + `emit` |
-| **R1.5** R1 integration gate | Pending | R1.1–R1.4 | None | Full CI parity + CLI + screenshots + `ARCHITECTURE.md` update |
-| **R2** Typed domain model | Ready after R1 (disjoint inventory/pilot eligible) | Three-step 0–11 (done!) + R0 | Coordinate `model.rs` / `opkind.rs` serially | Start with R2.0 inventory & ID/enum pilot (`OperationId`/`LayerId`/stock enums) |
+| **R0.0** Reconcile & inventory | **Done** (`1789645`) | `main` @ `0cf87c4` | None | Complete; see `rust-engineering-foundation/phase-0-reconcile.md` |
+| **R0.1** Engineering standards | **Done** (`1789645`) | R0.0 | None | Complete; `docs/engineering/*` + `AGENTS.md` updated |
+| **R0.2** Baseline benchmarks | **Done** (`c73f8ff`) | R0.0 | None | Complete; `examples/bench_baseline.rs` + `baseline-metrics.json` committed |
+| **R0.3** Formatting boundary | **Blocked (dated 2026-12-08)** | Active PR coordination | 6,678 `rustfmt` hunks workspace-wide, overlapping active open PRs #82–#85 (`vcarve-opt/phase-0..3`) | Defer global `cargo fmt --all` commit until `#82–#85` land or owners agree to rebase; all newly touched/split files formatted with `rustfmt` |
+| **R0.4** Verification policy & closeout | **Done** (`c73f8ff`) | R0.0–R0.3 | None | Complete; `.github/ci/README.md` updated + deliberate lint failure detection verified |
+| **R1.0** Contract freeze & characterization | **Done** (`df42a84`) | R0.0–R0.2 | Zero overlap with `vcarve-opt` | Complete; `audit.rs` `OpKind::ALL`, recursive `opkind_cards`, canvas drag/cancel tests |
+| **R1.1** Project panel split (Lane A) | **Done** (`a329dea`) | R1.0 | Zero overlap with `vcarve-opt` | Complete; `gui/src/panels/project/{mod,placement,imports,operations,cards/*}.rs` |
+| **R1.2** Canvas phase split (Lane B) | **Done** (`075d439`) | R1.0 | Zero overlap with `vcarve-opt` | Complete; `gui/src/canvas/{mod,interact,render}.rs` (read-only `&App` render phase) |
+| **R1.3** Core module boundaries (Lane C) | **Done** (`b2b984e`) | R1.0 | Zero overlap with `vcarve-opt` | Complete; `src/shapes/*` and `src/machines/*` with stable public facades |
+| **R1.4** Shared helper audit | **Done** (`b728bac`) | R1.0 | Keep `src/replay.rs` independent; `src/toolpath/mod.rs` `zt` deferred past `vcarve-opt` | Complete; `Stock::work_zero_xy` / `top_z` consolidated across GUI + `setupsheet` + `emit` |
+| **R1.5** R1 integration gate & docs | **Done** (branch tip) | R1.1–R1.4 | None | Complete; `ARCHITECTURE.md`, `docs/testing.md`, devlog updated + full exact-SHA gate run |
+| **R2** Typed domain model | **Next ready** | Three-step 0–11 (done) + R0 + R1 | Coordinate `model.rs` / `opkind.rs` serially | Start with R2.0 field/ID/invariant inventory & R2.1a `OperationId`/`LayerId` pilot |
 | **R3** Application architecture | Ready after R2 contracts | Three-step 0–11 (done!) + `extensible-architecture` 0 | Serial over `document.rs` / `history.rs` | Execute `extensible-architecture` phase 0–1 + R3.0 use-case inventory |
 | **R4** CAM engine modernization | **Partially blocked on `vcarve-opt` #82–#85** | R0 + `vcarve-opt` merge | Direct overlap on `src/toolpath/{mod,cache,strategy/*}` | Wait for `#82–#85` integration checkpoint before touching `src/toolpath/*` |
 | **R5** Performance & reliability | Ready after R0.2 baseline | R0.2 | Coordinate per-lane file ownership | Profile-driven `LoopData` borrowed point iterator (Lane A) & hostile/property extensions |

@@ -216,9 +216,7 @@ impl Em {
 }
 
 pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
-    let ox = match st.zr.as_str() { "lr" | "ur" => st.w, "c" => st.w / 2.0, _ => 0.0 };
-    let oy = match st.zr.as_str() { "ul" | "ur" => st.h, "c" => st.h / 2.0, _ => 0.0 };
-    (ox, oy)
+    st.work_zero_xy()
 }
 fn zero_label(zr: &str) -> &'static str {
     match zr { "lr" => "lower-right corner", "ul" => "upper-left corner", "ur" => "upper-right corner", "c" => "center", _ => "lower-left corner" }

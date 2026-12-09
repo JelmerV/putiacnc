@@ -152,7 +152,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     // the widgets draw from the project and say what they would change; the change is one continuous edit below
     let d = app.doc.data();
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
-    let (zx, zy) = (match d.stock.zr.as_str() { "lr" | "ur" => d.stock.w, "c" => d.stock.w / 2.0, _ => 0.0 }, match d.stock.zr.as_str() { "ul" | "ur" => d.stock.h, "c" => d.stock.h / 2.0, _ => 0.0 });
+    let (zx, zy) = d.stock.work_zero_xy();
     let anchor = app.canvas.selection_anchor;
     let point = putiacnc_core::selection::anchor_position(b, anchor);
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
@@ -220,6 +220,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::canvas::draw::move_target;
 
     fn app() -> App { let mut a = App::new(None); a.canvas.snap.snap_on = true; a.canvas.snap.snap_mm = 1.0; a }
     fn close(a: [f64; 4], b: [f64; 4]) -> bool { a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6) }
