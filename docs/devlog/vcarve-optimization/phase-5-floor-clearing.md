@@ -25,6 +25,8 @@ Implements Phase 5 of [`spec.md`](spec.md): geometry-derived sharp-cone V-bit fl
 
 ## Benchmark comparison (Phase 0 vs Phase 4 vs Phase 5)
 
+> **Correction note (2026-12-09):** The `Phase 0 (m)` column below was carried forward from `phase-4-stock-and-links.md` and does not match [`phase-0-baseline.md`](phase-0-baseline.md). See [`phase-6-stabilization.md`](phase-6-stabilization.md) for the authoritative unified `--release` cross-phase benchmark run across Phases 0, 3, 4, 5, 6, and Stabilized under one identical harness.
+
 Fixed benchmark machine (`bench_machine()`, `--profile fast`, 0 sampled/analytic envelope violations, 0 flank violations, `max_stepdown_excess <= 0.0007 mm` across all 14 fixtures):
 
 | Fixture | Phase 0 (m) | Phase 4 (m) | Phase 5 (m) | P5 vs P4 | P5 vs P0 | P4 -> P5 Plunges | Over / Under (mm) |

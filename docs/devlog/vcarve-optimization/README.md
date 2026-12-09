@@ -14,9 +14,10 @@ Starts from `main` at `0cf87c4de446164f61d2f6f02dd9469cc87f752c` (after PR #79),
 | [3: Medial graph preservation and traversal](phase-3-medial-graph.md) | Private medial graph seam, depth-restricted roughing subgraphs, iterative weighted tree diameter, bounded spatial routing, complete-plan optimization, provenance & resource budgets | PR #85 (draft) | Tree `2L - diameter`, Stage A stabilization (A1–A6), cyclic/island, diamond spine & V-carve golden review green | CI green |
 | [4: Stock-aware machining and linking](phase-4-stock-and-links.md) | Operation-local swept-stock evidence, flat-cleared V-roughing omission, stay-down/medial-backtrack/partial-retract links, clamp/holder/shank checks & obstacle cache keys | PR #88 (draft) | >0.45 mm legal links, clamp/holder/island safety, flat-cleared roughing omission, metric/imperial replay & golden review green | CI green |
 | [5: Floor-clearing optimization](phase-5-floor-clearing.md) | Geometry-derived sharp-cone stepover, connected contour-parallel & clipped raster vs rings by machine time, island pinch-off remediation, advanced `Floor cusp` setting | PR #91 (draft) | Wide/strip/island/angle floor coverage, `flat_cusp` quality & infeasible rejection, i18n, opkind cards, GUI screenshot & golden review green | CI green |
-| [6: Trajectory simplification](phase-6-trajectory.md) | Bounded iterative XYZ simplification with independent XY/Z/envelope tolerances, unified multi-pass contour alignment, post arc preservation & nonlinear fallback | Phase 6 PR (draft) | `oval-sign` (-27.1% arcs / -23.8% noarcs), `circle_20_uncapped` (-64.8%), metric/imperial arcs/noarcs, nonlinear fallback, cancellation/budgets & golden review green | locally validated |
+| [6: Trajectory simplification](phase-6-trajectory.md) | Bounded iterative XYZ simplification with independent XY/Z/envelope tolerances, unified multi-pass contour alignment, post arc preservation & nonlinear fallback | PR #92 (draft) | `oval-sign` (-27.1% arcs / -23.8% noarcs), `circle_20_uncapped` (-64.8%), metric/imperial arcs/noarcs, nonlinear fallback, cancellation/budgets & golden review green | CI green |
+| [Final stabilization (A–F)](phase-6-stabilization.md) | Unified validated transition IR, `stock/` module split (8 submodules), end-to-end `flat_cusp` budget, per-arc safety guard with local linear fallback (`arc_guard.rs`), extended replay oracle, and unified P0–Stab benchmarks | Stacked PR on #92 (draft) | All 8 extended oracle hazard counters zero, strict `dense_polygon_text` Imperial/Metric arc stepdown `<= 0.02 mm`, full workspace CI + golden review green | CI validating |
 
-Phases 0–6 complete (Phase 7 optional follow-up deferred per spec).
+Phases 0–6 plus final stabilization (Workstreams A–F) complete (Phase 7 optional follow-up deferred per spec).
 
 ## Decisions
 
@@ -41,14 +42,14 @@ Phases 0–6 complete (Phase 7 optional follow-up deferred per spec).
 | `src/toolpath/strategy/vcarve/medial.rs` | Segment-Voronoi computation, wall BVH, sampling/pruning proofs, and `MedialGraph` builder |
 | `src/toolpath/strategy/vcarve/depth.rs` | Threshold-split roughing, stage ordering (`VRough -> FloorFinish -> VFinish`), and conservative fallback |
 | `src/toolpath/strategy/vcarve/route.rs` | Endpoint-aware V-carve scheduler, closed-loop rotation, spatial grid, stage emitters, and machine-time scorer |
-| `src/toolpath/strategy/vcarve/stock.rs` | Conservative swept-stock evidence, obstacle/holder/shank checker, traversed medial-edge graph, and transition selector |
-| `src/toolpath/strategy/vcarve/floor.rs` | Geometry-derived floor stepover, connected contour-parallel, clipped boustrophedon raster, and per-component ring generation |
-| `src/toolpath/strategy/vcarve/simplify.rs` | Bounded iterative XYZ trajectory simplifier with independent XY/Z/envelope tolerances and continuous boundary clearance proofs |
+| `src/toolpath/strategy/vcarve/stock/` | Modular stock-aware subsystem (`mod`, `grid`, `evidence`, `proof`, `obstacles`, `rough_omit`, `traversed`, `transition`) |
+| `src/toolpath/strategy/vcarve/floor.rs` | Geometry-derived floor stepover (`FloorToleranceBudget`), connected contour-parallel, clipped boustrophedon raster, coverage verification, and per-component ring generation |
+| `src/toolpath/strategy/vcarve/simplify.rs` | Bounded iterative XYZ trajectory simplifier with narrow-angle/cusp scaling, vertex-eval budget, and rough-to-finish engagement revalidation |
+| `src/toolpath/strategy/vcarve/arc_guard.rs` | Per-arc postprocessor safety guard validating boundary clearance, sagitta, and continuous tip/flank stepdown with local linear `G1` fallback |
 | `src/toolpath/cache.rs` | Motion- and obstacle-aware `plan_motion_key` for `OpKind::VCarve` |
 | `tests/vcarve_optimization.rs` | Independent oracle, deterministic fixtures, Phase 0–6 tests, and reproducible benchmark collector |
 
 ## Open problems carried forward
 
-- Pre-existing post-level `crate::arcs` seam-rotation interaction on steep non-circular ellipses (zero envelope violations; tracked for native curve preservation in `toolpath-architecture-followup`).
 - Phase 7 (arbitrary multiple clearance tools) remains deferred pending a shared tool-resolution/IR extension proposal.
 - Physical coupon validation on hardware remains required before claiming improved physical surface finish or real-machine cycle time.

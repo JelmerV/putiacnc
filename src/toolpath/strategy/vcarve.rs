@@ -1,4 +1,5 @@
 //! Variable-depth V-carving, flat-floor clearing and rest machining.
+mod arc_guard;
 mod depth;
 mod floor;
 mod graph;
@@ -6,6 +7,9 @@ mod medial;
 mod route;
 mod simplify;
 mod stock;
+
+pub(in crate::toolpath) use arc_guard::{VCarveArcGuard, VCarveOpArcCtx};
+use std::sync::Arc;
 
 use crate::opkind::OpKind;
 use floor::FloorStrategies;
@@ -42,12 +46,43 @@ struct VCarveReady {
     medial_graphs: Vec<MedialGraph>,
     paths: Vec<VPath>,
     floor_strategies: FloorStrategies,
-    boundary: Boundary,
+    boundary: Arc<Boundary>,
     link_step: f64,
     flat_clear: Option<FlatClear>,
     z0: f64,
     sz: f64,
     pass_depth: f64,
+}
+
+/// Extract reusable V-carve geometry/tool context from a prepared operation for per-arc post validation.
+pub(in crate::toolpath) fn arc_ctx_from_prepared(prep: &Prepared, op: &Operation) -> Option<VCarveOpArcCtx> {
+    let VCarvePrep::Ready(ready) = prep.inner.downcast_ref::<VCarvePrep>()? else {
+        return None;
+    };
+    let flat_tool = ready.flat_clear.as_ref().map(|fc| {
+        (
+            fc.tool.id.clone(),
+            fc.tool.dia * 0.5,
+            op.p.vcarve_clear_pass(&fc.tool),
+            op.p.vcarve_wall_stock(),
+        )
+    });
+    let v_max_depth = ready
+        .medial_graphs
+        .iter()
+        .map(MedialGraph::max_depth)
+        .chain(ready.paths.iter().map(VPath::max_depth))
+        .chain(std::iter::once(ready.floor_strategies.max_depth()))
+        .fold(0.0_f64, f64::max);
+    Some(VCarveOpArcCtx {
+        boundary: Arc::clone(&ready.boundary),
+        geo: ready.geo,
+        v_tool_id: ready.tool.id.clone(),
+        v_pass_depth: ready.pass_depth,
+        v_max_depth,
+        flat_tool,
+        z0: ready.z0,
+    })
 }
 
 enum VCarvePrep {
@@ -420,7 +455,7 @@ impl Strategy for VCarve {
                 medial_graphs,
                 paths,
                 floor_strategies,
-                boundary,
+                boundary: Arc::new(boundary),
                 link_step: sv * 1.5,
                 flat_clear,
                 z0: setup.z0,

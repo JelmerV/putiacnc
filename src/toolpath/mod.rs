@@ -468,6 +468,7 @@ pub fn generate_cached_with(
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
 
     // 2. Plan (memoised by `(key, from)`) and emit in operation order.
+    let mut vcarve_arc_ctxs: Vec<Option<strategy::vcarve::VCarveOpArcCtx>> = (0..n_ops).map(|_| None).collect();
     for (k, o) in data.ops.iter().enumerate() {
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
         e.end_op();
@@ -479,6 +480,9 @@ pub fn generate_cached_with(
         // caller asked for an operation that was never resolved; report that instead of panicking on it
         let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
         let prep = prep?;
+        if o.p.kind == crate::opkind::OpKind::VCarve {
+            vcarve_arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, o);
+        }
         let key = keys[k];
         let motion_key = cache::plan_motion_key(data, &machine, k);
         let from = e.cur;
@@ -541,7 +545,14 @@ pub fn generate_cached_with(
     };
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
     // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
-    let r = post.render(&program, &PostCtx { machine: &machine, props, safe_z: data.job.safe }).map_err(|e| GenError::Failed(e.to_string()))?;
+    let post_ctx = PostCtx { machine: &machine, props, safe_z: data.job.safe };
+    let r = if vcarve_arc_ctxs.iter().any(Option::is_some) {
+        let mut arc_guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, vcarve_arc_ctxs);
+        post.render_guarded(&program, &post_ctx, &mut arc_guard)
+            .map_err(|e| GenError::Failed(e.to_string()))?
+    } else {
+        post.render(&program, &post_ctx).map_err(|e| GenError::Failed(e.to_string()))?
+    };
     if r.troch_arcs > 0 { notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)]))); }
     if r.arcs > 0 { notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."))); }
     notes.extend(r.notes.iter().map(|t| Note::signed(t.clone())));
