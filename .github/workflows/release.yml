@@ -27,11 +27,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # .cargo/config.toml links Windows debug builds with rust-lld; releases (LTO, the MSI) stay on the MSVC linker until a
-  # release build is shown to work with rust-lld.
-  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: link.exe
-
 jobs:
   draft:
     if: ${{ inputs.draft && !inputs.msi_only }}

@@ -41,9 +41,9 @@ limit and evict each other (the Linux tests cache is about 0.6 GB). Linux
 screenshots and extended fuzz share the release dependency cache. The build
 profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
 for the workspace, line-table debug info, none for dependencies), the same
-locally and in CI; CI only adds `CARGO_INCREMENTAL=0`. Windows links debug
-builds with rust-lld ([`.cargo/config.toml`](../../.cargo/config.toml));
-`release.yml` keeps `link.exe`. The measurements behind these choices are in
+locally and in CI; CI only adds `CARGO_INCREMENTAL=0`, and the Windows smoke
+job builds the workspace crates at opt-level 0 (its tests run for seconds).
+The measurements behind these choices are in
 [`docs/devlog/build-speed/`](../../docs/devlog/build-speed/README.md).
 For a focused local loop (and the expected times), see "Narrower loops" in
 [AGENTS.md](../../AGENTS.md); `cargo nextest run` uses the same
