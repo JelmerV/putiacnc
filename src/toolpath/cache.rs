@@ -160,6 +160,7 @@ pub(super) fn plan_motion_key(data: &ProjectData, machine: &Machine, k: usize) -
         machine.z,
         machine.holder,
         machine.holder_on,
+        data.machine.as_ref().map(|m| (m.x, m.y, m.z, m.holder, m.holder_on)),
         &data.clamps,
     ));
     w.finish()

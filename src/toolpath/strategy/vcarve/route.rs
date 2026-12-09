@@ -472,15 +472,6 @@ impl MotionCost {
         t
     }
 
-    /// Full safe-Z retract + XY rapid + approach + plunge time in minutes.
-    pub(super) fn full_retract_min(&self, cur: [f64; 3], entry_xy: [f64; 2], entry_z: f64) -> f64 {
-        let up = [cur[0], cur[1], self.sz];
-        let over = [entry_xy[0], entry_xy[1], self.sz];
-        self.single_move_min(cur, up, true, 0.0)
-            + self.single_move_min(up, over, true, 0.0)
-            + self.plunge_from_min(over, entry_z)
-    }
-
     /// Retract time from an exit position back up to `sz`.
     #[inline]
     pub(super) fn retract_min(&self, exit: [f64; 3]) -> f64 {
@@ -803,6 +794,7 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
                 idx > 0 || allow_link_first,
                 link_step_sq,
                 z0,
+                sz,
                 pass_depth,
                 boundary,
                 geo,
@@ -813,7 +805,7 @@ fn emit_scheduled_multipass_into<S: MoveSink>(
                 true,
                 &mut scratch,
             );
-            trans.emit(sink, entry, sz, tool);
+            trans.emit(sink);
         }
         if sink.cur()[2] > z0 + 0.5 {
             sink.rapid(None, None, Some(z0 + 0.5), MoveKind::Approach);
@@ -1558,6 +1550,7 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
                 idx > 0 || allow_link_first,
                 link_step_sq,
                 z0,
+                sz,
                 pass_depth,
                 boundary,
                 geo,
@@ -1568,7 +1561,7 @@ fn emit_scheduled_single_pass_into<S: MoveSink>(
                 true,
                 &mut scratch,
             );
-            trans.emit(sink, entry, sz, tool);
+            trans.emit(sink);
         }
         if sink.cur()[2] > z0 + 0.5 {
             sink.rapid(None, None, Some(z0 + 0.5), MoveKind::Approach);

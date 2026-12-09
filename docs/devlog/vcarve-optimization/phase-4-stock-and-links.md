@@ -24,6 +24,8 @@ Implements Phase 4 of [`spec.md`](spec.md): conservative operation-local swept-s
 
 ## Benchmark comparison (Phase 0 vs Stage A / Phase 3 vs Phase 4)
 
+> **Correction note (2026-12-09):** The `Phase 0 (m)` column transcribed below was inconsistent with [`phase-0-baseline.md`](phase-0-baseline.md) (for example, true Phase 0 `acute_star` was `6.931 min`, `dense_polygon_text` was `9.061 min`, and `circle_20_uncapped` was `1.202 min`). See [`phase-6-stabilization.md`](phase-6-stabilization.md) for the authoritative unified `--release` cross-phase benchmark run across Phases 0, 3, 4, 5, 6, and Stabilized under one identical harness.
+
 Fixed benchmark machine (`bench_machine()`, `--profile fast`, 0 sampled/analytic envelope violations, 0 flank violations, `max_stepdown_excess <= 0.0006 mm` across all 14 fixtures):
 
 | Fixture | Phase 0 (m) | Stage A / P3 (m) | Phase 4 (m) | P4 vs P3 | P4 vs P0 | Stage A -> P4 RedRgh (mm) | Over / Under (mm) |

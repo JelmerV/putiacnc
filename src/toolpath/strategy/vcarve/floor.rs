@@ -22,8 +22,8 @@ pub(super) const DEFAULT_FULL_CUSP_MM: f64 = 0.12;
 /// Default nominal cusp height (mm) for residual V-bit floor patches beside a flat end mill
 /// (matches legacy `0.13 * tn`).
 pub(super) const DEFAULT_RESIDUAL_CUSP_MM: f64 = 0.065;
-/// Conservative error allowance (mm) subtracted from an explicit user cusp target for chord/post error.
-const CUSP_ERROR_ALLOWANCE_MM: f64 = 0.005;
+/// Conservative postprocessor XY/Z coordinate rounding allowance (mm; covers imperial 4-dec 0.00254 mm).
+const POST_ROUND_ALLOWANCE_MM: f64 = 0.003;
 /// Smallest numerically/practically valid floor stepover (mm); narrower targets fail with advice
 /// rather than silently coarsening.
 const MIN_STEP_MM: f64 = 0.008;
@@ -34,15 +34,33 @@ const MAX_RASTER_LINES: usize = 4_000;
 /// Maximum raster segments per floor patch to bound CPU and memory.
 const MAX_RASTER_SEGMENTS: usize = 40_000;
 
+/// Single source of truth for end-to-end floor quality budgeting shared between floor clearing
+/// and trajectory simplification.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FloorToleranceBudget {
+    /// Target nominal cusp height (mm).
+    #[allow(dead_code)]
+    pub(super) target_cusp_mm: f64,
+    /// Derived V-bit floor stepover (mm), accounting for simplification + post rounding.
+    pub(super) step_mm: f64,
+    /// Maximum allowed XY simplification deviation (mm) on floor contours (scales with cusp and `geo.tn`).
+    pub(super) simp_xy_tol_mm: f64,
+    /// Legal half-width (mm) inside `WallPerimeter` already proven covered within floor tolerance
+    /// (replaces legacy hardcoded `0.075 * geo.tn` exclusion).
+    pub(super) interior_inset_mm: f64,
+}
+
 /// Validated, coverage-complete candidate strategies for the interior/residual floor (`FloorFinish`),
 /// evaluated by exact machine time in `plan()`.
 pub(super) struct FloorStrategies {
     pub(super) candidates: Vec<Vec<VPath>>,
+    /// Simplification XY tolerance budget (mm) required to preserve this floor's cusp contract.
+    pub(super) simp_xy_tol_mm: f64,
 }
 
 impl FloorStrategies {
     pub(super) fn empty() -> Self {
-        Self { candidates: Vec::new() }
+        Self { candidates: Vec::new(), simp_xy_tol_mm: 0.012 }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -76,20 +94,21 @@ impl FloorStrategies {
     }
 }
 
-/// Derive the sharp-cone V-bit floor stepover (mm) from cutter geometry (`geo.tn`) and either
-/// an explicit requested cusp height or the default quality baseline.
+/// Derive the end-to-end sharp-cone floor tolerance budget (stepover, simplification XY limit,
+/// and legal residual perimeter inset) from cutter geometry (`geo.tn`), accounting explicitly
+/// for simplification deviation and metric/imperial postprocessor rounding.
 ///
 /// Never silently clamps a strict requested tolerance up to a coarser stepover; returns an
-/// actionable generation error when the requested tolerance + tool angle requires spacing
-/// below `MIN_STEP_MM`.
-pub(super) fn derive_floor_step(
+/// actionable generation error when the requested tolerance + tool angle cannot be satisfied
+/// above `MIN_STEP_MM`.
+pub(super) fn derive_floor_budget(
     geo: &ToolGeo,
     tool: &Tool,
     zmax: f64,
     has_flat_clear: bool,
     requested_cusp: Option<f64>,
     op_index: usize,
-) -> Result<f64, GenError> {
+) -> Result<FloorToleranceBudget, GenError> {
     let tool_cap = (tool.dia * tool.so / 100.0).min((geo.r_at(zmax) * 1.8).max(0.05));
     if let Some(cusp) = requested_cusp {
         if !(cusp.is_finite() && cusp > 0.0) {
@@ -99,21 +118,33 @@ pub(super) fn derive_floor_step(
             )
             .into());
         }
-        let h_eff = (cusp - CUSP_ERROR_ALLOWANCE_MM).max(cusp * 0.85);
-        let raw_step = 2.0 * h_eff * geo.tn;
+        // Budget XY simplification strictly proportional to both requested cusp and tan(theta/2)
+        // so simplification + postprocessor rounding never eat the cusp margin even on narrow V-bits.
+        let simp_xy_tol_mm = (0.12 * cusp * geo.tn).clamp(0.001, 0.012);
+        let xy_err_budget = POST_ROUND_ALLOWANCE_MM + simp_xy_tol_mm;
+        let z_err_budget = POST_ROUND_ALLOWANCE_MM;
+        // Worst-case cusp between parallel passes spaced `s`: (s / 2 + xy_err_budget) / tn + z_err_budget <= cusp.
+        let raw_step = 2.0 * ((cusp - z_err_budget) * geo.tn - xy_err_budget);
         if raw_step < MIN_STEP_MM {
             return Err(tr_f(
                 "Operation {n}: a {cusp} mm floor cusp with this V-bit needs a {step} mm stepover (below the {min} mm limit). Choose a flat clearing tool, a wider-angle V-bit, or a larger floor cusp.",
                 &[
                     ("n", &(op_index + 1)),
                     ("cusp", &format!("{cusp:.3}")),
-                    ("step", &format!("{raw_step:.4}")),
+                    ("step", &format!("{:.4}", raw_step.max(0.0))),
                     ("min", &format!("{MIN_STEP_MM:.3}")),
                 ],
             )
             .into());
         }
-        return Ok(raw_step.min(tool_cap.max(MIN_STEP_MM)));
+        let step_mm = raw_step.min(tool_cap.max(MIN_STEP_MM));
+        let interior_inset_mm = (0.5 * step_mm - xy_err_budget).max(0.0);
+        return Ok(FloorToleranceBudget {
+            target_cusp_mm: cusp,
+            step_mm,
+            simp_xy_tol_mm,
+            interior_inset_mm,
+        });
     }
     let h_nom = if has_flat_clear {
         DEFAULT_RESIDUAL_CUSP_MM
@@ -132,7 +163,28 @@ pub(super) fn derive_floor_step(
         )
         .into());
     }
-    Ok(raw_step.min(tool_cap.max(MIN_STEP_MM)))
+    let step_mm = raw_step.min(tool_cap.max(MIN_STEP_MM));
+    let simp_xy_tol_mm = (0.012 * geo.tn.min(1.0)).clamp(0.001, 0.012);
+    // Preserve backward-compatible default residual quality while never exceeding half the stepover.
+    let interior_inset_mm = (0.5 * step_mm).min(0.065 * geo.tn);
+    Ok(FloorToleranceBudget {
+        target_cusp_mm: h_nom,
+        step_mm,
+        simp_xy_tol_mm,
+        interior_inset_mm,
+    })
+}
+
+#[cfg(test)]
+pub(super) fn derive_floor_step(
+    geo: &ToolGeo,
+    tool: &Tool,
+    zmax: f64,
+    has_flat_clear: bool,
+    requested_cusp: Option<f64>,
+    op_index: usize,
+) -> Result<f64, GenError> {
+    derive_floor_budget(geo, tool, zmax, has_flat_clear, requested_cusp, op_index).map(|b| b.step_mm)
 }
 
 /// Split a simplified even-odd region into components (each exterior followed by its holes).
@@ -191,7 +243,7 @@ fn ring_generations(
             let q = clean_paths(&next);
             if q.is_empty() {
                 st *= 0.5;
-                if st < (step * 0.25).min(0.02).max(MIN_STEP_MM * 0.5) {
+                if st < (step * 0.25).min(0.02).max(0.002) {
                     break;
                 }
                 continue;
@@ -203,11 +255,15 @@ fn ring_generations(
                 )
                 .into());
             }
-            // Only inside a component that actually contains an island/hole (or splits into
-            // unequal sub-corridors), fill vanished corridor midlines so ridges never exceed cusp.
+            // Fill vanished corridor/arm midlines on islands, splits, or pinched-off non-convex arms
+            // so ridges never exceed the requested floor cusp tolerance. Using `1.65 * st` (> sqrt(2)*st)
+            // avoids spurious slivers on 90-degree corners and smooth curves while catching every
+            // genuinely vanished arm/corridor wider than `1.1 * st`.
             let mut gen_rings = q;
-            if has_hole && comp_rings < 300 && (cur.len() > 1 || next.len() != cur.len()) {
-                let grown = off_raw(&next, st * 1.35 * S);
+            let need_pinch_check = comp_rings < 300
+                && (has_hole || cur.len() > 1 || next.len() != cur.len() || comp[0].len() > 4);
+            if need_pinch_check {
+                let grown = off_raw(&next, st * 1.65 * S);
                 let lost = clip::boolean(clip::BoolKind::Difference, &cur, &grown);
                 if !lost.is_empty() {
                     let mid = clean_paths(&off_raw(&lost, -st * 0.55 * S));
@@ -732,12 +788,218 @@ fn build_raster_strategy(
     Ok(Some(out))
 }
 
+/// Distance squared from point `p` to 2D segment `a -> b`.
+#[inline]
+fn pt_seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let l2 = dx * dx + dy * dy;
+    if l2 <= 1e-12 {
+        return dist2(p, a);
+    }
+    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+    dist2(p, [a[0] + dx * t, a[1] + dy * t])
+}
+
+/// Verify that a faster floor strategy candidate (`ConnectedContour` or `Raster`) satisfies
+/// equivalent geometric coverage to the validated `baseline` rings and passes boundary clearance
+/// on every segment before it is allowed to compete on machine time.
+fn candidate_matches_baseline_coverage(
+    cand: &[VPath],
+    baseline: &[VPath],
+    step: f64,
+    boundary: &Boundary,
+    cone_r: f64,
+    cancel: &Cancel,
+) -> Result<bool, GenError> {
+    if cand.is_empty() {
+        return Ok(baseline.is_empty());
+    }
+    // 1. Validate every segment in `cand` against the continuous boundary clearance proof.
+    let cell = (step * 4.0).clamp(1.0, 16.0);
+    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    let mut grid: std::collections::HashMap<(i32, i32), Vec<usize>> = std::collections::HashMap::new();
+    for (pi, vp) in cand.iter().enumerate() {
+        if pi.is_multiple_of(64) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        for w in vp.points.windows(2) {
+            let a = [w[0][0], w[0][1]];
+            let b = [w[1][0], w[1][1]];
+            if !boundary.permits_flat(a, b, cone_r) {
+                return Ok(false);
+            }
+            let id = segs.len();
+            segs.push((a, b));
+            let ix0 = (a[0].min(b[0]) / cell).floor() as i32;
+            let ix1 = (a[0].max(b[0]) / cell).floor() as i32;
+            let iy0 = (a[1].min(b[1]) / cell).floor() as i32;
+            let iy1 = (a[1].max(b[1]) / cell).floor() as i32;
+            // Cap per-segment cell fan-out to avoid pathological allocations.
+            if ((ix1 - ix0 + 1).max(0) as i64 * (iy1 - iy0 + 1).max(0) as i64) > 256 {
+                return Ok(false);
+            }
+            for ix in ix0..=ix1 {
+                for iy in iy0..=iy1 {
+                    grid.entry((ix, iy)).or_default().push(id);
+                }
+            }
+        }
+    }
+
+    // 2. Verify deterministic witness points sampled along every baseline ring lie within
+    //    `max_dist = 0.55 * step + 0.02 mm` of at least one candidate segment (equivalent coverage
+    //    across wide interiors, narrow components, islands, acute corners, and residual strips).
+    let max_dist = 0.55 * step + 0.02;
+    let max_d2 = max_dist * max_dist;
+    let r_cells = (max_dist / cell).ceil() as i32;
+    let sample_spacing = (step * 1.5).clamp(0.4, 4.0);
+    let mut witnesses_checked = 0usize;
+
+    for vp in baseline {
+        for w in vp.points.windows(2) {
+            let a = [w[0][0], w[0][1]];
+            let b = [w[1][0], w[1][1]];
+            let len = dist2(a, b).sqrt();
+            let pieces = (len / sample_spacing).ceil().clamp(1.0, 32.0) as usize;
+            for k in 0..=pieces {
+                witnesses_checked += 1;
+                if witnesses_checked.is_multiple_of(512) && cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
+                if witnesses_checked > 80_000 {
+                    // Too large to exhaustively verify; keep baseline conservatively.
+                    return Ok(false);
+                }
+                let t = k as f64 / pieces as f64;
+                let p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                let cx = (p[0] / cell).floor() as i32;
+                let cy = (p[1] / cell).floor() as i32;
+                let mut covered = false;
+                'search: for dx in -r_cells..=r_cells {
+                    for dy in -r_cells..=r_cells {
+                        if let Some(ids) = grid.get(&(cx + dx, cy + dy)) {
+                            for &id in ids {
+                                let (sa, sb) = segs[id];
+                                if pt_seg_dist2(p, sa, sb) <= max_d2 {
+                                    covered = true;
+                                    break 'search;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !covered {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Build a coverage-complete raster candidate across ALL components of `floor` / `rest`:
+/// - For wide components (`off_raw(comp, -step)` non-empty), rasterizes the inward patch AND
+///   adds validated midline cleanup rings for any narrow arms/acute corners pinched off by `-step`.
+/// - For narrow components (`off_raw(comp, -step)` empty), includes their validated inward midline
+///   rings so no narrow component is ever silently dropped by the raster strategy.
+#[allow(clippy::too_many_arguments)]
+fn build_complete_raster_candidate(
+    floor: &[Path],
+    rest_patch: Option<&[Path]>,
+    mask: &[Path],
+    step: f64,
+    zmax: f64,
+    rev: bool,
+    boundary: &Boundary,
+    geo: &ToolGeo,
+    op_index: usize,
+    cancel: &Cancel,
+) -> Result<Option<Vec<VPath>>, GenError> {
+    if let Some(rest) = rest_patch {
+        if rest.is_empty() {
+            return Ok(None);
+        }
+        return build_raster_strategy(rest, mask, step, zmax, rev, boundary, geo, cancel);
+    }
+
+    let comps = region_components(floor);
+    if comps.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    let mut used_raster = false;
+
+    for comp in comps {
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        let inner = off_raw(comp, -step * S);
+        let inner_clean = clean_paths(&inner);
+        if inner_clean.is_empty() {
+            // Narrow component (< 2 * step wide): include its step-halved midline rings directly!
+            let narrow_gens = ring_generations(comp, step, true, op_index, cancel)?;
+            for g in narrow_gens {
+                for ring in g {
+                    let pts = path_f(&ring, rev, true);
+                    let Some(cp) = boundary.floor_path(&pts, geo, zmax, cancel)? else {
+                        return Ok(None);
+                    };
+                    out.push(VPath::with_provenance(
+                        cp,
+                        Vec::new(),
+                        PathRole::FloorInterior,
+                        Stage::FloorFinish,
+                        false,
+                    ));
+                }
+            }
+            continue;
+        }
+        let Some(r_paths) = build_raster_strategy(&inner, mask, step, zmax, rev, boundary, geo, cancel)? else {
+            return Ok(None);
+        };
+        if !r_paths.is_empty() {
+            used_raster = true;
+            out.extend(r_paths);
+        }
+        // Recover any pinched-off narrow arms or acute corner pockets lost when offsetting by `-step`.
+        let grown = off_raw(&inner, step * 1.15 * S);
+        let lost = clip::boolean(clip::BoolKind::Difference, comp, &grown);
+        if !lost.is_empty() {
+            let mid_rings = clean_paths(&off_raw(&lost, -step * 0.5 * S));
+            for ring in mid_rings {
+                let pts = path_f(&ring, rev, true);
+                let Some(cp) = boundary.floor_path(&pts, geo, zmax, cancel)? else {
+                    return Ok(None);
+                };
+                out.push(VPath::with_provenance(
+                    cp,
+                    Vec::new(),
+                    PathRole::FloorInterior,
+                    Stage::FloorFinish,
+                    false,
+                ));
+            }
+        }
+    }
+
+    if used_raster && !out.is_empty() {
+        Ok(Some(out))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Prepare validated interior/residual floor-clearing candidates (`ConnectedContour`, `Raster`,
 /// and `Rings` baseline) for `FloorFinish`.
 ///
-/// - When `has_flat_clear == true`, operates strictly on `rest` (never re-clearing flat-mill-cleared floor).
-/// - When `has_flat_clear == false`, operates strictly on `off_raw(&floor, -step * S)` (since
-///   `WallPerimeter = clean_paths(&floor)` is preserved separately in `VFinish`).
+/// - When `has_flat_clear == true`, operates strictly on `rest` (never re-clearing flat-mill-cleared
+///   floor) with an interior inset derived strictly from `FloorToleranceBudget` (no hardcoded `0.075 * tn`).
+/// - When `has_flat_clear == false`, operates per component across `floor` (preserving narrow
+///   components, islands, and pinched-off arms; `WallPerimeter` stays separately in `VFinish`).
+/// - Every faster candidate (`ConnectedContour`, `Raster`) must pass `candidate_matches_baseline_coverage`
+///   before it is admitted to machine-time selection.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_floor_strategies(
     floor: &[Path],
@@ -755,31 +1017,34 @@ pub(super) fn prepare_floor_strategies(
     if floor.is_empty() {
         return Ok(FloorStrategies::empty());
     }
-    let step = derive_floor_step(geo, tool, zmax, has_flat_clear, requested_cusp, op_index)?;
-    let (gens, raster_patch): (Vec<Vec<Path>>, Vec<Path>) = if has_flat_clear {
-        // The perimeter pass already cuts within floor tolerance beside the wall.
-        let interior = off_raw(floor, -0.075 * geo.tn * S);
-        let rest = clip::boolean(clip::BoolKind::Intersect, left, &interior);
+    let budget = derive_floor_budget(geo, tool, zmax, has_flat_clear, requested_cusp, op_index)?;
+    let step = budget.step_mm;
+    let (gens, rest_patch): (Vec<Vec<Path>>, Option<Vec<Path>>) = if has_flat_clear {
+        // Only exclude the strip beside `WallPerimeter` that is PROVABLY covered within the
+        // requested (or default) cusp budget after accounting for simplification & post rounding.
+        let rest = if budget.interior_inset_mm > 1e-4 {
+            let interior = off_raw(floor, -budget.interior_inset_mm * S);
+            clip::boolean(clip::BoolKind::Intersect, left, &interior)
+        } else {
+            left.to_vec()
+        };
         if rest.is_empty() {
-            return Ok(FloorStrategies::empty());
+            return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
         }
         let gens = ring_generations(&rest, step, false, op_index, cancel)?;
-        (gens, rest)
+        (gens, Some(rest))
     } else {
-        // Generate inward rings per component from `floor` so narrow floors (width < 2 * step)
-        // automatically halve stepover down to their centerline, skipping gen 0 (WallPerimeter).
         let gens = ring_generations(floor, step, true, op_index, cancel)?;
         if gens.is_empty() {
-            return Ok(FloorStrategies::empty());
+            return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
         }
-        let raster_patch = off_raw(floor, -step * S);
-        (gens, raster_patch)
+        (gens, None)
     };
     if gens.is_empty() {
-        return Ok(FloorStrategies::empty());
+        return Ok(FloorStrategies { candidates: Vec::new(), simp_xy_tol_mm: budget.simp_xy_tol_mm });
     }
 
-    // Validate all rings once via `boundary.floor_path`.
+    // Validate all baseline rings once via `boundary.floor_path`.
     let mut val_gens: Vec<Vec<CutPath>> = Vec::with_capacity(gens.len());
     let mut flat_rings: Vec<VPath> = Vec::new();
     for g in &gens {
@@ -809,28 +1074,42 @@ pub(super) fn prepare_floor_strategies(
     }
 
     let cone_r = geo.r_at(zmax);
-    let mask = if has_flat_clear { &raster_patch } else { floor };
+    let mask = rest_patch.as_deref().unwrap_or(floor);
 
-    // 2. Build connected contour-parallel candidate from the validated rings.
+    // 2. Build connected contour-parallel candidate and verify equivalent coverage.
     let connected = build_connected_contours(&val_gens, mask, step, boundary, cone_r, cancel)?;
+    let connected_ok = !connected.is_empty()
+        && candidate_matches_baseline_coverage(&connected, &flat_rings, step, boundary, cone_r, cancel)?;
 
-    // 3. Build clipped boustrophedon raster + perimeter cleanup candidate (within raster budgets).
-    let raster = if raster_patch.is_empty() {
-        None
-    } else {
-        build_raster_strategy(&raster_patch, mask, step, zmax, rev, boundary, geo, cancel)?
+    // 3. Build coverage-complete clipped boustrophedon raster candidate and verify equivalent coverage.
+    let raster = build_complete_raster_candidate(
+        floor,
+        rest_patch.as_deref(),
+        mask,
+        step,
+        zmax,
+        rev,
+        boundary,
+        geo,
+        op_index,
+        cancel,
+    )?;
+    let raster_ok = match &raster {
+        Some(r_paths) if !r_paths.is_empty() => {
+            candidate_matches_baseline_coverage(r_paths, &flat_rings, step, boundary, cone_r, cancel)?
+        }
+        _ => false,
     };
 
     let mut candidates: Vec<Vec<VPath>> = Vec::with_capacity(3);
-    if !connected.is_empty() {
+    if connected_ok {
         candidates.push(connected);
     }
-    if let Some(r_paths) = raster {
-        if !r_paths.is_empty() {
+    if raster_ok {
+        if let Some(r_paths) = raster {
             candidates.push(r_paths);
         }
     }
-    // Always retain the validated ring baseline when compact or when connected differs from rings.
     let connected_same_count = candidates
         .first()
         .is_some_and(|c| c.len() == flat_rings.len());
@@ -838,7 +1117,10 @@ pub(super) fn prepare_floor_strategies(
         candidates.push(flat_rings);
     }
 
-    Ok(FloorStrategies { candidates })
+    Ok(FloorStrategies {
+        candidates,
+        simp_xy_tol_mm: budget.simp_xy_tol_mm,
+    })
 }
 
 #[cfg(test)]

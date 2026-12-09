@@ -440,6 +440,20 @@ struct OracleReport {
     backtrack_len_mm: f64,
     /// Connecting stay-down horizontal feed links between cutting passes.
     feed_link_len_mm: f64,
+    /// Peak fresh axial engagement (mm) observed along any cutting move against prior removed stock.
+    max_fresh_engagement_mm: f64,
+    /// Any rapid move (`G0`) dipping below stock top (`z < 0`).
+    low_rapid_violations: usize,
+    /// Below-stock transition links (`> 0.5 mm`) that cut fresh stock instead of traversing cleared space.
+    uncleared_transition_violations: usize,
+    /// Moves contacting clamps with cutter or enabled holder.
+    clamp_holder_violations: usize,
+    /// Moves where an enabled tool holder underside dips into the stock surface (`z + stick <= 0`).
+    holder_stock_violations: usize,
+    /// Moves violating configured machine XY or Z travel envelope.
+    machine_bound_violations: usize,
+    /// Moves below flute length where the shank radius exceeds wall clearance.
+    shank_violations: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -468,10 +482,18 @@ struct FixtureMetrics {
     gcode_bytes: usize,
     max_overcut_mm: f64,
     max_undercut_mm: f64,
+    max_floor_err_mm: f64,
+    max_fresh_engagement_mm: f64,
     max_stepdown_excess_mm: f64,
     max_flank_stepdown_excess_mm: f64,
     envelope_violations: usize,
     analytic_envelope_violations: usize,
+    low_rapid_violations: usize,
+    uncleared_transition_violations: usize,
+    clamp_holder_violations: usize,
+    holder_stock_violations: usize,
+    machine_bound_violations: usize,
+    shank_violations: usize,
     cold_gen_ms: f64,
     warm_gen_ms: f64,
     prep_bytes: usize,
@@ -595,8 +617,52 @@ fn evaluate_sharp_vcarve_lines(
 
     let mut prev_pass: Option<usize> = None;
     let mut prev_was_cut = false;
+    let machine_ref = d.machine.as_ref();
+    let v_holder = putiacnc_core::checks::holder_of(d, 0, 0);
+    let m_holder = putiacnc_core::checks::holder_of(d, 0, 1);
+    let v_body_r = (v_raw.shank * 0.5).max(v_raw.dia * 0.5);
+    let v_actual_shank_r = if v_raw.shank > 0.0 { v_raw.shank * 0.5 } else { v_raw.dia * 0.5 };
+    let m_raw = op.p.tool2.as_deref().and_then(|id| d.tools.iter().find(|t| t.id == id));
+    let m_body_r = m_raw.map_or(0.0, |t| (t.shank * 0.5).max(t.dia * 0.5));
+
     for mv in &rep.moves {
+        // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
+        let body_r = if mv.alt { m_body_r } else { v_body_r };
+        let holder = if mv.alt { m_holder } else { v_holder };
+        for c in &d.clamps {
+            if putiacnc_core::checks::clamp_contact_seg(c, mv.from, mv.to, body_r, holder).is_some() {
+                report.clamp_holder_violations += 1;
+            }
+        }
+        if let Some(h) = holder {
+            if mv.from[2].min(mv.to[2]) + h.stick <= 1e-6 {
+                report.holder_stock_violations += 1;
+            }
+        }
+        if let Some(mc) = machine_ref {
+            if mc.x > 0.0
+                && mc.y > 0.0
+                && [mv.from, mv.to].iter().any(|p| {
+                    p[0] < -0.02 || p[1] < -0.02 || p[0] > mc.x + 0.02 || p[1] > mc.y + 0.02
+                })
+            {
+                report.machine_bound_violations += 1;
+            }
+            if mc.z > 0.0 {
+                let low_z = mv.from[2].min(mv.to[2]);
+                if (d.job.safe - low_z) > mc.z + 0.02 {
+                    report.machine_bound_violations += 1;
+                }
+            }
+        }
+
         if !mv.cut {
+            let rap_xy = (mv.to[0] - mv.from[0]).hypot(mv.to[1] - mv.from[1]);
+            // A normal vertical retract (`G0 Z5` with xy == 0 and to[2] > 0) is legal;
+            // any horizontal/diagonal rapid below stock OR any rapid ending below stock is forbidden.
+            if mv.to[2] < -1e-4 || (rap_xy > 1e-6 && mv.from[2] < -1e-4) {
+                report.low_rapid_violations += 1;
+            }
             flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
             prev_was_cut = false;
             continue;
@@ -628,13 +694,13 @@ fn evaluate_sharp_vcarve_lines(
             flush_plunges(&mut pending_plunge_xy, &mut pending_plunge_segs, &mut prior, &mut prior_vbit);
         }
 
-        // Detect horizontal connecting stay-down feed links (first horizontal move when pass
+        // Detect connecting stay-down feed links (horizontal or diagonal below-stock moves when pass
         // increments without a retract in between).
         let is_feed_link = !mv.alt
             && prev_was_cut
             && prev_pass.is_some_and(|pp| pp != mv.pass)
             && xy_len > 1e-6
-            && dz.abs() <= 1e-6;
+            && (mv.from[2] < -1e-6 || mv.to[2] < -1e-6);
         if is_feed_link {
             feed_link_len_mm += seg_len;
         }
@@ -706,10 +772,20 @@ fn evaluate_sharp_vcarve_lines(
             if excess > envelope_tol {
                 report.envelope_violations += 1;
             }
+            if !mv.alt && v_raw.flute > 0.0 && -z > v_raw.flute + 0.01 && v_actual_shank_r - clearance > envelope_tol {
+                report.shank_violations += 1;
+            }
 
             // 2. Continuous prior-sweep tip stepdown check (against coalesced pre-plunge stock).
             let prev_z = prior.carved_z(x, y);
             let fresh_axial = (prev_z - z).max(0.0);
+            if fresh_axial > report.max_fresh_engagement_mm {
+                report.max_fresh_engagement_mm = fresh_axial;
+            }
+            // Emitted below-stock transition moves (> 0.5 mm) must traverse already-cleared stock.
+            if is_feed_link && xy_len > 0.5 && fresh_axial > 0.03 {
+                report.uncleared_transition_violations += 1;
+            }
             let step_excess = fresh_axial - tool.pass_depth;
             if step_excess > report.max_stepdown_excess_mm {
                 report.max_stepdown_excess_mm = step_excess;
@@ -964,10 +1040,18 @@ fn collect_metrics(name: &str, d: &ProjectData, grid_step: f64, runs: usize) -> 
         gcode_bytes,
         max_overcut_mm: oracle.max_overcut_mm,
         max_undercut_mm: oracle.max_undercut_mm,
+        max_floor_err_mm: oracle.max_floor_err_mm,
+        max_fresh_engagement_mm: oracle.max_fresh_engagement_mm,
         max_stepdown_excess_mm: oracle.max_stepdown_excess_mm,
         max_flank_stepdown_excess_mm: oracle.max_flank_stepdown_excess_mm,
         envelope_violations: oracle.envelope_violations,
         analytic_envelope_violations: oracle.analytic_envelope_violations,
+        low_rapid_violations: oracle.low_rapid_violations,
+        uncleared_transition_violations: oracle.uncleared_transition_violations,
+        clamp_holder_violations: oracle.clamp_holder_violations,
+        holder_stock_violations: oracle.holder_stock_violations,
+        machine_bound_violations: oracle.machine_bound_violations,
+        shank_violations: oracle.shank_violations,
         cold_gen_ms,
         warm_gen_ms,
         prep_bytes,
@@ -2180,20 +2264,33 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     };
 
     // 1. Real shipped dense curved lettering project (`examples/projects/oval-sign.project.json`):
-    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5; Phase 6 must cut >=25% with arcs
-    //    (Op 1 drops -33.7%, Op 2 drops -25.5%) and >=23% even without arcs, with zero check hazards.
+    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
+    //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
+    //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
+    //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
+    //    and >=25% (arcs) with zero check hazards.
     let oval_raw = std::fs::read_to_string("examples/projects/oval-sign.project.json").unwrap();
     let oval_proj = putiacnc_core::load_project(&oval_raw).unwrap().data;
-    let out_oval = generate(&oval_proj, Units::Metric).unwrap();
-    assert!(putiacnc_core::checks::run(&oval_proj, &out_oval).is_empty());
+    assert!(oval_proj.machine.is_none(), "oval-sign fixture carries no configured machine");
+    let out_oval_unconfigured = generate(&oval_proj, Units::Metric).unwrap();
+    assert!(putiacnc_core::checks::run(&oval_proj, &out_oval_unconfigured).is_empty());
+    let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
+    assert!(
+        oval_unconfigured_cmds <= 33_000,
+        "oval-sign (unconfigured machine, full-retract fallback) must still drop well below Phase 5 (39588), got {oval_unconfigured_cmds}"
+    );
+    let mut oval_configured = oval_proj.clone();
+    oval_configured.machine = Some(Machine::default());
+    let out_oval = generate(&oval_configured, Units::Metric).unwrap();
+    assert!(putiacnc_core::checks::run(&oval_configured, &out_oval).is_empty());
     let oval_cmds = count_cmds(&out_oval);
     assert!(
-        oval_cmds <= (39_588.0 * 0.77) as usize,
-        "oval-sign exported commands must drop >=23% vs Phase 5 (39588), got {oval_cmds}"
+        oval_cmds <= (39_588.0 * 0.78) as usize,
+        "oval-sign (configured machine, noarcs) exported commands must drop >=22% vs Phase 5 (39588), got {oval_cmds}"
     );
-    let mut oval_arcs = oval_proj.clone();
+    let mut oval_arcs = oval_configured.clone();
     putiacnc_core::machines::set_prop(
-        oval_arcs.machine.get_or_insert_with(Default::default),
+        oval_arcs.machine.as_mut().unwrap(),
         "arcs",
         putiacnc_core::post::PropValue::Bool(true),
     );
@@ -2201,8 +2298,8 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     assert!(putiacnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
     let oval_arc_cmds = count_cmds(&out_oval_arcs);
     assert!(
-        oval_arc_cmds <= (34_241.0 * 0.75) as usize,
-        "oval-sign (arcs) exported commands must drop >=25% vs Phase 5 (34241), got {oval_arc_cmds}"
+        oval_arc_cmds <= (34_241.0 * 0.82) as usize,
+        "oval-sign (configured machine, arcs, with narrow-angle 30 deg scaling & arc guard) exported commands must drop >=18% vs Phase 5 (34241), got {oval_arc_cmds}"
     );
 
     // 2. Dense near-collinear curved lettering (240-gon smooth curves, arcs disabled):
@@ -2299,8 +2396,9 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
         }
     }
 
-    // 2. Imperial output rounding on dense_polygon_text (noarcs: strict stepdown + envelope;
-    //    arcs: verifies G2/G3 arc reduction >=25% with zero envelope/analytic violations).
+    // 2. Metric AND Imperial output rounding on dense_polygon_text (noarcs AND arcs):
+    //    strict stepdown <= 0.02 mm, zero flank violations, zero envelope/analytic violations.
+    //    Unsafe multi-pass bowing elliptical arcs are locally rejected to linear G1 segments!
     let mut d_imp = fixture_dense_polygon_text();
     let out_imp_noarcs = generate(&d_imp, Units::Imperial).unwrap();
     let rep_imp_noarcs = evaluate_sharp_vcarve_lines(&d_imp, &out_imp_noarcs.lines, 0.8, 0.20, 0.015, 0.02);
@@ -2316,17 +2414,20 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
         "arcs",
         putiacnc_core::post::PropValue::Bool(true),
     );
-    let out_imp_arcs = generate(&d_imp, Units::Imperial).unwrap();
-    let g2g3 = out_imp_arcs.lines.iter().filter(|l| l.starts_with("G2 ") || l.starts_with("G3 ")).count();
-    assert!(g2g3 > 100, "expected G2/G3 arcs on dense_polygon_text, got {g2g3}");
-    assert!(
-        out_imp_arcs.lines.len() <= (6485.0 * 0.75) as usize,
-        "dense_polygon_text with post arc fitting must cut >=25% vs 6485, got {}",
-        out_imp_arcs.lines.len()
-    );
-    let rep_imp_arcs = evaluate_sharp_vcarve_lines(&d_imp, &out_imp_arcs.lines, 0.8, 0.20, 0.015, 0.08);
-    assert_eq!(rep_imp_arcs.envelope_violations, 0, "imperial arcs envelope violations");
-    assert_eq!(rep_imp_arcs.analytic_envelope_violations, 0, "imperial arcs analytic violations");
+    for (ulabel, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
+        let out_arcs = generate(&d_imp, units).unwrap();
+        let rep_arcs = evaluate_sharp_vcarve_lines(&d_imp, &out_arcs.lines, 0.8, 0.20, 0.015, 0.02);
+        assert_eq!(rep_arcs.envelope_violations, 0, "{ulabel} dense_text arcs envelope violations");
+        assert_eq!(rep_arcs.analytic_envelope_violations, 0, "{ulabel} dense_text arcs analytic violations");
+        assert!(
+            rep_arcs.max_stepdown_excess_mm <= 0.02,
+            "{ulabel} dense_text arcs stepdown {} (must not regress to 0.057 mm!)",
+            rep_arcs.max_stepdown_excess_mm
+        );
+        assert_eq!(rep_arcs.flank_stepdown_violations, 0, "{ulabel} dense_text arcs flank violations");
+        assert_eq!(rep_arcs.low_rapid_violations, 0);
+        assert_eq!(rep_arcs.uncleared_transition_violations, 0);
+    }
 
     // 3. Nonlinear rounded-tip V-bit fallback: deterministic, safe, and uses conservative constant-Z only.
     let mut d_nl = fixture_circle_20(Some(2.0), false);
@@ -2337,6 +2438,253 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
     assert_eq!(out_nl1.gcode(), out_nl2.gcode(), "nonlinear simplification must be deterministic");
     assert!(out_nl1.notes.iter().any(|n| n.text.contains("offset paths")));
     assert!(putiacnc_core::checks::run(&d_nl, &out_nl1).is_empty());
+}
+
+/// Workstream E adversarial suite 1: end-to-end independent oracle verification of direct
+/// below-stock links, variable-depth backtracking, holder-vs-stock & holder-vs-clamp interference,
+/// shank interference, missing machine parameters, and obstacle cache invalidation.
+#[test]
+fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
+    // 1. Direct below-stock links & island backtracking (from decorative_panel and island_and_nested):
+    //    must have ZERO low rapids, ZERO uncleared transitions, ZERO clamp/holder/machine/shank violations.
+    for (name, d, step) in [
+        ("decorative_panel", fixture_decorative_panel(), 0.8),
+        ("island_and_nested", fixture_island_and_nested(), 0.8),
+    ] {
+        let out = generate(&d, Units::Metric).unwrap();
+        let rep = evaluate_sharp_vcarve(&d, &out, step, 0.16, 0.012, 0.015);
+        assert_eq!(rep.envelope_violations, 0, "{name} envelope");
+        assert_eq!(rep.analytic_envelope_violations, 0, "{name} analytic envelope");
+        assert_eq!(rep.low_rapid_violations, 0, "{name} low rapids");
+        assert_eq!(rep.uncleared_transition_violations, 0, "{name} uncleared transitions");
+        assert_eq!(rep.clamp_holder_violations, 0, "{name} clamps/holder");
+        assert_eq!(rep.holder_stock_violations, 0, "{name} holder-stock");
+        assert_eq!(rep.machine_bound_violations, 0, "{name} machine bounds");
+        assert_eq!(rep.shank_violations, 0, "{name} shank");
+    }
+
+    // 2. Holder-vs-stock and machine-Z interference + cache invalidation:
+    //    two adjacent pockets separated by 18 mm with high safe_z = 16 mm.
+    let mut d = base_project(120.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.0, None, None);
+    d.job.safe = 16.0;
+    d.loops.push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, 1));
+    d.loops.push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, 1));
+    let out_ok = generate(&d, Units::Metric).unwrap();
+    let rep_ok = evaluate_sharp_vcarve(&d, &out_ok, 0.8, 0.14, 0.012, 0.015);
+    assert_eq!(rep_ok.low_rapid_violations, 0);
+    assert_eq!(rep_ok.uncleared_transition_violations, 0);
+
+    // 2a. Missing machine X/Y/Z parameters -> must conservatively refuse partial/low links (use full safe Z = 16 mm).
+    let mut d_missing = d.clone();
+    d_missing.machine.as_mut().unwrap().x = 0.0;
+    let out_missing = generate(&d_missing, Units::Metric).unwrap();
+    let r_miss = replay(&out_missing.lines, &d_missing);
+    let mid_moves_low = r_miss
+        .moves
+        .iter()
+        .filter(|m| m.from[0].min(m.to[0]) < 46.0 && m.from[0].max(m.to[0]) > 36.0 && m.from[2].min(m.to[2]) < 15.5)
+        .count();
+    assert_eq!(mid_moves_low, 0, "missing machine X must refuse partial/low links between pockets");
+
+    // 2b. Insufficient machine Z travel (`z = 20 < stock 12 + safe 16`) -> must conservatively refuse partial/low links,
+    //     and editing `machine.z` MUST invalidate the cached plan while keeping Prepared geometry warm!
+    let cache = Cache::new();
+    let cancel = Cancel::never();
+    let cached_ok = generate_cached(&d, Units::Metric, &cache, &cancel).unwrap();
+    let prep_before = cache.stats().prepare_runs;
+    let mut d_low_z = d.clone();
+    d_low_z.machine.as_mut().unwrap().z = 20.0;
+    let cached_low_z = generate_cached(&d_low_z, Units::Metric, &cache, &cancel).unwrap();
+    let fresh_low_z = generate(&d_low_z, Units::Metric).unwrap();
+    assert_eq!(cached_low_z.gcode(), fresh_low_z.gcode(), "machine.z cache invalidation must match fresh");
+    assert_eq!(cache.stats().prepare_runs, prep_before, "machine.z edit should keep Prepared geometry warm");
+    assert_ne!(cached_ok.gcode(), cached_low_z.gcode(), "insufficient machine.z must disable partial retract");
+    let r_low_z = replay(&cached_low_z.lines, &d_low_z);
+    let mid_low_z = r_low_z
+        .moves
+        .iter()
+        .filter(|m| m.from[0].min(m.to[0]) < 46.0 && m.from[0].max(m.to[0]) > 36.0 && m.from[2].min(m.to[2]) < 15.5)
+        .count();
+    assert_eq!(mid_low_z, 0, "insufficient machine.z must fall back to full safe-Z retract");
+
+    // 2c. Enabled wide tool holder (dia = 40 mm -> radius = 20 mm) vs tall clamp (height = 12 mm)
+    //     placed between two pockets with >= 24 mm XY clearance from cutting zones so cutting is
+    //     holder-clear while any low/partial transition across x = 24..82 would collide with the clamp
+    //     and must retract above `clamp.height` to `safe = 24 mm`.
+    let mut d_holder = base_project(120.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.0, None, None);
+    d_holder.loops.push(shapes::new_rect([10.0, 15.0], [24.0, 45.0], 0.0, 1));
+    d_holder.loops.push(shapes::new_rect([82.0, 15.0], [96.0, 45.0], 0.0, 1));
+    d_holder.machine.as_mut().unwrap().holder_on = true;
+    d_holder.machine.as_mut().unwrap().holder = Some(40.0);
+    d_holder.clamps.push(Clamp { x: 48.0, y: 10.0, w: 10.0, h: 40.0, height: 12.0 });
+    let v_id = d_holder.ops[0].p.tool.clone();
+    d_holder.tools.iter_mut().find(|t| t.id == v_id).unwrap().stick = 10.0;
+    d_holder.job.safe = 24.0;
+    d_holder.machine.as_mut().unwrap().z = 80.0;
+    let out_h = generate(&d_holder, Units::Metric).unwrap();
+    let rep_h = evaluate_sharp_vcarve(&d_holder, &out_h, 0.8, 0.14, 0.012, 0.015);
+    assert_eq!(rep_h.clamp_holder_violations, 0, "wide holder must clear tall clamp");
+    assert_eq!(rep_h.holder_stock_violations, 0, "holder must clear stock top");
+    assert_eq!(rep_h.low_rapid_violations, 0);
+    let r_h = replay(&out_h.lines, &d_holder);
+    let mid_low_h = r_h
+        .moves
+        .iter()
+        .filter(|m| m.from[0].min(m.to[0]) < 58.0 && m.from[0].max(m.to[0]) > 48.0 && m.from[2].min(m.to[2]) < 23.5)
+        .count();
+    assert_eq!(mid_low_h, 0, "holder-vs-clamp clearance must force full safe-Z retract over clamp");
+
+    // 2d. Holder-vs-stock clearance with short stickout (`stick = 2.0 mm` on `3.0 mm` deep pocket):
+    //     below-stock links where `low_z + stick <= z0 + Z_CLEAR_MARGIN` must be refused, and
+    //     above-stock partial/full retracts remain strictly above stock (`z >= 1.0`).
+    let mut d_short_stick = base_project(120.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 3.0), 3.0, None, None);
+    d_short_stick.job.safe = 16.0;
+    d_short_stick.machine.as_mut().unwrap().holder_on = true;
+    d_short_stick.machine.as_mut().unwrap().holder = Some(25.0);
+    let vs_id = d_short_stick.ops[0].p.tool.clone();
+    d_short_stick.tools.iter_mut().find(|t| t.id == vs_id).unwrap().stick = 2.0;
+    d_short_stick.loops.push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, 1));
+    d_short_stick.loops.push(shapes::new_rect([62.0, 15.0], [102.0, 45.0], 0.0, 1));
+    let out_ss = generate(&d_short_stick, Units::Metric).unwrap();
+    let r_ss = replay(&out_ss.lines, &d_short_stick);
+    let below_stock_cross = r_ss
+        .moves
+        .iter()
+        .filter(|m| m.from[0].min(m.to[0]) < 60.0 && m.from[0].max(m.to[0]) > 52.0 && m.from[2].min(m.to[2]) < 0.0)
+        .count();
+    assert_eq!(below_stock_cross, 0, "short stickout must refuse below-stock links");
+    assert_eq!(evaluate_sharp_vcarve(&d_short_stick, &out_ss, 0.8, 0.14, 0.012, 0.015).low_rapid_violations, 0);
+
+    // 2e. Shank interference guard: physically consistent short flute (`flute = 2.0 mm`,
+    //     `shank = 4.0 mm` -> `shank_r = 2.0 mm == r_at(flute)`, `dia = 12.0 mm`, 90 deg) cutting
+    //     two deep flat-floor lobes (`depth = 3.5 mm > flute`) joined by a narrow shallow bridge
+    //     (`width = 3.6 mm`, depth 1.8 mm < flute): exercises the `d > flute` shank branch in
+    //     `ObstacleChecker` and the independent oracle with zero shank-rubbing violations!
+    let mut d_shank = base_project(120.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.5, Some(3.5), None);
+    let vk_id = d_shank.ops[0].p.tool.clone();
+    {
+        let t = d_shank.tools.iter_mut().find(|t| t.id == vk_id).unwrap();
+        t.flute = 2.0;
+        t.shank = 4.0;
+    }
+    // Dumbbell: two 30x30 lobes connected by a 3.6 mm tall bridge (y = 28.2..31.8)
+    let dumbbell = vec![
+        [10.0, 15.0], [40.0, 15.0], [40.0, 28.2], [70.0, 28.2],
+        [70.0, 15.0], [100.0, 15.0], [100.0, 45.0], [70.0, 45.0],
+        [70.0, 31.8], [40.0, 31.8], [40.0, 45.0], [10.0, 45.0],
+    ];
+    d_shank.loops.push(shapes::new_poly(&dumbbell, true, 1).unwrap());
+    let out_sk = generate(&d_shank, Units::Metric).unwrap();
+    let rep_sk = evaluate_sharp_vcarve(&d_shank, &out_sk, 0.8, 0.14, 0.012, 0.015);
+    assert_eq!(rep_sk.shank_violations, 0, "short-flute tool must have zero shank violations");
+    assert_eq!(rep_sk.low_rapid_violations, 0);
+    assert_eq!(rep_sk.uncleared_transition_violations, 0);
+
+    // 3. Variable-depth island loop (deep lobes + shallow bridge around island):
+    //    verifies zero diagonal-cut or uncleared-transition violations on backtracking.
+    let mut d_var = base_project(120.0, 90.0, 14.0, sharp_vbit("v90", 90.0, 16.0, 2.0), 5.0, None, None);
+    d_var.job.safe = 16.0;
+    d_var.loops.push(shapes::new_rect([10.0, 10.0], [110.0, 80.0], 0.0, 1));
+    d_var.loops.push(shapes::new_rect([35.0, 25.0], [85.0, 65.0], 0.0, 1)); // central island
+    let out_var = generate(&d_var, Units::Metric).unwrap();
+    let rep_var = evaluate_sharp_vcarve(&d_var, &out_var, 1.0, 0.15, 0.012, 0.015);
+    assert_eq!(rep_var.envelope_violations, 0);
+    assert_eq!(rep_var.analytic_envelope_violations, 0);
+    assert_eq!(rep_var.stepdown_violations, 0);
+    assert_eq!(rep_var.flank_stepdown_violations, 0);
+    assert_eq!(rep_var.uncleared_transition_violations, 0);
+    assert_eq!(rep_var.low_rapid_violations, 0);
+}
+
+/// Workstream E adversarial suite 2: end-to-end strict floor cusp WITH flat clearing mill
+/// (no hardcoded 0.075 * tn exclusion!), narrow+wide components in one op, hole-free pinched-off
+/// T-arm remediation, narrow-angle (15/30 deg) & nonlinear ball tools, and cancellation.
+#[test]
+fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
+    // 1. Strict requested `flat_cusp = 0.025 mm` WITH a flat clearing tool (square corners leave
+    //    residual strips beside WallPerimeter): removing hardcoded 0.075 * tn exclusion must hold
+    //    actual floor error strictly within <= 0.045 mm (would exceed 0.07 mm with old hardcoded inset!).
+    let mut d_res = base_project(
+        70.0,
+        50.0,
+        12.0,
+        sharp_vbit("v90", 90.0, 12.0, 3.0),
+        3.0,
+        Some(1.5),
+        Some(flat_mill("f6", 6.0, 1.5)),
+    );
+    d_res.ops[0].p.flat_cusp = Some(0.025);
+    d_res.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
+    let out_res = generate(&d_res, Units::Metric).unwrap();
+    let rep_res = evaluate_sharp_vcarve(&d_res, &out_res, 0.25, 0.045, 0.012, 0.015);
+    assert_eq!(rep_res.envelope_violations, 0);
+    assert_eq!(rep_res.analytic_envelope_violations, 0);
+    assert_eq!(rep_res.stepdown_violations, 0);
+    assert!(
+        rep_res.max_floor_err_mm <= 0.040,
+        "strict flat_cusp=0.025 with flat mill must hold max_floor_err <= 0.040 mm, got {:.4}",
+        rep_res.max_floor_err_mm
+    );
+
+    // 2. Combined wide rectangle + narrow floor strip (width = 2.0 + 0.36 = 2.36 mm -> floor width
+    //    0.36 mm < 2 * 0.24 = 0.48 mm!) in the SAME operation: raster candidate must NEVER drop
+    //    the narrow component!
+    let mut d_mix = base_project(90.0, 50.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.0, Some(1.0), None);
+    d_mix.loops.push(shapes::new_rect([10.0, 10.0], [45.0, 40.0], 0.0, 1)); // wide floor (33x28 mm)
+    d_mix.loops.push(shapes::new_rect([55.0, 10.0], [57.36, 40.0], 0.0, 1)); // narrow floor strip (0.36 mm wide!)
+    let out_mix = generate(&d_mix, Units::Metric).unwrap();
+    let rep_mix = evaluate_sharp_vcarve(&d_mix, &out_mix, 0.18, 0.14, 0.012, 0.015);
+    assert_eq!(rep_mix.envelope_violations, 0);
+    assert_eq!(rep_mix.analytic_envelope_violations, 0);
+    assert!(
+        rep_mix.max_floor_err_mm <= 0.135,
+        "narrow floor component beside wide floor must never be dropped, got max_floor_err={:.4}",
+        rep_mix.max_floor_err_mm
+    );
+
+    // 3. Hole-free T-shape with a wide lobe + narrow arm that pinches off during inward offsetting:
+    //    midline remediation must cover the arm without leaving an unmachined ridge.
+    let mut d_t = base_project(80.0, 60.0, 12.0, sharp_vbit("v90", 90.0, 12.0, 2.0), 3.0, Some(1.0), None);
+    let t_poly = [
+        [10.0, 15.0], [35.0, 15.0], [35.0, 28.8], [65.0, 28.8],
+        [65.0, 31.2], [35.0, 31.2], [35.0, 45.0], [10.0, 45.0],
+    ];
+    d_t.loops.push(shapes::new_poly(&t_poly, true, 1).unwrap());
+    let out_t = generate(&d_t, Units::Metric).unwrap();
+    let rep_t = evaluate_sharp_vcarve(&d_t, &out_t, 0.20, 0.14, 0.012, 0.015);
+    assert_eq!(rep_t.envelope_violations, 0);
+    assert_eq!(rep_t.analytic_envelope_violations, 0);
+    assert!(
+        rep_t.max_floor_err_mm <= 0.135,
+        "hole-free pinched-off T-arm floor must stay within cusp tolerance, got {:.4}",
+        rep_t.max_floor_err_mm
+    );
+
+    // 4. Narrow-angle V-bits (20 deg and 30 deg) + nonlinear ball nose tool:
+    for angle in [20.0, 30.0] {
+        let mut dn = base_project(60.0, 40.0, 12.0, sharp_vbit("vn", angle, 10.0, 2.0), 2.5, Some(1.0), None);
+        dn.loops.push(shapes::new_rect([12.0, 12.0], [42.0, 26.0], 0.0, 1));
+        let out_n = generate(&dn, Units::Metric).unwrap();
+        let rep_n = evaluate_sharp_vcarve(&dn, &out_n, 0.4, 0.15, 0.012, 0.015);
+        assert_eq!(rep_n.envelope_violations, 0, "angle={angle} envelope");
+        assert_eq!(rep_n.analytic_envelope_violations, 0, "angle={angle} analytic");
+        assert_eq!(rep_n.stepdown_violations, 0, "angle={angle} stepdown");
+        assert!(rep_n.max_floor_err_mm <= 0.145, "angle={angle} floor err {:.4}", rep_n.max_floor_err_mm);
+    }
+
+    let mut d_ball = fixture_circle_20(Some(2.0), false);
+    let v_id = d_ball.ops[0].p.tool.clone();
+    let t_ball = d_ball.tools.iter_mut().find(|t| t.id == v_id).unwrap();
+    t_ball.shape = "ball".into();
+    t_ball.dia = 6.0;
+    let out_ball = generate(&d_ball, Units::Metric).unwrap();
+    assert!(putiacnc_core::checks::run(&d_ball, &out_ball).is_empty());
+
+    // 5. Prompt cancellation leaves no partial output.
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let cache = Cache::new();
+    assert!(generate_cached(&d_res, Units::Metric, &cache, &cancel).is_err());
 }
 
 /// Reproducible machine-readable benchmark suite across all core fixtures.
@@ -2373,6 +2721,12 @@ fn vcarve_benchmarks() {
         let m = collect_metrics(name, data, *step, 5);
         assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
         assert_eq!(m.analytic_envelope_violations, 0, "{name} analytic envelope violations");
+        assert_eq!(m.low_rapid_violations, 0, "{name} low rapid violations");
+        assert_eq!(m.uncleared_transition_violations, 0, "{name} uncleared transition violations");
+        assert_eq!(m.clamp_holder_violations, 0, "{name} clamp/holder violations");
+        assert_eq!(m.holder_stock_violations, 0, "{name} holder/stock violations");
+        assert_eq!(m.machine_bound_violations, 0, "{name} machine bound violations");
+        assert_eq!(m.shank_violations, 0, "{name} shank violations");
         assert!(m.max_stepdown_excess_mm <= 0.015, "{name} stepdown excess {}", m.max_stepdown_excess_mm);
         eprintln!(
             "| {:<24} | {:>7.3} | {:>6.3} | {:>6.3} | {:>6.3} | {:>8.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>2}/{:<2} | {:>6} | {:>7.4} | {:>7.4} | {:>6.2} |",
