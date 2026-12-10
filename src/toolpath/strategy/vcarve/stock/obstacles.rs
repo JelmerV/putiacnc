@@ -3,7 +3,8 @@
 
 use super::{XY_CLEAR_MARGIN, Z_CLEAR_MARGIN};
 use crate::checks::{self, Holder};
-use crate::model::{Clamp, Machine, ProjectData, Tool};
+use crate::model::{Clamp, Tool};
+use crate::toolpath::input::PlanEnv;
 use crate::toolpath::strategy::vcarve::medial::Boundary;
 use crate::toolpath::ToolGeo;
 
@@ -90,14 +91,13 @@ pub(in crate::toolpath::strategy::vcarve) struct ObstacleChecker<'a> {
 
 impl<'a> ObstacleChecker<'a> {
     pub(in crate::toolpath::strategy::vcarve) fn new(
-        data: &'a ProjectData,
-        machine: &'a Machine,
+        env: &'a PlanEnv,
         tool: &Tool,
         z0: f64,
         sz: f64,
     ) -> Self {
-        let holder = if machine.holder_on {
-            match machine.holder {
+        let holder = if env.holder_on {
+            match env.holder {
                 Some(dia)
                     if dia.is_finite()
                         && dia > 0.0
@@ -114,37 +114,33 @@ impl<'a> ObstacleChecker<'a> {
         } else {
             None
         };
-        let holder_ok = !machine.holder_on || holder.is_some();
-        let stock_t = data.stock.t;
-        // Check raw user-supplied `data.machine` (before `machines::normalize` fills defaults!)
-        // so missing or zero machine dimensions conservatively refuse novel low/partial links.
-        let raw_dims_ok = data.machine.as_ref().is_some_and(|raw| {
-            raw.x.is_finite()
-                && raw.y.is_finite()
-                && raw.z.is_finite()
-                && raw.x > 0.0
-                && raw.y > 0.0
-                && raw.z > 0.0
-        });
+        let holder_ok = !env.holder_on || holder.is_some();
+        let stock_t = env.stock[2];
+        // Check the raw machine copy (before `machines::normalize` fills defaults!) so a missing
+        // machine or missing or zero machine dimensions conservatively refuse novel low/partial links.
+        let raw_dims_ok = env
+            .raw
+            .is_some_and(|raw| raw.travel.iter().all(|v| v.is_finite() && *v > 0.0));
+        let [machine_x, machine_y, machine_z] = env.travel;
         let travel_ok = raw_dims_ok
-            && machine.x.is_finite()
-            && machine.y.is_finite()
-            && machine.z.is_finite()
-            && machine.x > 0.0
-            && machine.y > 0.0
-            && machine.z > 0.0;
+            && machine_x.is_finite()
+            && machine_y.is_finite()
+            && machine_z.is_finite()
+            && machine_x > 0.0
+            && machine_y > 0.0
+            && machine_z > 0.0;
         let violation = if !(sz.is_finite() && z0.is_finite()) || sz < z0 {
             Some(ConfigViolation::SafeZBelowStock { sz, z0 })
-        } else if travel_ok && stock_t.is_finite() && stock_t + (sz - z0) > machine.z + 1e-6 {
+        } else if travel_ok && stock_t.is_finite() && stock_t + (sz - z0) > machine_z + 1e-6 {
             Some(ConfigViolation::SafeZBeyondTravel {
                 needed: stock_t + (sz - z0),
-                travel: machine.z,
+                travel: machine_z,
             })
         } else {
             None
         };
         let dims_ok = travel_ok && stock_t.is_finite() && stock_t > 0.0 && violation.is_none();
-        let clamps_ok = data.clamps.iter().all(|c| {
+        let clamps_ok = env.clamps.iter().all(|c| {
             c.x.is_finite()
                 && c.y.is_finite()
                 && c.w.is_finite()
@@ -162,14 +158,14 @@ impl<'a> ObstacleChecker<'a> {
             0.0
         };
         Self {
-            clamps: &data.clamps,
+            clamps: &env.clamps,
             holder,
             body_r,
             flute,
             shank_r,
-            machine_x: machine.x,
-            machine_y: machine.y,
-            machine_z: machine.z,
+            machine_x,
+            machine_y,
+            machine_z,
             stock_t,
             z0,
             sz,

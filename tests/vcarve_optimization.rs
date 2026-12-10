@@ -4089,6 +4089,641 @@ fn oracle_negative_controls_detect_every_documented_hazard() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Integration of the resolved computational inputs (#87) with the V-carve planner (#95):
+// every planning and safety input reaches the plan key, cached plans follow it exactly,
+// and the stage counters prove the cache is stage-specific, not coarse.
+// ---------------------------------------------------------------------------
+
+/// An unrelated pocket (op 0, planned first so its start position never depends on the V-carve)
+/// and a V-carve with a flat clearing tool (op 1) across two pockets 18 mm apart, on the benchmark
+/// machine. Both tools carry stick-out, flute and shank lengths so the holder and shank checks run.
+fn planning_inputs_project() -> ProjectData {
+    let mut vbit = sharp_vbit("v90", 90.0, 12.0, 2.0);
+    vbit.stick = 30.0;
+    vbit.flute = 8.0;
+    vbit.shank = 6.0;
+    let mut mill = flat_mill("f4", 4.0, 2.0);
+    mill.stick = 25.0;
+    mill.flute = 10.0;
+    mill.shank = 4.0;
+    let mut d = base_project(140.0, 60.0, 12.0, vbit, 3.0, Some(1.5), Some(mill));
+    d.ops[0].id = 1;
+    d.loops
+        .push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, 1));
+    d.loops
+        .push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, 1));
+    let mut pocket = shapes::default_op_params("f4");
+    pocket.kind = OpKind::Pocket;
+    pocket.depth = 2.0;
+    d.ops.insert(
+        0,
+        Operation {
+            name: "Unrelated pocket".into(),
+            id: 2,
+            p: pocket,
+        },
+    );
+    d.loops
+        .push(shapes::new_rect([95.0, 15.0], [125.0, 45.0], 0.0, 2));
+    d.oid = 3;
+    d
+}
+
+/// The same V-carve without the pocket, for the independent oracle (which reads the whole program as
+/// the project's first operation).
+fn vcarve_only(mut d: ProjectData) -> ProjectData {
+    d.ops.remove(0);
+    d.loops.retain(|l| !l.uses_operation(2));
+    d
+}
+
+fn m(d: &mut ProjectData) -> &mut Machine {
+    d.machine.as_mut().unwrap()
+}
+
+fn tool<'a>(d: &'a mut ProjectData, id: &str) -> &'a mut Tool {
+    d.tools.iter_mut().find(|t| t.id == id).unwrap()
+}
+
+fn gen_outcome(r: Result<Output, GenError>) -> Result<Output, String> {
+    r.map_err(|e| match e {
+        GenError::Failed(s) => s,
+        GenError::Cancelled => "cancelled".into(),
+    })
+}
+
+/// Cached and uncached outcomes are the same: text, source map, notes in order, moves and their
+/// times, tab marks; or the same structured failure.
+fn assert_same_outcome(
+    label: &str,
+    cached: &Result<Output, String>,
+    fresh: &Result<Output, String>,
+) {
+    match (cached, fresh) {
+        (Ok(a), Ok(b)) => {
+            assert_eq!(a.lines, b.lines, "{label}: G-code differs");
+            assert_eq!(a.source, b.source, "{label}: source map differs");
+            assert_eq!(a.notes, b.notes, "{label}: notes differ");
+            assert_eq!(a.moves.len(), b.moves.len(), "{label}: move count differs");
+            assert!(
+                a.moves.iter().zip(&b.moves).all(|(x, y)| x.from == y.from
+                    && x.to == y.to
+                    && x.cut == y.cut
+                    && x.op == y.op
+                    && x.dt.to_bits() == y.dt.to_bits()),
+                "{label}: moves differ"
+            );
+            assert_eq!(
+                a.time_min.to_bits(),
+                b.time_min.to_bits(),
+                "{label}: time differs"
+            );
+            assert_eq!(
+                a.cut_time_min.to_bits(),
+                b.cut_time_min.to_bits(),
+                "{label}: cutting time differs"
+            );
+            assert_eq!(
+                a.tab_marks.len(),
+                b.tab_marks.len(),
+                "{label}: tab marks differ"
+            );
+        }
+        (Err(a), Err(b)) => assert_eq!(a, b, "{label}: failures differ"),
+        _ => panic!(
+            "{label}: cached {:?} vs fresh {:?}",
+            cached.as_ref().err(),
+            fresh.as_ref().err()
+        ),
+    }
+}
+
+/// Warms a cache on `base`, applies `edit`, and checks the warm generation against one without any
+/// cache, then the prepare and plan runs the warm generation needed (`(prepare_runs, plan_runs)`).
+fn check_edit(
+    base: &ProjectData,
+    units: Units,
+    what: &str,
+    edit: &dyn Fn(&mut ProjectData),
+    runs: (usize, usize),
+) -> Result<Output, String> {
+    let cache = Cache::new();
+    let never = Cancel::never();
+    gen_outcome(generate_cached(base, units, &cache, &never)).expect("the base project cuts");
+    let mut d = base.clone();
+    edit(&mut d);
+    cache.reset_counts();
+    let cached = gen_outcome(generate_cached(&d, units, &cache, &never));
+    let s = cache.stats();
+    let fresh = gen_outcome(generate_cached(&d, units, &Cache::disabled(), &never));
+    assert_same_outcome(what, &cached, &fresh);
+    assert_eq!(
+        (s.prepare_runs, s.plan_runs),
+        runs,
+        "{what}: (prepare runs, plan runs) {s:?}"
+    );
+    assert_eq!(
+        s.prepare_hits + s.prepare_runs,
+        d.ops.len(),
+        "{what}: every operation is prepared or served once {s:?}"
+    );
+    cached
+}
+
+#[test]
+fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
+    let base = planning_inputs_project();
+    let first = generate(&base, Units::Metric).expect("base cuts");
+    assert!(
+        !first.notes.iter().any(|n| n.text.contains("is not known")),
+        "the base machine is known: {:?}",
+        first.notes
+    );
+    let clamp = Clamp {
+        x: 0.0,
+        y: 50.0,
+        w: 10.0,
+        h: 8.0,
+        height: 10.0,
+    };
+    type E = Box<dyn Fn(&mut ProjectData)>;
+    // plan-only edits: both prepares are served from the cache, only the V-carve is planned again
+    let plan_only: Vec<(&str, E)> = vec![
+        ("no machine selected", Box::new(|d| d.machine = None)),
+        ("raw X travel zero", Box::new(move |d| m(d).x = 0.0)),
+        (
+            "raw Y travel missing (negative)",
+            Box::new(move |d| m(d).y = -1.0),
+        ),
+        ("X travel", Box::new(move |d| m(d).x = 420.0)),
+        ("Y travel", Box::new(move |d| m(d).y = 420.0)),
+        ("Z travel", Box::new(move |d| m(d).z = 90.0)),
+        (
+            "holder on",
+            Box::new(move |d| {
+                m(d).holder_on = true;
+                m(d).holder = Some(20.0);
+            }),
+        ),
+        (
+            "holder on without a diameter",
+            Box::new(move |d| m(d).holder_on = true),
+        ),
+        ("rapid", Box::new(move |d| m(d).rapid = 5000.0)),
+        ("time correction", Box::new(move |d| m(d).tsc = 1.3)),
+        ("axis rate X", Box::new(move |d| m(d).rate = Some(2500.0))),
+        ("axis rate Y", Box::new(move |d| m(d).rate_y = Some(2500.0))),
+        ("axis rate Z", Box::new(move |d| m(d).rate_z = Some(600.0))),
+        (
+            "acceleration X",
+            Box::new(move |d| m(d).accel = Some(400.0)),
+        ),
+        (
+            "acceleration Y",
+            Box::new(move |d| m(d).accel_y = Some(200.0)),
+        ),
+        (
+            "acceleration Z",
+            Box::new(move |d| m(d).accel_z = Some(150.0)),
+        ),
+        (
+            "junction deviation",
+            Box::new(move |d| m(d).junction = Some(0.05)),
+        ),
+        (
+            "clamp added",
+            Box::new({
+                let c = clamp.clone();
+                move |d| d.clamps.push(c.clone())
+            }),
+        ),
+        (
+            "clamp in the gap",
+            Box::new(|d| {
+                d.clamps.push(Clamp {
+                    x: 40.0,
+                    y: 10.0,
+                    w: 2.0,
+                    h: 40.0,
+                    height: 3.0,
+                })
+            }),
+        ),
+    ];
+    for (what, edit) in &plan_only {
+        if let Err(e) = check_edit(&base, Units::Metric, what, edit, (0, 1)) {
+            panic!("expected a program: {e}");
+        }
+    }
+    // clamp edits on a project that has one
+    let mut clamped = base.clone();
+    clamped.clamps.push(clamp.clone());
+    let clamp_edits: Vec<(&str, E)> = vec![
+        ("clamp removed", Box::new(|d| d.clamps.clear())),
+        ("clamp moved in X", Box::new(|d| d.clamps[0].x += 2.0)),
+        ("clamp moved in Y", Box::new(|d| d.clamps[0].y += 2.0)),
+        ("clamp width", Box::new(|d| d.clamps[0].w += 2.0)),
+        ("clamp depth", Box::new(|d| d.clamps[0].h += 2.0)),
+        ("clamp height", Box::new(|d| d.clamps[0].height += 2.0)),
+        (
+            "clamp with an invalid size",
+            Box::new(|d| d.clamps[0].w = -1.0),
+        ),
+    ];
+    for (what, edit) in &clamp_edits {
+        if let Err(e) = check_edit(&clamped, Units::Metric, what, edit, (0, 1)) {
+            panic!("expected a program: {e}");
+        }
+    }
+    // inputs of the V-carve's prepare: its prepare and plan run again, the pocket stays cached
+    let vcarve_prep: Vec<(&str, E)> = vec![
+        (
+            "V-bit stick-out",
+            Box::new(move |d| tool(d, "v90").stick = 28.0),
+        ),
+        (
+            "V-bit flute length",
+            Box::new(move |d| tool(d, "v90").flute = 6.0),
+        ),
+        ("V-bit shank", Box::new(move |d| tool(d, "v90").shank = 8.0)),
+        ("V-carve depth", Box::new(|d| d.ops[1].p.depth = 2.5)),
+        (
+            "V-carve flat depth",
+            Box::new(|d| d.ops[1].p.flat = Some(1.0)),
+        ),
+    ];
+    for (what, edit) in &vcarve_prep {
+        if let Err(e) = check_edit(&base, Units::Metric, what, edit, (1, 1)) {
+            panic!("expected a program: {e}");
+        }
+    }
+    // the flat end mill is both operations' tool
+    for (what, edit) in [
+        (
+            "flat tool stick-out",
+            Box::new(move |d: &mut ProjectData| tool(d, "f4").stick = 22.0) as E,
+        ),
+        (
+            "flat tool flute length",
+            Box::new(move |d| tool(d, "f4").flute = 9.0),
+        ),
+        (
+            "flat tool shank",
+            Box::new(move |d| tool(d, "f4").shank = 6.0),
+        ),
+        ("safe height", Box::new(|d| d.job.safe += 2.0)),
+        ("stock thickness", Box::new(|d| d.stock.t = 14.0)),
+        ("air cut", Box::new(|d| d.job.air = true)),
+        (
+            "machine feed limit",
+            Box::new(move |d| m(d).feed_max = Some(900.0)),
+        ),
+    ] {
+        if let Err(e) = check_edit(&base, Units::Metric, what, &edit, (2, 2)) {
+            panic!("expected a program: {e}");
+        }
+    }
+    // values neither operation reads keep everything cached
+    for (what, edit) in [
+        (
+            "operation and shape names",
+            Box::new(|d: &mut ProjectData| {
+                d.ops[1].name = "Sign".into();
+                d.loops[0].name = "Left".into();
+            }) as E,
+        ),
+        (
+            "a shape no operation uses",
+            Box::new(|d| {
+                d.loops
+                    .push(shapes::new_rect([1.0, 1.0], [3.0, 3.0], 0.0, 0))
+            }),
+        ),
+        (
+            "machine name and spindle spin-up",
+            Box::new(move |d| {
+                m(d).name = "Renamed".into();
+            }),
+        ),
+    ] {
+        if let Err(e) = check_edit(&base, Units::Metric, what, &edit, (0, 0)) {
+            panic!("expected a program: {e}");
+        }
+    }
+    // imperial output keys its own entries: the same edits hold there
+    if let Err(e) = check_edit(
+        &base,
+        Units::Imperial,
+        "imperial: clamp added",
+        &|d| d.clamps.push(clamp.clone()),
+        (0, 1),
+    ) {
+        panic!("expected a program: {e}");
+    }
+    if let Err(e) = check_edit(
+        &base,
+        Units::Imperial,
+        "imperial: V-bit stick-out",
+        &|d| tool(d, "v90").stick = 28.0,
+        (1, 1),
+    ) {
+        panic!("expected a program: {e}");
+    }
+}
+
+/// No machine, then a machine whose normalized numbers are exactly the defaults normalization
+/// filled in: the plan is made again, and the travel is now known.
+#[test]
+fn integration_selecting_a_machine_with_the_default_numbers_replans() {
+    let mut none = planning_inputs_project();
+    none.machine = None;
+    let mut defaults = Machine::default();
+    machines::normalize(&mut defaults);
+    let picked = defaults.clone();
+    let out = check_edit(
+        &none,
+        Units::Metric,
+        "machine selected",
+        &move |d| d.machine = Some(picked.clone()),
+        (0, 1),
+    )
+    .unwrap();
+    let before = generate(&none, Units::Metric).unwrap();
+    let unknown = |o: &Output| {
+        o.notes
+            .iter()
+            .any(|n| n.text.contains("the machine's travel is not known"))
+    };
+    assert!(
+        unknown(&before) && !unknown(&out),
+        "the travel is unknown only without a machine"
+    );
+}
+
+/// A project that cuts, then an edit that makes the plan it cached unsafe: the warm cache refuses
+/// it with the same structured failure as a fresh generation.
+#[test]
+fn integration_an_edit_that_makes_the_cached_plan_unsafe_is_refused_warm_as_cold() {
+    let mut base = planning_inputs_project();
+    base.tools.iter_mut().find(|t| t.id == "v90").unwrap().stick = 1.0; // shorter than the 1.5 mm flat depth
+    generate(&base, Units::Metric).expect("holder check off: cuts");
+    let holder = check_edit(
+        &base,
+        Units::Metric,
+        "holder check on",
+        &|d| {
+            let m = d.machine.as_mut().unwrap();
+            m.holder_on = true;
+            m.holder = Some(20.0);
+        },
+        (0, 1),
+    );
+    assert!(
+        holder
+            .as_ref()
+            .is_err_and(|e| e.contains("holder would reach the stock")),
+        "{:?}",
+        holder.as_ref().err()
+    );
+    let base = planning_inputs_project();
+    let tall = check_edit(
+        &base,
+        Units::Metric,
+        "clamp taller than safe Z across the links",
+        &|d| {
+            d.clamps.push(Clamp {
+                x: 38.0,
+                y: 10.0,
+                w: 6.0,
+                h: 40.0,
+                height: 8.0,
+            });
+        },
+        (0, 1),
+    );
+    assert!(
+        tall.as_ref().is_err_and(|e| e.contains("clamp 1")),
+        "{:?}",
+        tall.as_ref().err()
+    );
+    let low_z = check_edit(
+        &base,
+        Units::Metric,
+        "Z travel below stock and safe height",
+        &|d| d.machine.as_mut().unwrap().z = 10.0,
+        (0, 1),
+    );
+    assert!(
+        low_z.is_err(),
+        "a Z travel shorter than the stock is a known unsafe configuration"
+    );
+    // a clamp across the links between the two pockets: the warm plan routes around it like a fresh one
+    let base = vcarve_only(base);
+    let gap = Clamp {
+        x: 40.0,
+        y: 10.0,
+        w: 2.0,
+        h: 40.0,
+        height: 3.0,
+    };
+    let mut d = base.clone();
+    d.clamps.push(gap.clone());
+    let out = check_edit(
+        &base,
+        Units::Metric,
+        "clamp in the gap",
+        &move |d| d.clamps.push(gap.clone()),
+        (0, 1),
+    )
+    .unwrap();
+    let rep = evaluate_sharp_vcarve(&d, &out, 0.8, 0.16, 0.012, 0.015);
+    assert_eq!(
+        rep.clamp_holder_violations, 0,
+        "clamp avoided by the cached plan"
+    );
+    assert_eq!(rep.low_rapid_violations, 0);
+    assert_ne!(
+        out.lines,
+        generate(&base, Units::Metric).unwrap().lines,
+        "the clamp changes the links"
+    );
+}
+
+/// Without a machine: the existing note, safe-Z retracts between the pockets and no stay-down link
+/// whose machine travel is unproven, cold and warm.
+#[test]
+fn integration_missing_machine_retracts_to_safe_z_cold_and_warm() {
+    let mut d = planning_inputs_project();
+    d.machine = None;
+    let cold = generate(&d, Units::Metric).unwrap();
+    let cache = Cache::new();
+    let _ = generate_cached(
+        &planning_inputs_project(),
+        Units::Metric,
+        &cache,
+        &Cancel::never(),
+    )
+    .unwrap();
+    let warm = generate_cached(&d, Units::Metric, &cache, &Cancel::never()).unwrap();
+    assert_same_outcome("missing machine", &Ok(warm), &Ok(cold.clone()));
+    assert!(
+        cold.notes
+            .iter()
+            .any(|n| n.text.contains("the machine's travel is not known")
+                && n.text.contains("uses no stay-down links")),
+        "{:?}",
+        cold.notes
+    );
+    let safe = d.job.safe;
+    let r = replay(&cold.lines, &d);
+    let low_between = r
+        .moves
+        .iter()
+        .filter(|m| {
+            m.from[0].min(m.to[0]) < 46.0
+                && m.from[0].max(m.to[0]) > 36.0
+                && m.from[2].min(m.to[2]) < safe - 0.5
+                && m.to[0] < 90.0
+                && m.from[0] < 90.0
+        })
+        .count();
+    assert_eq!(
+        low_between, 0,
+        "no low link between the pockets without a machine"
+    );
+}
+
+/// Mixed tools and operations with tool changes, a centred work origin, metric and imperial, arcs on
+/// and off: cold, warm (fully cached) and uncached outputs are identical and the independent oracle
+/// finds nothing.
+#[test]
+fn integration_mixed_matrix_cold_warm_and_uncached_agree() {
+    for zero in ["ll", "c"] {
+        for arcs in [false, true] {
+            let mut d = planning_inputs_project();
+            d.stock.zr = zero.into();
+            machines::set_prop(
+                d.machine.as_mut().unwrap(),
+                "arcs",
+                putiacnc_core::post::PropValue::Bool(arcs),
+            );
+            for units in [Units::Metric, Units::Imperial] {
+                let label = format!("zero {zero}, arcs {arcs}, {units:?}");
+                let cache = Cache::new();
+                let cold = gen_outcome(generate_cached(&d, units, &cache, &Cancel::never()));
+                cache.reset_counts();
+                let warm = gen_outcome(generate_cached(&d, units, &cache, &Cancel::never()));
+                let s = cache.stats();
+                assert_eq!(
+                    (s.prepare_runs, s.plan_runs),
+                    (0, 0),
+                    "{label}: fully cached {s:?}"
+                );
+                let uncached = gen_outcome(generate_cached(
+                    &d,
+                    units,
+                    &Cache::disabled(),
+                    &Cancel::never(),
+                ));
+                assert_same_outcome(&label, &warm, &cold);
+                assert_same_outcome(&label, &uncached, &cold);
+                let out = cold.unwrap();
+                assert!(
+                    out.moves.iter().any(|m| m.op == 0)
+                        && out.moves.iter().any(|m| m.op == 1 && m.alt),
+                    "{label}: both operations and the clearing tool cut"
+                );
+                // the oracle reads a program of one V-carve operation
+                let v = vcarve_only(d.clone());
+                let v_out = generate_cached(&v, units, &cache, &Cancel::never()).unwrap();
+                let rep = evaluate_sharp_vcarve_lines(&v, &v_out.lines, 0.8, 0.16, 0.012, 0.015);
+                assert_eq!(rep.envelope_violations, 0, "{label} envelope");
+                assert_eq!(
+                    rep.analytic_envelope_violations, 0,
+                    "{label} analytic envelope"
+                );
+                assert!(
+                    rep.max_stepdown_excess_mm <= 0.02,
+                    "{label} stepdown {}",
+                    rep.max_stepdown_excess_mm
+                );
+            }
+        }
+    }
+}
+
+/// The post renders V-carve operations through the arc guard (`Post::render_guarded`): a V-bit
+/// with a rounded tip has a sweep the guard cannot model, so every arc the post would fit on its
+/// paths stays linear, while a pocket in the same program still gets its arcs. Rendering without the
+/// guard fails this test.
+#[test]
+fn integration_guarded_render_keeps_unprovable_vcarve_arcs_linear() {
+    use putiacnc_core::program::Event;
+    let mut vbit = sharp_vbit("vr", 90.0, 12.0, 2.0);
+    vbit.tip = 0.6;
+    let mut d = base_project(120.0, 60.0, 12.0, vbit, 2.0, None, None);
+    d.loops.push(shapes::new_circle([30.0, 30.0], 15.0, 1));
+    d.tools.push(flat_mill("f4", 4.0, 2.0));
+    let mut pocket = shapes::default_op_params("f4");
+    pocket.kind = OpKind::Pocket;
+    pocket.depth = 2.0;
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 2,
+        p: pocket,
+    });
+    d.loops.push(shapes::new_circle([90.0, 30.0], 15.0, 2));
+    d.oid = 3;
+    machines::set_prop(
+        d.machine.as_mut().unwrap(),
+        "arcs",
+        putiacnc_core::post::PropValue::Bool(true),
+    );
+    for units in [Units::Metric, Units::Imperial] {
+        let cache = Cache::new();
+        for (label, out) in [
+            (
+                "cold",
+                generate_cached(&d, units, &cache, &Cancel::never()).unwrap(),
+            ),
+            (
+                "warm",
+                generate_cached(&d, units, &cache, &Cancel::never()).unwrap(),
+            ),
+        ] {
+            let mut op = None;
+            let op_of: Vec<Option<usize>> = out
+                .program
+                .events
+                .iter()
+                .map(|e| {
+                    if let Event::OperationStart { index, .. } = e {
+                        op = Some(*index);
+                    }
+                    op
+                })
+                .collect();
+            let arcs = |k: usize| {
+                out.lines
+                    .iter()
+                    .zip(&out.source)
+                    .filter(|(l, s)| {
+                        (l.starts_with("G2") || l.starts_with("G3"))
+                            && s.and_then(|i| op_of[i]) == Some(k)
+                    })
+                    .count()
+            };
+            assert_eq!(
+                arcs(0),
+                0,
+                "{units:?} {label}: an arc the guard cannot prove stays linear in the V-carve"
+            );
+            assert!(arcs(1) > 0, "{units:?} {label}: the pocket keeps its arcs");
+        }
+    }
+}
+
 fn bench_assert_clean(name: &str, m: &FixtureMetrics) {
     assert_eq!(m.envelope_violations, 0, "{name} envelope violations");
     assert_eq!(
