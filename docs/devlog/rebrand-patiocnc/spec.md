@@ -461,6 +461,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 - `tests/persist_lint.rs` and `gui/src/app_lint.rs` match exact relative source paths as strings; forgetting either causes immediate lint-test failures.
 - `gui/src/walkthrough.rs` spawns `cargo build -p patiocnc-core --bin patio-gcode` and parses JSON compiler artifacts by `"name": "patio-gcode"`.
 
+
+**As built (10 Dec 2026, [log](phase-1-crates-and-binaries.md)):** as specified, commit `7b6aa61`; no golden change. Package descriptions waited for phase 4.
+
 ---
 
 ### Phase 2: Identity, config dir, file formats and env vars
@@ -498,6 +501,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
   import: new code), each with the gate.
 - The fixture JSONs in `tests/data/*.project.json` change their `"app"` line: keep one untouched `"putia-cnc"` copy as a
   compat fixture instead of editing every fixture twice.
+
+
+**As built (10 Dec 2026, [log](phase-2-identity-formats-and-import.md)):** commit `68a1c2c` (+ `arch_persistence` follow-up). Old names live in one table, `src/legacy.rs` (`compat(L-PUTIA-01..07)`, [`docs/legacy.md`](../../legacy.md)). Deviations: `.patiocnc` is not an extension (never written by anyone); the config import is a staged copy through the loaders renamed into place, not a backup restore; it is skipped when `PATIOCNC_CONFIG_DIR` is set or the new folder exists.
 
 ---
 
@@ -537,6 +543,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 - `gui/src/about.rs` has a unit test checking `hide_home("/home/anna/.config/putiacnc", ...)` and `FORK_LINE` — keep the `FORK_LINE` assertion intact (it intentionally says `PutiaCNC by tonyrh`), and update the example config path in the `hide_home` test.
 - `locales/it.json` must have zero missing and zero stale keys, or `tests/i18n.rs` fails.
 
+
+**As built (10 Dec 2026, [log](phase-3-gcode-headers-and-ui-text.md)):** commits `286137f` (headers; 570 goldens, header lines only) and `76c162f` (UI text, locales). Deviations: the sample projects' engraved "PutiaCNC" moves to phase 5 (geometry and goldens); `it.json` keys moved by hand without `sync`, so the new legacy-banner strings are untranslated.
+
 ---
 
 ### Phase 4: Packaging, CI workflows and documentation
@@ -567,6 +576,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 **Traps:**
 - `release.yml` line 68 checks that `packaging/io.github.jelmerv.patiocnc.metainfo.xml` contains `<release version="$VER"` matching `Cargo.toml`; verify the `<release>` version still matches.
 - `tests/docs_links.rs` scans HTML `src=`/`href=`/`srcset=` inside `docs/site/*.html` and `README.md`; don't point links at Phase 5 asset filenames until those files exist.
+
+
+**As built (10 Dec 2026, [log](phase-4-packaging-ci-and-docs.md)):** commit `0ca7b06`. The MIME type globs `*.patio` only (no `*.patiocnc`, see phase 2); the dmg lists `.putia`/`.putiacnc` as a Viewer type; new WiX `UpgradeCode`. Icon paths, engraved sample text, the GoatCounter account and upstream credit kept. `install.sh --uninstall` leaves the empty system caches it rebuilds, as before.
 
 ---
 
