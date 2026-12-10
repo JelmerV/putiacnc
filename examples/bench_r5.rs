@@ -913,6 +913,41 @@ fn main() -> Result<(), String> {
         },
     );
 
+    // Replay allocation shapes: arc-heavy (many moves per line) and comment/setup-heavy (few moves per
+    // line) programs, with the bytes the returned `Replay` keeps (capacity) against what it uses (len).
+    let replay_data = putiacnc_core::shapes::blank_project().data;
+    let arc_lines = synthetic_arc_program(40_000);
+    let comment_lines = synthetic_comment_program(500_000);
+    for (name, lines) in [
+        ("replay_arc_heavy_40k_lines", &arc_lines),
+        ("replay_comment_heavy_500k_lines", &comment_lines),
+        ("replay_move_heavy_520k_lines", &grid5k_out.lines),
+    ] {
+        let data = if name.contains("520k") {
+            &grid5k_pf.data
+        } else {
+            &replay_data
+        };
+        let rp = replay::replay(lines, data);
+        let used = rp.moves.len() * std::mem::size_of::<putiacnc_core::moves::Move>()
+            + rp.info.len() * std::mem::size_of::<replay::Info>();
+        let kept = rp.moves.capacity() * std::mem::size_of::<putiacnc_core::moves::Move>()
+            + rp.info.capacity() * std::mem::size_of::<replay::Info>();
+        drop(rp);
+        record(
+            &mut results,
+            only_ref,
+            name,
+            "verify",
+            runs,
+            json!({"lines": lines.len(), "replay_used_bytes": used, "replay_kept_bytes": kept}),
+            || replay::replay(lines, data).moves.len() as u64,
+        );
+        if only_ref.is_none_or(|sub| name.contains(sub) || "verify".contains(sub)) {
+            eprintln!("{name:<34} replay used {used} B, kept {kept} B");
+        }
+    }
+
     let mut oval_clamps = oval_pf.data.clone();
     oval_clamps.clamps.push(Clamp {
         x: 5.0,
@@ -1038,4 +1073,45 @@ fn main() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Quarter arcs (G2/G3 alternating) on a 5 mm radius: each line replays as a dozen or so chords.
+fn synthetic_arc_program(n: usize) -> Vec<String> {
+    let mut v = vec![
+        "G21 G90".to_string(),
+        "G0 Z5".into(),
+        "G0 X0 Y0".into(),
+        "M3 S10000".into(),
+        "G1 Z-1 F300".into(),
+    ];
+    let (mut x, mut y) = (0.0_f64, 0.0_f64);
+    for k in 0..n {
+        // a quarter turn about a centre 5 mm to the left, then back the other way
+        let (nx, ny, i, j, g) = if k % 2 == 0 {
+            (x - 5.0, y + 5.0, -5.0, 0.0, 3)
+        } else {
+            (x + 5.0, y - 5.0, 0.0, -5.0, 2)
+        };
+        v.push(format!("G{g} X{nx:.3} Y{ny:.3} I{i:.3} J{j:.3} F800"));
+        x = nx;
+        y = ny;
+    }
+    v.push("M5".into());
+    v
+}
+
+/// Mostly comments, setup and dwell lines, one short move in twenty.
+fn synthetic_comment_program(n: usize) -> Vec<String> {
+    let mut v = vec!["G21 G90".to_string(), "G0 Z5".into()];
+    for k in 0..n {
+        v.push(match k % 20 {
+            0 => format!("G1 X{:.3} Y0 F800", (k % 1000) as f64 * 0.1),
+            1 => "(Pass 1)".into(),
+            2 => "G4 P0".into(),
+            3 => "M3 S12000".into(),
+            4 => "M5".into(),
+            _ => format!("(setup note {k}: fixture check, no motion)"),
+        });
+    }
+    v
 }

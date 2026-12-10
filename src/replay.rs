@@ -62,6 +62,17 @@ fn number_prefix(l: &str) -> &str {
     l
 }
 
+/// The most moves `replay` reserves room for before reading (see there).
+const REPLAY_RESERVE_CAP: usize = 1 << 16;
+
+/// Gives back the room a replay's vectors grew beyond what they hold when it is more than a quarter: the `Replay` is kept as long as
+/// the preview shows it, and doubling growth can leave up to half of it unused.
+fn trim<T>(v: &mut Vec<T>) {
+    if v.capacity() - v.len() > v.len() / 4 {
+        v.shrink_to_fit();
+    }
+}
+
 /// Splits a line into its words and its comments (the text inside brackets, or after a semicolon),
 /// reusing caller-owned scratch buffers to avoid per-line heap allocations on plain move lines.
 fn split_into(
@@ -171,11 +182,10 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         (name(&o.p.tool), o.p.second_tool().map(name), o.p.detail_tool().map(name))
     }).collect();
 
-    let mut r = Replay {
-        moves: Vec::with_capacity(lines.len()),
-        info: Vec::with_capacity(lines.len()),
-        unknown: Vec::new(),
-    };
+    // Most lines of a move-heavy program are one move each, so the line count is a good first size; it is capped, because a
+    // comment- or setup-heavy program makes far fewer moves than lines and an arc-heavy one far more, and the vectors grow as needed.
+    let first = lines.len().min(REPLAY_RESERVE_CAP);
+    let mut r = Replay { moves: Vec::with_capacity(first), info: Vec::with_capacity(first), unknown: Vec::new() };
     let mut ku = 1.0; // mm per program unit
     let mut pos = [ox, oy, f64::NAN];
     let (mut feed, mut mode) = (0.0f64, 0u8);
@@ -287,6 +297,8 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
     }
     // with an acceleration set, the moves take what the machine really needs
     if let Some(m) = machine.motion() { crate::motion::retime(&mut r.moves, &m, tsc); }
+    trim(&mut r.moves);
+    trim(&mut r.info);
     r
 }
 
@@ -327,6 +339,25 @@ mod tests {
         assert_eq!(stop_text("M0   "), None);
         assert_eq!(stop_text("M1 Look"), None, "the text after the word is read on M0 only (an M1 gives its message in a comment)");
         assert_eq!(stop_text("G0 X0"), None);
+    }
+
+    #[test]
+    fn replay_keeps_little_unused_room_for_any_program_shape() {
+        let d = crate::shapes::blank_project().data;
+        let mut comments: Vec<String> = vec!["G21 G90".into(), "G0 Z5".into()];
+        comments.extend((0..100_000).map(|k| if k % 50 == 0 { format!("G1 X{} F500", k % 97) } else { format!("(note {k})") }));
+        let mut arcs: Vec<String> = vec!["G21 G90".into(), "G0 X0 Y0 Z0".into()];
+        arcs.extend((0..2_000).map(|k| if k % 2 == 0 { "G3 X-5 Y5 I-5 J0 F800".to_string() } else { "G2 X0 Y0 I0 J-5".to_string() }));
+        let mut plain: Vec<String> = vec!["G21 G90".into(), "G0 Z5".into()];
+        plain.extend((0..100_000).map(|k| format!("G1 X{} Y{} F800", k % 100, k % 7)));
+        for (name, lines) in [("comment-heavy", &comments), ("arc-heavy", &arcs), ("move-heavy", &plain)] {
+            let rp = replay(lines, &d);
+            assert!(!rp.moves.is_empty(), "{name}");
+            for (len, cap) in [(rp.moves.len(), rp.moves.capacity()), (rp.info.len(), rp.info.capacity())] {
+                assert!(cap - len <= len / 4, "{name}: {len} used of {cap} kept");
+            }
+            assert!(rp.moves.capacity() <= lines.len().max(REPLAY_RESERVE_CAP) * 2, "{name}: reserved for every line and more");
+        }
     }
 
     #[test]
