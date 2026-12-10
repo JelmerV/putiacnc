@@ -5,7 +5,8 @@
 Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
 runs for the same PR or branch when a new one starts.
 
-- The Linux `test` check requires the three Linux jobs, which run side by
+- The required `test` check includes **Rust formatting**, which runs
+  `cargo fmt --all -- --check`, and the three Linux jobs, which run side by
   side. **Linux core** builds the core's library, binaries and the
   `integration` and `i18n` test binaries once and runs them with
   [cargo-nextest](https://nexte.st), then the doc tests with
@@ -67,7 +68,7 @@ locally and in CI; CI only adds `CARGO_INCREMENTAL=0`, and the Windows smoke
 job builds the workspace crates at opt-level 0 (its tests run for seconds).
 The measurements behind these choices are in
 [`docs/devlog/build-speed/`](../../docs/devlog/build-speed/README.md).
-For a focused local loop (and the expected times), see "Narrower loops" in
+For a focused local loop (and the expected times), see "The agent loop" in
 [AGENTS.md](../../AGENTS.md); `cargo nextest run` uses the same
 [`.config/nextest.toml`](../../.config/nextest.toml) locally.
 For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
