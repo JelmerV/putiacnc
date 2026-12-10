@@ -137,21 +137,24 @@ class ExpectTests(Files):
 class LinuxDepsBackground(Files):
     script = str(HERE / "linux-deps-background.sh")
 
-    def run_script(self, *args, installer):
-        env = dict(os.environ, LINUX_DEPS_INSTALLER=self.write("installer.sh", textwrap.dedent(installer)))
+    def run_script(self, *args, installer=None):
+        env = dict(os.environ)
+        if installer is not None:
+            # A file of its own for each start: the background job may read it after this returns.
+            env["LINUX_DEPS_INSTALLER"] = self.write(f"installer-{len(os.listdir(self.dir))}.sh", textwrap.dedent(installer))
         return subprocess.run(["bash", self.script, *args], env=env, capture_output=True, text=True, timeout=60)
 
     def test_a_successful_install_passes(self):
         state = str(self.dir / "state")
         self.assertEqual(self.run_script("start", state, installer="echo installed\n").returncode, 0)
-        done = self.run_script("wait", state, "20", installer="")
+        done = self.run_script("wait", state, "20")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("installed", Path(state, "apt.log").read_text())
 
     def test_a_failed_install_fails_with_its_log(self):
         state = str(self.dir / "state")
         self.run_script("start", state, installer="echo 'E: Unable to locate package'\nexit 100\n")
-        done = self.run_script("wait", state, "20", installer="")
+        done = self.run_script("wait", state, "20")
         self.assertEqual(done.returncode, 1)
         self.assertIn("exit status 100", done.stdout)
         self.assertIn("Unable to locate package", done.stdout)
@@ -159,7 +162,7 @@ class LinuxDepsBackground(Files):
     def test_a_hanging_install_times_out(self):
         state = str(self.dir / "state")
         self.run_script("start", state, installer="sleep 4\n")
-        done = self.run_script("wait", state, "1", installer="")
+        done = self.run_script("wait", state, "1")
         self.assertEqual(done.returncode, 1)
         self.assertIn("did not finish in 1s", done.stdout)
 
