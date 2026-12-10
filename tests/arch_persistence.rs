@@ -6,7 +6,7 @@
 //! `// characterization: current behaviour, see ...` comment.
 use patiocnc_core::ids::EXPANDED_ID;
 use patiocnc_core::model::{Operation, ProjectFile, TabPt};
-use patiocnc_core::{expand, load_project, sample, save_project, shapes};
+use patiocnc_core::{expand, legacy, load_project, sample, save_project, shapes};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -14,22 +14,28 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every project file checked into the repository: `tests/data/*.json` that are PutiaCNC projects (the snapshots and the card
-/// table are not), the pre-0.8.0 fixtures in `tests/fixtures/old-project/` and `examples/projects/*.project.json`.
+/// Every project file checked into the repository: `tests/data/*.json` that are PatioCNC projects (the snapshots and the card
+/// table are not), the pre-0.8.0 fixtures in `tests/fixtures/old-project/`, the PutiaCNC-format files in
+/// `tests/fixtures/putiacnc/` (their old tag is read through `legacy::current_tag`) and `examples/projects/*.project.json`.
 fn project_files() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for dir in [
         "tests/data",
         "tests/fixtures/old-project",
+        "tests/fixtures/putiacnc",
         "examples/projects",
     ] {
         let mut v: Vec<PathBuf> = std::fs::read_dir(root().join(dir))
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "putia"))
             .filter(|p| {
                 let text = std::fs::read_to_string(p).unwrap();
-                serde_json::from_str::<Value>(&text).is_ok_and(|v| v["app"] == "patio-cnc")
+                serde_json::from_str::<Value>(&text).is_ok_and(|v| {
+                    v["app"]
+                        .as_str()
+                        .is_some_and(|app| legacy::current_tag(app) == "patio-cnc")
+                })
             })
             .collect();
         v.sort();
