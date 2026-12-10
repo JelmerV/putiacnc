@@ -86,13 +86,13 @@ New tests, all passing; they pin behaviour only:
 
 The other new file is `scripts/modgraph.py`, a reproducible module-graph audit (`python3 -I scripts/modgraph.py . [edges.json]`).
 
-| Gate on the final candidate | Result |
+| Gate on the final candidate (`b88262a`; the only later commit writes these results into this file) | Result |
 |---|---|
 | `cargo test --locked -p putiacnc-core --test arch_ids --test arch_persistence --test arch_history --test arch_settings --test history_memory` | 13 + 19 + 19 + 17 + 1 passed (1 ignored) |
-| `cargo clippy --locked --workspace --all-targets -- -D warnings` | see the PR description (run once on the final SHA) |
-| `cargo test --locked --workspace --lib --bins --no-fail-fast` | see the PR description |
-| `cargo test --locked --workspace --test '*' --no-fail-fast` | see the PR description |
-| `cargo test --locked --workspace --doc` | see the PR description |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` (on `b88262a`) | clean |
+| `cargo test --locked --workspace --lib --bins --no-fail-fast` (on `b88262a`) | 1116 passed, 0 failed, 6 ignored |
+| `cargo test --locked --workspace --test '*' --no-fail-fast` (on `b88262a`) | 433 passed, 0 failed, 11 ignored |
+| `cargo test --locked --workspace --doc` (on `b88262a`) | passed (the workspace has 0 doc tests) |
 | `git diff 4230f55 -- tests/data tests/golden src gui Cargo.toml Cargo.lock` | empty: no golden, fixture, production or manifest change |
 
 There is no CLI or GUI check, because no production code changed. The real-project CLI exports and the screenshot baseline are
