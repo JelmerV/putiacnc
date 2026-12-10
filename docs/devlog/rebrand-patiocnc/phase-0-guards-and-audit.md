@@ -59,7 +59,7 @@ chamfers, the triangle aligned with the P's top and right edges, a 34-unit gap);
 tagline Manrope Medium, outlined. Side by side with the supplied raster they match in proportion and weight. After review the
 maintainer asked to keep a detail the redraw had lost: the inside corners are filleted as a router would cut them
 (`reference/fillet-sketch.png`). The generator now rounds every inside corner (the counter's five and the stem/bowl corner) with
-one radius, `TOOL_R = 16` on the 401 × 478 grid, and leaves the outside corners and the triangle sharp.
+one radius, `TOOL_R = 20` on the 401 × 478 grid, and leaves the outside corners and the triangle sharp.
 
 ## Gate: what was run
 

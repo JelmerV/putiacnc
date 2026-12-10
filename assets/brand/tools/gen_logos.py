@@ -32,7 +32,7 @@ DEEP="#163F35"; PETROL="#1F5A4E"; JADE="#58B79B"; WARM="#F4F2EC"; SLATE="#6E7875
 # mark geometry, unit grid: body 401 x 478, origin top-left
 # Routed-pocket fillets: every inside corner (the counter's corners and the corner where the stem meets
 # the bowl) is rounded by one radius, the radius a router bit leaves; outside corners stay sharp.
-TOOL_R=16
+TOOL_R=20
 def filleted(points,radii):
     """Closed polygon path with a circular fillet of radii[i] at points[i] (0 = sharp)."""
     import math

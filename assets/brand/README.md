@@ -29,7 +29,7 @@ right edges, outlined text.
 
 **Routed fillets.** Every *inside* corner of the mark is rounded with one radius, the radius a router bit leaves in an inside
 corner: all five corners of the counter (the pocket in the P) and the corner where the stem meets the bowl. Outside corners and
-the triangle stay sharp, as a cutter leaves them. The radius is `TOOL_R = 16` on the mark's 401 × 478 grid (about 3.3 % of its
+the triangle stay sharp, as a cutter leaves them. The radius is `TOOL_R = 20` on the mark's 401 × 478 grid (about 4.2 % of its
 height); keep it one value, never per corner. Edit `gen_logos.py` and rerun it rather than editing an SVG by hand.
 
 ## Palette
