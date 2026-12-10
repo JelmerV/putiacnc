@@ -67,6 +67,20 @@ impl<T: Send + 'static> Job<T> {
         self.rx.recv().ok()
     }
 
+    /// Blocks until the worker finishes and returns a job whose next `poll` gives its result (or `Lost`), so the caller's
+    /// usual polling code applies it (tests only).
+    #[cfg(test)]
+    pub fn finished(self) -> Self {
+        match self.rx.recv() {
+            Ok(v) => {
+                let (tx, job) = Self::pending();
+                let _ = tx.send(v);
+                job
+            }
+            Err(_) => Self::lost(),
+        }
+    }
+
     /// A job whose worker has already died (for tests).
     #[cfg(test)]
     pub fn lost() -> Self {
