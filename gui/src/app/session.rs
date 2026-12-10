@@ -298,7 +298,7 @@ impl App {
         if !busy {
             self.remember_workspace(false);
         }
-        if let Some(error) = self.ui.recovery.error.take() {
+        if let Some(error) = self.ui.recovery.pending_error.take() {
             self.say(Level::Warning, error);
         }
         // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project

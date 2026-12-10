@@ -40,7 +40,7 @@ pub struct State {
     adopted: Option<(PathBuf, File)>,
     pub candidates: Vec<Candidate>,
     pub open: bool,
-    pub error: Option<String>,
+    pub pending_error: Option<String>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -59,7 +59,7 @@ impl Default for State {
             adopted: None,
             candidates: Vec::new(),
             open: false,
-            error: None,
+            pending_error: None,
         }
     }
 }
@@ -116,7 +116,8 @@ impl State {
     pub fn start(dir: Option<PathBuf>, ctx: &egui::Context) -> Self {
         let mut s = Self::default();
         let Some(dir) = dir else {
-            s.error = Some(tr("Recovery copies are unavailable: no configuration folder.").into());
+            s.pending_error =
+                Some(tr("Recovery copies are unavailable: no configuration folder.").into());
             return s;
         };
         let directory = dir.join("recovery");
@@ -131,7 +132,7 @@ impl State {
                 s.dir = Some(directory.clone());
             }
             Err(e) => {
-                s.error = Some(tr_f(
+                s.pending_error = Some(tr_f(
                     "Cannot create recovery copies: {error}",
                     &[("error", &e)],
                 ));
@@ -165,7 +166,7 @@ impl State {
                 }
                 Poll::Ready(Err(e)) => {
                     self.failed = true;
-                    self.error = Some(tr_f(
+                    self.pending_error = Some(tr_f(
                         "Recovery copy could not be saved: {error}",
                         &[("error", &e)],
                     ));
@@ -173,7 +174,8 @@ impl State {
                 }
                 Poll::Lost => {
                     self.failed = true;
-                    self.error = Some(tr("The recovery writer stopped unexpectedly.").into());
+                    self.pending_error =
+                        Some(tr("The recovery writer stopped unexpectedly.").into());
                     self.job = None;
                 }
                 Poll::Running => {}
