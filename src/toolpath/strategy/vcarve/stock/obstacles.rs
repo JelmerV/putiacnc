@@ -20,8 +20,6 @@ pub(in crate::toolpath::strategy::vcarve) enum UnknownMachineInfo {
     Travel,
     /// The holder check is switched on, but the holder diameter or the tool's stick-out is missing.
     Holder,
-    /// A clamp has a non-finite or negative size.
-    Clamps,
 }
 
 /// A known configuration in which no transition can be legal, whatever its path.
@@ -44,6 +42,9 @@ pub(in crate::toolpath::strategy::vcarve) enum MachineKnowledge {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::toolpath::strategy::vcarve) enum RetractHazard {
     Config(ConfigViolation),
+    InvalidClamp {
+        clamp: usize,
+    },
     /// A point of the retract lies outside the machine's X/Y travel.
     OutsideTravel {
         x: f64,
@@ -86,7 +87,7 @@ pub(in crate::toolpath::strategy::vcarve) struct ObstacleChecker<'a> {
     pub(in crate::toolpath::strategy::vcarve) obstacles_known: bool,
     knowledge: MachineKnowledge,
     violation: Option<ConfigViolation>,
-    clamps_ok: bool,
+    invalid_clamp: Option<usize>,
 }
 
 impl<'a> ObstacleChecker<'a> {
@@ -140,15 +141,17 @@ impl<'a> ObstacleChecker<'a> {
             None
         };
         let dims_ok = travel_ok && stock_t.is_finite() && stock_t > 0.0 && violation.is_none();
-        let clamps_ok = env.clamps.iter().all(|c| {
-            c.x.is_finite()
+        let invalid_clamp = env.clamps.iter().position(|c| {
+            !(c.x.is_finite()
                 && c.y.is_finite()
                 && c.w.is_finite()
                 && c.h.is_finite()
                 && c.height.is_finite()
-                && c.w >= 0.0
-                && c.h >= 0.0
-                && c.height >= 0.0
+                && (c.x + c.w).is_finite()
+                && (c.y + c.h).is_finite()
+                && c.w > 0.0
+                && c.h > 0.0
+                && c.height >= 0.0)
         });
         let shank_r = (tool.shank * 0.5).max(tool.dia * 0.5).max(0.0);
         let body_r = shank_r + XY_CLEAR_MARGIN;
@@ -169,19 +172,21 @@ impl<'a> ObstacleChecker<'a> {
             stock_t,
             z0,
             sz,
-            obstacles_known: holder_ok && dims_ok && clamps_ok,
+            obstacles_known: holder_ok && dims_ok && invalid_clamp.is_none(),
             knowledge: if !travel_ok || !(stock_t.is_finite() && stock_t > 0.0) {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
             } else if !holder_ok {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Holder)
-            } else if !clamps_ok {
-                MachineKnowledge::Unknown(UnknownMachineInfo::Clamps)
             } else {
                 MachineKnowledge::Known
             },
             violation,
-            clamps_ok,
+            invalid_clamp,
         }
+    }
+
+    pub(in crate::toolpath::strategy::vcarve) fn invalid_clamp(&self) -> Option<usize> {
+        self.invalid_clamp
     }
 
     /// What is known about the machine (travel, holder and clamp data).
@@ -203,6 +208,9 @@ impl<'a> ObstacleChecker<'a> {
         b: [f64; 3],
         entry_depth: f64,
     ) -> Option<RetractHazard> {
+        if let Some(clamp) = self.invalid_clamp {
+            return Some(RetractHazard::InvalidClamp { clamp });
+        }
         if let Some(v) = self.violation {
             return Some(RetractHazard::Config(v));
         }
@@ -227,18 +235,16 @@ impl<'a> ObstacleChecker<'a> {
                 });
             }
         }
-        if self.clamps_ok {
-            // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
-            for (ci, c) in self.clamps.iter().enumerate() {
-                match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
-                    Some(checks::Part::Cutter) => {
-                        return Some(RetractHazard::ClampCutter { clamp: ci })
-                    }
-                    Some(checks::Part::Holder) => {
-                        return Some(RetractHazard::ClampHolder { clamp: ci })
-                    }
-                    None => {}
+        // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
+        for (ci, c) in self.clamps.iter().enumerate() {
+            match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
+                Some(checks::Part::Cutter) => {
+                    return Some(RetractHazard::ClampCutter { clamp: ci })
                 }
+                Some(checks::Part::Holder) => {
+                    return Some(RetractHazard::ClampHolder { clamp: ci })
+                }
+                None => {}
             }
         }
         None

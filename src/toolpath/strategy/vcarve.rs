@@ -690,6 +690,14 @@ impl Strategy for VCarve {
         };
         let (o, k) = (&input.params, input.k);
         let env = plan_env(input)?;
+        let obs = stock::ObstacleChecker::new(env, &ready.tool, ready.z0, ready.sz);
+        if let Some(clamp) = obs.invalid_clamp() {
+            return Err(tr_f(
+                "Op {n}: clamp {clamp} has an invalid position or dimensions.",
+                &[("n", &(k + 1)), ("clamp", &(clamp + 1))],
+            )
+            .into());
+        }
         stickout_check(env, ready, k)?;
         let mut b = PathBuilder::new(k, from);
         let tools: ResolvedTools = [
@@ -752,14 +760,12 @@ impl Strategy for VCarve {
         b.pause(o, k, ready.sz);
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         let mut notes = Vec::new();
-        let obs = stock::ObstacleChecker::new(env, &ready.tool, ready.z0, ready.sz);
         if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {
             let what = match why {
                 stock::UnknownMachineInfo::Travel => tr("the machine's travel is not known"),
                 stock::UnknownMachineInfo::Holder => {
                     tr("the holder diameter or the tool's stick-out is not known")
                 }
-                stock::UnknownMachineInfo::Clamps => tr("a clamp's size is not valid"),
             };
             notes.push(tr_f(
                 "Op {n}: {what}, so the V-carve retracts to safe Z between cuts without checking machine travel, and uses no stay-down links.",

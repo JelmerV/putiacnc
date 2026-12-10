@@ -97,6 +97,9 @@ impl std::fmt::Display for TransitionFailure {
             RetractHazard::OutsideTravel { x, y } => {
                 tr_f("X{x} Y{y} is outside the machine's travel", &[("x", &n2(x)), ("y", &n2(y))])
             }
+            RetractHazard::InvalidClamp { clamp } => {
+                tr_f("clamp {n} has an invalid position or dimensions", &[("n", &(clamp + 1))])
+            }
             RetractHazard::ClampCutter { clamp } => {
                 tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
             }
