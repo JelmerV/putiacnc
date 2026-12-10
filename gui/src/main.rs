@@ -147,6 +147,9 @@ fn main() -> eframe::Result<()> {
     eframe::run_native("PutiaCNC", opts, Box::new(move |cc| {
         let mut app = App::with(arg, &scenes);
         app.ctx = cc.egui_ctx.clone();
+        // settings or tool libraries that could not be read were set aside on the way here: say where they went
+        let notes = prefs::take_notes();
+        if !notes.is_empty() { app.say(app::Level::Warning, notes.join(" ")); }
         if let Some(q) = &scenes.obj_query { objlist::set_query(&app.ctx, q.clone()); }
         if scenes.win.is_none() { app.ui.win_restore = saved_restore.map(app::session::WinRestore::new); }
         // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean

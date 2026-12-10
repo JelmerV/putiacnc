@@ -81,6 +81,32 @@ pub fn repair_refs(d: &mut ProjectData) {
     }
     crate::parts::repair_refs(d, &ids);
     crate::arrays::prune(d);
+    repair_layer_refs(d);
+}
+
+/// Layer references point at layers that exist: a shape (top-level or in a Part) on a layer that is gone is on the first layer, an
+/// operation stops cutting a layer that is gone, and the active layer falls back to the first one. A shape on a missing layer already
+/// counted as on the first layer; without this a later layer that got the same id (`add_layer` takes the highest id + 1) would take
+/// those shapes and be cut by those operations.
+fn repair_layer_refs(d: &mut ProjectData) {
+    let live: Vec<i64> = std::iter::once(0)
+        .chain(d.layers.iter().map(|l| l.id))
+        .collect();
+    for l in d
+        .loops
+        .iter_mut()
+        .chain(d.parts.iter_mut().flat_map(|p| p.loops.iter_mut()))
+    {
+        if l.lay.is_some_and(|id| !live.contains(&id)) {
+            l.lay = None;
+        }
+    }
+    for o in &mut d.ops {
+        o.p.layers.retain(|id| live.contains(id));
+    }
+    if !live.contains(&d.active_layer) {
+        d.active_layer = 0;
+    }
 }
 
 /// Removes the shapes whose ids are in `sel` and the manual tabs anchored to them (a tab names its shape, so there is nothing to

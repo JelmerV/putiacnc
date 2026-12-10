@@ -625,6 +625,10 @@ impl OpParams {
     pub fn vcarve_floor_cusp(&self) -> Option<f64> {
         self.flat_cusp.filter(|v| v.is_finite() && *v > 0.0)
     }
+    /// Every tool id the operation references (`tool`, `tool2`, `rest`), whether or not its kind uses the second or third one now.
+    pub fn tool_refs(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.tool.as_str()).chain(self.tool2.as_deref()).chain(self.rest.as_deref())
+    }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
     pub fn detail_tool(&self) -> Option<&str> { if self.kind == OpKind::Relief { self.rest.as_deref() } else { None } }
 }

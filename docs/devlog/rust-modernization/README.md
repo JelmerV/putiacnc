@@ -1,6 +1,12 @@
 # Rust modernization program
 
-Status: reconciled against `main` (`0cf87c4`); R0 (0, 1, 2, 4; R0.3 blocked on `vcarve-opt` #82–#85) and R1 (0–5) implemented on review branches; R2/R3/R5.1 next.
+Status: R0 (0, 1, 2, 4) and R1 (0–5) are merged. R2.0, R3.0 and extensible-architecture phase 0 were done together on
+2026-12-10 ([log](../extensible-architecture/phase-0-baseline.md)). The architecture roadmap is in [phase ledger §3](phase-ledger.md#3-architecture-roadmap-r2--r3--extensible-after-phase-0).
+Kickoff prompts for the next phases:
+- [R2.1a](prompts/next-r2.1a-typed-ids.md)
+- [extensible 1a](prompts/next-extensible-1a-edit-engine.md)
+- [extensible 7a](prompts/next-extensible-7a-settings-audit.md)
+- [extensible 8.0](prompts/next-extensible-8.0-persistence-tests.md)
 
 - [Design specification](spec.md)
 - [Phase ledger](phase-ledger.md)

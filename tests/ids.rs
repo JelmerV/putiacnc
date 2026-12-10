@@ -256,7 +256,7 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
 }
 
 #[test]
-fn old_tab_anchors_fixture_drops_tabs_reports_note_and_cli_exits_zero() {
+fn old_tab_anchors_fixture_falls_back_to_even_tabs_reports_note_and_cli_exits_zero() {
     let path = root().join("tests/data/old_tab_anchors.project.json");
     let text = std::fs::read_to_string(&path).unwrap();
     let note = machines::old_tab_note(&text).expect("old_tab_note should report legacy tabs");
@@ -265,9 +265,8 @@ fn old_tab_anchors_fixture_drops_tabs_reports_note_and_cli_exits_zero() {
     let proj = load_project(&text).unwrap();
     assert_valid_ids(&proj.data, "old_tab_anchors");
     assert_eq!(
-        proj.data.ops[0].p.tab_pts.as_deref(),
-        Some(&[][..]),
-        "legacy index-anchored tabs are dropped by repair_refs on load"
+        proj.data.ops[0].p.tab_pts, None,
+        "legacy index-anchored tabs cannot be kept: evenly spaced tabs hold the part instead"
     );
 
     let bin = env!("CARGO_BIN_EXE_putia-gcode");

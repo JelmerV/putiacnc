@@ -2,6 +2,7 @@
 //! which panels are open, view options, the folders last used and the recent files.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use putiacnc_core::i18n::tr_f;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
@@ -98,9 +99,34 @@ fn path() -> Option<PathBuf> { crate::toolmgr::config_dir().map(|d| d.join("sett
 /// True when a settings file exists, i.e. the app has run before.
 pub fn exists() -> bool { path().is_some_and(|p| p.is_file()) }
 
+/// The stored settings, or the defaults when there are none. A settings file that cannot be read is set aside, never overwritten
+/// (`persist::read_config`), and a note says where it went ([`take_notes`]).
 pub fn load() -> Settings {
-    path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let Some(p) = path() else { return Settings::default() };
+    read_config(&p, |s| serde_json::from_str(s).map_err(|e| e.to_string())).unwrap_or_default()
 }
+
+/// Notes about config files that could not be read and were set aside, for the app to show once it runs.
+static NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Reads a config file with `persist::read_config`: `None` when it is missing or unreadable, and in the second case a note.
+pub fn read_config<T>(p: &std::path::Path, parse: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+    match putiacnc_core::persist::read_config(p, parse) {
+        Ok(v) => v,
+        Err(e) => {
+            let file = e.file.display().to_string();
+            let msg = match &e.kept {
+                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PutiaCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
+                None => tr_f("{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.", &[("file", &file), ("e", &e.error)]),
+            };
+            if let Ok(mut n) = NOTES.lock() { n.push(msg); }
+            None
+        }
+    }
+}
+
+/// The notes [`read_config`] made since the last call.
+pub fn take_notes() -> Vec<String> { NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default() }
 
 pub fn save(s: &Settings) {
     if let Some(p) = path() {

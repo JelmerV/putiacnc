@@ -35,7 +35,7 @@ pub fn config_dir() -> Option<PathBuf> {
 pub fn libs_path() -> Option<PathBuf> { config_dir().map(|d| d.join("tool-libraries.json")) }
 
 pub fn load_tool_libs() -> ToolLibs {
-    libs_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| ToolLibs::from_json(&s).ok()).unwrap_or_default()
+    libs_path().and_then(|p| crate::prefs::read_config(&p, ToolLibs::from_json)).unwrap_or_default()
 }
 
 enum LibAct { Switch(String), New, Duplicate, Delete, Export, Import, ReadyOpen, Bundled(usize), Rename(String) }
