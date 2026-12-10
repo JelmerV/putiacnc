@@ -72,10 +72,9 @@ jobs:
           persist-credentials: false
       - name: System libraries for the window (in the background)
         if: matrix.libraries
-        # The build needs them only when it reaches the GUI's crates; the toolchain and cache steps run meanwhile.
-        run: |
-          nohup bash .github/ci/install-linux-deps.sh > "$RUNNER_TEMP/apt.log" 2>&1 &
-          printf 'APT_PID=%s\n' "$!" >> "$GITHUB_ENV"
+        # The build needs them only when it reaches the GUI's crates; the toolchain and cache steps run meanwhile. The script
+        # records the installer's exit status, and the wait below fails on an error or after ten minutes.
+        run: bash .github/ci/linux-deps-background.sh start "$RUNNER_TEMP/linux-deps"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: ${{ matrix.suite == 'clippy' && 'clippy' || '' }}
@@ -96,11 +95,14 @@ jobs:
           printf 'DIAGNOSTICS=%s\n' "$diagnostics" >> "$GITHUB_ENV"
       - name: Wait for the system libraries
         if: matrix.libraries
+        timeout-minutes: 12
         run: |
-          while kill -0 "$APT_PID" 2>/dev/null; do sleep 1; done
-          cat "$RUNNER_TEMP/apt.log" > "$DIAGNOSTICS/apt-${{ matrix.suite }}.log"
-          # The install's exit status is lost in the background: check that what it installs is there.
-          pkg-config --exists x11 xkbcommon wayland-client openssl || { tail -n 40 "$RUNNER_TEMP/apt.log"; exit 1; }
+          status=0
+          bash .github/ci/linux-deps-background.sh wait "$RUNNER_TEMP/linux-deps" 600 || status=$?
+          cp "$RUNNER_TEMP/linux-deps/apt.log" "$DIAGNOSTICS/apt-${{ matrix.suite }}.log" 2>/dev/null || true
+          [[ $status == 0 ]] || exit "$status"
+          pkg-config --exists x11 xkbcommon wayland-client openssl || { echo "::error::the window libraries are not installed"; exit 1; }
+      # `shell: bash` runs each step with `-eo pipefail`, so a failing cargo command fails its step through `| tee`.
       - name: Build the tests
         id: build
         if: matrix.targets
@@ -110,8 +112,10 @@ jobs:
         if: ${{ matrix.targets && !cancelled() && steps.build.outcome == 'success' }}
         run: |
           status=0
-          cargo nextest run --profile ci --locked ${{ matrix.targets }} --no-fail-fast 2>&1 | tee "$DIAGNOSTICS/tests-${{ matrix.suite }}.log" || status=$?
-          cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" 2>/dev/null || true
+          rm -f target/nextest/ci/junit.xml
+          # --no-tests=fail: a target filter that selects nothing fails instead of passing.
+          cargo nextest run --profile ci --locked ${{ matrix.targets }} --no-fail-fast --no-tests=fail 2>&1 | tee "$DIAGNOSTICS/tests-${{ matrix.suite }}.log" || status=$?
+          cp target/nextest/ci/junit.xml "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" 2>/dev/null || echo "::error::nextest wrote no JUnit file"
           exit "$status"
       - name: Doc tests
         id: doctests
@@ -127,8 +131,11 @@ jobs:
         env:
           TESTS_OUTCOME: ${{ steps.tests.outcome }}
           DOCTESTS_OUTCOME: ${{ steps.doctests.outcome }}
+        # Fails the job when the JUnit file (or the core's doc-test log) is missing, unreadable, empty or has a failure.
         run: |
-          python3 .github/ci/summarize-tests.py "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" "$DIAGNOSTICS/doc-tests.log" >> "$GITHUB_STEP_SUMMARY"
+          docs=()
+          if [[ ${{ matrix.suite }} == core ]]; then docs=(--doc-log "$DIAGNOSTICS/doc-tests.log"); fi
+          python3 .github/ci/summarize-tests.py --junit "$DIAGNOSTICS/junit-${{ matrix.suite }}.xml" "${docs[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Summarize Clippy
         if: ${{ !cancelled() && matrix.suite == 'clippy' }}
         env:
@@ -157,7 +164,12 @@ jobs:
         id: checkout
         with:
           fetch-depth: 2
+      - name: CI script tests
+        id: scripts
+        # The summarizer, the zero-test guard and the background install above: a broken one must not pass silently.
+        run: python3 -m unittest discover -s .github/ci -p 'test_*.py' -v
       - name: Collect diagnostic logs
+        if: ${{ !cancelled() }}
         uses: actions/download-artifact@v8
         with:
           pattern: workspace-logs-*
@@ -180,9 +192,15 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           LINUX_RESULT: ${{ needs.linux.result }}
+          SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
         run: |
+          # `needs.linux.result` is success only when every matrix job succeeded; failure, cancelled and skipped all fail here.
           if [[ $LINUX_RESULT != success ]]; then
             echo "::error::Linux core, GUI or Clippy checks concluded with $LINUX_RESULT. See the Linux jobs for details."
+            exit 1
+          fi
+          if [[ $SCRIPTS_OUTCOME != success ]]; then
+            echo "::error::the CI script tests concluded with $SCRIPTS_OUTCOME."
             exit 1
           fi
 
@@ -203,6 +221,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
+      # Windows runners have `python`, macOS ones only `python3`.
+      PYTHON: ${{ startsWith(matrix.os, 'windows') && 'python' || 'python3' }}
       # The smoke tests run for seconds, so the workspace crates are built unoptimised here: at Cargo.toml's opt-level 1 the
       # build took 245 s instead of 88-92 s. An environment variable, not --profile, so that the walkthrough's own
       # `cargo build` of the CLI uses it too.
@@ -232,11 +252,15 @@ jobs:
       - name: CLI smoke
         id: cli
         run: |
-          cargo test --locked --workspace --test integration cli::
+          cargo test --locked --workspace --test integration cli:: 2>&1 | tee target/smoke-cli.log
+          "$PYTHON" .github/ci/expect-tests.py target/smoke-cli.log --min 5
       - name: Headless GUI and CLI export walkthrough
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |
-          cargo test --locked -p putiacnc-gui walkthrough:: -- --nocapture
+          cargo test --locked -p putiacnc-gui walkthrough:: -- --nocapture 2>&1 | tee target/smoke-walkthrough.log
+          "$PYTHON" .github/ci/expect-tests.py target/smoke-walkthrough.log
       - name: App setup backup and restore regressions
         if: ${{ !cancelled() && matrix.os == 'windows-latest' }}
-        run: cargo test --locked --workspace --lib --bins backup::tests
+        run: |
+          cargo test --locked --workspace --lib --bins backup::tests 2>&1 | tee target/smoke-backup.log
+          "$PYTHON" .github/ci/expect-tests.py target/smoke-backup.log

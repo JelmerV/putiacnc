@@ -16,12 +16,31 @@ runs for the same PR or branch when a new one starts.
   nextest's profile `ci` ([`.config/nextest.toml`](../../.config/nextest.toml))
   runs every test in its own process, all binaries at once, stops a test
   still running after five minutes, and does not stop at the first failure.
-  Each test job's summary lists the counts per crate and its 15 slowest tests,
-  from nextest's JUnit file. Use the job logs or the **workspace-diagnostics**
-  artifact (`build-*.log`, `tests-*.log`, `junit-*.xml`, `doc-tests.log`,
-  `clippy.log`) for compiler errors, test failures and Clippy output.
+  Each test job's summary lists the counts per crate, the failed tests and
+  its 15 slowest tests, from nextest's JUnit file. The summary step
+  ([`summarize-tests.py`](summarize-tests.py)) also fails the job when the
+  JUnit file or the doc-test log is missing, unreadable or empty, so a run
+  whose results went missing cannot look green; nextest runs with
+  `--no-tests=fail`, so a target filter that selects nothing fails too. Use the
+  job logs or the **workspace-diagnostics** artifact (`build-*.log`,
+  `tests-*.log`, `junit-*.xml`, `doc-tests.log`, `clippy.log`, `apt-*.log`)
+  for compiler errors, test failures and Clippy output.
+- The GUI and Clippy jobs install the window libraries in the background
+  ([`linux-deps-background.sh`](linux-deps-background.sh)) while the
+  toolchain and cache are restored; the wait fails on an installer error
+  (with the end of its log) or after ten minutes, never hangs.
+- The `test` job also runs the tests of these scripts
+  ([`test_ci_scripts.py`](test_ci_scripts.py)):
+  `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
+- Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
+  test" in [AGENTS.md](../../AGENTS.md)): the core job's
+  `test_registration::every_integration_test_file_is_registered` fails and
+  names any file Cargo would otherwise skip.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
-  the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
+  the CLI integration suite, and runs the headless GUI TX-35 walkthrough. Each
+  of its filtered `cargo test` steps pipes its log through
+  [`expect-tests.py`](expect-tests.py), which fails when the filter ran no
+  test (Cargo passes on "0 passed"); the Extended fuzz steps do the same.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
   the full workspace suite. PRs limited to Markdown in `docs/`, `README.md`,
