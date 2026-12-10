@@ -17,6 +17,7 @@ commands. No G-code changes.
 | [5: slowest tests](phase-5-slow-tests.md) | the card audit split in four, the walkthrough no longer rebuilds the CLI | | nothing moved out of the PR checks | done |
 | [6: agent loop](phase-6-agent-loop.md) | `default-members`, `scripts/agent-setup.sh`, the commands and times in `AGENTS.md` | | measured on a fresh clone | done |
 | [7: Windows fixes](phase-7-windows-fixes.md) | a path compared as text, an `unused_mut`, a `needless_return` | | Windows-target Clippy passes | done |
+| [8: integration and hardening](phase-8-hardening.md) | `main` merged in (#95, #98, #96), unregistered test files fail, CI cannot pass with missing results, a config folder per GUI test | #97 | CI green on the final commit, same tests as `main` | done |
 
 ## Before and after
 
@@ -50,5 +51,6 @@ Nothing moved out of the PR checks: the sweeps (5,000 random projects, 3,000 hos
 
 ## Open problems carried forward
 
-- The first PR and push to `main` after this build cold (new cache keys); see [phase 4](phase-4-ci-jobs.md).
-- One unexplained local failure of `the_bottom_bars_fit_in_every_step` (see [phase 4](phase-4-ci-jobs.md), "Open problems").
+- The first push to `main` after the merge, and PRs until then, build cold (new cache keys); see [phase 8](phase-8-hardening.md).
+- `the_bottom_bars_fit_in_every_step`'s rare local failure was not reproduced; the test now waits for its toolpath and the GUI
+  tests no longer share a config folder (see [phase 8](phase-8-hardening.md)).

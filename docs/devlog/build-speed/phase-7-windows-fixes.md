@@ -1,6 +1,6 @@
 # Phase 7: Windows-only failures
 
-[Index](README.md) · previous: [Phase 6](phase-6-agent-loop.md)
+[Index](README.md) · previous: [Phase 6](phase-6-agent-loop.md) · next: [Phase 8](phase-8-hardening.md)
 
 Three small fixes, each its own commit, that made `cargo test` and `cargo clippy -- -D warnings` fail on Windows only. All three
 were checked from Linux with `cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets -- -D warnings` (with the
