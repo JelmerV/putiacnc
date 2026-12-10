@@ -1460,14 +1460,16 @@ mod scrub_tests {
         let ctx = egui::Context::default();
         let mut t = 0.0;
         let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };
-        for _ in 0..40 { frame(&mut app); if app.ui.v3.sim.is_some() && !app.ui.v3.catching_up && app.ui.v3.ver == app.tp.state.out_ver { break; } }
+        // The simulation advances in slices of wall-clock time per frame (`advance_for`), so a loaded machine needs more frames
+        // to catch up: draw until it has (the bound only turns a hang into a failure), never a fixed number of frames.
+        for _ in 0..2000 { frame(&mut app); if app.ui.v3.sim.is_some() && !app.ui.v3.catching_up && app.ui.v3.ver == app.tp.state.out_ver { break; } }
         let n = app.ui.v3.rp.moves.len();
         assert!(n > 20 && app.ui.v3.sim.as_ref().unwrap().done == n, "built to the end");
         let gen = app.ui.v3.gen;
         for frac in [0.6, 0.3, 0.55, 0.35] {
             let before = app.ui.v3.sim.as_ref().unwrap().replayed;
             app.ui.v3.t = app.ui.v3.total * frac;
-            for _ in 0..5 { frame(&mut app); }
+            for _ in 0..2000 { frame(&mut app); if !app.ui.v3.catching_up { break; } }
             let idx = app.ui.v3.cum.partition_point(|&c| c <= app.ui.v3.t + 1e-12);
             let sim = app.ui.v3.sim.as_ref().unwrap();
             assert_eq!(app.ui.v3.gen, gen, "the simulation is not made again");
