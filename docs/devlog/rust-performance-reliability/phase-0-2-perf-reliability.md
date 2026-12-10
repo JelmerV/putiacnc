@@ -203,3 +203,223 @@ All bottlenecks below live in restricted subsystems owned by active R2/R3/R4 or 
 | CLI smoke (`putia-gcode`) | `outside_holes.project.json`, `two_ops_toolchange.project.json`, `tx35_two_tools.project.json` (`--machine examples/machines/tx35`) | **PASS** (`557 lines / 2.1 min`, `479 lines / 8.5 min`, `306 lines / 1.0 min` with expected `2 arcs written as G2/G3` note; exit 0) |
 | 3D GUI screenshot verification | `scripts/shot.sh -w 1500x900 -e PUTIACNC_STEP=export -e PUTIACNC_PLAY=0.6 tests/data/outside_holes.project.json` (before vs after Opt 3) | **PASS** (exact `0` changed pixels across `1500×860` viewport) |
 | Native Windows / macOS smoke | GitHub Actions CI (`Build and smoke (windows)`) | Pending CI run on PR; macOS native smoke unavailable locally (`skipped`) |
+
+## 9. Merge-readiness hardening (final correctness and resource pass)
+
+Base: `main` at `873ab5b` (includes PR #98, merged into this branch as `46807e2` without conflicts). Commits:
+
+1. `61ad72c` — `fix(r5): bit-identical hit distances; independent reference and Parts pick tests`
+2. `6a7a365` — `perf(r5): bound replay's initial reservation and trim unused room` (superseded in part by 4)
+3. `c89a407` — `fix(r5): bound the 3D toolpath mesh cache to one entry; match pre-cache drawing`
+4. `e5f2cea` — `perf(r5): reserve a move per line again, trim when over an eighth is unused`
+
+No restricted file (CAM, domain, application interfaces) was touched: the changes are in `src/shapes/query.rs`, `src/replay.rs`,
+`gui/src/view3d.rs`, `tests/r5_properties.rs` and `examples/bench_r5.rs`.
+
+### 9.1 Numerical equivalence: one real difference found and fixed
+
+The old `naive_pick` oracle in `tests/r5_properties.rs` called the optimized `shapes::dist_to_loop` / `point_in_loop`, so a regression
+there changed the oracle too. It is replaced by a test-only `mod reference` holding verbatim copies of the pre-R5 (`4230f55`)
+`points`, `bbox`, `dist_to_loop`, `point_at_fraction`, `fraction_at`, `point_in_loop`, `touches_box`, `nearest_on_loop` and the unpruned
+`pick`.
+
+New tests:
+
+- `geometry_queries_match_pre_r5_reference_on_adversarial_corpus`: 66 loops, including repeated vertices, zero-length closing edges,
+  collinear runs, single points, two-point "closed" loops, all-coincident loops, both windings and coordinates up to 4e9 mm. Each loop
+  is probed at its vertices, its midpoints, points pushed off each edge along the normal (1e-9 mm to 1% of the span), bisector near-ties
+  and random points. Every query is compared **bit for bit**.
+- `shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries`: exact duplicates, equal-area interiors, shapes shifted by
+  one integer unit, and `tol` set to exactly the reference distance and to one ulp either side of it.
+
+**Finding:** the optimized `dist_to_loop` and `nearest_on_loop` returned `sqrt(min d²)`, where the pre-R5 code returned `min hypot(d)`.
+The two can differ in the last bit, so a probe exactly at the hit tolerance picked a different shape. Example: probe
+`[52.154…, 56.088…]`, tol `4.0074e-4`, PR head `Some(2)`, reference `Some(7)`. Both new tests fail on the PR head.
+
+**Fix (`MinHypot` in `query.rs`):** segments are still ranked by the squared distance, but `hypot` is evaluated only for a new best or
+a near-tie (within 1e-12 relative). This keeps the first segment with the smallest `hypot`, so distance, nearest point and tangent are
+identical to pre-R5, while the loop stays allocation-free and square-root-free. Median cost: `hittest_nearest_on_loop_5k` +5% against
+the PR head and −27% against main (table 9.5).
+
+The remaining queries (`point_in_loop`, `point_at_fraction`, `fraction_at`, `touches_box`) were already bit-identical for finite probes.
+One intended difference stays: a non-finite probe never picks. The pre-R5 code could pick one only with `tol = ∞`.
+
+### 9.2 Parts hit-testing coverage
+
+The old arrayed test assigned the array only to instance 0, which was also hidden, so no visible copy was ever probed. The new tests
+compare `parts::pick_feature` with the pre-R5 path (`expand::for_display` plus the reference `pick`). Each probes vertices, points
+`tol ± 1e-6` either side of every third edge, and random points:
+
+- `parts_pick_matches_reference_on_visible_mirrored_and_rotated_array_copies`: two **visible** originals of one live array, one plain
+  and one mirrored and turned 33°, with `mir_col_x` and `mir_row_y`. That gives at least 10 visible copies, mirrored and plain. Picking a
+  copy's own edge returns the **original** instance id and the Part's shape id; at least 10 copies are checked individually.
+- `parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic`: covers
+  - two identical overlapping instances: edge and interior ties go to the first in placement order, and swapping the order swaps the
+    result;
+  - a partly overlapping rotated neighbour;
+  - a hidden instance directly under a skipped one: the hidden one is never picked, the skipped but visible one is;
+  - a hidden shape and a shape on a hidden layer: never picked, and unhiding the layer makes its shape pickable in both implementations.
+- `parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning`: instances at positions and turns that make the 1/1000 mm rounding
+  move extreme vertices outward, e.g. `100.000_499_9` and `89.999_999_9°`. Each instance's rounded world extremes are approached along
+  each axis and diagonal at `0`, `tol`, `tol ± 1ulp` and `tol ± 1e-6`, for `tol ∈ {0, 1e-3, 0.4, 2}`. `shape_world` is also checked
+  bit for bit against the pre-R5 per-point `to_world` transform.
+
+All of these passed on the PR head: the AABB pruning, its 0.002 mm padding and the tie-breaking were already correct.
+
+### 9.3 3D toolpath mesh cache
+
+- **Retention:** the cache used one egui temp-memory id per Part, `("v3_toolpath_mesh", part)`. egui never evicts temp data, so every
+  separate stock piece viewed kept its mesh. It now uses **one** slot; the part is still in the key.
+- **Freeing:** the mesh is dropped when the simulation is rebuilt (`sync`). While the 3D view is closed, it is also dropped once the
+  output it showed is gone (new output, project replaced through `clear_on_load`, or output cleared). `prepare` only runs while the view
+  is closed (`main.rs`), so it never drops an on-screen mesh. If the output is unchanged, the mesh is kept across close and reopen.
+- **Key:** it now holds the visual inputs themselves (hover, skip, pen width and colour as vectors rather than 64-bit hashes, so no
+  collisions), plus egui's tessellation options and the font atlas discs. Checked inputs:
+  - generated output, project replacement and Part switch: `gen`, `part`
+  - camera: yaw, pitch, dist, target, ortho, back (FOV is a constant)
+  - viewport resize: the rect
+  - DPI: `ppp`
+  - theme: `dark`
+  - hover highlight, operation visibility (skip), toolpath and rapid overlays, pen width and colour
+  - simulation progress: `done`
+- **Two visual differences from the pre-cache drawing, found and fixed:**
+  1. **Pen dots:** the PR's tessellator had no prepared discs, so pen dots were tessellated as paths rather than the atlas discs egui
+     uses.
+  2. **Pen stroke in progress:** it was painted over every move instead of between the moves already drawn and the faint moves still to
+     come. The mesh is now split at `done`, only when that move is a pen cut.
+
+  Screenshot comparison (`scripts/shot.sh`, 1500×900, Export step, 3D area):
+
+  | Scene | pre-cache vs PR head | pre-cache vs final |
+  |---|---:|---:|
+  | `outside_holes`, play 0.6 | 0 px | 0 px |
+  | `hardware_pen_test`, play 0.53 (pen mid-stroke) | 1075 px | **0 px** |
+
+  The test `toolpath_3d_mesh_matches_the_per_frame_drawing_of_a_pen_replay` compares the mesh against a verbatim copy of the pre-cache
+  drawing loop for every play position, with hover, skip, dark theme and rapids off. Vertices and indices are identical.
+- **Feathering:** the threshold of 20,000 moves is kept as `FEATHER_MAX_MOVES`, matching the 2D canvas. For the 212k-move preview, a
+  feathered mesh is 33.6 MB, takes 53 ms to build and 3.5 ms per frame to copy; unfeathered it is 14.2 MB, 13 ms and 1.2 ms. A test
+  checks both sides of the threshold against the reference.
+- **Per-frame copy:** in epaint 0.27.2, `Shape::Mesh` owns its `Mesh`; there is no `Arc` variant. One memcpy per frame stays, documented
+  in the code: 14.2 MB, 1.22–1.26 ms. No custom renderer was added.
+- **Memory:** inlay job with 3 stock pieces (`toolpath_3d_mesh_memory_and_clone_cost`, release, ignored by default). Per-piece meshes
+  are 434,496 / 51,208 / 280,728 B. After visiting every piece, 1 entry is retained (434,496 B); per-part slots would retain 766,432 B.
+  Process memory around the job: VmRSS 346,316 → 355,796 kB, VmHWM 366,828 → 400,676 kB. The saving grows with the number and size of
+  the other pieces' meshes. With one slot, retention is bounded by the largest single mesh (14.2 MB at 212k moves).
+- **Frame time** (212k moves, release, alternating builds, 3 runs each): about the same as the PR head, within noise.
+
+  | Build | catching up (ms) | idle (ms) | playing 200× (ms) |
+  |---|---|---|---|
+  | PR head | 34.8 / 35.0 / 38.5 | 4.2 / 4.2 / 15.9 | 17.1 / 18.9 / 16.7 |
+  | final | 34.1 / 35.3 / 36.1 | 4.3 / 11.3 / 4.8 | 24.6 / 17.7 / 18.2 |
+
+  The idle outliers come from a loaded host and appear in both builds.
+
+Tests: `toolpath_3d_mesh_cache_reuses_on_idle_and_invalidates_on_view_change` is extended to orbit, pan, zoom, ortho, resize, DPI,
+theme, play position, solo/skip and the overlays, checking that one entry stays. New tests:
+`toolpath_3d_mesh_cache_keeps_one_entry_across_parts`, `toolpath_3d_mesh_is_dropped_when_the_project_is_replaced`,
+`toolpath_3d_mesh_key_changes_with_every_visual_input`, `toolpath_3d_mesh_matches_the_per_frame_drawing_of_a_pen_replay`,
+`toolpath_3d_mesh_feathers_up_to_20000_moves_only`.
+
+### 9.4 Replay allocation
+
+`replay()` reserved `moves` and `info` for every G-code line. The `Replay` is kept for as long as the preview shows it, so unused
+capacity was retained. `bench_r5` gains three replay workloads (arc-heavy, comment/setup-heavy, move-heavy) that report bytes used
+against bytes kept.
+
+**Strategy comparison** (interleaved, `bench_r5 --only heavy`, rounds × medians, ms):
+
+| Variant | move-heavy 520k | comment-heavy 500k | arc-heavy 40k |
+|---|---|---|---|
+| reservation capped at 65,536, trim at 1/4 or 1/8 (`6a7a365`) | 80.6, 89.9 / 87.5 | 83.2–83.8 | 47–50 |
+| reserve per line, trim at more than 1/8 unused (`e5f2cea`, kept) | 74.1 / 72.1 | — | — |
+| PR head | 72.4, 73.7 / 65.1 | — | — |
+
+The cap made the 520k-line move-heavy replay 20–30% slower, because the vectors are copied as they grow past the heap mmap threshold.
+Reserving a move per line costs no RSS for pages never written, and the final `trim` (`shrink_to_fit` when more than an eighth is
+unused) gives back the rest.
+
+| Replay program | used | kept: main | kept: PR head | kept: final |
+|---|---:|---:|---:|---:|
+| `replay_arc_heavy_40k_lines` | 66.6 MB | 67.1 MB | 81.9 MB | 66.6 MB |
+| `replay_comment_heavy_500k_lines` | 12.8 MB | 16.8 MB | 64.0 MB | **12.8 MB** |
+| `replay_move_heavy_520k_lines` | 64.0 MB | 67.1 MB | 66.6 MB | 66.6 MB |
+
+Unit test: `replay::tests::replay_keeps_little_unused_room_for_any_program_shape`. `verify` and `replay` remain independent;
+`tests/independence.rs` passes.
+
+### 9.5 Wall-clock assertions
+
+The 50 ms pre-cancel limit and the 2 s SVG, DXF and mid-flight-cancel limits in `tests/r5_properties.rs` were flaky on loaded
+debug runners. They are replaced by one `RUNAWAY = 30 s` watchdog, which still fails an unbounded loop. Cancellation latency stays
+measured by `bench_baseline`'s cancellation scenario. The hostile-input cases themselves are unchanged.
+
+### 9.6 Benchmarks: main vs PR head vs final
+
+All three are `--release` builds of the same harness (the final `examples/bench_r5.rs` copied into worktrees of `873ab5b` and `46807e2`)
+on a shared 4-core cloud host. A sequential full run swung by up to ±50% on workloads whose code did not change, so the workloads
+these changes touch were rerun **interleaved**: 5 rounds of main, PR head and final, 5 runs each. The table gives the median of the
+round medians:
+
+| Workload (median of 5 interleaved rounds × 5 runs, ms) | main `873ab5b` | PR head `46807e2` | final | final vs main | final vs PR head |
+|---|---:|---:|---:|---:|---:|
+| `expand_cutting_100inst_10x10` | 0.853 | 0.820 | 0.761 | -10.8% | -7.2% |
+| `expand_display_100inst_10x10` | 0.913 | 0.761 | 0.747 | -18.2% | -1.8% |
+| `hittest_inside_box_50x5k` | 26.005 | 27.247 | 24.928 | -4.1% | -8.5% |
+| `hittest_nearest_on_loop_5k` | 5.371 | 3.749 | 3.938 | -26.7% | +5.0% |
+| `hittest_pick_50x5k` | 272.271 | 43.109 | 41.932 | -84.6% | -2.7% |
+| `hittest_touches_box_50x5k` | 26.784 | 25.346 | 24.961 | -6.8% | -1.5% |
+| `parts_bbox_100inst` | 7.188 | 5.852 | 5.684 | -20.9% | -2.9% |
+| `parts_pick_instance_50x100` | 83.982 | 0.623 | 0.644 | -99.2% | +3.4% |
+| `replay_520k_lines` | 124.529 | 72.849 | 74.668 | -40.0% | +2.5% |
+| `replay_arc_heavy_40k_lines` | 54.659 | 46.578 | 47.458 | -13.2% | +1.9% |
+| `replay_comment_heavy_500k_lines` | 104.939 | 81.476 | 73.009 | -30.4% | -10.4% |
+| `replay_move_heavy_520k_lines` | 134.726 | 71.369 | 74.421 | -44.8% | +4.3% |
+| `replay_oval` | 7.064 | 3.215 | 3.354 | -52.5% | +4.3% |
+| `verify_crosscheck_520k_lines` | 137.944 | 76.755 | 82.175 | -40.4% | +7.1% |
+| `verify_crosscheck_oval` | 8.917 | 4.712 | 4.724 | -47.0% | +0.3% |
+
+`verify_crosscheck_*` and `expand_*` have no code change between PR head and final; their ±7% is the build-to-build and noise floor.
+Every R5 improvement over main is kept: hit-testing −85% / −99%, verify+crosscheck −40% to −47%, replay −40% to −53%.
+
+`bench_r5` (all 30 workloads): **every checksum is identical** across main, PR head and final. Peak RSS (VmHWM):
+303,928 / 314,988 / 316,116 KiB.
+
+`bench_baseline` (`--runs 3`): the G-code SHA-256 of all 7 fixtures is identical across the three builds.
+
+| Fixture | G-code SHA-256 (all three) | warm main / PR / final (ms) | readback main / PR / final (ms) |
+|---|---|---:|---:|
+| `small-cli` | `ccbb9365f53e` identical | 0.92 / 0.54 / 0.76 | 0.41 / 0.16 / 0.23 |
+| `mixed-toolchange` | `1abd65420584` identical | 0.67 / 0.37 / 0.34 | 0.35 / 0.12 / 0.11 |
+| `tx35-atc` | `1cb4ec631367` identical | 1.08 / 0.54 / 0.66 | 0.23 / 0.09 / 0.11 |
+| `complex-vcarve` | `b2a68b2b5c3c` identical | 46.06 / 44.73 / 35.96 | 21.49 / 11.43 / 11.14 |
+| `large-relief` | `f1a21912d5d6` identical | 10.01 / 6.67 / 8.24 | 5.22 / 1.63 / 1.94 |
+| `array-parts-expand` | `7226474c42bf` identical | 24.55 / 27.59 / 17.47 | 15.54 / 8.78 / 4.84 |
+| `grid-5k-shapes` | `260639c8844d` identical | 628.70 / 519.02 / 593.23 | — / — / — |
+
+Peak RSS (`bench_baseline`, VmHWM): 295,104 / 296,864 / 292,512 KiB (main / PR head / final). Warm and readback timings come from a sequential run on the noisy host and are indicative only.
+
+### 9.7 Verification at ``e5f2cea1b30d2647c82821dff4fbdc5c32f42ac6``
+
+Code tested at `e5f2cea1b30d2647c82821dff4fbdc5c32f42ac6`, which is PR #96 with main `873ab5b` merged and the four commits above. The
+devlog commit on top changes only documentation and JSON.
+
+| Gate | Command | Result |
+|---|---|---|
+| Unit and binary tests | `cargo test --locked --workspace --lib --bins --no-fail-fast` | **PASS**: 1,136 passed, 0 failed, 7 ignored |
+| Clippy | `cargo clippy --locked --workspace --all-targets -- -D warnings` | **PASS**: 0 warnings |
+| Integration tests | `cargo test --locked --workspace --test '*' --no-fail-fast` | **PASS**: 64 suites, 388 passed, 0 failed, 10 ignored (includes `golden`, `independence`, `r5_properties`, `replay`, `verify_programs`, `tx35`, `hostile`) |
+| Doc tests | `cargo test --locked --workspace --doc` | **PASS** |
+| Golden and reference immutability | `git diff origin/main -- tests/data tests/golden` | **PASS**: empty |
+| CLI equivalence | `putia-gcode` built from main `873ab5b` and from the final build, on all 17 `tests/data/*.project.json` and `examples/projects/*.json`, plus `tx35_two_tools` with `--machine examples/machines/tx35` | **PASS**: G-code, stdout/stderr (`note:` lines) and exit codes are byte-identical |
+| Independence | `tests/independence.rs` | **PASS**: `verify` and `replay` share no code with `toolpath` or `post` |
+| Visual (3D) | `scripts/shot.sh -w 1500x900 -e PUTIACNC_STEP=export -e PUTIACNC_PLAY=…`, pre-cache vs final | **PASS**: 0 px difference in the 3D area for `outside_holes` and for a pen job mid-stroke |
+| Formatting | `rustfmt --check` on `src/shapes/query.rs`, `tests/r5_properties.rs`, `examples/bench_r5.rs` | **PASS**. `view3d.rs` and `replay.rs` were never rustfmt-clean; only their new code follows rustfmt. |
+| GUI memory | `toolpath_3d_mesh_memory_and_clone_cost` (release, `--ignored`) | Retention is bounded to one mesh; numbers in 9.3 |
+
+**Known flaky test, not touched by this PR:** `scrub_tests::scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock` failed
+once under heavy CPU load (it advances the simulation with a per-frame time budget). It passed on 4 reruns and in the gate run above.
+
+JSON artifacts from these runs: `merge-workloads-{main,pr,final}.json` (`bench_r5`) and `merge-pipeline-{main,pr,final}.json`
+(`bench_baseline`).
+

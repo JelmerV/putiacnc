@@ -10,4 +10,8 @@ Status: **R5.0 done, independent R5.1 lanes done, independent R5.2 property/host
   - [R5 candidate pipeline metrics (`a9190bf`)](candidate-pipeline.json)
   - [R5.0 workload baseline (`846bd72`)](baseline-workloads.json)
   - [R5 candidate workload metrics (`a9190bf`)](candidate-workloads.json)
+- Merge-readiness pass (section 9 of the report): a bit-identical hit-distance fix, an independent reference oracle and Parts pick
+  coverage, a 3D mesh cache bounded to one entry and matching the pre-cache drawing, and replay capacity trimming. Tested at `e5f2cea`.
+  - [`bench_r5`: main / PR head / final](merge-workloads-final.json) ([main](merge-workloads-main.json), [PR head](merge-workloads-pr.json))
+  - [`bench_baseline`: main / PR head / final](merge-pipeline-final.json) ([main](merge-pipeline-main.json), [PR head](merge-pipeline-pr.json))
 - [Modernization program](../rust-modernization/spec.md)
