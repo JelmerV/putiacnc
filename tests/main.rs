@@ -1,6 +1,9 @@
 //! The integration tests as one test binary: linking one executable instead of one per file is most of the time
 //! `cargo test` spends on them. Each file in `tests/` is a module here; run one with `cargo test --test integration <file>::`.
 //! `tests/i18n.rs` is its own test binary (see `Cargo.toml`): it changes the language of the whole process.
+//!
+//! `Cargo.toml` sets `autotests = false`, so a new file in `tests/` runs only once it is listed below (sorted).
+//! `test_registration::every_integration_test_file_is_registered` fails, naming the file, when one is missing.
 
 mod common;
 
@@ -58,6 +61,7 @@ mod spindle;
 mod split;
 mod start_points;
 mod tabs;
+mod test_registration;
 mod timing;
 mod tool_rack;
 mod trochoidal;
