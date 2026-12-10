@@ -306,7 +306,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
             ui.add_space(2.0);
             ui.weak(tr("\"added\" marks libraries you already have."));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PutiaCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PatioCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
         }));
     if pick.is_some() {
         close = true;

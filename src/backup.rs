@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// The `app` of the manifest: the file is a PutiaCNC setup backup.
+/// The `app` of the manifest: the file is a PatioCNC setup backup.
 pub const APP: &str = "patiocnc-setup";
 /// The format version this build writes and reads.
 pub const V: u32 = 1;
@@ -82,10 +82,10 @@ impl Manifest {
         })?;
         // compat(L-PUTIA-06): a PutiaCNC setup backup restores like one of PatioCNC's
         if crate::legacy::current_tag(&m.app) != APP {
-            return Err(tr("This is not a PutiaCNC setup backup.").into());
+            return Err(tr("This is not a PatioCNC setup backup.").into());
         }
         if m.v > V {
-            return Err(tr("This setup backup is from a newer version of PutiaCNC.").into());
+            return Err(tr("This setup backup is from a newer version of PatioCNC.").into());
         }
         Ok(m)
     }
@@ -222,7 +222,7 @@ impl Bundle {
         }
         Manifest::parse(
             self.get(MANIFEST)
-                .ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?,
+                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?,
         )?;
         if PARTS.iter().all(|part| !self.includes(part)) {
             return Err("The setup backup contains no configuration components.".into());
@@ -666,7 +666,7 @@ fn finish_rollback(config: &Path, journal: &Path, interrupted: bool) -> Result<P
 }
 
 fn recovery_error(journal: &Path, error: &str) -> String {
-    format!("Could not recover the previous setup: {error}. Keep {} and close other PutiaCNC windows. Resolve the filesystem error and restart PutiaCNC to retry.",
+    format!("Could not recover the previous setup: {error}. Keep {} and close other PatioCNC windows. Resolve the filesystem error and restart PatioCNC to retry.",
         journal.display())
 }
 
@@ -694,7 +694,7 @@ pub fn recover(config: &Path) -> Result<Option<PathBuf>, String> {
 pub fn ensure_ready(config: &Path) -> Result<(), String> {
     let journal = config.join(JOURNAL);
     if metadata(&journal)?.is_some() {
-        return Err(format!("Setup restoration is pending in {}. Close other PutiaCNC windows and restart to recover.", journal.display()));
+        return Err(format!("Setup restoration is pending in {}. Close other PatioCNC windows and restart to recover.", journal.display()));
     }
     Ok(())
 }

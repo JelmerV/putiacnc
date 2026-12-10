@@ -264,7 +264,7 @@ impl App {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
             let mut dlg = rfd::FileDialog::new()
-                .add_filter(tr("PutiaCNC project"), PROJECT_EXTENSIONS)
+                .add_filter(tr("PatioCNC project"), PROJECT_EXTENSIONS)
                 .add_filter(tr("All files"), &["*"]);
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);
@@ -285,7 +285,7 @@ impl App {
         };
         self.spawn_dialog(DlgKind::SaveAs, move || {
             let mut dlg = rfd::FileDialog::new()
-                .add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION])
+                .add_filter(tr("PatioCNC project"), &[PROJECT_EXTENSION])
                 .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
             if let Some(d) = dir {
                 dlg = dlg.set_directory(d);

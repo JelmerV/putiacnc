@@ -23,7 +23,7 @@ pub const TITLES: [&str; 8] = [
     n_("Feed set on the first line (mm/min): the controller has a feed before the first move"),
 ];
 
-/// The hover help of a setting: PutiaCNC's words for the settings it reads itself, the title and the default for a post's own.
+/// The hover help of a setting: PatioCNC's words for the settings it reads itself, the title and the default for a post's own.
 pub fn help(key: &str, title: &str, default: &PropValue) -> String {
     match key {
         post::LINE_NUMBERS => tr("Number the G-code lines (N10, N20…), for controllers that want them").into(),
@@ -207,7 +207,7 @@ fn act(app: &mut App, id: &str, a: &str) {
             }
             match app.libs.mach_store.folder_of(id) {
                 Some(d) => { let _ = std::fs::create_dir_all(&d); let _ = open::that_detached(d); }
-                None => app.libs.mach_msg = tr("PutiaCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into(),
+                None => app.libs.mach_msg = tr("PatioCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into(),
             }
             return;
         }

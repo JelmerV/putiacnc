@@ -108,7 +108,7 @@ impl Store {
     /// The name of a machine's folder, giving it one first (a `save`) when it has none yet.
     fn folder_for(&mut self, ms: &mut Machines, id: &str) -> Result<(PathBuf, String), String> {
         if self.root.is_none() {
-            return Err(tr("PutiaCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into());
+            return Err(tr("PatioCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into());
         }
         if !self.folders.contains_key(id) {
             self.save(ms)?;

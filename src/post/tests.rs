@@ -1318,7 +1318,7 @@ fn every_load_error_names_the_file_the_line_and_the_fix() {
     assert_eq!(e.line, Some(2));
     assert!(
         e.message
-            .contains("format_version 2 is not one this PutiaCNC reads"),
+            .contains("format_version 2 is not one this PatioCNC reads"),
         "the version first, before the unknown key: {e}"
     );
     // syntax, unknown keys and sections, wrong types
@@ -2352,7 +2352,7 @@ fn the_names_putiacnc_reads_must_have_their_type() {
         assert_eq!(e.line, Some(5), "{key}");
         assert!(
             e.message.contains(&format!(
-                "property `{key}`: PutiaCNC reads this name itself"
+                "property `{key}`: PatioCNC reads this name itself"
             )),
             "{e}"
         );

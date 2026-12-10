@@ -3,7 +3,7 @@ use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 
 /// This fork's repository (there is no project page yet: the repository stands in for it).
-const REPO_URL: &str = "https://github.com/JelmerV/putiacnc";
+const REPO_URL: &str = "https://github.com/JelmerV/patiocnc";
 /// The upstream project this is a fork of, credited in the window.
 const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/putiacnc-256.png");
@@ -163,7 +163,7 @@ pub fn version_info(ctx: &egui::Context, gl: &str) -> String {
         .unwrap_or_else(|| "unknown".into());
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let mut out = format!(
-        "PutiaCNC {} ({} {}, {} build)\n",
+        "PatioCNC {} ({} {}, {} build)\n",
         crate::update::CURRENT,
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -237,10 +237,10 @@ pub fn window(
         *icon = icon_texture(ctx);
     }
     let mut close = false;
-    egui::Window::new("About PutiaCNC").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "About PutiaCNC", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
+    egui::Window::new("About PatioCNC").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
+        .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "About PatioCNC", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(500.0);
-        if crate::csd::dialog_header(ui, tr("About PutiaCNC"), true) { close = true; }
+        if crate::csd::dialog_header(ui, tr("About PatioCNC"), true) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         ui.add_space(10.0);
         let head = ui.horizontal(|ui| {
@@ -248,7 +248,7 @@ pub fn window(
             if let Some(t) = icon.as_ref() { ui.image((t.id(), egui::vec2(64.0, 64.0))); }
             ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("PutiaCNC").size(22.0).strong());
+                ui.label(egui::RichText::new("PatioCNC").size(22.0).strong());
                 ui.label(tr_f("Version {v}", &[("v", &crate::update::CURRENT)]));
                 ui.weak(tr("A CNC toolpath studio for GRBL and Mach3 / LinuxCNC machines."));
             });
@@ -273,7 +273,7 @@ pub fn window(
         });
         ui.add_space(8.0);
         egui::CollapsingHeader::new(egui::RichText::new(tr("Notices")).small().weak()).default_open(false).show(ui, |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PutiaCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap(true));
             ui.add_space(4.0);
             ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap(true));
         });
@@ -302,13 +302,14 @@ mod tests {
         assert!(
             UPSTREAM_URL.ends_with("github.com/tonyrh/putiacnc") && !REPO_URL.contains("tonyrh")
         );
+        assert_eq!(REPO_URL, "https://github.com/JelmerV/patiocnc");
     }
 
     #[test]
     fn version_info_names_the_system_and_leaves_out_who_and_where() {
         let t = version_info(&egui::Context::default(), "Test GPU (OpenGL 4.6)");
         for want in [
-            "PutiaCNC ",
+            "PatioCNC ",
             "System: ",
             "CPU: ",
             "Window: ",
@@ -336,20 +337,20 @@ mod home_tests {
     #[test]
     fn home_becomes_a_tilde() {
         assert_eq!(
-            hide_home("/home/anna/.config/putiacnc", Some("/home/anna")),
-            "~/.config/putiacnc"
+            hide_home("/home/anna/.config/patiocnc", Some("/home/anna")),
+            "~/.config/patiocnc"
         );
         assert_eq!(
-            hide_home("/home/anna/.config/putiacnc", Some("/home/anna/")),
-            "~/.config/putiacnc"
+            hide_home("/home/anna/.config/patiocnc", Some("/home/anna/")),
+            "~/.config/patiocnc"
         );
         assert_eq!(hide_home("/home/anna", Some("/home/anna")), "~");
         assert_eq!(
             hide_home(
-                "C:\\Users\\Anna\\AppData\\putiacnc",
+                "C:\\Users\\Anna\\AppData\\patiocnc",
                 Some("C:\\Users\\Anna")
             ),
-            "~\\AppData\\putiacnc"
+            "~\\AppData\\patiocnc"
         );
     }
 
@@ -360,10 +361,10 @@ mod home_tests {
             "/home/annabel/x"
         );
         assert_eq!(
-            hide_home("/etc/putiacnc", Some("/home/anna")),
-            "/etc/putiacnc"
+            hide_home("/etc/patiocnc", Some("/home/anna")),
+            "/etc/patiocnc"
         );
-        assert_eq!(hide_home("/etc/putiacnc", None), "/etc/putiacnc");
-        assert_eq!(hide_home("/etc/putiacnc", Some("")), "/etc/putiacnc");
+        assert_eq!(hide_home("/etc/patiocnc", None), "/etc/patiocnc");
+        assert_eq!(hide_home("/etc/patiocnc", Some("")), "/etc/patiocnc");
     }
 }

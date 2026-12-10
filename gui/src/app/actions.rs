@@ -508,7 +508,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
     act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
-    act!(About, n_("About PutiaCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
+    act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
 ];
 
 /// The action `id`.

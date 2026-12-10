@@ -96,7 +96,7 @@ pub fn file_list(
 
 /// The work coordinate system the program runs in (G54 to G59): the drop-down at the top of the G-code tab, a setting of the job. Returns `true` when changed.
 pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
-    const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PutiaCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
+    const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PatioCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
     // a controller with one fixed system (Marlin) has nothing to choose
     let (n, cur) = (doc.data().wcs_count(), doc.data().wcs_name());
     if n <= 1 {

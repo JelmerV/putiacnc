@@ -1,6 +1,6 @@
 // no console window behind the app on Windows release builds
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! PutiaCNC desktop GUI: 2D editor, operations, G-code and time estimate.
+//! PatioCNC desktop GUI: 2D editor, operations, G-code and time estimate.
 // Style lints that do not suit this code: geometry loops index several arrays by one counter (clearer than zips), and drawing/toolpath helpers take many plain parameters. Rewriting them would only risk changing the G-code.
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
@@ -137,7 +137,7 @@ fn main() -> eframe::Result<()> {
         Err(error) => {
             eprintln!("{error}");
             rfd::MessageDialog::new()
-                .set_title("PutiaCNC")
+                .set_title("PatioCNC")
                 .set_description(&error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -152,7 +152,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(start_size(&saved, scenes.win))
         .with_min_inner_size([MIN_W, MIN_H])
-        .with_title("PutiaCNC")
+        .with_title("PatioCNC")
         // the app id is the desktop file's name (packaging/), so Wayland desktops find its icon; it differs from upstream PutiaCNC's
         .with_app_id(APP_ID)
         .with_decorations(false)
@@ -180,7 +180,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "PutiaCNC",
+        "PatioCNC",
         opts,
         Box::new(move |cc| {
             let mut app = App::with(arg, &scenes);
@@ -622,7 +622,7 @@ impl App {
         }
 
         let title = format!(
-            "{}{} - PutiaCNC",
+            "{}{} - PatioCNC",
             self.file_name(),
             if self.doc.dirty() { " *" } else { "" }
         );

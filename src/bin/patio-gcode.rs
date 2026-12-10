@@ -1,4 +1,4 @@
-//! `patio-gcode`: a PutiaCNC project written as G-code with its machine's post, from the command line; and `--check-post`, which lints
+//! `patio-gcode`: a PatioCNC project written as G-code with its machine's post, from the command line; and `--check-post`, which lints
 //! a post package and prints the test program it writes. Errors go to stderr with exit code 1 (2 for a wrong command line), and no
 //! file is written then.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
@@ -11,7 +11,7 @@ const USAGE: &str = "\
 Usage: patio-gcode <project.json> [--machine <folder>] [--imperial] [-o <out>]
        patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
 
-Writes a PutiaCNC project as G-code with its machine's post: the built-in the project's machine names, or the machine's own post
+Writes a PatioCNC project (or a PutiaCNC one) as G-code with its machine's post: the built-in the project's machine names, or the machine's own post
 (carried in the project). --machine uses the machine in that folder (machine.json, and post.toml for a post of its own) instead of
 the project's. -o out.nc writes the file (without an extension, the post's: out -> out.nc); without -o the G-code goes to stdout.
 A project with inlay plugs on a separate piece writes one file per piece (out.nc, out-plug.nc).

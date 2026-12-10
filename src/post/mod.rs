@@ -88,7 +88,7 @@ pub trait Post: Send + Sync {
 
 /// The message for an inch program asked of a post that writes millimetres only.
 pub fn inch_refused(post: &dyn Post, machine: &Machine) -> String {
-    format!("{}: its post \"{}\" writes millimetres only (PutiaCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
+    format!("{}: its post \"{}\" writes millimetres only (PatioCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
              (patio-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
 }
 

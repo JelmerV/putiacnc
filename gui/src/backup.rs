@@ -71,7 +71,7 @@ impl Summary {
             .collect();
         Summary {
             made: format!(
-                "{}, PutiaCNC {}",
+                "{}, PatioCNC {}",
                 when(manifest.created),
                 manifest.app_version
             ),
@@ -232,7 +232,7 @@ impl App {
             settings(&bundle)?;
             let manifest = bundle
                 .manifest()
-                .ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?;
+                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
             let summary = Summary::of(&bundle, &manifest);
             Ok((bundle, summary))
         });

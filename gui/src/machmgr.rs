@@ -577,7 +577,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
                         });
                     }
                 }).response.on_hover_text(tr("A ready-made machine with the maker's published figures"));
-                if ui.button(tr("From a file…")).on_hover_text(tr("A machine exported from PutiaCNC")).clicked() {
+                if ui.button(tr("From a file…")).on_hover_text(tr("A machine exported from PatioCNC (or PutiaCNC)")).clicked() {
                     app.import_machine_dialog();
                     ui.close_menu();
                 }

@@ -219,7 +219,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 .piece{page-break-inside:avoid}
 @media print{body{padding:0}@page{margin:14mm}h2{page-break-after:avoid}tr,li{page-break-inside:avoid}}
 </style></head><body>";
-    h += &format!("<h1>{}</h1><div class=\"sub\">{} &middot; <span id=\"d\"></span> &middot; PutiaCNC {}</div><script>try{{document.getElementById('d').textContent=new Date().toLocaleDateString(undefined,{{dateStyle:'long'}})}}catch(e){{}}</script>", esc(name), esc(tr("Setup sheet")), esc(&info.version));
+    h += &format!("<h1>{}</h1><div class=\"sub\">{} &middot; <span id=\"d\"></span> &middot; PatioCNC {}</div><script>try{{document.getElementById('d').textContent=new Date().toLocaleDateString(undefined,{{dateStyle:'long'}})}}catch(e){{}}</script>", esc(name), esc(tr("Setup sheet")), esc(&info.version));
 
     // the job in numbers, beside the picture of the stock
     h += &format!("<h2>{}</h2><div class=\"top\"><dl>", esc(tr("The job")));
@@ -447,7 +447,7 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
             esc(data.notes.trim())
         );
     }
-    h += &format!("<div class=\"foot\">{}</div></body></html>", esc(tr("Made by PutiaCNC. Check the toolpath on screen and run an air cut first on a new setup.")));
+    h += &format!("<div class=\"foot\">{}</div></body></html>", esc(tr("Made by PatioCNC. Check the toolpath on screen and run an air cut first on a new setup.")));
     h
 }
 
@@ -515,7 +515,7 @@ mod tests {
             !s.contains("<b>note</b>") && !s.contains("My <job>"),
             "text is not escaped"
         );
-        assert!(s.contains("PutiaCNC 0.4.3"));
+        assert!(s.contains("PatioCNC 0.4.3"));
     }
 
     #[test]

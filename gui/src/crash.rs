@@ -28,7 +28,7 @@ pub fn format_report(thread: &str, main: bool, msg: &str, place: &str, backtrace
         " (worker thread)"
     };
     format!(
-        "PutiaCNC crash report\n\
+        "PatioCNC crash report\n\
          Version: {}\n\
          OS: {} ({})\n\
          Timestamp (UTC unix): {}\n\
@@ -83,7 +83,7 @@ pub fn record_worker_start_failure(name: &str, err: &std::io::Error) {
     if let Some(dir) = REPORT_DIR.get() {
         let _ = record_worker_start_failure_in(dir, name, err);
     }
-    eprintln!("PutiaCNC: could not start the \"{name}\" worker thread: {err}");
+    eprintln!("PatioCNC: could not start the \"{name}\" worker thread: {err}");
 }
 
 /// The testable half of [`record_worker_start_failure`]: writes the report into `dir` and leaves no startup marker
@@ -178,7 +178,7 @@ pub fn bar(ui: &mut egui::Ui, crash_report: &mut Option<PathBuf>, dark: bool) {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(tr_f(
-                        "PutiaCNC closed unexpectedly last time. A crash report ({file}) was saved.",
+                        "PatioCNC closed unexpectedly last time. A crash report ({file}) was saved.",
                         &[("file", &file)],
                     ))
                     .color(col),

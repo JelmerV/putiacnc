@@ -192,7 +192,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if ui.button(tr("Export…")).tip(tr("Write your settings, tool libraries and machines into one file, to keep a copy or to move to another computer")).clicked() {
                     app.export_setup_dialog();
                 }
-                if ui.button(tr("Import…")).tip(tr("Restore your settings, tool libraries and machines from a file written by PutiaCNC")).clicked() {
+                if ui.button(tr("Import…")).tip(tr("Restore your settings, tool libraries and machines from a file written by PatioCNC (or PutiaCNC)")).clicked() {
                     app.import_setup_dialog();
                 }
             });
@@ -202,7 +202,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             egui::Grid::new("pref_updates").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("");
                 let mut auto = app.ui.updater.auto;
-                crate::widgets::check(ui, &mut auto, tr("Check for updates when PutiaCNC starts")).tip(tr("Asks GitHub for the latest release once, when the program starts. Nothing else is sent."));
+                crate::widgets::check(ui, &mut auto, tr("Check for updates when PatioCNC starts")).tip(tr("Asks GitHub for the latest release once, when the program starts. Nothing else is sent."));
                 if auto != app.ui.updater.auto { app.ui.updater.auto = auto; crate::prefs::modify(|s| s.update_check = auto); }
                 ui.end_row();
                 ui.label("");

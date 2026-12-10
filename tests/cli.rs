@@ -593,7 +593,7 @@ fn an_old_project_says_so_and_writes_nothing_until_a_machine_is_given() {
     assert_eq!(o.status.code(), Some(1), "{e}");
     assert!(e.contains("note: This project was made with an older version of PutiaCNC: choose its machine again"), "{e}");
     assert!(
-        e.contains("error: ") && e.contains("its post \"mach\" is not a post of this PutiaCNC"),
+        e.contains("error: ") && e.contains("its post \"mach\" is not a post of this PatioCNC"),
         "{e}"
     );
     assert!(!out.exists(), "nothing written");

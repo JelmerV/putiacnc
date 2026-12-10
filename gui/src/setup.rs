@@ -435,7 +435,7 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
     p.text(
         rect.min + egui::vec2(28.0, 104.0),
         egui::Align2::LEFT_TOP,
-        "PutiaCNC",
+        "PatioCNC",
         egui::FontId::proportional(26.0),
         white,
     );

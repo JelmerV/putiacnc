@@ -488,7 +488,7 @@ mod tests {
         // no G-code: the error names the value, never a silent GRBL
         let e = crate::generate(&f.data, crate::Units::Metric).unwrap_err();
         assert!(
-            e.contains("its post \"mach\" is not a post of this PutiaCNC")
+            e.contains("its post \"mach\" is not a post of this PatioCNC")
                 && e.contains("choose the machine again"),
             "{e}"
         );
@@ -522,7 +522,7 @@ mod tests {
         assert!(old_machine_note(&grbl).is_some());
         assert!(crate::generate(&grbl, crate::Units::Metric)
             .unwrap_err()
-            .contains("its post \"\" is not a post of this PutiaCNC"));
+            .contains("its post \"\" is not a post of this PatioCNC"));
     }
 
     #[test]

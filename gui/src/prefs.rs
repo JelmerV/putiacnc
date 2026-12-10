@@ -127,7 +127,7 @@ pub fn read_config<T>(
         Err(e) => {
             let file = e.file.display().to_string();
             let msg = match &e.kept {
-                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PutiaCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
+                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PatioCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
                 None => tr_f("{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.", &[("file", &file), ("e", &e.error)]),
             };
             if let Ok(mut n) = NOTES.lock() {
