@@ -19,6 +19,7 @@ use super::evidence::StockEvidence;
 use super::obstacles::{MachineKnowledge, ObstacleChecker, RetractHazard};
 use super::traversed::MAX_BACKTRACK_LEN_MM;
 use super::{dist2_xy, Z_CLEAR_MARGIN};
+use crate::i18n::tr_f;
 use crate::model::Tool;
 use crate::toolpath::oppath::MoveKind;
 use crate::toolpath::strategy::vcarve::medial::Boundary;
@@ -73,8 +74,6 @@ pub(in crate::toolpath::strategy::vcarve) struct TransitionFailure {
 
 impl std::fmt::Display for TransitionFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use super::obstacles::ConfigViolation;
-        use crate::i18n::tr_f;
         let n2 = |v: f64| format!("{v:.2}");
         let at = tr_f(
             "no safe move between V-carve cuts from X{x0} Y{y0} to X{x1} Y{y1}",
@@ -85,31 +84,7 @@ impl std::fmt::Display for TransitionFailure {
                 ("y1", &n2(self.to[1])),
             ],
         );
-        let why = match self.hazard {
-            RetractHazard::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => tr_f(
-                "stock thickness plus safe Z needs {needed} mm of Z travel, the machine has {travel} mm",
-                &[("needed", &n2(needed)), ("travel", &n2(travel))],
-            ),
-            RetractHazard::Config(ConfigViolation::SafeZBelowStock { sz, z0 }) => tr_f(
-                "safe Z ({sz} mm) is below the stock top ({z0} mm)",
-                &[("sz", &n2(sz)), ("z0", &n2(z0))],
-            ),
-            RetractHazard::OutsideTravel { x, y } => {
-                tr_f("X{x} Y{y} is outside the machine's travel", &[("x", &n2(x)), ("y", &n2(y))])
-            }
-            RetractHazard::ClampCutter { clamp } => {
-                tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
-            }
-            RetractHazard::ClampHolder { clamp } => {
-                tr_f("the tool holder runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
-            }
-            RetractHazard::InsufficientStickout { stick, depth } => tr_f(
-                "the tool sticks out {stick} mm below its holder but must plunge {depth} mm into the stock",
-                &[("stick", &n2(stick)), ("depth", &n2(depth))],
-            ),
-            RetractHazard::NonFinite => tr_f("a coordinate is not a number", &[]),
-        };
-        write!(f, "{at}: {why}")
+        write!(f, "{at}: {}", self.hazard)
     }
 }
 

@@ -580,6 +580,37 @@ mod tests {
             matches!(e.hazard, RetractHazard::ClampCutter { clamp: 0 }),
             "{e:?}"
         );
+
+        // A malformed clamp must not suppress collision checks against a later, valid clamp.
+        let mut d_malformed = d.clone();
+        d_malformed.clamps.push(Clamp {
+            x: f64::NAN,
+            y: 0.0,
+            w: 5.0,
+            h: 120.0,
+            height: 20.0,
+        });
+        d_malformed.clamps.push(Clamp {
+            x: 30.0,
+            y: 0.0,
+            w: 5.0,
+            h: 120.0,
+            height: 20.0,
+        });
+        let e = retract_case(
+            &d_malformed,
+            &m,
+            &tool,
+            10.0,
+            [10.0, 10.0, -1.0],
+            [60.0, 10.0, -1.0],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e.hazard, RetractHazard::ClampCutter { clamp: 1 }),
+            "malformed clamp 0 must not hide valid colliding clamp 1: {e:?}"
+        );
+
         // The clamp is known geometry: it fails even when machine travel is unknown.
         d_clamp.machine = None;
         let e = retract_case(

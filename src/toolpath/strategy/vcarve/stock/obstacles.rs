@@ -3,6 +3,7 @@
 
 use super::{XY_CLEAR_MARGIN, Z_CLEAR_MARGIN};
 use crate::checks::{self, Holder};
+use crate::i18n::tr_f;
 use crate::model::{Clamp, Machine, ProjectData, Tool};
 use crate::toolpath::strategy::vcarve::medial::Boundary;
 use crate::toolpath::ToolGeo;
@@ -56,6 +57,10 @@ pub(in crate::toolpath::strategy::vcarve) enum RetractHazard {
     ClampHolder {
         clamp: usize,
     },
+    /// A point of the movement is outside the machine's Z travel.
+    OutsideZTravel {
+        z: f64,
+    },
     /// The tool sticks out less than the entry depth: the holder would reach the stock.
     InsufficientStickout {
         stick: f64,
@@ -83,9 +88,9 @@ pub(in crate::toolpath::strategy::vcarve) struct ObstacleChecker<'a> {
     /// parameters are all finite and valid and no [`ConfigViolation`] holds. When false, all
     /// non-full-retract transitions refuse.
     pub(in crate::toolpath::strategy::vcarve) obstacles_known: bool,
+    travel_known: bool,
     knowledge: MachineKnowledge,
     violation: Option<ConfigViolation>,
-    clamps_ok: bool,
 }
 
 impl<'a> ObstacleChecker<'a> {
@@ -126,7 +131,7 @@ impl<'a> ObstacleChecker<'a> {
                 && raw.y > 0.0
                 && raw.z > 0.0
         });
-        let travel_ok = raw_dims_ok
+        let travel_known = raw_dims_ok
             && machine.x.is_finite()
             && machine.y.is_finite()
             && machine.z.is_finite()
@@ -135,7 +140,7 @@ impl<'a> ObstacleChecker<'a> {
             && machine.z > 0.0;
         let violation = if !(sz.is_finite() && z0.is_finite()) || sz < z0 {
             Some(ConfigViolation::SafeZBelowStock { sz, z0 })
-        } else if travel_ok && stock_t.is_finite() && stock_t + (sz - z0) > machine.z + 1e-6 {
+        } else if travel_known && stock_t.is_finite() && stock_t + (sz - z0) > machine.z + 1e-6 {
             Some(ConfigViolation::SafeZBeyondTravel {
                 needed: stock_t + (sz - z0),
                 travel: machine.z,
@@ -143,17 +148,8 @@ impl<'a> ObstacleChecker<'a> {
         } else {
             None
         };
-        let dims_ok = travel_ok && stock_t.is_finite() && stock_t > 0.0 && violation.is_none();
-        let clamps_ok = data.clamps.iter().all(|c| {
-            c.x.is_finite()
-                && c.y.is_finite()
-                && c.w.is_finite()
-                && c.h.is_finite()
-                && c.height.is_finite()
-                && c.w >= 0.0
-                && c.h >= 0.0
-                && c.height >= 0.0
-        });
+        let dims_ok = travel_known && stock_t.is_finite() && stock_t > 0.0 && violation.is_none();
+        let clamps_ok = data.clamps.iter().all(clamp_is_well_formed);
         let shank_r = (tool.shank * 0.5).max(tool.dia * 0.5).max(0.0);
         let body_r = shank_r + XY_CLEAR_MARGIN;
         let flute = if tool.flute.is_finite() && tool.flute > 0.0 {
@@ -174,7 +170,8 @@ impl<'a> ObstacleChecker<'a> {
             z0,
             sz,
             obstacles_known: holder_ok && dims_ok && clamps_ok,
-            knowledge: if !travel_ok || !(stock_t.is_finite() && stock_t > 0.0) {
+            travel_known,
+            knowledge: if !travel_known || !(stock_t.is_finite() && stock_t > 0.0) {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
             } else if !holder_ok {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Holder)
@@ -184,7 +181,6 @@ impl<'a> ObstacleChecker<'a> {
                 MachineKnowledge::Known
             },
             violation,
-            clamps_ok,
         }
     }
 
@@ -200,12 +196,23 @@ impl<'a> ObstacleChecker<'a> {
     /// well-formed clamp against cutter/shank body (and the holder when it is known), and the
     /// holder's stick-out against `entry_depth`, the depth below the real stock top (Z = 0, not the
     /// air-cut lifted `z0`) the tool then plunges to (when the holder is known). Checked only with
-    /// known machine travel: machine X/Y travel and the safe-Z-vs-Z-travel configuration.
+    /// known machine travel: machine X/Y/Z travel and the safe-Z-vs-Z-travel configuration.
     pub(in crate::toolpath::strategy::vcarve) fn full_retract_move_hazard(
         &self,
         a: [f64; 3],
         b: [f64; 3],
         entry_depth: f64,
+    ) -> Option<RetractHazard> {
+        self.movement_hazard(a, b, entry_depth)
+    }
+
+    /// Check a concrete emitted move against each known machine constraint independently.
+    /// Unknown fields do not suppress checks for travel, clamps, or holder geometry that is known.
+    pub(in crate::toolpath::strategy::vcarve) fn movement_hazard(
+        &self,
+        a: [f64; 3],
+        b: [f64; 3],
+        deepest_depth: f64,
     ) -> Option<RetractHazard> {
         if let Some(v) = self.violation {
             return Some(RetractHazard::Config(v));
@@ -214,35 +221,46 @@ impl<'a> ObstacleChecker<'a> {
             if !(p[0].is_finite() && p[1].is_finite() && p[2].is_finite()) {
                 return Some(RetractHazard::NonFinite);
             }
-            if self.knowledge != MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
-                && (p[0] < -0.01
+            if self.travel_known {
+                if p[0] < -0.01
                     || p[1] < -0.01
                     || p[0] > self.machine_x + 0.01
-                    || p[1] > self.machine_y + 0.01)
-            {
-                return Some(RetractHazard::OutsideTravel { x: p[0], y: p[1] });
+                    || p[1] > self.machine_y + 0.01
+                {
+                    return Some(RetractHazard::OutsideTravel { x: p[0], y: p[1] });
+                }
+                if self.stock_t.is_finite()
+                    && self.stock_t > 0.0
+                    && (p[2] < self.z0 - self.stock_t - 0.5
+                        || p[2] > self.machine_z - self.stock_t + 0.02
+                        || self.z0 - p[2] > self.machine_z + 1e-6)
+                {
+                    return Some(RetractHazard::OutsideZTravel { z: p[2] });
+                }
             }
         }
         if let Some(h) = self.holder {
-            if entry_depth.is_finite() && entry_depth + Z_CLEAR_MARGIN >= h.stick {
+            if deepest_depth.is_finite() && deepest_depth + Z_CLEAR_MARGIN >= h.stick {
                 return Some(RetractHazard::InsufficientStickout {
                     stick: h.stick,
-                    depth: entry_depth,
+                    depth: deepest_depth,
                 });
             }
         }
-        if self.clamps_ok {
-            // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
-            for (ci, c) in self.clamps.iter().enumerate() {
-                match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
-                    Some(checks::Part::Cutter) => {
-                        return Some(RetractHazard::ClampCutter { clamp: ci })
-                    }
-                    Some(checks::Part::Holder) => {
-                        return Some(RetractHazard::ClampHolder { clamp: ci })
-                    }
-                    None => {}
+        // A malformed clamp leaves the overall setup unverified, but must not hide collisions
+        // with any other clamp whose geometry is valid.
+        for (ci, c) in self.clamps.iter().enumerate() {
+            if !clamp_is_well_formed(c) {
+                continue;
+            }
+            match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
+                Some(checks::Part::Cutter) => {
+                    return Some(RetractHazard::ClampCutter { clamp: ci })
                 }
+                Some(checks::Part::Holder) => {
+                    return Some(RetractHazard::ClampHolder { clamp: ci })
+                }
+                None => {}
             }
         }
         None
@@ -253,6 +271,7 @@ impl<'a> ObstacleChecker<'a> {
         if self.clamps.is_empty() {
             return true;
         }
+
         if !self.obstacles_known {
             return false;
         }
@@ -303,6 +322,7 @@ impl<'a> ObstacleChecker<'a> {
                 return false;
             }
         }
+
         self.seg_holder_clears_stock(a, b) && self.seg_clear_of_clamps(a, b)
     }
 
@@ -359,5 +379,53 @@ impl<'a> ObstacleChecker<'a> {
         } else {
             None
         }
+    }
+}
+
+fn clamp_is_well_formed(c: &Clamp) -> bool {
+    c.x.is_finite()
+        && c.y.is_finite()
+        && c.w.is_finite()
+        && c.h.is_finite()
+        && c.height.is_finite()
+        && c.w >= 0.0
+        && c.h >= 0.0
+        && c.height >= 0.0
+        && (c.x + c.w).is_finite()
+        && (c.y + c.h).is_finite()
+}
+
+impl std::fmt::Display for RetractHazard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let n2 = |v: f64| format!("{v:.2}");
+        let reason = match self {
+            Self::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => tr_f(
+                "stock thickness plus safe Z needs {needed} mm of Z travel, the machine has {travel} mm",
+                &[("needed", &n2(*needed)), ("travel", &n2(*travel))],
+            ),
+            Self::Config(ConfigViolation::SafeZBelowStock { sz, z0 }) => tr_f(
+                "safe Z ({sz} mm) is below the stock top ({z0} mm)",
+                &[("sz", &n2(*sz)), ("z0", &n2(*z0))],
+            ),
+            Self::OutsideTravel { x, y } => tr_f(
+                "X{x} Y{y} is outside the machine's travel",
+                &[("x", &n2(*x)), ("y", &n2(*y))],
+            ),
+            Self::ClampCutter { clamp } => {
+                tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(*clamp + 1))])
+            }
+            Self::ClampHolder { clamp } => {
+                tr_f("the tool holder runs into clamp {n} even at safe Z", &[("n", &(*clamp + 1))])
+            }
+            Self::OutsideZTravel { z } => {
+                tr_f("Z{z} is outside the machine's travel", &[("z", &n2(*z))])
+            }
+            Self::InsufficientStickout { stick, depth } => tr_f(
+                "the tool sticks out {stick} mm below its holder but must plunge {depth} mm into the stock",
+                &[("stick", &n2(*stick)), ("depth", &n2(*depth))],
+            ),
+            Self::NonFinite => tr_f("a coordinate is not a number", &[]),
+        };
+        f.write_str(&reason)
     }
 }

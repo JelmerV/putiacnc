@@ -502,7 +502,17 @@ pub fn generate_cached_with(
             notes.push(Note::info(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)])).op(k));
         }
         marks.extend(planned.marks.iter().cloned());
+        let move_start = e.moves.len();
         e.emit_op(&mut ts, &planned.path, &planned.tools);
+        if o.p.kind == crate::opkind::OpKind::VCarve {
+            strategy::vcarve::validate_emitted_moves(
+                &e.moves[move_start..],
+                &planned.tools,
+                &inputs[k],
+                &prep,
+                k,
+            )?;
+        }
         debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
         if planned.produced { any = true; }
     }

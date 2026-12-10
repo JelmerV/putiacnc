@@ -20,6 +20,7 @@ use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f};
 use crate::model::*;
 use super::super::geom::{clean_paths, off_raw, path_f, S};
+use super::super::Move;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, run_jobs_checked, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
@@ -551,6 +552,57 @@ impl Strategy for VCarve {
     }
 }
 
+pub(in crate::toolpath) fn validate_emitted_moves(
+    moves: &[Move],
+    tools: &ResolvedTools,
+    input: &OpInput<'_>,
+    prep: &Prepared,
+    op_index: usize,
+) -> Result<(), GenError> {
+    let Some(VCarvePrep::Ready(ready)) = prep.inner.downcast_ref::<VCarvePrep>() else {
+        return Ok(());
+    };
+    validate_emitted_move_segments(moves, tools, input, ready.z0, ready.sz, op_index)
+}
+
+fn validate_emitted_move_segments(
+    moves: &[Move],
+    tools: &ResolvedTools,
+    input: &OpInput<'_>,
+    z0: f64,
+    sz: f64,
+    op_index: usize,
+) -> Result<(), GenError> {
+    let checkers: Vec<_> = tools
+        .iter()
+        .map(|tool_slot| {
+            tool_slot
+                .as_ref()
+                .map(|(tool, _)| stock::ObstacleChecker::new(input.data, input.machine, tool, z0, sz))
+        })
+        .collect();
+    for movement in moves {
+        let checker = checkers
+            .get(movement.which())
+            .and_then(Option::as_ref)
+            .ok_or_else(|| {
+                GenError::Failed(format!(
+                    "Op {}: internal V-carve movement has no resolved tool",
+                    op_index + 1
+                ))
+            })?;
+        let deepest_depth = (-movement.from[2].min(movement.to[2])).max(0.0);
+        if let Some(hazard) = checker.movement_hazard(movement.from, movement.to, deepest_depth) {
+            return Err(tr_f(
+                "Op {n}: V-carve movement is unsafe: {reason}",
+                &[("n", &(op_index + 1)), ("reason", &hazard.to_string())],
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 /// With the machine's holder check on, refuse an operation whose V-bit or flat end mill would cut
 /// deeper below the real stock top (Z = 0) than it sticks out of its holder: the holder would
 /// reach the stock during the cut itself, not only between cuts.
@@ -595,7 +647,9 @@ fn cut_floor(b: &mut PathBuilder, ready: &VCarveReady, fc: &FlatClear, input: &O
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Clamp, Machine, Operation, Tool, Units};
     use crate::toolpath::dressup::Role;
+    use crate::toolpath::strategy::OpTools;
 
     #[test]
     fn actual_sweeps_leave_square_corners_and_narrow_floors() {
@@ -612,5 +666,201 @@ mod tests {
 
         let rings = floor_rings_cancel(&leftover, 0.13, -2.5, 0, &cancel).unwrap();
         assert!(!rings.is_empty() && rings.iter().all(|(_, z)| *z == -2.5));
+    }
+
+    #[test]
+    fn emitted_secondary_tool_moves_check_cuts_plunges_and_final_retracts() {
+        let mut data = crate::shapes::blank_project().data;
+        data.stock.t = 10.0;
+        data.clamps.push(Clamp {
+            x: 19.5,
+            y: 21.5,
+            w: 1.0,
+            h: 1.0,
+            height: 0.1,
+        });
+        let machine = Machine {
+            x: 100.0,
+            y: 100.0,
+            z: 80.0,
+            ..Machine::default()
+        };
+        data.machine = Some(machine.clone());
+        let operation = Operation {
+            name: String::new(),
+            id: 1,
+            p: crate::shapes::default_op_params("v90"),
+        };
+        let main = Tool {
+            id: "v90".into(),
+            name: "V-bit".into(),
+            sys: "mm".into(),
+            shape: "vbit".into(),
+            angle: 90.0,
+            flutes: 2,
+            dia: 0.5,
+            rpm: 16000.0,
+            feed: 1200.0,
+            plunge: 400.0,
+            so: 40.0,
+            pd: 2.0,
+            notes: String::new(),
+            tip: 0.0,
+            arc: 0.0,
+            concave: false,
+            flute: 0.0,
+            shank: 0.5,
+            stick: 10.0,
+            color: None,
+            number: None,
+            length_offset: None,
+        };
+        let flat = Tool {
+            id: "f4".into(),
+            name: "Flat end mill".into(),
+            sys: "mm".into(),
+            shape: "flat".into(),
+            angle: 0.0,
+            flutes: 2,
+            dia: 4.0,
+            rpm: 16000.0,
+            feed: 1500.0,
+            plunge: 450.0,
+            so: 45.0,
+            pd: 2.0,
+            notes: String::new(),
+            tip: 0.0,
+            arc: 0.0,
+            concave: false,
+            flute: 10.0,
+            shank: 4.0,
+            stick: 10.0,
+            color: None,
+            number: None,
+            length_offset: None,
+        };
+        let tools = [
+            Some((main.clone(), None)),
+            Some((flat.clone(), Some(4))),
+            None,
+        ];
+        let input = OpInput {
+            k: 0,
+            op: &operation,
+            shapes: Vec::new(),
+            tools: OpTools {
+                main: Some(&main),
+                second: Some(&flat),
+                detail: None,
+            },
+            data: &data,
+            machine: &machine,
+            units: Units::Metric,
+        };
+        let cases = [
+            ([10.0, 20.0, -1.0], [30.0, 20.0, -1.0], MoveKind::Cut),
+            ([20.0, 20.0, 0.5], [20.0, 20.0, -1.0], MoveKind::Plunge),
+            ([20.0, 20.0, -1.0], [20.0, 20.0, 5.0], MoveKind::Retract),
+        ];
+        for (from, to, kind) in cases {
+            let movement = Move {
+                from,
+                to,
+                cut: kind == MoveKind::Cut,
+                dt: 0.01,
+                feed: 100.0,
+                stop: false,
+                pass: 1,
+                op: 0,
+                alt: true,
+                det: false,
+                lap: false,
+            };
+            let result =
+                validate_emitted_move_segments(&[movement], &tools, &input, 0.0, 5.0, 0);
+            assert!(
+                matches!(&result, Err(GenError::Failed(message)) if message.contains("clamp 1")),
+                "secondary-tool {kind:?} collision must be refused: {result:?}"
+            );
+        }
+
+        let travel_machine = Machine {
+            x: 25.0,
+            ..machine.clone()
+        };
+        let mut travel_data = data.clone();
+        travel_data.machine = Some(travel_machine.clone());
+        let travel_input = OpInput {
+            k: 0,
+            op: &operation,
+            shapes: Vec::new(),
+            tools: OpTools {
+                main: Some(&main),
+                second: Some(&flat),
+                detail: None,
+            },
+            data: &travel_data,
+            machine: &travel_machine,
+            units: Units::Metric,
+        };
+        let travel_move = Move {
+            from: [10.0, 20.0, -1.0],
+            to: [30.0, 20.0, -1.0],
+            cut: true,
+            dt: 0.01,
+            feed: 100.0,
+            stop: false,
+            pass: 1,
+            op: 0,
+            alt: true,
+            det: false,
+            lap: false,
+        };
+        let travel_result =
+            validate_emitted_move_segments(&[travel_move], &tools, &travel_input, 0.0, 5.0, 0);
+        assert!(
+            matches!(&travel_result, Err(GenError::Failed(message)) if message.contains("outside the machine's travel")),
+            "secondary-tool travel violation must be refused: {travel_result:?}"
+        );
+
+        let holder_machine = Machine {
+            holder_on: true,
+            holder: Some(20.0),
+            ..machine.clone()
+        };
+        let mut holder_data = data.clone();
+        holder_data.machine = Some(holder_machine.clone());
+        let holder_input = OpInput {
+            k: 0,
+            op: &operation,
+            shapes: Vec::new(),
+            tools: OpTools {
+                main: Some(&main),
+                second: Some(&flat),
+                detail: None,
+            },
+            data: &holder_data,
+            machine: &holder_machine,
+            units: Units::Metric,
+        };
+        let holder_move = Move {
+            from: [20.0, 20.0, 0.5],
+            to: [20.0, 20.0, -10.0],
+            cut: false,
+            dt: 0.01,
+            feed: 100.0,
+            stop: false,
+            pass: 1,
+            op: 0,
+            alt: true,
+            det: false,
+            lap: false,
+        };
+        let holder_result =
+            validate_emitted_move_segments(&[holder_move], &tools, &holder_input, 0.0, 5.0, 0);
+        assert!(
+            matches!(&holder_result, Err(GenError::Failed(message)) if message.contains("must plunge")),
+            "secondary-tool holder collision must be refused: {holder_result:?}"
+        );
     }
 }

@@ -281,3 +281,34 @@ UI: `scripts/shot.sh -e PUTIACNC_STEP=operations -e PUTIACNC_OP=1` on `vcarve_ci
 The card draws and reads *Advanced options (1 on)*: the ported setting is read and counted. Like *Wall stock*, the row itself is
 drawn only with the options unfolded, and no `PUTIACNC_*` switch unfolds them. That drawn row is checked by the GUI unit test
 `card_rows_follow_the_core_table` against `tests/data/op_card_rows.json` (passed).
+
+## After phase 6: emitted-movement safety follow-up (after PR #95)
+
+**Reproduced:** an uninterrupted V-bit cut through a clamp produced only a general-purpose `checks::run` warning; generation
+still accepted the path. Separately, a malformed clamp before a valid blocking clamp caused full-retract validation to report
+unknown clamp data without checking the valid obstacle.
+
+**Fix:** immediately after `Em::emit_op`, generation audits the exact emitted move slice for each V-carve operation. It checks
+the selected V-bit or flat mill against known machine travel, each well-formed clamp, cutter/shank geometry, and enabled holder
+constraints. This includes emitter-added tool-change/rearm moves, uninterrupted cutting segments, plunges, and final retracts.
+A proven collision is a structured generation refusal; missing machine information keeps the conservative unverified-retract
+fallback, and does not change the separate general-purpose warnings. Malformed clamps still make clamp knowledge incomplete
+(so novel links remain blocked), but no longer suppress checking the other well-formed clamps.
+
+**PR #87 input and cache obligations:** retain machine-presence state (so no machine remains distinct from a selected machine),
+travel limits, motion parameters used by route scoring, holder enablement/diameter/stick-out, clamps, stock and safe-Z/air flags,
+and both resolved V-carve tools in the explicit computational input. The operation and motion cache keys must cover every such
+serialized dependency, including secondary flat-mill selection and geometry; otherwise edits can reuse a plan built against
+different obstacles or tools. The emitted-move audit itself must run on every generation's actual emitted slice, rather than
+being treated as a cached plan result. Keep render-time arc-guard inputs and stock-evidence emission ordering as listed above.
+
+**Focused regressions:** `emitted_secondary_tool_moves_check_cuts_plunges_and_final_retracts`,
+`full_retract_known_hazards_fail_with_structured_reason`, and
+`vcarve_generation_refuses_clamped_uninterrupted_cutting_paths` pass. The integration case asserts structured generation
+refusal separately from the generic warning.
+
+**Follow-up verification:** `cargo test --locked --workspace --test '*' --no-fail-fast` passed, including the 63-test
+golden target, replay and the V-carve integration suite; no golden files changed. Doc tests passed. The full unit/bin gate
+reported unrelated failures in the T-bone floating-point assertion and two GUI tests (Windows path-separator expectation
+and a duplicate generated machine id). The standard Clippy gate is blocked by existing `needless_return` (`src/persist.rs`)
+and `unused_mut` (`gui/src/wmstate.rs`) lints; all other Clippy checks passed when those two existing lints were allowed.
