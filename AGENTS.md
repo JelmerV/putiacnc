@@ -1,7 +1,7 @@
 # AGENTS.md
 
-PutiaCNC fork (JelmerV/putiacnc, app id `io.github.jelmerv.putiacnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
-`patiocnc_core`, CLI `patio-gcode`) and the egui desktop app (`gui/`, binary `putiacnc`). The sprints, their specs and their
+PatioCNC fork (JelmerV/patiocnc, app id `io.github.jelmerv.patiocnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
+`patiocnc_core`, CLI `patio-gcode`) and the egui desktop app (`gui/`, binary `patiocnc`). The sprints, their specs and their
 status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
 
 ## Build and test
@@ -95,7 +95,7 @@ of a similar commit first (Cargo then rebuilds only what differs). Share `~/.car
 the checkout, before the session starts:
 
 ```bash
-if [ -d putiacnc ]; then (cd putiacnc && bash scripts/agent-setup.sh); fi
+if [ -d patiocnc ]; then (cd patiocnc && bash scripts/agent-setup.sh); fi
 ```
 
 Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,

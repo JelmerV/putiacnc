@@ -8,7 +8,7 @@ Nothing on this page has been run on a controller or on a machine. Every new sty
 "untested on a machine" until someone runs it on the hardware; that rule is in `TODO.md`. Where a fact could not
 be sourced it is marked **not confirmed** rather than guessed.
 
-## What PutiaCNC's post engine can already say
+## What PatioCNC's post engine can already say
 
 A post is a package: a `post.toml` manifest plus templates. The built-ins live under `src/post/builtin/` and are
 chosen by the `Dialect` enum in `src/post/builtin.rs` (line 9, with `ALL` at line 12):

@@ -39,7 +39,7 @@ Both test commands are part of the gate: they differ in process isolation, so ea
 A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test" in `AGENTS.md`); the
 `test_registration::` tests fail otherwise.
 
-For GUI changes, also build `putiacnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
+For GUI changes, also build `patiocnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
 
 For CAM/CLI changes, run `patio-gcode` on representative real projects (`tests/data/outside_holes.project.json`, `tests/data/two_ops_toolchange.project.json`, `tests/data/tx35_two_tools.project.json`) and check exit status, `note:` output, and generated G-code.
 

@@ -1,6 +1,6 @@
-# Translating PutiaCNC
+# Translating PatioCNC
 
-PutiaCNC is written in English and can be shown in other languages. Italian is the first one. This page says how to add a language or improve one.
+PatioCNC is written in English and can be shown in other languages. Italian is the first one. This page says how to add a language or improve one.
 
 You do not need to know Rust to translate. You edit one file, `locales/<code>.json`, where `<code>` is the language code (`it` for Italian, `de` for German, `pt` for Portuguese). To try it in the app you need to build the app once (see the README, "Build and test").
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds cmt-cnc-bits.json, a PutiaCNC tool library (File format "patio-cnc-tools") of CMT bits that suit a CNC router.
+"""Builds cmt-cnc-bits.json, a PatioCNC tool library (File format "patio-cnc-tools") of CMT bits that suit a CNC router.
 
 The dimensions were copied from the product tables on cmtorangetools.com (October 2026). The feeds and speeds are NOT
 CMT's: they are conservative starting values worked out from the diameter, like the app's own starter tools.

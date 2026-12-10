@@ -99,7 +99,7 @@ Anything that decides something should be testable without a window. See `ARCHIT
 
 `scripts/shot.sh` starts a virtual screen (once), opens the app in a given state in a throwaway config folder, waits,
 takes the picture and closes the app. If the app dies first, or the whole screen is one colour, it exits 1, writes
-no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, and a built `putiacnc`
+no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, and a built `patiocnc`
 (`cargo build -p patiocnc-gui`).
 
 ```
@@ -233,7 +233,7 @@ After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolc
 9. Leave Display DPI on Auto and check that Preferences shows a detected monitor DPI, or explicitly reports a system estimate if physical dimensions are unavailable. Move the window between monitors and check that the automatic value follows the active monitor. Choose 100% from the 2D zoom menu and compare a known length with a physical ruler; manually adjust DPI only to calibrate inaccurate display metadata. Toggling the machine work area or changing the bed size must not change the meaning of 100%. Fit still frames the bed.
 10. With enough operations to scroll, move a lower operation up/down. Its header must scroll into view at its new position.
 11. Inspect the faded toolpaths against the solid design outlines. Change Toolpath opacity in Preferences and toggle Toolpaths off/on.
-12. Save As to a `.patio` file, close and reopen it. Check shapes, operations and dimensions. Open legacy `.putiacnc` and `.project.json` files as well.
+12. Save As to a `.patio` file, close and reopen it. Check shapes, operations and dimensions. Open `.project.json` files and the `.putia` and `.putiacnc` files of PutiaCNC as well.
 
 ## Precision editing and recovery walkthrough
 

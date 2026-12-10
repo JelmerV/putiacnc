@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PatioCNC
+Comment=CNC toolpath studio with machine-bound post processors
+Exec=patiocnc %f
+Icon=io.github.jelmerv.patiocnc
+Categories=Graphics;Engineering;
+MimeType=application/x-patiocnc-project;application/x-putiacnc-project;
+Terminal=false
+StartupWMClass=io.github.jelmerv.patiocnc

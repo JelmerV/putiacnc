@@ -1,11 +1,11 @@
-# How PutiaCNC is put together
+# How PatioCNC is put together
 
 Two Rust crates in one workspace.
 
 | Crate | Folder | What it is |
 |---|---|---|
 | `patiocnc-core` | `src/` | Everything that is not a window: the project model, geometry, toolpaths, G-code, checks, undo history, selection rules. Binary `patio-gcode` (project JSON in, G-code out with the machine's post; `--check-post` lints a post), and `patio-i18n` for translators (`i18n_tools`). |
-| `patiocnc-gui` | `gui/src/` | The egui/eframe window. Binary `putiacnc`. |
+| `patiocnc-gui` | `gui/src/` | The egui/eframe window. Binary `patiocnc`. |
 
 The rule that keeps this manageable: **anything that decides something lives in the core crate, with a test.**
 The GUI draws, reads the mouse and keyboard, and calls core functions. If you find yourself writing an `if` that

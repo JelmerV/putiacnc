@@ -31,7 +31,7 @@ JUNIT_OK = """<?xml version="1.0" encoding="UTF-8"?>
     <testcase name="golden::golden_matrix" time="12.5"/>
     <testcase name="cli::exports" time="0.4"><skipped/></testcase>
   </testsuite>
-  <testsuite name="patiocnc-gui::bin/putiacnc" tests="1">
+  <testsuite name="patiocnc-gui::bin/patiocnc" tests="1">
     <testcase name="panels::bottom::bar_tests::the_bottom_bars_fit_in_every_step" time="2.0"/>
   </testsuite>
 </testsuites>

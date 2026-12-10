@@ -1,6 +1,6 @@
 # ARM64 (Raspberry Pi)
 
-This page records what is known about running PutiaCNC on a 64-bit Raspberry Pi, what was actually tried, and what a
+This page records what is known about running PatioCNC on a 64-bit Raspberry Pi, what was actually tried, and what a
 maintainer would have to do to ship a build. Nothing has been run on a Raspberry Pi: no ARM64 binary has been produced,
 installed or tested. The open item in `TODO.md` ("Raspberry Pi / ARM64 Linux") stays open.
 
@@ -14,7 +14,7 @@ Two parts of the program could plausibly run there:
 
 - the `patiocnc_core` crate and the `patio-gcode` command-line tool: no windowing, no graphics stack, only files in and
   G-code out;
-- the egui desktop app (`gui/`, binary `putiacnc`): the same core plus a window, which brings OpenGL, X11 or Wayland and
+- the egui desktop app (`gui/`, binary `patiocnc`): the same core plus a window, which brings OpenGL, X11 or Wayland and
   fonts with it.
 
 ## What was tried

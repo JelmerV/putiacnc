@@ -4,9 +4,9 @@ name: Release builds
 # release named after the version in gui/Cargo.toml, on the commit that was built, with that version's section of CHANGELOG.md as its
 # notes. Nothing is public until the draft is published on the releases page, which creates the tag on that commit. A failed build leaves
 # only a draft to delete. Untick "Make a draft release" to build without a release (the files are then kept as workflow artifacts).
-# The files: putiacnc-<version>-x86_64.AppImage (+ .zsync), PutiaCNC-<version>-macos.dmg, PutiaCNC-<version>-windows-x86_64.zip,
-# PutiaCNC-<version>-windows-x86_64.msi (the Windows installer, WiX v3; unsigned, so SmartScreen may warn: docs/windows.md); the
-# AppImage's desktop file, metainfo and icon, and the dmg's bundle id, are the app id io.github.jelmerv.putiacnc (packaging/).
+# The files: patiocnc-<version>-x86_64.AppImage (+ .zsync), PatioCNC-<version>-macos.dmg, PatioCNC-<version>-windows-x86_64.zip,
+# PatioCNC-<version>-windows-x86_64.msi (the Windows installer, WiX v3; unsigned, so SmartScreen may warn: docs/windows.md); the
+# AppImage's desktop file, metainfo and icon, and the dmg's bundle id, are the app id io.github.jelmerv.patiocnc (packaging/).
 on:
   workflow_dispatch:
     inputs:
@@ -75,20 +75,20 @@ jobs:
         run: |
           # the version in the metainfo's newest release entry must be this build's (the app stores read it)
           VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
-          grep -q "<release version=\"$VER\"" packaging/io.github.jelmerv.putiacnc.metainfo.xml || { echo "::error::no <release version=\"$VER\"> in the metainfo"; exit 1; }
-          appstreamcli validate --no-net packaging/io.github.jelmerv.putiacnc.metainfo.xml
-          desktop-file-validate packaging/io.github.jelmerv.putiacnc.desktop
+          grep -q "<release version=\"$VER\"" packaging/io.github.jelmerv.patiocnc.metainfo.xml || { echo "::error::no <release version=\"$VER\"> in the metainfo"; exit 1; }
+          appstreamcli validate --no-net packaging/io.github.jelmerv.patiocnc.metainfo.xml
+          desktop-file-validate packaging/io.github.jelmerv.patiocnc.desktop
       - name: Build the AppImage
         run: APPIMAGETOOL="$PWD/appimagetool-run" sh ./packaging/build-appimage.sh
       - name: Check that the AppImage starts
         run: |
           # a window must open and stay: a missing library makes the program exit within seconds
           sudo apt-get install -y xvfb
-          chmod +x putiacnc-*-x86_64.AppImage
+          chmod +x patiocnc-*-x86_64.AppImage
           export PATIOCNC_CONFIG_DIR="$(mktemp -d)" PATIOCNC_SKIP_SETUP=1 DISPLAY=:99
           Xvfb :99 -screen 0 1280x800x24 &
           sleep 2
-          ./putiacnc-*-x86_64.AppImage --appimage-extract-and-run &
+          ./patiocnc-*-x86_64.AppImage --appimage-extract-and-run &
           pid=$!
           sleep 12
           kill -0 "$pid" || { echo "the AppImage exited early"; exit 1; }
@@ -97,8 +97,8 @@ jobs:
         with:
           name: linux-appimage
           path: |
-            putiacnc-*-x86_64.AppImage
-            putiacnc-*-x86_64.AppImage.zsync
+            patiocnc-*-x86_64.AppImage
+            patiocnc-*-x86_64.AppImage.zsync
       - name: Version
         id: ver
         if: ${{ inputs.draft }}
@@ -112,8 +112,8 @@ jobs:
           draft: true
           target_commitish: ${{ github.sha }}
           files: |
-            putiacnc-*-x86_64.AppImage
-            putiacnc-*-x86_64.AppImage.zsync
+            patiocnc-*-x86_64.AppImage
+            patiocnc-*-x86_64.AppImage.zsync
 
   macos-dmg:
     needs: draft
@@ -129,11 +129,11 @@ jobs:
       - name: Build the dmg
         run: sh ./packaging/build-dmg.sh
       - name: Verify the universal app
-        run: lipo target/dmg/PutiaCNC.app/Contents/MacOS/patiocnc -verify_arch arm64 x86_64
+        run: lipo target/dmg/PatioCNC.app/Contents/MacOS/patiocnc -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
-          path: PutiaCNC-*-macos.dmg
+          path: PatioCNC-*-macos.dmg
       - name: Version
         id: ver
         if: ${{ inputs.draft }}
@@ -147,7 +147,7 @@ jobs:
           draft: true
           target_commitish: ${{ github.sha }}
           files: |
-            PutiaCNC-*-macos.dmg
+            PatioCNC-*-macos.dmg
 
   windows-zip:
     needs: draft
@@ -164,15 +164,15 @@ jobs:
       - name: Package (portable zip)
         run: |
           VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
-          D="PutiaCNC-$VER-windows-x86_64"
+          D="PatioCNC-$VER-windows-x86_64"
           mkdir "$D"
-          cp target/release/patiocnc.exe "$D/PutiaCNC.exe"
+          cp target/release/patiocnc.exe "$D/PatioCNC.exe"
           cp LICENSE THIRD-PARTY-LICENSES.txt README.md "$D/"
           7z a "$D.zip" "$D"
       - uses: actions/upload-artifact@v7
         with:
           name: windows-zip
-          path: PutiaCNC-*-windows-x86_64.zip
+          path: PatioCNC-*-windows-x86_64.zip
       - name: Version
         id: ver
         if: ${{ inputs.draft }}
@@ -186,7 +186,7 @@ jobs:
           draft: true
           target_commitish: ${{ github.sha }}
           files: |
-            PutiaCNC-*-windows-x86_64.zip
+            PatioCNC-*-windows-x86_64.zip
 
   windows-msi:
     needs: draft
@@ -221,8 +221,8 @@ jobs:
       - name: Build the installer (msi)
         id: package
         run: |
-          if ! bash ./packaging/build-msi.sh 2>&1 | tee "$RUNNER_TEMP/putiacnc-msi-build.log"; then
-            error=$(grep -im1 -E 'error (CNDL|LGHT)[0-9]+' "$RUNNER_TEMP/putiacnc-msi-build.log" || true)
+          if ! bash ./packaging/build-msi.sh 2>&1 | tee "$RUNNER_TEMP/patiocnc-msi-build.log"; then
+            error=$(grep -im1 -E 'error (CNDL|LGHT)[0-9]+' "$RUNNER_TEMP/patiocnc-msi-build.log" || true)
             printf '::error::%s\n' "${error:-Windows MSI packaging failed. See the build log.}"
             exit 1
           fi
@@ -233,14 +233,14 @@ jobs:
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
           name: windows-msi
-          path: PutiaCNC-*-windows-x86_64.msi
+          path: PatioCNC-*-windows-x86_64.msi
           if-no-files-found: error
       - name: Upload Windows Installer logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: windows-msi-logs
-          path: ${{ runner.temp }}/putiacnc-msi-*.log
+          path: ${{ runner.temp }}/patiocnc-msi-*.log
           if-no-files-found: ignore
           retention-days: 14
       - name: Version
@@ -256,4 +256,4 @@ jobs:
           draft: true
           target_commitish: ${{ github.sha }}
           files: |
-            PutiaCNC-*-windows-x86_64.msi
+            PatioCNC-*-windows-x86_64.msi

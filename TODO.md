@@ -4,7 +4,7 @@ Things we agreed to do, or decided to wait on. Newest thinking first; cross item
 
 ## Out of scope
 
-PutiaCNC creates G-code; it does not run the machine. Everything that talks to the machine is left to the sender the user already likes (UGS, gSender, CNCjs, bCNC, the controller's own screen), so these are decided against, not postponed:
+PatioCNC creates G-code; it does not run the machine. Everything that talks to the machine is left to the sender the user already likes (UGS, gSender, CNCjs, bCNC, the controller's own screen), so these are decided against, not postponed:
 - A G-code sender (streaming over serial, jogging, pause and stop, position display).
 - Probing and homing routines. The machine profile's own start and end G-code boxes let a user paste their own.
 
@@ -64,7 +64,7 @@ The sprint is done and shipped in v0.8.0 (`docs/devlog/post-processors-and-machi
 - [x] Text round the outside of a closed shape (Side: Inside / Outside in the text window).
 - [ ] Text along an open path.
 - [x] Rest machining for pockets: a smaller flat end mill (the Corners row of a Pocket operation) clears only what the main cutter could not reach (corners and parts narrower than it).
-- [ ] Bezier and arc node editing: on hold. Judged messy for the users PutiaCNC is for; Smooth and Simplify cover the common cases.
+- [ ] Bezier and arc node editing: on hold. Judged messy for the users PatioCNC is for; Smooth and Simplify cover the common cases.
 - [x] Marlin output: done (motion only, for boards that do not run the spindle: `;` comments, no M3 / M5 / G54, a stop with a message for tool changes). Not checked against Marlin itself yet.
 - [ ] More G-code styles, in this order: Smoothieware and Duet / RepRapFirmware, then a generic Fanuc-style output (`G54`-`G59`, `G43`, `M6` with `T`, `%` markers; the Haas manuals are free). GRBL-compatible controllers (grblHAL, FluidNC, Carbide Motion, OpenBuilds Blackbox) probably already work: only machine presets. Every new style is marked "untested on a machine" until someone has tried it.
 <<<<<<< HEAD

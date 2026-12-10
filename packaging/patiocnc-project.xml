@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-putiacnc-project">
-    <comment>PutiaCNC project</comment>
+  <mime-type type="application/x-patiocnc-project">
+    <comment>PatioCNC project</comment>
     <sub-class-of type="application/json"/>
     <glob pattern="*.patio"/>
-    <glob pattern="*.putiacnc"/>
-    <icon name="io.github.jelmerv.putiacnc"/>
+    <icon name="io.github.jelmerv.patiocnc"/>
   </mime-type>
 </mime-info>

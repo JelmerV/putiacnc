@@ -1,7 +1,7 @@
-PutiaCNC third-party licenses
+PatioCNC third-party licenses
 =============================
 
-PutiaCNC itself is released under the GNU General Public License v3.0 or later (see LICENSE).
+PatioCNC itself is released under the GNU General Public License v3.0 or later (see LICENSE).
 It includes the following third-party components.
 
 * Apache License 2.0 (314 crates)

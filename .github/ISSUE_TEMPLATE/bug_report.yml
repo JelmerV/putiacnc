@@ -29,7 +29,7 @@ body:
     id: sysinfo
     attributes:
       label: System info
-      description: In PutiaCNC open Help → About and press "Copy system info", then paste it here. It has the version, the system and the graphics driver, and nothing about who or where you are.
+      description: In PatioCNC open Help → About and press "Copy system info", then paste it here. It has the version, the system and the graphics driver, and nothing about who or where you are.
       render: text
     validations:
       required: true

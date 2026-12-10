@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Ideas are welcome. PutiaCNC is a small project, so a clear description of the job you are trying to do matters more than the exact feature.
+        Ideas are welcome. PatioCNC is a small project, so a clear description of the job you are trying to do matters more than the exact feature.
   - type: textarea
     id: job
     attributes:

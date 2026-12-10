@@ -1,9 +1,9 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/site/banner-dark.png">
-  <img src="docs/site/banner-light.png" alt="PutiaCNC" width="480">
+  <img src="docs/site/banner-light.png" alt="PatioCNC" width="480">
 </picture>
 
-# PutiaCNC
+# PatioCNC
 
 A fork of PutiaCNC by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)), with machine-bound post processors and
 tool changer support. GPL-3.0-or-later.
@@ -53,7 +53,7 @@ The workspace has two crates:
 
 ## The desktop app
 
-**Download:** this repository's [Releases page](https://github.com/JelmerV/putiacnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
+**Download:** this repository's [Releases page](https://github.com/JelmerV/patiocnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
 
 ### Features
 
@@ -93,45 +93,45 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 
 ### Build from source
 
-PutiaCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
+PatioCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p patiocnc-gui
     cargo run --release -p patiocnc-gui -- path/to/project.patio
 
-Projects save as `.patio` files. Existing `.putiacnc` and `.json` projects still open in the GUI and command-line tool.
+Projects save as `.patio` files. Existing `.json` projects, and the `.putia` and `.putiacnc` projects of PutiaCNC, still open in the GUI and command-line tool; Save writes such a project as a new `.patio` file and leaves the old one as it is.
 
-The program is called `putiacnc`. Your tool and machine libraries are stored per user (set `PATIOCNC_CONFIG_DIR` to use another folder).
+The program is called `patiocnc`. Your tool and machine libraries are stored per user (set `PATIOCNC_CONFIG_DIR` to use another folder). On its first start PatioCNC copies the setup of PutiaCNC (its machines, tool libraries, preferences and recovery snapshots) from PutiaCNC's folder when it finds one, and leaves that folder as it is.
 
 #### Linux
 
 - Install `pkg-config` and the OpenSSL development files (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora); the window needs the usual X11 or Wayland and OpenGL libraries.
-- Libraries are kept in `~/.config/putiacnc` (or `$XDG_CONFIG_HOME/putiacnc`).
+- Libraries are kept in `~/.config/patiocnc` (or `$XDG_CONFIG_HOME/patiocnc`).
 - `packaging/install.sh` installs the build for your user: the program in `~/.local/bin`, a menu entry and the icons (`--uninstall` removes them). Run it on Wayland (Hyprland, Sway, GNOME): there the window cannot carry its own icon, so taskbars and launchers find it through the menu entry.
 
 #### macOS
 
 - Install Rust. No other libraries are needed.
-- Libraries are kept in `~/Library/Application Support/PutiaCNC`.
+- Libraries are kept in `~/Library/Application Support/PatioCNC`.
 - The released disk image is ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy & Security); what notarizing it would take is in [docs/macos-notarization.md](docs/macos-notarization.md).
 
 #### Windows
 
 - Install the [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/) with the "Desktop development with C++" workload (the MSVC linker Rust uses), then Rust (the default MSVC toolchain). No other libraries are needed.
-- Libraries are kept in `%APPDATA%\PutiaCNC`.
-- Release builds produce an `.msi` installer and a portable zip. The installer puts PutiaCNC in the Start menu and in *Apps & features*,
-  where it can be removed again. The zip is portable: unzip it and run `PutiaCNC.exe`. Neither is code-signed, so SmartScreen may warn
+- Libraries are kept in `%APPDATA%\PatioCNC`.
+- Release builds produce an `.msi` installer and a portable zip. The installer puts PatioCNC in the Start menu and in *Apps & features*,
+  where it can be removed again. The zip is portable: unzip it and run `PatioCNC.exe`. Neither is code-signed, so SmartScreen may warn
   the first time ("More info" → "Run anyway"). Details: [`docs/windows.md`](docs/windows.md).
 
 ### Packaging (for maintainers)
 
 - **Linux AppImage:** built by the release workflow (on Ubuntu 22.04, so it runs on any distribution with that glibc or newer); to build it by hand, run `packaging/build-appimage.sh`. It bundles `LICENSE` and `THIRD-PARTY-LICENSES.txt` (regenerate the latter with `cargo about generate --workspace about.hbs`) and needs a glibc as new as the machine that built it.
 - **macOS disk image** (universal, Apple silicon and Intel): `packaging/build-dmg.sh` on a Mac.
-- **Windows installer** (`.msi`, WiX Toolset v3 `candle`/`light`): `packaging/build-msi.sh` on Windows, with `packaging/windows/putiacnc.wxs` as the definition; the release workflow's `windows-msi` job builds it after the zip, with the Chocolatey package `wixtoolset` pinned at 3.14.1.
+- **Windows installer** (`.msi`, WiX Toolset v3 `candle`/`light`): `packaging/build-msi.sh` on Windows, with `packaging/windows/patiocnc.wxs` as the definition; the release workflow's `windows-msi` job builds it after the zip, with the Chocolatey package `wixtoolset` pinned at 3.14.1.
 - **Windows zip** and the other release files are built by the GitHub Actions workflow in `.github/workflows/release.yml`. To release: bump the version (`Cargo.toml`, `gui/Cargo.toml`, `Cargo.lock`) on `main`, then run **Release builds** from the Actions tab (Run workflow, on `main`). It builds the four files (AppImage, macOS dmg, Windows zip, Windows MSI) and puts them on a **draft** release `v<version>` on that commit. The draft's notes are the version's section of `CHANGELOG.md`. Check the files and the notes, and click **Publish release** on the
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
-- The app icon is in `assets/` (`putiacnc.svg`, PNGs from 16 to 512 px, and `putiacnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform.
+- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
 
 ## Languages
@@ -151,7 +151,7 @@ post's. `--check-post` lints a post and prints the test program it writes ([docs
 
 # patiocnc-core
 
-The calculation core of PutiaCNC, in Rust: project model, geometry and G-code generation.
+The calculation core of PatioCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
 golden files and read back by an independent G-code verifier. How the parts fit: [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -187,7 +187,7 @@ Needs Rust 1.89 or newer.
     cargo run --release --bin patio-gcode -- tests/data/tabs.project.json -o tabs.nc
 
 If `cargo` fails with "Permission denied" running a build script, your project folder is on a
-no-exec mount. Build elsewhere: `CARGO_TARGET_DIR=/tmp/putia-target cargo test`.
+no-exec mount. Build elsewhere: `CARGO_TARGET_DIR=/tmp/patio-target cargo test`.
 
 ## Golden tests
 
@@ -209,13 +209,13 @@ now this project's own. To add a scenario, save a project from the app into `tes
 
 ## Trademarks and bit data
 
-Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PutiaCNC is not affiliated with or endorsed by
+Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by
 them; the names are used only to say which bits the ready-made library entries match. The libraries hold part numbers and dimensions
 taken from the makers' published catalogs, booklets and web pages. The feeds, speeds and notes are the author's own conservative
 starting values, not the makers' recommendations. If you are a rights holder and want a library or a bit removed or corrected,
-open an issue in [this repository](https://github.com/JelmerV/putiacnc/issues).
+open an issue in [this repository](https://github.com/JelmerV/patiocnc/issues).
 
 ## License
 
-PutiaCNC is free software, released under the GNU General Public License v3.0 or later. See `LICENSE`. This fork builds on the work
+PatioCNC is free software, released under the GNU General Public License v3.0 or later. See `LICENSE`. This fork builds on the work
 of tonyrh and the upstream PutiaCNC ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)).

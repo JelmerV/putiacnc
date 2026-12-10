@@ -11,15 +11,15 @@ trap 'flatpak kill "$app" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' 
 for ((attempt=0; attempt<60; attempt++)); do
   if ! kill -0 "$pid" 2>/dev/null; then
     cat "$output/launch.log" >&2
-    echo 'PutiaCNC exited before showing a window' >&2
+    echo 'PatioCNC exited before showing a window' >&2
     exit 1
   fi
-  if xdotool search --onlyvisible --name 'PutiaCNC' > /dev/null 2>&1; then
+  if xdotool search --onlyvisible --name 'PatioCNC' > /dev/null 2>&1; then
     import -window root "$output/launch.png"
     exit 0
   fi
   sleep 1
 done
 cat "$output/launch.log" >&2
-echo 'PutiaCNC did not show a window within 60 seconds' >&2
+echo 'PatioCNC did not show a window within 60 seconds' >&2
 exit 1

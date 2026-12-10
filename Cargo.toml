@@ -4,7 +4,7 @@ version = "0.8.0"
 edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
-description = "PutiaCNC core: project model, geometry and G-code generation"
+description = "PatioCNC core: project model, geometry and G-code generation"
 # The integration tests are one binary (tests/main.rs) instead of one per file: see [[test]] below.
 autotests = false
 

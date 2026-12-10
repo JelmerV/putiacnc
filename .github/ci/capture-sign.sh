@@ -52,7 +52,7 @@ rm -f "$out"
 "$bin" "$project" > "$log" 2>&1 &
 pid=$!
 sleep 20
-kill -0 "$pid" 2>/dev/null || fail "PutiaCNC exited before the $1 capture"
+kill -0 "$pid" 2>/dev/null || fail "PatioCNC exited before the $1 capture"
 
 if [[ $RUNNER_OS == Linux ]]; then
   import -window root "$out" || fail "Could not capture $1"

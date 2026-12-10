@@ -1,11 +1,11 @@
 $ErrorActionPreference = 'Stop'
-$packages = @(Get-ChildItem -File 'PutiaCNC-*-windows-x86_64.msi')
-if ($packages.Count -ne 1) { throw 'Expected exactly one PutiaCNC MSI' }
+$packages = @(Get-ChildItem -File 'PatioCNC-*-windows-x86_64.msi')
+if ($packages.Count -ne 1) { throw 'Expected exactly one PatioCNC MSI' }
 
 $msi = $packages[0].FullName
-$appDir = Join-Path $env:ProgramFiles 'PutiaCNC'
+$appDir = Join-Path $env:ProgramFiles 'PatioCNC'
 $programs = [Environment]::GetFolderPath('CommonPrograms')
-$shortcut = Join-Path $programs 'PutiaCNC\PutiaCNC.lnk'
+$shortcut = Join-Path $programs 'PatioCNC\PatioCNC.lnk'
 
 function Invoke-Installer($operation, $logName) {
     $log = Join-Path $env:RUNNER_TEMP $logName
@@ -17,9 +17,9 @@ function Invoke-Installer($operation, $logName) {
     }
 }
 
-Invoke-Installer '/i' 'putiacnc-msi-install.log'
+Invoke-Installer '/i' 'patiocnc-msi-install.log'
 try {
-    foreach ($name in 'PutiaCNC.exe', 'README.md', 'LICENSE', 'THIRD-PARTY-LICENSES.txt') {
+    foreach ($name in 'PatioCNC.exe', 'README.md', 'LICENSE', 'THIRD-PARTY-LICENSES.txt') {
         if (-not (Test-Path -LiteralPath (Join-Path $appDir $name) -PathType Leaf)) {
             throw "Installation is missing $name"
         }
@@ -28,10 +28,10 @@ try {
         throw 'Installation is missing its Start menu shortcut'
     }
 } finally {
-    Invoke-Installer '/x' 'putiacnc-msi-uninstall.log'
+    Invoke-Installer '/x' 'patiocnc-msi-uninstall.log'
 }
 
-if ((Test-Path -LiteralPath (Join-Path $appDir 'PutiaCNC.exe')) -or
+if ((Test-Path -LiteralPath (Join-Path $appDir 'PatioCNC.exe')) -or
     (Test-Path -LiteralPath $shortcut)) {
     throw 'Uninstall left the executable or Start menu shortcut behind'
 }

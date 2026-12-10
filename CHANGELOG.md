@@ -1,9 +1,30 @@
 # Changelog
 
-This fork's releases, newest first. PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
+PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
 ## Unreleased
+
+### The new name: PatioCNC
+
+- **The program is now PatioCNC.** The window, the menus, the About window, the installers and the G-code it writes carry the new
+  name: a program starts with `(PatioCNC - <post>)` and its summary says "written by PatioCNC". The binaries are `patiocnc`,
+  `patio-gcode` and `patio-i18n`; the crates `patiocnc-core` and `patiocnc-gui`; the app id `io.github.jelmerv.patiocnc`; the
+  environment variables `PATIOCNC_*` and `PATIO_*` (the `PUTIACNC_*` ones are no longer read). The repository moves to
+  `JelmerV/patiocnc`; GitHub forwards the old address.
+- **New file names and format tags**: projects save as `.patio` (`"app": "patio-cnc"`), machines export as `.patiomachine`,
+  setup backups as `.patiobackup`, tool libraries as `"patio-cnc-tools"`.
+- **Your PutiaCNC files still open.** A `.putia` or `.putiacnc` project opens as it did; Save then asks for a new `.patio` name and
+  never writes over the old file. PutiaCNC tool libraries, exported machines, setup backups and recovery snapshots import too. Each
+  is translated to the current format in one step when it is read; nothing is written in an old format.
+- **The PutiaCNC setup comes along.** On its first start PatioCNC copies the machines, tool libraries, preferences, workspaces and
+  recovery snapshots from PutiaCNC's folder (`~/.config/putiacnc`, `%APPDATA%\PutiaCNC` or
+  `~/Library/Application Support/PutiaCNC`) into its own, says so in a banner, and leaves PutiaCNC's folder as it is. A pre-0.8
+  `machines.json` is left out, as before.
+- **Installers**: `patiocnc-<version>-x86_64.AppImage`, `PatioCNC-<version>-macos.dmg`, `PatioCNC-<version>-windows-x86_64.zip`
+  and `.msi`. The Windows installer is a new product: it installs beside an installed PutiaCNC rather than replacing it, so remove
+  PutiaCNC in *Apps & features* yourself. On Linux and macOS, `.patio` files open PatioCNC, and it offers to open `.putia` and
+  `.putiacnc` files too.
 
 ### Designing and editing
 
