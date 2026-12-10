@@ -7,7 +7,9 @@ use putiacnc_core::shapes;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-fn root() -> std::path::PathBuf { std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
 
 fn main_tool(k: OpKind) -> &'static str {
     match k {
@@ -19,24 +21,44 @@ fn main_tool(k: OpKind) -> &'static str {
 }
 
 fn names(v: &Value) -> BTreeSet<String> {
-    v.as_array().unwrap().iter().map(|s| {
-        let s = s.as_str().unwrap();
-        assert!(Setting::from_name(s).is_some(), "the fixture names a row the core lacks: {s}");
-        s.to_string()
-    }).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let s = s.as_str().unwrap();
+            assert!(
+                Setting::from_name(s).is_some(),
+                "the fixture names a row the core lacks: {s}"
+            );
+            s.to_string()
+        })
+        .collect()
 }
 
-fn rows(k: OpKind, p: &OpParams, tools: &[Tool], adv: bool) -> (BTreeSet<String>, BTreeSet<String>) {
-    let shown: Vec<Setting> = Setting::ROWS.into_iter()
+fn rows(
+    k: OpKind,
+    p: &OpParams,
+    tools: &[Tool],
+    adv: bool,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let shown: Vec<Setting> = Setting::ROWS
+        .into_iter()
         .filter(|&s| opkind::visible(k, s, p, tools) && (adv || opkind::folded(k, s, p)))
         .collect();
-    let off = shown.iter().filter(|&&s| opkind::why_off(k, s, p).is_some()).map(|s| s.name()).collect();
+    let off = shown
+        .iter()
+        .filter(|&&s| opkind::why_off(k, s, p).is_some())
+        .map(|s| s.name())
+        .collect();
     (shown.iter().map(|s| s.name()).collect(), off)
 }
 
 #[test]
 fn the_core_gives_the_rows_the_card_drew() {
-    let fx: Value = serde_json::from_str(&std::fs::read_to_string(root().join("tests/data/op_card_rows.json")).unwrap()).unwrap();
+    let fx: Value = serde_json::from_str(
+        &std::fs::read_to_string(root().join("tests/data/op_card_rows.json")).unwrap(),
+    )
+    .unwrap();
     let tools: Vec<Tool> = serde_json::from_value(fx["tools"].clone()).unwrap();
     let mut kinds = BTreeSet::new();
     let mut bad = vec![];
@@ -46,22 +68,43 @@ fn the_core_gives_the_rows_the_card_drew() {
         let mut p = shapes::default_op_params(main_tool(k));
         p.kind = k;
         let mut v = serde_json::to_value(&p).unwrap();
-        for (key, val) in e["set"].as_object().unwrap() { v[key] = val.clone(); }
+        for (key, val) in e["set"].as_object().unwrap() {
+            v[key] = val.clone();
+        }
         let p: OpParams = serde_json::from_value(v).unwrap();
         let case = format!("{} / {}", k.as_str(), e["case"].as_str().unwrap());
         for (adv, key) in [(false, "basic"), (true, "advanced")] {
             let (shown, off) = rows(k, &p, &tools, adv);
             let (want, want_off) = (names(&e[key]["rows"]), names(&e[key]["off"]));
             if shown != want {
-                bad.push(format!("{case} {key}: missing {:?}, extra {:?}", want.difference(&shown).collect::<Vec<_>>(), shown.difference(&want).collect::<Vec<_>>()));
+                bad.push(format!(
+                    "{case} {key}: missing {:?}, extra {:?}",
+                    want.difference(&shown).collect::<Vec<_>>(),
+                    shown.difference(&want).collect::<Vec<_>>()
+                ));
             }
-            if off != want_off { bad.push(format!("{case} {key} off: want {want_off:?}, got {off:?}")); }
+            if off != want_off {
+                bad.push(format!("{case} {key} off: want {want_off:?}, got {off:?}"));
+            }
         }
         let n = opkind::advanced_on(&p, &tools);
-        if n as u64 != e["advanced_on"].as_u64().unwrap() { bad.push(format!("{case}: advanced_on {n}, want {}", e["advanced_on"])); }
+        if n as u64 != e["advanced_on"].as_u64().unwrap() {
+            bad.push(format!(
+                "{case}: advanced_on {n}, want {}",
+                e["advanced_on"]
+            ));
+        }
     }
-    assert!(bad.is_empty(), "the core's rows differ from the recorded card:\n{}", bad.join("\n"));
-    assert_eq!(kinds.len(), OpKind::ALL.len(), "the fixture covers every kind");
+    assert!(
+        bad.is_empty(),
+        "the core's rows differ from the recorded card:\n{}",
+        bad.join("\n")
+    );
+    assert_eq!(
+        kinds.len(),
+        OpKind::ALL.len(),
+        "the fixture covers every kind"
+    );
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,7 +196,10 @@ fn tokenize_rust(src: &str) -> Vec<Tok> {
                         j += 1;
                     }
                 }
-                out.push(Tok { line: start_line, text: "\"\"".into() });
+                out.push(Tok {
+                    line: start_line,
+                    text: "\"\"".into(),
+                });
                 i = j;
                 continue;
             }
@@ -178,7 +224,10 @@ fn tokenize_rust(src: &str) -> Vec<Tok> {
                     i += 1;
                 }
             }
-            out.push(Tok { line: start_line, text: "\"\"".into() });
+            out.push(Tok {
+                line: start_line,
+                text: "\"\"".into(),
+            });
             continue;
         }
         // Character literal (handles escapes and multi-byte UTF-8 chars; avoids lifetimes like `'a`)
@@ -189,14 +238,20 @@ fn tokenize_rust(src: &str) -> Vec<Tok> {
                     j += 1;
                 }
                 if j < b.len() && b[j] == b'\'' {
-                    out.push(Tok { line, text: "''".into() });
+                    out.push(Tok {
+                        line,
+                        text: "''".into(),
+                    });
                     i = j + 1;
                     continue;
                 }
             } else if let Some(ch) = src[i + 1..].chars().next() {
                 let end = i + 1 + ch.len_utf8();
                 if b.get(end) == Some(&b'\'') {
-                    out.push(Tok { line, text: "''".into() });
+                    out.push(Tok {
+                        line,
+                        text: "''".into(),
+                    });
                     i = end + 1;
                     continue;
                 }
@@ -219,14 +274,20 @@ fn tokenize_rust(src: &str) -> Vec<Tok> {
         if i + 1 < b.len() && b[i].is_ascii() && b[i + 1].is_ascii() {
             let pair = &src[i..i + 2];
             if matches!(pair, "::" | "==" | "!=" | "=>") {
-                out.push(Tok { line, text: pair.to_string() });
+                out.push(Tok {
+                    line,
+                    text: pair.to_string(),
+                });
                 i += 2;
                 continue;
             }
         }
         // Single-character punctuation / digit
         let ch = src[i..].chars().next().unwrap();
-        out.push(Tok { line, text: ch.to_string() });
+        out.push(Tok {
+            line,
+            text: ch.to_string(),
+        });
         i += ch.len_utf8();
     }
     out
@@ -363,7 +424,10 @@ fn the_panels_do_not_compare_operation_kinds() {
     let mut files = vec![];
     collect_rs(&root().join("gui/src/panels"), &mut files);
     files.sort();
-    assert!(!files.is_empty(), "expected panel Rust sources under gui/src/panels");
+    assert!(
+        !files.is_empty(),
+        "expected panel Rust sources under gui/src/panels"
+    );
     let mut hits = vec![];
     for f in files {
         let src = std::fs::read_to_string(&f).unwrap();

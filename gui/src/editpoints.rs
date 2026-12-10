@@ -1,9 +1,9 @@
 //! The Edit points window: the points of one shape are dragged, added and removed on the canvas; this window says what is being edited and
 //! simplifies the shape. Rounding or bevelling the selected points is the Fillet and chamfer window (it works on the selected points while
 //! points are being edited).
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::app::{App, Level, Mode};
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use putiacnc_core::shapes;
 
 impl App {
@@ -13,9 +13,14 @@ impl App {
         let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
         let mut probe = self.doc.data().loops.get(li)?.clone();
         let (before, after) = shapes::simplify(&mut probe, tol);
-        if after >= before { return Some(tr("Nothing to simplify at this tolerance.").into()); }
+        if after >= before {
+            return Some(tr("Nothing to simplify at this tolerance.").into());
+        }
         self.edit(None, |d| d.loops[li] = probe);
-        Some(tr_f("Simplified: {before} \u{2192} {after} points.", &[("before", &before), ("after", &after)]))
+        Some(tr_f(
+            "Simplified: {before} \u{2192} {after} points.",
+            &[("before", &before), ("after", &after)],
+        ))
     }
 
     /// Rounds or bevels the selected points of the shape being edited (only sharp corners count).
@@ -23,20 +28,56 @@ impl App {
         let id = self.canvas.node_edit?;
         let li = self.doc.data().loops.iter().position(|l| l.id == id)?;
         let l = self.doc.data().loops.get(li)?;
-        let Some((r, n, lim)) = shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel)) else { return Some(tr("The selected points are not sharp corners.").into()) };
+        let Some((r, n, lim)) =
+            shapes::round_corners_at(l, kind, size, Some(&self.canvas.node_sel))
+        else {
+            return Some(tr("The selected points are not sharp corners.").into());
+        };
         self.edit(None, |d| d.loops[li] = r);
-        let what = if kind == shapes::CornerKind::Chamfer { tr_n(n as u64, "Chamfered {n} corner", "Chamfered {n} corners") } else { tr_n(n as u64, "Rounded {n} corner", "Rounded {n} corners") };
-        Some(format!("{what}{}.", if lim > 0 { tr_f(" ({n} too tight, made as large as fits)", &[("n", &lim)]) } else { String::new() }))
+        let what = if kind == shapes::CornerKind::Chamfer {
+            tr_n(n as u64, "Chamfered {n} corner", "Chamfered {n} corners")
+        } else {
+            tr_n(n as u64, "Rounded {n} corner", "Rounded {n} corners")
+        };
+        Some(format!(
+            "{what}{}.",
+            if lim > 0 {
+                tr_f(" ({n} too tight, made as large as fits)", &[("n", &lim)])
+            } else {
+                String::new()
+            }
+        ))
     }
 }
 
 /// A number for the preview's settings that changes whenever the selected points do.
-pub fn points_key(app: &App) -> u64 { app.canvas.node_sel.iter().fold(1u64, |h, &i| h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)) }
+pub fn points_key(app: &App) -> u64 {
+    app.canvas.node_sel.iter().fold(1u64, |h, &i| {
+        h.wrapping_mul(1_000_003).wrapping_add(i as u64 + 1)
+    })
+}
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(li) = app.canvas.node_edit.and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id)) else { app.canvas.ghost.clear_if("simplify"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "simplify") { app.tools.note = None; } return };
+    let Some(li) = app
+        .canvas
+        .node_edit
+        .and_then(|id| app.doc.data().loops.iter().position(|l| l.id == id))
+    else {
+        app.canvas.ghost.clear_if("simplify");
+        if app
+            .tools
+            .note
+            .as_ref()
+            .is_some_and(|(k, _)| *k == "simplify")
+        {
+            app.tools.note = None;
+        }
+        return;
+    };
     let tol = app.canvas.node_tol;
-    app.preview("simplify", &[crate::preview::bits(tol)], move |a| a.simplify_points(tol));
+    app.preview("simplify", &[crate::preview::bits(tol)], move |a| {
+        a.simplify_points(tol)
+    });
     let pnote = app.canvas.ghost.note_of("simplify").map(String::from);
     let l = &app.doc.data().loops[li];
     let (n, k) = (l.pts.len() / 2, app.canvas.node_sel.len());
@@ -80,9 +121,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         let tol = app.canvas.node_tol;
         app.canvas.ghost.clear();
-        if app.run_tool("simplify", move |a| a.simplify_points(tol)) { app.canvas.node_sel.clear(); }
+        if app.run_tool("simplify", move |a| a.simplify_points(tol)) {
+            app.canvas.node_sel.clear();
+        }
     }
-    if close { app.canvas.node_edit = None; app.canvas.mode = Mode::Select; }
+    if close {
+        app.canvas.node_edit = None;
+        app.canvas.mode = Mode::Select;
+    }
 }
 
 #[cfg(test)]
@@ -94,8 +140,12 @@ mod tests {
         let mut a = App::new(None);
         let mut l = shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 1);
         l.rc = None;
-        a.edit(None, |d| { d.loops = vec![l]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops = vec![l];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let id = a.doc.data().loops[0].id;
         a.doc.set_selection([id].into_iter().collect());
         a.canvas.node_edit = Some(id);

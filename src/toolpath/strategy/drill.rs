@@ -1,10 +1,10 @@
 //! Drill operation: nearest-first hole ordering and peck drilling.
-use crate::opkind::OpKind;
-use crate::i18n::tr_f;
-use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::ToolGeo;
 use super::{op_header_comment, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use crate::i18n::tr_f;
+use crate::model::*;
+use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Drill;
 
@@ -24,7 +24,9 @@ enum DrillPrep {
 }
 
 impl Strategy for Drill {
-    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Drill] }
+    fn kinds(&self) -> &'static [OpKind] {
+        &[OpKind::Drill]
+    }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
         let (env, k) = (&input.env, input.k);
@@ -35,20 +37,44 @@ impl Strategy for Drill {
         };
         let mut holes: Vec<[f64; 2]> = Vec::new();
         let (mut wide, mut odd) = (0, 0);
-        for l in setup.mine.iter().filter(|l| l.closed() && l.pts().len() / 2 > 2) {
+        for l in setup
+            .mine
+            .iter()
+            .filter(|l| l.closed() && l.pts().len() / 2 > 2)
+        {
             let Some(b) = l.bbox() else { continue };
             holes.push([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
-            if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 { wide += 1; }
-            if !l.is_circle() && !l.is_point() { odd += 1; }
+            if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 {
+                wide += 1;
+            }
+            if !l.is_circle() && !l.is_point() {
+                odd += 1;
+            }
         }
-        if wide > 0 { notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).", &[("pre", &pre), ("n", &wide)])); }
-        if odd > 0 { notes.push(tr_f("{pre}{n} shape(s) are not circles; drilled at their centre.", &[("pre", &pre), ("n", &odd)])); }
-        if !setup.open.is_empty() { notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &setup.open.len())])); }
+        if wide > 0 {
+            notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).", &[("pre", &pre), ("n", &wide)]));
+        }
+        if odd > 0 {
+            notes.push(tr_f(
+                "{pre}{n} shape(s) are not circles; drilled at their centre.",
+                &[("pre", &pre), ("n", &odd)],
+            ));
+        }
+        if !setup.open.is_empty() {
+            notes.push(tr_f(
+                "{pre}{n} open path(s) skipped.",
+                &[("pre", &pre), ("n", &setup.open.len())],
+            ));
+        }
         if holes.is_empty() {
-            notes.push(tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]));
+            notes.push(tr_f(
+                "{pre}no toolpath (tool too large?).",
+                &[("pre", &pre)],
+            ));
             return Ok(Prepared::new(notes, DrillPrep::Empty, 0));
         }
-        let bytes = holes.len() * std::mem::size_of::<[f64; 2]>() + setup.zs.len() * std::mem::size_of::<f64>();
+        let bytes = holes.len() * std::mem::size_of::<[f64; 2]>()
+            + setup.zs.len() * std::mem::size_of::<f64>();
         Ok(Prepared::new(
             notes,
             DrillPrep::Ready(Box::new(DrillReady {
@@ -64,9 +90,17 @@ impl Strategy for Drill {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
+    fn plan(
+        &self,
+        prep: &Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        _cancel: &Cancel,
+    ) -> Result<Planned, GenError> {
         let Some(dp) = prep.inner.downcast_ref::<DrillPrep>() else {
-            return Err(GenError::Failed("internal: wrong prepared state for Drill".into()));
+            return Err(GenError::Failed(
+                "internal: wrong prepared state for Drill".into(),
+            ));
         };
         let DrillPrep::Ready(ready) = dp else {
             return Ok(Planned::empty(from));
@@ -77,25 +111,51 @@ impl Strategy for Drill {
         let mut left = ready.holes.clone();
         let mut ordered = Vec::with_capacity(left.len());
         while !left.is_empty() {
-            let best = (0..left.len()).min_by(|&a, &b| {
-                let (da, db) = ((left[a][0] - cur[0]).hypot(left[a][1] - cur[1]), (left[b][0] - cur[0]).hypot(left[b][1] - cur[1]));
-                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-            }).unwrap();
+            let best = (0..left.len())
+                .min_by(|&a, &b| {
+                    let (da, db) = (
+                        (left[a][0] - cur[0]).hypot(left[a][1] - cur[1]),
+                        (left[b][0] - cur[0]).hypot(left[b][1] - cur[1]),
+                    );
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .unwrap();
             cur = left.remove(best);
             ordered.push(cur);
         }
 
         let mut b = PathBuilder::new(k, from);
         b.tool(0, ready.sz);
-        b.op_comment(op_header_comment(k, OpKind::Drill, &ready.tool, &ready.geo, input.units));
+        b.op_comment(op_header_comment(
+            k,
+            OpKind::Drill,
+            &ready.tool,
+            &ready.geo,
+            input.units,
+        ));
         for (idx, h) in ordered.iter().enumerate() {
             b.pn = 0;
-            b.rapid(None, None, Some(if idx > 0 { ready.z0 + ready.hop } else { ready.sz }), MoveKind::Retract);
+            b.rapid(
+                None,
+                None,
+                Some(if idx > 0 {
+                    ready.z0 + ready.hop
+                } else {
+                    ready.sz
+                }),
+                MoveKind::Retract,
+            );
             b.rapid(Some(h[0]), Some(h[1]), None, MoveKind::Approach);
             b.rapid(None, None, Some(ready.z0 + 1.0), MoveKind::Approach);
             for (i, &z) in ready.zs.iter().enumerate() {
                 b.pn = (i + 1) as u32;
-                b.feed(None, None, Some(ready.z0 + z), ready.tool.plunge, MoveKind::Plunge);
+                b.feed(
+                    None,
+                    None,
+                    Some(ready.z0 + z),
+                    ready.tool.plunge,
+                    MoveKind::Plunge,
+                );
                 if i + 1 < ready.zs.len() {
                     // peck: out of the hole to clear the chips, then back down to just above the bottom
                     b.rapid(None, None, Some(ready.z0 + 1.0), MoveKind::Retract);

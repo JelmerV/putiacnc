@@ -19,12 +19,21 @@ pub struct Format {
 
 impl Format {
     /// The decimals for these units.
-    pub fn decimals(&self, inch: bool) -> Option<u32> { if inch { self.inch_decimals.or(self.decimals) } else { self.decimals } }
+    pub fn decimals(&self, inch: bool) -> Option<u32> {
+        if inch {
+            self.inch_decimals.or(self.decimals)
+        } else {
+            self.decimals
+        }
+    }
 
     /// `v` in the output units and rounded, as the text will read back: what the arc fitter sees.
     pub fn value(&self, v: f64, inch: bool, k: f64) -> f64 {
         let v = if self.length { v / k } else { v };
-        match self.decimals(inch) { Some(d) => to_fixed(v, d as usize), None => v }
+        match self.decimals(inch) {
+            Some(d) => to_fixed(v, d as usize),
+            None => v,
+        }
     }
 
     /// Writes `v` (in mm, or already in the output units when `in_units`). In this order (the golden files depend on it): the
@@ -44,13 +53,21 @@ impl Format {
 
 /// `toolpath::num` written into `out`: "0" for zero (also -0), else Rust's shortest form that reads back the same number.
 pub fn push_num(out: &mut String, v: f64) {
-    if v == 0.0 { out.push('0'); } else { let _ = write!(out, "{}", v); }
+    if v == 0.0 {
+        out.push('0');
+    } else {
+        let _ = write!(out, "{}", v);
+    }
 }
 
 /// The `comment` filter: text that is safe inside a comment. Plain ASCII without control characters, `(` and `)` as `-`, `″` and `"`
 /// as `in` (Mach3 and some LinuxCNC setups choke on more). What tool names in comments always were (`toolpath::tool_label`).
 pub fn comment_text(s: &str) -> String {
-    s.replace(['″', '"'], "in").replace(['(', ')'], "-").chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).collect()
+    s.replace(['″', '"'], "in")
+        .replace(['(', ')'], "-")
+        .chars()
+        .filter(|c| c.is_ascii() && !c.is_ascii_control())
+        .collect()
 }
 
 /// The `plain` filter: a message for a controller that reads everything after `M0` (Marlin). Plain ASCII without control characters,
@@ -58,8 +75,13 @@ pub fn comment_text(s: &str) -> String {
 pub fn plain_text(s: &str) -> String {
     let mut t = String::with_capacity(s.len() + 4);
     let mut prev_alpha = false;
-    for c in s.chars().filter(|c| c.is_ascii() && !c.is_ascii_control() && !matches!(c, ';' | '(' | ')')) {
-        if prev_alpha && (c.is_ascii_digit() || c == '.' || c == '-') { t.push(' '); }
+    for c in s
+        .chars()
+        .filter(|c| c.is_ascii() && !c.is_ascii_control() && !matches!(c, ';' | '(' | ')'))
+    {
+        if prev_alpha && (c.is_ascii_digit() || c == '.' || c == '-') {
+            t.push(' ');
+        }
         prev_alpha = c.is_ascii_alphabetic();
         t.push(c);
     }
@@ -79,35 +101,78 @@ pub fn comment_line(style: CommentStyle, inner: &str) -> Option<String> {
 /// [`comment_line`]); any other line stays as it is.
 pub fn machine_line(style: CommentStyle, line: &str) -> Option<String> {
     let t = line.trim();
-    match t.strip_prefix('(').and_then(|r| r.strip_suffix(')')) { Some(inner) => comment_line(style, inner), None => Some(line.to_string()) }
+    match t.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+        Some(inner) => comment_line(style, inner),
+        None => Some(line.to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn w(f: &Format, v: f64, inch: bool) -> String { let mut s = String::new(); f.write(&mut s, v, inch, if inch { 25.4 } else { 1.0 }, false); s }
+    fn w(f: &Format, v: f64, inch: bool) -> String {
+        let mut s = String::new();
+        f.write(&mut s, v, inch, if inch { 25.4 } else { 1.0 }, false);
+        s
+    }
 
     #[test]
     fn numbers_trimmed_and_padded() {
-        let xyz = Format { decimals: Some(3), inch_decimals: Some(4), trim: true, length: true };
+        let xyz = Format {
+            decimals: Some(3),
+            inch_decimals: Some(4),
+            trim: true,
+            length: true,
+        };
         assert_eq!(w(&xyz, 12.7, false), "12.7");
-        assert_eq!(w(&xyz, 0.0004, false), "0", "rounds to nothing: 0, not -0 or 0.000");
+        assert_eq!(
+            w(&xyz, 0.0004, false),
+            "0",
+            "rounds to nothing: 0, not -0 or 0.000"
+        );
         assert_eq!(w(&xyz, -0.0004, false), "0");
-        assert_eq!(w(&xyz, 1.0625, false), "1.063", "an exact tie goes up (JavaScript's toFixed), not to even");
-        assert_eq!(w(&xyz, 5.0, true), "0.1969", "inches: divided by 25.4, then 4 decimals");
+        assert_eq!(
+            w(&xyz, 1.0625, false),
+            "1.063",
+            "an exact tie goes up (JavaScript's toFixed), not to even"
+        );
+        assert_eq!(
+            w(&xyz, 5.0, true),
+            "0.1969",
+            "inches: divided by 25.4, then 4 decimals"
+        );
         assert_eq!(w(&xyz, 12.7, true), "0.5");
-        let tx = Format { decimals: Some(3), inch_decimals: None, trim: false, length: true };
+        let tx = Format {
+            decimals: Some(3),
+            inch_decimals: None,
+            trim: false,
+            length: true,
+        };
         assert_eq!(w(&tx, 74.2324, false), "74.232");
         assert_eq!(w(&tx, 14.28, false), "14.280");
         assert_eq!(w(&tx, -0.0001, false), "0.000", "no minus sign on zero");
         assert_eq!(w(&tx, 0.0, false), "0.000");
-        assert_eq!(w(&tx, 25.4, true), "1.000", "inch_decimals falls back to decimals");
-        let feed = Format { decimals: Some(1), inch_decimals: Some(2), trim: false, length: true };
+        assert_eq!(
+            w(&tx, 25.4, true),
+            "1.000",
+            "inch_decimals falls back to decimals"
+        );
+        let feed = Format {
+            decimals: Some(1),
+            inch_decimals: Some(2),
+            trim: false,
+            length: true,
+        };
         assert_eq!(w(&feed, 2500.0, false), "2500.0");
         assert_eq!(w(&feed, 800.0, true), "31.50");
         // not rounded: the shortest form, and no unit conversion without `length`
-        let raw = Format { decimals: None, inch_decimals: None, trim: true, length: false };
+        let raw = Format {
+            decimals: None,
+            inch_decimals: None,
+            trim: true,
+            length: false,
+        };
         assert_eq!(w(&raw, 18000.5, false), "18000.5");
         assert_eq!(w(&raw, 2.0, true), "2");
         assert_eq!(w(&raw, 0.13, false), "0.13");
@@ -121,23 +186,47 @@ mod tests {
 
     #[test]
     fn the_filters() {
-        assert_eq!(comment_text("1/8\u{2033} flat (end) mill"), "1/8in flat -end- mill");
+        assert_eq!(
+            comment_text("1/8\u{2033} flat (end) mill"),
+            "1/8in flat -end- mill"
+        );
         assert_eq!(comment_text("6 mm \"bit\" é\t"), "6 mm inbitin ");
         assert_eq!(plain_text("Set Z0 (here); then go"), "Set Z 0 here then go");
         assert_eq!(plain_text("  move X-1.5 now  "), "move X -1.5 now");
         assert_eq!(plain_text(";;;"), "");
-        assert_eq!(plain_text("Stop the spindle and change tool to 6 mm, then touch off Z0 and resume"), "Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume");
+        assert_eq!(
+            plain_text("Stop the spindle and change tool to 6 mm, then touch off Z0 and resume"),
+            "Stop the spindle and change tool to 6 mm, then touch off Z 0 and resume"
+        );
     }
 
     #[test]
     fn comment_styles() {
-        assert_eq!(comment_line(CommentStyle::Paren, "Pass 1"), Some("(Pass 1)".into()));
-        assert_eq!(comment_line(CommentStyle::Semicolon, " Tool: 6 mm "), Some("; Tool: 6 mm".into()));
+        assert_eq!(
+            comment_line(CommentStyle::Paren, "Pass 1"),
+            Some("(Pass 1)".into())
+        );
+        assert_eq!(
+            comment_line(CommentStyle::Semicolon, " Tool: 6 mm "),
+            Some("; Tool: 6 mm".into())
+        );
         assert_eq!(comment_line(CommentStyle::None, "Pass 1"), None);
-        assert_eq!(machine_line(CommentStyle::Semicolon, "(start: dust shoe)"), Some("; start: dust shoe".into()));
-        assert_eq!(machine_line(CommentStyle::Semicolon, "M8"), Some("M8".into()));
-        assert_eq!(machine_line(CommentStyle::Semicolon, "G0 X1 (not whole)"), Some("G0 X1 (not whole)".into()));
+        assert_eq!(
+            machine_line(CommentStyle::Semicolon, "(start: dust shoe)"),
+            Some("; start: dust shoe".into())
+        );
+        assert_eq!(
+            machine_line(CommentStyle::Semicolon, "M8"),
+            Some("M8".into())
+        );
+        assert_eq!(
+            machine_line(CommentStyle::Semicolon, "G0 X1 (not whole)"),
+            Some("G0 X1 (not whole)".into())
+        );
         assert_eq!(machine_line(CommentStyle::None, "(gone)"), None);
-        assert_eq!(machine_line(CommentStyle::Paren, "(kept)"), Some("(kept)".into()));
+        assert_eq!(
+            machine_line(CommentStyle::Paren, "(kept)"),
+            Some("(kept)".into())
+        );
     }
 }

@@ -1,8 +1,8 @@
 //! The zoom card: minus, the zoom percentage (a menu), plus and Fit. The 2D drawing and the 3D preview share it, so zoom looks
 //! and works the same in both. The 2D percentage uses the display DPI for actual size.
-use putiacnc_core::i18n::{tr};
 use crate::icons::{paint_icon, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
+use putiacnc_core::i18n::tr;
 
 /// How much one click on plus or minus zooms.
 pub const STEP: f32 = 1.25;
@@ -30,106 +30,252 @@ pub enum Act {
 /// "100%": the zoom as a fraction of actual size, never below 1 % and with a plus sign when it is beyond what is shown.
 pub fn pct_text(frac: f32) -> String {
     let p = (frac * 100.0).round().max(1.0);
-    if p > 9999.0 { "9999%+".into() } else { format!("{p:.0}%") }
+    if p > 9999.0 {
+        "9999%+".into()
+    } else {
+        format!("{p:.0}%")
+    }
 }
 
 /// Zoom `scale` by `factor` (kept between `lo` and `hi`) so that the point `at` of the view, measured from its corner, stays put.
-pub fn zoom_about(scale: f32, offset: Vec2, at: Vec2, factor: f32, lo: f32, hi: f32) -> (f32, Vec2) {
+pub fn zoom_about(
+    scale: f32,
+    offset: Vec2,
+    at: Vec2,
+    factor: f32,
+    lo: f32,
+    hi: f32,
+) -> (f32, Vec2) {
     let ns = (scale * factor).clamp(lo, hi);
     (ns, at - (at - offset) * (ns / scale))
 }
 
 /// Plus, minus and 0 on the keyboard (not while a text field has the keyboard).
 pub fn keys(ctx: &egui::Context) -> Option<Act> {
-    if ctx.wants_keyboard_input() { return None; }
+    if ctx.wants_keyboard_input() {
+        return None;
+    }
     ctx.input(|i| {
-        if i.modifiers.command || i.modifiers.alt { return None; }
-        if i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals) { Some(Act::By(STEP)) }
-        else if i.key_pressed(egui::Key::Minus) { Some(Act::By(1.0 / STEP)) }
-        else if i.key_pressed(egui::Key::Num0) { Some(Act::Fit) }
-        else { None }
+        if i.modifiers.command || i.modifiers.alt {
+            return None;
+        }
+        if i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals) {
+            Some(Act::By(STEP))
+        } else if i.key_pressed(egui::Key::Minus) {
+            Some(Act::By(1.0 / STEP))
+        } else if i.key_pressed(egui::Key::Num0) {
+            Some(Act::Fit)
+        } else {
+            None
+        }
     })
 }
 
 /// A pinch on a trackpad (or Ctrl and the wheel): the factor to zoom by this frame, 1.0 when there is none.
-pub fn pinch(ctx: &egui::Context) -> f32 { ctx.input(|i| i.zoom_delta()) }
+pub fn pinch(ctx: &egui::Context) -> f32 {
+    ctx.input(|i| i.zoom_delta())
+}
 
 /// A two-option switch like the macOS segmented control: one rounded pill, the chosen half in the selection colour.
 /// Returns (the half that was clicked, the half under the pointer).
-pub fn segmented(ui: &mut egui::Ui, half: Vec2, sel: usize, items: [Icon; 2]) -> (Option<usize>, Option<usize>) {
-    let (c, h, _) = segmented_with(ui, half, sel, |p, i, r, fg| paint_icon(p, items[i], r.center(), fg, 0.8));
+pub fn segmented(
+    ui: &mut egui::Ui,
+    half: Vec2,
+    sel: usize,
+    items: [Icon; 2],
+) -> (Option<usize>, Option<usize>) {
+    let (c, h, _) = segmented_with(ui, half, sel, |p, i, r, fg| {
+        paint_icon(p, items[i], r.center(), fg, 0.8)
+    });
     (c, h)
 }
 
 /// The pill itself, with whatever `face` draws on each half (half number, its rectangle, the colour to draw in).
 /// Returns (the half that was clicked, the half under the pointer, the response of the whole control).
-pub fn segmented_with(ui: &mut egui::Ui, half: Vec2, sel: usize, face: impl Fn(&egui::Painter, usize, Rect, Color32)) -> (Option<usize>, Option<usize>, egui::Response) {
+pub fn segmented_with(
+    ui: &mut egui::Ui,
+    half: Vec2,
+    sel: usize,
+    face: impl Fn(&egui::Painter, usize, Rect, Color32),
+) -> (Option<usize>, Option<usize>, egui::Response) {
     segmented_n(ui, half, 2, sel, face)
 }
 
 /// The same pill with `n` equal parts.
-pub fn segmented_n(ui: &mut egui::Ui, half: Vec2, n: usize, sel: usize, face: impl Fn(&egui::Painter, usize, Rect, Color32)) -> (Option<usize>, Option<usize>, egui::Response) {
+pub fn segmented_n(
+    ui: &mut egui::Ui,
+    half: Vec2,
+    n: usize,
+    sel: usize,
+    face: impl Fn(&egui::Painter, usize, Rect, Color32),
+) -> (Option<usize>, Option<usize>, egui::Response) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(half.x * n as f32, half.y), Sense::click());
     let v = ui.style().visuals.widgets.clone();
     let rad = 6.0;
-    ui.painter().rect(rect, rad, v.inactive.bg_fill, v.inactive.bg_stroke);
-    let hot = resp.hover_pos().map(|p| (((p.x - rect.min.x) / half.x).floor().max(0.0) as usize).min(n - 1));
+    ui.painter()
+        .rect(rect, rad, v.inactive.bg_fill, v.inactive.bg_stroke);
+    let hot = resp
+        .hover_pos()
+        .map(|p| (((p.x - rect.min.x) / half.x).floor().max(0.0) as usize).min(n - 1));
     let mut clicked = None;
     for i in 0..n {
         let r = Rect::from_min_size(rect.min + Vec2::new(half.x * i as f32, 0.0), half);
         let round = egui::Rounding {
-            nw: if i == 0 { rad } else { 0.0 }, sw: if i == 0 { rad } else { 0.0 },
-            ne: if i + 1 == n { rad } else { 0.0 }, se: if i + 1 == n { rad } else { 0.0 },
+            nw: if i == 0 { rad } else { 0.0 },
+            sw: if i == 0 { rad } else { 0.0 },
+            ne: if i + 1 == n { rad } else { 0.0 },
+            se: if i + 1 == n { rad } else { 0.0 },
         };
-        if n > 2 && i > 0 && sel != i && sel + 1 != i { ui.painter().line_segment([r.left_top() + Vec2::new(0.0, 5.0), r.left_bottom() - Vec2::new(0.0, 5.0)], v.inactive.bg_stroke); }
+        if n > 2 && i > 0 && sel != i && sel + 1 != i {
+            ui.painter().line_segment(
+                [
+                    r.left_top() + Vec2::new(0.0, 5.0),
+                    r.left_bottom() - Vec2::new(0.0, 5.0),
+                ],
+                v.inactive.bg_stroke,
+            );
+        }
         let on = sel == i;
         // the outline is centred on the edge of the pill: the chosen half is painted over its half of it, so it is as big as the other one
         if on {
             let grow = |x: f32| if x > 0.0 { x + 0.5 } else { 0.0 };
-            let big = egui::Rounding { nw: grow(round.nw), ne: grow(round.ne), sw: grow(round.sw), se: grow(round.se) };
-            ui.painter().rect_filled(r.expand(0.5), big, ui.visuals().selection.bg_fill);
-        } else if hot == Some(i) && resp.hovered() { ui.painter().rect_filled(r.shrink(0.5), round, v.hovered.bg_fill); }
-        let fg = if on { Color32::WHITE } else { v.inactive.fg_stroke.color };
+            let big = egui::Rounding {
+                nw: grow(round.nw),
+                ne: grow(round.ne),
+                sw: grow(round.sw),
+                se: grow(round.se),
+            };
+            ui.painter()
+                .rect_filled(r.expand(0.5), big, ui.visuals().selection.bg_fill);
+        } else if hot == Some(i) && resp.hovered() {
+            ui.painter()
+                .rect_filled(r.shrink(0.5), round, v.hovered.bg_fill);
+        }
+        let fg = if on {
+            Color32::WHITE
+        } else {
+            v.inactive.fg_stroke.color
+        };
         face(ui.painter(), i, r, fg);
     }
-    if resp.clicked() { clicked = hot; }
+    if resp.clicked() {
+        clicked = hot;
+    }
     let hov = if resp.hovered() { hot } else { None };
     (clicked, hov, resp)
 }
 
 /// A two-choice switch with words on it: `sel` is the chosen half, the result the half that was clicked.
 /// Both halves are as wide as the longer word needs; `tips` are shown when the pointer rests on each half.
-pub fn seg2(ui: &mut egui::Ui, labels: [&str; 2], tips: [&str; 2], sel: usize) -> (Option<usize>, egui::Response) {
+pub fn seg2(
+    ui: &mut egui::Ui,
+    labels: [&str; 2],
+    tips: [&str; 2],
+    sel: usize,
+) -> (Option<usize>, egui::Response) {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = labels.iter().map(|l| ui.fonts(|f| f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE).size().x)).fold(0.0_f32, f32::max).ceil() + 22.0;
+    let w = labels
+        .iter()
+        .map(|l| {
+            ui.fonts(|f| {
+                f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        + 22.0;
     let half = Vec2::new(w, ui.spacing().interact_size.y.max(24.0));
-    let (clicked, hov, resp) = segmented_with(ui, half, sel, |p, i, r, fg| { p.text(r.center(), egui::Align2::CENTER_CENTER, labels[i], font.clone(), fg); });
-    if let Some(i) = hov { if !tips[i].is_empty() { resp.clone().on_hover_text(tips[i]); } }
+    let (clicked, hov, resp) = segmented_with(ui, half, sel, |p, i, r, fg| {
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            labels[i],
+            font.clone(),
+            fg,
+        );
+    });
+    if let Some(i) = hov {
+        if !tips[i].is_empty() {
+            resp.clone().on_hover_text(tips[i]);
+        }
+    }
     (clicked, resp)
 }
 
 /// A three-choice switch with words on it, like `seg2`.
-pub fn seg3(ui: &mut egui::Ui, labels: [&str; 3], tips: [&str; 3], sel: usize) -> (Option<usize>, egui::Response) {
+pub fn seg3(
+    ui: &mut egui::Ui,
+    labels: [&str; 3],
+    tips: [&str; 3],
+    sel: usize,
+) -> (Option<usize>, egui::Response) {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = labels.iter().map(|l| ui.fonts(|f| f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE).size().x)).fold(0.0_f32, f32::max).ceil() + 22.0;
+    let w = labels
+        .iter()
+        .map(|l| {
+            ui.fonts(|f| {
+                f.layout_no_wrap(l.to_string(), font.clone(), Color32::WHITE)
+                    .size()
+                    .x
+            })
+        })
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        + 22.0;
     let half = Vec2::new(w, ui.spacing().interact_size.y.max(24.0));
-    let (clicked, hov, resp) = segmented_n(ui, half, 3, sel, |p, i, r, fg| { p.text(r.center(), egui::Align2::CENTER_CENTER, labels[i], font.clone(), fg); });
-    if let Some(i) = hov { if !tips[i].is_empty() { resp.clone().on_hover_text(tips[i]); } }
+    let (clicked, hov, resp) = segmented_n(ui, half, 3, sel, |p, i, r, fg| {
+        p.text(
+            r.center(),
+            egui::Align2::CENTER_CENTER,
+            labels[i],
+            font.clone(),
+            fg,
+        );
+    });
+    if let Some(i) = hov {
+        if !tips[i].is_empty() {
+            resp.clone().on_hover_text(tips[i]);
+        }
+    }
     (clicked, resp)
 }
 
 /// A card button: grey, or in the selection colour when `selected`. `paint` draws its face in the colour it is given.
-pub fn button(ui: &mut egui::Ui, size: Vec2, selected: bool, tip: &str, paint: impl FnOnce(&egui::Painter, Rect, Color32)) -> egui::Response {
+pub fn button(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    selected: bool,
+    tip: &str,
+    paint: impl FnOnce(&egui::Painter, Rect, Color32),
+) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = *ui.style().interact(&resp);
-    let (fill, fg) = if selected { (ui.visuals().selection.bg_fill, Color32::WHITE) } else { (v.bg_fill, v.fg_stroke.color) };
+    let (fill, fg) = if selected {
+        (ui.visuals().selection.bg_fill, Color32::WHITE)
+    } else {
+        (v.bg_fill, v.fg_stroke.color)
+    };
     ui.painter().rect(rect, 6.0, fill, v.bg_stroke);
     paint(ui.painter(), rect, fg);
-    if tip.is_empty() { resp } else { resp.on_hover_text(tip) }
+    if tip.is_empty() {
+        resp
+    } else {
+        resp.on_hover_text(tip)
+    }
 }
 
 /// The four zoom buttons in a row (−, level, +, Fit), for use inside any card. `frac` is the current zoom (1.0 = fit view).
-pub fn row(ui: &mut egui::Ui, id: &str, frac: f32, with_fit: bool, btn: Vec2, pct_w: f32, gap: f32) -> Option<Act> {
+pub fn row(
+    ui: &mut egui::Ui,
+    id: &str,
+    frac: f32,
+    with_fit: bool,
+    btn: Vec2,
+    pct_w: f32,
+    gap: f32,
+) -> Option<Act> {
     let mut act = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(gap);
@@ -156,11 +302,25 @@ pub fn row(ui: &mut egui::Ui, id: &str, frac: f32, with_fit: bool, btn: Vec2, pc
 }
 
 /// Draws the card with its top right corner at `pos` and returns what was asked, plus the card's rectangle.
-pub fn show(ctx: &egui::Context, id: &str, order: egui::Order, pos: Pos2, frac: f32) -> (Option<Act>, Rect) {
+pub fn show(
+    ctx: &egui::Context,
+    id: &str,
+    order: egui::Order,
+    pos: Pos2,
+    frac: f32,
+) -> (Option<Act>, Rect) {
     let mut act = None;
-    let r = egui::Area::new(egui::Id::new(id)).order(order).pivot(egui::Align2::RIGHT_TOP).fixed_pos(pos).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(4.0).show(ui, |ui| { act = row(ui, id, frac, true, Vec2::splat(BTN), PCT_W, 5.0); });
-    });
+    let r = egui::Area::new(egui::Id::new(id))
+        .order(order)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(4.0)
+                .show(ui, |ui| {
+                    act = row(ui, id, frac, true, Vec2::splat(BTN), PCT_W, 5.0);
+                });
+        });
     (act, r.response.rect)
 }
 
@@ -197,7 +357,14 @@ mod tests {
 
     #[test]
     fn one_step_in_and_one_out_come_back_to_the_start() {
-        let (s, o) = zoom_about(3.0, Vec2::new(10.0, 20.0), Vec2::new(100.0, 100.0), STEP, 0.05, 500.0);
+        let (s, o) = zoom_about(
+            3.0,
+            Vec2::new(10.0, 20.0),
+            Vec2::new(100.0, 100.0),
+            STEP,
+            0.05,
+            500.0,
+        );
         let (s2, o2) = zoom_about(s, o, Vec2::new(100.0, 100.0), 1.0 / STEP, 0.05, 500.0);
         assert!((s2 - 3.0).abs() < 1e-5 && (o2 - Vec2::new(10.0, 20.0)).length() < 1e-3);
     }
@@ -205,20 +372,25 @@ mod tests {
 
 /// Physical pixels per inch: optional calibration, detected monitor density, then an OS scaling estimate.
 pub fn display_dpi(ctx: &egui::Context, calibrated: Option<f64>) -> f64 {
-    calibrated.filter(|d| d.is_finite() && *d >= 30.0 && *d <= 1000.0)
+    calibrated
+        .filter(|d| d.is_finite() && *d >= 30.0 && *d <= 1000.0)
         .or_else(|| crate::display_dpi::detected(ctx))
-        .unwrap_or_else(|| 96.0 * ctx.input(|i| i.viewport().native_pixels_per_point.unwrap_or(1.0)) as f64)
+        .unwrap_or_else(|| {
+            96.0 * ctx.input(|i| i.viewport().native_pixels_per_point.unwrap_or(1.0)) as f64
+        })
 }
 /// Egui points per millimetre at true size (physical DPI corrected for rendering scale).
-pub fn actual_scale(dpi: f64, pixels_per_point: f32) -> f32 { (dpi / 25.4) as f32 / pixels_per_point.max(0.01) }
+pub fn actual_scale(dpi: f64, pixels_per_point: f32) -> f32 {
+    (dpi / 25.4) as f32 / pixels_per_point.max(0.01)
+}
 
 #[cfg(test)]
 mod physical_tests {
     use super::*;
     #[test]
     fn actual_size_uses_dpi_and_render_scale() {
-        assert!((actual_scale(96.0,1.0)*25.4-96.0).abs()<1e-4);
-        assert!((actual_scale(192.0,2.0)*25.4-96.0).abs()<1e-4);
-        assert_eq!(actual_scale(144.0,1.5),actual_scale(96.0,1.0));
+        assert!((actual_scale(96.0, 1.0) * 25.4 - 96.0).abs() < 1e-4);
+        assert!((actual_scale(192.0, 2.0) * 25.4 - 96.0).abs() < 1e-4);
+        assert_eq!(actual_scale(144.0, 1.5), actual_scale(96.0, 1.0));
     }
 }

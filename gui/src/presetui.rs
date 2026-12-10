@@ -1,39 +1,93 @@
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::{i18n::tr,op_presets::Preset};
-pub fn panel(ui:&mut egui::Ui,app:&mut App){
- let mut apply=None;let mut remove=None;
- ui.menu_button(tr("Operation presets"),|ui|{
-  if app.ui.prefs.operation_presets.is_empty(){ui.weak(tr("Right-click an operation header to save a preset."));}
-  for (i,p) in app.ui.prefs.operation_presets.iter().enumerate(){ui.push_id(i,|ui|{ui.horizontal(|ui|{
-   if ui.add_enabled(!app.doc.selection().is_empty(),egui::Button::new(&p.name)).on_disabled_hover_text(tr("Select the shapes first")).clicked(){apply=Some(p.clone());ui.close_menu();}
-   if ui.small_button("×").on_hover_text(tr("Delete preset")).clicked(){remove=Some(i);}
-  });});}
- });
- if let Some(i)=remove{app.ui.prefs.operation_presets.remove(i);}
- if let Some(p)=apply{let sel=app.doc.selection().clone();if let Some(id)=app.edit(None,|d|p.apply(d,&sel)){app.ui.collapsed.remove(&id);ui.data_mut(|d|d.insert_temp(egui::Id::new("op_scroll_target"),id));}}
+use putiacnc_core::{i18n::tr, op_presets::Preset};
+pub fn panel(ui: &mut egui::Ui, app: &mut App) {
+    let mut apply = None;
+    let mut remove = None;
+    ui.menu_button(tr("Operation presets"), |ui| {
+        if app.ui.prefs.operation_presets.is_empty() {
+            ui.weak(tr("Right-click an operation header to save a preset."));
+        }
+        for (i, p) in app.ui.prefs.operation_presets.iter().enumerate() {
+            ui.push_id(i, |ui| {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!app.doc.selection().is_empty(), egui::Button::new(&p.name))
+                        .on_disabled_hover_text(tr("Select the shapes first"))
+                        .clicked()
+                    {
+                        apply = Some(p.clone());
+                        ui.close_menu();
+                    }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(tr("Delete preset"))
+                        .clicked()
+                    {
+                        remove = Some(i);
+                    }
+                });
+            });
+        }
+    });
+    if let Some(i) = remove {
+        app.ui.prefs.operation_presets.remove(i);
+    }
+    if let Some(p) = apply {
+        let sel = app.doc.selection().clone();
+        if let Some(id) = app.edit(None, |d| p.apply(d, &sel)) {
+            app.ui.collapsed.remove(&id);
+            ui.data_mut(|d| d.insert_temp(egui::Id::new("op_scroll_target"), id));
+        }
+    }
 }
-pub fn save_menu(ui:&mut egui::Ui,op:&putiacnc_core::model::Operation,d:&putiacnc_core::ProjectData)->Option<Preset>{
- let mut saved=None;
- crate::widgets::why_ui(ui.add_enabled_ui(putiacnc_core::op_presets::supported(op.p.kind),|ui|{
-  ui.menu_button(tr("Save as preset…"),|ui|{
-   let key=ui.id().with(("preset_name",op.id));let mut name=ui.data(|d|d.get_temp::<String>(key)).unwrap_or_else(||crate::panels::operation_name(op));
-   ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Preset name")));
-   if ui.add_enabled(!name.trim().is_empty(),egui::Button::new(tr("Save preset"))).on_disabled_hover_text(tr("Type a name for the preset first")).clicked(){saved=Preset::capture(name.clone(),op,d);ui.close_menu();}
-   ui.data_mut(|d|d.insert_temp(key,name));
-  });
- }), (!putiacnc_core::op_presets::supported(op.p.kind)).then(|| tr("Presets are available for outline operations.")));saved
+pub fn save_menu(
+    ui: &mut egui::Ui,
+    op: &putiacnc_core::model::Operation,
+    d: &putiacnc_core::ProjectData,
+) -> Option<Preset> {
+    let mut saved = None;
+    crate::widgets::why_ui(
+        ui.add_enabled_ui(putiacnc_core::op_presets::supported(op.p.kind), |ui| {
+            ui.menu_button(tr("Save as preset…"), |ui| {
+                let key = ui.id().with(("preset_name", op.id));
+                let mut name = ui
+                    .data(|d| d.get_temp::<String>(key))
+                    .unwrap_or_else(|| crate::panels::operation_name(op));
+                ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Preset name")));
+                if ui
+                    .add_enabled(
+                        !name.trim().is_empty(),
+                        egui::Button::new(tr("Save preset")),
+                    )
+                    .on_disabled_hover_text(tr("Type a name for the preset first"))
+                    .clicked()
+                {
+                    saved = Preset::capture(name.clone(), op, d);
+                    ui.close_menu();
+                }
+                ui.data_mut(|d| d.insert_temp(key, name));
+            });
+        }),
+        (!putiacnc_core::op_presets::supported(op.p.kind))
+            .then(|| tr("Presets are available for outline operations.")),
+    );
+    saved
 }
 
 /// What the preset line of an operation card asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Act { Reapply, Update, Unlink }
+pub enum Act {
+    Reapply,
+    Update,
+    Unlink,
+}
 
 /// The line under an operation's name that says whether it still matches the preset it was made from, with the ways to bring the two
 /// together again: put the preset back on the operation, or the operation's settings into the preset.
 pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> Option<Act> {
-    use putiacnc_core::op_presets::Status;
     use putiacnc_core::i18n::tr_f;
+    use putiacnc_core::op_presets::Status;
     let mut act = None;
     let ok = crate::msg::colour(crate::app::Level::Info, ui.visuals().dark_mode);
     let warn = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
@@ -41,15 +95,33 @@ pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> 
         Status::None => {}
         Status::Matches(name) => {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(ok, tr_f("✔ Matches preset {name}", &[("name", name)])).on_hover_text(tr("Its settings and cutters are the preset's."));
-                if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
+                ui.colored_label(ok, tr_f("✔ Matches preset {name}", &[("name", name)]))
+                    .on_hover_text(tr("Its settings and cutters are the preset's."));
+                if ui
+                    .small_button(tr("Unlink"))
+                    .on_hover_text(tr("Keep the settings but forget the preset"))
+                    .clicked()
+                {
+                    act = Some(Act::Unlink);
+                }
             });
         }
         Status::Differs(name, keys) => {
-            let what: Vec<String> = keys.iter().map(|k| putiacnc_core::changes::setting_label(k)).collect();
+            let what: Vec<String> = keys
+                .iter()
+                .map(|k| putiacnc_core::changes::setting_label(k))
+                .collect();
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(warn, tr_f("Changed from preset {name}: {what}", &[("name", name), ("what", &what.join(", "))]))
-                    .on_hover_text(tr("This operation's settings no longer match the preset it was made from."));
+                ui.colored_label(
+                    warn,
+                    tr_f(
+                        "Changed from preset {name}: {what}",
+                        &[("name", name), ("what", &what.join(", "))],
+                    ),
+                )
+                .on_hover_text(tr(
+                    "This operation's settings no longer match the preset it was made from.",
+                ));
             });
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button(tr("Reapply preset")).on_hover_text(tr_f("Put the settings and cutters of {name} back on this operation (its shapes, tabs and pause stay)", &[("name", name)])).clicked() { act = Some(Act::Reapply); }
@@ -59,9 +131,24 @@ pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> 
         }
         Status::Missing(name) => {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(warn, tr_f("Preset {name} no longer exists", &[("name", name)]));
-                if ui.small_button(tr("Save it again")).on_hover_text(tr("Make the preset again from this operation's settings")).clicked() { act = Some(Act::Update); }
-                if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
+                ui.colored_label(
+                    warn,
+                    tr_f("Preset {name} no longer exists", &[("name", name)]),
+                );
+                if ui
+                    .small_button(tr("Save it again"))
+                    .on_hover_text(tr("Make the preset again from this operation's settings"))
+                    .clicked()
+                {
+                    act = Some(Act::Update);
+                }
+                if ui
+                    .small_button(tr("Unlink"))
+                    .on_hover_text(tr("Keep the settings but forget the preset"))
+                    .clicked()
+                {
+                    act = Some(Act::Unlink);
+                }
             });
         }
     }

@@ -1466,7 +1466,13 @@ fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         c[1] = (w[1] * S).round() as i64;
     }
     if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        let mut v: Vec<[i64; 2]> = o.pts.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
+        let mut v: Vec<[i64; 2]> = o
+            .pts
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| [c[0], c[1]])
+            .collect();
         v.reverse();
         o.pts = v.into_iter().flatten().collect();
     }

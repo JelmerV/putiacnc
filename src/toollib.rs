@@ -6,27 +6,54 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const SHAPES: [(&str, &str); 8] = [
-    ("flat", n_("Flat end mill")), ("ball", n_("Ball nose")), ("bull", n_("Bull nose")),
-    ("vbit", n_("V-bit")), ("engrave", n_("Engraving bit")), ("taper", n_("Tapered ball nose")), ("arc", n_("Arc profile bit")), ("pen", n_("Pen / marker")),
+    ("flat", n_("Flat end mill")),
+    ("ball", n_("Ball nose")),
+    ("bull", n_("Bull nose")),
+    ("vbit", n_("V-bit")),
+    ("engrave", n_("Engraving bit")),
+    ("taper", n_("Tapered ball nose")),
+    ("arc", n_("Arc profile bit")),
+    ("pen", n_("Pen / marker")),
 ];
 
 /// Ready-made libraries shipped inside the app: (library name, `putia-cnc-tools` file). The same files are in `libraries/`.
 pub const BUNDLED: &[(&str, &str)] = &[
-    ("Amana Tool CNC bits", include_str!("../libraries/amana.json")),
-    ("Bosch PRO router bits", include_str!("../libraries/bosch.json")),
+    (
+        "Amana Tool CNC bits",
+        include_str!("../libraries/amana.json"),
+    ),
+    (
+        "Bosch PRO router bits",
+        include_str!("../libraries/bosch.json"),
+    ),
     ("CMT router bits", include_str!("../libraries/cmt.json")),
-    ("Diablo router bits", include_str!("../libraries/diablo.json")),
+    (
+        "Diablo router bits",
+        include_str!("../libraries/diablo.json"),
+    ),
     ("Freud router bits", include_str!("../libraries/freud.json")),
-    ("Generic CNC bits", include_str!("../libraries/generic.json")),
-    ("Whiteside CNC bits", include_str!("../libraries/whiteside.json")),
+    (
+        "Generic CNC bits",
+        include_str!("../libraries/generic.json"),
+    ),
+    (
+        "Whiteside CNC bits",
+        include_str!("../libraries/whiteside.json"),
+    ),
     ("Pens and markers", include_str!("../libraries/pens.json")),
 ];
 
 /// Number of tools in a bundled file, without parsing it.
-pub fn bundled_count(json: &str) -> usize { json.matches("\"shape\"").count() }
+pub fn bundled_count(json: &str) -> usize {
+    json.matches("\"shape\"").count()
+}
 
 pub fn shape_label(s: &str) -> &'static str {
-    tr(SHAPES.iter().find(|(k, _)| *k == s).map(|(_, l)| *l).unwrap_or(SHAPES[0].1))
+    tr(SHAPES
+        .iter()
+        .find(|(k, _)| *k == s)
+        .map(|(_, l)| *l)
+        .unwrap_or(SHAPES[0].1))
 }
 
 /// The kind of bit a shape belongs to, for grouping in the tool list: (sort order, group name).
@@ -42,54 +69,170 @@ pub fn category(shape: &str) -> (usize, &'static str) {
     }
 }
 
-pub fn has_angle(shape: &str) -> bool { matches!(shape, "vbit" | "engrave" | "taper") }
+pub fn has_angle(shape: &str) -> bool {
+    matches!(shape, "vbit" | "engrave" | "taper")
+}
 
 fn base36(mut n: u64) -> String {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    if n == 0 { return "0".into(); }
+    if n == 0 {
+        return "0".into();
+    }
     let mut v = Vec::new();
-    while n > 0 { v.push(DIGITS[(n % 36) as usize] as char); n /= 36; }
+    while n > 0 {
+        v.push(DIGITS[(n % 36) as usize] as char);
+        n /= 36;
+    }
     v.into_iter().rev().collect()
 }
 
 /// Unique-enough id (time + counter), e.g. `tmgx3k2a1`.
 pub fn new_id(prefix: &str) -> String {
     static CTR: AtomicU64 = AtomicU64::new(0);
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    format!("{prefix}{}{}", base36(ms), base36(CTR.fetch_add(1, Ordering::Relaxed)))
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    format!(
+        "{prefix}{}{}",
+        base36(ms),
+        base36(CTR.fetch_add(1, Ordering::Relaxed))
+    )
 }
 
 /// Metric or imperial, guessed from the diameter (a fractional-inch size reads as imperial).
 pub fn infer_sys(dia: f64) -> &'static str {
     let q = dia / 25.4 * 64.0;
-    if (dia - dia.round()).abs() < 1e-6 { "mm" } else if (q - q.round()).abs() < 0.02 { "in" } else { "mm" }
+    if (dia - dia.round()).abs() < 1e-6 {
+        "mm"
+    } else if (q - q.round()).abs() < 0.02 {
+        "in"
+    } else {
+        "mm"
+    }
 }
 
 /// Clamp every field into its valid range (same rules as the browser app).
 pub fn normalize_tool(t: &mut Tool) {
-    if t.id.is_empty() { t.id = new_id("t"); }
-    t.name = if t.name.trim().is_empty() { "Tool".into() } else { t.name.chars().take(60).collect() };
-    if t.sys.is_empty() { t.sys = infer_sys(t.dia).into(); }
-    if t.sys != "in" { t.sys = "mm".into(); }
-    if !SHAPES.iter().any(|(k, _)| *k == t.shape) { t.shape = "flat".into(); }
+    if t.id.is_empty() {
+        t.id = new_id("t");
+    }
+    t.name = if t.name.trim().is_empty() {
+        "Tool".into()
+    } else {
+        t.name.chars().take(60).collect()
+    };
+    if t.sys.is_empty() {
+        t.sys = infer_sys(t.dia).into();
+    }
+    if t.sys != "in" {
+        t.sys = "mm".into();
+    }
+    if !SHAPES.iter().any(|(k, _)| *k == t.shape) {
+        t.shape = "flat".into();
+    }
     t.flutes = t.flutes.clamp(1, 12);
-    t.angle = if t.angle.is_finite() { t.angle.clamp(10.0, 150.0) } else { 60.0 };
-    t.dia = if t.dia.is_finite() { t.dia.max(0.01) } else { 3.0 };
-    t.rpm = if t.rpm.is_finite() { t.rpm.max(0.0) } else { 0.0 };
-    t.feed = if t.feed.is_finite() { t.feed.max(1.0) } else { 800.0 };
-    t.plunge = if t.plunge.is_finite() { t.plunge.max(1.0) } else { 250.0 };
-    t.so = if t.so.is_finite() { t.so.clamp(1.0, 100.0) } else { 40.0 };
-    t.pd = if t.pd.is_finite() { t.pd.max(0.01) } else { 1.0 };
-    t.tip = if t.tip.is_finite() { t.tip.max(0.0) } else { 0.0 };
-    t.arc = if t.arc.is_finite() { t.arc.max(0.0) } else { 0.0 };
-    t.flute = if t.flute.is_finite() { t.flute.max(0.0) } else { 0.0 };
-    t.shank = if t.shank.is_finite() { t.shank.max(0.0) } else { 0.0 };
-    t.stick = if t.stick.is_finite() { t.stick.clamp(0.0, 1000.0) } else { 0.0 };
+    t.angle = if t.angle.is_finite() {
+        t.angle.clamp(10.0, 150.0)
+    } else {
+        60.0
+    };
+    t.dia = if t.dia.is_finite() {
+        t.dia.max(0.01)
+    } else {
+        3.0
+    };
+    t.rpm = if t.rpm.is_finite() {
+        t.rpm.max(0.0)
+    } else {
+        0.0
+    };
+    t.feed = if t.feed.is_finite() {
+        t.feed.max(1.0)
+    } else {
+        800.0
+    };
+    t.plunge = if t.plunge.is_finite() {
+        t.plunge.max(1.0)
+    } else {
+        250.0
+    };
+    t.so = if t.so.is_finite() {
+        t.so.clamp(1.0, 100.0)
+    } else {
+        40.0
+    };
+    t.pd = if t.pd.is_finite() {
+        t.pd.max(0.01)
+    } else {
+        1.0
+    };
+    t.tip = if t.tip.is_finite() {
+        t.tip.max(0.0)
+    } else {
+        0.0
+    };
+    t.arc = if t.arc.is_finite() {
+        t.arc.max(0.0)
+    } else {
+        0.0
+    };
+    t.flute = if t.flute.is_finite() {
+        t.flute.max(0.0)
+    } else {
+        0.0
+    };
+    t.shank = if t.shank.is_finite() {
+        t.shank.max(0.0)
+    } else {
+        0.0
+    };
+    t.stick = if t.stick.is_finite() {
+        t.stick.clamp(0.0, 1000.0)
+    } else {
+        0.0
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
-fn tool(name: &str, sys: &str, shape: &str, angle: f64, dia: f64, flutes: u32, rpm: f64, feed: f64, plunge: f64, so: f64, pd: f64, notes: &str) -> Tool {
-    Tool { id: new_id("t"), name: name.into(), sys: sys.into(), shape: shape.into(), angle, flutes, dia, rpm, feed, plunge, so, pd, notes: notes.into(), tip: 0.0, arc: 0.0, concave: false, flute: 0.0, shank: 0.0, stick: 0.0, color: None, number: None, length_offset: None }
+fn tool(
+    name: &str,
+    sys: &str,
+    shape: &str,
+    angle: f64,
+    dia: f64,
+    flutes: u32,
+    rpm: f64,
+    feed: f64,
+    plunge: f64,
+    so: f64,
+    pd: f64,
+    notes: &str,
+) -> Tool {
+    Tool {
+        id: new_id("t"),
+        name: name.into(),
+        sys: sys.into(),
+        shape: shape.into(),
+        angle,
+        flutes,
+        dia,
+        rpm,
+        feed,
+        plunge,
+        so,
+        pd,
+        notes: notes.into(),
+        tip: 0.0,
+        arc: 0.0,
+        concave: false,
+        flute: 0.0,
+        shank: 0.0,
+        stick: 0.0,
+        color: None,
+        number: None,
+        length_offset: None,
+    }
 }
 
 /// The tools most routers use (fresh ids on every call). The speeds are starting points for wood, MDF and plastics on a rigid
@@ -100,7 +243,9 @@ pub fn seed_tools() -> Vec<Tool> {
     let up = "2-flute upcut: general purpose for wood, MDF and plastics.";
     // CMT 7/8/965 decorative beading bits: a quarter-round corner, with a flat bottom where the arc is tighter than the bit
     let bead = |name: &str, sys: &str, dia: f64, arc: f64, rpm: f64, feed: f64, notes: &str| {
-        let mut b = tool(name, sys, "arc", 60.0, dia, 2, rpm, feed, 600.0, 40.0, 3.0, notes);
+        let mut b = tool(
+            name, sys, "arc", 60.0, dia, 2, rpm, feed, 600.0, 40.0, 3.0, notes,
+        );
         b.arc = arc;
         b
     };
@@ -133,51 +278,99 @@ pub fn seed_tools() -> Vec<Tool> {
 
 /// Chip load in mm per tooth: how thick a chip each cutting edge takes (feed / (spindle speed x flutes)).
 pub fn chip_load(t: &Tool) -> Option<f64> {
-    if t.rpm <= 0.0 || t.flutes == 0 { return None; }
+    if t.rpm <= 0.0 || t.flutes == 0 {
+        return None;
+    }
     Some(t.feed / (t.rpm * t.flutes as f64))
 }
 
 /// A typical chip-load range (mm per tooth) for wood, MDF and plastics on a light machine. It grows with the
 /// diameter; ball and V-shaped bits take less because only part of their edge is cutting.
 pub fn chip_load_range(t: &Tool) -> (f64, f64) {
-    let k = match t.shape.as_str() { "ball" | "bull" | "taper" | "arc" => 0.8, "vbit" | "engrave" => 0.5, _ => 1.0 };
+    let k = match t.shape.as_str() {
+        "ball" | "bull" | "taper" | "arc" => 0.8,
+        "vbit" | "engrave" => 0.5,
+        _ => 1.0,
+    };
     let mid = (0.012 * t.dia * k).clamp(0.004, 0.12);
     (0.45 * mid, 1.5 * mid)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Load { Light, Good, Heavy }
+pub enum Load {
+    Light,
+    Good,
+    Heavy,
+}
 
 pub fn load_level(t: &Tool) -> Option<Load> {
     let c = chip_load(t)?;
     let (lo, hi) = chip_load_range(t);
-    Some(if c < lo { Load::Light } else if c > hi { Load::Heavy } else { Load::Good })
+    Some(if c < lo {
+        Load::Light
+    } else if c > hi {
+        Load::Heavy
+    } else {
+        Load::Good
+    })
 }
 
 /// Material removed per minute (mm³) for a cut as wide as the stepover and as deep as the maximum pass.
-pub fn removal_rate(t: &Tool) -> f64 { t.feed * t.dia * t.so / 100.0 * t.pd }
+pub fn removal_rate(t: &Tool) -> f64 {
+    t.feed * t.dia * t.so / 100.0 * t.pd
+}
 
 /// A new tool based on `base` (a copy, or the first starter tool), like "+ New tool" / "Duplicate".
 pub fn new_tool_from(base: Option<&Tool>, copy: bool, default_sys: &str) -> Tool {
     let b = base.cloned().unwrap_or_else(|| seed_tools().remove(0));
     Tool {
         id: new_id("t"),
-        name: if copy { format!("{} copy", b.name) } else { "New tool".into() },
-        sys: if copy { if b.sys.is_empty() { default_sys.into() } else { b.sys.clone() } } else { default_sys.into() },
+        name: if copy {
+            format!("{} copy", b.name)
+        } else {
+            "New tool".into()
+        },
+        sys: if copy {
+            if b.sys.is_empty() {
+                default_sys.into()
+            } else {
+                b.sys.clone()
+            }
+        } else {
+            default_sys.into()
+        },
         ..b
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Library { pub id: String, pub name: String, pub tools: Vec<Tool> }
+pub struct Library {
+    pub id: String,
+    pub name: String,
+    pub tools: Vec<Tool>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ToolLibs { pub app: String, pub v: u32, pub cur: String, pub libs: Vec<Library> }
+pub struct ToolLibs {
+    pub app: String,
+    pub v: u32,
+    pub cur: String,
+    pub libs: Vec<Library>,
+}
 
 impl Default for ToolLibs {
     fn default() -> Self {
         let id = new_id("l");
-        ToolLibs { app: "putia-cnc-toollibs".into(), v: 1, cur: id.clone(), libs: vec![Library { id, name: "My tools".into(), tools: seed_tools() }] }
+        ToolLibs {
+            app: "putia-cnc-toollibs".into(),
+            v: 1,
+            cur: id.clone(),
+            libs: vec![Library {
+                id,
+                name: "My tools".into(),
+                tools: seed_tools(),
+            }],
+        }
     }
 }
 
@@ -189,36 +382,66 @@ impl ToolLibs {
     }
 
     pub(crate) fn parse_json(s: &str) -> Result<Self, String> {
-        let t: ToolLibs = serde_json::from_str(s).map_err(|e| tr_f("Not a valid tool library store: {e}", &[("e", &e)]))?;
-        if t.app != "putia-cnc-toollibs" { return Err(tr("Not a PutiaCNC tool library store.").into()); }
+        let t: ToolLibs = serde_json::from_str(s)
+            .map_err(|e| tr_f("Not a valid tool library store: {e}", &[("e", &e)]))?;
+        if t.app != "putia-cnc-toollibs" {
+            return Err(tr("Not a PutiaCNC tool library store.").into());
+        }
         Ok(t)
     }
 
-    pub fn to_json(&self) -> String { serde_json::to_string_pretty(self).unwrap_or_default() }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
 
     /// Make the store consistent: at least one library, a valid current one, normalised tools.
     pub fn repair(&mut self) {
         for l in &mut self.libs {
-            for t in &mut l.tools { normalize_tool(t); }
-            if l.tools.is_empty() { l.tools = seed_tools(); }
+            for t in &mut l.tools {
+                normalize_tool(t);
+            }
+            if l.tools.is_empty() {
+                l.tools = seed_tools();
+            }
             let mut seen = std::collections::HashSet::new();
-            for t in &mut l.tools { if !seen.insert(t.id.clone()) { t.id = new_id("t"); } }
+            for t in &mut l.tools {
+                if !seen.insert(t.id.clone()) {
+                    t.id = new_id("t");
+                }
+            }
         }
-        if self.libs.is_empty() { *self = ToolLibs::default(); }
-        if !self.libs.iter().any(|l| l.id == self.cur) { self.cur = self.libs[0].id.clone(); }
+        if self.libs.is_empty() {
+            *self = ToolLibs::default();
+        }
+        if !self.libs.iter().any(|l| l.id == self.cur) {
+            self.cur = self.libs[0].id.clone();
+        }
     }
 
-    pub fn current(&self) -> &Library { self.libs.iter().find(|l| l.id == self.cur).unwrap_or(&self.libs[0]) }
+    pub fn current(&self) -> &Library {
+        self.libs
+            .iter()
+            .find(|l| l.id == self.cur)
+            .unwrap_or(&self.libs[0])
+    }
     pub fn current_mut(&mut self) -> &mut Library {
         let i = self.libs.iter().position(|l| l.id == self.cur).unwrap_or(0);
         &mut self.libs[i]
     }
 
     pub fn unique_name(&self, base: &str, except: Option<&str>) -> String {
-        let taken: Vec<&str> = self.libs.iter().filter(|l| Some(l.id.as_str()) != except).map(|l| l.name.as_str()).collect();
+        let taken: Vec<&str> = self
+            .libs
+            .iter()
+            .filter(|l| Some(l.id.as_str()) != except)
+            .map(|l| l.name.as_str())
+            .collect();
         let mut nm = base.to_string();
         let mut n = 2;
-        while taken.contains(&nm.as_str()) { nm = format!("{base} ({n})"); n += 1; }
+        while taken.contains(&nm.as_str()) {
+            nm = format!("{base} ({n})");
+            n += 1;
+        }
         nm
     }
 
@@ -237,26 +460,43 @@ impl ToolLibs {
 
     fn add(&mut self, name: String, tools: Vec<Tool>) {
         let id = new_id("l");
-        self.libs.push(Library { id: id.clone(), name, tools });
+        self.libs.push(Library {
+            id: id.clone(),
+            name,
+            tools,
+        });
         self.cur = id;
     }
 
     pub fn rename_current(&mut self, name: &str) {
         let id = self.cur.clone();
-        let nm = self.unique_name(if name.trim().is_empty() { "Untitled library" } else { name.trim() }, Some(&id));
+        let nm = self.unique_name(
+            if name.trim().is_empty() {
+                "Untitled library"
+            } else {
+                name.trim()
+            },
+            Some(&id),
+        );
         self.current_mut().name = nm;
     }
 
     /// Delete the current library; the first remaining one becomes current. Returns its name.
     pub fn delete_current(&mut self) -> Result<String, String> {
-        if self.libs.len() < 2 { return Err(tr("Keep at least one library.").into()); }
+        if self.libs.len() < 2 {
+            return Err(tr("Keep at least one library.").into());
+        }
         let i = self.libs.iter().position(|l| l.id == self.cur).unwrap_or(0);
         let removed = self.libs.remove(i);
         self.cur = self.libs[0].id.clone();
         Ok(removed.name)
     }
 
-    pub fn switch(&mut self, id: &str) { if self.libs.iter().any(|l| l.id == id) { self.cur = id.to_string(); } }
+    pub fn switch(&mut self, id: &str) {
+        if self.libs.iter().any(|l| l.id == id) {
+            self.cur = id.to_string();
+        }
+    }
 
     /// JSON in the browser app's `putia-cnc-tools` format.
     pub fn export_current(&self) -> String {
@@ -267,14 +507,31 @@ impl ToolLibs {
     /// Import a `putia-cnc-tools` file as a new library (made current). Returns (name, tool count).
     pub fn import(&mut self, json: &str) -> Result<(String, usize), String> {
         #[derive(Deserialize)]
-        struct File { app: String, #[serde(default)] name: String, tools: Vec<Tool> }
-        let f: File = serde_json::from_str(json).map_err(|_| "This is not a PutiaCNC tool library file.".to_string())?;
-        if f.app != "putia-cnc-tools" || f.tools.is_empty() { return Err(tr("This is not a PutiaCNC tool library file.").into()); }
+        struct File {
+            app: String,
+            #[serde(default)]
+            name: String,
+            tools: Vec<Tool>,
+        }
+        let f: File = serde_json::from_str(json)
+            .map_err(|_| "This is not a PutiaCNC tool library file.".to_string())?;
+        if f.app != "putia-cnc-tools" || f.tools.is_empty() {
+            return Err(tr("This is not a PutiaCNC tool library file.").into());
+        }
         let mut tools: Vec<Tool> = f.tools.into_iter().take(500).collect();
         let mut seen = std::collections::HashSet::new();
-        for t in &mut tools { normalize_tool(t); if !seen.insert(t.id.clone()) { t.id = new_id("t"); } }
+        for t in &mut tools {
+            normalize_tool(t);
+            if !seen.insert(t.id.clone()) {
+                t.id = new_id("t");
+            }
+        }
         let n = tools.len();
-        let base: String = if f.name.trim().is_empty() { "Imported library".into() } else { f.name.chars().take(60).collect() };
+        let base: String = if f.name.trim().is_empty() {
+            "Imported library".into()
+        } else {
+            f.name.chars().take(60).collect()
+        };
         let name = self.unique_name(&base, None);
         self.add(name.clone(), tools);
         Ok((name, n))
@@ -286,7 +543,10 @@ pub fn reassign_missing(ops: &mut [Operation], tools: &[Tool]) -> usize {
     let Some(first) = tools.first() else { return 0 };
     let mut n = 0;
     for o in ops.iter_mut() {
-        if !tools.iter().any(|t| t.id == o.p.tool) { o.p.tool = first.id.clone(); n += 1; }
+        if !tools.iter().any(|t| t.id == o.p.tool) {
+            o.p.tool = first.id.clone();
+            n += 1;
+        }
     }
     n
 }
@@ -308,7 +568,11 @@ pub fn fmt_dia(dia_mm: f64, sys: &str, unit: bool) -> String {
     if sys != "in" {
         let s = format!("{:.2}", dia_mm);
         let s = s.trim_end_matches('0').trim_end_matches('.');
-        return if unit { format!("{s} mm") } else { s.to_string() };
+        return if unit {
+            format!("{s} mm")
+        } else {
+            s.to_string()
+        };
     }
     let q = if unit { "\"" } else { "" };
     let inch = dia_mm / 25.4;
@@ -316,7 +580,15 @@ pub fn fmt_dia(dia_mm: f64, sys: &str, unit: bool) -> String {
         let n = (inch * den as f64).round();
         if n >= 1.0 && (inch - n / den as f64).abs() < 0.0004 {
             let n = n as u32;
-            let g = { let (mut a, mut b) = (n, den); while b != 0 { let r = a % b; a = b; b = r; } a };
+            let g = {
+                let (mut a, mut b) = (n, den);
+                while b != 0 {
+                    let r = a % b;
+                    a = b;
+                    b = r;
+                }
+                a
+            };
             let (n, d) = (n / g, den / g);
             let (whole, rem) = (n / d, n % d);
             return match (whole, rem) {
@@ -330,7 +602,14 @@ pub fn fmt_dia(dia_mm: f64, sys: &str, unit: bool) -> String {
     format!("{}{q}", s.trim_end_matches('0').trim_end_matches('.'))
 }
 
-pub const SPEED_UNITS: [(&str, f64); 6] = [("mm/min", 1.0), ("mm/s", 60.0), ("m/min", 1000.0), ("in/min", 25.4), ("in/s", 1524.0), ("ft/min", 304.8)];
+pub const SPEED_UNITS: [(&str, f64); 6] = [
+    ("mm/min", 1.0),
+    ("mm/s", 60.0),
+    ("m/min", 1000.0),
+    ("in/min", 25.4),
+    ("in/s", 1524.0),
+    ("ft/min", 304.8),
+];
 
 #[cfg(test)]
 mod tests {
@@ -347,7 +626,8 @@ mod tests {
     }
     #[test]
     fn the_brand_library_files_import() {
-        let files: Vec<(&str, &str, usize)> = BUNDLED.iter().map(|(n, j)| (*j, *n, 1usize)).collect();
+        let files: Vec<(&str, &str, usize)> =
+            BUNDLED.iter().map(|(n, j)| (*j, *n, 1usize)).collect();
         assert!(BUNDLED.len() >= 7);
         let mut l = ToolLibs::default();
         for (json, expect_name, min) in files {
@@ -357,17 +637,85 @@ mod tests {
             assert!(n >= min, "{} has only {} tools", name, n);
             assert_eq!(l.libs.len(), before + 1);
             let lib = l.libs.last().unwrap();
-            let names: std::collections::HashSet<_> = lib.tools.iter().map(|t| t.name.clone()).collect();
+            let names: std::collections::HashSet<_> =
+                lib.tools.iter().map(|t| t.name.clone()).collect();
             assert_eq!(names.len(), n, "tool names in {} must be unique", name);
-            assert!(lib.tools.iter().all(|t| (t.dia >= 1.0 || t.shape == "pen") && t.dia < 101.0 && t.feed > 0.0 && t.rpm <= 12000.0));
-            assert!(lib.tools.iter().all(|t| t.shape != "pen" || (t.dia >= 0.05 && t.dia <= 5.0 && t.rpm == 0.0 && t.plunge > 0.0)), "{name}: a pen has a line width and no spindle");
+            assert!(lib.tools.iter().all(|t| (t.dia >= 1.0 || t.shape == "pen")
+                && t.dia < 101.0
+                && t.feed > 0.0
+                && t.rpm <= 12000.0));
+            assert!(
+                lib.tools.iter().all(|t| t.shape != "pen"
+                    || (t.dia >= 0.05 && t.dia <= 5.0 && t.rpm == 0.0 && t.plunge > 0.0)),
+                "{name}: a pen has a line width and no spindle"
+            );
         }
-        assert!(l.libs.iter().any(|lib| lib.tools.iter().any(|t| t.shape == "vbit" && (t.angle - 135.0).abs() < 0.01)));
+        assert!(l.libs.iter().any(|lib| lib
+            .tools
+            .iter()
+            .any(|t| t.shape == "vbit" && (t.angle - 135.0).abs() < 0.01)));
     }
     use crate::model::OpParams;
 
     fn op(id: i64, tool: &str) -> Operation {
-        Operation { name: String::new(), id, p: OpParams { kind: crate::opkind::OpKind::Outside, dir: "climb".into(), depth: 1.0, ramp: true, tool: tool.into(), tabs: false, air: false, surf: false, rest: None, corners: None, tab_n: None, tab_w: None, tab_h: None, tab_pts: None, pass_depth: None, lead: None, cslow: None, tool2: None, flat: None, flat_pass: None, flat_stock: None, flat_cusp: None, fit: None, piece: None, d_man: false, r_off: false, f_off: false, r_leave: None, r_so: None, f_so: None, d_so: None, f_dir: None, w_leave: None, f_pass: None, helix: false, helix_d: None, helix_a: None, adaptive: false, adaptive_so: None, troch: false, troch_so: None, pause: None, custom: None, custom2: None, lift: None, hatch: None, join: None, repeat: None, dwell: None, preset: None, layers: vec![], flute: None } }
+        Operation {
+            name: String::new(),
+            id,
+            p: OpParams {
+                kind: crate::opkind::OpKind::Outside,
+                dir: "climb".into(),
+                depth: 1.0,
+                ramp: true,
+                tool: tool.into(),
+                tabs: false,
+                air: false,
+                surf: false,
+                rest: None,
+                corners: None,
+                tab_n: None,
+                tab_w: None,
+                tab_h: None,
+                tab_pts: None,
+                pass_depth: None,
+                lead: None,
+                cslow: None,
+                tool2: None,
+                flat: None,
+                flat_pass: None,
+                flat_stock: None,
+                flat_cusp: None,
+                fit: None,
+                piece: None,
+                d_man: false,
+                r_off: false,
+                f_off: false,
+                r_leave: None,
+                r_so: None,
+                f_so: None,
+                d_so: None,
+                f_dir: None,
+                w_leave: None,
+                f_pass: None,
+                helix: false,
+                helix_d: None,
+                helix_a: None,
+                adaptive: false,
+                adaptive_so: None,
+                troch: false,
+                troch_so: None,
+                pause: None,
+                custom: None,
+                custom2: None,
+                lift: None,
+                hatch: None,
+                join: None,
+                repeat: None,
+                dwell: None,
+                preset: None,
+                layers: vec![],
+                flute: None,
+            },
+        }
     }
 
     #[test]
@@ -383,9 +731,27 @@ mod tests {
     #[test]
     fn normalisation_clamps_like_the_web_app() {
         let mut t = new_tool_from(None, false, "mm");
-        t.name = "x".repeat(100); t.flutes = 99; t.angle = 3.0; t.dia = -1.0; t.so = 500.0; t.feed = 0.0; t.pd = 0.0; t.shape = "weird".into(); t.sys = "".into();
+        t.name = "x".repeat(100);
+        t.flutes = 99;
+        t.angle = 3.0;
+        t.dia = -1.0;
+        t.so = 500.0;
+        t.feed = 0.0;
+        t.pd = 0.0;
+        t.shape = "weird".into();
+        t.sys = "".into();
         normalize_tool(&mut t);
-        assert_eq!((t.name.len(), t.flutes, t.angle, t.so, t.shape.as_str(), t.sys.as_str()), (60, 12, 10.0, 100.0, "flat", "mm"));
+        assert_eq!(
+            (
+                t.name.len(),
+                t.flutes,
+                t.angle,
+                t.so,
+                t.shape.as_str(),
+                t.sys.as_str()
+            ),
+            (60, 12, 10.0, 100.0, "flat", "mm")
+        );
         assert!(t.dia >= 0.01 && t.feed >= 1.0 && t.pd >= 0.01);
     }
 
@@ -460,7 +826,16 @@ mod tests {
         let t = seed_tools();
         // the original starter tools come first, in their old order
         let first: Vec<&str> = t.iter().take(5).map(|x| x.name.as_str()).collect();
-        assert_eq!(first, ["1/8″ flat end mill", "6 mm flat end mill", "1/4″ flat end mill", "60° V-bit (1/4″)", "90° V-bit (6 mm)"]);
+        assert_eq!(
+            first,
+            [
+                "1/8″ flat end mill",
+                "6 mm flat end mill",
+                "1/4″ flat end mill",
+                "60° V-bit (1/4″)",
+                "90° V-bit (6 mm)"
+            ]
+        );
         let mut names: Vec<&str> = t.iter().map(|x| x.name.as_str()).collect();
         names.sort_unstable();
         names.dedup();
@@ -468,8 +843,18 @@ mod tests {
         for x in &t {
             let mut y = x.clone();
             normalize_tool(&mut y);
-            assert_eq!((y.dia, y.feed, y.plunge, y.pd, y.so, y.angle), (x.dia, x.feed, x.plunge, x.pd, x.so, x.angle), "{} is within the limits", x.name);
-            assert_eq!(infer_sys(x.dia) == "in", x.sys == "in", "{}: the unit matches the size", x.name);
+            assert_eq!(
+                (y.dia, y.feed, y.plunge, y.pd, y.so, y.angle),
+                (x.dia, x.feed, x.plunge, x.pd, x.so, x.angle),
+                "{} is within the limits",
+                x.name
+            );
+            assert_eq!(
+                infer_sys(x.dia) == "in",
+                x.sys == "in",
+                "{}: the unit matches the size",
+                x.name
+            );
             assert!(x.plunge <= x.feed && !x.notes.is_empty(), "{}", x.name);
         }
     }
@@ -489,7 +874,9 @@ mod tests {
         let t = seed_tools().remove(0);
         assert!((removal_rate(&t) - 1800.0 * 3.175 * 0.4 * 1.5).abs() < 1e-9);
         // every tool of the default library is in a sensible range
-        for t in seed_tools() { assert_eq!(load_level(&t), Some(Load::Good), "{}", t.name); }
+        for t in seed_tools() {
+            assert_eq!(load_level(&t), Some(Load::Good), "{}", t.name);
+        }
     }
 }
 
@@ -498,7 +885,9 @@ mod category_tests {
     use super::*;
     #[test]
     fn every_shape_has_a_group() {
-        for (k, _) in SHAPES { assert!(category(k).0 <= 5, "{k}"); }
+        for (k, _) in SHAPES {
+            assert!(category(k).0 <= 5, "{k}");
+        }
         assert_ne!(category("vbit").1, category("flat").1);
     }
 }

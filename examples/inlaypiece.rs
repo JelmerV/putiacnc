@@ -4,18 +4,29 @@ use putiacnc_core::model::{PlugPiece, ProjectFile};
 use putiacnc_core::{pieces, save_project, shapes};
 
 fn main() {
-    let Some(out) = std::env::args().nth(1) else { eprintln!("Usage: cargo run --release --example inlaypiece -- <out.json>"); std::process::exit(2) };
+    let Some(out) = std::env::args().nth(1) else {
+        eprintln!("Usage: cargo run --release --example inlaypiece -- <out.json>");
+        std::process::exit(2)
+    };
     let mut f: ProjectFile = shapes::blank_project();
     f.name = "Inlay on two pieces".into();
     let d = &mut f.data;
-    d.stock.w = 120.0; d.stock.h = 80.0; d.stock.t = 15.0; d.stock.mat = "wood".into();
-    d.loops.push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, 0));
+    d.stock.w = 120.0;
+    d.stock.h = 80.0;
+    d.stock.t = 15.0;
+    d.stock.mat = "wood".into();
+    d.loops
+        .push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, 0));
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, 0));
     putiacnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = PlugPiece { t: 8.0, mat: "darkwood".into(), ..pieces::default_piece(&d.stock) };
+    let piece = PlugPiece {
+        t: 8.0,
+        mat: "darkwood".into(),
+        ..pieces::default_piece(&d.stock)
+    };
     shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
     std::fs::write(&out, save_project(&f).unwrap()).unwrap();
     println!("wrote {out}");

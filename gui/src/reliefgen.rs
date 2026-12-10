@@ -1,9 +1,9 @@
 //! Relief from shapes: closed shapes get a height and a profile (flat top, rounded edge, dome, slope) and become a height map, carved by
 //! the 3D relief operation like an imported model. Once made it is a relief of its own: change it by making it again.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use putiacnc_core::reliefshapes::{self, Params, Profile};
 
 #[derive(Default)]
@@ -16,28 +16,71 @@ impl App {
     /// The closed shapes of the selection.
     pub fn closed_selection(&self) -> usize {
         let d = self.doc.data();
-        putiacnc_core::ids::positions(d, self.doc.selection()).into_iter().filter(|&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count()
+        putiacnc_core::ids::positions(d, self.doc.selection())
+            .into_iter()
+            .filter(|&i| {
+                d.loops
+                    .get(i)
+                    .is_some_and(|l| l.closed() && l.pts.len() >= 6)
+            })
+            .count()
     }
 
     /// Builds the relief from the selected closed shapes and puts it on the stock where the shapes are (replacing a relief the project has).
     pub fn make_relief(&mut self, p: &Params) -> Result<String, String> {
         let d = self.doc.data();
-        let shapes: Vec<&putiacnc_core::model::LoopData> = putiacnc_core::ids::positions(d, self.doc.selection()).into_iter().filter_map(|i| d.loops.get(i)).collect();
+        let shapes: Vec<&putiacnc_core::model::LoopData> =
+            putiacnc_core::ids::positions(d, self.doc.selection())
+                .into_iter()
+                .filter_map(|i| d.loops.get(i))
+                .collect();
         let name = tr("Shapes");
         let rel = reliefshapes::from_shapes(&shapes, p, name)?;
         let (w, h) = rel.size();
-        let mut note = putiacnc_core::i18n::tr_nf(self.closed_selection() as u64, "Relief made from {n} shape: {w} × {h} mm, {z} mm high.", "Relief made from {n} shapes: {w} × {h} mm, {z} mm high.", &[("w", &format!("{:.1}", w)), ("h", &format!("{:.1}", h)), ("z", &format!("{:.1}", rel.zmax))]);
-        if rel.zmax > d.stock.t + 1e-6 { note.push(' '); note += &tr_f("It is taller than the stock ({t} mm): the carving depth is held to the stock.", &[("t", &format!("{:.1}", d.stock.t))]); }
-        if d.relief.is_some() { note += tr(" It replaced the relief the project had."); }
+        let mut note = putiacnc_core::i18n::tr_nf(
+            self.closed_selection() as u64,
+            "Relief made from {n} shape: {w} × {h} mm, {z} mm high.",
+            "Relief made from {n} shapes: {w} × {h} mm, {z} mm high.",
+            &[
+                ("w", &format!("{:.1}", w)),
+                ("h", &format!("{:.1}", h)),
+                ("z", &format!("{:.1}", rel.zmax)),
+            ],
+        );
+        if rel.zmax > d.stock.t + 1e-6 {
+            note.push(' ');
+            note += &tr_f(
+                "It is taller than the stock ({t} mm): the carving depth is held to the stock.",
+                &[("t", &format!("{:.1}", d.stock.t))],
+            );
+        }
+        if d.relief.is_some() {
+            note += tr(" It replaced the relief the project had.");
+        }
         self.edit(None, |d| d.relief = Some(rel));
         Ok(note)
     }
 }
 
-pub fn dialog(ctx: &egui::Context, tools: &mut crate::app::ToolWindows, doc: &crate::app::Document, anchor: egui::Pos2) -> Option<Params> {
-    if !tools.reliefgen.open { tools.clear_note("relief"); return None; }
+pub fn dialog(
+    ctx: &egui::Context,
+    tools: &mut crate::app::ToolWindows,
+    doc: &crate::app::Document,
+    anchor: egui::Pos2,
+) -> Option<Params> {
+    if !tools.reliefgen.open {
+        tools.clear_note("relief");
+        return None;
+    }
     let d = doc.data();
-    let n = putiacnc_core::ids::positions(d, doc.selection()).into_iter().filter(|&i| d.loops.get(i).is_some_and(|l| l.closed() && l.pts.len() >= 6)).count();
+    let n = putiacnc_core::ids::positions(d, doc.selection())
+        .into_iter()
+        .filter(|&i| {
+            d.loops
+                .get(i)
+                .is_some_and(|l| l.closed() && l.pts.len() >= 6)
+        })
+        .count();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Relief from shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Relief from shapes", anchor)).show(ctx, crate::csd::trapped(|ui| {
@@ -85,7 +128,9 @@ pub fn dialog(ctx: &egui::Context, tools: &mut crate::app::ToolWindows, doc: &cr
         });
         });
     }));
-    if close { tools.reliefgen.open = false; }
+    if close {
+        tools.reliefgen.open = false;
+    }
     apply.then_some(tools.reliefgen.params)
 }
 
@@ -96,18 +141,35 @@ mod tests {
     #[test]
     fn the_selected_shapes_become_a_relief_that_can_be_undone() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.loops.push(putiacnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0)); });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops
+                .push(putiacnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0));
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let id = a.doc.data().loops[0].id;
         a.doc.set_selection([id].into_iter().collect());
         assert_eq!(a.closed_selection(), 1);
-        let note = a.make_relief(&Params { height: 6.0, ..Params::default() }).unwrap();
-        assert!(note.contains("1 shape") && note.contains("6.0 mm high"), "{note}");
+        let note = a
+            .make_relief(&Params {
+                height: 6.0,
+                ..Params::default()
+            })
+            .unwrap();
+        assert!(
+            note.contains("1 shape") && note.contains("6.0 mm high"),
+            "{note}"
+        );
         let r = a.doc.data().relief.as_ref().unwrap();
-        assert!((r.x - 30.0).abs() < 0.5 && (r.y - 30.0).abs() < 0.5 && (r.zmax - 6.0).abs() < 1e-9);
+        assert!(
+            (r.x - 30.0).abs() < 0.5 && (r.y - 30.0).abs() < 0.5 && (r.zmax - 6.0).abs() < 1e-9
+        );
         // nothing selected: refused, project unchanged
         a.doc.sel_mut().clear();
-        a.edit(None, |d| { d.relief = None; });
+        a.edit(None, |d| {
+            d.relief = None;
+        });
         assert!(a.make_relief(&Params::default()).is_err());
         assert!(a.doc.data().relief.is_none());
     }

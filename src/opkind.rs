@@ -46,8 +46,18 @@ pub enum OpKind {
 impl OpKind {
     /// Every kind, in the order of the lists the user sees.
     pub const ALL: [OpKind; 12] = [
-        OpKind::Outside, OpKind::Inside, OpKind::Online, OpKind::Pocket, OpKind::VCarve, OpKind::Flute, OpKind::Drill, OpKind::Inlay,
-        OpKind::Plug, OpKind::Relief, OpKind::Photo, OpKind::Draw,
+        OpKind::Outside,
+        OpKind::Inside,
+        OpKind::Online,
+        OpKind::Pocket,
+        OpKind::VCarve,
+        OpKind::Flute,
+        OpKind::Drill,
+        OpKind::Inlay,
+        OpKind::Plug,
+        OpKind::Relief,
+        OpKind::Photo,
+        OpKind::Draw,
     ];
 
     /// The string projects store (`"outside"`, `"vcarve"`, …).
@@ -69,7 +79,9 @@ impl OpKind {
     }
 
     /// The kind a stored string names; `None` for a string that names none.
-    pub fn parse(s: &str) -> Option<OpKind> { OpKind::ALL.into_iter().find(|k| k.as_str() == s) }
+    pub fn parse(s: &str) -> Option<OpKind> {
+        OpKind::ALL.into_iter().find(|k| k.as_str() == s)
+    }
 
     /// The untranslated name of the kind (a key for `tr`): "Profile outside", "Pocket", …
     pub const fn name_key(self) -> &'static str {
@@ -90,7 +102,9 @@ impl OpKind {
     }
 
     /// The name of the kind, translated ("Pocket").
-    pub fn label(self) -> String { tr_dyn(self.name_key()) }
+    pub fn label(self) -> String {
+        tr_dyn(self.name_key())
+    }
 
     /// The short name in the card's Type box, untranslated: a profile shows only its side ("Outside", "Inside", "On").
     pub const fn type_key(self) -> &'static str {
@@ -103,7 +117,9 @@ impl OpKind {
     }
 
     /// One of the three profiles (outside, inside, on the line).
-    pub const fn is_profile(self) -> bool { matches!(self, OpKind::Outside | OpKind::Inside | OpKind::Online) }
+    pub const fn is_profile(self) -> bool {
+        matches!(self, OpKind::Outside | OpKind::Inside | OpKind::Online)
+    }
 
     /// The kinds the card's Type box offers for this one: the three profiles for a profile, else only itself.
     pub fn choices(self) -> &'static [OpKind] {
@@ -125,16 +141,24 @@ impl OpKind {
     }
 
     /// Cuts a model or a picture (3D relief, photo V-carve) rather than shapes of the drawing.
-    pub const fn cuts_model(self) -> bool { matches!(self, OpKind::Relief | OpKind::Photo) }
+    pub const fn cuts_model(self) -> bool {
+        matches!(self, OpKind::Relief | OpKind::Photo)
+    }
 
     /// A pen on paper rather than a cutter in the stock.
-    pub const fn is_pen(self) -> bool { matches!(self, OpKind::Draw) }
+    pub const fn is_pen(self) -> bool {
+        matches!(self, OpKind::Draw)
+    }
 
     /// A photo V-carve.
-    pub const fn is_photo(self) -> bool { matches!(self, OpKind::Photo) }
+    pub const fn is_photo(self) -> bool {
+        matches!(self, OpKind::Photo)
+    }
 
     /// A 3D relief.
-    pub const fn is_relief(self) -> bool { matches!(self, OpKind::Relief) }
+    pub const fn is_relief(self) -> bool {
+        matches!(self, OpKind::Relief)
+    }
 
     /// Whether `tool` may be the operation's (main) tool: a pen for Draw and only there; a V-bit, engraving bit or tapered ball nose
     /// for a photo V-carve.
@@ -147,7 +171,9 @@ impl OpKind {
     }
 
     /// The depth per pass comes from the second tool (the flat end mill that clears and cuts out an inlay, or roughs a relief).
-    pub const fn pass_from_tool2(self) -> bool { matches!(self, OpKind::Inlay | OpKind::Plug | OpKind::Relief) }
+    pub const fn pass_from_tool2(self) -> bool {
+        matches!(self, OpKind::Inlay | OpKind::Plug | OpKind::Relief)
+    }
 
     /// What the card counts under the depth row: passes, or a drill's pecks; `None` when it shows no count (a V-carve's passes
     /// depend on the shape).
@@ -160,7 +186,12 @@ impl OpKind {
     }
 
     /// A material suggestion for custom feeds also sets the depth per pass (not for a V-bit, a drill or an inlay's V-bit).
-    pub const fn suggestion_sets_pass(self) -> bool { !matches!(self, OpKind::Drill | OpKind::VCarve | OpKind::Inlay | OpKind::Plug) }
+    pub const fn suggestion_sets_pass(self) -> bool {
+        !matches!(
+            self,
+            OpKind::Drill | OpKind::VCarve | OpKind::Inlay | OpKind::Plug
+        )
+    }
 
     /// Which body the card draws for this kind.
     pub const fn card(self) -> Card {
@@ -174,11 +205,15 @@ impl OpKind {
 }
 
 impl fmt::Display for OpKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 impl Serialize for OpKind {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> { s.serialize_str(self.as_str()) }
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
 }
 
 impl<'de> Deserialize<'de> for OpKind {
@@ -189,20 +224,37 @@ impl<'de> Deserialize<'de> for OpKind {
 }
 
 /// "unknown type "foo"", the error a stored kind that names nothing gives.
-pub fn unknown_type(s: &str) -> String { format!("unknown type {s:?}") }
+pub fn unknown_type(s: &str) -> String {
+    format!("unknown type {s:?}")
+}
 
 /// The first operation of a project file whose `type` names no kind: its number (1 = the first) and the string. Read on its own (the
 /// rest of the file is skipped), so a project that fails to load can say which operation is at fault.
 pub fn first_unknown_type(json: &str) -> Option<(usize, String)> {
     use serde::de::IgnoredAny;
     #[derive(Deserialize)]
-    struct File { data: Data }
+    struct File {
+        data: Data,
+    }
     #[derive(Deserialize)]
-    struct Data { #[serde(default)] ops: Vec<Op> }
+    struct Data {
+        #[serde(default)]
+        ops: Vec<Op>,
+    }
     #[derive(Deserialize)]
-    struct Op { #[serde(default)] p: Option<P>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    struct Op {
+        #[serde(default)]
+        p: Option<P>,
+        #[serde(flatten)]
+        _rest: std::collections::BTreeMap<String, IgnoredAny>,
+    }
     #[derive(Deserialize)]
-    struct P { #[serde(rename = "type", default)] kind: Option<serde_json::Value>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    struct P {
+        #[serde(rename = "type", default)]
+        kind: Option<serde_json::Value>,
+        #[serde(flatten)]
+        _rest: std::collections::BTreeMap<String, IgnoredAny>,
+    }
     let f: File = serde_json::from_str(json).ok()?;
     f.data.ops.iter().enumerate().find_map(|(i, o)| {
         let v = o.p.as_ref()?.kind.as_ref()?;
@@ -216,25 +268,52 @@ pub fn first_unknown_type(json: &str) -> Option<(usize, String)> {
 pub fn first_missing_type(json: &str) -> Option<usize> {
     use serde::de::IgnoredAny;
     #[derive(Deserialize)]
-    struct File { data: Data }
+    struct File {
+        data: Data,
+    }
     #[derive(Deserialize)]
-    struct Data { #[serde(default)] ops: Vec<Op> }
+    struct Data {
+        #[serde(default)]
+        ops: Vec<Op>,
+    }
     #[derive(Deserialize)]
-    struct Op { #[serde(default)] p: Option<P>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    struct Op {
+        #[serde(default)]
+        p: Option<P>,
+        #[serde(flatten)]
+        _rest: std::collections::BTreeMap<String, IgnoredAny>,
+    }
     #[derive(Deserialize)]
-    struct P { #[serde(rename = "type", default)] kind: Option<IgnoredAny>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    struct P {
+        #[serde(rename = "type", default)]
+        kind: Option<IgnoredAny>,
+        #[serde(flatten)]
+        _rest: std::collections::BTreeMap<String, IgnoredAny>,
+    }
     let f: File = serde_json::from_str(json).ok()?;
-    f.data.ops.iter().position(|o| o.p.as_ref().is_none_or(|p| p.kind.is_none())).map(|i| i + 1)
+    f.data
+        .ops
+        .iter()
+        .position(|o| o.p.as_ref().is_none_or(|p| p.kind.is_none()))
+        .map(|i| i + 1)
 }
 
 /// What the depth row counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PassCount { Passes, Pecks }
+pub enum PassCount {
+    Passes,
+    Pecks,
+}
 
 /// The body of an operation card: the picture of a photo V-carve, the two steps of a relief, the depth profile and pattern of a flute,
 /// or the rows of a cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Card { Picture, Relief, Flute, Cut }
+pub enum Card {
+    Picture,
+    Relief,
+    Flute,
+    Cut,
+}
 
 /// One row of an operation card, or a field within one. Rows are listed in [`Setting::ROWS`]; the rest are fields with a range or a
 /// default of their own inside a row (the helix's circle and angle, the tabs' count, width and height, the hatch's angle and spacing).
@@ -353,20 +432,64 @@ pub enum Setting {
 impl Setting {
     /// The rows of a card (every setting but the fields within a row).
     pub const ROWS: [Setting; 47] = [
-        Setting::Shapes, Setting::Layers, Setting::Preset, Setting::Dir, Setting::Tool, Setting::Ramp, Setting::Rest, Setting::Corners, Setting::WallLeave,
-        Setting::FinishPass, Setting::Depth, Setting::PassDepth, Setting::Lift, Setting::Repeat, Setting::Dwell, Setting::Join,
-        Setting::Hatch, Setting::HatchLines, Setting::Tool2, Setting::Fit, Setting::Piece, Setting::PieceStock, Setting::Flat,
-        Setting::FlatPass, Setting::FlatStock, Setting::FlatCusp, Setting::Tabs, Setting::TabLayout, Setting::Helix, Setting::Clearing, Setting::Adaptive,
-        Setting::Trochoidal, Setting::CornerSlow, Setting::Lead, Setting::Air, Setting::Pause, Setting::Custom, Setting::Custom2,
-        Setting::Rough, Setting::RoughStepover, Setting::RoughLeave, Setting::Finish, Setting::FinishStepover, Setting::FinishLines,
-        Setting::DetailStepover, Setting::FluteProfile, Setting::FlutePattern,
+        Setting::Shapes,
+        Setting::Layers,
+        Setting::Preset,
+        Setting::Dir,
+        Setting::Tool,
+        Setting::Ramp,
+        Setting::Rest,
+        Setting::Corners,
+        Setting::WallLeave,
+        Setting::FinishPass,
+        Setting::Depth,
+        Setting::PassDepth,
+        Setting::Lift,
+        Setting::Repeat,
+        Setting::Dwell,
+        Setting::Join,
+        Setting::Hatch,
+        Setting::HatchLines,
+        Setting::Tool2,
+        Setting::Fit,
+        Setting::Piece,
+        Setting::PieceStock,
+        Setting::Flat,
+        Setting::FlatPass,
+        Setting::FlatStock,
+        Setting::FlatCusp,
+        Setting::Tabs,
+        Setting::TabLayout,
+        Setting::Helix,
+        Setting::Clearing,
+        Setting::Adaptive,
+        Setting::Trochoidal,
+        Setting::CornerSlow,
+        Setting::Lead,
+        Setting::Air,
+        Setting::Pause,
+        Setting::Custom,
+        Setting::Custom2,
+        Setting::Rough,
+        Setting::RoughStepover,
+        Setting::RoughLeave,
+        Setting::Finish,
+        Setting::FinishStepover,
+        Setting::FinishLines,
+        Setting::DetailStepover,
+        Setting::FluteProfile,
+        Setting::FlutePattern,
     ];
 
     /// The name the rows fixture uses (the variant's name).
-    pub fn name(self) -> String { format!("{self:?}") }
+    pub fn name(self) -> String {
+        format!("{self:?}")
+    }
 
     /// The setting a fixture name names.
-    pub fn from_name(s: &str) -> Option<Setting> { Setting::ROWS.into_iter().find(|r| r.name() == s) }
+    pub fn from_name(s: &str) -> Option<Setting> {
+        Setting::ROWS.into_iter().find(|r| r.name() == s)
+    }
 
     /// The row a field sits in (a row is its own).
     pub const fn row(self) -> Setting {
@@ -381,13 +504,18 @@ impl Setting {
 
 /// Where a row sits: always on the card, or behind *Advanced options* (unless it is on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group { Basic, Advanced }
+pub enum Group {
+    Basic,
+    Advanced,
+}
 
 use OpKind as K;
 use Setting as S;
 
 /// Kinds that leave the walls of their own cut: the profiles beside the line and the pocket.
-const fn walls(k: OpKind) -> bool { matches!(k, K::Outside | K::Inside | K::Pocket) }
+const fn walls(k: OpKind) -> bool {
+    matches!(k, K::Outside | K::Inside | K::Pocket)
+}
 
 /// Whether the row is on the card of an operation of `kind` with these settings (the tools aside: see [`visible`]).
 pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
@@ -397,14 +525,19 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Preset => p.preset.is_some(),
         S::Dir | S::Depth | S::Air | S::Pause => true,
         S::Tool => !kind.is_relief() || !p.f_off,
-        S::Ramp => matches!(kind, K::Outside | K::Inside | K::Online | K::Pocket | K::Inlay | K::Plug),
+        S::Ramp => matches!(
+            kind,
+            K::Outside | K::Inside | K::Online | K::Pocket | K::Inlay | K::Plug
+        ),
         S::Rest => kind == K::Pocket || (kind == K::Relief && !p.f_off),
         S::Corners | S::WallLeave | S::Helix | S::CornerSlow => walls(kind),
         S::FinishPass => walls(kind) && p.w_leave.is_some(),
         S::PassDepth => !matches!(kind, K::Draw | K::Photo) && (kind != K::Relief || !p.r_off),
         S::Lift | S::Repeat | S::Dwell | S::Join | S::Hatch => kind == K::Draw,
         S::HatchLines => kind == K::Draw && p.hatch.is_some(),
-        S::Tool2 => matches!(kind, K::Inlay | K::Plug | K::VCarve) || (kind == K::Relief && !p.r_off),
+        S::Tool2 => {
+            matches!(kind, K::Inlay | K::Plug | K::VCarve) || (kind == K::Relief && !p.r_off)
+        }
         S::Fit | S::Piece => kind == K::Plug,
         S::PieceStock => kind == K::Plug && p.piece.is_some(),
         S::Flat => kind == K::VCarve,
@@ -416,7 +549,11 @@ pub fn shows(kind: OpKind, s: Setting, p: &OpParams) -> bool {
         S::Adaptive => kind == K::Pocket && p.adaptive,
         S::Trochoidal => kind == K::Pocket && p.troch,
         S::Lead => matches!(kind, K::Outside | K::Inside),
-        S::Custom => match kind { K::Draw => false, K::Relief => !p.f_off, _ => true },
+        S::Custom => match kind {
+            K::Draw => false,
+            K::Relief => !p.f_off,
+            _ => true,
+        },
         S::Custom2 => kind == K::Relief && !p.r_off,
         S::Rough | S::Finish => kind == K::Relief,
         S::RoughStepover | S::RoughLeave => kind == K::Relief && !p.r_off,
@@ -442,17 +579,23 @@ pub fn tools_allow(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bo
             let g = crate::toolpath::ToolGeo::new(t);
             g.cone && g.rt == 0.0
         }),
-        S::DetailStepover => main_shape == Some("ball") && p.rest.as_deref().and_then(find).is_some(),
+        S::DetailStepover => {
+            main_shape == Some("ball") && p.rest.as_deref().and_then(find).is_some()
+        }
         _ => true,
     }
 }
 
 /// Whether the row is on the card: [`shows`] and [`tools_allow`].
-pub fn visible(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bool { shows(kind, s, p) && tools_allow(kind, s, p, tools) }
+pub fn visible(kind: OpKind, s: Setting, p: &OpParams, tools: &[Tool]) -> bool {
+    shows(kind, s, p) && tools_allow(kind, s, p, tools)
+}
 
 /// The flat end mill that clears a V-carve's floor, when it has a pass depth (the V-carve's clearing rows need it).
 pub fn clearing_tool<'a>(p: &OpParams, tools: &'a [Tool]) -> Option<&'a Tool> {
-    p.flat_mill().and_then(|id| tools.iter().find(|t| t.id == id)).filter(|t| t.shape == "flat" && t.pd.is_finite() && t.pd > 0.0)
+    p.flat_mill()
+        .and_then(|id| tools.iter().find(|t| t.id == id))
+        .filter(|t| t.shape == "flat" && t.pd.is_finite() && t.pd > 0.0)
 }
 
 /// Why the row is greyed out, untranslated (a key for `tr`); `None` when it can be changed.
@@ -474,8 +617,19 @@ pub fn why_off(kind: OpKind, s: Setting, p: &OpParams) -> Option<&'static str> {
 pub fn group(kind: OpKind, s: Setting) -> Group {
     match s.row() {
         S::Custom | S::Custom2 if kind == K::Relief => Group::Basic,
-        S::Helix | S::Clearing | S::Adaptive | S::Trochoidal | S::CornerSlow | S::Lead | S::Air | S::Pause | S::Custom | S::Custom2
-        | S::FlatStock | S::FlatCusp | S::FlutePattern => Group::Advanced,
+        S::Helix
+        | S::Clearing
+        | S::Adaptive
+        | S::Trochoidal
+        | S::CornerSlow
+        | S::Lead
+        | S::Air
+        | S::Pause
+        | S::Custom
+        | S::Custom2
+        | S::FlatStock
+        | S::FlatCusp
+        | S::FlutePattern => Group::Advanced,
         _ => Group::Basic,
     }
 }
@@ -494,7 +648,10 @@ pub fn is_on(s: Setting, p: &OpParams) -> bool {
         S::Custom | S::Custom2 => p.custom.is_some() || p.custom2.is_some(),
         S::FlatStock => p.vcarve_wall_stock() > 0.0,
         S::FlatCusp => p.vcarve_floor_cusp().is_some(),
-        S::FlutePattern => p.flute.as_ref().is_some_and(|f| f.rise.is_some() || f.side.is_some()),
+        S::FlutePattern => p
+            .flute
+            .as_ref()
+            .is_some_and(|f| f.rise.is_some() || f.side.is_some()),
         _ => false,
     }
 }
@@ -532,7 +689,11 @@ pub fn advanced_on(p: &OpParams, tools: &[Tool]) -> usize {
 /// the clearing tool's own pass depth.
 pub fn range(kind: OpKind, s: Setting) -> (f64, f64) {
     match s {
-        S::Depth => match kind { K::Photo => (0.05, 50.0), K::Draw => (0.0, 20.0), _ => (0.01, 1000.0) },
+        S::Depth => match kind {
+            K::Photo => (0.05, 50.0),
+            K::Draw => (0.0, 20.0),
+            _ => (0.01, 1000.0),
+        },
         S::PassDepth | S::Flat => (0.01, 1000.0),
         S::FlatPass => (0.01, f64::INFINITY),
         S::FlatStock => (0.0, 1000.0),
@@ -583,17 +744,27 @@ pub fn default(kind: OpKind, s: Setting) -> Option<f64> {
         // with no tool to follow: the pass depth, and the stepovers of a relief's steps
         S::PassDepth => 1.0,
         S::RoughStepover => 40.0,
-        S::FinishStepover => if kind == K::Photo { 100.0 } else { 10.0 },
+        S::FinishStepover => {
+            if kind == K::Photo {
+                100.0
+            } else {
+                10.0
+            }
+        }
         _ => return None,
     })
 }
 
 /// The radius a lead-in arc gets when it is turned on: the tool's diameter (3 mm without a tool), at least 1 mm.
-pub fn default_lead(tool_dia: Option<f64>) -> f64 { tool_dia.unwrap_or(3.0).max(1.0) }
+pub fn default_lead(tool_dia: Option<f64>) -> f64 {
+    tool_dia.unwrap_or(3.0).max(1.0)
+}
 
 /// The step depth the finishing pass gets when *In steps of* is picked: twice the depth per pass (the operation's, else the tool's,
 /// else 1 mm).
-pub fn default_finish_step(p: &OpParams, tool_pd: Option<f64>) -> f64 { p.pass_depth.or(tool_pd).unwrap_or(1.0) * 2.0 }
+pub fn default_finish_step(p: &OpParams, tool_pd: Option<f64>) -> f64 {
+    p.pass_depth.or(tool_pd).unwrap_or(1.0) * 2.0
+}
 
 /// The label of a row whose words depend on the kind, untranslated (a key for `tr`); `None` for the others (their label is fixed).
 pub fn label(kind: OpKind, s: Setting) -> Option<&'static str> {
@@ -630,11 +801,15 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
 
 /// Whether the row's value may be cleared back to nothing with a reset button (a V-carve's clearing tool: the V-bit then cuts the
 /// floor too).
-pub fn can_clear(kind: OpKind, s: Setting) -> bool { matches!((s, kind), (S::Tool2, K::VCarve)) }
+pub fn can_clear(kind: OpKind, s: Setting) -> bool {
+    matches!((s, kind), (S::Tool2, K::VCarve))
+}
 
 /// The two tools of the operation each get custom feeds: an inlay's V-bit and flat end mill, a V-carve's V-bit and floor-clearing
 /// end mill.
-pub fn two_tools(p: &OpParams) -> bool { matches!(p.kind, K::Inlay | K::Plug) || p.flat_mill().is_some() }
+pub fn two_tools(p: &OpParams) -> bool {
+    matches!(p.kind, K::Inlay | K::Plug) || p.flat_mill().is_some()
+}
 
 /// The follow-up a change of the row makes, after the card has stored the new value:
 /// - `Tool2`: a V-carve given a clearing tool gets its flat floor at half the depth right away (so choosing the tool does something);
@@ -644,27 +819,47 @@ pub fn two_tools(p: &OpParams) -> bool { matches!(p.kind, K::Inlay | K::Plug) ||
 pub fn on_change(kind: OpKind, s: Setting, p: &mut OpParams) {
     match s {
         S::Tool2 => {
-            if kind == K::VCarve && p.tool2.is_some() && p.flat.is_none() { p.flat = Some(p.depth / 2.0); }
+            if kind == K::VCarve && p.tool2.is_some() && p.flat.is_none() {
+                p.flat = Some(p.depth / 2.0);
+            }
         }
         S::Depth => {
-            if kind == K::Relief { p.d_man = true; }
+            if kind == K::Relief {
+                p.d_man = true;
+            }
         }
         S::Custom => {
-            p.custom2 = if p.custom.is_some() && two_tools(p) { Some(CustomFeeds::default()) } else { None };
+            p.custom2 = if p.custom.is_some() && two_tools(p) {
+                Some(CustomFeeds::default())
+            } else {
+                None
+            };
         }
         S::Repeat => {
-            if p.repeat.is_some_and(|n| n <= 1) { p.repeat = None; }
+            if p.repeat.is_some_and(|n| n <= 1) {
+                p.repeat = None;
+            }
         }
         S::Dwell => {
-            if p.dwell.is_some_and(|v| v <= 0.0) { p.dwell = None; }
+            if p.dwell.is_some_and(|v| v <= 0.0) {
+                p.dwell = None;
+            }
         }
         S::FlatStock => {
-            if p.flat_stock.is_some_and(|v| v <= 0.0) { p.flat_stock = None; }
+            if p.flat_stock.is_some_and(|v| v <= 0.0) {
+                p.flat_stock = None;
+            }
         }
         S::FlatCusp => {
-            if p.flat_cusp.is_some_and(|v| v <= 0.0) { p.flat_cusp = None; }
+            if p.flat_cusp.is_some_and(|v| v <= 0.0) {
+                p.flat_cusp = None;
+            }
         }
-        S::FinishStepover if kind == K::Photo && p.f_so.is_some_and(|v| (v - 100.0).abs() < 1e-9) => p.f_so = None,
+        S::FinishStepover
+            if kind == K::Photo && p.f_so.is_some_and(|v| (v - 100.0).abs() < 1e-9) =>
+        {
+            p.f_so = None
+        }
         _ => {}
     }
 }
@@ -679,7 +874,9 @@ pub fn settings(kind: OpKind) -> Vec<Setting> {
     p.r_off = false;
     p.w_leave = Some(0.2);
     p.hatch = Some(crate::model::Hatch::default());
-    p.piece = Some(crate::pieces::default_piece(&crate::shapes::blank_project().data.stock));
+    p.piece = Some(crate::pieces::default_piece(
+        &crate::shapes::blank_project().data.stock,
+    ));
     p.flat = Some(1.0);
     p.tool2 = Some(String::new());
     p.tabs = true;
@@ -687,11 +884,16 @@ pub fn settings(kind: OpKind) -> Vec<Setting> {
     p.troch = true;
     p.rest = Some(String::new());
     p.layers = vec![0];
-    Setting::ROWS.into_iter().filter(|s| *s != S::Preset && shows(kind, *s, &p)).collect()
+    Setting::ROWS
+        .into_iter()
+        .filter(|s| *s != S::Preset && shows(kind, *s, &p))
+        .collect()
 }
 
 /// Whether the depth of the operation follows the model's height (a relief whose depth was not typed in).
-pub fn depth_follows_model(p: &OpParams) -> bool { p.kind == K::Relief && !p.d_man }
+pub fn depth_follows_model(p: &OpParams) -> bool {
+    p.kind == K::Relief && !p.d_man
+}
 
 #[cfg(test)]
 mod tests {
@@ -711,12 +913,18 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", k.as_str()));
             assert_eq!(serde_json::from_str::<OpKind>(&json).unwrap(), k);
         }
-        assert_eq!(OpKind::parse("Pocket"), None, "the strings are case-sensitive");
+        assert_eq!(
+            OpKind::parse("Pocket"),
+            None,
+            "the strings are case-sensitive"
+        );
     }
 
     #[test]
     fn an_unknown_kind_names_the_string() {
-        let e = serde_json::from_str::<OpKind>("\"foo\"").unwrap_err().to_string();
+        let e = serde_json::from_str::<OpKind>("\"foo\"")
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("unknown type \"foo\""), "{e}");
     }
 
@@ -771,7 +979,10 @@ mod tests {
         v.flat = Some(1.0);
         v.custom = Some(CustomFeeds::default());
         on_change(K::VCarve, S::Custom, &mut v);
-        assert!(v.custom2.is_some(), "a V-carve with a floor-clearing end mill has two tools");
+        assert!(
+            v.custom2.is_some(),
+            "a V-carve with a floor-clearing end mill has two tools"
+        );
     }
 
     #[test]
@@ -803,9 +1014,27 @@ mod tests {
     #[test]
     fn defaults_lie_in_their_ranges() {
         for k in OpKind::ALL {
-            for s in [S::Lift, S::Repeat, S::Dwell, S::Join, S::WallLeave, S::CornerSlow, S::HelixCircle, S::HelixAngle, S::Adaptive,
-                S::Trochoidal, S::TabCount, S::TabWidth, S::TabHeight, S::HatchAngle, S::Fit, S::RoughLeave, S::PassDepth, S::RoughStepover,
-                S::FinishStepover] {
+            for s in [
+                S::Lift,
+                S::Repeat,
+                S::Dwell,
+                S::Join,
+                S::WallLeave,
+                S::CornerSlow,
+                S::HelixCircle,
+                S::HelixAngle,
+                S::Adaptive,
+                S::Trochoidal,
+                S::TabCount,
+                S::TabWidth,
+                S::TabHeight,
+                S::HatchAngle,
+                S::Fit,
+                S::RoughLeave,
+                S::PassDepth,
+                S::RoughStepover,
+                S::FinishStepover,
+            ] {
                 let (lo, hi) = range(k, s);
                 let d = default(k, s).unwrap();
                 assert!(lo <= d && d <= hi, "{k:?} {s:?}: {d} outside {lo}..{hi}");

@@ -15,12 +15,18 @@ const MARKER: &str = "last-crash.txt";
 static REPORT_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn unix_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Formats a plain-text crash report with all fields needed for a bug report.
 pub fn format_report(thread: &str, main: bool, msg: &str, place: &str, backtrace: &str) -> String {
-    let role = if main { " (main/UI thread)" } else { " (worker thread)" };
+    let role = if main {
+        " (main/UI thread)"
+    } else {
+        " (worker thread)"
+    };
     format!(
         "PutiaCNC crash report\n\
          Version: {}\n\
@@ -43,7 +49,14 @@ pub fn format_report(thread: &str, main: bool, msg: &str, place: &str, backtrace
 }
 
 /// Writes `crash-<time>.txt` into `dir` and, for a main-thread panic, marks it for the next start.
-pub fn record_panic(dir: &Path, thread: &str, main: bool, msg: &str, place: &str, backtrace: &str) -> Option<PathBuf> {
+pub fn record_panic(
+    dir: &Path,
+    thread: &str,
+    main: bool,
+    msg: &str,
+    place: &str,
+    backtrace: &str,
+) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(dir);
     let seq = REPORT_SEQ.fetch_add(1, Ordering::Relaxed);
     let name = if seq == 0 {
@@ -75,13 +88,26 @@ pub fn record_worker_start_failure(name: &str, err: &std::io::Error) {
 
 /// The testable half of [`record_worker_start_failure`]: writes the report into `dir` and leaves no startup marker
 /// behind, so a refused worker never shows the "crashed on the previous run" banner.
-pub(crate) fn record_worker_start_failure_in(dir: &Path, name: &str, err: &std::io::Error) -> Option<PathBuf> {
-    record_panic(dir, name, false, &format!("could not start the \"{name}\" worker thread: {err}"), "jobs::Job::spawn", "")
+pub(crate) fn record_worker_start_failure_in(
+    dir: &Path,
+    name: &str,
+    err: &std::io::Error,
+) -> Option<PathBuf> {
+    record_panic(
+        dir,
+        name,
+        false,
+        &format!("could not start the \"{name}\" worker thread: {err}"),
+        "jobs::Job::spawn",
+        "",
+    )
 }
 
 /// Installs the panic hook once at startup. Always invokes the previous hook afterwards.
 pub fn install_hook(config_dir: Option<PathBuf>) {
-    if let Some(dir) = &config_dir { let _ = REPORT_DIR.set(dir.clone()); }
+    if let Some(dir) = &config_dir {
+        let _ = REPORT_DIR.set(dir.clone());
+    }
     let main_thread = std::thread::current().id();
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -125,7 +151,9 @@ pub fn dismiss(dir: &Path) {
 
 /// Dismissible banner shown after a main-thread panic on the previous run.
 pub fn bar(ui: &mut egui::Ui, crash_report: &mut Option<PathBuf>, dark: bool) {
-    let Some(report) = crash_report.clone() else { return };
+    let Some(report) = crash_report.clone() else {
+        return;
+    };
     let file = report
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -178,7 +206,10 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let d = std::env::temp_dir().join(format!("putia-crash-{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -190,7 +221,8 @@ mod tests {
         assert!(pending_report(&dir).is_none());
 
         // Worker thread panic writes crash-*.txt but does not arm the startup banner.
-        let worker_report = record_panic(&dir, "worker-1", false, "boom", "src/x.rs:10:5", "frame0").unwrap();
+        let worker_report =
+            record_panic(&dir, "worker-1", false, "boom", "src/x.rs:10:5", "frame0").unwrap();
         assert!(worker_report.is_file());
         let text = std::fs::read_to_string(&worker_report).unwrap();
         assert!(text.contains(env!("CARGO_PKG_VERSION")));
@@ -202,11 +234,15 @@ mod tests {
         assert!(pending_report(&dir).is_none());
 
         // Main thread panic arms the startup banner; dismissing clears the marker but keeps the file.
-        let main_report = record_panic(&dir, "main", true, "ui crash", "gui/src/main.rs:42:1", "bt").unwrap();
+        let main_report =
+            record_panic(&dir, "main", true, "ui crash", "gui/src/main.rs:42:1", "bt").unwrap();
         assert_eq!(pending_report(&dir), Some(main_report.clone()));
         dismiss(&dir);
         assert!(pending_report(&dir).is_none());
-        assert!(main_report.is_file(), "crash report stays in the folder after dismiss");
+        assert!(
+            main_report.is_file(),
+            "crash report stays in the folder after dismiss"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -217,7 +253,10 @@ mod tests {
         let ctx = egui::Context::default();
         let out = ctx.run(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 800.0))),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1400.0, 800.0),
+                )),
                 ..Default::default()
             },
             |ctx| app.ui_frame(ctx),
@@ -226,12 +265,21 @@ mod tests {
         fn walk(s: &egui::Shape, out: &mut Vec<String>) {
             match s {
                 egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
-                egui::Shape::Vec(v) => for x in v { walk(x, out); },
+                egui::Shape::Vec(v) => {
+                    for x in v {
+                        walk(x, out);
+                    }
+                }
                 _ => {}
             }
         }
-        for c in &out.shapes { walk(&c.shape, &mut texts); }
-        assert!(texts.iter().any(|t| t.contains("crash-12345.txt")), "{texts:?}");
+        for c in &out.shapes {
+            walk(&c.shape, &mut texts);
+        }
+        assert!(
+            texts.iter().any(|t| t.contains("crash-12345.txt")),
+            "{texts:?}"
+        );
         assert!(texts.iter().any(|t| t == "Open folder"), "{texts:?}");
     }
 }

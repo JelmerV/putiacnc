@@ -3,7 +3,10 @@
 //! and the fix, and so is a `format_version` this engine does not know.
 use super::template::{self, Handler, Origin, Template, Word};
 use super::text::Format;
-use super::{ArcSupport, Caps, CommentStyle, DwellUnit, LineEnding, PostError, PropDef, PropKind, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
+use super::{
+    ArcSupport, Caps, CommentStyle, DwellUnit, LineEnding, PostError, PropDef, PropKind, PropValue,
+    SpindleCtl, ToolChangeMode, ToolNumbers,
+};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::Spanned;
@@ -28,7 +31,10 @@ pub enum Mode {
 
 /// A word of a package: its number format and mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WordDef { pub format: Format, pub mode: Mode }
+pub struct WordDef {
+    pub format: Format,
+    pub mode: Mode,
+}
 
 /// A loaded, checked post package; the engine (`engine.rs`) renders programs with it.
 #[derive(Debug, Clone)]
@@ -101,7 +107,12 @@ struct CapsToml {
 
 #[derive(Deserialize)]
 #[serde(untagged)]
-enum Value { Bool(bool), Int(i64), Number(f64), Text(String) }
+enum Value {
+    Bool(bool),
+    Int(i64),
+    Number(f64),
+    Text(String),
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,15 +128,29 @@ struct PropToml {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FormatToml { decimals: Option<u32>, inch_decimals: Option<u32>, trim: Option<bool>, length: Option<bool> }
+struct FormatToml {
+    decimals: Option<u32>,
+    inch_decimals: Option<u32>,
+    trim: Option<bool>,
+    length: Option<bool>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WordToml { format: Option<String>, mode: Option<Mode>, modal: Option<bool>, incremental: Option<bool> }
+struct WordToml {
+    format: Option<String>,
+    mode: Option<Mode>,
+    modal: Option<bool>,
+    incremental: Option<bool>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ModalToml { codes: Vec<String>, #[serde(default)] always: Vec<String> }
+struct ModalToml {
+    codes: Vec<String>,
+    #[serde(default)]
+    always: Vec<String>,
+}
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -146,27 +171,70 @@ struct TemplatesToml {
 impl TemplatesToml {
     fn get(&self, h: Handler) -> Option<&Spanned<String>> {
         match h {
-            Handler::Open => self.on_open.as_ref(), Handler::Section => self.on_section.as_ref(), Handler::SectionTool => self.on_section_tool.as_ref(),
-            Handler::SectionEnd => self.on_section_end.as_ref(), Handler::Rapid => self.on_rapid.as_ref(), Handler::Linear => self.on_linear.as_ref(),
-            Handler::Circular => self.on_circular.as_ref(), Handler::Dwell => self.on_dwell.as_ref(), Handler::Command => self.on_command.as_ref(),
-            Handler::Comment => self.on_comment.as_ref(), Handler::Close => self.on_close.as_ref(),
+            Handler::Open => self.on_open.as_ref(),
+            Handler::Section => self.on_section.as_ref(),
+            Handler::SectionTool => self.on_section_tool.as_ref(),
+            Handler::SectionEnd => self.on_section_end.as_ref(),
+            Handler::Rapid => self.on_rapid.as_ref(),
+            Handler::Linear => self.on_linear.as_ref(),
+            Handler::Circular => self.on_circular.as_ref(),
+            Handler::Dwell => self.on_dwell.as_ref(),
+            Handler::Command => self.on_command.as_ref(),
+            Handler::Comment => self.on_comment.as_ref(),
+            Handler::Close => self.on_close.as_ref(),
         }
     }
 }
 
 /// Just the version, read first: a newer manifest may have keys this engine does not know, and the version is the error to report.
 #[derive(Deserialize)]
-struct VersionOnly { post: Option<VersionPost> }
+struct VersionOnly {
+    post: Option<VersionPost>,
+}
 #[derive(Deserialize)]
-struct VersionPost { format_version: Option<Spanned<i64>> }
+struct VersionPost {
+    format_version: Option<Spanned<i64>>,
+}
 
 /// The default formats: what the built-ins write (3 decimals in mm, 4 in inches; feeds 1 and 2; speeds and dwells as they are).
 fn default_formats() -> BTreeMap<String, Format> {
     let mut f = BTreeMap::new();
-    f.insert("xyz".into(), Format { decimals: Some(3), inch_decimals: Some(4), trim: true, length: true });
-    f.insert("feed".into(), Format { decimals: Some(1), inch_decimals: Some(2), trim: true, length: true });
-    f.insert("rpm".into(), Format { decimals: None, inch_decimals: None, trim: true, length: false });
-    f.insert("seconds".into(), Format { decimals: None, inch_decimals: None, trim: true, length: false });
+    f.insert(
+        "xyz".into(),
+        Format {
+            decimals: Some(3),
+            inch_decimals: Some(4),
+            trim: true,
+            length: true,
+        },
+    );
+    f.insert(
+        "feed".into(),
+        Format {
+            decimals: Some(1),
+            inch_decimals: Some(2),
+            trim: true,
+            length: true,
+        },
+    );
+    f.insert(
+        "rpm".into(),
+        Format {
+            decimals: None,
+            inch_decimals: None,
+            trim: true,
+            length: false,
+        },
+    );
+    f.insert(
+        "seconds".into(),
+        Format {
+            decimals: None,
+            inch_decimals: None,
+            trim: true,
+            length: false,
+        },
+    );
     f
 }
 
@@ -201,7 +269,9 @@ fn default_template(h: Handler, caps: &Caps) -> String {
     }
 }
 
-fn line_of(src: &str, at: usize) -> usize { src[..at.min(src.len())].matches('\n').count() + 1 }
+fn line_of(src: &str, at: usize) -> usize {
+    src[..at.min(src.len())].matches('\n').count() + 1
+}
 
 impl Package {
     /// Reads a package. `file` names it in errors ("builtin:grbl/post.toml", or the path of the manifest).
@@ -209,12 +279,25 @@ impl Package {
         Self::load_with_script(file, src, None)
     }
 
-    pub(super) fn load_with_script(file: &str, src: &str, script: Option<(&str, &str)>) -> Result<Package, PostError> {
-        let fail = |at: Option<usize>, message: String| PostError { file: file.to_string(), line: at.map(|a| line_of(src, a)), message };
+    pub(super) fn load_with_script(
+        file: &str,
+        src: &str,
+        script: Option<(&str, &str)>,
+    ) -> Result<Package, PostError> {
+        let fail = |at: Option<usize>, message: String| PostError {
+            file: file.to_string(),
+            line: at.map(|a| line_of(src, a)),
+            message,
+        };
         let toml_err = |e: toml::de::Error, what: &str| {
             let msg = e.message().trim().to_string();
-            let fix = if msg.contains("unknown field") { "; check the spelling (docs/posts/authoring.md lists every key)" }
-                else if msg.contains("missing field") { "; add it" } else { "" };
+            let fix = if msg.contains("unknown field") {
+                "; check the spelling (docs/posts/authoring.md lists every key)"
+            } else if msg.contains("missing field") {
+                "; add it"
+            } else {
+                ""
+            };
             fail(e.span().map(|s| s.start), format!("{what}{msg}{fix}"))
         };
         // the version first
@@ -227,31 +310,64 @@ impl Package {
             Some(_) => {}
         }
         let m: Manifest = toml::from_str(src).map_err(|e| toml_err(e, ""))?;
-        if m.post.name.trim().is_empty() { return Err(fail(None, "[post] name is empty: give the post a name".into())); }
-        let extension = m.post.extension.as_ref().map_or("nc", |e| e.get_ref().as_str());
+        if m.post.name.trim().is_empty() {
+            return Err(fail(
+                None,
+                "[post] name is empty: give the post a name".into(),
+            ));
+        }
+        let extension = m
+            .post
+            .extension
+            .as_ref()
+            .map_or("nc", |e| e.get_ref().as_str());
         // A suffix is used by Path::with_extension on every supported OS. Reject paths here, before lint/export can succeed or panic.
-        if !extension.is_empty() && (!extension.starts_with(|c: char| c.is_ascii_alphanumeric()) || extension.ends_with('.')
-            || !extension.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))) {
+        if !extension.is_empty()
+            && (!extension.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || extension.ends_with('.')
+                || !extension
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
+        {
             return Err(fail(m.post.extension.as_ref().map(|e| e.span().start),
                 "[post] extension must be a file suffix such as \"nc\" or \"tap\", without a leading dot or a path (letters, digits, _, -, internal dots; empty for no suffix)".into()));
         }
 
         let d = Caps::default();
         let c = &m.caps;
-        let sweep = c.max_arc_sweep.as_ref().map(|s| (*s.get_ref(), s.span().start));
+        let sweep = c
+            .max_arc_sweep
+            .as_ref()
+            .map(|s| (*s.get_ref(), s.span().start));
         if let Some((s, at)) = sweep {
-            if !(s > 0.0 && s <= 180.0) { return Err(fail(Some(at), format!("caps.max_arc_sweep = {s}: give the degrees of the longest arc, more than 0 and at most 180"))); }
+            if !(s > 0.0 && s <= 180.0) {
+                return Err(fail(Some(at), format!("caps.max_arc_sweep = {s}: give the degrees of the longest arc, more than 0 and at most 180")));
+            }
         }
         let wcs = c.wcs_count.as_ref().map(|w| (*w.get_ref(), w.span().start));
         if let Some((w, at)) = wcs {
-            if !(1..=9).contains(&w) { return Err(fail(Some(at), format!("caps.wcs_count = {w}: give 1 (one fixed system) to 9 (G54 to G59.3)"))); }
+            if !(1..=9).contains(&w) {
+                return Err(fail(
+                    Some(at),
+                    format!("caps.wcs_count = {w}: give 1 (one fixed system) to 9 (G54 to G59.3)"),
+                ));
+            }
         }
         let tool_change = c.tool_change.unwrap_or(d.tool_change);
         let caps = Caps {
-            arcs: c.arcs.unwrap_or(d.arcs), max_arc_sweep: sweep.map_or(d.max_arc_sweep, |s| s.0), tool_change,
-            tool_numbers: c.tool_numbers.unwrap_or(match tool_change { ToolChangeMode::Atc => ToolNumbers::Required, ToolChangeMode::Manual => ToolNumbers::FirstUse }),
-            length_offset: c.length_offset.unwrap_or(d.length_offset), spindle: c.spindle.unwrap_or(d.spindle), dwell: c.dwell.unwrap_or(d.dwell),
-            comments: c.comments.unwrap_or(d.comments), wcs_count: wcs.map_or(d.wcs_count, |w| w.0), max_line_len: c.max_line_len.or(d.max_line_len),
+            arcs: c.arcs.unwrap_or(d.arcs),
+            max_arc_sweep: sweep.map_or(d.max_arc_sweep, |s| s.0),
+            tool_change,
+            tool_numbers: c.tool_numbers.unwrap_or(match tool_change {
+                ToolChangeMode::Atc => ToolNumbers::Required,
+                ToolChangeMode::Manual => ToolNumbers::FirstUse,
+            }),
+            length_offset: c.length_offset.unwrap_or(d.length_offset),
+            spindle: c.spindle.unwrap_or(d.spindle),
+            dwell: c.dwell.unwrap_or(d.dwell),
+            comments: c.comments.unwrap_or(d.comments),
+            wcs_count: wcs.map_or(d.wcs_count, |w| w.0),
+            max_line_len: c.max_line_len.or(d.max_line_len),
         };
 
         // properties
@@ -261,10 +377,15 @@ impl Package {
             let at = Some(p.span().start);
             prop_at.push(p.span().start);
             let p = p.get_ref();
-            if !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') || !key.starts_with(|c: char| c.is_ascii_lowercase()) {
+            if !key
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                || !key.starts_with(|c: char| c.is_ascii_lowercase())
+            {
                 return Err(fail(at, format!("property `{key}`: a name is lowercase letters, digits and _, starting with a letter")));
             }
-            let bad = |want: &str| fail(at, format!("property `{key}`: the default must be {want}"));
+            let bad =
+                |want: &str| fail(at, format!("property `{key}`: the default must be {want}"));
             let (kind, default) = match (p.kind.as_str(), &p.default) {
                 ("bool", Value::Bool(b)) => (PropKind::Bool, PropValue::Bool(*b)),
                 ("bool", _) => return Err(bad("true or false")),
@@ -284,15 +405,31 @@ impl Package {
                 ("enum", _) => return Err(bad("one of the options, in quotes")),
                 (k, _) => return Err(fail(at, format!("property `{key}`: unknown type \"{k}\"; the types are bool, int, number, text and enum"))),
             };
-            if p.options.is_some() && !matches!(kind, PropKind::Enum(_)) { return Err(fail(at, format!("property `{key}`: only an enum has options"))); }
+            if p.options.is_some() && !matches!(kind, PropKind::Enum(_)) {
+                return Err(fail(
+                    at,
+                    format!("property `{key}`: only an enum has options"),
+                ));
+            }
             // a name the engine or the export reads must have the type they read
             if let Some((_, want)) = super::WELL_KNOWN.iter().find(|w| w.0 == key) {
                 if *want != kind {
-                    let t = match want { PropKind::Bool => "bool", PropKind::Text => "text", PropKind::Int => "int", PropKind::Number => "number", PropKind::Enum(_) => "enum" };
+                    let t = match want {
+                        PropKind::Bool => "bool",
+                        PropKind::Text => "text",
+                        PropKind::Int => "int",
+                        PropKind::Number => "number",
+                        PropKind::Enum(_) => "enum",
+                    };
                     return Err(fail(at, format!("property `{key}`: PutiaCNC reads this name itself, as type = \"{t}\"; give it that type, or another name")));
                 }
             }
-            props.push(PropDef { key: key.clone(), title: p.title.clone().unwrap_or_else(|| key.clone()), kind, default });
+            props.push(PropDef {
+                key: key.clone(),
+                title: p.title.clone().unwrap_or_else(|| key.clone()),
+                kind,
+                default,
+            });
         }
 
         // formats and words
@@ -301,14 +438,40 @@ impl Package {
             let at = Some(f.span().start);
             let f = f.get_ref();
             for d in [f.decimals, f.inch_decimals].into_iter().flatten() {
-                if d > 9 { return Err(fail(at, format!("format `{name}`: {d} decimals is too many; give 0 to 9"))); }
+                if d > 9 {
+                    return Err(fail(
+                        at,
+                        format!("format `{name}`: {d} decimals is too many; give 0 to 9"),
+                    ));
+                }
             }
             let trim = f.trim.unwrap_or(true);
-            if !trim && f.decimals.is_none() { return Err(fail(at, format!("format `{name}`: trim = false keeps trailing zeros, so it needs decimals = …"))); }
-            if f.inch_decimals.is_some() && f.decimals.is_none() { return Err(fail(at, format!("format `{name}`: inch_decimals needs decimals (for mm) too"))); }
-            formats.insert(name.clone(), Format { decimals: f.decimals, inch_decimals: f.inch_decimals, trim, length: f.length.unwrap_or(false) });
+            if !trim && f.decimals.is_none() {
+                return Err(fail(at, format!("format `{name}`: trim = false keeps trailing zeros, so it needs decimals = …")));
+            }
+            if f.inch_decimals.is_some() && f.decimals.is_none() {
+                return Err(fail(
+                    at,
+                    format!("format `{name}`: inch_decimals needs decimals (for mm) too"),
+                ));
+            }
+            formats.insert(
+                name.clone(),
+                Format {
+                    decimals: f.decimals,
+                    inch_decimals: f.inch_decimals,
+                    trim,
+                    length: f.length.unwrap_or(false),
+                },
+            );
         }
-        let mut words = Word::ALL.map(|w| { let (f, mode) = default_word(w); WordDef { format: formats[f], mode } });
+        let mut words = Word::ALL.map(|w| {
+            let (f, mode) = default_word(w);
+            WordDef {
+                format: formats[f],
+                mode,
+            }
+        });
         for (letter, wt) in &m.words {
             let at = Some(wt.span().start);
             let wt = wt.get_ref();
@@ -316,17 +479,30 @@ impl Package {
                 let why = match letter.as_str() {
                     "G" => "G is the motion code: give its group under [modal] as `motion`",
                     "N" => "line numbers are a setting of the machine, not a word",
-                    "T" | "H" => "write the tool and offset numbers with {tool.number} and {tool.offset}",
+                    "T" | "H" => {
+                        "write the tool and offset numbers with {tool.number} and {tool.offset}"
+                    }
                     _ => "the words are X Y Z I J F S P",
                 };
-                return Err(fail(at, format!("[words] {letter}: not a word the engine knows; {why}")));
+                return Err(fail(
+                    at,
+                    format!("[words] {letter}: not a word the engine knows; {why}"),
+                ));
             };
-            let fname = wt.format.clone().unwrap_or_else(|| default_word(w).0.to_string());
+            let fname = wt
+                .format
+                .clone()
+                .unwrap_or_else(|| default_word(w).0.to_string());
             let Some(format) = formats.get(&fname).copied() else {
                 return Err(fail(at, format!("[words] {letter}: no format `{fname}`; declare it under [format] (formats: {})", formats.keys().cloned().collect::<Vec<_>>().join(", "))));
             };
             let mode = match (wt.mode, wt.modal) {
-                (Some(_), Some(_)) => return Err(fail(at, format!("[words] {letter}: give mode or modal, not both"))),
+                (Some(_), Some(_)) => {
+                    return Err(fail(
+                        at,
+                        format!("[words] {letter}: give mode or modal, not both"),
+                    ))
+                }
                 (Some(m), None) => m,
                 (None, Some(true)) => Mode::Modal,
                 (None, Some(false)) | (None, None) => Mode::Always,
@@ -344,13 +520,28 @@ impl Package {
         const CODES: [&str; 4] = ["G0", "G1", "G2", "G3"];
         for (name, g) in &m.modal {
             let at = Some(g.span().start);
-            if name != "motion" { return Err(fail(at, format!("[modal] {name}: the engine knows one group, `motion` (G0 G1 G2 G3)"))); }
+            if name != "motion" {
+                return Err(fail(
+                    at,
+                    format!("[modal] {name}: the engine knows one group, `motion` (G0 G1 G2 G3)"),
+                ));
+            }
             let g = g.get_ref();
             let mut codes = g.codes.clone();
             codes.sort();
-            if codes != CODES { return Err(fail(at, "[modal] motion: codes must be G0, G1, G2 and G3".into())); }
+            if codes != CODES {
+                return Err(fail(
+                    at,
+                    "[modal] motion: codes must be G0, G1, G2 and G3".into(),
+                ));
+            }
             for a in &g.always {
-                if !CODES.contains(&a.as_str()) { return Err(fail(at, format!("[modal] motion: `{a}` in always is not one of its codes"))); }
+                if !CODES.contains(&a.as_str()) {
+                    return Err(fail(
+                        at,
+                        format!("[modal] motion: `{a}` in always is not one of its codes"),
+                    ));
+                }
             }
             always = CODES.map(|c| g.always.iter().any(|a| a == c));
         }
@@ -363,16 +554,38 @@ impl Package {
                     let start = s.span().start;
                     let raw = &src[start..s.span().end.min(src.len())];
                     // a multi-line string starts on the line after its opening quotes
-                    let first = line_of(src, start) + usize::from((raw.starts_with("\"\"\"") || raw.starts_with("'''")) && raw[3..].starts_with(['\n', '\r']));
-                    template::parse(s.get_ref(), h, &props, &Origin { file, line: Some(first) })?
+                    let first = line_of(src, start)
+                        + usize::from(
+                            (raw.starts_with("\"\"\"") || raw.starts_with("'''"))
+                                && raw[3..].starts_with(['\n', '\r']),
+                        );
+                    template::parse(
+                        s.get_ref(),
+                        h,
+                        &props,
+                        &Origin {
+                            file,
+                            line: Some(first),
+                        },
+                    )?
                 }
-                None => template::parse(&default_template(h, &caps), h, &props, &Origin { file, line: None })?,
+                None => template::parse(
+                    &default_template(h, &caps),
+                    h,
+                    &props,
+                    &Origin { file, line: None },
+                )?,
             };
             templates.push(t);
         }
-        let script = script.map(|(file, src)| super::script::Script::compile(file, src)).transpose()?;
-        if caps.arcs != ArcSupport::None && templates[Handler::Circular.idx()].is_empty()
-            && script.as_ref().is_none_or(|s| s.handlers[Handler::Circular.idx()].is_none())
+        let script = script
+            .map(|(file, src)| super::script::Script::compile(file, src))
+            .transpose()?;
+        if caps.arcs != ArcSupport::None
+            && templates[Handler::Circular.idx()].is_empty()
+            && script
+                .as_ref()
+                .is_none_or(|s| s.handlers[Handler::Circular.idx()].is_none())
         {
             return Err(fail(m.templates.on_circular.as_ref().map(|s| s.span().start), "on_circular is empty, but caps.arcs says the controller does arcs: write the arc move, or set arcs = \"none\"".into()));
         }
@@ -380,48 +593,107 @@ impl Package {
         let mut prop_in_line = vec![false; props.len()];
         for t in &templates {
             for l in &t.lines {
-                for part in l.parts.iter().chain(l.inline.iter().flat_map(|i| i.1.iter())) {
-                    if let template::Part::Var { v: template::Var::Prop(i), .. } = part { prop_in_line[*i] = true; }
+                for part in l
+                    .parts
+                    .iter()
+                    .chain(l.inline.iter().flat_map(|i| i.1.iter()))
+                {
+                    if let template::Part::Var {
+                        v: template::Var::Prop(i),
+                        ..
+                    } = part
+                    {
+                        prop_in_line[*i] = true;
+                    }
                 }
             }
         }
 
         Ok(Package {
-            file: file.to_string(), builtin: false, prop_in_line, prop_at, name: m.post.name.clone(), extension: extension.to_string(),
-            line_ending: m.post.line_ending.unwrap_or_default(), caps, props, words, always, templates, script,
+            file: file.to_string(),
+            builtin: false,
+            prop_in_line,
+            prop_at,
+            name: m.post.name.clone(),
+            extension: extension.to_string(),
+            line_ending: m.post.line_ending.unwrap_or_default(),
+            caps,
+            props,
+            words,
+            always,
+            templates,
+            script,
         })
     }
 
-    pub fn file(&self) -> &str { &self.file }
+    pub fn file(&self) -> &str {
+        &self.file
+    }
     /// One of the five built-in posts embedded in the binary.
-    pub fn is_builtin(&self) -> bool { self.builtin }
-    pub fn extension(&self) -> &str { &self.extension }
-    pub fn line_ending(&self) -> LineEnding { self.line_ending }
+    pub fn is_builtin(&self) -> bool {
+        self.builtin
+    }
+    pub fn extension(&self) -> &str {
+        &self.extension
+    }
+    pub fn line_ending(&self) -> LineEnding {
+        self.line_ending
+    }
 }
 
 impl super::Post for Package {
-    fn name(&self) -> &str { &self.name }
-    fn caps(&self) -> &Caps { &self.caps }
-    fn properties(&self) -> &[PropDef] { &self.props }
-    fn render(&self, prog: &crate::program::Program, ctx: &super::PostCtx) -> Result<super::Rendered, PostError> { self.render_program(prog, ctx) }
-    fn render_guarded(&self, prog: &crate::program::Program, ctx: &super::PostCtx, guard: &mut dyn super::ArcGuard) -> Result<super::Rendered, PostError> {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn caps(&self) -> &Caps {
+        &self.caps
+    }
+    fn properties(&self) -> &[PropDef] {
+        &self.props
+    }
+    fn render(
+        &self,
+        prog: &crate::program::Program,
+        ctx: &super::PostCtx,
+    ) -> Result<super::Rendered, PostError> {
+        self.render_program(prog, ctx)
+    }
+    fn render_guarded(
+        &self,
+        prog: &crate::program::Program,
+        ctx: &super::PostCtx,
+        guard: &mut dyn super::ArcGuard,
+    ) -> Result<super::Rendered, PostError> {
         self.render_program_guarded(prog, ctx, Some(guard))
     }
-    fn writes_inches(&self) -> bool { self.builtin }
+    fn writes_inches(&self) -> bool {
+        self.builtin
+    }
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack {
         use crate::verify::{Comments, Dwell, ReadBack};
         let inch = units == crate::model::Units::Imperial;
         let dec = |w: Word| self.words[w.idx()].format.decimals(inch);
         ReadBack {
-            comments: match self.caps.comments { CommentStyle::Paren => Comments::Paren, CommentStyle::Semicolon => Comments::Semicolon, CommentStyle::None => Comments::None },
+            comments: match self.caps.comments {
+                CommentStyle::Paren => Comments::Paren,
+                CommentStyle::Semicolon => Comments::Semicolon,
+                CommentStyle::None => Comments::None,
+            },
             // the engine writes I and J from the arc's start only (an absolute centre is refused at load)
             ij_incremental: true,
             numbered: false,
             motion_always: self.always.iter().all(|a| *a),
-            dwell: match self.caps.dwell { DwellUnit::Seconds => Dwell::Seconds, DwellUnit::Milliseconds => Dwell::Milliseconds, DwellUnit::None => Dwell::None },
+            dwell: match self.caps.dwell {
+                DwellUnit::Seconds => Dwell::Seconds,
+                DwellUnit::Milliseconds => Dwell::Milliseconds,
+                DwellUnit::None => Dwell::None,
+            },
             decimals: [dec(Word::X), dec(Word::Y), dec(Word::Z)],
             // the coarser of the two (fewer decimals: the larger rounding)
-            ij_decimals: match (dec(Word::I), dec(Word::J)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) },
+            ij_decimals: match (dec(Word::I), dec(Word::J)) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            },
             pens: vec![],
             // a tool changer's M6 leaves the tool clear at the changer's height
             m6_clears: self.caps.tool_change == ToolChangeMode::Atc,

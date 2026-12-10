@@ -1,24 +1,35 @@
 //! Why an action is unavailable, in words the greyed-out control shows on hover: "Select a closed outline", "Choose a compatible
 //! cutter", "Nothing to undo yet". Each function returns `None` when the action can be done, else the reason (an untranslated key for
 //! `tr`). The window greys a control out exactly when its function here gives a reason, so the two cannot disagree.
-use crate::opkind::OpKind;
 use crate::i18n::n_;
 use crate::model::ProjectData;
+use crate::opkind::OpKind;
 use std::collections::BTreeSet;
 
 pub type Reason = Option<&'static str>;
 
 /// The selected shapes: top-level shapes and shapes of Parts (which share the id space).
-fn picked<'a>(d: &'a ProjectData, sel: &'a BTreeSet<u64>) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
-    d.loops.iter().chain(d.parts.iter().flat_map(|p| p.loops.iter())).filter(|l| sel.contains(&l.id))
+fn picked<'a>(
+    d: &'a ProjectData,
+    sel: &'a BTreeSet<u64>,
+) -> impl Iterator<Item = &'a crate::model::LoopData> + 'a {
+    d.loops
+        .iter()
+        .chain(d.parts.iter().flat_map(|p| p.loops.iter()))
+        .filter(|l| sel.contains(&l.id))
 }
 
 fn locked(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
-    picked(d, sel).any(|l| d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked)))
-        || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
+    picked(d, sel).any(|l| {
+        d.shape_locked(l)
+            || l.grp
+                .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+    }) || d.instances.iter().any(|i| sel.contains(&i.id) && i.lock)
 }
 
-fn has_instance(d: &ProjectData, sel: &BTreeSet<u64>) -> bool { d.instances.iter().any(|i| sel.contains(&i.id)) }
+fn has_instance(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
+    d.instances.iter().any(|i| sel.contains(&i.id))
+}
 
 /// The selection holds a placed Part instance (Make unique, Break into shapes, Skip cutting).
 pub fn instances(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
@@ -32,13 +43,19 @@ pub fn edit_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// Make Part: shapes, and no instance among them (a Part holds shapes, not other Parts).
 pub fn make_part(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    if has_instance(d, sel) { return Some(n_("A part cannot hold another part: select shapes only")); }
+    if has_instance(d, sel) {
+        return Some(n_("A part cannot hold another part: select shapes only"));
+    }
     editable(d, sel)
 }
 
 /// Something is selected.
 pub fn selection(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    if picked(d, sel).next().is_none() { Some(n_("Select one or more shapes first")) } else { None }
+    if picked(d, sel).next().is_none() {
+        Some(n_("Select one or more shapes first"))
+    } else {
+        None
+    }
 }
 
 /// The selection can be changed (moved, resized, mirrored, aligned).
@@ -48,72 +65,142 @@ pub fn editable(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 
 /// Offset: a closed outline or an open path to grow or shrink.
 pub fn offset(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    selection(d, sel).or_else(|| picked(d, sel).all(|l| l.pt.is_some()).then_some(n_("Select an outline: a drill point has nothing to offset")))
+    selection(d, sel).or_else(|| {
+        picked(d, sel)
+            .all(|l| l.pt.is_some())
+            .then_some(n_("Select an outline: a drill point has nothing to offset"))
+    })
 }
 
 /// Combine: two or more closed outlines.
 pub fn combine(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    let closed = picked(d, sel).filter(|l| l.closed() && l.pt.is_none()).take(2).count();
-    if closed >= 2 { None } else if closed == 1 { Some(n_("Select one more closed outline to combine with")) } else { Some(n_("Select two or more closed outlines")) }
+    let closed = picked(d, sel)
+        .filter(|l| l.closed() && l.pt.is_none())
+        .take(2)
+        .count();
+    if closed >= 2 {
+        None
+    } else if closed == 1 {
+        Some(n_("Select one more closed outline to combine with"))
+    } else {
+        Some(n_("Select two or more closed outlines"))
+    }
 }
 
 /// Fillet and chamfer: an outline with corners.
 pub fn corners(d: &ProjectData, sel: &BTreeSet<u64>, has_corners: bool) -> Reason {
-    selection(d, sel).or_else(|| (!has_corners).then_some(n_("Select an outline with sharp corners (a circle or an ellipse has none)")))
+    selection(d, sel).or_else(|| {
+        (!has_corners).then_some(n_(
+            "Select an outline with sharp corners (a circle or an ellipse has none)",
+        ))
+    })
 }
 
 /// Finger joints and other tools that need one closed outline.
 pub fn closed_outline(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    if picked(d, sel).any(|l| l.closed() && l.pt.is_none()) { None } else { Some(n_("Select a closed outline")) }
+    if picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
+        None
+    } else {
+        Some(n_("Select a closed outline"))
+    }
 }
 
 /// Group: two or more objects that are not one group already.
 pub fn group(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    if crate::selection::can_group(d, sel) { None }
-    else if crate::selection::is_whole_group(d, sel) { Some(n_("The selection is already one group")) }
-    else { Some(n_("Select two or more objects to group")) }
+    if crate::selection::can_group(d, sel) {
+        None
+    } else if crate::selection::is_whole_group(d, sel) {
+        Some(n_("The selection is already one group"))
+    } else {
+        Some(n_("Select two or more objects to group"))
+    }
 }
 
 /// Ungroup: a group in the selection.
 pub fn ungroup(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
-    if crate::selection::in_group(d, sel) { None } else { Some(n_("The selection holds no group")) }
+    if crate::selection::in_group(d, sel) {
+        None
+    } else {
+        Some(n_("The selection holds no group"))
+    }
 }
 
 /// Undo and redo.
-pub fn undo(can: bool) -> Reason { (!can).then_some(n_("Nothing to undo yet")) }
-pub fn redo(can: bool) -> Reason { (!can).then_some(n_("Nothing to redo: undo something first")) }
+pub fn undo(can: bool) -> Reason {
+    (!can).then_some(n_("Nothing to undo yet"))
+}
+pub fn redo(can: bool) -> Reason {
+    (!can).then_some(n_("Nothing to redo: undo something first"))
+}
 /// The toolbar's drawing undo (`undo`) or redo: like [`undo`] and [`redo`], and when the next drawing step is refused because it
 /// changed the rest too while a later change to the rest is still there ([`crate::history::History::blocked`]), says so.
 pub fn drawing_step(h: &crate::history::History, undo: bool) -> Reason {
     let s = crate::history::Scope::Drawing;
-    if h.blocked(s, undo) { return Some(n_("The next drawing step changed the operations too, and later changes depend on it: use the Edit menu")); }
-    if undo { self::undo(h.can_undo(s)) } else { self::redo(h.can_redo(s)) }
+    if h.blocked(s, undo) {
+        return Some(n_("The next drawing step changed the operations too, and later changes depend on it: use the Edit menu"));
+    }
+    if undo {
+        self::undo(h.can_undo(s))
+    } else {
+        self::redo(h.can_redo(s))
+    }
 }
 
 /// Export and the setup sheet: a toolpath that is up to date.
 pub fn toolpath(have: bool, stale: bool, error: Option<&str>) -> Reason {
-    if error.is_some() { Some(n_("The toolpath could not be made: see the message in the status bar")) }
-    else if stale { Some(n_("The toolpath is still being worked out")) }
-    else if !have { Some(n_("Nothing to cut yet: select shapes and add an operation")) }
-    else { None }
+    if error.is_some() {
+        Some(n_(
+            "The toolpath could not be made: see the message in the status bar",
+        ))
+    } else if stale {
+        Some(n_("The toolpath is still being worked out"))
+    } else if !have {
+        Some(n_("Nothing to cut yet: select shapes and add an operation"))
+    } else {
+        None
+    }
 }
 
 /// Moving an operation up or down the list.
 pub fn move_op(index: usize, count: usize, up: bool) -> Reason {
-    if up && index == 0 { Some(n_("Already the first operation")) } else if !up && index + 1 >= count { Some(n_("Already the last operation")) } else { None }
+    if up && index == 0 {
+        Some(n_("Already the first operation"))
+    } else if !up && index + 1 >= count {
+        Some(n_("Already the last operation"))
+    } else {
+        None
+    }
 }
 
 /// Adding an operation of `kind` to the selection: the shapes, a model or picture, and a cutter that can do it.
 pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reason {
     match kind {
-        OpKind::Relief => if d.relief.is_none() { return Some(n_("Import a 3D model first (File > Import 3D model)")) },
-        OpKind::Photo => if d.relief.is_none() { return Some(n_("Import a picture first (File > Import picture)")) },
-        _ => {
-            if let Some(r) = selection(d, sel) { return Some(r); }
-            if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve) && !picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
-                return Some(n_("Select a closed outline: this operation cuts inside one"));
+        OpKind::Relief => {
+            if d.relief.is_none() {
+                return Some(n_("Import a 3D model first (File > Import 3D model)"));
             }
-            if kind == OpKind::Inlay { if let Some(r) = crate::parts::inlay_refused(d, sel) { return Some(r); } }
+        }
+        OpKind::Photo => {
+            if d.relief.is_none() {
+                return Some(n_("Import a picture first (File > Import picture)"));
+            }
+        }
+        _ => {
+            if let Some(r) = selection(d, sel) {
+                return Some(r);
+            }
+            if matches!(kind, OpKind::Pocket | OpKind::Inlay | OpKind::VCarve)
+                && !picked(d, sel).any(|l| l.closed() && l.pt.is_none())
+            {
+                return Some(n_(
+                    "Select a closed outline: this operation cuts inside one",
+                ));
+            }
+            if kind == OpKind::Inlay {
+                if let Some(r) = crate::parts::inlay_refused(d, sel) {
+                    return Some(r);
+                }
+            }
         }
     }
     compatible_cutter(d, kind)
@@ -123,8 +210,15 @@ pub fn add_operation(d: &ProjectData, sel: &BTreeSet<u64>, kind: OpKind) -> Reas
 /// `shapes::tool_missing` refuses by; a V-carve with an end mill is allowed and explained by the generator's notes).
 pub fn compatible_cutter(d: &ProjectData, kind: OpKind) -> Reason {
     let pen = |t: &crate::model::Tool| t.shape == "pen";
-    if kind == OpKind::Draw { (!d.tools.iter().any(pen)).then_some(n_("Choose a compatible cutter: add a pen to the tool library")) }
-    else { d.tools.iter().all(pen).then_some(n_("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit")) }
+    if kind == OpKind::Draw {
+        (!d.tools.iter().any(pen)).then_some(n_(
+            "Choose a compatible cutter: add a pen to the tool library",
+        ))
+    } else {
+        d.tools.iter().all(pen).then_some(n_(
+            "Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit",
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -133,9 +227,14 @@ mod tests {
     use crate::shapes;
 
     fn d() -> ProjectData {
-        let mut d = crate::load_project(include_str!("../tests/data/two_ops_toolchange.project.json")).unwrap().data;
+        let mut d = crate::load_project(include_str!(
+            "../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap()
+        .data;
         d.loops.push(shapes::new_point([5.0, 5.0], 0));
-        d.loops.push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap());
+        d.loops
+            .push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap());
         crate::ids::normalize(&mut d);
         d
     }
@@ -144,20 +243,44 @@ mod tests {
     fn every_reason_names_what_to_select_or_add() {
         let d = d();
         let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
-        assert_eq!(selection(&d, &at(&[])), Some("Select one or more shapes first"));
+        assert_eq!(
+            selection(&d, &at(&[])),
+            Some("Select one or more shapes first")
+        );
         assert_eq!(selection(&d, &at(&[0])), None);
-        assert_eq!(combine(&d, &at(&[0])), Some("Select one more closed outline to combine with"));
-        assert_eq!(combine(&d, &at(&[2, 3])), Some("Select two or more closed outlines"));
+        assert_eq!(
+            combine(&d, &at(&[0])),
+            Some("Select one more closed outline to combine with")
+        );
+        assert_eq!(
+            combine(&d, &at(&[2, 3])),
+            Some("Select two or more closed outlines")
+        );
         assert_eq!(combine(&d, &at(&[0, 1])), None);
-        assert_eq!(offset(&d, &at(&[2])), Some("Select an outline: a drill point has nothing to offset"));
-        assert_eq!(closed_outline(&d, &at(&[3])), Some("Select a closed outline"));
-        assert_eq!(corners(&d, &at(&[0]), false), Some("Select an outline with sharp corners (a circle or an ellipse has none)"));
+        assert_eq!(
+            offset(&d, &at(&[2])),
+            Some("Select an outline: a drill point has nothing to offset")
+        );
+        assert_eq!(
+            closed_outline(&d, &at(&[3])),
+            Some("Select a closed outline")
+        );
+        assert_eq!(
+            corners(&d, &at(&[0]), false),
+            Some("Select an outline with sharp corners (a circle or an ellipse has none)")
+        );
         assert_eq!(undo(false), Some("Nothing to undo yet"));
         assert_eq!(move_op(0, 2, true), Some("Already the first operation"));
         assert_eq!(move_op(1, 2, false), Some("Already the last operation"));
         assert_eq!(move_op(0, 2, false), None);
-        assert_eq!(toolpath(true, true, None), Some("The toolpath is still being worked out"));
-        assert_eq!(group(&d, &at(&[0])), Some("Select two or more objects to group"));
+        assert_eq!(
+            toolpath(true, true, None),
+            Some("The toolpath is still being worked out")
+        );
+        assert_eq!(
+            group(&d, &at(&[0])),
+            Some("Select two or more objects to group")
+        );
         assert_eq!(ungroup(&d, &at(&[0])), Some("The selection holds no group"));
     }
 
@@ -166,15 +289,28 @@ mod tests {
         let mut d = d();
         d.loops[0].lock = true;
         let at = |v: &[usize]| -> BTreeSet<u64> { v.iter().map(|&i| d.loops[i].id).collect() };
-        assert!(editable(&d, &at(&[0, 1])).unwrap().starts_with("The selection is locked"));
+        assert!(editable(&d, &at(&[0, 1]))
+            .unwrap()
+            .starts_with("The selection is locked"));
         assert_eq!(editable(&d, &at(&[1])), None);
         assert_eq!(add_operation(&d, &at(&[0]), OpKind::Pocket), None);
-        assert_eq!(add_operation(&d, &at(&[3]), OpKind::Pocket), Some("Select a closed outline: this operation cuts inside one"));
-        assert_eq!(add_operation(&d, &at(&[0]), OpKind::Relief), Some("Import a 3D model first (File > Import 3D model)"));
+        assert_eq!(
+            add_operation(&d, &at(&[3]), OpKind::Pocket),
+            Some("Select a closed outline: this operation cuts inside one")
+        );
+        assert_eq!(
+            add_operation(&d, &at(&[0]), OpKind::Relief),
+            Some("Import a 3D model first (File > Import 3D model)")
+        );
         d.tools.retain(|t| t.shape == "flat");
-        assert_eq!(add_operation(&d, &at(&[0]), OpKind::Draw), Some("Choose a compatible cutter: add a pen to the tool library"));
+        assert_eq!(
+            add_operation(&d, &at(&[0]), OpKind::Draw),
+            Some("Choose a compatible cutter: add a pen to the tool library")
+        );
         assert_eq!(compatible_cutter(&d, OpKind::Outside), None);
-        for t in &mut d.tools { t.shape = "pen".into(); }
+        for t in &mut d.tools {
+            t.shape = "pen".into();
+        }
         assert_eq!(compatible_cutter(&d, OpKind::Pocket), Some("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit"));
         assert_eq!(compatible_cutter(&d, OpKind::Draw), None);
     }

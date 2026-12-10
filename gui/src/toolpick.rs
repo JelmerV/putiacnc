@@ -1,62 +1,113 @@
 //! The tool field of an operation: a button that opens a panel with a search box on top and the tools below it, grouped by
 //! unit and type. Typing narrows the list (all words must match the name, type or size); Enter takes the first match.
-use putiacnc_core::i18n::{tr};
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Ui};
+use putiacnc_core::i18n::tr;
 use putiacnc_core::model::Tool;
 use putiacnc_core::toollib;
 
 /// What the user chose in the panel.
-pub enum Picked { Tool(String), Manage }
+pub enum Picked {
+    Tool(String),
+    Manage,
+}
 
 /// Plain quote instead of the inch sign, which the default font cannot draw.
-fn clean(s: &str) -> String { s.replace('″', "\"") }
+fn clean(s: &str) -> String {
+    s.replace('″', "\"")
+}
 
 /// A tool's line in the list. Many names already carry the size, as in "90° V-bit (6 mm)", and then it is not repeated.
 fn tool_line(t: &Tool) -> String {
     let (name, dia) = (clean(&t.name), toollib::fmt_dia(t.dia, &t.sys, true));
-    if name.contains(&dia) { name } else { format!("{name}  ({dia})") }
+    if name.contains(&dia) {
+        name
+    } else {
+        format!("{name}  ({dia})")
+    }
 }
 
 /// True when every word of `words` (lower case) is found in the tool's name, type, size or notes.
 pub fn matches(t: &Tool, words: &[String]) -> bool {
-    if words.is_empty() { return true; }
-    let hay = format!("{} {} {} {} {} {}", t.name, toollib::shape_label(&t.shape), toollib::category(&t.shape).1, toollib::fmt_dia(t.dia, &t.sys, false), t.dia, t.notes)
-        .to_lowercase().replace(['\u{2033}', '″'], "\"");
+    if words.is_empty() {
+        return true;
+    }
+    let hay = format!(
+        "{} {} {} {} {} {}",
+        t.name,
+        toollib::shape_label(&t.shape),
+        toollib::category(&t.shape).1,
+        toollib::fmt_dia(t.dia, &t.sys, false),
+        t.dia,
+        t.notes
+    )
+    .to_lowercase()
+    .replace(['\u{2033}', '″'], "\"");
     words.iter().all(|w| hay.contains(w.as_str()))
 }
 
 /// The two lists at the top of the picker: the tools of `list` in the rack (in slot order, with their slot), and the other tools the job
 /// uses (in the order of `used`). Each tool is listed once.
-fn top_lists<'a, 'b>(rack: &[(String, u16)], used: &[String], list: &'b [&'a Tool]) -> (Vec<(&'b &'a Tool, u16)>, Vec<&'b &'a Tool>) {
+fn top_lists<'a, 'b>(
+    rack: &[(String, u16)],
+    used: &[String],
+    list: &'b [&'a Tool],
+) -> (Vec<(&'b &'a Tool, u16)>, Vec<&'b &'a Tool>) {
     let mut slots: Vec<&(String, u16)> = rack.iter().collect();
     slots.sort_by_key(|(_, n)| *n);
     let mut in_rack: Vec<(&'b &'a Tool, u16)> = Vec::new();
     for (id, n) in slots {
-        if in_rack.iter().any(|(t, _)| &t.id == id) { continue; }
-        if let Some(t) = list.iter().find(|t| &t.id == id) { in_rack.push((t, *n)); }
+        if in_rack.iter().any(|(t, _)| &t.id == id) {
+            continue;
+        }
+        if let Some(t) = list.iter().find(|t| &t.id == id) {
+            in_rack.push((t, *n));
+        }
     }
-    let job = job_list(used, list).into_iter().filter(|t| !in_rack.iter().any(|(r, _)| r.id == t.id)).collect();
+    let job = job_list(used, list)
+        .into_iter()
+        .filter(|t| !in_rack.iter().any(|(r, _)| r.id == t.id))
+        .collect();
     (in_rack, job)
 }
 
 /// The tools of `list` that the job uses, in the order of `used`, each once: several operations (or the rows of a rack) often share a tool.
 fn job_list<'a, 'b>(used: &[String], list: &'b [&'a Tool]) -> Vec<&'b &'a Tool> {
     let mut seen: Vec<&str> = Vec::new();
-    used.iter().filter_map(|id| {
-        if seen.contains(&id.as_str()) { return None; }
-        seen.push(id.as_str());
-        list.iter().find(|t| &t.id == id)
-    }).collect()
+    used.iter()
+        .filter_map(|id| {
+            if seen.contains(&id.as_str()) {
+                return None;
+            }
+            seen.push(id.as_str());
+            list.iter().find(|t| &t.id == id)
+        })
+        .collect()
 }
 
-fn words(q: &str) -> Vec<String> { q.to_lowercase().replace(['\u{2033}', '″'], "\"").split_whitespace().map(String::from).collect() }
+fn words(q: &str) -> Vec<String> {
+    q.to_lowercase()
+        .replace(['\u{2033}', '″'], "\"")
+        .split_whitespace()
+        .map(String::from)
+        .collect()
+}
 
 /// The selector. `current` is the id of the tool in use; `rack` the tools in the machine's tool rack with their slot (`T#`): they are
 /// loaded already, so they come first; `used` are the tools the job's operations already use (offered next while nothing is typed);
 /// the rest of the library follows, folded. `only` limits which tools are offered (for example flat end mills).
 #[allow(clippy::too_many_arguments)]
-pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, current: Option<&str>, rack: &[(String, u16)], used: &[String], tools: &[Tool], only: impl Fn(&Tool) -> bool) -> (egui::Response, Option<Picked>) {
+pub fn picker(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    width: f32,
+    shown: String,
+    current: Option<&str>,
+    rack: &[(String, u16)],
+    used: &[String],
+    tools: &[Tool],
+    only: impl Fn(&Tool) -> bool,
+) -> (egui::Response, Option<Picked>) {
     let cid = egui::Id::new(id);
     let (qid, oid) = (cid.with("q"), cid.with("opened"));
     let mut picked: Option<Picked> = None;
@@ -138,8 +189,16 @@ pub fn picker(ui: &mut Ui, id: impl std::hash::Hash, width: f32, shown: String, 
         let inside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| ui.min_rect().expand(8.0).contains(p)));
         if inside && picked.is_none() { keep = true; }
     });
-    if keep { let pid = ui.make_persistent_id(egui::Id::new(cid)).with("popup"); ui.memory_mut(|m| m.open_popup(pid)); }
-    if out.inner.is_none() { ui.data_mut(|d| { d.remove::<String>(qid); d.remove::<bool>(oid); }); }
+    if keep {
+        let pid = ui.make_persistent_id(egui::Id::new(cid)).with("popup");
+        ui.memory_mut(|m| m.open_popup(pid));
+    }
+    if out.inner.is_none() {
+        ui.data_mut(|d| {
+            d.remove::<String>(qid);
+            d.remove::<bool>(oid);
+        });
+    }
     (out.response, picked)
 }
 
@@ -148,31 +207,61 @@ mod tests {
     use super::*;
 
     fn tool(name: &str, shape: &str, dia: f64, sys: &str) -> Tool {
-        let mut t = putiacnc_core::toollib::seed_tools().into_iter().next().unwrap();
-        t.name = name.into(); t.shape = shape.into(); t.dia = dia; t.sys = sys.into(); t.notes = String::new();
+        let mut t = putiacnc_core::toollib::seed_tools()
+            .into_iter()
+            .next()
+            .unwrap();
+        t.name = name.into();
+        t.shape = shape.into();
+        t.dia = dia;
+        t.sys = sys.into();
+        t.notes = String::new();
         t
     }
 
     #[test]
     fn a_tool_shared_by_operations_is_listed_once_under_in_this_job() {
-        let mut a = tool("8 mm flat end mill", "flat", 8.0, "mm"); a.id = "a".into();
-        let mut b = tool("90 V-bit", "vbit", 6.0, "mm"); b.id = "b".into();
+        let mut a = tool("8 mm flat end mill", "flat", 8.0, "mm");
+        a.id = "a".into();
+        let mut b = tool("90 V-bit", "vbit", 6.0, "mm");
+        b.id = "b".into();
         let list = vec![&a, &b];
         let used = vec!["a".to_string(), "b".to_string(), "a".to_string()];
-        let ids: Vec<&str> = job_list(&used, &list).iter().map(|t| t.id.as_str()).collect();
+        let ids: Vec<&str> = job_list(&used, &list)
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect();
         assert_eq!(ids, ["a", "b"]);
     }
 
     #[test]
     fn rack_tools_come_first_in_slot_order_and_are_not_listed_again() {
-        let mk = |id: &str, name: &str| { let mut t = tool(name, "flat", 6.0, "mm"); t.id = id.into(); t };
+        let mk = |id: &str, name: &str| {
+            let mut t = tool(name, "flat", 6.0, "mm");
+            t.id = id.into();
+            t
+        };
         let (a, b, c) = (mk("a", "6 mm"), mk("b", "3 mm"), mk("c", "8 mm"));
         let list = vec![&a, &b, &c];
-        let rack = vec![("b".to_string(), 11), ("a".to_string(), 10), ("gone".to_string(), 12)];
+        let rack = vec![
+            ("b".to_string(), 11),
+            ("a".to_string(), 10),
+            ("gone".to_string(), 12),
+        ];
         let used = vec!["c".to_string(), "b".to_string()];
         let (r, j) = top_lists(&rack, &used, &list);
-        assert_eq!(r.iter().map(|(t, n)| (t.id.as_str(), *n)).collect::<Vec<_>>(), [("a", 10), ("b", 11)], "slot order; a slot of a tool not offered is left out");
-        assert_eq!(j.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["c"], "a rack tool is not repeated under In this job");
+        assert_eq!(
+            r.iter()
+                .map(|(t, n)| (t.id.as_str(), *n))
+                .collect::<Vec<_>>(),
+            [("a", 10), ("b", 11)],
+            "slot order; a slot of a tool not offered is left out"
+        );
+        assert_eq!(
+            j.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["c"],
+            "a rack tool is not repeated under In this job"
+        );
     }
 
     #[test]
@@ -183,7 +272,10 @@ mod tests {
         assert!(matches(&a, &words("flat")));
         assert!(matches(&a, &words("1/8 end")));
         assert!(!matches(&a, &words("v-bit")));
-        assert!(matches(&b, &words("v-grooving")), "the type name counts too");
+        assert!(
+            matches(&b, &words("v-grooving")),
+            "the type name counts too"
+        );
         assert!(matches(&b, &words("12.7")), "so does the size");
         assert!(!matches(&b, &words("flat 12.7")));
     }

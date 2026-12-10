@@ -35,13 +35,27 @@ impl Program {
         let mut op = None;
         for event in &self.events {
             match event {
-                Event::OperationStart { index, .. } => { op = Some(*index); continue; }
-                Event::OperationEnd { .. } => { op = None; continue; }
+                Event::OperationStart { index, .. } => {
+                    op = Some(*index);
+                    continue;
+                }
+                Event::OperationEnd { .. } => {
+                    op = None;
+                    continue;
+                }
                 Event::ToolChange { tool } => {
-                    active = Some(tools.iter().position(|used| used.tool.id == tool.id).unwrap_or_else(|| {
-                        tools.push(ToolUse { tool, ops: Vec::new() });
-                        tools.len() - 1
-                    }));
+                    active = Some(
+                        tools
+                            .iter()
+                            .position(|used| used.tool.id == tool.id)
+                            .unwrap_or_else(|| {
+                                tools.push(ToolUse {
+                                    tool,
+                                    ops: Vec::new(),
+                                });
+                                tools.len() - 1
+                            }),
+                    );
                 }
                 // Rapids can lift the previous tool before a change in this operation.
                 Event::Feed { .. } | Event::Arc(_) => {}
@@ -49,7 +63,9 @@ impl Program {
             }
             if let (Some(i), Some(op)) = (active, op) {
                 let ops = &mut tools[i].ops;
-                if ops.last() != Some(&op) { ops.push(op); }
+                if ops.last() != Some(&op) {
+                    ops.push(op);
+                }
             }
         }
         tools
@@ -73,7 +89,12 @@ pub struct Meta {
 
 impl Default for Meta {
     fn default() -> Self {
-        Meta { units: Units::Metric, wcs: "G54", start_at: 0, troch: vec![] }
+        Meta {
+            units: Units::Metric,
+            wcs: "G54",
+            start_at: 0,
+            troch: vec![],
+        }
     }
 }
 
@@ -81,35 +102,61 @@ impl Default for Meta {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// A comment line; `text` without the brackets.
-    Comment { text: String, kind: CommentKind },
+    Comment {
+        text: String,
+        kind: CommentKind,
+    },
     /// The setup block after the header comments: units, absolute coordinates, plane, feed mode, work offset (the post's `on_open`).
     Setup,
     /// An operation starts (`index` in the project's list, `name` what it is, e.g. "pocket"); the post's `on_section`. What the
     /// operation does is written by the `Comment { kind: Operation }` events that follow, so the built-in posts write nothing here.
-    OperationStart { index: usize, name: String },
+    OperationStart {
+        index: usize,
+        name: String,
+    },
     /// The operation `index` ends (after its operator pause, if it has one); the post's `on_section_end`.
-    OperationEnd { index: usize },
+    OperationEnd {
+        index: usize,
+    },
     /// This tool is in the spindle from here on (the first tool, or a change). Whether the operator is asked to change it is a `Stop`
     /// the generator puts before it (`caps.tool_change`).
-    ToolChange { tool: Box<ToolRef> },
+    ToolChange {
+        tool: Box<ToolRef>,
+    },
     /// The spindle starts, clockwise.
-    SpindleOn { rpm: f64 },
+    SpindleOn {
+        rpm: f64,
+    },
     SpindleOff,
-    Dwell { seconds: f64, why: DwellWhy },
+    Dwell {
+        seconds: f64,
+        why: DwellWhy,
+    },
     /// A rapid move. `to` holds the axes the emitter decided to write.
-    Rapid { to: Xyz },
+    Rapid {
+        to: Xyz,
+    },
     /// A cutting move at `feed` mm/min. `write_feed`: the feed is given, like an axis in `to` (the emitter's modal feed rule: the
     /// value changed, or a tool or pen selection or an operator pause made it forget the feed, even where they wrote nothing). A
     /// post whose F word is `as_given` writes F exactly then; a `modal` F decides for itself. A feed move can change no axis and only
     /// set the feed.
-    Feed { to: Xyz, feed: f64, write_feed: bool },
+    Feed {
+        to: Xyz,
+        feed: f64,
+        write_feed: bool,
+    },
     /// A circular cutting move (`on_circular`). The generator writes none yet: the post fits arcs over runs of short `Feed` moves
     /// itself (`arcs::fit_items_from`). Boxed, so that a move event stays small.
     Arc(Box<ArcTo>),
     /// The program stops until the operator resumes it.
-    Stop { message: String, optional: bool },
+    Stop {
+        message: String,
+        optional: bool,
+    },
     /// The end: the park move (work coordinates) and the end of the program.
-    ProgramEnd { park: Option<Xyz> },
+    ProgramEnd {
+        park: Option<Xyz>,
+    },
 }
 
 impl Event {
@@ -118,7 +165,10 @@ impl Event {
     /// itself (`caps.tool_change = atc`, a `T# M6` command); with a manual change the stop before it is what halts.
     pub fn halts(&self, tool_change_halts: bool) -> bool {
         match self {
-            Event::SpindleOn { .. } | Event::SpindleOff | Event::Dwell { .. } | Event::Stop { .. } => true,
+            Event::SpindleOn { .. }
+            | Event::SpindleOff
+            | Event::Dwell { .. }
+            | Event::Stop { .. } => true,
             Event::ToolChange { .. } => tool_change_halts,
             _ => false,
         }
@@ -126,7 +176,12 @@ impl Event {
 
     /// An operation marker (`OperationStart`, `OperationEnd`): no move, no machine action. The trochoidal ranges count back over the
     /// events around them without these, so that a range covers the same lines as before the markers existed.
-    pub fn is_marker(&self) -> bool { matches!(self, Event::OperationStart { .. } | Event::OperationEnd { .. }) }
+    pub fn is_marker(&self) -> bool {
+        matches!(
+            self,
+            Event::OperationStart { .. } | Event::OperationEnd { .. }
+        )
+    }
 }
 
 /// The end, centre and direction of an [`Event::Arc`], in work mm; the start is where the previous move ended.
@@ -181,7 +236,9 @@ pub struct ToolRef {
 
 impl ToolRef {
     /// The length offset register: `length_offset`, or the tool number.
-    pub fn offset(&self) -> u16 { self.length_offset.unwrap_or(self.number) }
+    pub fn offset(&self) -> u16 {
+        self.length_offset.unwrap_or(self.number)
+    }
 }
 
 /// Where a tool's number came from (`toolnum::resolve`), first match wins.
@@ -199,36 +256,67 @@ pub enum NumberFrom {
 /// A target position: each axis given or not. Not given = not written (unchanged). Stored as three numbers and a mask, so that
 /// a move event stays at 48 bytes.
 #[derive(Clone, Copy, Default)]
-pub struct Xyz { v: [f64; 3], set: u8 }
+pub struct Xyz {
+    v: [f64; 3],
+    set: u8,
+}
 
 impl PartialEq for Xyz {
-    fn eq(&self, o: &Xyz) -> bool { self.set == o.set && (0..3).all(|i| self.get(i) == o.get(i)) }
+    fn eq(&self, o: &Xyz) -> bool {
+        self.set == o.set && (0..3).all(|i| self.get(i) == o.get(i))
+    }
 }
 
 impl Xyz {
     /// No axis.
-    pub const NONE: Xyz = Xyz { v: [0.0; 3], set: 0 };
+    pub const NONE: Xyz = Xyz {
+        v: [0.0; 3],
+        set: 0,
+    };
 
     pub fn new(x: Option<f64>, y: Option<f64>, z: Option<f64>) -> Xyz {
         let mut p = Xyz::NONE;
-        for (i, a) in [x, y, z].into_iter().enumerate() { if let Some(a) = a { p.put(i, a); } }
+        for (i, a) in [x, y, z].into_iter().enumerate() {
+            if let Some(a) = a {
+                p.put(i, a);
+            }
+        }
         p
     }
     /// Sets axis `i` (0 = X, 1 = Y, 2 = Z).
-    pub fn put(&mut self, i: usize, v: f64) { self.v[i] = v; self.set |= 1 << i; }
+    pub fn put(&mut self, i: usize, v: f64) {
+        self.v[i] = v;
+        self.set |= 1 << i;
+    }
     /// Axis `i` (0 = X, 1 = Y, 2 = Z), when it is given.
-    pub fn get(&self, i: usize) -> Option<f64> { (self.set & (1 << i) != 0).then_some(self.v[i]) }
-    pub fn x(&self) -> Option<f64> { self.get(0) }
-    pub fn y(&self) -> Option<f64> { self.get(1) }
-    pub fn z(&self) -> Option<f64> { self.get(2) }
-    pub fn is_empty(&self) -> bool { self.set == 0 }
+    pub fn get(&self, i: usize) -> Option<f64> {
+        (self.set & (1 << i) != 0).then_some(self.v[i])
+    }
+    pub fn x(&self) -> Option<f64> {
+        self.get(0)
+    }
+    pub fn y(&self) -> Option<f64> {
+        self.get(1)
+    }
+    pub fn z(&self) -> Option<f64> {
+        self.get(2)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.set == 0
+    }
     /// The axes given (bit 0 X, 1 Y, 2 Z).
-    pub fn mask(&self) -> u8 { self.set }
+    pub fn mask(&self) -> u8 {
+        self.set
+    }
 }
 
 impl std::fmt::Debug for Xyz {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Xyz").field("x", &self.x()).field("y", &self.y()).field("z", &self.z()).finish()
+        f.debug_struct("Xyz")
+            .field("x", &self.x())
+            .field("y", &self.y())
+            .field("z", &self.z())
+            .finish()
     }
 }
 
@@ -244,39 +332,113 @@ mod tests {
         let mut q = Xyz::NONE;
         q.put(1, -0.0);
         assert_eq!(q.get(1), Some(-0.0));
-        assert!(q.get(1).unwrap().is_sign_negative(), "the value is kept as it is");
+        assert!(
+            q.get(1).unwrap().is_sign_negative(),
+            "the value is kept as it is"
+        );
         assert_eq!(format!("{q:?}"), "Xyz { x: None, y: Some(-0.0), z: None }");
         // two positions with the same axes and values are equal, whatever was stored in an axis that is not given
-        assert_eq!(Xyz::new(Some(2.0), None, None), Xyz::new(Some(2.0), None, None));
+        assert_eq!(
+            Xyz::new(Some(2.0), None, None),
+            Xyz::new(Some(2.0), None, None)
+        );
     }
 
     #[test]
     fn an_event_stays_small() {
         // a move is the most common event: three coordinates, a mask, the feed and a flag
-        assert!(std::mem::size_of::<Event>() <= 48, "{} bytes", std::mem::size_of::<Event>());
+        assert!(
+            std::mem::size_of::<Event>() <= 48,
+            "{} bytes",
+            std::mem::size_of::<Event>()
+        );
         assert_eq!(std::mem::size_of::<Xyz>(), 32);
     }
 
     #[test]
     fn what_halts_the_machine() {
-        let tool = Event::ToolChange { tool: Box::new(ToolRef { id: "t".into(), name: "6 mm".into(), number: 1, length_offset: None, from: NumberFrom::FirstUse, dia: 6.0, shape: "flat".into() }) };
-        for e in [Event::SpindleOn { rpm: 1000.0 }, Event::SpindleOff, Event::Dwell { seconds: 2.0, why: DwellWhy::SpinUp }, Event::Dwell { seconds: 0.1, why: DwellWhy::Requested },
-                  Event::Stop { message: "x".into(), optional: false }] {
+        let tool = Event::ToolChange {
+            tool: Box::new(ToolRef {
+                id: "t".into(),
+                name: "6 mm".into(),
+                number: 1,
+                length_offset: None,
+                from: NumberFrom::FirstUse,
+                dia: 6.0,
+                shape: "flat".into(),
+            }),
+        };
+        for e in [
+            Event::SpindleOn { rpm: 1000.0 },
+            Event::SpindleOff,
+            Event::Dwell {
+                seconds: 2.0,
+                why: DwellWhy::SpinUp,
+            },
+            Event::Dwell {
+                seconds: 0.1,
+                why: DwellWhy::Requested,
+            },
+            Event::Stop {
+                message: "x".into(),
+                optional: false,
+            },
+        ] {
             assert!(e.halts(false) && e.halts(true), "{e:?}");
         }
         assert!(tool.halts(true) && !tool.halts(false));
-        let arc = Event::Arc(Box::new(ArcTo { to: Xyz::new(Some(1.0), Some(0.0), None), center: [0.0, 0.0], cw: false, feed: 500.0, write_feed: true }));
-        for e in [Event::Setup, Event::Comment { text: "Pass 1".into(), kind: CommentKind::Pass }, Event::Rapid { to: Xyz::new(None, None, Some(5.0)) },
-                  Event::Feed { to: Xyz::NONE, feed: 800.0, write_feed: true }, Event::ProgramEnd { park: None }, arc,
-                  Event::OperationStart { index: 0, name: "pocket".into() }, Event::OperationEnd { index: 0 }] {
+        let arc = Event::Arc(Box::new(ArcTo {
+            to: Xyz::new(Some(1.0), Some(0.0), None),
+            center: [0.0, 0.0],
+            cw: false,
+            feed: 500.0,
+            write_feed: true,
+        }));
+        for e in [
+            Event::Setup,
+            Event::Comment {
+                text: "Pass 1".into(),
+                kind: CommentKind::Pass,
+            },
+            Event::Rapid {
+                to: Xyz::new(None, None, Some(5.0)),
+            },
+            Event::Feed {
+                to: Xyz::NONE,
+                feed: 800.0,
+                write_feed: true,
+            },
+            Event::ProgramEnd { park: None },
+            arc,
+            Event::OperationStart {
+                index: 0,
+                name: "pocket".into(),
+            },
+            Event::OperationEnd { index: 0 },
+        ] {
             assert!(!e.halts(true), "{e:?}");
         }
     }
 
     #[test]
     fn only_the_operation_markers_are_markers() {
-        assert!(Event::OperationStart { index: 2, name: "drill".into() }.is_marker() && Event::OperationEnd { index: 2 }.is_marker());
-        for e in [Event::Setup, Event::SpindleOff, Event::Comment { text: "Operation 3: drill".into(), kind: CommentKind::Operation }, Event::Rapid { to: Xyz::NONE }] {
+        assert!(
+            Event::OperationStart {
+                index: 2,
+                name: "drill".into()
+            }
+            .is_marker()
+                && Event::OperationEnd { index: 2 }.is_marker()
+        );
+        for e in [
+            Event::Setup,
+            Event::SpindleOff,
+            Event::Comment {
+                text: "Operation 3: drill".into(),
+                kind: CommentKind::Operation,
+            },
+            Event::Rapid { to: Xyz::NONE },
+        ] {
             assert!(!e.is_marker(), "{e:?}");
         }
     }

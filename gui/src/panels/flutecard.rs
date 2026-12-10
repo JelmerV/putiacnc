@@ -1,38 +1,75 @@
 //! The two parts of a Flute operation's card: *Depth along the path* (always shown) and *Pattern* (behind Advanced options). Both
 //! draw a preview from `flute::preview`, the same numbers the generator cuts. What the settings mean is decided in
 //! `putiacnc_core::flute`; this only shows and edits them.
+use super::{dl_w, dv_w};
+use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui};
 use putiacnc_core::flute::{self, Curve, Flute, Pattern, Profile, Shape, Wave};
 use putiacnc_core::i18n::{tr, tr_dyn};
 use putiacnc_core::model::{OpParams, Tool};
-use crate::widgets::Tip;
-use super::{dl_w, dv_w};
 
 /// The groove's colour in the previews, and the colour of the stock above it.
 fn colours(ui: &Ui) -> (Color32, Color32, Color32) {
     let dark = ui.visuals().dark_mode;
-    let stock = if dark { Color32::from_rgb(92, 74, 56) } else { Color32::from_rgb(222, 196, 160) };
-    let cut = if dark { Color32::from_rgb(40, 32, 26) } else { Color32::from_rgb(140, 104, 70) };
+    let stock = if dark {
+        Color32::from_rgb(92, 74, 56)
+    } else {
+        Color32::from_rgb(222, 196, 160)
+    };
+    let cut = if dark {
+        Color32::from_rgb(40, 32, 26)
+    } else {
+        Color32::from_rgb(140, 104, 70)
+    };
     (stock, cut, ui.visuals().hyperlink_color)
 }
 
-fn field_w(ui: &Ui) -> f32 { if crate::widgets::inches(ui) { 56.0 } else { 46.0 } }
+fn field_w(ui: &Ui) -> f32 {
+    if crate::widgets::inches(ui) {
+        56.0
+    } else {
+        46.0
+    }
+}
 
 /// A combo box over `items`, showing `name(item)`. Returns the item picked when it changed.
-fn pick<T: Copy + PartialEq>(ui: &mut Ui, id: impl std::hash::Hash, w: f32, cur: T, items: &[T], name: impl Fn(T) -> String, tip: &str) -> Option<T> {
+fn pick<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    id: impl std::hash::Hash,
+    w: f32,
+    cur: T,
+    items: &[T],
+    name: impl Fn(T) -> String,
+    tip: &str,
+) -> Option<T> {
     let mut got = None;
-    let r = egui::ComboBox::from_id_source(id).width(w).selected_text(name(cur)).show_ui(ui, |ui| {
-        for &it in items {
-            if ui.selectable_label(it == cur, name(it)).clicked() && it != cur { got = Some(it); }
-        }
-    });
-    if !tip.is_empty() { r.response.tip(tip); }
+    let r = egui::ComboBox::from_id_source(id)
+        .width(w)
+        .selected_text(name(cur))
+        .show_ui(ui, |ui| {
+            for &it in items {
+                if ui.selectable_label(it == cur, name(it)).clicked() && it != cur {
+                    got = Some(it);
+                }
+            }
+        });
+    if !tip.is_empty() {
+        r.response.tip(tip);
+    }
     got
 }
 
 /// *Depth along the path*: the profile's mode, its fields, a side view of the groove and *alternate passes*. `len` is the length the
 /// preview shows (the operation's longest path), `pass` the depth per pass in effect. Returns true when something changed.
-pub(super) fn profile(ui: &mut Ui, id: i64, p: &mut OpParams, len: f64, pass: f64, l1: f32, sp: f32) -> bool {
+pub(super) fn profile(
+    ui: &mut Ui,
+    id: i64,
+    p: &mut OpParams,
+    len: f64,
+    pass: f64,
+    l1: f32,
+    sp: f32,
+) -> bool {
     let mut changed = false;
     let depth = p.depth;
     let f = p.flute.get_or_insert_with(Flute::default);
@@ -109,34 +146,59 @@ fn side_view(ui: &mut Ui, pts: &[[f64; 3]], deepest: f64, pass: f64, len: f64) {
     let top = top + (lift.min(deep * 0.3) * scale) as f32 - 8.0 * (lift > 0.0) as u8 as f32;
     let x = |s: f64| rect.min.x + (s / len.max(1e-9)) as f32 * rect.width();
     let y = |d: f64| top + (d * scale) as f32;
-    painter.rect_filled(Rect::from_min_max(Pos2::new(rect.min.x, top), rect.max), 2.0, stock);
+    painter.rect_filled(
+        Rect::from_min_max(Pos2::new(rect.min.x, top), rect.max),
+        2.0,
+        stock,
+    );
     // the groove: down to the depth, never above the surface
-    let mut poly: Vec<Pos2> = pts.iter().map(|p| Pos2::new(x(p[0]), y(p[1].max(0.0)))).collect();
+    let mut poly: Vec<Pos2> = pts
+        .iter()
+        .map(|p| Pos2::new(x(p[0]), y(p[1].max(0.0))))
+        .collect();
     poly.push(Pos2::new(rect.max.x, top));
     poly.push(Pos2::new(rect.min.x, top));
     for w in poly.windows(2) {
         // filled as thin quads, since the shape is not convex
         let (a, b) = (w[0], w[1]);
         if a.y > top || b.y > top {
-            painter.add(egui::Shape::convex_polygon(vec![Pos2::new(a.x, top), a, b, Pos2::new(b.x, top)], cut, Stroke::NONE));
+            painter.add(egui::Shape::convex_polygon(
+                vec![Pos2::new(a.x, top), a, b, Pos2::new(b.x, top)],
+                cut,
+                Stroke::NONE,
+            ));
         }
     }
     if pass > 0.0 && pass < deep {
         let mut d = pass;
         while d < deep - 1e-9 {
-            painter.line_segment([Pos2::new(rect.min.x, y(d)), Pos2::new(rect.max.x, y(d))], Stroke::new(1.0_f32, ui.visuals().weak_text_color().gamma_multiply(0.4)));
+            painter.line_segment(
+                [Pos2::new(rect.min.x, y(d)), Pos2::new(rect.max.x, y(d))],
+                Stroke::new(1.0_f32, ui.visuals().weak_text_color().gamma_multiply(0.4)),
+            );
             d += pass;
         }
     }
     // the tool's path, lifted parts included
     let path: Vec<Pos2> = pts.iter().map(|p| Pos2::new(x(p[0]), y(p[1]))).collect();
-    painter.add(egui::Shape::line(path, Stroke::new(1.5_f32, ui.visuals().strong_text_color())));
+    painter.add(egui::Shape::line(
+        path,
+        Stroke::new(1.5_f32, ui.visuals().strong_text_color()),
+    ));
     resp.on_hover_text(tr("Side view along the longest path of the operation: the stock is cut away where the groove is; faint lines are the passes"));
 }
 
 /// *Pattern*: on or off, a preset, the two waves, fitting and fading, and a top view. `dia` is the tool's diameter (for the presets).
 /// Returns true when something changed.
-pub(super) fn pattern(ui: &mut Ui, id: i64, p: &mut OpParams, tool: Option<&Tool>, len: f64, l1: f32, sp: f32) -> bool {
+pub(super) fn pattern(
+    ui: &mut Ui,
+    id: i64,
+    p: &mut OpParams,
+    tool: Option<&Tool>,
+    len: f64,
+    l1: f32,
+    sp: f32,
+) -> bool {
     let mut changed = false;
     let depth = p.depth;
     let dia = tool.map_or(6.0, |t| t.dia);
@@ -184,7 +246,16 @@ pub(super) fn pattern(ui: &mut Ui, id: i64, p: &mut OpParams, tool: Option<&Tool
 
 /// One wave: on or off, its shape, size, length and phase. `fresh` is what it becomes when turned on.
 #[allow(clippy::too_many_arguments)]
-fn wave_row(ui: &mut Ui, id: (&str, i64), w: &mut Option<Wave>, title: &str, size: &str, tip: &str, fresh: Wave, l1: f32) -> bool {
+fn wave_row(
+    ui: &mut Ui,
+    id: (&str, i64),
+    w: &mut Option<Wave>,
+    title: &str,
+    size: &str,
+    tip: &str,
+    fresh: Wave,
+    l1: f32,
+) -> bool {
     let mut changed = false;
     let fw = field_w(ui);
     ui.horizontal(|ui| {
@@ -231,12 +302,21 @@ fn top_view(ui: &mut Ui, pts: &[[f64; 3]], radii: &[f64], dia: f64, amp: f64, le
     let at = |p: &[f64; 3]| Pos2::new(rect.min.x + (p[0] * sx) as f32, cy - (p[2] * sy) as f32);
     // the cut: a disc as wide as the tool cuts at the surface there, wherever the tool is below it
     for (p, r) in pts.iter().zip(radii) {
-        if p[1] > 0.0 && *r > 0.0 { painter.circle_filled(at(p), ((r * sy) as f32).max(0.75), cut); }
+        if p[1] > 0.0 && *r > 0.0 {
+            painter.circle_filled(at(p), ((r * sy) as f32).max(0.75), cut);
+        }
     }
-    painter.line_segment([Pos2::new(rect.min.x, cy), Pos2::new(rect.max.x, cy)], Stroke::new(1.0_f32, ui.visuals().weak_text_color()));
+    painter.line_segment(
+        [Pos2::new(rect.min.x, cy), Pos2::new(rect.max.x, cy)],
+        Stroke::new(1.0_f32, ui.visuals().weak_text_color()),
+    );
     for w in pts.windows(2) {
         let lifted = w[0][1] <= 0.0 && w[1][1] <= 0.0;
-        let col = if lifted { accent.gamma_multiply(0.35) } else { accent };
+        let col = if lifted {
+            accent.gamma_multiply(0.35)
+        } else {
+            accent
+        };
         painter.line_segment([at(&w[0]), at(&w[1])], Stroke::new(1.5_f32, col));
     }
     resp.on_hover_text(tr("Top view of the pattern along the path (up to 200 mm): dark where the tool cuts, faint where it is lifted out of the stock"));

@@ -131,11 +131,17 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 // Create an outside operation and place a manual tab on a shape
                 5 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
-                    shapes::add_operation(&mut d, &BTreeSet::from([id]), putiacnc_core::opkind::OpKind::Outside);
+                    shapes::add_operation(
+                        &mut d,
+                        &BTreeSet::from([id]),
+                        putiacnc_core::opkind::OpKind::Outside,
+                    );
                     if let Some(op) = d.ops.last_mut() {
                         op.p.tabs = true;
                         let b = shapes::bbox(d.loops.iter().find(|l| l.id == id).unwrap()).unwrap();
-                        if let Some(t) = shapes::tab_anchor(&d.loops, id, [(b[0] + b[2]) / 2.0, b[1]]) {
+                        if let Some(t) =
+                            shapes::tab_anchor(&d.loops, id, [(b[0] + b[2]) / 2.0, b[1]])
+                        {
                             op.p.tab_pts = Some(vec![t]);
                         }
                     }
@@ -147,7 +153,13 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                         assert!(added.iter().all(|&id| id > 0 && id < EXPANDED_ID));
                     } else {
                         let i = r.below(d.loops.len());
-                        let g = GridArray { cols: 2, rows: 2, sx: 4.0, sy: 4.0, ..GridArray::default() };
+                        let g = GridArray {
+                            cols: 2,
+                            rows: 2,
+                            sx: 4.0,
+                            sy: 4.0,
+                            ..GridArray::default()
+                        };
                         arrays::create(&mut d, &[i], g);
                     }
                 }
@@ -159,7 +171,14 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     if r.below(2) == 0 {
                         shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0);
                     } else {
-                        shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, [50.0, 50.0], 30.0, &tabs0);
+                        shapes::rotate_selection(
+                            &mut d.loops,
+                            &mut d.ops,
+                            &sel,
+                            [50.0, 50.0],
+                            30.0,
+                            &tabs0,
+                        );
                     }
                 }
                 // Reorder loops
@@ -172,7 +191,10 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 _ => {
                     let exp = putiacnc_core::expand::cutting(&d);
                     for l in &exp.loops[d.loops.len()..] {
-                        assert!(l.id >= EXPANDED_ID, "seed {seed} step {step}: expanded shape id must be >= EXPANDED_ID");
+                        assert!(
+                            l.id >= EXPANDED_ID,
+                            "seed {seed} step {step}: expanded shape id must be >= EXPANDED_ID"
+                        );
                     }
                 }
             }
@@ -201,7 +223,10 @@ fn loading_json_with_reserved_or_duplicate_ids_normalizes_cleanly() {
     let json = save_project(&f).unwrap();
     let loaded = load_project(&json).unwrap();
     assert_valid_ids(&loaded.data, "normalized corrupt json");
-    assert_eq!(loaded.data.loops[3].id, 7, "the first valid occurrence of 7 keeps its id");
+    assert_eq!(
+        loaded.data.loops[3].id, 7,
+        "the first valid occurrence of 7 keeps its id"
+    );
     assert_ne!(loaded.data.loops[4].id, 7, "the duplicate is reassigned");
 
     // Deterministic: loading the same corrupt JSON a second time gives identical ids.
@@ -229,15 +254,25 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
         let json = save_project(&f).unwrap();
         let back = load_project(&json).unwrap();
         let after: Vec<u64> = back.data.loops.iter().map(|l| l.id).collect();
-        assert_eq!(after, before, "sample {kind:?} ids changed across round trip");
-        assert_eq!(back.data.sid, before_sid, "sample {kind:?} sid changed across round trip");
+        assert_eq!(
+            after, before,
+            "sample {kind:?} ids changed across round trip"
+        );
+        assert_eq!(
+            back.data.sid, before_sid,
+            "sample {kind:?} sid changed across round trip"
+        );
     }
 
     let dir = root().join("examples/projects");
     let mut count = 0;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
-        if !path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".project.json")) {
+        if !path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".project.json"))
+        {
             continue;
         }
         count += 1;
@@ -249,8 +284,18 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
         let saved = save_project(&loaded).unwrap();
         let again = load_project(&saved).unwrap();
         let after: Vec<u64> = again.data.loops.iter().map(|l| l.id).collect();
-        assert_eq!(after, before, "{} ids changed across round trip", path.display());
-        assert_eq!(again.data.sid, before_sid, "{} sid changed across round trip", path.display());
+        assert_eq!(
+            after,
+            before,
+            "{} ids changed across round trip",
+            path.display()
+        );
+        assert_eq!(
+            again.data.sid,
+            before_sid,
+            "{} sid changed across round trip",
+            path.display()
+        );
     }
     assert!(count > 0, "expected example projects in {}", dir.display());
 }
@@ -260,7 +305,10 @@ fn old_tab_anchors_fixture_falls_back_to_even_tabs_reports_note_and_cli_exits_ze
     let path = root().join("tests/data/old_tab_anchors.project.json");
     let text = std::fs::read_to_string(&path).unwrap();
     let note = machines::old_tab_note(&text).expect("old_tab_note should report legacy tabs");
-    assert!(note.contains("Outer profile"), "note should name the operation: {note}");
+    assert!(
+        note.contains("Outer profile"),
+        "note should name the operation: {note}"
+    );
 
     let proj = load_project(&text).unwrap();
     assert_valid_ids(&proj.data, "old_tab_anchors");

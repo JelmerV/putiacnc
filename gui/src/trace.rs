@@ -1,12 +1,12 @@
 //! Import Bitmap: a picture is traced into closed shapes (see `putiacnc_core::bitmap`). The dialog shows the picture
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
 use crate::imagechoice::Picture;
-use putiacnc_core::i18n::{tr, tr_n};
+use crate::jobs::{Job, Poll};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use putiacnc_core::bitmap::{Bitmap, Mode, Opts};
+use putiacnc_core::i18n::{tr, tr_n};
 use putiacnc_core::svg::Imported;
-use crate::jobs::{Job, Poll};
 use std::sync::Arc;
 
 type Traced = Result<Imported, String>;
@@ -33,17 +33,26 @@ pub struct TraceTool {
 }
 
 impl TraceTool {
-    pub fn load(&mut self, picture: &Picture, stock: (f64, f64), saved: Option<Opts>) -> Result<(), String> {
+    pub fn load(
+        &mut self,
+        picture: &Picture,
+        stock: (f64, f64),
+        saved: Option<Opts>,
+    ) -> Result<(), String> {
         let bm = Bitmap::load(&picture.bytes)?;
         // Keep the last settings and size the picture to fit in 80% of the stock.
         let aspect = bm.h as f64 / bm.w as f64;
         let w = (stock.0 * 0.8).min(stock.1 * 0.8 / aspect);
         self.name.clone_from(&picture.name);
-        self.opts = Opts { width_mm: (w * 10.0).round() / 10.0, ..saved.unwrap_or_default() };
+        self.opts = Opts {
+            width_mm: (w * 10.0).round() / 10.0,
+            ..saved.unwrap_or_default()
+        };
         self.bm = Some(Arc::new(bm));
         self.tex = None;
         self.result = None;
-        self.job = None; self.started = None; // an answer still on its way for the previous picture is dropped
+        self.job = None;
+        self.started = None; // an answer still on its way for the previous picture is dropped
         self.dirty = true;
         self.link = None;
         self.open = true;
@@ -51,14 +60,23 @@ impl TraceTool {
     }
 
     /// A trace is running or waiting to start: what is shown does not match the settings yet.
-    pub fn working(&self) -> bool { self.dirty || self.job.is_some() }
+    pub fn working(&self) -> bool {
+        self.dirty || self.job.is_some()
+    }
 
     /// Collect a finished trace and start the next one when the settings changed meanwhile. The window never waits for a trace.
     fn pump(&mut self, ctx: &egui::Context) {
         if let Some(job) = &self.job {
             match job.poll() {
-                Poll::Ready(r) => { self.result = Some(r); self.job = None; self.started = None; }
-                Poll::Lost => { self.job = None; self.started = None; }
+                Poll::Ready(r) => {
+                    self.result = Some(r);
+                    self.job = None;
+                    self.started = None;
+                }
+                Poll::Lost => {
+                    self.job = None;
+                    self.started = None;
+                }
                 Poll::Running => {}
             }
         }
@@ -74,28 +92,53 @@ impl TraceTool {
 }
 
 pub enum Action {
-    Place { imp: Imported, name: String, origin: Option<[f64; 2]> },
+    Place {
+        imp: Imported,
+        name: String,
+        origin: Option<[f64; 2]>,
+    },
 }
 
 pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
-    if !t.open { return None; }
+    if !t.open {
+        return None;
+    }
     let (mut place, mut cancel) = (false, false);
     {
-        let Some(bm) = t.bm.clone() else { t.open = false; return None };
+        let Some(bm) = t.bm.clone() else {
+            t.open = false;
+            return None;
+        };
         if t.tex.is_none() {
             let px = bm.luma.iter().map(|&v| Color32::from_gray(v)).collect();
-            t.tex = Some(ctx.load_texture("trace_src", egui::ColorImage { size: [bm.w, bm.h], pixels: px }, egui::TextureOptions::LINEAR));
+            t.tex = Some(ctx.load_texture(
+                "trace_src",
+                egui::ColorImage {
+                    size: [bm.w, bm.h],
+                    pixels: px,
+                },
+                egui::TextureOptions::LINEAR,
+            ));
         }
         // on top of a backdrop the traced area has the backdrop's scale
         if let Some((_, _, bw)) = t.link {
             let (x0, _, x1, _) = bm.region(&t.opts);
             let want = (x1 - x0) as f64 * bw / bm.w as f64;
-            if (t.opts.width_mm - want).abs() > 1e-6 { t.opts.width_mm = want; t.dirty = true; }
+            if (t.opts.width_mm - want).abs() > 1e-6 {
+                t.opts.width_mm = want;
+                t.dirty = true;
+            }
         }
         t.pump(ctx);
     }
     // as large as the window allows: the picture is what the settings are judged by
-    let (dw, ph) = { let r = ctx.screen_rect(); ((r.width() - 140.0).clamp(380.0, 660.0), (r.height() - 90.0 - 300.0).clamp(200.0, 460.0)) };
+    let (dw, ph) = {
+        let r = ctx.screen_rect();
+        (
+            (r.width() - 140.0).clamp(380.0, 660.0),
+            (r.height() - 90.0 - 300.0).clamp(200.0, 460.0),
+        )
+    };
     egui::Window::new("Import bitmap").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Import bitmap", egui::pos2(560.0, 172.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(dw);
@@ -225,6 +268,11 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         t.job = None;
         return out;
     }
-    if cancel { t.open = false; t.tex = None; t.bm = None; t.job = None; }
+    if cancel {
+        t.open = false;
+        t.tex = None;
+        t.bm = None;
+        t.job = None;
+    }
     None
 }

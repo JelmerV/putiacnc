@@ -65,7 +65,9 @@ pub fn step_for(of: StepOf, now: Step) -> Option<Step> {
 }
 
 /// Whether `step` needs toolpath generation without waiting for idle time.
-pub fn generates(step: Step) -> bool { step != Step::Design }
+pub fn generates(step: Step) -> bool {
+    step != Step::Design
+}
 
 /// The side panels `step` has: (left, right). The user's toggles can hide one of these, never show another.
 pub fn panels(step: Step) -> (bool, bool) {
@@ -100,9 +102,33 @@ pub struct CanvasPolicy {
 /// user turns `arrange` on, and its own handles are tabs, start points and clamps; `Export` has no 2D canvas.
 pub fn canvas_policy(step: Step, arrange: bool) -> CanvasPolicy {
     match step {
-        Step::Design => CanvasPolicy { move_shapes: true, draw: true, edit_points: true, tabs: false, start_points: false, clamps: false, features: false },
-        Step::Operations => CanvasPolicy { move_shapes: arrange, draw: false, edit_points: false, tabs: true, start_points: true, clamps: true, features: !arrange },
-        Step::Export => CanvasPolicy { move_shapes: false, draw: false, edit_points: false, tabs: false, start_points: false, clamps: false, features: false },
+        Step::Design => CanvasPolicy {
+            move_shapes: true,
+            draw: true,
+            edit_points: true,
+            tabs: false,
+            start_points: false,
+            clamps: false,
+            features: false,
+        },
+        Step::Operations => CanvasPolicy {
+            move_shapes: arrange,
+            draw: false,
+            edit_points: false,
+            tabs: true,
+            start_points: true,
+            clamps: true,
+            features: !arrange,
+        },
+        Step::Export => CanvasPolicy {
+            move_shapes: false,
+            draw: false,
+            edit_points: false,
+            tabs: false,
+            start_points: false,
+            clamps: false,
+            features: false,
+        },
     }
 }
 
@@ -112,18 +138,27 @@ mod tests {
 
     #[test]
     fn names_round_trip_and_unknown_reads_as_design() {
-        for s in STEPS { assert_eq!(Step::parse(s.as_str()), s); }
+        for s in STEPS {
+            assert_eq!(Step::parse(s.as_str()), s);
+        }
         assert_eq!(Step::parse(" Export "), Step::Export);
-        for old in ["", "split", "preview", "3d", "ops"] { assert_eq!(Step::parse(old), Step::Design, "{old}"); }
+        for old in ["", "split", "preview", "3d", "ops"] {
+            assert_eq!(Step::parse(old), Step::Design, "{old}");
+        }
         assert_eq!(Step::default(), Step::Design);
     }
 
     #[test]
     fn an_action_of_another_step_switches_and_any_never_does() {
-        assert_eq!(step_for(StepOf::Design, Step::Operations), Some(Step::Design));
+        assert_eq!(
+            step_for(StepOf::Design, Step::Operations),
+            Some(Step::Design)
+        );
         assert_eq!(step_for(StepOf::Export, Step::Design), Some(Step::Export));
         assert_eq!(step_for(StepOf::Operations, Step::Operations), None);
-        for s in STEPS { assert_eq!(step_for(StepOf::Any, s), None); }
+        for s in STEPS {
+            assert_eq!(step_for(StepOf::Any, s), None);
+        }
     }
 
     #[test]
@@ -142,13 +177,29 @@ mod tests {
     #[test]
     fn operations_is_pick_safe_until_arrange_is_on() {
         let ops = canvas_policy(Step::Operations, false);
-        assert!(!ops.move_shapes && !ops.draw && !ops.edit_points, "a click in Operations never moves or reshapes");
-        assert!(ops.tabs && ops.start_points && ops.clamps, "its own handles stay");
-        assert!(canvas_policy(Step::Operations, true).move_shapes, "Arrange moves shapes");
-        assert!(ops.features && !canvas_policy(Step::Operations, true).features, "a click picks a Part's feature, or with Arrange the whole instance");
+        assert!(
+            !ops.move_shapes && !ops.draw && !ops.edit_points,
+            "a click in Operations never moves or reshapes"
+        );
+        assert!(
+            ops.tabs && ops.start_points && ops.clamps,
+            "its own handles stay"
+        );
+        assert!(
+            canvas_policy(Step::Operations, true).move_shapes,
+            "Arrange moves shapes"
+        );
+        assert!(
+            ops.features && !canvas_policy(Step::Operations, true).features,
+            "a click picks a Part's feature, or with Arrange the whole instance"
+        );
         let design = canvas_policy(Step::Design, false);
         assert!(design.move_shapes && design.draw && design.edit_points && !design.clamps);
-        assert_eq!(canvas_policy(Step::Design, true), design, "Arrange means nothing in Design");
+        assert_eq!(
+            canvas_policy(Step::Design, true),
+            design,
+            "Arrange means nothing in Design"
+        );
         assert!(!canvas_policy(Step::Export, true).move_shapes);
     }
 }

@@ -1,10 +1,10 @@
 //! Photo V-carve operation: parallel variable-depth V-bit lines from a greyscale image.
-use crate::opkind::OpKind;
-use crate::i18n::tr_f;
-use crate::model::*;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::{air_lift, custom_tool, num, to_fixed, ToolGeo};
 use super::{OpInput, Planned, Prepared, Strategy};
+use crate::i18n::tr_f;
+use crate::model::*;
+use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Photo;
 
@@ -21,7 +21,9 @@ struct PhotoPrep {
 
 /// Photo V-carve: the picture etched with a V-bit along parallel lines, deeper where it is darker (see `photo.rs`).
 impl Strategy for Photo {
-    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Photo] }
+    fn kinds(&self) -> &'static [OpKind] {
+        &[OpKind::Photo]
+    }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         use crate::photo::{lines_cancel, Pass};
@@ -31,61 +33,133 @@ impl Strategy for Photo {
         let ku = input.units.factor();
         let mut notes = Vec::new();
         let Some(rel) = input.relief else {
-            return Err(tr_f("Operation {n}: import a picture first (File menu, Import picture)", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: import a picture first (File menu, Import picture)",
+                &[("n", &(k + 1))],
+            )
+            .into());
         };
-        let tool = input.tools.main.as_ref()
-            .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
+        let tool = input.tools.main.as_ref().ok_or_else(|| {
+            tr_f(
+                "Operation {n}: choose a tool (Manage… to create one)",
+                &[("n", &(k + 1))],
+            )
+        })?;
         if !matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper") {
-            return Err(tr_f("Operation {n}: Photo V-carve needs a V-bit or an engraving bit", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: Photo V-carve needs a V-bit or an engraving bit",
+                &[("n", &(k + 1))],
+            )
+            .into());
         }
         let tool_own;
         let tool = match &o.custom {
-            Some(cf) => { tool_own = custom_tool(cf, tool, &env.limits, &mut notes, &pre, ""); &tool_own }
+            Some(cf) => {
+                tool_own = custom_tool(cf, tool, &env.limits, &mut notes, &pre, "");
+                &tool_own
+            }
             None => tool,
         };
         let depth = o.depth;
         if !(tool.dia > 0.0 && depth > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
-            return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: check tool, depth and feed values",
+                &[("n", &(k + 1))],
+            )
+            .into());
         }
-        let z0 = if o.air || env.air { air_lift(depth) } else { 0.0 };
+        let z0 = if o.air || env.air {
+            air_lift(depth)
+        } else {
+            0.0
+        };
         let sz = env.safe + z0;
         let hop = env.safe.min(1.0);
         let geo = ToolGeo::new(tool);
         // the groove at full depth is as wide as the lines are far apart (at 100 %), so black leaves no flat wood between them
         let wmax = 2.0 * geo.r_at(depth);
         if !(wmax > 0.0) {
-            return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: check tool, depth and feed values",
+                &[("n", &(k + 1))],
+            )
+            .into());
         }
-        let pct = o.f_so.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0);
+        let pct = o
+            .f_so
+            .filter(|v| *v > 0.0)
+            .unwrap_or(100.0)
+            .clamp(20.0, 400.0);
         let spacing = wmax * pct / 100.0;
 
-        if depth > env.stock_t + 1e-6 { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
+        if depth > env.stock_t + 1e-6 {
+            notes.push(tr_f(
+                "⚠ {pre}depth exceeds stock thickness.",
+                &[("pre", &pre)],
+            ));
+        }
         let (mw, mh) = rel.size();
-        if rel.x() < -1e-6 || rel.y() < -1e-6 || rel.x() + mw > env.stock_w + 1e-6 || rel.y() + mh > env.stock_h + 1e-6 {
-            notes.push(tr_f("⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.", &[("pre", &pre), ("mw", &format!("{:.0}", mw)), ("mh", &format!("{:.0}", mh))]));
+        if rel.x() < -1e-6
+            || rel.y() < -1e-6
+            || rel.x() + mw > env.stock_w + 1e-6
+            || rel.y() + mh > env.stock_h + 1e-6
+        {
+            notes.push(tr_f(
+                "⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.",
+                &[
+                    ("pre", &pre),
+                    ("mw", &format!("{:.0}", mw)),
+                    ("mh", &format!("{:.0}", mh)),
+                ],
+            ));
         }
         if spacing < 0.15 {
             notes.push(tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]));
         }
-        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let tones = rel.tones();
         let dir = o.f_dir.as_deref().unwrap_or("x");
         let mut sets = Vec::new();
-        let (p1, p2) = if dir == "xy" { (Pass::First, Pass::Second) } else { (Pass::Single, Pass::Single) };
+        let (p1, p2) = if dir == "xy" {
+            (Pass::First, Pass::Second)
+        } else {
+            (Pass::Single, Pass::Single)
+        };
         if dir == "x" || dir == "xy" {
-            sets.push(lines_cancel(&tones, depth, spacing, true, 0.01, p1, cancel.flag()).ok_or(GenError::Cancelled)?);
+            sets.push(
+                lines_cancel(&tones, depth, spacing, true, 0.01, p1, cancel.flag())
+                    .ok_or(GenError::Cancelled)?,
+            );
         }
-        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         if dir == "y" {
-            sets.push(lines_cancel(&tones, depth, spacing, false, 0.01, p1, cancel.flag()).ok_or(GenError::Cancelled)?);
+            sets.push(
+                lines_cancel(&tones, depth, spacing, false, 0.01, p1, cancel.flag())
+                    .ok_or(GenError::Cancelled)?,
+            );
         }
         if dir == "xy" {
-            sets.push(lines_cancel(&tones, depth, spacing, false, 0.01, p2, cancel.flag()).ok_or(GenError::Cancelled)?);
+            sets.push(
+                lines_cancel(&tones, depth, spacing, false, 0.01, p2, cancel.flag())
+                    .ok_or(GenError::Cancelled)?,
+            );
         }
         let count: usize = sets.iter().map(|s| s.len()).sum();
-        if count == 0 { notes.push(tr_f("{pre}the picture is too light: nothing is cut.", &[("pre", &pre)])); }
-        if dir == "xy" { notes.push(tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)])); }
-        let bytes: usize = sets.iter()
+        if count == 0 {
+            notes.push(tr_f(
+                "{pre}the picture is too light: nothing is cut.",
+                &[("pre", &pre)],
+            ));
+        }
+        if dir == "xy" {
+            notes.push(tr_f("{pre}lines in both directions: the second direction crosses only the darker parts, for deeper blacks.", &[("pre", &pre)]));
+        }
+        let bytes: usize = sets
+            .iter()
             .flat_map(|s| s.iter())
             .flat_map(|line| line.iter())
             .map(|run| 24 + run.len() * std::mem::size_of::<[f64; 3]>())
@@ -106,9 +180,17 @@ impl Strategy for Photo {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
+    fn plan(
+        &self,
+        prep: &Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        _cancel: &Cancel,
+    ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<PhotoPrep>() else {
-            return Err(GenError::Failed("internal: wrong prepared state for Photo".into()));
+            return Err(GenError::Failed(
+                "internal: wrong prepared state for Photo".into(),
+            ));
         };
         let (o, k) = (&input.params, input.k);
         let ku = input.units.factor();
@@ -118,22 +200,61 @@ impl Strategy for Photo {
         let fnum = move |v: f64| num(to_fixed(v / ku, dec));
         let mut b = PathBuilder::new(k, from);
         b.tool(0, pp.sz);
-        b.op_comment(format!("Operation {}: photo V-carve, {} {} {}, lines {} {} apart, up to {} {} deep", k + 1, pp.shape_label, fnum(pp.tool.dia), un, fnum(pp.spacing), un, fnum(pp.depth), un));
+        b.op_comment(format!(
+            "Operation {}: photo V-carve, {} {} {}, lines {} {} apart, up to {} {} deep",
+            k + 1,
+            pp.shape_label,
+            fnum(pp.tool.dia),
+            un,
+            fnum(pp.spacing),
+            un,
+            fnum(pp.depth),
+            un
+        ));
         let mut count = 0u32;
         let mut first = true;
         for (si, set) in pp.sets.iter().enumerate() {
-            if si == 1 { b.op_comment(format!("Operation {}: photo V-carve, second direction", k + 1)); }
+            if si == 1 {
+                b.op_comment(format!(
+                    "Operation {}: photo V-carve, second direction",
+                    k + 1
+                ));
+            }
             for line in set {
                 count += 1;
                 b.pn = count;
                 for run in line {
                     let a = run[0];
-                    b.rapid(None, None, Some(if first { pp.sz } else { pp.z0 + pp.hop }), MoveKind::Retract);
+                    b.rapid(
+                        None,
+                        None,
+                        Some(if first { pp.sz } else { pp.z0 + pp.hop }),
+                        MoveKind::Retract,
+                    );
                     b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
-                    b.rapid(None, None, Some(pp.z0 + pp.hop.min(0.5)), MoveKind::Approach);
-                    b.feed(None, None, Some(pp.z0 + a[2]), pp.tool.plunge, MoveKind::Plunge);
+                    b.rapid(
+                        None,
+                        None,
+                        Some(pp.z0 + pp.hop.min(0.5)),
+                        MoveKind::Approach,
+                    );
+                    b.feed(
+                        None,
+                        None,
+                        Some(pp.z0 + a[2]),
+                        pp.tool.plunge,
+                        MoveKind::Plunge,
+                    );
                     first = false;
-                    for p in &run[1..] { b.feed(Some(p[0]), Some(p[1]), Some(pp.z0 + p[2]), pp.tool.feed, MoveKind::Relief); }
+                    for p in &run[1..] {
+                        b.feed(
+                            Some(p[0]),
+                            Some(p[1]),
+                            Some(pp.z0 + p[2]),
+                            pp.tool.feed,
+                            MoveKind::Relief,
+                        );
+                    }
                 }
             }
         }

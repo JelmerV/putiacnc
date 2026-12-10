@@ -9,15 +9,26 @@ use putiacnc_core::i18n::{tr, tr_n};
 impl App {
     /// Delete, as the Del key, the Edit menu and the selection's menu ask for it: asks first when operations use the shapes.
     pub fn request_delete(&mut self) {
-        if self.doc.selection().is_empty() { return; }
+        if self.doc.selection().is_empty() {
+            return;
+        }
         let d = self.doc.data();
         // a Part's shape belongs to every instance: it is deleted in the Part editor, not here
-        if d.parts.iter().flat_map(|p| p.loops.iter()).any(|l| self.doc.selection().contains(&l.id)) {
+        if d.parts
+            .iter()
+            .flat_map(|p| p.loops.iter())
+            .any(|l| self.doc.selection().contains(&l.id))
+        {
             self.ui.note = Some(tr("A part's shape is deleted in the part editor: double-click an instance in Design").into());
             return;
         }
-        let quiet = deps::impact(d, self.doc.selection()).is_empty() && deps::instance_impact(d, self.doc.selection()).is_empty();
-        if quiet { self.delete_selection(); } else { self.ui.delete_ask = Some(self.doc.selection().clone()); }
+        let quiet = deps::impact(d, self.doc.selection()).is_empty()
+            && deps::instance_impact(d, self.doc.selection()).is_empty();
+        if quiet {
+            self.delete_selection();
+        } else {
+            self.ui.delete_ask = Some(self.doc.selection().clone());
+        }
     }
 }
 
@@ -26,14 +37,26 @@ pub enum DelAction {
     Delete,
 }
 
-pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &mut Option<std::collections::BTreeSet<u64>>) -> Option<DelAction> {
+pub fn window(
+    ctx: &egui::Context,
+    doc: &mut crate::app::Document,
+    delete_ask: &mut Option<std::collections::BTreeSet<u64>>,
+) -> Option<DelAction> {
     let asked = delete_ask.clone()?;
     // the question is about this selection: another one ends it
-    if &asked != doc.selection() { *delete_ask = None; return None; }
+    if &asked != doc.selection() {
+        *delete_ask = None;
+        return None;
+    }
     let impacts = deps::impact(doc.data(), &asked);
     // placed Parts: what each operation keeps of the Part's instances (a Part's shapes stay in the Part, so there is no detach here)
     let placed = deps::instance_impact(doc.data(), &asked);
-    let (enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+    let (enter, esc) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+        )
+    });
     let mut detach: Option<i64> = None;
     let (mut delete, mut keep) = (enter, esc);
     let n = putiacnc_core::selection::unit_count(doc.data(), &asked);
@@ -75,12 +98,23 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, delete_ask: &
     let mut act = None;
     if let Some(op) = detach {
         // only the top-level shapes: detaching an instance would take the shape out of its Part, on every instance
-        let shapes: std::collections::BTreeSet<u64> = asked.iter().copied().filter(|id| doc.data().loops.iter().any(|l| l.id == *id)).collect();
+        let shapes: std::collections::BTreeSet<u64> = asked
+            .iter()
+            .copied()
+            .filter(|id| doc.data().loops.iter().any(|l| l.id == *id))
+            .collect();
         let (detached, c) = doc.edit(None, |d| deps::detach(d, &shapes, op));
-        if detached && c.any() { act = Some(DelAction::Detached); }
+        if detached && c.any() {
+            act = Some(DelAction::Detached);
+        }
     }
-    if delete { *delete_ask = None; return Some(DelAction::Delete); }
-    if keep { *delete_ask = None; }
+    if delete {
+        *delete_ask = None;
+        return Some(DelAction::Delete);
+    }
+    if keep {
+        *delete_ask = None;
+    }
     act
 }
 
@@ -91,11 +125,23 @@ mod tests {
 
     fn app() -> App {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.edit(None, |d| { d.ops.clear(); });
-        let ids: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
-        a.edit(None, |d| { shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside); });
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
+                shapes::new_circle([10.0, 10.0], 2.0, 0),
+            ];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.edit(None, |d| {
+            d.ops.clear();
+        });
+        let ids: std::collections::BTreeSet<u64> =
+            a.doc.data().loops.iter().map(|l| l.id).collect();
+        a.edit(None, |d| {
+            shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside);
+        });
         a
     }
 
@@ -112,13 +158,33 @@ mod tests {
         let sel = a.doc.selection().clone();
         assert!(a.edit(None, |d| deps::detach(d, &sel, op)));
         assert_eq!(a.doc.data().loops.len(), 2);
-        assert!(!a.doc.data().loops.iter().find(|l| l.id == circle).unwrap().uses_operation(op));
+        assert!(!a
+            .doc
+            .data()
+            .loops
+            .iter()
+            .find(|l| l.id == circle)
+            .unwrap()
+            .uses_operation(op));
         a.do_undo();
-        assert!(a.doc.data().loops.iter().find(|l| l.id == circle).unwrap().uses_operation(op), "undo brings the link back");
+        assert!(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .find(|l| l.id == circle)
+                .unwrap()
+                .uses_operation(op),
+            "undo brings the link back"
+        );
         // a shape no operation uses goes at once
         a.ui.delete_ask = None;
-        a.edit(None, |d| { d.loops.push(shapes::new_point([5.0, 5.0], 0)); });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops.push(shapes::new_point([5.0, 5.0], 0));
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let point = a.doc.data().loops[2].id;
         a.doc.set_selection([point].into_iter().collect());
         a.request_delete();
@@ -129,30 +195,64 @@ mod tests {
     #[test]
     fn enter_deletes_everywhere_and_escape_keeps_everything() {
         let ctx = egui::Context::default();
-        let key = |k| egui::Event::Key { key: k, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let key = |k| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
         let mut a = app();
         let rect = a.doc.data().loops[0].id;
         let circle = a.doc.data().loops[1].id;
         a.doc.set_selection([circle].into_iter().collect());
         a.request_delete();
-        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Escape)], ..Default::default() }, |ctx| {
-            if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
-        });
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![key(egui::Key::Escape)],
+                ..Default::default()
+            },
+            |ctx| {
+                if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) {
+                    a.delete_selection();
+                }
+            },
+        );
         assert!(a.ui.delete_ask.is_none());
         assert_eq!(a.doc.data().loops.len(), 2);
-        assert_eq!(*a.doc.selection(), [circle].into_iter().collect::<std::collections::BTreeSet<u64>>(), "Esc keeps the selection and every shape");
+        assert_eq!(
+            *a.doc.selection(),
+            [circle]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<u64>>(),
+            "Esc keeps the selection and every shape"
+        );
         a.request_delete();
-        let _ = ctx.run(egui::RawInput { events: vec![key(egui::Key::Enter)], ..Default::default() }, |ctx| {
-            if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) { a.delete_selection(); }
-        });
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![key(egui::Key::Enter)],
+                ..Default::default()
+            },
+            |ctx| {
+                if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) {
+                    a.delete_selection();
+                }
+            },
+        );
         assert_eq!(a.doc.data().loops.len(), 1);
-        assert_eq!(a.doc.data().loops[0].id, rect, "Enter deletes the selected circle everywhere, the rectangle stays");
+        assert_eq!(
+            a.doc.data().loops[0].id,
+            rect,
+            "Enter deletes the selected circle everywhere, the rectangle stays"
+        );
     }
 
     #[test]
-    fn deleting_an_instance_says_what_the_operations_keep_and_a_part_shape_is_left_to_the_part_editor() {
+    fn deleting_an_instance_says_what_the_operations_keep_and_a_part_shape_is_left_to_the_part_editor(
+    ) {
         let mut a = app();
-        let all: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
+        let all: std::collections::BTreeSet<u64> =
+            a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
@@ -160,14 +260,27 @@ mod tests {
         let second = a.selected_instance().unwrap();
         a.doc.set_selection([second].into_iter().collect());
         a.request_delete();
-        assert_eq!(a.ui.delete_ask, Some(a.doc.selection().clone()), "the profile loses an instance: asked first");
-        assert_eq!(deps::instance_impact(a.doc.data(), a.doc.selection()), vec!["Profile outside loses 1 instance (1 remain)".to_string()]);
+        assert_eq!(
+            a.ui.delete_ask,
+            Some(a.doc.selection().clone()),
+            "the profile loses an instance: asked first"
+        );
+        assert_eq!(
+            deps::instance_impact(a.doc.data(), a.doc.selection()),
+            vec!["Profile outside loses 1 instance (1 remain)".to_string()]
+        );
         a.ui.delete_ask = None;
         // a feature of the Part (picked in Operations) is not deleted: the note says where
         let shape = a.doc.data().parts[0].loops[0].id;
         a.doc.set_selection([shape].into_iter().collect());
         a.request_delete();
-        assert!(a.ui.delete_ask.is_none() && a.ui.note.as_deref().is_some_and(|n| n.contains("part editor")));
+        assert!(
+            a.ui.delete_ask.is_none()
+                && a.ui
+                    .note
+                    .as_deref()
+                    .is_some_and(|n| n.contains("part editor"))
+        );
         assert_eq!(a.doc.data().parts[0].loops.len(), 2);
         let _ = first;
     }

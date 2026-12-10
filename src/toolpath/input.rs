@@ -31,19 +31,37 @@ pub fn machine_of(data: &ProjectData) -> Machine {
 pub struct Contour<'a>(&'a LoopData);
 
 impl<'a> Contour<'a> {
-    pub fn of(l: &'a LoopData) -> Self { Contour(l) }
+    pub fn of(l: &'a LoopData) -> Self {
+        Contour(l)
+    }
     /// The outline: x, y pairs in µm (`clip::S` units).
-    pub fn pts(&self) -> &'a [i64] { &self.0.pts }
-    pub fn path(&self) -> crate::clip::Path { self.0.path() }
-    pub fn closed(&self) -> bool { self.0.closed() }
+    pub fn pts(&self) -> &'a [i64] {
+        &self.0.pts
+    }
+    pub fn path(&self) -> crate::clip::Path {
+        self.0.path()
+    }
+    pub fn closed(&self) -> bool {
+        self.0.closed()
+    }
     /// A drill point (only Drill cuts it).
-    pub fn is_point(&self) -> bool { crate::shapes::is_point(self.0) }
+    pub fn is_point(&self) -> bool {
+        crate::shapes::is_point(self.0)
+    }
     /// A circle (Drill drills it at its centre without a warning).
-    pub fn is_circle(&self) -> bool { crate::shapes::is_circle(self.0) }
+    pub fn is_circle(&self) -> bool {
+        crate::shapes::is_circle(self.0)
+    }
     /// Bounding box `[x0, y0, x1, y1]` in mm.
-    pub fn bbox(&self) -> Option<[f64; 4]> { crate::shapes::bbox(self.0) }
+    pub fn bbox(&self) -> Option<[f64; 4]> {
+        crate::shapes::bbox(self.0)
+    }
     /// The start point placed on the shape (mm), if any.
-    pub fn start_point(&self) -> Option<[f64; 2]> { self.0.start.and_then(|f| crate::shapes::point_at_fraction(self.0, f)) }
+    pub fn start_point(&self) -> Option<[f64; 2]> {
+        self.0
+            .start
+            .and_then(|f| crate::shapes::point_at_fraction(self.0, f))
+    }
 }
 
 impl Serialize for Contour<'_> {
@@ -65,18 +83,32 @@ impl Serialize for Contour<'_> {
 pub struct HeightMap<'a>(&'a Relief);
 
 impl<'a> HeightMap<'a> {
-    pub fn of(r: &'a Relief) -> Self { HeightMap(r) }
+    pub fn of(r: &'a Relief) -> Self {
+        HeightMap(r)
+    }
     /// Width and height on the stock, mm.
-    pub fn size(&self) -> (f64, f64) { self.0.size() }
+    pub fn size(&self) -> (f64, f64) {
+        self.0.size()
+    }
     /// Lower-left corner on the stock, mm.
-    pub fn x(&self) -> f64 { self.0.x }
-    pub fn y(&self) -> f64 { self.0.y }
+    pub fn x(&self) -> f64 {
+        self.0.x
+    }
+    pub fn y(&self) -> f64 {
+        self.0.y
+    }
     /// The model's height at its current size, mm.
-    pub fn height(&self) -> f64 { self.0.zmax * self.0.scale }
+    pub fn height(&self) -> f64 {
+        self.0.zmax * self.0.scale
+    }
     /// The height field for a relief cut `depth` deep with `margin_mm` around it.
-    pub fn field(&self, depth: f64, margin_mm: f64) -> crate::relief::Field { crate::relief::Field::new(self.0, depth, margin_mm) }
+    pub fn field(&self, depth: f64, margin_mm: f64) -> crate::relief::Field {
+        crate::relief::Field::new(self.0, depth, margin_mm)
+    }
     /// The picture's tones, for a photo V-carve.
-    pub fn tones(&self) -> crate::photo::Tones { crate::photo::Tones::new(self.0) }
+    pub fn tones(&self) -> crate::photo::Tones {
+        crate::photo::Tones::new(self.0)
+    }
 }
 
 impl Serialize for HeightMap<'_> {
@@ -138,9 +170,18 @@ pub struct OpEnv {
 
 impl OpEnv {
     pub fn new(stock: &Stock, safe: f64, air: bool, machine: &Machine) -> Self {
-        Self { stock_w: stock.w, stock_h: stock.h, stock_t: stock.t, safe, air, limits: machine.limits() }
+        Self {
+            stock_w: stock.w,
+            stock_h: stock.h,
+            stock_t: stock.t,
+            safe,
+            air,
+            limits: machine.limits(),
+        }
     }
-    pub fn of(data: &ProjectData, machine: &Machine) -> Self { Self::new(&data.stock, data.job.safe, data.job.air, machine) }
+    pub fn of(data: &ProjectData, machine: &Machine) -> Self {
+        Self::new(&data.stock, data.job.safe, data.job.air, machine)
+    }
 }
 
 /// The machine copy as the project holds it, before `machines::normalize` fills in defaults. Planning must never take a default
@@ -168,9 +209,20 @@ pub struct MotionEnv {
 }
 
 impl MotionEnv {
-    pub fn of(m: &Machine) -> Self { Self { rapid: m.rapid, tsc: m.tsc, rates: m.rates(), motion: m.motion() } }
-    pub fn rates(&self) -> Rates { self.rates }
-    pub fn motion(&self) -> Option<Motion> { self.motion }
+    pub fn of(m: &Machine) -> Self {
+        Self {
+            rapid: m.rapid,
+            tsc: m.tsc,
+            rates: m.rates(),
+            motion: m.motion(),
+        }
+    }
+    pub fn rates(&self) -> Rates {
+        self.rates
+    }
+    pub fn motion(&self) -> Option<Motion> {
+        self.motion
+    }
 }
 
 /// What planning and its safety proofs read beyond [`OpEnv`]: the machine's travel (raw and effective), the tool holder, the stock
@@ -201,7 +253,11 @@ impl PlanEnv {
     /// `machine` is `data`'s machine normalized ([`machine_of`]); the raw copy is read from `data.machine`.
     pub fn of(data: &ProjectData, machine: &Machine) -> Self {
         Self {
-            raw: data.machine.as_ref().map(|m| RawMachine { travel: [m.x, m.y, m.z], holder_on: m.holder_on, holder: m.holder }),
+            raw: data.machine.as_ref().map(|m| RawMachine {
+                travel: [m.x, m.y, m.z],
+                holder_on: m.holder_on,
+                holder: m.holder,
+            }),
             travel: [machine.x, machine.y, machine.z],
             holder_on: machine.holder_on,
             holder: machine.holder,
@@ -213,9 +269,13 @@ impl PlanEnv {
 }
 
 /// The kinds whose plan reads a [`PlanEnv`] (and whose program the post arc guard checks).
-pub fn reads_plan_env(kind: OpKind) -> bool { kind == OpKind::VCarve }
+pub fn reads_plan_env(kind: OpKind) -> bool {
+    kind == OpKind::VCarve
+}
 
-fn imperial<S: Serializer>(u: &Units, s: S) -> Result<S::Ok, S::Error> { s.serialize_bool(*u == Units::Imperial) }
+fn imperial<S: Serializer>(u: &Units, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_bool(*u == Units::Imperial)
+}
 
 /// Everything a strategy reads for one operation, built by [`resolve`]. Every field is in a key: `plan` in the plan key, every other
 /// field in the prepare key (its serialization).
@@ -250,9 +310,13 @@ pub struct OpInput<'a> {
 /// The library tools the advice for a too-wide tool may name (see [`OpInput::alternatives`]).
 fn alternatives(kind: OpKind, main: Option<&Tool>, library: &[Tool]) -> Vec<ToolChoice> {
     match main {
-        Some(m) if matches!(kind, OpKind::Pocket | OpKind::Inside) => library.iter()
+        Some(m) if matches!(kind, OpKind::Pocket | OpKind::Inside) => library
+            .iter()
             .filter(|t| t.shape == m.shape && t.dia > 0.0)
-            .map(|t| ToolChoice { name: t.name.clone(), dia: t.dia })
+            .map(|t| ToolChoice {
+                name: t.name.clone(),
+                dia: t.dia,
+            })
             .collect(),
         _ => Vec::new(),
     }
@@ -260,13 +324,27 @@ fn alternatives(kind: OpKind, main: Option<&Tool>, library: &[Tool]) -> Vec<Tool
 
 /// Resolves operation `k` of `data` (already expanded by `expand::cutting`), holding its tools to `env.limits`; `plan` is cloned
 /// into the kinds that read it. `None` when there is no operation `k`.
-pub fn resolve<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, k: usize, units: Units) -> Option<OpInput<'a>> {
+pub fn resolve<'a>(
+    data: &'a ProjectData,
+    env: OpEnv,
+    plan: &PlanEnv,
+    k: usize,
+    units: Units,
+) -> Option<OpInput<'a>> {
     let o = data.ops.get(k)?;
     let find = |id: &str| data.tools.iter().find(|t| t.id == id);
     let held = |t: Option<&Tool>| t.map(|t| cut_tool(t, &env.limits));
     let main = find(&o.p.tool);
-    let tools = OpTools { main: held(main), second: held(o.p.second_tool().and_then(find)), detail: held(o.p.detail_tool().and_then(find)) };
-    let manual_tabs = o.p.tab_pts.as_ref().map(|tp| tp.iter().filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0)).collect());
+    let tools = OpTools {
+        main: held(main),
+        second: held(o.p.second_tool().and_then(find)),
+        detail: held(o.p.detail_tool().and_then(find)),
+    };
+    let manual_tabs = o.p.tab_pts.as_ref().map(|tp| {
+        tp.iter()
+            .filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0))
+            .collect()
+    });
     let mut params = o.p.clone();
     params.preset = None;
     params.tab_pts = None;
@@ -274,10 +352,19 @@ pub fn resolve<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, k: usize, 
     Some(OpInput {
         k,
         manual_tabs,
-        shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).map(Contour::of).collect(),
+        shapes: data
+            .loops
+            .iter()
+            .filter(|l| l.uses_operation(o.id))
+            .map(Contour::of)
+            .collect(),
         alternatives: alternatives(o.p.kind, main, &data.tools),
         tools,
-        relief: if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { data.relief.as_ref().map(HeightMap::of) } else { None },
+        relief: if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
+            data.relief.as_ref().map(HeightMap::of)
+        } else {
+            None
+        },
         env,
         units,
         plan: reads_plan_env(o.p.kind).then(|| plan.clone()),
@@ -286,8 +373,15 @@ pub fn resolve<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, k: usize, 
 }
 
 /// Resolves every operation of `data` once, in order (see [`resolve`]).
-pub fn resolve_all<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, units: Units) -> Vec<OpInput<'a>> {
-    (0..data.ops.len()).filter_map(|k| resolve(data, env, plan, k, units)).collect()
+pub fn resolve_all<'a>(
+    data: &'a ProjectData,
+    env: OpEnv,
+    plan: &PlanEnv,
+    units: Units,
+) -> Vec<OpInput<'a>> {
+    (0..data.ops.len())
+        .filter_map(|k| resolve(data, env, plan, k, units))
+        .collect()
 }
 
 /// One "held to the machine's limits" note for each library tool an operation uses whose spindle speed, feed or plunge `limits` hold
@@ -295,23 +389,60 @@ pub fn resolve_all<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, units:
 pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec<String> {
     use super::{num, to_fixed};
     use crate::i18n::{tr, tr_f};
-    if *limits == Limits::default() { return Vec::new(); }
+    if *limits == Limits::default() {
+        return Vec::new();
+    }
     let (ku, imp, un) = (units.factor(), units == Units::Imperial, units.name());
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
     let used = serde_json::to_string(&data.ops).unwrap_or_default();
     let mut notes = Vec::new();
     for t in &data.tools {
-        if !used.contains(&format!("\"{}\"", t.id)) { continue; }
+        if !used.contains(&format!("\"{}\"", t.id)) {
+            continue;
+        }
         let h = limits.hold(t);
         let mut what: Vec<String> = vec![];
-        if h.rpm != t.rpm { what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(t.rpm))); }
-        if h.feed != t.feed { what.push(format!("feed {} {}/min (tool: {})", num(fl(h.feed)), un, num(fl(t.feed)))); }
-        if h.plunge != t.plunge { what.push(format!("plunge {} {}/min (tool: {})", num(fl(h.plunge)), un, num(fl(t.plunge)))); }
-        if !what.is_empty() { notes.push(tr_f("⚠ {tool}: held to the machine's limits, {what}.", &[("tool", &if t.name.is_empty() { tr("Tool") } else { &t.name }), ("what", &what.join(", "))])); }
+        if h.rpm != t.rpm {
+            what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(t.rpm)));
+        }
+        if h.feed != t.feed {
+            what.push(format!(
+                "feed {} {}/min (tool: {})",
+                num(fl(h.feed)),
+                un,
+                num(fl(t.feed))
+            ));
+        }
+        if h.plunge != t.plunge {
+            what.push(format!(
+                "plunge {} {}/min (tool: {})",
+                num(fl(h.plunge)),
+                un,
+                num(fl(t.plunge))
+            ));
+        }
+        if !what.is_empty() {
+            notes.push(tr_f(
+                "⚠ {tool}: held to the machine's limits, {what}.",
+                &[
+                    (
+                        "tool",
+                        &if t.name.is_empty() {
+                            tr("Tool")
+                        } else {
+                            &t.name
+                        },
+                    ),
+                    ("what", &what.join(", ")),
+                ],
+            ));
+        }
     }
     notes
 }
 
 /// How deep a relief operation cuts: what was typed in, or else the model's height at its current size (never more than the stock is
 /// thick). For the window, which has the whole project; a strategy reads the same from its [`OpInput`].
-pub fn relief_depth(data: &ProjectData, p: &OpParams) -> f64 { super::strategy::relief::depth_of(data.relief.as_ref().map(HeightMap::of), data.stock.t, p) }
+pub fn relief_depth(data: &ProjectData, p: &OpParams) -> f64 {
+    super::strategy::relief::depth_of(data.relief.as_ref().map(HeightMap::of), data.stock.t, p)
+}

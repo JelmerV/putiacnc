@@ -12,21 +12,39 @@ use crate::icons::{paint_icon, row_kind_icon, row_toggle_button, small_icon_butt
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use putiacnc_core::model::ProjectData;
-use putiacnc_core::objects::{self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID};
+use putiacnc_core::objects::{
+    self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
+};
 use putiacnc_core::selection;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 const ROW_H: f32 = 25.0;
 
-fn query_id() -> egui::Id { egui::Id::new("objects_query") }
-fn collapsed_id() -> egui::Id { egui::Id::new("objects_collapsed_layers") }
-fn rename_id() -> egui::Id { egui::Id::new("objects_rename_target") }
-fn index_id() -> egui::Id { egui::Id::new("objects_index") }
-fn memo_id() -> egui::Id { egui::Id::new("objects_tree_memo") }
-fn anchor_id() -> egui::Id { egui::Id::new("objects_sel_anchor") }
-fn reveal_id() -> egui::Id { egui::Id::new("objects_reveal") }
-fn drag_id() -> egui::Id { egui::Id::new("objects_layer_drag") }
+fn query_id() -> egui::Id {
+    egui::Id::new("objects_query")
+}
+fn collapsed_id() -> egui::Id {
+    egui::Id::new("objects_collapsed_layers")
+}
+fn rename_id() -> egui::Id {
+    egui::Id::new("objects_rename_target")
+}
+fn index_id() -> egui::Id {
+    egui::Id::new("objects_index")
+}
+fn memo_id() -> egui::Id {
+    egui::Id::new("objects_tree_memo")
+}
+fn anchor_id() -> egui::Id {
+    egui::Id::new("objects_sel_anchor")
+}
+fn reveal_id() -> egui::Id {
+    egui::Id::new("objects_reveal")
+}
+fn drag_id() -> egui::Id {
+    egui::Id::new("objects_layer_drag")
+}
 
 /// Actions requested from the Objects panel that require App-level handling (e.g. cross-layer group prompt).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,11 +106,20 @@ fn object_item(tree: &Tree, matches: impl Fn(&Row) -> bool) -> Option<usize> {
 }
 
 fn set_layer_hidden(d: &mut ProjectData, sel: &mut BTreeSet<u64>, id: i64, hidden: bool) -> bool {
-    let Some(layer) = d.layer_mut(id) else { return false };
+    let Some(layer) = d.layer_mut(id) else {
+        return false;
+    };
     layer.hidden = hidden;
     if hidden {
-        let on_layer: Vec<_> = d.loops.iter().filter(|l| d.layer_of(l) == id).map(|l| l.id).collect();
-        for member in selection::unit_of(d, &on_layer) { sel.remove(&member); }
+        let on_layer: Vec<_> = d
+            .loops
+            .iter()
+            .filter(|l| d.layer_of(l) == id)
+            .map(|l| l.id)
+            .collect();
+        for member in selection::unit_of(d, &on_layer) {
+            sel.remove(&member);
+        }
     }
     true
 }
@@ -107,7 +134,11 @@ struct DragPayload {
 /// Sets the search query programmatically (used by screenshot scenes and tests).
 pub fn set_query(ctx: &egui::Context, query: String) {
     ctx.data_mut(|d| {
-        if query.is_empty() { d.remove::<String>(query_id()); } else { d.insert_temp(query_id(), query); }
+        if query.is_empty() {
+            d.remove::<String>(query_id());
+        } else {
+            d.insert_temp(query_id(), query);
+        }
         d.remove::<Arc<ObjTreeMemo>>(memo_id());
     });
 }
@@ -124,7 +155,12 @@ pub fn start_rename(ctx: &egui::Context, shape: u64) {
     crate::widgets::set_sidebar_collapsed(ctx, folded);
 }
 
-fn build_memo(index: &objects::ObjectIndex, edit_ver: u64, query: &str, collapsed: &CollapsedState) -> Arc<ObjTreeMemo> {
+fn build_memo(
+    index: &objects::ObjectIndex,
+    edit_ver: u64,
+    query: &str,
+    collapsed: &CollapsedState,
+) -> Arc<ObjTreeMemo> {
     Arc::new(ObjTreeMemo {
         edit_ver,
         query: query.to_string(),
@@ -134,8 +170,12 @@ fn build_memo(index: &objects::ObjectIndex, edit_ver: u64, query: &str, collapse
 }
 
 fn object_index(ui: &Ui, d: &ProjectData, edit_ver: u64) -> Arc<objects::ObjectIndex> {
-    if let Some((version, index)) = ui.data(|x| x.get_temp::<(u64, Arc<objects::ObjectIndex>)>(index_id())) {
-        if version == edit_ver { return index; }
+    if let Some((version, index)) =
+        ui.data(|x| x.get_temp::<(u64, Arc<objects::ObjectIndex>)>(index_id()))
+    {
+        if version == edit_ver {
+            return index;
+        }
     }
     let index = Arc::new(objects::ObjectIndex::new(d));
     ui.data_mut(|x| x.insert_temp(index_id(), (edit_ver, Arc::clone(&index))));
@@ -160,12 +200,19 @@ pub fn section(
 ) -> Option<PanelAction> {
     ui.separator();
     let mut query: String = ui.data(|x| x.get_temp(query_id())).unwrap_or_default();
-    let mut collapsed: CollapsedState = ui.data(|x| x.get_temp(collapsed_id())).unwrap_or(CollapsedState { ver: 0, set: HashSet::new() });
+    let mut collapsed: CollapsedState =
+        ui.data(|x| x.get_temp(collapsed_id()))
+            .unwrap_or(CollapsedState {
+                ver: 0,
+                set: HashSet::new(),
+            });
     let mut rename: Option<RenameTarget> = ui.data(|x| x.get_temp(rename_id()));
 
     let index = object_index(ui, d, edit_ver);
     let previous_count = collapsed.set.len();
-    collapsed.set.retain(|id| matches!(*id, MIXED_LAYER_ID | PARTS_SECTION_ID) || index.layer_names.contains_key(id));
+    collapsed.set.retain(|id| {
+        matches!(*id, MIXED_LAYER_ID | PARTS_SECTION_ID) || index.layer_names.contains_key(id)
+    });
     if collapsed.set.len() != previous_count {
         collapsed.ver = collapsed.ver.wrapping_add(1);
         ui.data_mut(|x| x.insert_temp(collapsed_id(), collapsed.clone()));
@@ -176,9 +223,16 @@ pub fn section(
         target
     });
     if let Some(id) = reveal {
-        let target = index.rows.iter().find(|row| row.part.is_none() && row.shapes.contains(&id));
+        let target = index
+            .rows
+            .iter()
+            .find(|row| row.part.is_none() && row.shapes.contains(&id));
         if let Some(row) = target {
-            let section = if row.instance { PARTS_SECTION_ID } else { row.layer.single().unwrap_or(objects::MIXED_LAYER_ID) };
+            let section = if row.instance {
+                PARTS_SECTION_ID
+            } else {
+                row.layer.single().unwrap_or(objects::MIXED_LAYER_ID)
+            };
             if collapsed.set.remove(&section) {
                 collapsed.ver = collapsed.ver.wrapping_add(1);
                 ui.data_mut(|x| x.insert_temp(collapsed_id(), collapsed.clone()));
@@ -194,7 +248,11 @@ pub fn section(
 
     let cached: Option<Arc<ObjTreeMemo>> = ui.data(|x| x.get_temp(memo_id()));
     let mut memo = match cached {
-        Some(m) if m.edit_ver == edit_ver && m.query == query && m.collapsed_ver == collapsed.ver => m,
+        Some(m)
+            if m.edit_ver == edit_ver && m.query == query && m.collapsed_ver == collapsed.ver =>
+        {
+            m
+        }
         _ => {
             let next = build_memo(&index, edit_ver, &query, &collapsed);
             ui.data_mut(|x| x.insert_temp(memo_id(), Arc::clone(&next)));
@@ -217,7 +275,14 @@ pub fn section(
         };
         open = crate::widgets::sidebar_header(ui, "objects", &title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if small_icon_button(ui, Icon::Add, true, tr("Add a layer; new shapes go on the active layer")).clicked() {
+            if small_icon_button(
+                ui,
+                Icon::Add,
+                true,
+                tr("Add a layer; new shapes go on the active layer"),
+            )
+            .clicked()
+            {
                 let n = d.layers.len().max(1) + 1;
                 let id = d.add_layer(&tr_f("Layer {n}", &[("n", &n)]));
                 d.active_layer = id;
@@ -236,19 +301,24 @@ pub fn section(
     // --- Search bar (auto-expands matching layers; clearing restores previous collapse state) ----
     if !d.loops.is_empty() || !d.instances.is_empty() || d.layers.len() > 1 {
         let mut clear_search = false;
-        let search_resp = ui.horizontal(|ui| {
-            let clear_w = if query.is_empty() { 0.0 } else { 26.0 };
-            let w = (ui.available_width() - clear_w).max(60.0);
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut query)
-                    .hint_text(tr("Find by name, kind, operation or layer"))
-                    .desired_width(w),
-            );
-            if !query.is_empty() && row_toggle_button(ui, Icon::Close, false, false, tr("Clear search")).clicked() {
-                clear_search = true;
-            }
-            r
-        }).inner;
+        let search_resp = ui
+            .horizontal(|ui| {
+                let clear_w = if query.is_empty() { 0.0 } else { 26.0 };
+                let w = (ui.available_width() - clear_w).max(60.0);
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut query)
+                        .hint_text(tr("Find by name, kind, operation or layer"))
+                        .desired_width(w),
+                );
+                if !query.is_empty()
+                    && row_toggle_button(ui, Icon::Close, false, false, tr("Clear search"))
+                        .clicked()
+                {
+                    clear_search = true;
+                }
+                r
+            })
+            .inner;
         if clear_search {
             query.clear();
             ui.data_mut(|x| x.remove::<String>(query_id()));
@@ -260,8 +330,14 @@ pub fn section(
             ui.data_mut(|x| x.insert_temp(memo_id(), Arc::clone(&memo)));
         }
         // Enter in the search box selects every visible match
-        if search_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !query.trim().is_empty() {
-            *sel = memo.tree.matched_rows.iter()
+        if search_resp.lost_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            && !query.trim().is_empty()
+        {
+            *sel = memo
+                .tree
+                .matched_rows
+                .iter()
                 .map(|&idx| &memo.tree.rows[idx])
                 .filter(|r| !r.hidden && !r.layer_hidden)
                 .flat_map(|r| r.shapes.iter().copied())
@@ -292,18 +368,50 @@ pub fn section(
     let anchor: Option<RowIdentity> = ui.data(|x| x.get_temp(anchor_id()));
     let all_layers_snapshot = d.all_layers();
     let multi_layers = all_layers_snapshot.len() > 1;
-    let has_mixed = memo.tree.items.iter().any(|i| matches!(i, TreeItem::MixedHeader { .. }));
+    let has_mixed = memo
+        .tree
+        .items
+        .iter()
+        .any(|i| matches!(i, TreeItem::MixedHeader { .. }));
 
     let mut rows = TreeRows {
-        index: &index, tree: &memo.tree, d, sel, searching, collapsed, rename,
-        local_changed, collapsed_changed, action, drag, pointer_pos,
-        drop_target_layer: None, hovered_shapes: Vec::new(), delete_layer_id: None,
-        select_layer_id: None, move_request: None, anchor, all_layers_snapshot, multi_layers, has_mixed,
+        index: &index,
+        tree: &memo.tree,
+        d,
+        sel,
+        searching,
+        collapsed,
+        rename,
+        local_changed,
+        collapsed_changed,
+        action,
+        drag,
+        pointer_pos,
+        drop_target_layer: None,
+        hovered_shapes: Vec::new(),
+        delete_layer_id: None,
+        select_layer_id: None,
+        move_request: None,
+        anchor,
+        all_layers_snapshot,
+        multi_layers,
+        has_mixed,
     };
     rows.show(ui, reveal);
     let TreeRows {
-        mut local_changed, collapsed_changed, mut action, mut collapsed, rename, drag, drop_target_layer,
-        hovered_shapes, delete_layer_id, select_layer_id, mut move_request, anchor, ..
+        mut local_changed,
+        collapsed_changed,
+        mut action,
+        mut collapsed,
+        rename,
+        drag,
+        drop_target_layer,
+        hovered_shapes,
+        delete_layer_id,
+        select_layer_id,
+        mut move_request,
+        anchor,
+        ..
     } = rows;
 
     // --- Finish drag-and-drop on release (one undo step) ----------------------------------------
@@ -312,7 +420,10 @@ pub fn section(
         if let Some(p) = pointer_pos {
             let target_name = drop_target_layer.and_then(|id| index.layer_names.get(&id).cloned());
             let pill_text = match target_name {
-                Some(name) => tr_f("Move {what} → {layer}", &[("what", &payload.label), ("layer", &name)]),
+                Some(name) => tr_f(
+                    "Move {what} → {layer}",
+                    &[("what", &payload.label), ("layer", &name)],
+                ),
                 None => tr_f("Move {what}", &[("what", &payload.label)]),
             };
             egui::Area::new(egui::Id::new("objects_drag_pill"))
@@ -322,7 +433,9 @@ pub fn section(
                 .show(ui.ctx(), |ui| {
                     egui::Frame::popup(ui.style())
                         .inner_margin(egui::Margin::symmetric(8.0, 4.0))
-                        .show(ui, |ui| { ui.label(pill_text); });
+                        .show(ui, |ui| {
+                            ui.label(pill_text);
+                        });
                 });
         }
         if ui.input(|i| i.pointer.any_released()) {
@@ -352,33 +465,57 @@ pub fn section(
         Some(r) => x.insert_temp(rename_id(), r),
         None => x.remove::<RenameTarget>(rename_id()),
     });
-    if let Some(a) = anchor { ui.data_mut(|x| x.insert_temp(anchor_id(), a)); }
+    if let Some(a) = anchor {
+        ui.data_mut(|x| x.insert_temp(anchor_id(), a));
+    }
     if collapsed_changed {
         collapsed.ver = collapsed.ver.wrapping_add(1);
         ui.data_mut(|x| x.insert_temp(collapsed_id(), collapsed));
         ui.data_mut(|x| x.remove::<Arc<ObjTreeMemo>>(memo_id()));
     }
 
-    crate::hoverlink::loops(ui.ctx(), putiacnc_core::ids::positions(d, &hovered_shapes.into_iter().collect()));
+    crate::hoverlink::loops(
+        ui.ctx(),
+        putiacnc_core::ids::positions(d, &hovered_shapes.into_iter().collect()),
+    );
 
     // --- Conditional footer notices (no permanent chrome when nothing is hidden) -----------------
     if memo.tree.hidden_objects > 0 {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.weak(tr_n(memo.tree.hidden_objects as u64, "{n} hidden object", "{n} hidden objects"));
-            if ui.small_button(tr("Show all"))
-                .on_hover_text(tr("Show every object the object list hid (hidden layers stay hidden)"))
+            ui.weak(tr_n(
+                memo.tree.hidden_objects as u64,
+                "{n} hidden object",
+                "{n} hidden objects",
+            ));
+            if ui
+                .small_button(tr("Show all"))
+                .on_hover_text(tr(
+                    "Show every object the object list hid (hidden layers stay hidden)",
+                ))
                 .clicked()
             {
-                let all: Vec<u64> = d.loops.iter().map(|l| l.id).chain(d.instances.iter().map(|i| i.id)).collect();
+                let all: Vec<u64> = d
+                    .loops
+                    .iter()
+                    .map(|l| l.id)
+                    .chain(d.instances.iter().map(|i| i.id))
+                    .collect();
                 local_changed |= objects::set_hidden(d, &all, false);
             }
         });
     }
     if memo.tree.any_layer_hidden || memo.tree.hidden_objects > 0 {
-        ui.add(egui::Label::new(
-            egui::RichText::new(tr("Hidden layers and objects are still cut by the operations that use them.")).weak().small()
-        ).wrap(true));
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(tr(
+                    "Hidden layers and objects are still cut by the operations that use them.",
+                ))
+                .weak()
+                .small(),
+            )
+            .wrap(true),
+        );
     }
 
     if local_changed {
@@ -419,39 +556,72 @@ impl TreeRows<'_> {
             .id_source("objects_scroll")
             .max_height(max_h)
             .auto_shrink([false, true]);
-        if let Some(item_index) = reveal.and_then(|id| object_item(self.tree, |row| RowIdentity::Shape(id).matches(row))) {
-            scroll = scroll.vertical_scroll_offset((item_index as f32 * ROW_H - max_h / 2.0).max(0.0));
+        if let Some(item_index) =
+            reveal.and_then(|id| object_item(self.tree, |row| RowIdentity::Shape(id).matches(row)))
+        {
+            scroll =
+                scroll.vertical_scroll_offset((item_index as f32 * ROW_H - max_h / 2.0).max(0.0));
         }
-        let scroll_rect = ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            scroll.show_rows(ui, ROW_H, self.tree.items.len(), |ui, range| {
-                self.auto_scroll(ui);
-                for item_idx in range {
-                    match &self.tree.items[item_idx] {
-                        item @ TreeItem::Layer { .. } => self.layer(ui, item),
-                        TreeItem::MixedHeader { count, expanded } => self.mixed_header(ui, *count, *expanded),
-                        TreeItem::PartsHeader { count, expanded } => self.parts_header(ui, *count, *expanded),
-                        TreeItem::Object { row_index } => self.object(ui, *row_index, item_idx),
-                    }
-                }
-            }).inner_rect
-        }).inner;
+        let scroll_rect = ui
+            .scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                scroll
+                    .show_rows(ui, ROW_H, self.tree.items.len(), |ui, range| {
+                        self.auto_scroll(ui);
+                        for item_idx in range {
+                            match &self.tree.items[item_idx] {
+                                item @ TreeItem::Layer { .. } => self.layer(ui, item),
+                                TreeItem::MixedHeader { count, expanded } => {
+                                    self.mixed_header(ui, *count, *expanded)
+                                }
+                                TreeItem::PartsHeader { count, expanded } => {
+                                    self.parts_header(ui, *count, *expanded)
+                                }
+                                TreeItem::Object { row_index } => {
+                                    self.object(ui, *row_index, item_idx)
+                                }
+                            }
+                        }
+                    })
+                    .inner_rect
+            })
+            .inner;
         if reveal.is_some() {
             ui.scroll_to_rect(scroll_rect, None);
         }
     }
 
     fn auto_scroll(&self, ui: &mut Ui) {
-        let (Some(_), Some(p)) = (&self.drag, self.pointer_pos) else { return };
+        let (Some(_), Some(p)) = (&self.drag, self.pointer_pos) else {
+            return;
+        };
         let clip = ui.clip_rect();
-        if p.x < clip.left() - 10.0 || p.x > clip.right() + 10.0 { return; }
-        let speed = if p.y < clip.top() + 28.0 { 6.0 } else if p.y > clip.bottom() - 28.0 { -6.0 } else { return };
+        if p.x < clip.left() - 10.0 || p.x > clip.right() + 10.0 {
+            return;
+        }
+        let speed = if p.y < clip.top() + 28.0 {
+            6.0
+        } else if p.y > clip.bottom() - 28.0 {
+            -6.0
+        } else {
+            return;
+        };
         ui.scroll_with_delta(Vec2::new(0.0, speed));
         ui.ctx().request_repaint();
     }
 
     fn layer(&mut self, ui: &mut Ui, item: &TreeItem) {
-        let TreeItem::Layer { layer, total_count, shown_count, layer_ops, expanded, active } = item else { return };
+        let TreeItem::Layer {
+            layer,
+            total_count,
+            shown_count,
+            layer_ops,
+            expanded,
+            active,
+        } = item
+        else {
+            return;
+        };
         let sel = &mut *self.sel;
         let d = &mut *self.d;
         let layer_id = layer.id;
@@ -459,7 +629,8 @@ impl TreeRows<'_> {
         let shown_count = *shown_count;
         let expanded = *expanded;
         let active = *active;
-        let layer_ops_str: String = layer_ops.iter()
+        let layer_ops_str: String = layer_ops
+            .iter()
             .filter_map(|id| self.index.op_names.get(id).map(String::as_str))
             .collect::<Vec<_>>()
             .join(", ");
@@ -771,7 +942,9 @@ impl TreeRows<'_> {
         let sel = &mut *self.sel;
         let d = &mut *self.d;
         let row = &self.tree.rows[row_index];
-        let Some(&first) = row.shapes.first() else { return; };
+        let Some(&first) = row.shapes.first() else {
+            return;
+        };
         let is_part_row = row.part.is_some() || row.instance;
         let selected = row.shapes.iter().all(|i| sel.contains(i));
         ui.push_id(("obj_row", row.part, first), |ui| {
@@ -1103,7 +1276,11 @@ impl TreeRows<'_> {
 }
 
 fn format_ops(row: &Row, op_names: &std::collections::HashMap<i64, String>) -> String {
-    let names: Vec<&str> = row.ops.iter().filter_map(|id| op_names.get(id).map(String::as_str)).collect();
+    let names: Vec<&str> = row
+        .ops
+        .iter()
+        .filter_map(|id| op_names.get(id).map(String::as_str))
+        .collect();
     names.join(", ")
 }
 
@@ -1111,10 +1288,18 @@ fn format_ops(row: &Row, op_names: &std::collections::HashMap<i64, String>) -> S
 fn compact_detail(row: &Row, ops_text: &str) -> String {
     match row.row_kind {
         RowKind::Group | RowKind::Part => {
-            if ops_text.is_empty() { row.kind.clone() } else { format!("{} · {ops_text}", row.kind) }
+            if ops_text.is_empty() {
+                row.kind.clone()
+            } else {
+                format!("{} · {ops_text}", row.kind)
+            }
         }
         RowKind::PartInstance if row.skipped => {
-            if ops_text.is_empty() { tr("Skipped").to_string() } else { format!("{} · {ops_text}", tr("Skipped")) }
+            if ops_text.is_empty() {
+                tr("Skipped").to_string()
+            } else {
+                format!("{} · {ops_text}", tr("Skipped"))
+            }
         }
         _ => ops_text.to_string(),
     }
@@ -1132,14 +1317,25 @@ fn object_tooltip(
         let layer_desc = match &row.layer {
             LayerRef::Single(id) => layer_names.get(id).cloned().unwrap_or_default(),
             LayerRef::Mixed(ids) => {
-                let names: Vec<String> = ids.iter().filter_map(|id| layer_names.get(id).cloned()).collect();
+                let names: Vec<String> = ids
+                    .iter()
+                    .filter_map(|id| layer_names.get(id).cloned())
+                    .collect();
                 tr_f("Mixed layers ({layers})", &[("layers", &names.join(", "))])
             }
         };
-        if layer_desc.is_empty() { row.kind.clone() } else { format!("{} · {layer_desc}", row.kind) }
+        if layer_desc.is_empty() {
+            row.kind.clone()
+        } else {
+            format!("{} · {layer_desc}", row.kind)
+        }
     };
-    if row.skipped { meta = format!("{meta} · {}", tr("Skipped")); }
-    if !ops_text.is_empty() { meta = format!("{meta} · {ops_text}"); }
+    if row.skipped {
+        meta = format!("{meta} · {}", tr("Skipped"));
+    }
+    if !ops_text.is_empty() {
+        meta = format!("{meta} · {ops_text}");
+    }
     let tip = if row.hidden || row.layer_hidden {
         tr("Hidden: show it to select it. Double-click to rename.")
     } else if is_part_row {
@@ -1155,29 +1351,74 @@ mod tests {
     use super::*;
     use putiacnc_core::shapes;
 
-    fn run(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<u64>, events: Vec<egui::Event>, time: f64) -> (bool, Vec<(String, Pos2)>) {
+    fn run(
+        ctx: &egui::Context,
+        d: &mut ProjectData,
+        sel: &mut BTreeSet<u64>,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> (bool, Vec<(String, Pos2)>) {
         let mut changed = false;
-        let out = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 700.0))), time: Some(time), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                let action = section(ui, d, sel, 0, &mut changed);
-                ctx.data_mut(|x| x.insert_temp(egui::Id::new("test_panel_action"), action));
-            });
-        });
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 700.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let action = section(ui, d, sel, 0, &mut changed);
+                    ctx.data_mut(|x| x.insert_temp(egui::Id::new("test_panel_action"), action));
+                });
+            },
+        );
         let mut text = Vec::new();
-        for s in out.shapes { if let egui::Shape::Text(t) = s.shape { text.push((t.galley.text().to_string(), t.pos + Vec2::new(10.0, t.galley.size().y / 2.0))); } }
+        for s in out.shapes {
+            if let egui::Shape::Text(t) = s.shape {
+                text.push((
+                    t.galley.text().to_string(),
+                    t.pos + Vec2::new(10.0, t.galley.size().y / 2.0),
+                ));
+            }
+        }
         (changed, text)
     }
 
-    fn click(ctx: &egui::Context, d: &mut ProjectData, sel: &mut BTreeSet<u64>, starts: &str, t: &mut f64, mods: egui::Modifiers, double: bool) -> bool {
+    fn click(
+        ctx: &egui::Context,
+        d: &mut ProjectData,
+        sel: &mut BTreeSet<u64>,
+        starts: &str,
+        t: &mut f64,
+        mods: egui::Modifiers,
+        double: bool,
+    ) -> bool {
         let (_, text) = run(ctx, d, sel, vec![], *t);
-        let pos = text.iter().find(|(s, _)| s.starts_with(starts)).unwrap_or_else(|| panic!("{starts} in {text:?}")).1;
+        let pos = text
+            .iter()
+            .find(|(s, _)| s.starts_with(starts))
+            .unwrap_or_else(|| panic!("{starts} in {text:?}"))
+            .1;
         let mut changed = false;
         *t += 0.05;
         changed |= run(ctx, d, sel, vec![egui::Event::PointerMoved(pos)], *t).0;
         for _ in 0..if double { 2 } else { 1 } {
             for pressed in [true, false] {
                 *t += 0.02;
-                changed |= run(ctx, d, sel, vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: mods }], *t).0;
+                changed |= run(
+                    ctx,
+                    d,
+                    sel,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: mods,
+                    }],
+                    *t,
+                )
+                .0;
             }
         }
         changed
@@ -1198,14 +1439,33 @@ mod tests {
         let mut sel = d.loops.iter().map(|l| l.id).collect();
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
         let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.2);
-        let row = text.iter().find(|(t, _)| t.starts_with("Guides")).unwrap().1;
+        let row = text
+            .iter()
+            .find(|(t, _)| t.starts_with("Guides"))
+            .unwrap()
+            .1;
         // The eye sits just left of the rightmost lock button.
         let pos = Pos2::new(305.0, row.y);
-        run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerMoved(pos)], 0.3);
+        run(
+            &ctx,
+            &mut d,
+            &mut sel,
+            vec![egui::Event::PointerMoved(pos)],
+            0.3,
+        );
         for (t, pressed) in [(0.4, true), (0.5, false)] {
-            run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerButton {
-                pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
-            }], t);
+            run(
+                &ctx,
+                &mut d,
+                &mut sel,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                t,
+            );
         }
         assert!(d.layer_hidden(id));
         assert!(sel.is_empty());
@@ -1226,16 +1486,51 @@ mod tests {
             let center = |label: &str| text.iter().find(|(t, _)| t.starts_with(label)).unwrap().1;
             let source = center("Circle 1");
             let destination = center("Guides");
-            run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerMoved(source)], 0.3);
-            run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerButton {
-                pos: source, pressed: true, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
-            }], 0.4);
-            run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerMoved(destination)], 0.5);
-            run(&ctx, &mut d, &mut sel, vec![egui::Event::PointerButton {
-                pos: destination, pressed: false, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
-            }], 0.6);
-            let action = ctx.data(|x| x.get_temp::<Option<PanelAction>>(egui::Id::new("test_panel_action"))).unwrap();
-            assert_eq!(action, (!locked).then(|| PanelAction::Move(vec![d.loops[0].id], target)));
+            run(
+                &ctx,
+                &mut d,
+                &mut sel,
+                vec![egui::Event::PointerMoved(source)],
+                0.3,
+            );
+            run(
+                &ctx,
+                &mut d,
+                &mut sel,
+                vec![egui::Event::PointerButton {
+                    pos: source,
+                    pressed: true,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                0.4,
+            );
+            run(
+                &ctx,
+                &mut d,
+                &mut sel,
+                vec![egui::Event::PointerMoved(destination)],
+                0.5,
+            );
+            run(
+                &ctx,
+                &mut d,
+                &mut sel,
+                vec![egui::Event::PointerButton {
+                    pos: destination,
+                    pressed: false,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                0.6,
+            );
+            let action = ctx
+                .data(|x| x.get_temp::<Option<PanelAction>>(egui::Id::new("test_panel_action")))
+                .unwrap();
+            assert_eq!(
+                action,
+                (!locked).then(|| PanelAction::Move(vec![d.loops[0].id], target))
+            );
         }
     }
 
@@ -1252,28 +1547,72 @@ mod tests {
         let mut sel = BTreeSet::new();
         let mut t = 0.2;
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
-        click(&ctx, &mut d, &mut sel, "Circle 1", &mut t, egui::Modifiers::NONE, false);
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Circle 1",
+            &mut t,
+            egui::Modifiers::NONE,
+            false,
+        );
         set_query(&ctx, "circle".into());
         t += 1.0;
-        click(&ctx, &mut d, &mut sel, "Circle 2", &mut t, egui::Modifiers::SHIFT, false);
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Circle 2",
+            &mut t,
+            egui::Modifiers::SHIFT,
+            false,
+        );
         assert_eq!(sel, [d.loops[1].id, d.loops[2].id].into());
     }
 
     #[test]
     fn external_rename_reveals_a_filtered_offscreen_row() {
         let mut d = shapes::blank_project().data;
-        d.loops = (0..60).map(|i| shapes::new_circle([i as f64, 10.0], 2.0, 0)).collect();
+        d.loops = (0..60)
+            .map(|i| shapes::new_circle([i as f64, 10.0], 2.0, 0))
+            .collect();
         putiacnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
-        ctx.data_mut(|x| x.insert_temp(collapsed_id(), CollapsedState { ver: 1, set: [0].into() }));
+        ctx.data_mut(|x| {
+            x.insert_temp(
+                collapsed_id(),
+                CollapsedState {
+                    ver: 1,
+                    set: [0].into(),
+                },
+            )
+        });
         set_query(&ctx, "unrelated search".into());
         run(&ctx, &mut d, &mut sel, vec![], 0.1);
         start_rename(&ctx, d.loops[49].id);
         run(&ctx, &mut d, &mut sel, vec![], 0.2);
         run(&ctx, &mut d, &mut sel, vec![], 0.3);
-        run(&ctx, &mut d, &mut sel, vec![egui::Event::Text("Revealed".into())], 0.4);
-        let (changed, _) = run(&ctx, &mut d, &mut sel, vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }], 0.5);
+        run(
+            &ctx,
+            &mut d,
+            &mut sel,
+            vec![egui::Event::Text("Revealed".into())],
+            0.4,
+        );
+        let (changed, _) = run(
+            &ctx,
+            &mut d,
+            &mut sel,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            0.5,
+        );
         assert!(changed);
         assert_eq!(d.loops[49].name, "Revealed");
     }
@@ -1281,25 +1620,78 @@ mod tests {
     #[test]
     fn rows_select_and_rename_their_shapes() {
         let mut d = shapes::blank_project().data;
-        d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
+            shapes::new_circle([10.0, 10.0], 2.0, 0),
+            shapes::new_circle([90.0, 10.0], 2.0, 0),
+        ];
         putiacnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         let mut t = 0.0;
-        for _ in 0..2 { t += 0.1; run(&ctx, &mut d, &mut sel, vec![], t); }
-        click(&ctx, &mut d, &mut sel, "Circle 2", &mut t, egui::Modifiers::NONE, false);
+        for _ in 0..2 {
+            t += 0.1;
+            run(&ctx, &mut d, &mut sel, vec![], t);
+        }
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Circle 2",
+            &mut t,
+            egui::Modifiers::NONE,
+            false,
+        );
         assert_eq!(sel, [d.loops[2].id].into());
-        click(&ctx, &mut d, &mut sel, "Rectangle 1", &mut t, egui::Modifiers::CTRL, false);
-        assert_eq!(sel, [d.loops[0].id, d.loops[2].id].into(), "Ctrl+click adds");
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Rectangle 1",
+            &mut t,
+            egui::Modifiers::CTRL,
+            false,
+        );
+        assert_eq!(
+            sel,
+            [d.loops[0].id, d.loops[2].id].into(),
+            "Ctrl+click adds"
+        );
         // double click, type a name, Enter
         t += 1.0;
-        click(&ctx, &mut d, &mut sel, "Rectangle 1", &mut t, egui::Modifiers::NONE, true);
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Rectangle 1",
+            &mut t,
+            egui::Modifiers::NONE,
+            true,
+        );
         t += 0.05;
         run(&ctx, &mut d, &mut sel, vec![], t);
         t += 0.05;
-        run(&ctx, &mut d, &mut sel, vec![egui::Event::Text("Outer edge".into())], t);
+        run(
+            &ctx,
+            &mut d,
+            &mut sel,
+            vec![egui::Event::Text("Outer edge".into())],
+            t,
+        );
         t += 0.05;
-        let (changed, _) = run(&ctx, &mut d, &mut sel, vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }], t);
+        let (changed, _) = run(
+            &ctx,
+            &mut d,
+            &mut sel,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            t,
+        );
         assert!(changed);
         assert_eq!(d.loops[0].name, "Outer edge");
     }
@@ -1307,27 +1699,52 @@ mod tests {
     #[test]
     fn the_search_box_narrows_the_rows_and_restores_collapse_state_when_cleared() {
         let mut d = shapes::blank_project().data;
-        d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
+            shapes::new_circle([10.0, 10.0], 2.0, 0),
+            shapes::new_circle([90.0, 10.0], 2.0, 0),
+        ];
         putiacnc_core::ids::normalize(&mut d);
         objects::set_name(&mut d, &[1], "Mounting hole A");
         objects::set_name(&mut d, &[2], "Mounting hole B");
         let ctx = egui::Context::default();
         // Collapse Layer 0 before searching
-        ctx.data_mut(|x| x.insert_temp(collapsed_id(), CollapsedState { ver: 1, set: [0].into_iter().collect() }));
+        ctx.data_mut(|x| {
+            x.insert_temp(
+                collapsed_id(),
+                CollapsedState {
+                    ver: 1,
+                    set: [0].into_iter().collect(),
+                },
+            )
+        });
         let mut sel = BTreeSet::new();
         let (_, collapsed_text) = run(&ctx, &mut d, &mut sel, vec![], 0.1);
-        assert!(!collapsed_text.iter().any(|(s, _)| s.starts_with("Mounting hole A")), "collapsed layer hides children");
+        assert!(
+            !collapsed_text
+                .iter()
+                .any(|(s, _)| s.starts_with("Mounting hole A")),
+            "collapsed layer hides children"
+        );
 
         // Search auto-reveals matches across collapsed layers
         set_query(&ctx, "mounting".to_string());
         let (_, text) = run(&ctx, &mut d, &mut sel, vec![], 0.2);
         assert!(text.iter().any(|(s, _)| s.starts_with("Mounting hole A")));
-        assert!(!text.iter().any(|(s, _)| s.starts_with("Rectangle 1")), "{text:?}");
+        assert!(
+            !text.iter().any(|(s, _)| s.starts_with("Rectangle 1")),
+            "{text:?}"
+        );
 
         // Clearing search restores prior collapsed state
         set_query(&ctx, String::new());
         let (_, restored_text) = run(&ctx, &mut d, &mut sel, vec![], 0.3);
-        assert!(!restored_text.iter().any(|(s, _)| s.starts_with("Mounting hole A")), "clearing search restores collapsed state");
+        assert!(
+            !restored_text
+                .iter()
+                .any(|(s, _)| s.starts_with("Mounting hole A")),
+            "clearing search restores collapsed state"
+        );
     }
 
     #[test]
@@ -1339,17 +1756,35 @@ mod tests {
         let ctx = egui::Context::default();
         let mut sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         let mut t = 0.0;
-        for _ in 0..2 { t += 0.1; run(&ctx, &mut d, &mut sel, vec![], t); }
-        let changed = click(&ctx, &mut d, &mut sel, "Guides", &mut t, egui::Modifiers::NONE, false);
+        for _ in 0..2 {
+            t += 0.1;
+            run(&ctx, &mut d, &mut sel, vec![], t);
+        }
+        let changed = click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Guides",
+            &mut t,
+            egui::Modifiers::NONE,
+            false,
+        );
         assert!(changed);
         assert_eq!(d.active_layer, lay2);
-        assert_eq!(sel, [d.loops[0].id].into(), "object selection stays untouched");
+        assert_eq!(
+            sel,
+            [d.loops[0].id].into(),
+            "object selection stays untouched"
+        );
     }
 
     #[test]
     fn parts_show_with_their_instances_and_the_scissors_skip_one() {
         let mut d = shapes::blank_project().data;
-        d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0)];
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
+            shapes::new_circle([10.0, 10.0], 2.0, 0),
+        ];
         putiacnc_core::ids::normalize(&mut d);
         let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
         let a = putiacnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
@@ -1358,12 +1793,38 @@ mod tests {
         let mut sel = BTreeSet::new();
         let mut t = 0.0;
         let mut text = vec![];
-        for _ in 0..2 { t += 0.1; text = run(&ctx, &mut d, &mut sel, vec![], t).1; }
-        assert!(text.iter().any(|(s, _)| s.contains("Objects & Parts (2)")), "{text:?}");
-        assert!(text.iter().any(|(s, _)| s.starts_with("Bracket  Part · 2 instances")), "{text:?}");
-        click(&ctx, &mut d, &mut sel, "Bracket #2", &mut t, egui::Modifiers::NONE, false);
+        for _ in 0..2 {
+            t += 0.1;
+            text = run(&ctx, &mut d, &mut sel, vec![], t).1;
+        }
+        assert!(
+            text.iter().any(|(s, _)| s.contains("Objects & Parts (2)")),
+            "{text:?}"
+        );
+        assert!(
+            text.iter()
+                .any(|(s, _)| s.starts_with("Bracket  Part · 2 instances")),
+            "{text:?}"
+        );
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Bracket #2",
+            &mut t,
+            egui::Modifiers::NONE,
+            false,
+        );
         assert_eq!(sel, [b].into(), "an instance row selects the instance");
-        click(&ctx, &mut d, &mut sel, "Bracket  Part", &mut t, egui::Modifiers::NONE, false);
+        click(
+            &ctx,
+            &mut d,
+            &mut sel,
+            "Bracket  Part",
+            &mut t,
+            egui::Modifiers::NONE,
+            false,
+        );
         assert_eq!(sel, [a, b].into(), "the Part row selects every instance");
     }
 }

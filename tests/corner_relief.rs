@@ -12,8 +12,13 @@ fn blank_6mm(w: f64, h: f64, t: f64) -> (ProjectData, String) {
     d.stock.w = w;
     d.stock.h = h;
     d.stock.t = t;
-    let t6 = d.tools.iter().find(|t| (t.dia - 6.0).abs() < 0.01 && t.shape == "flat")
-        .expect("6 mm flat end mill").id.clone();
+    let t6 = d
+        .tools
+        .iter()
+        .find(|t| (t.dia - 6.0).abs() < 0.01 && t.shape == "flat")
+        .expect("6 mm flat end mill")
+        .id
+        .clone();
     (d, t6)
 }
 
@@ -25,10 +30,15 @@ fn pocket_40x20(corners: Option<&str>, ramp: bool) -> ProjectData {
     p.pass_depth = Some(2.0);
     p.ramp = ramp;
     p.corners = corners.map(str::to_string);
-    d.ops.push(Operation { name: String::new(), id: 1, p });
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 1,
+        p,
+    });
     d.oid = 1;
     d.act = 1;
-    d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+    d.loops
+        .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
     d
 }
 
@@ -65,14 +75,20 @@ fn pocket_40x20_dogbone_and_tbone_cut_all_four_corners_while_round_leaves_them_u
         let (_, sim_round) = run_sim(&pocket_40x20(None, ramp));
         for (pt, tag) in corner_probes_40x20() {
             let z = sim_z(&sim_round, pt[0], pt[1]);
-            assert!(z > -0.1, "ramp={ramp} Round {tag}: expected uncut corner, got z={z}");
+            assert!(
+                z > -0.1,
+                "ramp={ramp} Round {tag}: expected uncut corner, got z={z}"
+            );
         }
 
         // Dogbone cuts full depth 0.1 mm inside each corner along its bisector
         let (_, sim_dog) = run_sim(&pocket_40x20(Some("dogbone"), ramp));
         for (pt, tag) in corner_probes_40x20() {
             let z = sim_z(&sim_dog, pt[0], pt[1]);
-            assert!(z <= -3.95, "ramp={ramp} Dogbone {tag}: expected full depth (-4.0), got z={z}");
+            assert!(
+                z <= -3.95,
+                "ramp={ramp} Dogbone {tag}: expected full depth (-4.0), got z={z}"
+            );
         }
 
         // T-bone cuts full depth at each corner, notches into the longer 40 mm walls (y < 10, y > 30)
@@ -80,12 +96,21 @@ fn pocket_40x20_dogbone_and_tbone_cut_all_four_corners_while_round_leaves_them_u
         let (_, sim_tb) = run_sim(&pocket_40x20(Some("tbone"), ramp));
         for (pt, tag) in corner_probes_40x20() {
             let z = sim_z(&sim_tb, pt[0], pt[1]);
-            assert!(z <= -3.95, "ramp={ramp} TBone {tag}: expected full depth (-4.0), got z={z}");
+            assert!(
+                z <= -3.95,
+                "ramp={ramp} TBone {tag}: expected full depth (-4.0), got z={z}"
+            );
         }
         // Check notch entered the longer wall (y = 8.5, x = 13.0 is directly under the BL notch)
-        assert!(sim_z(&sim_tb, 13.0, 8.5) <= -3.95, "ramp={ramp} TBone should notch into the longer 40 mm wall");
+        assert!(
+            sim_z(&sim_tb, 13.0, 8.5) <= -3.95,
+            "ramp={ramp} TBone should notch into the longer 40 mm wall"
+        );
         // Check shorter 20 mm wall stayed intact outside x = 10 (at x = 9.2, y = 13.0)
-        assert!(sim_z(&sim_tb, 9.2, 13.0) > -0.1, "ramp={ramp} TBone must leave the shorter 20 mm wall untouched");
+        assert!(
+            sim_z(&sim_tb, 9.2, 13.0) > -0.1,
+            "ramp={ramp} TBone must leave the shorter 20 mm wall untouched"
+        );
     }
 }
 
@@ -97,15 +122,29 @@ fn pocket_with_finishing_pass_relieves_only_the_finishing_pass_and_cuts_corners_
         let (out, sim) = run_sim(&d);
         for (pt, tag) in corner_probes_40x20() {
             let z = sim_z(&sim, pt[0], pt[1]);
-            assert!(z <= -3.95, "{style} finishing pass {tag}: expected -4.0, got z={z}");
+            assert!(
+                z <= -3.95,
+                "{style} finishing pass {tag}: expected -4.0, got z={z}"
+            );
         }
         // Confirm roughing passes (before the finishing pass comment) stay strictly inside the oversize wall
-        let fin_idx = out.lines.iter().position(|l| l.contains("finishing pass")).expect("finishing pass comment");
+        let fin_idx = out
+            .lines
+            .iter()
+            .position(|l| l.contains("finishing pass"))
+            .expect("finishing pass comment");
         let rough_lines = &out.lines[..fin_idx];
         // The rough wall is offset by r + w_leave = 3.2 mm, so X must stay within [13.15, 46.85]
         for line in rough_lines.iter().filter(|l| l.starts_with("G1")) {
-            if let Some(x) = line.split_whitespace().find(|w| w.starts_with('X')).and_then(|w| w[1..].parse::<f64>().ok()) {
-                assert!((13.15..=46.85).contains(&x), "{style} rough pass must not cut relief: `{line}`");
+            if let Some(x) = line
+                .split_whitespace()
+                .find(|w| w.starts_with('X'))
+                .and_then(|w| w[1..].parse::<f64>().ok())
+            {
+                assert!(
+                    (13.15..=46.85).contains(&x),
+                    "{style} rough pass must not cut relief: `{line}`"
+                );
             }
         }
     }
@@ -124,12 +163,21 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
         p.tab_h = Some(2.0); // ztab = -2.0
         p.tab_w = Some(5.0);
         p.corners = Some(style.into());
-        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 1,
+            p,
+        });
         d.oid = 1;
         d.act = 1;
-        d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+        d.loops
+            .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
         // Place one manual tab right on the BL corner (10, 10) -> offset vertex (13, 13)
-        d.ops[0].p.tab_pts = Some(vec![TabPt { s: d.loops[0].id, u: 0.0, v: 0.0 }]);
+        d.ops[0].p.tab_pts = Some(vec![TabPt {
+            s: d.loops[0].id,
+            u: 0.0,
+            v: 0.0,
+        }]);
 
         let (_, sim) = run_sim(&d);
         let probes = corner_probes_40x20();
@@ -142,7 +190,10 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
         // Other three corners are away from the tab and cut to full depth (-4.0)
         for (pt, tag) in &probes[1..] {
             let z = sim_z(&sim, pt[0], pt[1]);
-            assert!(z <= -3.95, "{style} clear corner {tag} with tabs: expected -4.0, got z={z}");
+            assert!(
+                z <= -3.95,
+                "{style} clear corner {tag} with tabs: expected -4.0, got z={z}"
+            );
         }
     }
 }
@@ -157,24 +208,47 @@ fn outside_profile_relieves_concave_notch_corners_only() {
         p.pass_depth = Some(3.0);
         p.ramp = false;
         p.corners = Some(style.into());
-        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 1,
+            p,
+        });
         d.oid = 1;
         d.act = 1;
         // Rectangle [10, 10]..[70, 50] with a 20x15 concave notch cut into the top edge: (30, 35) and (50, 35)
         let part = shapes::new_poly(
-            &[[10.0, 10.0], [70.0, 10.0], [70.0, 50.0], [50.0, 50.0], [50.0, 35.0], [30.0, 35.0], [30.0, 50.0], [10.0, 50.0]],
+            &[
+                [10.0, 10.0],
+                [70.0, 10.0],
+                [70.0, 50.0],
+                [50.0, 50.0],
+                [50.0, 35.0],
+                [30.0, 35.0],
+                [30.0, 50.0],
+                [10.0, 50.0],
+            ],
             true,
             1,
-        ).unwrap();
+        )
+        .unwrap();
         d.loops.push(part);
 
         let (_, sim) = run_sim(&d);
         let eps = 0.1 / std::f64::consts::SQRT_2;
         // Both notch corners are relieved so the cell 0.1 mm inside the notch (cutter side) is cut to full depth
-        assert!(sim_z(&sim, 30.0 + eps, 35.0 + eps) <= -2.95, "{style}: left notch corner not relieved");
-        assert!(sim_z(&sim, 50.0 - eps, 35.0 + eps) <= -2.95, "{style}: right notch corner not relieved");
+        assert!(
+            sim_z(&sim, 30.0 + eps, 35.0 + eps) <= -2.95,
+            "{style}: left notch corner not relieved"
+        );
+        assert!(
+            sim_z(&sim, 50.0 - eps, 35.0 + eps) <= -2.95,
+            "{style}: right notch corner not relieved"
+        );
         // Convex outer corner (10, 10) must NOT be cut into the part interior
-        assert!(sim_z(&sim, 10.5, 10.5) > -0.1, "{style}: convex outer corner should stay intact");
+        assert!(
+            sim_z(&sim, 10.5, 10.5) > -0.1,
+            "{style}: convex outer corner should stay intact"
+        );
     }
 }
 
@@ -190,13 +264,21 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
         p.ramp = false;
         p.lead = Some(2.0);
         p.corners = Some("dogbone".into());
-        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 1,
+            p,
+        });
         d.oid = 1;
         d.act = 1;
-        d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+        d.loops
+            .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
         let (_, sim) = run_sim(&d);
         for (pt, tag) in corner_probes_40x20() {
-            assert!(sim_z(&sim, pt[0], pt[1]) <= -2.95, "lead+dogbone {tag} not relieved");
+            assert!(
+                sim_z(&sim, pt[0], pt[1]) <= -2.95,
+                "lead+dogbone {tag} not relieved"
+            );
         }
     }
 
@@ -206,19 +288,34 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
         d.ops[0].p.cslow = Some(50.0);
         let (out, sim) = run_sim(&d);
         for (pt, tag) in corner_probes_40x20() {
-            assert!(sim_z(&sim, pt[0], pt[1]) <= -3.95, "cslow+dogbone {tag} not relieved");
+            assert!(
+                sim_z(&sim, pt[0], pt[1]) <= -3.95,
+                "cslow+dogbone {tag} not relieved"
+            );
         }
         let tool = d.tools.iter().find(|t| t.id == d.ops[0].p.tool).unwrap();
         let slow_f = (tool.feed * 0.5).round() as i64;
         // A dogbone target for BL (10,10) is at (13 - 3*(sqrt(2)-1)/sqrt(2), ...) = (12.121, 12.121)
-        let relief_line = out.lines.iter().find(|l| l.contains("X12.121") && l.contains("Y12.121"))
+        let relief_line = out
+            .lines
+            .iter()
+            .find(|l| l.contains("X12.121") && l.contains("Y12.121"))
             .expect("expected dogbone relief line at (12.121, 12.121)");
         // Walk backwards or check current feed on the relief line
         let idx = out.lines.iter().position(|l| l == relief_line).unwrap();
-        let last_f = out.lines[..=idx].iter().rev()
-            .find_map(|l| l.split_whitespace().find(|w| w.starts_with('F')).and_then(|w| w[1..].parse::<f64>().ok()))
+        let last_f = out.lines[..=idx]
+            .iter()
+            .rev()
+            .find_map(|l| {
+                l.split_whitespace()
+                    .find(|w| w.starts_with('F'))
+                    .and_then(|w| w[1..].parse::<f64>().ok())
+            })
             .expect("feed before relief");
-        assert!((last_f - slow_f as f64).abs() < 1.0, "expected slowed feed {slow_f} on relief move, got {last_f}");
+        assert!(
+            (last_f - slow_f as f64).abs() < 1.0,
+            "expected slowed feed {slow_f} on relief move, got {last_f}"
+        );
     }
 
     // 3. Trochoidal pocket + dogbone: skin ring relieves all four corners
@@ -227,19 +324,27 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
         d.ops[0].p.troch = true;
         let (_, sim) = run_sim(&d);
         for (pt, tag) in corner_probes_40x20() {
-            assert!(sim_z(&sim, pt[0], pt[1]) <= -3.95, "troch+dogbone {tag} not relieved");
+            assert!(
+                sim_z(&sim, pt[0], pt[1]) <= -3.95,
+                "troch+dogbone {tag} not relieved"
+            );
         }
     }
 }
 
 #[test]
 fn non_applicable_operations_ignore_corners_setting() {
-    for kind in [putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::VCarve] {
+    for kind in [
+        putiacnc_core::opkind::OpKind::Online,
+        putiacnc_core::opkind::OpKind::Drill,
+        putiacnc_core::opkind::OpKind::VCarve,
+    ] {
         let mut d = shapes::blank_project().data;
         d.stock.w = 80.0;
         d.stock.h = 60.0;
         d.stock.t = 12.0;
-        d.loops.push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, 0));
+        d.loops
+            .push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, 0));
         putiacnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, kind);

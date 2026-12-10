@@ -12,11 +12,17 @@ use std::ops::Range;
 /// The lines written by the same event as `line`: the run of neighbouring lines that have its event in the source map (an event writes
 /// its lines together). A line with no event, or beyond the map, is a run of its own.
 pub fn event_lines(source: &[Option<usize>], line: usize) -> Range<usize> {
-    let Some(Some(e)) = source.get(line).copied() else { return line..line + 1 };
+    let Some(Some(e)) = source.get(line).copied() else {
+        return line..line + 1;
+    };
     let mut a = line;
-    while a > 0 && source[a - 1] == Some(e) { a -= 1; }
+    while a > 0 && source[a - 1] == Some(e) {
+        a -= 1;
+    }
     let mut b = line + 1;
-    while b < source.len() && source[b] == Some(e) { b += 1; }
+    while b < source.len() && source[b] == Some(e) {
+        b += 1;
+    }
     a..b
 }
 
@@ -28,7 +34,11 @@ pub fn step_for_line(source: &[Option<usize>], step_lines: &[usize], line: usize
 }
 
 /// The lines to highlight while the step at `step` is the current one: every line of the event its line belongs to.
-pub fn lines_for_step(source: &[Option<usize>], step_lines: &[usize], step: usize) -> Option<Range<usize>> {
+pub fn lines_for_step(
+    source: &[Option<usize>],
+    step_lines: &[usize],
+    step: usize,
+) -> Option<Range<usize>> {
     step_lines.get(step).map(|&l| event_lines(source, l))
 }
 
@@ -40,7 +50,11 @@ mod tests {
     use std::path::Path;
 
     fn project(rel: &str) -> ProjectData {
-        crate::load_project(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap()).unwrap().data
+        crate::load_project(
+            &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap(),
+        )
+        .unwrap()
+        .data
     }
 
     /// The output's source map against the post's own: as many entries as lines, the lines that have an event are exactly the lines the
@@ -49,22 +63,51 @@ mod tests {
         assert_eq!(out.source.len(), out.lines.len(), "one entry per line");
         let post = crate::post::for_machine(&data.machine_or_default()).unwrap();
         let m = data.machine_or_default();
-        let r = crate::post::Post::render(&*post, &out.program, &crate::post::PostCtx { machine: &m, props: &m.post_props, safe_z: data.job.safe }).unwrap();
+        let r = crate::post::Post::render(
+            &*post,
+            &out.program,
+            &crate::post::PostCtx {
+                machine: &m,
+                props: &m.post_props,
+                safe_z: data.job.safe,
+            },
+        )
+        .unwrap();
         assert_eq!(r.lines.len(), r.source.len());
         let strip = |l: &str| -> String {
-            if !out.numbered { return l.to_string(); }
+            if !out.numbered {
+                return l.to_string();
+            }
             let b = l.as_bytes();
             let d = b.iter().skip(1).take_while(|c| c.is_ascii_digit()).count();
-            if b.first() == Some(&b'N') && d > 0 { l[d + 2..].to_string() } else { l.to_string() }
+            if b.first() == Some(&b'N') && d > 0 {
+                l[d + 2..].to_string()
+            } else {
+                l.to_string()
+            }
         };
-        let mine: Vec<(String, Option<usize>)> = out.lines.iter().zip(&out.source).map(|(l, s)| (strip(l), *s)).collect();
-        let theirs: Vec<(String, Option<usize>)> = r.lines.iter().zip(&r.source).map(|(l, s)| (strip(l), *s)).collect();
+        let mine: Vec<(String, Option<usize>)> = out
+            .lines
+            .iter()
+            .zip(&out.source)
+            .map(|(l, s)| (strip(l), *s))
+            .collect();
+        let theirs: Vec<(String, Option<usize>)> = r
+            .lines
+            .iter()
+            .zip(&r.source)
+            .map(|(l, s)| (strip(l), *s))
+            .collect();
         // the post's lines are the output's, in order, with the same events; the output has only lines without an event besides them
         let mut j = 0;
         for (l, s) in &mine {
             // (a plug piece's file renames its stock comment in place: the same line of the same event, other words)
             let renamed = |post: &str| post.contains("Stock ") && l.contains("Plug piece ");
-            if j < theirs.len() && *s == theirs[j].1 && (*l == theirs[j].0 || renamed(&theirs[j].0)) { j += 1; continue; }
+            if j < theirs.len() && *s == theirs[j].1 && (*l == theirs[j].0 || renamed(&theirs[j].0))
+            {
+                j += 1;
+                continue;
+            }
             assert!(s.is_none(), "a line with an event the post did not write there: {l:?} {s:?} (next post line {:?})", theirs.get(j));
         }
         assert_eq!(j, theirs.len(), "every line of the post is in the output");
@@ -74,39 +117,77 @@ mod tests {
     fn the_source_map_follows_the_lines_after_the_header_a_split_and_a_plug_piece() {
         // numbered (the summary numbers its header and the program again)
         let mut d = project("tests/data/two_ops_toolchange.project.json");
-        d.machine.as_mut().unwrap().post_props.insert(crate::post::LINE_NUMBERS.into(), crate::post::PropValue::Bool(true));
+        d.machine.as_mut().unwrap().post_props.insert(
+            crate::post::LINE_NUMBERS.into(),
+            crate::post::PropValue::Bool(true),
+        );
         for units in [Units::Metric, Units::Imperial] {
             let parts = crate::pieces::generate_parts(&d, units).unwrap();
             let out = &parts[0].out;
-            assert!(out.numbered && out.lines[0].starts_with("N10 (Summary"), "{:?}", &out.lines[..2]);
+            assert!(
+                out.numbered && out.lines[0].starts_with("N10 (Summary"),
+                "{:?}",
+                &out.lines[..2]
+            );
             assert!(out.source[0].is_none() && out.source.iter().any(|s| s.is_some()));
             check_map(out, &d, units);
         }
         // split per tool and per operation: the file comments at the top and the "After this file" line have no event
         let d = project("tests/data/hardware_m0_aircut.project.json");
-        for mode in [crate::split::Split::PerTool, crate::split::Split::PerOperation] {
+        for mode in [
+            crate::split::Split::PerTool,
+            crate::split::Split::PerOperation,
+        ] {
             let files = crate::split::generate_files(&d, Units::Metric, mode).unwrap();
             assert!(files.len() > 1);
             for f in &files {
-                assert!(f.out.lines.iter().zip(&f.out.source).any(|(l, s)| l.starts_with("(File ") && s.is_none()), "{:?}", &f.out.lines[..12]);
+                assert!(
+                    f.out
+                        .lines
+                        .iter()
+                        .zip(&f.out.source)
+                        .any(|(l, s)| l.starts_with("(File ") && s.is_none()),
+                    "{:?}",
+                    &f.out.lines[..12]
+                );
                 check_map(&f.out, &d, Units::Metric);
             }
-            assert!(files[0].out.lines.iter().zip(&files[0].out.source).any(|(l, s)| l.starts_with("(After this file") && s.is_none()) || mode == crate::split::Split::PerTool);
+            assert!(
+                files[0]
+                    .out
+                    .lines
+                    .iter()
+                    .zip(&files[0].out.source)
+                    .any(|(l, s)| l.starts_with("(After this file") && s.is_none())
+                    || mode == crate::split::Split::PerTool
+            );
         }
         // a plug on a separate piece: its file renames the stock comment in place (no shift) and has its own header
         let mut f = crate::shapes::blank_project();
         let d = &mut f.data;
-        d.loops.push(crate::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        d.loops
+            .push(crate::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, crate::opkind::OpKind::Inlay).is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        let piece = crate::model::PlugPiece { t: 8.0, mat: "darkwood".into(), ..crate::pieces::default_piece(&d.stock) };
+        let piece = crate::model::PlugPiece {
+            t: 8.0,
+            mat: "darkwood".into(),
+            ..crate::pieces::default_piece(&d.stock)
+        };
         crate::shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
         let parts = crate::pieces::generate_parts(d, Units::Metric).unwrap();
         assert_eq!(parts.len(), 2);
-        for p in &parts { check_map(&p.out, d, Units::Metric); }
-        assert!(parts[1].out.lines.iter().zip(&parts[1].out.source).any(|(l, s)| l.contains("Plug piece") && s.is_some()));
+        for p in &parts {
+            check_map(&p.out, d, Units::Metric);
+        }
+        assert!(parts[1]
+            .out
+            .lines
+            .iter()
+            .zip(&parts[1].out.source)
+            .any(|(l, s)| l.contains("Plug piece") && s.is_some()));
     }
 
     #[test]
@@ -119,28 +200,52 @@ mod tests {
         let rp = crate::replay::replay(&out.lines, &d);
         let steps: Vec<usize> = rp.info.iter().map(|i| i.line).collect();
         assert!(!steps.is_empty());
-        let at = |t: &str| out.lines.iter().position(|l| l == t).unwrap_or_else(|| panic!("no line {t}"));
+        let at = |t: &str| {
+            out.lines
+                .iter()
+                .position(|l| l == t)
+                .unwrap_or_else(|| panic!("no line {t}"))
+        };
         // the tool change is one event of two lines: a click on either goes to the same place, before the spindle starts
         let (m6, g43) = (at("M06T11"), at("G43H11"));
         assert_eq!(event_lines(&out.source, g43), m6..g43 + 1);
-        assert_eq!(step_for_line(&out.source, &steps, g43), step_for_line(&out.source, &steps, m6));
+        assert_eq!(
+            step_for_line(&out.source, &steps, g43),
+            step_for_line(&out.source, &steps, m6)
+        );
         let s = step_for_line(&out.source, &steps, m6);
         assert_eq!(out.lines[steps[s]], "S14000M03");
         // a modal move without a G is its own event and its own step
-        let modal = out.lines.iter().position(|l| l.starts_with('X') || l.starts_with('Y')).expect("a line without a motion code");
+        let modal = out
+            .lines
+            .iter()
+            .position(|l| l.starts_with('X') || l.starts_with('Y'))
+            .expect("a line without a motion code");
         let s = step_for_line(&out.source, &steps, modal);
         assert_eq!(steps[s], modal, "{}", out.lines[modal]);
-        assert_eq!(lines_for_step(&out.source, &steps, s), Some(modal..modal + 1));
+        assert_eq!(
+            lines_for_step(&out.source, &steps, s),
+            Some(modal..modal + 1)
+        );
         // every step's highlight holds its own line, and a click on any highlighted line comes back to the first step of that event
         for (i, &l) in steps.iter().enumerate() {
             let r = lines_for_step(&out.source, &steps, i).unwrap();
             assert!(r.contains(&l));
             let back = step_for_line(&out.source, &steps, l);
-            assert!(back <= i && steps[back] >= r.start, "step {i} line {l}: back to {back}");
+            assert!(
+                back <= i && steps[back] >= r.start,
+                "step {i} line {l}: back to {back}"
+            );
         }
         // the header written by VCarve's on_open is one event: G0 G28 G91 ... G21
         let open = event_lines(&out.source, 0);
-        assert_eq!((out.lines[open.start].as_str(), out.lines[open.end - 1].as_str()), ("G0 G28 G91 F5000", "G21"));
+        assert_eq!(
+            (
+                out.lines[open.start].as_str(),
+                out.lines[open.end - 1].as_str()
+            ),
+            ("G0 G28 G91 F5000", "G21")
+        );
     }
 
     #[test]
@@ -152,7 +257,11 @@ mod tests {
         assert_eq!(event_lines(&source, 99), 99..100);
         let steps = [2, 3, 4, 6];
         assert_eq!(step_for_line(&source, &steps, 0), 0);
-        assert_eq!(step_for_line(&source, &steps, 3), 0, "the event's first step");
+        assert_eq!(
+            step_for_line(&source, &steps, 3),
+            0,
+            "the event's first step"
+        );
         assert_eq!(step_for_line(&source, &steps, 5), 3);
         assert_eq!(step_for_line(&source, &steps, 6), 3);
         assert_eq!(lines_for_step(&source, &steps, 1), Some(2..4));

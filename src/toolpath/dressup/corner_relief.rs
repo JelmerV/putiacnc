@@ -1,9 +1,9 @@
 //! Corner relief dressup (dogbone and T-bone) for inside corners on Profile and Pocket wall cuts.
 //!
 //! Reads only [`Role`] and cutter geometry — never operation kinds, `Em`, `Event`, or `post`.
-use crate::clip::{self, Path};
 use super::super::geom::S;
 use super::Role;
+use crate::clip::{self, Path};
 
 /// Corner relief style applied to sharp inside corners on wall cuts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +47,12 @@ pub(in crate::toolpath) struct DesignCorner {
 pub(in crate::toolpath) fn cut_side(role: Role) -> Option<bool> {
     match role {
         Role::Profile { inside } => Some(inside),
-        Role::Finish | Role::PocketRing { gen: 0, loops: false, .. } => Some(true),
+        Role::Finish
+        | Role::PocketRing {
+            gen: 0,
+            loops: false,
+            ..
+        } => Some(true),
         _ => None,
     }
 }
@@ -85,14 +90,25 @@ pub(in crate::toolpath) fn tbone_len(v: [f64; 2], p: [f64; 2], d: [f64; 2], r: f
 /// Finds all sharp inside corners of `region` on the side the cutter works on (`cut_inside`: `true`
 /// for pockets and inside profiles, `false` for outside profiles / notches), using the same angle
 /// limits and orientation rule as `crate::joints`.
-pub(in crate::toolpath) fn find_design_corners(region: &[Path], cut_inside: bool) -> Vec<DesignCorner> {
-    if region.is_empty() { return Vec::new(); }
-    let big = region.iter().map(|p| clip::area(p)).fold(0.0_f64, |m, a| if a.abs() > m.abs() { a } else { m });
+pub(in crate::toolpath) fn find_design_corners(
+    region: &[Path],
+    cut_inside: bool,
+) -> Vec<DesignCorner> {
+    if region.is_empty() {
+        return Vec::new();
+    }
+    let big =
+        region
+            .iter()
+            .map(|p| clip::area(p))
+            .fold(0.0_f64, |m, a| if a.abs() > m.abs() { a } else { m });
     let left_is_region = big > 0.0;
     let mut out = Vec::new();
     for path in region {
         let n = path.len();
-        if n < 3 { continue; }
+        if n < 3 {
+            continue;
+        }
         let pt = |i: usize| {
             let q = path[i % n];
             [q[0] as f64 / S, q[1] as f64 / S]
@@ -101,39 +117,70 @@ pub(in crate::toolpath) fn find_design_corners(region: &[Path], cut_inside: bool
             let (a, p, b) = (pt(i + n - 1), pt(i), pt(i + 1));
             let (va, vb) = ([a[0] - p[0], a[1] - p[1]], [b[0] - p[0], b[1] - p[1]]);
             let (da0, db0) = (va[0].hypot(va[1]), vb[0].hypot(vb[1]));
-            if da0 < 0.05 || db0 < 0.05 { continue; }
+            if da0 < 0.05 || db0 < 0.05 {
+                continue;
+            }
             let (ua, ub) = ([va[0] / da0, va[1] / da0], [vb[0] / db0, vb[1] / db0]);
             let theta = (ua[0] * ub[0] + ua[1] * ub[1]).clamp(-1.0, 1.0).acos();
             let psi = theta.to_degrees();
-            if !(MIN_ANGLE..=MAX_ANGLE).contains(&psi) { continue; }
+            if !(MIN_ANGLE..=MAX_ANGLE).contains(&psi) {
+                continue;
+            }
             let turn = (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
             let towards_region = (turn > 0.0) == left_is_region;
-            if cut_inside != towards_region { continue; }
+            if cut_inside != towards_region {
+                continue;
+            }
             let bis = [ua[0] + ub[0], ua[1] + ub[1]];
             let bl = bis[0].hypot(bis[1]);
-            if bl < 1e-9 { continue; }
+            if bl < 1e-9 {
+                continue;
+            }
             let u = [bis[0] / bl, bis[1] / bl];
             // Walk past any collinear intermediate nodes so T-bone compares full wall lengths.
             let da = straight_run(n, i, false, ua, &pt);
             let db = straight_run(n, i, true, ub, &pt);
-            out.push(DesignCorner { p, ua, ub, da, db, theta, u });
+            out.push(DesignCorner {
+                p,
+                ua,
+                ub,
+                da,
+                db,
+                theta,
+                u,
+            });
         }
     }
     out
 }
 
 /// Total straight-wall length starting at vertex `i` in direction `dir` (step +1 if `forward`, -1 otherwise).
-fn straight_run(n: usize, i: usize, forward: bool, dir: [f64; 2], pt: &impl Fn(usize) -> [f64; 2]) -> f64 {
+fn straight_run(
+    n: usize,
+    i: usize,
+    forward: bool,
+    dir: [f64; 2],
+    pt: &impl Fn(usize) -> [f64; 2],
+) -> f64 {
     let mut len = 0.0;
     let mut cur = i;
     for _ in 0..n {
-        let nxt = if forward { (cur + 1) % n } else { (cur + n - 1) % n };
+        let nxt = if forward {
+            (cur + 1) % n
+        } else {
+            (cur + n - 1) % n
+        };
         let (a, b) = (pt(cur), pt(nxt));
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = dx.hypot(dy);
-        if l < 1e-9 { cur = nxt; continue; }
+        if l < 1e-9 {
+            cur = nxt;
+            continue;
+        }
         let dot = (dx * dir[0] + dy * dir[1]) / l;
-        if dot < 0.9995 { break; }
+        if dot < 0.9995 {
+            break;
+        }
         len += l;
         cur = nxt;
     }
@@ -168,10 +215,14 @@ pub(in crate::toolpath) fn match_reliefs(
             }
         }
         let Some((idx, _)) = best else { continue };
-        if out[idx].is_some() { continue; }
+        if out[idx].is_some() {
+            continue;
+        }
         let v = pts[idx];
         // Skip if the toolpath vertex already reaches within cutter radius `r` of the corner.
-        if (v[0] - c.p[0]).hypot(v[1] - c.p[1]) <= r + 1e-3 { continue; }
+        if (v[0] - c.p[0]).hypot(v[1] - c.p[1]) <= r + 1e-3 {
+            continue;
+        }
         let q = match style {
             CornerRelief::Dogbone => {
                 let l = dogbone_len(c.theta, r);
@@ -225,16 +276,30 @@ mod tests {
             let u = [bis[0] / bl, bis[1] / bl];
             let far = r / (theta / 2.0).sin();
             let v = [p[0] + u[0] * far, p[1] + u[1] * far];
-            let corner = DesignCorner { p, ua, ub, da: 40.0, db: 20.0, theta, u };
+            let corner = DesignCorner {
+                p,
+                ua,
+                ub,
+                da: 40.0,
+                db: 20.0,
+                theta,
+                u,
+            };
             let d = tbone_dir(&corner);
             // Notch goes into the longer wall A, so the cutter backs along -ub (parallel to shorter wall B)
             assert!((d[0] + ub[0]).abs() < 1e-12 && (d[1] + ub[1]).abs() < 1e-12);
             let t = tbone_len(v, p, d, r);
             let expect_t = r / (theta / 2.0).tan();
-            assert!((t - expect_t).abs() < 1e-9, "{deg} deg: t={t}, expect={expect_t}");
+            assert!(
+                (t - expect_t).abs() < 1e-9,
+                "{deg} deg: t={t}, expect={expect_t}"
+            );
             let q = [v[0] + d[0] * t, v[1] + d[1] * t];
             let dist = (q[0] - p[0]).hypot(q[1] - p[1]);
-            assert!((dist - r).abs() < 1e-9, "{deg} deg: |q - P| = {dist}, expected {r}");
+            assert!(
+                (dist - r).abs() < 1e-9,
+                "{deg} deg: |q - P| = {dist}, expected {r}"
+            );
         }
 
         // Swapping lengths so wall B is longer flips the direction to -ua (notch into wall B)
@@ -255,16 +320,39 @@ mod tests {
         // A rectangle with corner radius >= cutter radius has no sharp inside corners.
         let rounded = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 4.0, 1);
         let reg = clip::simplify_even_odd(&[rounded.path()]);
-        assert!(find_design_corners(&reg, true).is_empty(), "filleted rectangle should have 0 sharp corners");
+        assert!(
+            find_design_corners(&reg, true).is_empty(),
+            "filleted rectangle should have 0 sharp corners"
+        );
 
         // A plain rectangle cut on the outside has 0 concave notches (only 4 convex corners).
         let rect = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 1);
         let reg = clip::simplify_even_odd(&[rect.path()]);
-        assert_eq!(find_design_corners(&reg, true).len(), 4, "pocket/inside finds 4 corners");
-        assert_eq!(find_design_corners(&reg, false).len(), 0, "outside finds 0 notches on plain rectangle");
+        assert_eq!(
+            find_design_corners(&reg, true).len(),
+            4,
+            "pocket/inside finds 4 corners"
+        );
+        assert_eq!(
+            find_design_corners(&reg, false).len(),
+            0,
+            "outside finds 0 notches on plain rectangle"
+        );
 
         // An L-shaped part cut on the outside has exactly 1 concave notch corner.
-        let lshape = shapes::new_poly(&[[0.0, 0.0], [40.0, 0.0], [40.0, 10.0], [20.0, 10.0], [20.0, 30.0], [0.0, 30.0]], true, 1).unwrap();
+        let lshape = shapes::new_poly(
+            &[
+                [0.0, 0.0],
+                [40.0, 0.0],
+                [40.0, 10.0],
+                [20.0, 10.0],
+                [20.0, 30.0],
+                [0.0, 30.0],
+            ],
+            true,
+            1,
+        )
+        .unwrap();
         let reg = clip::simplify_even_odd(&[lshape.path()]);
         let notches = find_design_corners(&reg, false);
         assert_eq!(notches.len(), 1, "L-shape has 1 outside notch");
@@ -276,10 +364,42 @@ mod tests {
         assert_eq!(cut_side(Role::Profile { inside: false }), Some(false));
         assert_eq!(cut_side(Role::Profile { inside: true }), Some(true));
         assert_eq!(cut_side(Role::Finish), Some(true));
-        assert_eq!(cut_side(Role::PocketRing { gen: 0, entry: false, skin: false, loops: false }), Some(true));
-        assert_eq!(cut_side(Role::PocketRing { gen: 0, entry: false, skin: true, loops: false }), Some(true));
-        assert_eq!(cut_side(Role::PocketRing { gen: 1, entry: true, skin: false, loops: true }), None);
-        assert_eq!(cut_side(Role::PocketRing { gen: 1, entry: false, skin: false, loops: false }), None);
+        assert_eq!(
+            cut_side(Role::PocketRing {
+                gen: 0,
+                entry: false,
+                skin: false,
+                loops: false
+            }),
+            Some(true)
+        );
+        assert_eq!(
+            cut_side(Role::PocketRing {
+                gen: 0,
+                entry: false,
+                skin: true,
+                loops: false
+            }),
+            Some(true)
+        );
+        assert_eq!(
+            cut_side(Role::PocketRing {
+                gen: 1,
+                entry: true,
+                skin: false,
+                loops: true
+            }),
+            None
+        );
+        assert_eq!(
+            cut_side(Role::PocketRing {
+                gen: 1,
+                entry: false,
+                skin: false,
+                loops: false
+            }),
+            None
+        );
         assert_eq!(cut_side(Role::Line), None);
         assert_eq!(cut_side(Role::Other), None);
     }

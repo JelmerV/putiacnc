@@ -2,40 +2,86 @@
 //! whether it loads, its settings, its tool rack by tool name), and, when the list has a machine with the same id, whether to replace it
 //! or add the file's as a new machine. Reading and importing are the core's (`machines::preview_import`, `Store::import`,
 //! `Store::import_replacing`); a post that does not load is imported as it is and the machine is marked in the list.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use crate::app::App;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use putiacnc_core::machines::{self as machs, ImportPreview};
 
 /// A machine file read and waiting for the person's answer.
 #[derive(Debug, Clone)]
-pub struct Pending { pub path: std::path::PathBuf, pub bytes: Vec<u8>, pub preview: ImportPreview }
+pub struct Pending {
+    pub path: std::path::PathBuf,
+    pub bytes: Vec<u8>,
+    pub preview: ImportPreview,
+}
 
 impl App {
     /// Reads a `.putiamachine` for the import window (nothing is imported yet).
     pub fn read_mach_import(&mut self, path: std::path::PathBuf) {
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| machs::preview_import(&b, &self.libs.machines).map(|p| (b, p))) {
-            Ok((bytes, preview)) => self.libs.mach_import = Some(Pending { path, bytes, preview }),
-            Err(e) => { self.libs.mach_msg = e.clone(); self.say(crate::app::Level::Error, tr_f("Could not import {file}: {e}", &[("file", &path.display()), ("e", &e)])); }
+        match std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| machs::preview_import(&b, &self.libs.machines).map(|p| (b, p)))
+        {
+            Ok((bytes, preview)) => {
+                self.libs.mach_import = Some(Pending {
+                    path,
+                    bytes,
+                    preview,
+                })
+            }
+            Err(e) => {
+                self.libs.mach_msg = e.clone();
+                self.say(
+                    crate::app::Level::Error,
+                    tr_f(
+                        "Could not import {file}: {e}",
+                        &[("file", &path.display()), ("e", &e)],
+                    ),
+                );
+            }
         }
     }
 
     /// Imports the file of the import window: in place of the machine with the same id (`replace`), or as a machine of its own.
     pub fn import_pending_machine(&mut self, replace: bool) {
-        let Some(p) = self.libs.mach_import.take() else { return };
-        let stem = p.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let r = if replace { self.libs.mach_store.import_replacing(&mut self.libs.machines, &p.bytes, &stem) } else { self.libs.mach_store.import(&mut self.libs.machines, &p.bytes, &stem) };
+        let Some(p) = self.libs.mach_import.take() else {
+            return;
+        };
+        let stem = p
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let r = if replace {
+            self.libs
+                .mach_store
+                .import_replacing(&mut self.libs.machines, &p.bytes, &stem)
+        } else {
+            self.libs
+                .mach_store
+                .import(&mut self.libs.machines, &p.bytes, &stem)
+        };
         match r {
             Ok(i) => {
                 self.libs.mach_sel = i.id.clone();
-                self.libs.mach_msg = std::iter::once(tr_n(1, "Imported {n} machine.", "Imported {n} machines.")).chain(i.notes).collect::<Vec<_>>().join(" ");
+                self.libs.mach_msg =
+                    std::iter::once(tr_n(1, "Imported {n} machine.", "Imported {n} machines."))
+                        .chain(i.notes)
+                        .collect::<Vec<_>>()
+                        .join(" ");
                 self.libs.machines_dirty = true;
                 // a machine replaced under the project: the project takes the imported one
-                if replace { self.libs.kept_post = None; self.machine_edited(); }
+                if replace {
+                    self.libs.kept_post = None;
+                    self.machine_edited();
+                }
                 self.ui.win.machines = true;
                 self.libs.mach_tab = crate::machmgr::MachTab::Post;
             }
-            Err(e) => { self.libs.mach_msg = e.clone(); self.say(crate::app::Level::Error, e); }
+            Err(e) => {
+                self.libs.mach_msg = e.clone();
+                self.say(crate::app::Level::Error, e);
+            }
         }
     }
 }
@@ -115,6 +161,8 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
         });
         ui.add_space(4.0);
     }));
-    if go.is_none() && (cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape))) { libs.mach_import = None; }
+    if go.is_none() && (cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
+        libs.mach_import = None;
+    }
     go
 }

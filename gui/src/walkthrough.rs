@@ -8,7 +8,9 @@ use putiacnc_core::machines::{self as machs, Store};
 use putiacnc_core::post::{props, PropValue};
 use std::path::{Path, PathBuf};
 
-fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
 
 /// A few frames of the whole window, as the person would see them (panics and egui's own checks would show here).
 /// The tool library is never written: the tests of this process share one config folder, and a project's own tools merged into
@@ -16,7 +18,11 @@ fn root() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }
 fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
     for i in 0..n {
         a.libs.libs_dirty = false;
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500.0, 1000.0))), time: Some(0.1 * (i + 1) as f64), ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1500.0, 1000.0))),
+            time: Some(0.1 * (i + 1) as f64),
+            ..Default::default()
+        };
         let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
     }
 }
@@ -28,14 +34,33 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
 fn putia_gcode() -> PathBuf {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
-        .args(["build", "--workspace", "--bin", "putia-gcode", "--message-format=json"])
-        .current_dir(root()).output().unwrap();
-    assert!(out.status.success(), "could not build putia-gcode: {}", String::from_utf8_lossy(&out.stderr));
-    String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .args([
+            "build",
+            "--workspace",
+            "--bin",
+            "putia-gcode",
+            "--message-format=json",
+        ])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "could not build putia-gcode: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find_map(|artifact| {
-            if artifact["reason"] != "compiler-artifact" || artifact["target"]["name"] != "putia-gcode" { return None; }
+            if artifact["reason"] != "compiler-artifact"
+                || artifact["target"]["name"] != "putia-gcode"
+            {
+                return None;
+            }
             artifact["executable"].as_str().map(PathBuf::from)
-        }).expect("Cargo did not report the putia-gcode executable")
+        })
+        .expect("Cargo did not report the putia-gcode executable")
 }
 
 #[test]
@@ -53,22 +78,57 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
 
     // 1. File → Import machine…: the .putiamachine of examples/machines/tx35; the window shows what it holds, then Import
     let file = tmp.join("tx35.putiamachine");
-    std::fs::write(&file, machs::export_folder(&root().join("examples/machines/tx35")).unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        machs::export_folder(&root().join("examples/machines/tx35")).unwrap(),
+    )
+    .unwrap();
     a.finish_dialog(DlgKind::MachImport, file);
-    let p = a.libs.mach_import.as_ref().expect("the import window").preview.clone();
-    assert_eq!((p.name.as_str(), p.post_name.as_deref(), p.post_error.as_ref(), p.same_id.as_ref(), p.rack.len()), ("TX-35 ATC", Some("TX-35 ATC"), None, None, 2));
+    let p = a
+        .libs
+        .mach_import
+        .as_ref()
+        .expect("the import window")
+        .preview
+        .clone();
+    assert_eq!(
+        (
+            p.name.as_str(),
+            p.post_name.as_deref(),
+            p.post_error.as_ref(),
+            p.same_id.as_ref(),
+            p.rack.len()
+        ),
+        ("TX-35 ATC", Some("TX-35 ATC"), None, None, 2)
+    );
     frames(&mut a, &ctx, 3);
     a.import_pending_machine(false);
     assert!(a.libs.mach_import.is_none() && a.ui.win.machines);
     assert_eq!(a.libs.mach_sel, "tx35");
-    let folder = a.libs.mach_store.folder_of("tx35").expect("installed in its folder");
+    let folder = a
+        .libs
+        .mach_store
+        .folder_of("tx35")
+        .expect("installed in its folder");
     assert!(folder.join("post.toml").is_file() && folder.join("machine.json").is_file());
     frames(&mut a, &ctx, 3);
 
     // 2. the comparison project: its machine is the installed TX-35 (the same post: no question)
-    a.open(root().join("tests/data/tx35_two_tools.project.json").to_str().unwrap());
-    assert!(a.libs.post_question.is_none(), "{:?}", a.libs.post_question.as_ref().map(|q| &q.diff));
-    assert_eq!(a.doc.data().machine.as_ref().map(|m| m.id.as_str()), Some("tx35"));
+    a.open(
+        root()
+            .join("tests/data/tx35_two_tools.project.json")
+            .to_str()
+            .unwrap(),
+    );
+    assert!(
+        a.libs.post_question.is_none(),
+        "{:?}",
+        a.libs.post_question.as_ref().map(|q| &q.diff)
+    );
+    assert_eq!(
+        a.doc.data().machine.as_ref().map(|m| m.id.as_str()),
+        Some("tx35")
+    );
 
     // 3. the Tool rack tab: emptied, then two slots added and their tools picked from the library by name (the rack stores ids)
     a.libs.mach_sel = "tx35".into();
@@ -79,37 +139,94 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     // the library may have several tools of one name: the picker offers the job's own first, and those are the ones picked
     let lib = a.libs.tool_libs.current().tools.clone();
     let used: Vec<String> = a.doc.data().ops.iter().map(|o| o.p.tool.clone()).collect();
-    let id_of = |name: &str| lib.iter().find(|t| t.name == name && used.contains(&t.id)).map(|t| t.id.clone()).unwrap_or_else(|| panic!("no {name} of the job in the library"));
+    let id_of = |name: &str| {
+        lib.iter()
+            .find(|t| t.name == name && used.contains(&t.id))
+            .map(|t| t.id.clone())
+            .unwrap_or_else(|| panic!("no {name} of the job in the library"))
+    };
     for (name, slot) in [("6 mm flat end mill", 11u16), ("3 mm flat end mill", 10)] {
         let m = a.libs.machines.get_mut("tx35").unwrap();
         let n = putiacnc_core::toolnum::free_slot(&m.tool_table);
-        m.tool_table.push(putiacnc_core::model::ToolSlot { tool_id: id_of(name), number: n, length_offset: None });
+        m.tool_table.push(putiacnc_core::model::ToolSlot {
+            tool_id: id_of(name),
+            number: n,
+            length_offset: None,
+        });
         m.tool_table.last_mut().unwrap().number = slot;
         a.machine_edited();
     }
-    assert!(putiacnc_core::toolnum::rack_problems(&a.libs.machines.get("tx35").unwrap().tool_table, &lib).iter().all(|p| p.is_empty()));
-    assert_eq!(a.doc.data().machine.as_ref().unwrap().tool_table.iter().map(|s| s.number).collect::<Vec<_>>(), vec![11, 10], "the project's copy has the rack");
+    assert!(putiacnc_core::toolnum::rack_problems(
+        &a.libs.machines.get("tx35").unwrap().tool_table,
+        &lib
+    )
+    .iter()
+    .all(|p| p.is_empty()));
+    assert_eq!(
+        a.doc
+            .data()
+            .machine
+            .as_ref()
+            .unwrap()
+            .tool_table
+            .iter()
+            .map(|s| s.number)
+            .collect::<Vec<_>>(),
+        vec![11, 10],
+        "the project's copy has the rack"
+    );
     frames(&mut a, &ctx, 2);
 
     // 4. the Post tab: park_z typed as 31.5 (the form reads the field and checks it as the export does)
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     {
         let post = putiacnc_core::post::for_machine(a.libs.machines.get("tx35").unwrap()).unwrap();
-        let def = putiacnc_core::post::Post::properties(&*post).iter().find(|d| d.key == "park_z").unwrap().clone();
-        assert!(props::parse_input(&def, "high", 1.0).and_then(|v| post.check_prop("park_z", &v)).is_err(), "a wrong value is not saved");
-        let v = props::parse_input(&def, "31.5", 1.0).and_then(|v| post.check_prop("park_z", &v)).unwrap();
+        let def = putiacnc_core::post::Post::properties(&*post)
+            .iter()
+            .find(|d| d.key == "park_z")
+            .unwrap()
+            .clone();
+        assert!(
+            props::parse_input(&def, "high", 1.0)
+                .and_then(|v| post.check_prop("park_z", &v))
+                .is_err(),
+            "a wrong value is not saved"
+        );
+        let v = props::parse_input(&def, "31.5", 1.0)
+            .and_then(|v| post.check_prop("park_z", &v))
+            .unwrap();
         machs::set_prop(a.libs.machines.get_mut("tx35").unwrap(), "park_z", v);
     }
     a.machine_edited();
-    assert_eq!(a.doc.data().machine.as_ref().unwrap().post_props.get("park_z"), Some(&PropValue::Number(31.5)));
+    assert_eq!(
+        a.doc
+            .data()
+            .machine
+            .as_ref()
+            .unwrap()
+            .post_props
+            .get("park_z"),
+        Some(&PropValue::Number(31.5))
+    );
     frames(&mut a, &ctx, 2);
 
     // 5. Test post: the window, and the report it shows (the --check-post report of the same machine)
     a.ui.win.test_post = true;
     frames(&mut a, &ctx, 3);
     assert!(a.ui.win.test_post);
-    let r = putiacnc_core::post::check::check_machine(a.libs.machines.get("tx35").unwrap(), &folder.display().to_string(), putiacnc_core::Units::Metric).unwrap();
-    assert!(r.summary.iter().any(|l| l.starts_with("property park_z = 29.52, the machine's: 31.5")), "{:?}", r.summary);
+    let r = putiacnc_core::post::check::check_machine(
+        a.libs.machines.get("tx35").unwrap(),
+        &folder.display().to_string(),
+        putiacnc_core::Units::Metric,
+    )
+    .unwrap();
+    assert!(
+        r.summary
+            .iter()
+            .any(|l| l.starts_with("property park_z = 29.52, the machine's: 31.5")),
+        "{:?}",
+        r.summary
+    );
     assert!(r.program.iter().any(|l| l == "G43H1"), "{:?}", r.program);
     a.ui.win.test_post = false;
     a.ui.win.machines = false;
@@ -123,18 +240,44 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     a.ui.export_split = putiacnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
     a.finish_dialog(DlgKind::ExportGcode, gui.clone());
-    for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
+    for _ in 0..200 {
+        if !a.poll_export() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let got = std::fs::read(&gui).expect("the app wrote the file");
 
     // 7. putia-gcode with the installed folder: the same bytes
     let cli = tmp.join("cli.nc");
-    let out = std::process::Command::new(putia_gcode()).arg(root().join("tests/data/tx35_two_tools.project.json")).arg("--machine").arg(&folder).arg("-o").arg(&cli).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new(putia_gcode())
+        .arg(root().join("tests/data/tx35_two_tools.project.json"))
+        .arg("--machine")
+        .arg(&folder)
+        .arg("-o")
+        .arg(&cli)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let want = std::fs::read(&cli).unwrap();
     assert_eq!(got, want, "the app's file and putia-gcode's differ");
     let text = String::from_utf8(got).unwrap();
-    assert_eq!(text.matches("\r\n").count(), text.matches('\n').count(), "CR LF after every line");
-    assert!(text.ends_with("\r\n") && text.contains("M06T11\r\nG43H11\r\n") && text.contains("G0Z31.500\r\nG0X0.000Y0.000\r\nM30\r\n"), "{}", &text[text.len().saturating_sub(120)..]);
+    assert_eq!(
+        text.matches("\r\n").count(),
+        text.matches('\n').count(),
+        "CR LF after every line"
+    );
+    assert!(
+        text.ends_with("\r\n")
+            && text.contains("M06T11\r\nG43H11\r\n")
+            && text.contains("G0Z31.500\r\nG0X0.000Y0.000\r\nM30\r\n"),
+        "{}",
+        &text[text.len().saturating_sub(120)..]
+    );
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -145,7 +288,12 @@ fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
     assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
     a.ui.export_split = putiacnc_core::split::Split::One;
     a.finish_dialog(DlgKind::ExportGcode, path.to_path_buf());
-    for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(10)); }
+    for _ in 0..200 {
+        if !a.poll_export() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     std::fs::read(path).expect("the app wrote the file")
 }
 
@@ -153,12 +301,18 @@ fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
 fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_shapes() {
     use crate::app::Step;
     use std::collections::BTreeSet;
-    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
+    let tmp =
+        std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let ctx = egui::Context::default();
     let mut a = App::new(None);
-    a.open(root().join("tests/data/two_ops_toolchange.project.json").to_str().unwrap());
+    a.open(
+        root()
+            .join("tests/data/two_ops_toolchange.project.json")
+            .to_str()
+            .unwrap(),
+    );
     a.ui.step = Step::Design;
     frames(&mut a, &ctx, 2);
     let shapes = a.doc.data().loops.len();
@@ -188,13 +342,20 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     frames(&mut a, &ctx, 2);
     a.finish_part_edit();
     assert!(!a.part_editing());
-    assert_eq!(a.doc.history().undo.last().and_then(|s| s.label.clone()), Some(format!("Edit part {}", a.doc.data().parts[0].name)));
+    assert_eq!(
+        a.doc.history().undo.last().and_then(|s| s.label.clone()),
+        Some(format!("Edit part {}", a.doc.data().parts[0].name))
+    );
     frames(&mut a, &ctx, 2);
 
     // 4. Skip cutting on the copy: it is left out of the cut, then put back
     a.doc.set_selection(BTreeSet::from([second]));
     a.toggle_skip_selection();
-    assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), shapes, "only the first instance is cut");
+    assert_eq!(
+        putiacnc_core::expand::cutting(a.doc.data()).loops.len(),
+        shapes,
+        "only the first instance is cut"
+    );
     frames(&mut a, &ctx, 2);
     a.toggle_skip_selection();
 
@@ -202,7 +363,10 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     a.finish_dialog(DlgKind::SaveAs, tmp.join("parts"));
     let mut b = App::new(None);
     b.open(tmp.join("parts.putia").to_str().unwrap());
-    assert_eq!((b.doc.data().parts.len(), b.doc.data().instances.len()), (1, 2));
+    assert_eq!(
+        (b.doc.data().parts.len(), b.doc.data().instances.len()),
+        (1, 2)
+    );
     assert_eq!(b.doc.data().parts, a.doc.data().parts);
 
     // 6. the exported G-code is, byte for byte, the G-code of the same instances broken into plain shapes
@@ -219,7 +383,10 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     frames(&mut a, &ctx, 2);
     let plain = export_bytes(&mut a, &tmp.join("plain.nc"));
     assert!(!with_parts.is_empty());
-    assert_eq!(String::from_utf8_lossy(&with_parts), String::from_utf8_lossy(&plain));
+    assert_eq!(
+        String::from_utf8_lossy(&with_parts),
+        String::from_utf8_lossy(&plain)
+    );
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
@@ -230,24 +397,47 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     use std::collections::BTreeSet;
     let ctx = egui::Context::default();
     let mut a = App::new(None);
-    a.open(root().join("tests/data/parts.project.json").to_str().unwrap());
+    a.open(
+        root()
+            .join("tests/data/parts.project.json")
+            .to_str()
+            .unwrap(),
+    );
     a.ui.step = Step::Operations;
     frames(&mut a, &ctx, 2);
-    let generate = |a: &mut App| { a.start_generation(); a.finish_generation(); a.tp.state.output.clone().expect("a toolpath") };
+    let generate = |a: &mut App| {
+        a.start_generation();
+        a.finish_generation();
+        a.tp.state.output.clone().expect("a toolpath")
+    };
     let outline = 1u64;
     let cut_out = a.doc.data().ops.iter().position(|o| o.id == 1).unwrap();
     // the four placements of the outline as they are cut: three instances and the grid's copy of the first
-    let placed = |a: &App| -> Vec<putiacnc_core::model::LoopData> { putiacnc_core::expand::cutting(a.doc.data()).loops.iter().filter(|l| l.uses_operation(1)).cloned().collect() };
+    let placed = |a: &App| -> Vec<putiacnc_core::model::LoopData> {
+        putiacnc_core::expand::cutting(a.doc.data())
+            .loops
+            .iter()
+            .filter(|l| l.uses_operation(1))
+            .cloned()
+            .collect()
+    };
     assert_eq!(placed(&a).len(), 4);
 
     // 1. a click on the turned instance's outline picks the feature, not the instance; it is lit on every instance
     let turned = 7u64;
-    let w = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), outline, turned).unwrap(), 0.3).unwrap();
+    let w = shapes::point_at_fraction(
+        &parts::feature_world(a.doc.data(), outline, turned).unwrap(),
+        0.3,
+    )
+    .unwrap();
     let tol = 6.0 / a.canvas.scale as f64;
     assert_eq!(a.pick_shape(w, tol), Some(outline));
     a.doc.set_selection(BTreeSet::from([outline]));
     a.canvas.feature_inst = Some(turned);
-    assert_eq!(parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(), Some("Part feature · 3 instances"));
+    assert_eq!(
+        parts::feature_label(a.doc.data(), a.doc.selection()).as_deref(),
+        Some("Part feature · 3 instances")
+    );
     frames(&mut a, &ctx, 2);
     // with Arrange on, the same click picks the whole instance
     a.ui.arrange = true;
@@ -256,23 +446,59 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
 
     // 2. the start marker sits on the turned instance; dragged there, every placement starts at the same place of its outline
     assert_eq!(crate::startpt::target(&a), Some(outline));
-    let to = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), outline, turned).unwrap(), 0.62).unwrap();
-    assert!(crate::startpt::drag_to(&mut a.doc, outline, Some(turned), to));
+    let to = shapes::point_at_fraction(
+        &parts::feature_world(a.doc.data(), outline, turned).unwrap(),
+        0.62,
+    )
+    .unwrap();
+    assert!(crate::startpt::drag_to(
+        &mut a.doc,
+        outline,
+        Some(turned),
+        to
+    ));
     a.doc.end_continuous();
-    assert!(crate::startpt::position(&a, outline).is_some_and(|p| (p[0] - to[0]).hypot(p[1] - to[1]) < 1e-3));
+    assert!(crate::startpt::position(&a, outline)
+        .is_some_and(|p| (p[0] - to[0]).hypot(p[1] - to[1]) < 1e-3));
     frames(&mut a, &ctx, 2);
     let out = generate(&mut a);
     let dia = 6.0;
-    let plunges: Vec<[f64; 2]> = out.moves.iter().filter(|m| m.op == cut_out && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6).map(|m| [m.to[0], m.to[1]]).collect();
+    let plunges: Vec<[f64; 2]> = out
+        .moves
+        .iter()
+        .filter(|m| {
+            m.op == cut_out
+                && m.cut
+                && m.from[2] > m.to[2] + 1e-6
+                && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6
+        })
+        .map(|m| [m.to[0], m.to[1]])
+        .collect();
     for l in placed(&a) {
-        let s = shapes::point_at_fraction(&l, l.start.expect("every placement has the start")).unwrap();
-        assert!(plunges.iter().any(|p| (p[0] - s[0]).hypot(p[1] - s[1]) < dia), "a plunge beside {s:?}: {plunges:?}");
+        let s =
+            shapes::point_at_fraction(&l, l.start.expect("every placement has the start")).unwrap();
+        assert!(
+            plunges
+                .iter()
+                .any(|p| (p[0] - s[0]).hypot(p[1] - s[1]) < dia),
+            "a plunge beside {s:?}: {plunges:?}"
+        );
     }
     assert!(putiacnc_core::verify::hazards(&out.lines).is_empty());
 
     // 3. a tab placed on the turned instance: the Part holds it, so all four placements get it in the cut
     // a tab lifts the cutter on the passes through it: count the lifts while cutting
-    let lifts = |out: &putiacnc_core::Output| out.moves.iter().filter(|m| m.op == cut_out && m.cut && m.to[2] > m.from[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6).count();
+    let lifts = |out: &putiacnc_core::Output| {
+        out.moves
+            .iter()
+            .filter(|m| {
+                m.op == cut_out
+                    && m.cut
+                    && m.to[2] > m.from[2] + 1e-6
+                    && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6
+            })
+            .count()
+    };
     let before = lifts(&out);
     // the middle of the Part's top edge, away from its two tabs, where the turned instance places it
     let at = parts::to_world(parts::instance(a.doc.data(), turned).unwrap(), [10.0, 20.0]);
@@ -280,23 +506,48 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     frames(&mut a, &ctx, 2);
     let out = generate(&mut a);
     let more = lifts(&out) - before;
-    assert!(more > 0 && more % 4 == 0, "the new tab lifts the cutter on each of the four placements alike: {before} → {}", lifts(&out));
-    assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).ops[cut_out].p.tab_pts.as_ref().map(|v| v.len()), Some(3 * 4));
+    assert!(
+        more > 0 && more % 4 == 0,
+        "the new tab lifts the cutter on each of the four placements alike: {before} → {}",
+        lifts(&out)
+    );
+    assert_eq!(
+        putiacnc_core::expand::cutting(a.doc.data()).ops[cut_out]
+            .p
+            .tab_pts
+            .as_ref()
+            .map(|v| v.len()),
+        Some(3 * 4)
+    );
 
     // 4. the pocket feature, picked on the mirrored instance and detached from its operation: no instance pockets it any more
     let mirrored = 8u64;
     let pocket = 2u64;
-    let wp = shapes::point_at_fraction(&parts::feature_world(a.doc.data(), pocket, mirrored).unwrap(), 0.5).unwrap();
+    let wp = shapes::point_at_fraction(
+        &parts::feature_world(a.doc.data(), pocket, mirrored).unwrap(),
+        0.5,
+    )
+    .unwrap();
     assert_eq!(a.pick_shape(wp, tol), Some(pocket));
     a.doc.set_selection(BTreeSet::from([pocket]));
     let steps = a.doc.history().undo.len();
-    assert!(a.edit(None, |d| putiacnc_core::deps::detach(d, &BTreeSet::from([pocket]), 2)));
+    assert!(a.edit(None, |d| putiacnc_core::deps::detach(
+        d,
+        &BTreeSet::from([pocket]),
+        2
+    )));
     assert_eq!(a.doc.history().undo.len(), steps + 1);
     let out = generate(&mut a);
     let pocket_op = a.doc.data().ops.iter().position(|o| o.id == 2).unwrap();
-    assert!(!out.moves.iter().any(|m| m.op == pocket_op && m.cut), "nothing pocketed");
+    assert!(
+        !out.moves.iter().any(|m| m.op == pocket_op && m.cut),
+        "nothing pocketed"
+    );
     a.do_undo();
     let out = generate(&mut a);
-    assert!(out.moves.iter().any(|m| m.op == pocket_op && m.cut), "undo brings the pockets back");
+    assert!(
+        out.moves.iter().any(|m| m.op == pocket_op && m.cut),
+        "undo brings the pockets back"
+    );
     frames(&mut a, &ctx, 2);
 }

@@ -14,7 +14,11 @@ pub struct GroupAsk {
 }
 
 /// Shows the cross-layer group dialog when open. Returns the new group selection when confirmed.
-pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, ask: &mut Option<GroupAsk>) -> Option<BTreeSet<u64>> {
+pub fn window(
+    ctx: &egui::Context,
+    doc: &mut crate::app::Document,
+    ask: &mut Option<GroupAsk>,
+) -> Option<BTreeSet<u64>> {
     let mut current = ask.clone()?;
     if &current.shapes != doc.selection() || !selection::can_group(doc.data(), &current.shapes) {
         *ask = None;
@@ -29,10 +33,19 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, ask: &mut Opt
     if !all_layers.iter().any(|l| l.id == current.target) {
         current.target = involved.first().copied().unwrap_or(0);
     }
-    let involved_names: Vec<String> = all_layers.iter().filter(|l| involved.contains(&l.id)).map(|l| l.name.clone()).collect();
+    let involved_names: Vec<String> = all_layers
+        .iter()
+        .filter(|l| involved.contains(&l.id))
+        .map(|l| l.name.clone())
+        .collect();
     let ids: Vec<_> = current.shapes.iter().copied().collect();
     let movable = objects::layer_move_sources(doc.data(), &ids).is_some();
-    let (enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+    let (enter, esc) = ctx.input_mut(|i| {
+        (
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+        )
+    });
     let (mut confirm, mut cancel) = (enter, esc);
 
     egui::Window::new("Group across layers")
@@ -104,7 +117,9 @@ pub fn window(ctx: &egui::Context, doc: &mut crate::app::Document, ask: &mut Opt
         let shapes = current.shapes.clone();
         let target = current.target;
         *ask = None;
-        let (grouped, _) = doc.edit(Some(tr("Group")), |d| selection::group_on_layer(d, &shapes, target));
+        let (grouped, _) = doc.edit(Some(tr("Group")), |d| {
+            selection::group_on_layer(d, &shapes, target)
+        });
         return grouped;
     }
     if cancel {
@@ -143,28 +158,63 @@ mod tests {
         a.group_selection();
         a.ui.group_ask.as_mut().unwrap().target = target;
         let ctx = egui::Context::default();
-        let draw = |a: &mut App, events| ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
-            window(ctx, &mut a.doc, &mut a.ui.group_ask);
-        });
-        let _ = draw(&mut a, vec![egui::Event::Key {
-            key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE,
-        }]);
+        let draw = |a: &mut App, events| {
+            ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    window(ctx, &mut a.doc, &mut a.ui.group_ask);
+                },
+            )
+        };
+        let _ = draw(
+            &mut a,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
         assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
         let frame = draw(&mut a, vec![]);
-        assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+        assert!(frame
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t)
             if t.galley.text().contains("gains 1 machining shape"))));
-        let group = frame.shapes.iter().find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Group" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).unwrap();
+        let group = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Group" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap();
         let _ = draw(&mut a, vec![egui::Event::PointerMoved(group)]);
         for pressed in [true, false] {
-            let _ = draw(&mut a, vec![egui::Event::PointerButton {
-                pos: group, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
-            }]);
+            let _ = draw(
+                &mut a,
+                vec![egui::Event::PointerButton {
+                    pos: group,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
         }
         assert!(a.ui.group_ask.is_none());
-        assert!(a.doc.data().loops.iter().all(|l| l.lay == Some(target) && l.ug.is_some()));
+        assert!(a
+            .doc
+            .data()
+            .loops
+            .iter()
+            .all(|l| l.lay == Some(target) && l.ug.is_some()));
     }
 
     #[test]
@@ -178,31 +228,53 @@ mod tests {
             putiacnc_core::ids::normalize(d);
         });
         let lay2 = a.edit(None, |d| d.add_layer("Layer 2"));
-        a.edit(None, |d| { d.loops[1].lay = Some(lay2); });
+        a.edit(None, |d| {
+            d.loops[1].lay = Some(lay2);
+        });
         let ids: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(ids.clone());
 
         a.group_selection();
         // Must NOT silently group or move shapes yet
-        assert!(a.ui.group_ask.is_some(), "cross-layer group opens destination-layer prompt");
+        assert!(
+            a.ui.group_ask.is_some(),
+            "cross-layer group opens destination-layer prompt"
+        );
         assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[0]), 0);
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[1]), lay2);
 
         // Choose Layer 2 and press Enter
-        if let Some(ask) = a.ui.group_ask.as_mut() { ask.target = lay2; }
+        if let Some(ask) = a.ui.group_ask.as_mut() {
+            ask.target = lay2;
+        }
         let ctx = egui::Context::default();
         let mut out = None;
-        let _ = ctx.run(egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))),
-            events: vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
-            ..Default::default()
-        }, |ctx| {
-            out = window(ctx, &mut a.doc, &mut a.ui.group_ask);
-        });
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            },
+            |ctx| {
+                out = window(ctx, &mut a.doc, &mut a.ui.group_ask);
+            },
+        );
         assert_eq!(out, Some(ids));
         assert!(a.ui.group_ask.is_none());
-        assert!(a.doc.data().loops[0].ug.is_some() && a.doc.data().loops[0].ug == a.doc.data().loops[1].ug);
+        assert!(
+            a.doc.data().loops[0].ug.is_some()
+                && a.doc.data().loops[0].ug == a.doc.data().loops[1].ug
+        );
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[0]), lay2);
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[1]), lay2);
 

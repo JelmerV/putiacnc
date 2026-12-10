@@ -15,33 +15,95 @@ use super::{PostError, PropDef, PropKind};
 
 /// The event handlers of a package, in the order of `[templates]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Handler { Open, Section, SectionTool, SectionEnd, Rapid, Linear, Circular, Dwell, Command, Comment, Close }
+pub(crate) enum Handler {
+    Open,
+    Section,
+    SectionTool,
+    SectionEnd,
+    Rapid,
+    Linear,
+    Circular,
+    Dwell,
+    Command,
+    Comment,
+    Close,
+}
 
 impl Handler {
-    pub const ALL: [Handler; 11] = [Handler::Open, Handler::Section, Handler::SectionTool, Handler::SectionEnd, Handler::Rapid, Handler::Linear,
-                                    Handler::Circular, Handler::Dwell, Handler::Command, Handler::Comment, Handler::Close];
+    pub const ALL: [Handler; 11] = [
+        Handler::Open,
+        Handler::Section,
+        Handler::SectionTool,
+        Handler::SectionEnd,
+        Handler::Rapid,
+        Handler::Linear,
+        Handler::Circular,
+        Handler::Dwell,
+        Handler::Command,
+        Handler::Comment,
+        Handler::Close,
+    ];
     pub fn key(self) -> &'static str {
         match self {
-            Handler::Open => "on_open", Handler::Section => "on_section", Handler::SectionTool => "on_section_tool", Handler::SectionEnd => "on_section_end",
-            Handler::Rapid => "on_rapid", Handler::Linear => "on_linear", Handler::Circular => "on_circular", Handler::Dwell => "on_dwell",
-            Handler::Command => "on_command", Handler::Comment => "on_comment", Handler::Close => "on_close",
+            Handler::Open => "on_open",
+            Handler::Section => "on_section",
+            Handler::SectionTool => "on_section_tool",
+            Handler::SectionEnd => "on_section_end",
+            Handler::Rapid => "on_rapid",
+            Handler::Linear => "on_linear",
+            Handler::Circular => "on_circular",
+            Handler::Dwell => "on_dwell",
+            Handler::Command => "on_command",
+            Handler::Comment => "on_comment",
+            Handler::Close => "on_close",
         }
     }
-    pub fn idx(self) -> usize { self as usize }
+    pub fn idx(self) -> usize {
+        self as usize
+    }
     pub(super) fn flags(self) -> impl Iterator<Item = (&'static str, Flag)> {
-        FLAGS.into_iter().filter(move |&(_, _, handler)| handler == self).map(|(name, flag, _)| (name, flag))
+        FLAGS
+            .into_iter()
+            .filter(move |&(_, _, handler)| handler == self)
+            .map(|(name, flag, _)| (name, flag))
     }
 }
 
 /// A word the engine gives a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Word { X, Y, Z, I, J, F, S, P }
+pub(crate) enum Word {
+    X,
+    Y,
+    Z,
+    I,
+    J,
+    F,
+    S,
+    P,
+}
 
 impl Word {
-    pub const ALL: [Word; 8] = [Word::X, Word::Y, Word::Z, Word::I, Word::J, Word::F, Word::S, Word::P];
-    pub fn letter(self) -> char { ['X', 'Y', 'Z', 'I', 'J', 'F', 'S', 'P'][self as usize] }
-    pub fn from_letter(c: &str) -> Option<Word> { Word::ALL.into_iter().find(|w| c.len() == 1 && c.starts_with(w.letter())) }
-    pub fn idx(self) -> usize { self as usize }
+    pub const ALL: [Word; 8] = [
+        Word::X,
+        Word::Y,
+        Word::Z,
+        Word::I,
+        Word::J,
+        Word::F,
+        Word::S,
+        Word::P,
+    ];
+    pub fn letter(self) -> char {
+        ['X', 'Y', 'Z', 'I', 'J', 'F', 'S', 'P'][self as usize]
+    }
+    pub fn from_letter(c: &str) -> Option<Word> {
+        Word::ALL
+            .into_iter()
+            .find(|w| c.len() == 1 && c.starts_with(w.letter()))
+    }
+    pub fn idx(self) -> usize {
+        self as usize
+    }
     /// The handlers where the word has a value.
     fn handlers(self, park: bool) -> &'static [Handler] {
         use Handler::*;
@@ -67,20 +129,50 @@ impl Word {
 
 /// A variable of a template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Var { Units, Wcs, Text, SectionNumber, SectionName, ToolNumber, ToolOffset, ToolName, NextToolNumber, NextToolOffset, NextToolName, Message, Prop(usize) }
+pub(crate) enum Var {
+    Units,
+    Wcs,
+    Text,
+    SectionNumber,
+    SectionName,
+    ToolNumber,
+    ToolOffset,
+    ToolName,
+    NextToolNumber,
+    NextToolOffset,
+    NextToolName,
+    Message,
+    Prop(usize),
+}
 
 /// The variables, and the handlers where each has a value (none listed: every handler).
 const VARS: [(&str, Var, &[Handler]); 12] = [
     ("units", Var::Units, &[]),
     ("wcs", Var::Wcs, &[]),
     ("text", Var::Text, &[Handler::Comment]),
-    ("section.number", Var::SectionNumber, &[Handler::Section, Handler::SectionEnd]),
-    ("section.name", Var::SectionName, &[Handler::Section, Handler::SectionEnd]),
+    (
+        "section.number",
+        Var::SectionNumber,
+        &[Handler::Section, Handler::SectionEnd],
+    ),
+    (
+        "section.name",
+        Var::SectionName,
+        &[Handler::Section, Handler::SectionEnd],
+    ),
     ("tool.number", Var::ToolNumber, &[Handler::SectionTool]),
     ("tool.offset", Var::ToolOffset, &[Handler::SectionTool]),
     ("tool.name", Var::ToolName, &[Handler::SectionTool]),
-    ("next_tool.number", Var::NextToolNumber, &[Handler::SectionTool]),
-    ("next_tool.offset", Var::NextToolOffset, &[Handler::SectionTool]),
+    (
+        "next_tool.number",
+        Var::NextToolNumber,
+        &[Handler::SectionTool],
+    ),
+    (
+        "next_tool.offset",
+        Var::NextToolOffset,
+        &[Handler::SectionTool],
+    ),
     ("next_tool.name", Var::NextToolName, &[Handler::SectionTool]),
     ("message", Var::Message, &[Handler::Command]),
 ];
@@ -98,32 +190,71 @@ pub(crate) enum Filter {
 
 /// A flag for a `?name:` line, and the handler where it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Flag { Info, Operation, Pass, Warning, First, HasNext, SpinUp, Requested, SpindleOn, SpindleOff, Stop, OptionalStop, CoolantOn, CoolantOff }
+pub(crate) enum Flag {
+    Info,
+    Operation,
+    Pass,
+    Warning,
+    First,
+    HasNext,
+    SpinUp,
+    Requested,
+    SpindleOn,
+    SpindleOff,
+    Stop,
+    OptionalStop,
+    CoolantOn,
+    CoolantOff,
+}
 
 const FLAGS: [(&str, Flag, Handler); 14] = [
-    ("info", Flag::Info, Handler::Comment), ("operation", Flag::Operation, Handler::Comment), ("pass", Flag::Pass, Handler::Comment),
-    ("warning", Flag::Warning, Handler::Comment), ("first", Flag::First, Handler::SectionTool), ("has_next", Flag::HasNext, Handler::SectionTool),
-    ("spin_up", Flag::SpinUp, Handler::Dwell), ("requested", Flag::Requested, Handler::Dwell), ("spindle_on", Flag::SpindleOn, Handler::Command),
-    ("spindle_off", Flag::SpindleOff, Handler::Command), ("stop", Flag::Stop, Handler::Command), ("optional_stop", Flag::OptionalStop, Handler::Command),
-    ("coolant_on", Flag::CoolantOn, Handler::Command), ("coolant_off", Flag::CoolantOff, Handler::Command),
+    ("info", Flag::Info, Handler::Comment),
+    ("operation", Flag::Operation, Handler::Comment),
+    ("pass", Flag::Pass, Handler::Comment),
+    ("warning", Flag::Warning, Handler::Comment),
+    ("first", Flag::First, Handler::SectionTool),
+    ("has_next", Flag::HasNext, Handler::SectionTool),
+    ("spin_up", Flag::SpinUp, Handler::Dwell),
+    ("requested", Flag::Requested, Handler::Dwell),
+    ("spindle_on", Flag::SpindleOn, Handler::Command),
+    ("spindle_off", Flag::SpindleOff, Handler::Command),
+    ("stop", Flag::Stop, Handler::Command),
+    ("optional_stop", Flag::OptionalStop, Handler::Command),
+    ("coolant_on", Flag::CoolantOn, Handler::Command),
+    ("coolant_off", Flag::CoolantOff, Handler::Command),
 ];
 
 impl Flag {
-    pub fn bit(self) -> u32 { 1 << (self as u32) }
+    pub fn bit(self) -> u32 {
+        1 << (self as u32)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Part {
     Lit(String),
     /// A word, with the whitespace before it (left out with the word when it has no value).
-    Word { w: Word, park: bool, lead: String },
+    Word {
+        w: Word,
+        park: bool,
+        lead: String,
+    },
     /// The motion code.
-    G { lead: String },
-    Var { v: Var, filter: Filter, lead: String },
+    G {
+        lead: String,
+    },
+    Var {
+        v: Var,
+        filter: Filter,
+        lead: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Cond { Prop(usize), Flag(Flag) }
+pub(crate) enum Cond {
+    Prop(usize),
+    Flag(Flag),
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Line {
@@ -137,10 +268,14 @@ pub(crate) struct Line {
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Template { pub lines: Vec<Line> }
+pub(crate) struct Template {
+    pub lines: Vec<Line>,
+}
 
 impl Template {
-    pub fn is_empty(&self) -> bool { self.lines.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
 }
 
 /// Where a template comes from, for its errors.
@@ -150,42 +285,102 @@ pub(crate) struct Origin<'a> {
     pub line: Option<usize>,
 }
 
-fn err(o: &Origin, i: usize, msg: String) -> PostError { PostError { file: o.file.to_string(), line: o.line.map(|l| l + i), message: msg } }
+fn err(o: &Origin, i: usize, msg: String) -> PostError {
+    PostError {
+        file: o.file.to_string(),
+        line: o.line.map(|l| l + i),
+        message: msg,
+    }
+}
 
 /// Parses and checks the template of handler `h`. `props` are the package's properties.
-pub(crate) fn parse(src: &str, h: Handler, props: &[PropDef], o: &Origin) -> Result<Template, PostError> {
+pub(crate) fn parse(
+    src: &str,
+    h: Handler,
+    props: &[PropDef],
+    o: &Origin,
+) -> Result<Template, PostError> {
     let mut lines = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let mut body = raw.trim();
-        if body.is_empty() { continue; }
+        if body.is_empty() {
+            continue;
+        }
         let mut cond = None;
         if let Some(rest) = body.strip_prefix('?') {
-            let (neg, rest) = match rest.strip_prefix('!') { Some(r) => (true, r), None => (false, rest) };
+            let (neg, rest) = match rest.strip_prefix('!') {
+                Some(r) => (true, r),
+                None => (false, rest),
+            };
             let Some((name, after)) = rest.split_once(':') else {
-                return Err(err(o, i, format!("{}: a ? line needs a name and a colon, like `?stop: M0`", h.key())));
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: a ? line needs a name and a colon, like `?stop: M0`",
+                        h.key()
+                    ),
+                ));
             };
             let name = name.trim();
             let c = if let Some(f) = FLAGS.iter().find(|f| f.0 == name) {
-                if f.2 != h { return Err(err(o, i, format!("{}: the flag ?{name} is only set in {}; flags here: {}", h.key(), f.2.key(), flag_list(h)))); }
+                if f.2 != h {
+                    return Err(err(
+                        o,
+                        i,
+                        format!(
+                            "{}: the flag ?{name} is only set in {}; flags here: {}",
+                            h.key(),
+                            f.2.key(),
+                            flag_list(h)
+                        ),
+                    ));
+                }
                 Cond::Flag(f.1)
             } else if let Some(p) = props.iter().position(|p| p.key == name) {
-                if props[p].kind != PropKind::Bool { return Err(err(o, i, format!("{}: ?{name} needs a true/false property, but `{name}` is not one (give it type = \"bool\")", h.key()))); }
+                if props[p].kind != PropKind::Bool {
+                    return Err(err(o, i, format!("{}: ?{name} needs a true/false property, but `{name}` is not one (give it type = \"bool\")", h.key())));
+                }
                 Cond::Prop(p)
             } else {
                 return Err(err(o, i, format!("{}: ?{name} is not a property or a flag: declare it under [properties] with type = \"bool\" (flags here: {})", h.key(), flag_list(h))));
             };
             body = after.trim();
-            if body.is_empty() { return Err(err(o, i, format!("{}: nothing to write after ?{name}:", h.key()))); }
+            if body.is_empty() {
+                return Err(err(
+                    o,
+                    i,
+                    format!("{}: nothing to write after ?{name}:", h.key()),
+                ));
+            }
             cond = Some((c, neg));
         }
         let line = if body.len() >= 2 && body.starts_with('(') && body.ends_with(')') {
-            Line { cond, comment: true, parts: parts(&body[1..body.len() - 1], h, props, o, i)?, inline: None }
+            Line {
+                cond,
+                comment: true,
+                parts: parts(&body[1..body.len() - 1], h, props, o, i)?,
+                inline: None,
+            }
         } else if let Some(p) = inline_start(body) {
             let cmd = &body[..p];
             let trimmed = cmd.trim_end();
-            Line { cond, comment: false, parts: parts(trimmed, h, props, o, i)?, inline: Some((cmd[trimmed.len()..].to_string(), parts(&body[p + 1..body.len() - 1], h, props, o, i)?)) }
+            Line {
+                cond,
+                comment: false,
+                parts: parts(trimmed, h, props, o, i)?,
+                inline: Some((
+                    cmd[trimmed.len()..].to_string(),
+                    parts(&body[p + 1..body.len() - 1], h, props, o, i)?,
+                )),
+            }
         } else {
-            Line { cond, comment: false, parts: parts(body, h, props, o, i)?, inline: None }
+            Line {
+                cond,
+                comment: false,
+                parts: parts(body, h, props, o, i)?,
+                inline: None,
+            }
         };
         lines.push(line);
     }
@@ -194,17 +389,28 @@ pub(crate) fn parse(src: &str, h: Handler, props: &[PropDef], o: &Origin) -> Res
 
 fn flag_list(h: Handler) -> String {
     let v: Vec<&str> = FLAGS.iter().filter(|f| f.2 == h).map(|f| f.0).collect();
-    if v.is_empty() { "none (only true/false properties)".into() } else { v.join(", ") }
+    if v.is_empty() {
+        "none (only true/false properties)".into()
+    } else {
+        v.join(", ")
+    }
 }
 
 /// Where the inline comment of a command line starts: the `(` that matches the line's last `)`, when text comes before it.
 fn inline_start(body: &str) -> Option<usize> {
-    if !body.ends_with(')') { return None; }
+    if !body.ends_with(')') {
+        return None;
+    }
     let mut depth = 0;
     for (i, c) in body.char_indices().rev() {
         match c {
             ')' => depth += 1,
-            '(' => { depth -= 1; if depth == 0 { return (!body[..i].trim().is_empty()).then_some(i); } }
+            '(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (!body[..i].trim().is_empty()).then_some(i);
+                }
+            }
             _ => {}
         }
     }
@@ -212,19 +418,48 @@ fn inline_start(body: &str) -> Option<usize> {
 }
 
 /// The parts of a line (or of a comment's inside).
-fn parts(s: &str, h: Handler, props: &[PropDef], o: &Origin, i: usize) -> Result<Vec<Part>, PostError> {
+fn parts(
+    s: &str,
+    h: Handler,
+    props: &[PropDef],
+    o: &Origin,
+    i: usize,
+) -> Result<Vec<Part>, PostError> {
     let mut out: Vec<Part> = Vec::new();
     let mut lit = String::new();
     let mut it = s.char_indices().peekable();
     while let Some((at, c)) = it.next() {
         match c {
-            '{' if it.peek().map(|p| p.1) == Some('{') => { it.next(); lit.push('{'); }
-            '}' if it.peek().map(|p| p.1) == Some('}') => { it.next(); lit.push('}'); }
-            '}' => return Err(err(o, i, format!("{}: a }} with no {{ before it; write }}}} for a brace", h.key()))),
+            '{' if it.peek().map(|p| p.1) == Some('{') => {
+                it.next();
+                lit.push('{');
+            }
+            '}' if it.peek().map(|p| p.1) == Some('}') => {
+                it.next();
+                lit.push('}');
+            }
+            '}' => {
+                return Err(err(
+                    o,
+                    i,
+                    format!(
+                        "{}: a }} with no {{ before it; write }}}} for a brace",
+                        h.key()
+                    ),
+                ))
+            }
             '{' => {
-                let Some(end) = s[at..].find('}') else { return Err(err(o, i, format!("{}: a {{ is not closed; write {{{{ for a brace", h.key()))) };
+                let Some(end) = s[at..].find('}') else {
+                    return Err(err(
+                        o,
+                        i,
+                        format!("{}: a {{ is not closed; write {{{{ for a brace", h.key()),
+                    ));
+                };
                 let name = &s[at + 1..at + end];
-                while it.peek().is_some_and(|p| p.0 < at + end + 1) { it.next(); }
+                while it.peek().is_some_and(|p| p.0 < at + end + 1) {
+                    it.next();
+                }
                 // the whitespace before a placeholder goes with it
                 let keep = lit.trim_end().len();
                 let lead = lit[keep..].to_string();
@@ -236,23 +471,43 @@ fn parts(s: &str, h: Handler, props: &[PropDef], o: &Origin, i: usize) -> Result
                         return Err(err(o, i, format!("{}: {{{name}}} writes its letter itself: write {{{name}}}, not {}{{{name}}}", h.key(), w.letter())));
                     }
                 }
-                if !lit.is_empty() { out.push(Part::Lit(std::mem::take(&mut lit))); }
+                if !lit.is_empty() {
+                    out.push(Part::Lit(std::mem::take(&mut lit)));
+                }
                 out.push(part);
             }
             c => lit.push(c),
         }
     }
-    if !lit.is_empty() { out.push(Part::Lit(lit)); }
+    if !lit.is_empty() {
+        out.push(Part::Lit(lit));
+    }
     Ok(out)
 }
 
-fn placeholder(name: &str, lead: String, h: Handler, props: &[PropDef], o: &Origin, i: usize) -> Result<Part, PostError> {
+fn placeholder(
+    name: &str,
+    lead: String,
+    h: Handler,
+    props: &[PropDef],
+    o: &Origin,
+    i: usize,
+) -> Result<Part, PostError> {
     let hk = h.key();
     // a word: one capital letter, maybe with a variant
-    let (base, variant) = match name.split_once(':') { Some((a, b)) => (a, Some(b)), None => (name, None) };
+    let (base, variant) = match name.split_once(':') {
+        Some((a, b)) => (a, Some(b)),
+        None => (name, None),
+    };
     if base.len() == 1 && base.chars().all(|c| c.is_ascii_uppercase()) {
         if base == "G" {
-            if variant.is_some() { return Err(err(o, i, format!("{hk}: {{{name}}}: the motion code {{G}} has no variants"))); }
+            if variant.is_some() {
+                return Err(err(
+                    o,
+                    i,
+                    format!("{hk}: {{{name}}}: the motion code {{G}} has no variants"),
+                ));
+            }
             if !matches!(h, Handler::Rapid | Handler::Linear | Handler::Circular) {
                 return Err(err(o, i, format!("{hk}: {{G}} is the motion code of a move; it has a value only in on_rapid, on_linear and on_circular (write the code itself, e.g. G0, elsewhere)")));
             }
@@ -267,22 +522,54 @@ fn placeholder(name: &str, lead: String, h: Handler, props: &[PropDef], o: &Orig
             Some(v) => return Err(err(o, i, format!("{hk}: {{{name}}}: unknown variant :{v}; the only variant is :park, of X, Y and Z (on_close)"))),
         };
         if !w.handlers(park).contains(&h) {
-            return Err(err(o, i, format!("{hk}: {{{name}}} has no value here: {} is {}", w.letter(), w.meaning())));
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}} has no value here: {} is {}",
+                    w.letter(),
+                    w.meaning()
+                ),
+            ));
         }
         return Ok(Part::Word { w, park, lead });
     }
     let (vname, filter) = match name.split_once('|') {
         Some((a, "comment")) => (a, Filter::Comment),
         Some((a, "plain")) => (a, Filter::Plain),
-        Some((_, f)) => return Err(err(o, i, format!("{hk}: {{{name}}}: unknown filter |{f}; the filters are |comment and |plain"))),
+        Some((_, f)) => {
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: unknown filter |{f}; the filters are |comment and |plain"
+                ),
+            ))
+        }
         None => (name, Filter::None),
     };
-    if variant.is_some() && filter == Filter::None { return Err(err(o, i, format!("{hk}: {{{name}}}: only X, Y and Z have a variant (:park)"))); }
+    if variant.is_some() && filter == Filter::None {
+        return Err(err(
+            o,
+            i,
+            format!("{hk}: {{{name}}}: only X, Y and Z have a variant (:park)"),
+        ));
+    }
     if let Some(key) = vname.strip_prefix("prop.") {
         let Some(p) = props.iter().position(|p| p.key == key) else {
-            return Err(err(o, i, format!("{hk}: {{{name}}}: there is no property `{key}`; declare it under [properties]")));
+            return Err(err(
+                o,
+                i,
+                format!(
+                    "{hk}: {{{name}}}: there is no property `{key}`; declare it under [properties]"
+                ),
+            ));
         };
-        return Ok(Part::Var { v: Var::Prop(p), filter, lead });
+        return Ok(Part::Var {
+            v: Var::Prop(p),
+            filter,
+            lead,
+        });
     }
     let Some(&(_, v, hs)) = VARS.iter().find(|x| x.0 == vname) else {
         let all: Vec<&str> = VARS.iter().map(|x| x.0).collect();
@@ -290,7 +577,14 @@ fn placeholder(name: &str, lead: String, h: Handler, props: &[PropDef], o: &Orig
     };
     if !hs.is_empty() && !hs.contains(&h) {
         let w: Vec<&str> = hs.iter().map(|h| h.key()).collect();
-        return Err(err(o, i, format!("{hk}: {{{vname}}} has no value here; it is set in {}", w.join(", "))));
+        return Err(err(
+            o,
+            i,
+            format!(
+                "{hk}: {{{vname}}} has no value here; it is set in {}",
+                w.join(", ")
+            ),
+        ));
     }
     Ok(Part::Var { v, filter, lead })
 }
@@ -301,17 +595,63 @@ mod tests {
     use crate::post::PropValue;
 
     fn props() -> Vec<PropDef> {
-        vec![PropDef { key: "stop_first".into(), title: "Stop first".into(), kind: PropKind::Bool, default: PropValue::Bool(true) },
-             PropDef { key: "park_z".into(), title: "Park Z".into(), kind: PropKind::Number, default: PropValue::Number(30.0) }]
+        vec![
+            PropDef {
+                key: "stop_first".into(),
+                title: "Stop first".into(),
+                kind: PropKind::Bool,
+                default: PropValue::Bool(true),
+            },
+            PropDef {
+                key: "park_z".into(),
+                title: "Park Z".into(),
+                kind: PropKind::Number,
+                default: PropValue::Number(30.0),
+            },
+        ]
     }
-    fn p(src: &str, h: Handler) -> Result<Template, PostError> { parse(src, h, &props(), &Origin { file: "t.toml", line: Some(10) }) }
-    fn e(src: &str, h: Handler) -> String { let r = p(src, h).unwrap_err(); assert_eq!(r.file, "t.toml"); r.message }
+    fn p(src: &str, h: Handler) -> Result<Template, PostError> {
+        parse(
+            src,
+            h,
+            &props(),
+            &Origin {
+                file: "t.toml",
+                line: Some(10),
+            },
+        )
+    }
+    fn e(src: &str, h: Handler) -> String {
+        let r = p(src, h).unwrap_err();
+        assert_eq!(r.file, "t.toml");
+        r.message
+    }
 
     #[test]
     fn words_take_the_whitespace_before_them() {
         let t = p("{G} {X} {Y}{Z} F{{x}}", Handler::Linear).unwrap();
-        assert_eq!(t.lines[0].parts, vec![Part::G { lead: "".into() }, Part::Word { w: Word::X, park: false, lead: " ".into() },
-            Part::Word { w: Word::Y, park: false, lead: " ".into() }, Part::Word { w: Word::Z, park: false, lead: "".into() }, Part::Lit(" F{x}".into())]);
+        assert_eq!(
+            t.lines[0].parts,
+            vec![
+                Part::G { lead: "".into() },
+                Part::Word {
+                    w: Word::X,
+                    park: false,
+                    lead: " ".into()
+                },
+                Part::Word {
+                    w: Word::Y,
+                    park: false,
+                    lead: " ".into()
+                },
+                Part::Word {
+                    w: Word::Z,
+                    park: false,
+                    lead: "".into()
+                },
+                Part::Lit(" F{x}".into())
+            ]
+        );
     }
 
     #[test]
@@ -322,16 +662,51 @@ mod tests {
         assert_eq!(t.lines[0].parts, vec![Part::Lit("M5".into())]);
         let l = &t.lines[1];
         assert_eq!(l.cond, Some((Cond::Flag(Flag::First), true)));
-        assert_eq!(l.parts, vec![Part::Lit("T".into()), Part::Var { v: Var::ToolNumber, filter: Filter::None, lead: "".into() }, Part::Lit(" M6".into())]);
+        assert_eq!(
+            l.parts,
+            vec![
+                Part::Lit("T".into()),
+                Part::Var {
+                    v: Var::ToolNumber,
+                    filter: Filter::None,
+                    lead: "".into()
+                },
+                Part::Lit(" M6".into())
+            ]
+        );
         let (gap, inner) = l.inline.as_ref().unwrap();
         assert_eq!(gap, " ");
-        assert_eq!(inner[3], Part::Var { v: Var::ToolName, filter: Filter::Comment, lead: " ".into() });
+        assert_eq!(
+            inner[3],
+            Part::Var {
+                v: Var::ToolName,
+                filter: Filter::Comment,
+                lead: " ".into()
+            }
+        );
         assert!(t.lines[2].comment && t.lines[2].inline.is_none());
-        assert!(!t.lines[3].comment && t.lines[3].inline.is_none(), "an unclosed bracket is text");
+        assert!(
+            !t.lines[3].comment && t.lines[3].inline.is_none(),
+            "an unclosed bracket is text"
+        );
         // a whole-line comment with brackets inside is one comment
         assert!(p("(a) b (c)", Handler::Open).unwrap().lines[0].comment);
-        assert_eq!(p("{X:park}", Handler::Close).unwrap().lines[0].parts, vec![Part::Word { w: Word::X, park: true, lead: "".into() }]);
-        assert_eq!(p("Z{prop.park_z}", Handler::Close).unwrap().lines[0].parts[1], Part::Var { v: Var::Prop(1), filter: Filter::None, lead: "".into() });
+        assert_eq!(
+            p("{X:park}", Handler::Close).unwrap().lines[0].parts,
+            vec![Part::Word {
+                w: Word::X,
+                park: true,
+                lead: "".into()
+            }]
+        );
+        assert_eq!(
+            p("Z{prop.park_z}", Handler::Close).unwrap().lines[0].parts[1],
+            Part::Var {
+                v: Var::Prop(1),
+                filter: Filter::None,
+                lead: "".into()
+            }
+        );
     }
 
     #[test]
@@ -361,7 +736,16 @@ mod tests {
         p("G4 {P}\nM3{S}", Handler::Command).unwrap_err();
         p("G4 {P}", Handler::Dwell).unwrap();
         // the engine's own defaults have no file line
-        let d = parse("{Q}", Handler::Rapid, &[], &Origin { file: "builtin", line: None }).unwrap_err();
+        let d = parse(
+            "{Q}",
+            Handler::Rapid,
+            &[],
+            &Origin {
+                file: "builtin",
+                line: None,
+            },
+        )
+        .unwrap_err();
         assert_eq!(d.line, None);
     }
 }

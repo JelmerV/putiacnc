@@ -3,16 +3,19 @@
 //! operations still cut them; locking one keeps its shapes where they are.
 use eframe::egui;
 use putiacnc_core::i18n::{n_, tr, tr_nf};
-use putiacnc_core::objects;
 use putiacnc_core::model::ProjectData;
+use putiacnc_core::objects;
 
 pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations still cut its shapes: the eye changes what you see, never what is cut.");
 
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
 #[cfg(test)]
-pub fn count(d: &ProjectData, id: i64) -> usize { putiacnc_core::objects::layer_object_count(d, id) }
+pub fn count(d: &ProjectData, id: i64) -> usize {
+    putiacnc_core::objects::layer_object_count(d, id)
+}
 
-pub const MOVE_UNAVAILABLE: &str = n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
+pub const MOVE_UNAVAILABLE: &str =
+    n_("Choose visible, unlocked drawing objects and a visible, unlocked layer.");
 
 #[derive(Clone)]
 pub enum LayerEdit {
@@ -43,20 +46,37 @@ pub struct LayerAsk {
 }
 
 pub fn machining_changes(ui: &mut egui::Ui, d: &ProjectData, changes: &[(i64, usize, usize)]) {
-    if changes.is_empty() { return; }
+    if changes.is_empty() {
+        return;
+    }
     ui.label(tr("Machining assignments will change."));
-    egui::ScrollArea::vertical().id_source("layer_machining_changes").max_height(160.0).show(ui, |ui| {
-        for &(id, added, removed) in changes {
-            let Some((index, op)) = d.ops.iter().enumerate().find(|(_, op)| op.id == id) else { continue };
-            let name = format!("{}. {}", index + 1, objects::operation_name(op));
-            if added > 0 {
-                ui.label(tr_nf(added as u64, "{operation} gains {n} machining shape", "{operation} gains {n} machining shapes", &[("operation", &name)]));
+    egui::ScrollArea::vertical()
+        .id_source("layer_machining_changes")
+        .max_height(160.0)
+        .show(ui, |ui| {
+            for &(id, added, removed) in changes {
+                let Some((index, op)) = d.ops.iter().enumerate().find(|(_, op)| op.id == id) else {
+                    continue;
+                };
+                let name = format!("{}. {}", index + 1, objects::operation_name(op));
+                if added > 0 {
+                    ui.label(tr_nf(
+                        added as u64,
+                        "{operation} gains {n} machining shape",
+                        "{operation} gains {n} machining shapes",
+                        &[("operation", &name)],
+                    ));
+                }
+                if removed > 0 {
+                    ui.label(tr_nf(
+                        removed as u64,
+                        "{operation} loses {n} machining shape",
+                        "{operation} loses {n} machining shapes",
+                        &[("operation", &name)],
+                    ));
+                }
             }
-            if removed > 0 {
-                ui.label(tr_nf(removed as u64, "{operation} loses {n} machining shape", "{operation} loses {n} machining shapes", &[("operation", &name)]));
-            }
-        }
-    });
+        });
 }
 
 impl crate::app::App {
@@ -73,18 +93,28 @@ impl crate::app::App {
             return;
         }
         let mut after = before.clone();
-        if !edit.apply(&mut after) { return; }
+        if !edit.apply(&mut after) {
+            return;
+        }
         let changes = objects::assignment_changes(before, &after);
         if changes.is_empty() {
             self.edit(Some(edit.label()), |d| edit.apply(d));
         } else {
-            self.ui.layer_ask = Some(LayerAsk { edit, version: self.doc.edit_ver(), changes });
+            self.ui.layer_ask = Some(LayerAsk {
+                edit,
+                version: self.doc.edit_ver(),
+                changes,
+            });
         }
     }
 
     pub fn layer_edit_window(&mut self, ctx: &egui::Context) {
-        let Some(ask) = self.ui.layer_ask.take() else { return };
-        if ask.version != self.doc.edit_ver() { return; }
+        let Some(ask) = self.ui.layer_ask.take() else {
+            return;
+        };
+        if ask.version != self.doc.edit_ver() {
+            return;
+        }
         let mut accept = false;
         let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new("layer_edit_confirmation")
@@ -96,15 +126,18 @@ impl crate::app::App {
             .resizable(false)
             .pivot(egui::Align2::CENTER_CENTER)
             .current_pos(ctx.screen_rect().center())
-            .show(ctx, crate::csd::trapped(|ui| {
-                ui.set_width(crate::csd::dialog_w(400.0));
-                cancel |= crate::csd::dialog_header(ui, ask.edit.label(), true);
-                machining_changes(ui, self.doc.data(), &ask.changes);
-                ui.horizontal(|ui| {
-                    accept = ui.button(tr("Apply")).clicked();
-                    cancel |= ui.button(tr("Cancel")).clicked();
-                });
-            }));
+            .show(
+                ctx,
+                crate::csd::trapped(|ui| {
+                    ui.set_width(crate::csd::dialog_w(400.0));
+                    cancel |= crate::csd::dialog_header(ui, ask.edit.label(), true);
+                    machining_changes(ui, self.doc.data(), &ask.changes);
+                    ui.horizontal(|ui| {
+                        accept = ui.button(tr("Apply")).clicked();
+                        cancel |= ui.button(tr("Cancel")).clicked();
+                    });
+                }),
+            );
         if accept && !cancel {
             self.edit(Some(ask.edit.label()), |d| ask.edit.apply(d));
         } else if !cancel {
@@ -121,8 +154,15 @@ mod tests {
 
     fn app() -> App {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+                shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0),
+            ];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         a
     }
 
@@ -136,7 +176,11 @@ mod tests {
             let target = d.add_layer("New machining");
             let ids = [id].into_iter().collect();
             for layer in [old, target] {
-                putiacnc_core::shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside);
+                putiacnc_core::shapes::add_operation(
+                    d,
+                    &ids,
+                    putiacnc_core::opkind::OpKind::Outside,
+                );
                 let op = d.ops.last_mut().unwrap();
                 op.p.layers = vec![layer];
                 d.loops[0].ops.clear();
@@ -148,21 +192,44 @@ mod tests {
         a.move_selection_to_layer(target);
         assert_eq!(a.doc.data(), &before);
         let ask = a.ui.layer_ask.as_ref().unwrap();
-        assert_eq!(ask.changes, [(before.ops[0].id, 0, 1), (before.ops[1].id, 1, 0)]);
+        assert_eq!(
+            ask.changes,
+            [(before.ops[0].id, 0, 1), (before.ops[1].id, 1, 0)]
+        );
 
         let ctx = egui::Context::default();
-        let draw = |a: &mut App, events| ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| a.layer_edit_window(ctx));
+        let draw = |a: &mut App, events| {
+            ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| a.layer_edit_window(ctx),
+            )
+        };
         let _ = draw(&mut a, vec![]);
         let frame = draw(&mut a, vec![]);
-        let apply = frame.shapes.iter().find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Apply" => Some(t.pos + t.galley.size() / 2.0),
-            _ => None,
-        }).unwrap();
+        let apply = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Apply" => {
+                    Some(t.pos + t.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .unwrap();
         let _ = draw(&mut a, vec![egui::Event::PointerMoved(apply)]);
         for pressed in [true, false] {
-            let _ = draw(&mut a, vec![egui::Event::PointerButton {
-                pos: apply, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
-            }]);
+            let _ = draw(
+                &mut a,
+                vec![egui::Event::PointerButton {
+                    pos: apply,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
         }
         assert!(a.ui.layer_ask.is_none());
         assert_eq!(a.ui.empty_ops, [before.ops[0].id]);
@@ -179,17 +246,43 @@ mod tests {
     fn a_hidden_layer_cannot_be_picked_and_a_locked_one_cannot_move() {
         let mut a = app();
         let b = a.edit(None, |d| d.add_layer("Box"));
-        a.edit(None, |d| { d.loops[1].lay = Some(b); });
-        assert_eq!(a.pick_shape([50.0, 20.0], 1.0), Some(a.doc.data().loops[1].id));
-        a.edit(None, |d| { d.layer_mut(b).unwrap().hidden = true; });
-        assert!(a.loop_hidden(a.doc.data().loops[1].id) && !a.loop_hidden(a.doc.data().loops[0].id));
-        assert_eq!(a.pick_shape([50.0, 20.0], 1.0), None, "not picked while hidden");
-        assert_eq!(a.pick_shape([20.0, 20.0], 1.0), Some(a.doc.data().loops[0].id), "the other layer still is");
-        a.edit(None, |d| { d.layer_mut(b).unwrap().hidden = false; });
-        a.edit(None, |d| { d.layer_mut(b).unwrap().locked = true; });
-        a.doc.set_selection([a.doc.data().loops[1].id].into_iter().collect());
-        assert!(a.sel_locked(), "a shape on a locked layer stays where it is");
-        a.doc.set_selection([a.doc.data().loops[0].id].into_iter().collect());
+        a.edit(None, |d| {
+            d.loops[1].lay = Some(b);
+        });
+        assert_eq!(
+            a.pick_shape([50.0, 20.0], 1.0),
+            Some(a.doc.data().loops[1].id)
+        );
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().hidden = true;
+        });
+        assert!(
+            a.loop_hidden(a.doc.data().loops[1].id) && !a.loop_hidden(a.doc.data().loops[0].id)
+        );
+        assert_eq!(
+            a.pick_shape([50.0, 20.0], 1.0),
+            None,
+            "not picked while hidden"
+        );
+        assert_eq!(
+            a.pick_shape([20.0, 20.0], 1.0),
+            Some(a.doc.data().loops[0].id),
+            "the other layer still is"
+        );
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().hidden = false;
+        });
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().locked = true;
+        });
+        a.doc
+            .set_selection([a.doc.data().loops[1].id].into_iter().collect());
+        assert!(
+            a.sel_locked(),
+            "a shape on a locked layer stays where it is"
+        );
+        a.doc
+            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
         assert!(!a.sel_locked());
     }
 
@@ -200,7 +293,14 @@ mod tests {
         let sid = a.doc.data().loops[1].id;
         a.doc.set_selection([sid].into_iter().collect());
         a.move_selection_to_layer(id);
-        let lay = |a: &App| a.doc.data().loops.iter().find(|l| l.id == sid).map(|l| l.lay);
+        let lay = |a: &App| {
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .find(|l| l.id == sid)
+                .map(|l| l.lay)
+        };
         assert_eq!(lay(&a), Some(Some(id)));
         assert_ne!(a.doc.data().layer_of(&a.doc.data().loops[0]), id);
         a.do_undo();
@@ -212,11 +312,15 @@ mod tests {
         let mut a = app();
         assert_eq!(a.new_shape_layer(), None);
         let b = a.edit(None, |d| d.add_layer("Box"));
-        a.edit(None, |d| { d.active_layer = b; });
+        a.edit(None, |d| {
+            d.active_layer = b;
+        });
         a.add_loop(shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0));
         assert_eq!(a.doc.data().loops.last().unwrap().lay, Some(b));
         // a layer that was deleted is not used any more
-        a.edit(None, |d| { d.layers.retain(|l| l.id != b); });
+        a.edit(None, |d| {
+            d.layers.retain(|l| l.id != b);
+        });
         assert_eq!(a.new_shape_layer(), None);
     }
 
@@ -224,14 +328,27 @@ mod tests {
     fn copies_and_results_keep_the_layer_of_their_source() {
         let mut a = app();
         let b = a.edit(None, |d| d.add_layer("Box"));
-        a.edit(None, |d| { d.loops[0].lay = Some(b); });
-        a.doc.set_selection([a.doc.data().loops[0].id].into_iter().collect());
+        a.edit(None, |d| {
+            d.loops[0].lay = Some(b);
+        });
+        a.doc
+            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
         a.tools.array.virtual_array = false;
         a.tools.array.cols = 2.0;
         a.array_selection();
-        let on_b = a.doc.data().loops.iter().filter(|l| l.lay == Some(b)).count();
+        let on_b = a
+            .doc
+            .data()
+            .loops
+            .iter()
+            .filter(|l| l.lay == Some(b))
+            .count();
         assert_eq!(on_b, 2, "the copy stays on its source's layer");
-        let c = shapes::combine(&[&a.doc.data().loops[0], &a.doc.data().loops[1]], putiacnc_core::shapes::BoolOp::Union, false);
+        let c = shapes::combine(
+            &[&a.doc.data().loops[0], &a.doc.data().loops[1]],
+            putiacnc_core::shapes::BoolOp::Union,
+            false,
+        );
         assert!(c.iter().all(|l| l.lay == Some(b)));
     }
 
@@ -240,18 +357,31 @@ mod tests {
         use putiacnc_core::shapes::CornerKind;
         let mut a = app();
         let b = a.edit(None, |d| d.add_layer("Box"));
-        a.edit(None, |d| { d.loops[1].lay = Some(b); });
-        a.edit(None, |d| { d.layer_mut(b).unwrap().locked = true; });
+        a.edit(None, |d| {
+            d.loops[1].lay = Some(b);
+        });
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().locked = true;
+        });
         let sid0 = a.doc.data().loops[0].id;
         let sid1 = a.doc.data().loops[1].id;
         a.doc.set_selection([sid1].into_iter().collect());
         let before = a.doc.data().loops.clone();
-        assert!(!a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)), "no fillet on a locked shape");
+        assert!(
+            !a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)),
+            "no fillet on a locked shape"
+        );
         assert!(!a.run_tool("offset", |a| a.offset_selection(2.0, false)));
         assert!(a.doc.data().loops == before);
-        assert!(a.tools.note.as_ref().is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
+        assert!(a
+            .tools
+            .note
+            .as_ref()
+            .is_some_and(|(k, m)| *k == "corners" || m.contains("locked")));
         // a preview shows nothing either
-        a.preview("corners", &[sid1], |x| x.corner_selection(CornerKind::Fillet, 2.0));
+        a.preview("corners", &[sid1], |x| {
+            x.corner_selection(CornerKind::Fillet, 2.0)
+        });
         assert!(a.canvas.ghost.loops.is_empty());
         // nudging does nothing; the unlocked shape still can be changed
         a.nudge(5.0, 0.0);
@@ -259,14 +389,27 @@ mod tests {
         // Delete keeps a locked shape too, and deletes the unlocked ones of a mixed selection
         a.doc.set_selection([sid1].into_iter().collect());
         a.delete_selection();
-        assert!(a.doc.data().loops == before, "a locked shape is not deleted");
+        assert!(
+            a.doc.data().loops == before,
+            "a locked shape is not deleted"
+        );
         a.doc.set_selection([sid0, sid1].into_iter().collect());
         a.delete_selection();
         assert_eq!(a.doc.data().loops.len(), 1);
-        assert_eq!(a.doc.data().loops[0].lay, Some(b), "only the locked one is left");
-        let fresh = { let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0); f.id = a.edit(None, putiacnc_core::ids::fresh); f };
+        assert_eq!(
+            a.doc.data().loops[0].lay,
+            Some(b),
+            "only the locked one is left"
+        );
+        let fresh = {
+            let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0);
+            f.id = a.edit(None, putiacnc_core::ids::fresh);
+            f
+        };
         a.doc.set_selection([fresh.id].into_iter().collect());
-        a.edit(None, |d| { d.loops.insert(0, fresh); });
+        a.edit(None, |d| {
+            d.loops.insert(0, fresh);
+        });
         assert!(a.run_tool("corners", |a| a.corner_selection(CornerKind::Fillet, 2.0)));
     }
 
@@ -274,19 +417,47 @@ mod tests {
     fn clean_up_leaves_locked_and_hidden_shapes_alone() {
         let mut a = app();
         // two identical shapes: a duplicate to remove, on the first layer; a third copy on a locked layer
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+            ];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let b = a.edit(None, |d| d.add_layer("Box"));
-        a.edit(None, |d| { d.loops[2].lay = Some(b); });
-        a.edit(None, |d| { d.layer_mut(b).unwrap().locked = true; });
+        a.edit(None, |d| {
+            d.loops[2].lay = Some(b);
+        });
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().locked = true;
+        });
         a.doc.sel_mut().clear();
         a.tools.clean.dups = true;
         a.clean_drawing();
-        assert_eq!(a.doc.data().loops.len(), 2, "one duplicate went, the locked copy stays");
-        assert_eq!(a.doc.data().loops.iter().filter(|l| l.lay == Some(b)).count(), 1);
+        assert_eq!(
+            a.doc.data().loops.len(),
+            2,
+            "one duplicate went, the locked copy stays"
+        );
+        assert_eq!(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .filter(|l| l.lay == Some(b))
+                .count(),
+            1
+        );
         // a hidden layer is left alone too
-        a.edit(None, |d| { d.layer_mut(b).unwrap().locked = false; });
-        a.edit(None, |d| { d.layer_mut(b).unwrap().hidden = true; });
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().locked = false;
+        });
+        a.edit(None, |d| {
+            d.layer_mut(b).unwrap().hidden = true;
+        });
         let n = a.doc.data().loops.len();
         a.clean_drawing();
         assert_eq!(a.doc.data().loops.len(), n);
@@ -297,37 +468,65 @@ mod tests {
         let mut a = app();
         // a closed outline: a 40 x 20 rectangle with extra points along the sides, plus a plain rectangle
         let mut noisy = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0);
-        noisy.pt = None; noisy.rc = None;
+        noisy.pt = None;
+        noisy.rc = None;
         let mut pts = Vec::new();
-        for i in 0..40 { pts.push([i as f64, 0.0]); }
-        for j in 0..20 { pts.push([40.0, j as f64]); }
-        for i in 0..40 { pts.push([40.0 - i as f64, 20.0]); }
-        for j in 0..20 { pts.push([0.0, 20.0 - j as f64]); }
-        noisy.pts = pts.iter().flat_map(|p| [(p[0] * 1000.0) as i64, (p[1] * 1000.0) as i64]).collect();
+        for i in 0..40 {
+            pts.push([i as f64, 0.0]);
+        }
+        for j in 0..20 {
+            pts.push([40.0, j as f64]);
+        }
+        for i in 0..40 {
+            pts.push([40.0 - i as f64, 20.0]);
+        }
+        for j in 0..20 {
+            pts.push([0.0, 20.0 - j as f64]);
+        }
+        noisy.pts = pts
+            .iter()
+            .flat_map(|p| [(p[0] * 1000.0) as i64, (p[1] * 1000.0) as i64])
+            .collect();
         let rect = shapes::new_rect([100.0, 0.0], [120.0, 20.0], 0.0, 0);
         let before = a.doc.data().loops.clone();
-        a.edit(None, |d| { d.loops = vec![noisy, rect]; });
+        a.edit(None, |d| {
+            d.loops = vec![noisy, rect];
+        });
         a.doc.sel_mut().clear();
-        a.tools.clean.dups = false; a.tools.clean.join = false; a.tools.clean.tiny = false;
-        a.tools.clean.simplify = true; a.tools.clean.simp_tol = 0.02;
+        a.tools.clean.dups = false;
+        a.tools.clean.join = false;
+        a.tools.clean.tiny = false;
+        a.tools.clean.simplify = true;
+        a.tools.clean.simp_tol = 0.02;
         let msg = a.clean_drawing();
         assert!(msg.to_lowercase().contains("simplified"), "{msg}");
-        assert_eq!(a.doc.data().loops[0].pts.len() / 2, 4, "the noisy outline is down to its corners");
+        assert_eq!(
+            a.doc.data().loops[0].pts.len() / 2,
+            4,
+            "the noisy outline is down to its corners"
+        );
         assert_eq!(a.doc.data().loops[1].pts.len() / 2, 4);
         a.do_undo();
-        assert_eq!(a.doc.data().loops[0].pts.len() / 2, 120, "undo brings the points back");
+        assert_eq!(
+            a.doc.data().loops[0].pts.len() / 2,
+            120,
+            "undo brings the points back"
+        );
         let _ = before;
     }
 
     fn dxf_two_layers() -> Vec<u8> {
-        let circle = |layer: &str, x: f64| format!("0\nCIRCLE\n8\n{layer}\n10\n{x}\n20\n10\n40\n3\n");
+        let circle =
+            |layer: &str, x: f64| format!("0\nCIRCLE\n8\n{layer}\n10\n{x}\n20\n10\n40\n3\n");
         format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nCut\n70\n0\n62\n1\n0\nLAYER\n2\nGuide\n70\n1\n62\n5\n0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}{}{}0\nENDSEC\n0\nEOF\n", circle("Cut", 10.0), circle("Guide", 30.0), circle("Cut", 50.0)).into_bytes()
     }
 
     #[test]
     fn an_imported_dxf_brings_its_layers_and_a_later_one_reuses_them() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.loops.clear(); });
+        a.edit(None, |d| {
+            d.loops.clear();
+        });
         let imp = putiacnc_core::dxf::import(&dxf_two_layers()).unwrap();
         a.place_import(imp, "parts".into());
         let d = a.doc.data();
@@ -340,24 +539,39 @@ mod tests {
         let guide_id = guide.id;
         assert_eq!(d.loops.len(), 3);
         assert_eq!(d.loops.iter().filter(|l| l.lay == Some(cut.id)).count(), 2);
-        assert_eq!(d.loops.iter().filter(|l| l.lay == Some(guide.id)).count(), 1);
+        assert_eq!(
+            d.loops.iter().filter(|l| l.lay == Some(guide.id)).count(),
+            1
+        );
         // a second import joins the layers that are there, whatever the user did to them meanwhile
-        a.edit(None, |d| { d.layer_mut(guide_id).unwrap().hidden = false; });
+        a.edit(None, |d| {
+            d.layer_mut(guide_id).unwrap().hidden = false;
+        });
         let imp = putiacnc_core::dxf::import(&dxf_two_layers()).unwrap();
         a.place_import(imp, "again".into());
         let d = a.doc.data();
         assert_eq!(d.layers.len(), 3, "no duplicates");
-        assert!(!d.layers.iter().find(|l| l.name == "Guide").unwrap().hidden, "the layer keeps its own state");
+        assert!(
+            !d.layers.iter().find(|l| l.name == "Guide").unwrap().hidden,
+            "the layer keeps its own state"
+        );
         assert_eq!(d.loops.len(), 6);
     }
 
     #[test]
     fn shapes_on_no_layer_go_on_the_active_layer() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.loops.clear(); });
+        a.edit(None, |d| {
+            d.loops.clear();
+        });
         let b = a.edit(None, |d| d.add_layer("Mine"));
-        a.edit(None, |d| { d.active_layer = b; });
-        let imp = putiacnc_core::dxf::import(b"0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n").unwrap();
+        a.edit(None, |d| {
+            d.active_layer = b;
+        });
+        let imp = putiacnc_core::dxf::import(
+            b"0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n",
+        )
+        .unwrap();
         a.place_import(imp, "c".into());
         assert_eq!(a.doc.data().loops[0].lay, Some(b));
     }

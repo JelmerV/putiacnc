@@ -1,10 +1,10 @@
 //! Opening, saving, importing and exporting files.
+use super::*;
 use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
 use putiacnc_core::drawing_export::{self, Format};
 use putiacnc_core::i18n::{tr, tr_f};
 use std::path::Path;
-use super::*;
 
 const PROJECT_EXTENSION: &str = "putia";
 const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
@@ -12,10 +12,12 @@ const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
 impl App {
     pub fn open(&mut self, path: &str) {
         self.ui.error = None;
-        match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|s| {
-            let tab_note = putiacnc_core::machines::old_tab_note(&s);
-            load_project(&s).map(|p| (p, tab_note))
-        }) {
+        match std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| {
+                let tab_note = putiacnc_core::machines::old_tab_note(&s);
+                load_project(&s).map(|p| (p, tab_note))
+            }) {
             Ok((p, tab_note)) => {
                 self.doc.replace(p, path.to_string());
                 self.reset_after_load();
@@ -30,19 +32,27 @@ impl App {
                 self.restore_workspace(path);
                 self.doc.capture_saved_data();
             }
-            Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])); self.ui.prefs.recent.retain(|r| r != path); }
+            Err(e) => {
+                self.say(
+                    crate::app::Level::Error,
+                    tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+                );
+                self.ui.prefs.recent.retain(|r| r != path);
+            }
         }
     }
 
     pub fn file_name(&self) -> String {
-        Path::new(self.doc.path()).file_name()
+        Path::new(self.doc.path())
+            .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr("Untitled").into())
     }
 
     /// Base name for files created from the current project.
     pub fn file_stem(&self, fallback: &str) -> String {
-        Path::new(self.doc.path()).file_stem()
+        Path::new(self.doc.path())
+            .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
             .unwrap_or_else(|| fallback.into())
     }
@@ -51,7 +61,11 @@ impl App {
     pub fn request(&mut self, a: Action) {
         // opening, starting anew or quitting closes the Part editor first, keeping its changes
         self.finish_part_edit();
-        if self.doc.dirty() { self.ui.pending = Some(a); } else { self.perform(a); }
+        if self.doc.dirty() {
+            self.ui.pending = Some(a);
+        } else {
+            self.perform(a);
+        }
     }
 
     pub fn perform(&mut self, a: Action) {
@@ -63,24 +77,41 @@ impl App {
             Action::Open(p) => self.open(&p),
             Action::Sample(k) => self.load_sample(k),
             Action::Recover(path) => match self.ui.recovery.restore(&path) {
-                Ok(project)=>{
-                    let recovery=std::mem::take(&mut self.ui.recovery);
-                    self.doc.replace(project, String::new());self.reset_after_load();self.canvas.mode=Mode::Select;self.doc.mark_dirty();
-                    self.ui.recovery=recovery;
+                Ok(project) => {
+                    let recovery = std::mem::take(&mut self.ui.recovery);
+                    self.doc.replace(project, String::new());
+                    self.reset_after_load();
+                    self.canvas.mode = Mode::Select;
+                    self.doc.mark_dirty();
+                    self.ui.recovery = recovery;
                 }
-                Err(error)=>self.say(Level::Error,error),
+                Err(error) => self.say(Level::Error, error),
             },
-            Action::Quit => { self.ui.recovery.clear(); self.ui.quit_ok = true; self.ui.want_quit = true; }
+            Action::Quit => {
+                self.ui.recovery.clear();
+                self.ui.quit_ok = true;
+                self.ui.want_quit = true;
+            }
         }
     }
 
     /// Run a blocking file dialog on a worker thread; `poll_dialog` picks up the answer.
-    pub fn spawn_dialog(&mut self, kind: DlgKind, f: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
+    pub fn spawn_dialog(
+        &mut self,
+        kind: DlgKind,
+        f: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static,
+    ) {
         self.spawn_file_job(kind, move || Ok(f()));
     }
 
-    fn spawn_file_job(&mut self, kind: DlgKind, f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static) {
-        if self.ui.dlg.is_some() { return; }
+    fn spawn_file_job(
+        &mut self,
+        kind: DlgKind,
+        f: impl FnOnce() -> Result<Option<std::path::PathBuf>, String> + Send + 'static,
+    ) {
+        if self.ui.dlg.is_some() {
+            return;
+        }
         let job = crate::jobs::Job::spawn(&self.ctx, "file-dialog", f);
         self.ui.dlg = Some(Dlg { kind, job });
     }
@@ -96,10 +127,15 @@ impl App {
                     Ok(Some(p)) => self.finish_dialog(kind, p),
                     Ok(None) => {
                         self.ui.after_save = None;
-                        if kind == DlgKind::ExportGcode { self.tp.export.export_snap = None; }
+                        if kind == DlgKind::ExportGcode {
+                            self.tp.export.export_snap = None;
+                        }
                     }
                     Err(e) if kind == DlgKind::SetupSheet => {
-                        self.say(Level::Error, tr_f("Could not save the setup sheet: {e}", &[("e", &e)]));
+                        self.say(
+                            Level::Error,
+                            tr_f("Could not save the setup sheet: {e}", &[("e", &e)]),
+                        );
                     }
                     Err(e) => self.say(Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
                 }
@@ -110,7 +146,13 @@ impl App {
                 self.ui.after_save = None;
                 self.tp.export.export_snap = None;
                 if kind == DlgKind::SetupSheet {
-                    self.say(Level::Error, tr_f("Could not save the setup sheet: {e}", &[("e", &tr("the export stopped without an answer."))]));
+                    self.say(
+                        Level::Error,
+                        tr_f(
+                            "Could not save the setup sheet: {e}",
+                            &[("e", &tr("the export stopped without an answer."))],
+                        ),
+                    );
                 }
             }
         }
@@ -120,12 +162,23 @@ impl App {
         // a folder chosen in Preferences is the folder itself (the others remember the folder a file is in)
         let chosen = Some(p.display().to_string());
         match kind {
-            DlgKind::DirProject => { self.ui.prefs.dir_project = chosen; return; }
-            DlgKind::DirImport => { self.ui.prefs.dir_svg = chosen; return; }
-            DlgKind::DirGcode => { self.ui.prefs.dir_gcode = chosen; return; }
+            DlgKind::DirProject => {
+                self.ui.prefs.dir_project = chosen;
+                return;
+            }
+            DlgKind::DirImport => {
+                self.ui.prefs.dir_svg = chosen;
+                return;
+            }
+            DlgKind::DirGcode => {
+                self.ui.prefs.dir_gcode = chosen;
+                return;
+            }
             _ => {}
         }
-        if kind != DlgKind::SetupSheet { self.remember_dir(kind, &p); }
+        if kind != DlgKind::SetupSheet {
+            self.remember_dir(kind, &p);
+        }
         match kind {
             DlgKind::DirProject | DlgKind::DirImport | DlgKind::DirGcode => {}
             DlgKind::Open => self.request(Action::Open(p.display().to_string())),
@@ -145,9 +198,31 @@ impl App {
             }
             DlgKind::ExportGcode => {
                 // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
-                if p.extension().is_none() { p.set_extension(crate::exportui::post_extension(self)); }
-                let Some(snap) = self.tp.export.export_snap.take().or_else(|| self.capture_export_snapshot()) else {
-                    self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &self.tp.state.gen_error.clone().unwrap_or_else(|| tr("there is no G-code.").into()))]));
+                if p.extension().is_none() {
+                    p.set_extension(crate::exportui::post_extension(self));
+                }
+                let Some(snap) = self
+                    .tp
+                    .export
+                    .export_snap
+                    .take()
+                    .or_else(|| self.capture_export_snapshot())
+                else {
+                    self.say(
+                        crate::app::Level::Error,
+                        tr_f(
+                            "Export failed: {e}",
+                            &[(
+                                "e",
+                                &self
+                                    .tp
+                                    .state
+                                    .gen_error
+                                    .clone()
+                                    .unwrap_or_else(|| tr("there is no G-code.").into()),
+                            )],
+                        ),
+                    );
                     return;
                 };
                 self.start_export_job(snap, p);
@@ -168,8 +243,12 @@ impl App {
     pub fn open_dialog(&mut self) {
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_project);
         self.spawn_dialog(DlgKind::Open, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), PROJECT_EXTENSIONS).add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter(tr("PutiaCNC project"), PROJECT_EXTENSIONS)
+                .add_filter(tr("All files"), &["*"]);
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.pick_file()
         });
     }
@@ -177,10 +256,20 @@ impl App {
     pub fn save_as_dialog(&mut self) {
         self.finish_part_edit();
         let name = self.file_stem("project");
-        let dir = if self.doc.path().is_empty() { crate::prefs::existing_dir(&self.ui.prefs.dir_project) } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) };
+        let dir = if self.doc.path().is_empty() {
+            crate::prefs::existing_dir(&self.ui.prefs.dir_project)
+        } else {
+            std::path::Path::new(self.doc.path())
+                .parent()
+                .map(|d| d.to_path_buf())
+        };
         self.spawn_dialog(DlgKind::SaveAs, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION]).set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter(tr("PutiaCNC project"), &[PROJECT_EXTENSION])
+                .set_file_name(format!("{name}.{PROJECT_EXTENSION}"));
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.save_file()
         });
     }
@@ -198,16 +287,25 @@ impl App {
     }
 
     pub fn import_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Import, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("Drawings (SVG, DXF)"), &["svg", "svgz", "dxf"]).add_filter(tr("SVG drawing"), &["svg", "svgz"]).add_filter(tr("DXF drawing"), &["dxf"]).add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter(tr("Drawings (SVG, DXF)"), &["svg", "svgz", "dxf"])
+                .add_filter(tr("SVG drawing"), &["svg", "svgz"])
+                .add_filter(tr("DXF drawing"), &["dxf"])
+                .add_filter(tr("All files"), &["*"]);
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.pick_file()
         });
     }
 
     pub fn export_drawing_dialog(&mut self, format: Format, selection_only: bool) {
-        if self.ui.dlg.is_some() { return; }
+        if self.ui.dlg.is_some() {
+            return;
+        }
         let selection = selection_only.then(|| self.doc.selection().clone());
         let project = self.doc.edit_snapshot();
         let ext = format.extension();
@@ -217,49 +315,90 @@ impl App {
         };
         let name = self.file_stem("drawing");
         let suffix = if selection_only { tr("selection") } else { "" };
-        let filename = if suffix.is_empty() { format!("{name}.{ext}") } else { format!("{name} - {suffix}.{ext}") };
+        let filename = if suffix.is_empty() {
+            format!("{name}.{ext}")
+        } else {
+            format!("{name} - {suffix}.{ext}")
+        };
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
-            .or_else(|| std::path::Path::new(self.doc.path()).parent().filter(|p| p.is_dir()).map(|p| p.to_path_buf()))
+            .or_else(|| {
+                std::path::Path::new(self.doc.path())
+                    .parent()
+                    .filter(|p| p.is_dir())
+                    .map(|p| p.to_path_buf())
+            })
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_file_job(DlgKind::ExportDrawing, move || {
-            let mut dialog = rfd::FileDialog::new().add_filter(filter, &[ext]).set_file_name(filename);
-            if let Some(dir) = dir { dialog = dialog.set_directory(dir); }
-            let Some(mut path) = dialog.save_file() else { return Ok(None) };
+            let mut dialog = rfd::FileDialog::new()
+                .add_filter(filter, &[ext])
+                .set_file_name(filename);
+            if let Some(dir) = dir {
+                dialog = dialog.set_directory(dir);
+            }
+            let Some(mut path) = dialog.save_file() else {
+                return Ok(None);
+            };
             if path.extension().is_none() {
                 path.set_extension(ext);
                 if path.try_exists().map_err(|e| e.to_string())? {
-                    return Err(tr_f("Choose {path} in the save dialog to confirm replacing it.", &[("path", &path.display())]));
+                    return Err(tr_f(
+                        "Choose {path} in the save dialog to confirm replacing it.",
+                        &[("path", &path.display())],
+                    ));
                 }
-            } else if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+            } else if !path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case(ext))
+            {
                 return Err(tr_f("Use a .{ext} file extension.", &[("ext", &ext)]));
             }
             let data = drawing_export::encode(&project, selection.as_ref(), format)
                 .ok_or_else(|| tr("There are no contours to export.").to_string())?;
-            putiacnc_core::persist::write_atomic(&path, data.as_bytes())
-                .map_err(|e| tr_f("Could not write {path}: {e}", &[("path", &path.display()), ("e", &e)]))?;
+            putiacnc_core::persist::write_atomic(&path, data.as_bytes()).map_err(|e| {
+                tr_f(
+                    "Could not write {path}: {e}",
+                    &[("path", &path.display()), ("e", &e)],
+                )
+            })?;
             Ok(Some(path))
         });
     }
 
     pub fn import_model_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Model, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter("3D models (STL, OBJ)", &["stl", "obj"]).add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter("3D models (STL, OBJ)", &["stl", "obj"])
+                .add_filter(tr("All files"), &["*"]);
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.pick_file()
         });
     }
 
     pub fn import_bitmap_dialog(&mut self) {
-        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg).or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
+        let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_svg)
+            .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         self.spawn_dialog(DlgKind::Bitmap, move || {
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("Pictures (PNG, JPG, BMP)"), &["png", "jpg", "jpeg", "bmp"]).add_filter(tr("All files"), &["*"]);
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter(
+                    tr("Pictures (PNG, JPG, BMP)"),
+                    &["png", "jpg", "jpeg", "bmp"],
+                )
+                .add_filter(tr("All files"), &["*"]);
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.pick_file()
         });
     }
 
-    pub fn is_bitmap(path: &str) -> bool { let p = path.to_lowercase(); p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp") }
+    pub fn is_bitmap(path: &str) -> bool {
+        let p = path.to_lowercase();
+        p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg") || p.ends_with(".bmp")
+    }
 
     pub fn paste_artwork(&mut self) {
         let result = match read_artwork() {
@@ -270,60 +409,99 @@ impl App {
                 bytes,
             }),
             Ok(None) => {
-                self.say(Level::Info, tr("Copy an SVG or picture to the clipboard first.").into());
+                self.say(
+                    Level::Info,
+                    tr("Copy an SVG or picture to the clipboard first.").into(),
+                );
                 return;
             }
             Err(e) => Err(e.to_string()),
         };
         if let Err(e) = result {
-            self.say(Level::Error, tr_f("Could not paste from the clipboard: {e}", &[("e", &e)]));
+            self.say(
+                Level::Error,
+                tr_f("Could not paste from the clipboard: {e}", &[("e", &e)]),
+            );
         }
     }
 
     /// Ask whether to trace the picture, show it as a backdrop, or V-carve it.
     pub fn import_bitmap(&mut self, path: &str) {
-        let result = Picture::from_file(path).map_err(|e| e.to_string()).and_then(|picture| self.tools.pic.load(picture));
+        let result = Picture::from_file(path)
+            .map_err(|e| e.to_string())
+            .and_then(|picture| self.tools.pic.load(picture));
         if let Err(e) = result {
-            self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]));
+            self.say(
+                Level::Error,
+                tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+            );
         }
     }
 
     pub fn finish_picture_import(&mut self, pick: Pick, picture: Picture) {
         let st = &self.doc.data().stock;
         let result = match pick {
-            Pick::Trace => self.tools.trace.load(&picture, (st.w, st.h), self.ui.prefs.trace.clone()),
+            Pick::Trace => {
+                self.tools
+                    .trace
+                    .load(&picture, (st.w, st.h), self.ui.prefs.trace.clone())
+            }
             Pick::Photo => self.tools.picrelief.load(&picture, (st.w, st.h, st.t)),
             Pick::Backdrop => self.place_backdrop(&picture),
         };
         if let Err(e) = result {
-            self.say(Level::Error, tr_f("Could not import {path}: {e}", &[("path", &picture.name), ("e", &e)]));
+            self.say(
+                Level::Error,
+                tr_f(
+                    "Could not import {path}: {e}",
+                    &[("path", &picture.name), ("e", &e)],
+                ),
+            );
         }
     }
 
     pub fn import_picture_as(&mut self, path: &str, pick: Pick) {
         match Picture::from_file(path) {
             Ok(picture) => self.finish_picture_import(pick, picture),
-            Err(e) => self.say(Level::Error, tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)])),
+            Err(e) => self.say(
+                Level::Error,
+                tr_f("Could not open {path}: {e}", &[("path", &path), ("e", &e)]),
+            ),
         }
     }
 
     /// Put the picture behind the drawing, as large as fits on the stock and centred.
     fn place_backdrop(&mut self, picture: &Picture) -> Result<(), String> {
         let st = &self.doc.data().stock;
-        let mut bd = putiacnc_core::backdrop::Backdrop::from_bytes(&picture.name, &picture.bytes, st.w, 0.0, 0.0)?;
+        let mut bd = putiacnc_core::backdrop::Backdrop::from_bytes(
+            &picture.name,
+            &picture.bytes,
+            st.w,
+            0.0,
+            0.0,
+        )?;
         bd.w = (st.w.min(st.h / bd.aspect) * 10.0).floor() / 10.0;
         bd.x = ((st.w - bd.w) / 2.0 * 10.0).round() / 10.0;
         bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
-        self.edit(Some(tr("Place backdrop picture")), |d| d.backdrop = Some(bd));
+        self.edit(Some(tr("Place backdrop picture")), |d| {
+            d.backdrop = Some(bd)
+        });
         Ok(())
     }
 
-    pub fn is_model(path: &str) -> bool { let p = path.to_lowercase(); p.ends_with(".stl") || p.ends_with(".obj") }
+    pub fn is_model(path: &str) -> bool {
+        let p = path.to_lowercase();
+        p.ends_with(".stl") || p.ends_with(".obj")
+    }
 
     /// Import an STL model as a height map for relief operations. It is centred on the stock, and scaled
     /// down (keeping its proportions) when it is bigger than the stock.
     pub fn import_model(&mut self, path: &str) {
-        let saved = if path.to_lowercase().ends_with(".obj") { self.ui.prefs.model_orient_obj } else { self.ui.prefs.model_orient_stl };
+        let saved = if path.to_lowercase().ends_with(".obj") {
+            self.ui.prefs.model_orient_obj
+        } else {
+            self.ui.prefs.model_orient_stl
+        };
         self.tools.model3d.load(path, saved);
     }
 
@@ -331,7 +509,15 @@ impl App {
     pub fn place_relief(&mut self, rel: putiacnc_core::model::Relief) {
         let mut rel = rel;
         let (mw, mh) = rel.size();
-        let mut note = vec![tr_f("Imported {name}: {w} × {h} × {z} mm.", &[("name", &rel.name), ("w", &format!("{:.1}", mw)), ("h", &format!("{:.1}", mh)), ("z", &format!("{:.1}", rel.zmax))])];
+        let mut note = vec![tr_f(
+            "Imported {name}: {w} × {h} × {z} mm.",
+            &[
+                ("name", &rel.name),
+                ("w", &format!("{:.1}", mw)),
+                ("h", &format!("{:.1}", mh)),
+                ("z", &format!("{:.1}", rel.zmax)),
+            ],
+        )];
         let st = self.doc.data().stock.clone();
         if mw > st.w || mh > st.h {
             rel.scale = (st.w / mw).min(st.h / mh);
@@ -355,59 +541,120 @@ impl App {
     /// in no operation and become the selection.
     pub fn import_file(&mut self, path: &str) {
         let dxf = path.to_lowercase().ends_with(".dxf");
-        let imp = match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| if dxf { putiacnc_core::dxf::import(&b) } else { putiacnc_core::svg::import(&b) }) {
+        let imp = match std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| {
+                if dxf {
+                    putiacnc_core::dxf::import(&b)
+                } else {
+                    putiacnc_core::svg::import(&b)
+                }
+            }) {
             Ok(i) => i,
-            Err(e) => { self.say(crate::app::Level::Error, tr_f("Could not import {path}: {e}", &[("path", &path), ("e", &e)])); return; }
+            Err(e) => {
+                self.say(
+                    crate::app::Level::Error,
+                    tr_f(
+                        "Could not import {path}: {e}",
+                        &[("path", &path), ("e", &e)],
+                    ),
+                );
+                return;
+            }
         };
-        let gname = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "drawing".into());
+        let gname = std::path::Path::new(path)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "drawing".into());
         self.place_import(imp, gname);
     }
 
     /// Put imported shapes on the stock as one drawing: centred when it fits, otherwise its lower-left corner
     /// at the stock origin. The shapes are in no operation and become the selection.
     pub fn place_import(&mut self, imp: putiacnc_core::svg::Imported, gname: String) {
-        if imp.loops.is_empty() { self.say(crate::app::Level::Warning, imp.warnings.join(" ")); return; }
-        let Some(b) = shapes::bbox_many(imp.loops.iter()) else { return };
+        if imp.loops.is_empty() {
+            self.say(crate::app::Level::Warning, imp.warnings.join(" "));
+            return;
+        }
+        let Some(b) = shapes::bbox_many(imp.loops.iter()) else {
+            return;
+        };
         let (bw, bh) = (b[2] - b[0], b[3] - b[1]);
         let st = self.doc.data().stock.clone();
-        let (ox, oy) = if let Some(o) = self.tools.place_origin.take() { (o[0], o[1]) }
-            else if bw <= st.w && bh <= st.h { ((st.w - bw) / 2.0 - b[0], (st.h - bh) / 2.0 - b[1]) } else { (-b[0], -b[1]) };
+        let (ox, oy) = if let Some(o) = self.tools.place_origin.take() {
+            (o[0], o[1])
+        } else if bw <= st.w && bh <= st.h {
+            ((st.w - bw) / 2.0 - b[0], (st.h - bh) / 2.0 - b[1])
+        } else {
+            (-b[0], -b[1])
+        };
         let mut note = imp.warnings.clone();
         let mut sentences: Vec<(super::NoteUntil, String)> = Vec::new();
-        let gid = self.doc.data().groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+        let gid = self
+            .doc
+            .data()
+            .groups
+            .iter()
+            .map(|g| g.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
         let open = putiacnc_core::cleanup::open_count(&imp.loops);
         if open > 0 {
             note.push(putiacnc_core::i18n::tr_n(open as u64, "{n} open contour (loose ends are marked): Modify > Clean up drawing can join it.", "{n} open contours (loose ends are marked): Modify > Clean up drawing can join them."));
-            sentences.push((super::NoteUntil::Closed(gid), note.last().cloned().unwrap_or_default()));
+            sentences.push((
+                super::NoteUntil::Closed(gid),
+                note.last().cloned().unwrap_or_default(),
+            ));
             self.canvas.overlays.open_ends = true;
         }
         if bw > st.w || bh > st.h {
             note.push(tr_f("The drawing ({w} × {h} mm) is larger than the stock; resize it with Width/Height in the Selection panel.", &[("w", &format!("{:.1}", bw)), ("h", &format!("{:.1}", bh))]));
-            sentences.push((super::NoteUntil::Fits(gid), note.last().cloned().unwrap_or_default()));
+            sentences.push((
+                super::NoteUntil::Fits(gid),
+                note.last().cloned().unwrap_or_default(),
+            ));
         }
         let label = putiacnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]);
         let new_sel = self.edit(Some(&label), |d| {
             let op = 0;
             let start = d.loops.len();
-            d.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name: gname, locked: false, text: None });
+            d.groups.push(putiacnc_core::model::ShapeGroup {
+                id: gid,
+                name: gname,
+                locked: false,
+                text: None,
+            });
             // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
             // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-            let ids: Vec<i64> = imp.layers.iter().map(|il| {
-                if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) { return l.id; }
-                let id = d.add_layer(&il.name);
-                if let Some(l) = d.layer_mut(id) {
-                    if let Some(c) = il.color { l.color = putiacnc_core::model::hex_rgb(c); }
-                    l.hidden = il.hidden;
-                    l.locked = il.locked;
-                }
-                id
-            }).collect();
+            let ids: Vec<i64> = imp
+                .layers
+                .iter()
+                .map(|il| {
+                    if let Some(l) = d.all_layers().into_iter().find(|l| l.name == il.name) {
+                        return l.id;
+                    }
+                    let id = d.add_layer(&il.name);
+                    if let Some(l) = d.layer_mut(id) {
+                        if let Some(c) = il.color {
+                            l.color = putiacnc_core::model::hex_rgb(c);
+                        }
+                        l.hidden = il.hidden;
+                        l.locked = il.locked;
+                    }
+                    id
+                })
+                .collect();
             let active = putiacnc_core::document::new_shape_layer_in(d);
             for mut l in imp.loops {
                 shapes::translate(&mut l, ox, oy);
                 l.set_operation(op);
                 l.grp = Some(gid);
-                l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) { Some(0) => None, Some(id) => Some(id), None => active };
+                l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) {
+                    Some(0) => None,
+                    Some(id) => Some(id),
+                    None => active,
+                };
                 l.id = putiacnc_core::ids::fresh(d);
                 d.loops.push(l);
             }
@@ -415,19 +662,35 @@ impl App {
         });
         self.doc.set_selection(new_sel);
         self.canvas.mode = Mode::Select;
-        if note.is_empty() { self.ui.error = None; } else { self.say(Level::Warning, note.join(" ")); }
+        if note.is_empty() {
+            self.ui.error = None;
+        } else {
+            self.say(Level::Warning, note.join(" "));
+        }
         self.ui.notes = sentences;
     }
 
     /// The G-code files an export writes: the main piece to `path`, then one per plug piece next to it ("name-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-        let Some(o) = &self.tp.state.output else { return vec![] };
+        let Some(o) = &self.tp.state.output else {
+            return vec![];
+        };
         let mut v = vec![(path.to_path_buf(), o.program_text())];
         for pp in &self.tp.state.pieces {
-            let suffix = if self.tp.state.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
-            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let name = match path.extension() { Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()), None => format!("{stem}{suffix}") };
+            let suffix = if self.tp.state.pieces.len() == 1 {
+                "-plug".to_string()
+            } else {
+                format!("-plug-{}", pp.job.op_index + 1)
+            };
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let name = match path.extension() {
+                Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()),
+                None => format!("{stem}{suffix}"),
+            };
             v.push((path.with_file_name(name), pp.output.program_text()));
         }
         v
@@ -436,8 +699,14 @@ impl App {
     /// Export G-code: with two or more operations that can stand alone the export window asks how to split the program first.
     /// The path of a split file: the chosen name with the file's ending before the extension.
     pub fn split_path(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let name = match path.extension() { Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()), None => format!("{stem}{suffix}") };
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let name = match path.extension() {
+            Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()),
+            None => format!("{stem}{suffix}"),
+        };
         path.with_file_name(name)
     }
 
@@ -452,8 +721,18 @@ impl App {
     /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
     fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
         let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
-        let data = self.tp.state.out_from.as_ref().map(std::sync::Arc::clone).unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
-        let units = if self.ui.imperial { Units::Imperial } else { Units::Metric };
+        let data = self
+            .tp
+            .state
+            .out_from
+            .as_ref()
+            .map(std::sync::Arc::clone)
+            .unwrap_or_else(|| std::sync::Arc::new(self.doc.data().clone()));
+        let units = if self.ui.imperial {
+            Units::Imperial
+        } else {
+            Units::Metric
+        };
         Some(ExportSnapshot {
             output,
             pieces: self.tp.state.pieces.clone(),
@@ -464,10 +743,17 @@ impl App {
         })
     }
 
-    fn plug_files(pieces: &[PiecePart], path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
+    fn plug_files(
+        pieces: &[PiecePart],
+        path: &std::path::Path,
+    ) -> Vec<(std::path::PathBuf, String)> {
         let mut v = Vec::with_capacity(pieces.len());
         for pp in pieces {
-            let suffix = if pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
+            let suffix = if pieces.len() == 1 {
+                "-plug".to_string()
+            } else {
+                format!("-plug-{}", pp.job.op_index + 1)
+            };
             v.push((Self::split_path(path, &suffix), pp.output.program_text()));
         }
         v
@@ -477,8 +763,12 @@ impl App {
         self.tp.export.export_job = Some(crate::jobs::Job::spawn(&self.ctx, "export", move || {
             let split = snap.split != putiacnc_core::split::Split::One;
             let mut out: Vec<(std::path::PathBuf, String)> = if split {
-                let files = putiacnc_core::split::generate_files(&snap.data, snap.units, snap.split)?;
-                files.iter().map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text())).collect()
+                let files =
+                    putiacnc_core::split::generate_files(&snap.data, snap.units, snap.split)?;
+                files
+                    .iter()
+                    .map(|f| (Self::split_path(&path, &f.suffix), f.out.program_text()))
+                    .collect()
             } else {
                 vec![(path.clone(), snap.output.program_text())]
             };
@@ -486,14 +776,19 @@ impl App {
             for (p, t) in &out {
                 putiacnc_core::persist::write_atomic(p, t.as_bytes()).map_err(|e| e.to_string())?;
             }
-            let names: Vec<String> = out.iter().filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
+            let names: Vec<String> = out
+                .iter()
+                .filter_map(|(p, _)| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .collect();
             Ok(ExportDone { names, split })
         }));
     }
 
     /// Picks up a finished background export job and surfaces errors or multi-file notes.
     pub fn poll_export(&mut self) -> bool {
-        let Some(job) = &self.tp.export.export_job else { return false };
+        let Some(job) = &self.tp.export.export_job else {
+            return false;
+        };
         let res = match job.poll() {
             crate::jobs::Poll::Ready(r) => r,
             crate::jobs::Poll::Running => return true,
@@ -501,14 +796,23 @@ impl App {
         };
         self.tp.export.export_job = None;
         match res {
-            Err(e) => self.say(crate::app::Level::Error, tr_f("Export failed: {e}", &[("e", &e)])),
+            Err(e) => self.say(
+                crate::app::Level::Error,
+                tr_f("Export failed: {e}", &[("e", &e)]),
+            ),
             Ok(done) if done.split => {
                 self.ui.error = None;
                 self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
             }
             Ok(done) if done.names.len() > 1 => {
                 self.ui.error = None;
-                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each piece has its own work zero.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
+                self.say(
+                    Level::Info,
+                    tr_f(
+                        "Saved {n} files: {names}. Each piece has its own work zero.",
+                        &[("n", &done.names.len()), ("names", &done.names.join(", "))],
+                    ),
+                );
             }
             Ok(_) => self.ui.error = None,
         }
@@ -519,35 +823,56 @@ impl App {
     pub fn checks_key(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (p, f) in self.tp.state.checks.rows() { (f.kind, f.op, f.count, &f.msg, p).hash(&mut h); }
+        for (p, f) in self.tp.state.checks.rows() {
+            (f.kind, f.op, f.count, &f.msg, p).hash(&mut h);
+        }
         h.finish()
     }
 
     pub fn export_gcode_dialog(&mut self) {
         if self.tp.state.output.is_none() && (self.doc.data().ops.is_empty() || !self.gen_stale()) {
-            self.say(crate::app::Level::Warning, tr("Nothing to export: there is no G-code yet.").into());
+            self.say(
+                crate::app::Level::Warning,
+                tr("Nothing to export: there is no G-code yet.").into(),
+            );
             return;
         }
         // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if !self.gen_stale() && self.tp.state.checks_ver == self.tp.state.out_ver && !self.tp.state.checks.is_empty() && self.checks_key() != self.ui.export_ack {
+        if !self.gen_stale()
+            && self.tp.state.checks_ver == self.tp.state.out_ver
+            && !self.tp.state.checks.is_empty()
+            && self.checks_key() != self.ui.export_ack
+        {
             self.ui.win.export_warn = true;
             return;
         }
         self.ui.win.export = true;
-        if !self.can_split() { self.ui.export_split = putiacnc_core::split::Split::One; }
+        if !self.can_split() {
+            self.ui.export_split = putiacnc_core::split::Split::One;
+        }
     }
 
     /// File → Setup sheet…: asks where to save the page, then writes it and opens it in the browser to print or save as PDF.
     pub fn setup_sheet_dialog(&mut self) {
-        if self.ui.dlg.is_some() { return; }
+        if self.ui.dlg.is_some() {
+            return;
+        }
         // If Design is waiting for idle time, start the toolpath now.
-        if self.gen_deferred() { self.start_generation(); }
+        if self.gen_deferred() {
+            self.start_generation();
+        }
         if self.gen_stale() {
-            self.say(crate::app::Level::Warning, tr("The toolpath is still being worked out").into());
+            self.say(
+                crate::app::Level::Warning,
+                tr("The toolpath is still being worked out").into(),
+            );
             return;
         }
         let Some(snap) = self.capture_output_snapshot() else {
-            self.say(crate::app::Level::Warning, tr("There is no toolpath yet: add an operation first.").into());
+            self.say(
+                crate::app::Level::Warning,
+                tr("There is no toolpath yet: add an operation first.").into(),
+            );
             return;
         };
         let name = self.file_stem("job");
@@ -557,19 +882,41 @@ impl App {
         let project_path = self.doc.path().to_string();
         self.spawn_file_job(DlgKind::SetupSheet, move || {
             let dir = crate::prefs::existing_dir(&dir_gcode)
-                .or_else(|| std::path::Path::new(&project_path).parent().map(|d| d.to_path_buf()))
+                .or_else(|| {
+                    std::path::Path::new(&project_path)
+                        .parent()
+                        .map(|d| d.to_path_buf())
+                })
                 .or_else(|| crate::prefs::existing_dir(&dir_project));
-            let mut dlg = rfd::FileDialog::new().add_filter(tr("Web page"), &["html"]).set_file_name(filename);
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
-            let Some(mut p) = dlg.save_file() else { return Ok(None) };
-            if p.extension().is_none() { p.set_extension("html"); }
-            let mut parts = vec![putiacnc_core::pieces::PartOutput { piece: None, out: (*snap.output).clone() }];
-            parts.extend(snap.pieces.into_iter().map(|pp| putiacnc_core::pieces::PartOutput {
-                piece: Some(pp.job),
-                out: (*pp.output).clone(),
-            }));
-            let info = putiacnc_core::setupsheet::SheetInfo { version: env!("CARGO_PKG_VERSION").into() };
-            let page = putiacnc_core::setupsheet::html(&snap.data, &parts, snap.units, &info, &snap.name);
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter(tr("Web page"), &["html"])
+                .set_file_name(filename);
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
+            let Some(mut p) = dlg.save_file() else {
+                return Ok(None);
+            };
+            if p.extension().is_none() {
+                p.set_extension("html");
+            }
+            let mut parts = vec![putiacnc_core::pieces::PartOutput {
+                piece: None,
+                out: (*snap.output).clone(),
+            }];
+            parts.extend(
+                snap.pieces
+                    .into_iter()
+                    .map(|pp| putiacnc_core::pieces::PartOutput {
+                        piece: Some(pp.job),
+                        out: (*pp.output).clone(),
+                    }),
+            );
+            let info = putiacnc_core::setupsheet::SheetInfo {
+                version: env!("CARGO_PKG_VERSION").into(),
+            };
+            let page =
+                putiacnc_core::setupsheet::html(&snap.data, &parts, snap.units, &info, &snap.name);
             putiacnc_core::persist::write_atomic(&p, page.as_bytes()).map_err(|e| e.to_string())?;
             let _ = open::that_detached(&p);
             Ok(Some(p))
@@ -577,34 +924,57 @@ impl App {
     }
 
     pub fn setup_sheet_pending(&self) -> bool {
-        self.ui.dlg.as_ref().is_some_and(|dlg| dlg.kind == DlgKind::SetupSheet)
+        self.ui
+            .dlg
+            .as_ref()
+            .is_some_and(|dlg| dlg.kind == DlgKind::SetupSheet)
     }
 
     pub fn can_split(&self) -> bool {
-        putiacnc_core::split::groups(self.doc.data(), putiacnc_core::split::Split::PerOperation).len() >= 2
+        putiacnc_core::split::groups(self.doc.data(), putiacnc_core::split::Split::PerOperation)
+            .len()
+            >= 2
     }
 
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
         let name = self.file_stem("output");
         let dir = crate::prefs::existing_dir(&self.ui.prefs.dir_gcode)
-            .or_else(|| if self.doc.path().is_empty() { None } else { std::path::Path::new(self.doc.path()).parent().map(|d| d.to_path_buf()) })
+            .or_else(|| {
+                if self.doc.path().is_empty() {
+                    None
+                } else {
+                    std::path::Path::new(self.doc.path())
+                        .parent()
+                        .map(|d| d.to_path_buf())
+                }
+            })
             .or_else(|| crate::prefs::existing_dir(&self.ui.prefs.dir_project));
         let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
             exts.dedup();
-            let mut dlg = rfd::FileDialog::new().add_filter("G-code", &exts).set_file_name(format!("{name}.{ext}"));
-            if let Some(d) = dir { dlg = dlg.set_directory(d); }
+            let mut dlg = rfd::FileDialog::new()
+                .add_filter("G-code", &exts)
+                .set_file_name(format!("{name}.{ext}"));
+            if let Some(d) = dir {
+                dlg = dlg.set_directory(d);
+            }
             dlg.save_file()
         });
     }
 
     fn write_project(&mut self, path: &str) -> bool {
         // the name follows the file name, and the file carries only the tools its operations reference (decided in core)
-        let stem = Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = Path::new(path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let p = putiacnc_core::project_for_save(self.doc.file(), &stem);
-        match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(Path::new(path), s.as_bytes()).map_err(|e| e.to_string())) {
+        match save_project(&p).and_then(|s| {
+            putiacnc_core::persist::write_atomic(Path::new(path), s.as_bytes())
+                .map_err(|e| e.to_string())
+        }) {
             Ok(()) => {
                 self.ui.recovery.clear();
                 self.doc.mark_saved(path);
@@ -614,18 +984,25 @@ impl App {
                 true
             }
             Err(e) => {
-                self.say(crate::app::Level::Error, tr_f("Save failed: {e}", &[("e", &e)]));
+                self.say(
+                    crate::app::Level::Error,
+                    tr_f("Save failed: {e}", &[("e", &e)]),
+                );
                 false
             }
         }
     }
-
 }
 
 /// New saves use a recognizable project extension. Projects saved as `.putiacnc` or `.json` (as earlier versions named them) still
 /// open, and Save keeps their path.
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
-    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION)) { path.set_extension(PROJECT_EXTENSION); }
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(PROJECT_EXTENSION))
+    {
+        path.set_extension(PROJECT_EXTENSION);
+    }
     path
 }
 
@@ -634,11 +1011,22 @@ mod project_extension_tests {
     use super::*;
     #[test]
     fn new_project_extension_and_older_file_names_round_trip() {
-        for name in ["design", "design.json", "design.putiacnc", "design.putia"] { assert_eq!(project_save_path(name.into()), std::path::PathBuf::from("design.putia")); }
-        assert_eq!(project_save_path("design.PUTIA".into()), std::path::PathBuf::from("design.PUTIA"));
+        for name in ["design", "design.json", "design.putiacnc", "design.putia"] {
+            assert_eq!(
+                project_save_path(name.into()),
+                std::path::PathBuf::from("design.putia")
+            );
+        }
+        assert_eq!(
+            project_save_path("design.PUTIA".into()),
+            std::path::PathBuf::from("design.PUTIA")
+        );
         let text = include_str!("../../../tests/data/outside_holes.project.json");
         let p = load_project(text).unwrap();
-        assert_eq!(load_project(&save_project(&p).unwrap()).unwrap().data.loops, p.data.loops);
+        assert_eq!(
+            load_project(&save_project(&p).unwrap()).unwrap().data.loops,
+            p.data.loops
+        );
     }
 }
 
@@ -648,8 +1036,17 @@ mod saved_project_tests {
     #[test]
     fn save_as_writes_putia_and_older_file_names_still_open() {
         let mut a = App::new(None);
-        a.doc.replace(load_project(include_str!("../../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        a.doc.replace(
+            load_project(include_str!(
+                "../../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("putia-save-{unique}"));
         a.finish_dialog(DlgKind::SaveAs, path.clone());
         let saved = path.with_extension("putia");
@@ -658,8 +1055,8 @@ mod saved_project_tests {
         assert!(!a.doc.dirty());
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
-        assert_eq!(reopened.doc.data().loops,a.doc.data().loops);
-        assert_eq!(reopened.doc.data().ops,a.doc.data().ops);
+        assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
+        assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
         for extension in ["putiacnc", "json"] {
             let older = path.with_extension(extension);
             std::fs::copy(&saved, &older).unwrap();
@@ -667,7 +1064,11 @@ mod saved_project_tests {
             assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
             assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
             reopened.save();
-            assert_eq!(std::path::Path::new(reopened.doc.path()), older, "Save preserves the existing file name");
+            assert_eq!(
+                std::path::Path::new(reopened.doc.path()),
+                older,
+                "Save preserves the existing file name"
+            );
             load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
             std::fs::remove_file(older).unwrap();
         }
@@ -677,17 +1078,29 @@ mod saved_project_tests {
     #[test]
     fn saved_project_omits_gcode_and_older_files_with_gcode_still_open() {
         let mut a = App::new(None);
-        a.doc.replace(load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap(), String::new());
+        a.doc.replace(
+            load_project(include_str!(
+                "../../../tests/data/outside_holes.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
         a.start_generation();
         a.finish_generation();
         assert!(a.tp.state.output.is_some());
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
         a.doc.set_path(path.display().to_string());
         a.save();
         let json = std::fs::read_to_string(&path).unwrap();
         let val: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert!(val["data"].get("gcode").is_none(), "saved project must not embed a gcode key");
+        assert!(
+            val["data"].get("gcode").is_none(),
+            "saved project must not embed a gcode key"
+        );
         // An older project file that still carries a "gcode" key opens without error.
         let mut legacy = val;
         legacy["data"]["gcode"] = serde_json::Value::String("G0 X10 Y10\nM2".into());
@@ -700,19 +1113,33 @@ mod saved_project_tests {
     #[test]
     fn save_after_edit_returns_immediately_without_waiting_for_generation() {
         let mut a = App::new(None);
-        a.doc.replace(load_project(include_str!("../../../tests/data/outside_holes.project.json")).unwrap(), String::new());
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        a.doc.replace(
+            load_project(include_str!(
+                "../../../tests/data/outside_holes.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("putia-fast-save-{unique}.putia"));
         a.doc.set_path(path.display().to_string());
         // Attach a pending generation job that never completes; Save must not block on it.
         let (_tx, pending) = crate::jobs::Job::pending();
         a.tp.jobs.gen_job = Some(pending);
-        a.edit(None, |d| { d.stock.t += 3.0; });
+        a.edit(None, |d| {
+            d.stock.t += 3.0;
+        });
         a.after_doc_edit();
         assert!(a.gen_stale());
         a.save();
         assert!(!a.doc.dirty(), "Save succeeded immediately");
-        assert!(a.gen_stale(), "Save did not wait for or consume the running generation");
+        assert!(
+            a.gen_stale(),
+            "Save did not wait for or consume the running generation"
+        );
         let reopened = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(reopened.data.stock.t, a.doc.data().stock.t);
         std::fs::remove_file(path).unwrap();
@@ -724,7 +1151,10 @@ mod project_name_tests {
     use super::*;
     #[test]
     fn save_as_switches_to_the_new_filename_and_save_writes_there() {
-        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let dir = std::env::temp_dir().join(format!("putia-save-as-{unique}"));
         std::fs::create_dir(&dir).unwrap();
         let original = dir.join("Garden sign.project.json");
@@ -753,7 +1183,9 @@ mod project_name_tests {
         assert!(a.doc.dirty());
         assert_eq!(a.file_name(), "Sign for Anna.putia");
         assert!(a.ui.error.is_some());
-        a.perform(Action::Open(dir.join("missing.putia").display().to_string()));
+        a.perform(Action::Open(
+            dir.join("missing.putia").display().to_string(),
+        ));
         assert_eq!(a.file_name(), "Sign for Anna.putia");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -764,9 +1196,14 @@ mod project_name_tests {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../tests/data/old_tab_anchors.project.json");
         a.open(&path.display().to_string());
-        assert_eq!(a.ui.banner_level.as_ref().map(|(l, _)| *l), Some(Level::Warning));
+        assert_eq!(
+            a.ui.banner_level.as_ref().map(|(l, _)| *l),
+            Some(Level::Warning)
+        );
         assert!(
-            a.ui.error.as_deref().is_some_and(|e| e.contains("Outer profile")),
+            a.ui.error
+                .as_deref()
+                .is_some_and(|e| e.contains("Outer profile")),
             "expected warning banner naming Outer profile, got: {:?}",
             a.ui.error
         );

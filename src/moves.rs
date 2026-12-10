@@ -30,7 +30,15 @@ pub struct Move {
 
 impl Move {
     /// Which of the operation's tools cuts this move: 0 its tool, 1 its second tool, 2 its detail tool.
-    pub fn which(&self) -> usize { if self.det { 2 } else { self.alt as usize } }
+    pub fn which(&self) -> usize {
+        if self.det {
+            2
+        } else {
+            self.alt as usize
+        }
+    }
     /// The move's tool slot in the simulation (three per operation).
-    pub fn slot(&self) -> usize { self.op * 3 + self.which() }
+    pub fn slot(&self) -> usize {
+        self.op * 3 + self.which()
+    }
 }

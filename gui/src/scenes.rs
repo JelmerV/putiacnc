@@ -223,14 +223,21 @@ impl Scenes {
     /// Puts the window in the step `PUTIACNC_STEP` / `PUTIACNC_OPS_SPLIT` ask for (nothing when neither is set). Also run after a
     /// scene that loads a project, since loading a sample chooses its own step.
     pub(crate) fn apply_step(&self, ui: &mut crate::app::Chrome) {
-        if self.ops_split { ui.ops_split = true; ui.step = Step::Operations; }
-        if let Some(v) = &self.step { ui.step = Step::parse(v); }
+        if self.ops_split {
+            ui.ops_split = true;
+            ui.step = Step::Operations;
+        }
+        if let Some(v) = &self.step {
+            ui.step = Step::parse(v);
+        }
     }
     /// Reads all start-up scene hooks from the process environment.
     pub fn from_env() -> Self {
         let var = |k: &str| std::env::var(k).ok();
         let flag = |k: &str| std::env::var_os(k).is_some();
-        fn parse<T: std::str::FromStr>(k: &str) -> Option<T> { std::env::var(k).ok()?.parse().ok() }
+        fn parse<T: std::str::FromStr>(k: &str) -> Option<T> {
+            std::env::var(k).ok()?.parse().ok()
+        }
         let parse_pair_f32 = |k: &str| {
             let v = var(k)?;
             let (a, b) = v.split_once(',')?;
@@ -248,10 +255,14 @@ impl Scenes {
         let op_sel = var("PUTIACNC_OP_SEL")
             .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
             .unwrap_or_default();
-        let select = var("PUTIACNC_SELECT")
-            .map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
+        let select =
+            var("PUTIACNC_SELECT").map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
         let place_at = var("PUTIACNC_PLACE_AT")
-            .map(|s| s.split(',').filter_map(|t| t.parse::<f64>().ok()).collect::<Vec<_>>())
+            .map(|s| {
+                s.split(',')
+                    .filter_map(|t| t.parse::<f64>().ok())
+                    .collect::<Vec<_>>()
+            })
             .filter(|v| v.len() == 2)
             .map(|v| [v[0], v[1]]);
         let collapse = var("PUTIACNC_COLLAPSE")
@@ -365,179 +376,462 @@ impl App {
     /// Applies scene state that takes effect after preferences and sync, before the start-up file opens.
     pub(crate) fn apply_scenes_before_open(&mut self, s: &Scenes) {
         let a = self;
-        if !s.op_sel.is_empty() { a.ui.op_sel = s.op_sel.iter().copied().collect(); }
-        if s.show_history.is_some() { a.ui.win.history = true; }
-        if s.show_checks { a.ui.win.checks = true; }
-        if s.show_time { a.ui.win.time = true; }
-        if s.tab_gcode { a.ui.show_export_tab(ExportTab::Gcode); }
-        else if s.tab_notes { a.ui.show_export_tab(ExportTab::Notes); }
-        if s.show_export { a.ui.win.export = true; }
-        if let Some(v) = &s.export_split { a.ui.export_split = putiacnc_core::split::Split::from_id(v); }
-        if let Some(tab) = s.mach_tab { a.libs.mach_tab = tab; }
+        if !s.op_sel.is_empty() {
+            a.ui.op_sel = s.op_sel.iter().copied().collect();
+        }
+        if s.show_history.is_some() {
+            a.ui.win.history = true;
+        }
+        if s.show_checks {
+            a.ui.win.checks = true;
+        }
+        if s.show_time {
+            a.ui.win.time = true;
+        }
+        if s.tab_gcode {
+            a.ui.show_export_tab(ExportTab::Gcode);
+        } else if s.tab_notes {
+            a.ui.show_export_tab(ExportTab::Notes);
+        }
+        if s.show_export {
+            a.ui.win.export = true;
+        }
+        if let Some(v) = &s.export_split {
+            a.ui.export_split = putiacnc_core::split::Split::from_id(v);
+        }
+        if let Some(tab) = s.mach_tab {
+            a.libs.mach_tab = tab;
+        }
         if let Some(h) = &s.hide {
             a.ui.show_left = !h.contains("left");
             a.ui.show_right = !h.contains("right");
             a.canvas.overlays.machine_area = !h.contains("machine");
-            if h.contains("toolpaths") { a.canvas.overlays.toolpath = false; }
+            if h.contains("toolpaths") {
+                a.canvas.overlays.toolpath = false;
+            }
         }
-        if s.show_confirm { a.doc.mark_dirty(); a.ui.pending = Some(Action::Quit); }
+        if s.show_confirm {
+            a.doc.mark_dirty();
+            a.ui.pending = Some(Action::Quit);
+        }
         s.apply_step(&mut a.ui);
-        if let Some(n) = s.part { a.ui.v3.part = n; }
-        if let Some(n) = s.gcode_part { a.tp.state.gcode_part = n; }
-        if let Some(f) = s.play { a.ui.v3.init_frac = Some(f); }
-        if let Some(n) = s.gcode_line { a.ui.v3.goto_line = Some(n.saturating_sub(1)); a.ui.v3.part = a.tp.state.gcode_part; }
-        if let Some(i) = s.speed { a.ui.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1); }
-        if s.show_tools { a.ui.win.tools = true; }
-        if let Some(q) = &s.tool_query { a.libs.tool_query = q.clone(); }
+        if let Some(n) = s.part {
+            a.ui.v3.part = n;
+        }
+        if let Some(n) = s.gcode_part {
+            a.tp.state.gcode_part = n;
+        }
+        if let Some(f) = s.play {
+            a.ui.v3.init_frac = Some(f);
+        }
+        if let Some(n) = s.gcode_line {
+            a.ui.v3.goto_line = Some(n.saturating_sub(1));
+            a.ui.v3.part = a.tp.state.gcode_part;
+        }
+        if let Some(i) = s.speed {
+            a.ui.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1);
+        }
+        if s.show_tools {
+            a.ui.win.tools = true;
+        }
+        if let Some(q) = &s.tool_query {
+            a.libs.tool_query = q.clone();
+        }
         if let Some(q) = &s.tool_sel {
             if let Some(id) = q.strip_prefix("id:") {
                 a.libs.tool_sel = id.to_string();
-            } else if let Some(t) = a.libs.tool_libs.current().tools.iter().find(|t| t.name.to_lowercase().contains(&q.to_lowercase())) {
+            } else if let Some(t) = a
+                .libs
+                .tool_libs
+                .current()
+                .tools
+                .iter()
+                .find(|t| t.name.to_lowercase().contains(&q.to_lowercase()))
+            {
                 a.libs.tool_sel = t.id.clone();
             }
         }
-        if s.show_machines { a.ui.win.machines = true; }
+        if s.show_machines {
+            a.ui.win.machines = true;
+        }
         if let Some(q) = &s.mach_sel {
-            if let Some(m) = a.libs.machines.list.iter().find(|m| m.name.to_lowercase().contains(&q.to_lowercase())) {
+            if let Some(m) = a
+                .libs
+                .machines
+                .list
+                .iter()
+                .find(|m| m.name.to_lowercase().contains(&q.to_lowercase()))
+            {
                 a.libs.mach_sel = m.id.clone();
             }
         }
-        if s.test_post { a.ui.win.machines = true; a.libs.mach_tab = MachTab::Post; a.ui.win.test_post = true; }
-        if let Some(p) = &s.import_machine { a.read_mach_import(std::path::PathBuf::from(p)); }
-        if s.show_nest { a.tools.nest.open = true; }
-        if s.show_update { a.ui.updater.open = true; }
+        if s.test_post {
+            a.ui.win.machines = true;
+            a.libs.mach_tab = MachTab::Post;
+            a.ui.win.test_post = true;
+        }
+        if let Some(p) = &s.import_machine {
+            a.read_mach_import(std::path::PathBuf::from(p));
+        }
+        if s.show_nest {
+            a.tools.nest.open = true;
+        }
+        if s.show_update {
+            a.ui.updater.open = true;
+        }
     }
 
     /// Applies scene state that depends on the opened project (after `arg` is opened or imported).
     pub(crate) fn apply_scenes_after_open(&mut self, s: &Scenes) {
         let a = self;
         if let Some(p) = &s.import2 {
-            if App::is_bitmap(p) { a.import_bitmap(p); }
-            else if App::is_model(p) { a.import_model(p); }
-            else { a.import_file(p); }
-        }
-        if s.trace_mode.as_deref() == Some("centre") { a.tools.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline; }
-        if s.relief && a.doc.data().relief.is_some() {
-            a.edit(None, |d| {
-            let mut p = shapes::default_op_params(&d.tools[0].id);
-            p.kind = putiacnc_core::opkind::OpKind::Relief;
-            if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") { p.tool = t.id.clone(); }
-            p.tool2 = d.tools.iter().filter(|t| t.shape == "flat").min_by(|x, y| (x.dia - 6.0).abs().total_cmp(&(y.dia - 6.0).abs())).map(|t| t.id.clone());
-            p.depth = d.relief.as_ref().map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
-            p.pass_depth = Some(2.0);
-            d.oid += 1; let id = d.oid;
-            d.ops.push(putiacnc_core::model::Operation { name: String::new(), id, p });
-            d.act = id;
-            });
-        }
-        if (s.show_history.as_deref() == Some("demo") || s.demo_edits) && !a.doc.data().loops.is_empty() {
-            let id0 = a.doc.data().loops[0].id;
-            a.edit(None, |d| putiacnc_core::objects::set_name(d, &[id0], "Outer edge"));
-            a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
-            if let Some(&op) = a.doc.data().loops[0].ops.first() {
-                a.edit(None, |d| shapes::edit_operation_shapes(d, &[id0].into_iter().collect(), op, shapes::Membership::Remove));
+            if App::is_bitmap(p) {
+                a.import_bitmap(p);
+            } else if App::is_model(p) {
+                a.import_model(p);
+            } else {
+                a.import_file(p);
             }
         }
-        if s.show_compare { a.ui.win.compare = true; }
-        if s.select_all { a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.edit_part { if let Some(i) = a.doc.data().instances.first().map(|i| i.id) { a.ui.step = crate::app::Step::Design; a.enter_part_edit(i); } }
-        if let Some(id) = s.feature { a.ui.step = crate::app::Step::Operations; a.doc.set_selection([id].into_iter().collect()); }
-        if let Some([x, y]) = s.ctx_menu { a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y)); }
+        if s.trace_mode.as_deref() == Some("centre") {
+            a.tools.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline;
+        }
+        if s.relief && a.doc.data().relief.is_some() {
+            a.edit(None, |d| {
+                let mut p = shapes::default_op_params(&d.tools[0].id);
+                p.kind = putiacnc_core::opkind::OpKind::Relief;
+                if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") {
+                    p.tool = t.id.clone();
+                }
+                p.tool2 = d
+                    .tools
+                    .iter()
+                    .filter(|t| t.shape == "flat")
+                    .min_by(|x, y| (x.dia - 6.0).abs().total_cmp(&(y.dia - 6.0).abs()))
+                    .map(|t| t.id.clone());
+                p.depth = d
+                    .relief
+                    .as_ref()
+                    .map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
+                p.pass_depth = Some(2.0);
+                d.oid += 1;
+                let id = d.oid;
+                d.ops.push(putiacnc_core::model::Operation {
+                    name: String::new(),
+                    id,
+                    p,
+                });
+                d.act = id;
+            });
+        }
+        if (s.show_history.as_deref() == Some("demo") || s.demo_edits)
+            && !a.doc.data().loops.is_empty()
+        {
+            let id0 = a.doc.data().loops[0].id;
+            a.edit(None, |d| {
+                putiacnc_core::objects::set_name(d, &[id0], "Outer edge")
+            });
+            a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
+            if let Some(&op) = a.doc.data().loops[0].ops.first() {
+                a.edit(None, |d| {
+                    shapes::edit_operation_shapes(
+                        d,
+                        &[id0].into_iter().collect(),
+                        op,
+                        shapes::Membership::Remove,
+                    )
+                });
+            }
+        }
+        if s.show_compare {
+            a.ui.win.compare = true;
+        }
+        if s.select_all {
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.edit_part {
+            if let Some(i) = a.doc.data().instances.first().map(|i| i.id) {
+                a.ui.step = crate::app::Step::Design;
+                a.enter_part_edit(i);
+            }
+        }
+        if let Some(id) = s.feature {
+            a.ui.step = crate::app::Step::Operations;
+            a.doc.set_selection([id].into_iter().collect());
+        }
+        if let Some([x, y]) = s.ctx_menu {
+            a.canvas.ctx_menu = Some(eframe::egui::pos2(x, y));
+        }
         if let Some(idx) = &s.select {
-            a.doc.set_selection(idx.iter().filter_map(|&i| a.doc.data().loops.get(i).map(|l| l.id)).collect());
+            a.doc.set_selection(
+                idx.iter()
+                    .filter_map(|&i| a.doc.data().loops.get(i).map(|l| l.id))
+                    .collect(),
+            );
         }
-        if s.delete_ask { a.request_delete(); }
-        if s.rotate { a.canvas.rotate_mode = true; a.canvas.rot_sel = a.doc.selection().clone(); }
-        if s.select_one { a.doc.set_selection(a.doc.data().loops.first().map(|l| l.id).into_iter().collect()); }
-        if s.align { a.tools.align.open = true; }
-        if s.show_shortcuts { a.ui.win.shortcuts = true; }
-        if s.show_about { a.ui.win.about = true; }
-        if s.show_prefs { a.ui.win.prefs = true; }
-        if let Some(f) = &s.show_setup_import { a.read_setup_import(std::path::PathBuf::from(f)); }
-        if s.show_array { a.tools.array.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
+        if s.delete_ask {
+            a.request_delete();
+        }
+        if s.rotate {
+            a.canvas.rotate_mode = true;
+            a.canvas.rot_sel = a.doc.selection().clone();
+        }
+        if s.select_one {
+            a.doc.set_selection(
+                a.doc
+                    .data()
+                    .loops
+                    .first()
+                    .map(|l| l.id)
+                    .into_iter()
+                    .collect(),
+            );
+        }
+        if s.align {
+            a.tools.align.open = true;
+        }
+        if s.show_shortcuts {
+            a.ui.win.shortcuts = true;
+        }
+        if s.show_about {
+            a.ui.win.about = true;
+        }
+        if s.show_prefs {
+            a.ui.win.prefs = true;
+        }
+        if let Some(f) = &s.show_setup_import {
+            a.read_setup_import(std::path::PathBuf::from(f));
+        }
+        if s.show_array {
+            a.tools.array.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
         if let Some(i) = s.array_path {
-            a.tools.array.along = true; a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id);
-            a.doc.set_selection(a.doc.data().loops.first().map(|l| l.id).into_iter().collect());
+            a.tools.array.along = true;
+            a.tools.array.path = a.doc.data().loops.get(i).map(|l| l.id);
+            a.doc.set_selection(
+                a.doc
+                    .data()
+                    .loops
+                    .first()
+                    .map(|l| l.id)
+                    .into_iter()
+                    .collect(),
+            );
         }
-        if s.show_corners { a.tools.corners.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if let Some(v) = &s.show_box { a.tools.boxgen.open = true; a.tools.boxgen.dogbone = v == "dogbone"; }
-        if s.show_fingers { a.tools.fingers.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.show_combine { a.tools.combine.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.show_clean { a.tools.clean.open = true; }
-        if s.show_align { a.tools.align.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.show_reliefgen { a.tools.reliefgen.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.show_offset { a.tools.offset.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }
-        if s.deselect { a.doc.sel_mut().clear(); }
+        if s.show_corners {
+            a.tools.corners.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if let Some(v) = &s.show_box {
+            a.tools.boxgen.open = true;
+            a.tools.boxgen.dogbone = v == "dogbone";
+        }
+        if s.show_fingers {
+            a.tools.fingers.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.show_combine {
+            a.tools.combine.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.show_clean {
+            a.tools.clean.open = true;
+        }
+        if s.show_align {
+            a.tools.align.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.show_reliefgen {
+            a.tools.reliefgen.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.show_offset {
+            a.tools.offset.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if s.deselect {
+            a.doc.sel_mut().clear();
+        }
         if let Some(which) = &s.apply_nothing {
             let loops = match which.as_str() {
                 "combine" => {
-                    a.tools.combine.open = true; a.tools.combine.op = shapes::BoolOp::Intersect;
-                    vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0), shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0)]
+                    a.tools.combine.open = true;
+                    a.tools.combine.op = shapes::BoolOp::Intersect;
+                    vec![
+                        shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0),
+                        shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0),
+                    ]
                 }
-                "corners" => { a.tools.corners.open = true; vec![shapes::new_circle([60.0, 60.0], 30.0, 0)] }
-                _ => { a.tools.array.open = true; a.tools.array.cols = 1.0; a.tools.array.rows = 1.0; vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)] }
+                "corners" => {
+                    a.tools.corners.open = true;
+                    vec![shapes::new_circle([60.0, 60.0], 30.0, 0)]
+                }
+                _ => {
+                    a.tools.array.open = true;
+                    a.tools.array.cols = 1.0;
+                    a.tools.array.rows = 1.0;
+                    vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)]
+                }
             };
             a.edit(None, |d| d.loops = loops);
-            a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             a.canvas.preview_on = false;
             match which.as_str() {
-                "combine" => { let (op, keep, swap) = (a.tools.combine.op, a.tools.combine.keep, a.tools.combine.swap); a.run_tool("combine", |a| a.combine_selection(op, keep, swap)); }
-                "corners" => { let (kind, size) = (if a.tools.corners.chamfer { putiacnc_core::shapes::CornerKind::Chamfer } else { putiacnc_core::shapes::CornerKind::Fillet }, a.tools.corners.size); a.run_tool("corners", |a| a.corner_selection(kind, size)); }
-                _ => { a.run_tool("array", |a| a.array_selection()); }
+                "combine" => {
+                    let (op, keep, swap) = (
+                        a.tools.combine.op,
+                        a.tools.combine.keep,
+                        a.tools.combine.swap,
+                    );
+                    a.run_tool("combine", |a| a.combine_selection(op, keep, swap));
+                }
+                "corners" => {
+                    let (kind, size) = (
+                        if a.tools.corners.chamfer {
+                            putiacnc_core::shapes::CornerKind::Chamfer
+                        } else {
+                            putiacnc_core::shapes::CornerKind::Fillet
+                        },
+                        a.tools.corners.size,
+                    );
+                    a.run_tool("corners", |a| a.corner_selection(kind, size));
+                }
+                _ => {
+                    a.run_tool("array", |a| a.array_selection());
+                }
             }
         }
         if let Some(kind) = &s.polygon {
             a.canvas.shapes.poly_star = true;
-            for l in [shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0), shapes::new_polygon([130.0, 75.0], 30.0, std::f64::consts::FRAC_PI_2, 5, Some(0.5), 0)].into_iter().flatten() { a.add_loop(l); }
+            for l in [
+                shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0),
+                shapes::new_polygon(
+                    [130.0, 75.0],
+                    30.0,
+                    std::f64::consts::FRAC_PI_2,
+                    5,
+                    Some(0.5),
+                    0,
+                ),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                a.add_loop(l);
+            }
             if kind == "ring" {
                 a.edit(None, |d| {
-                    d.loops.extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                    d.loops.extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
+                    d.loops
+                        .extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
+                    d.loops
+                        .extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
                 });
-                a.canvas.mode = Mode::Point; a.canvas.shapes.point_grid = true;
-            } else if kind == "point" {
-                a.edit(None, |d| for x in [30.0, 60.0, 90.0] { d.loops.push(shapes::new_point([x, 30.0], 0)); });
                 a.canvas.mode = Mode::Point;
-            } else { a.canvas.mode = Mode::Polygon; }
+                a.canvas.shapes.point_grid = true;
+            } else if kind == "point" {
+                a.edit(None, |d| {
+                    for x in [30.0, 60.0, 90.0] {
+                        d.loops.push(shapes::new_point([x, 30.0], 0));
+                    }
+                });
+                a.canvas.mode = Mode::Point;
+            } else {
+                a.canvas.mode = Mode::Polygon;
+            }
             a.doc.sel_mut().clear();
         }
         if let Some(text) = &s.show_text {
-            a.canvas.mode = Mode::Text; a.tools.text.open = true; a.tools.text.pos = Some([10.0, 20.0]); a.tools.text.content = text.replace("\\n", "\n");
-            if let Some(l) = &s.text_font { a.tools.text.select_font(l); }
+            a.canvas.mode = Mode::Text;
+            a.tools.text.open = true;
+            a.tools.text.pos = Some([10.0, 20.0]);
+            a.tools.text.content = text.replace("\\n", "\n");
+            if let Some(l) = &s.text_font {
+                a.tools.text.select_font(l);
+            }
             if let Some(side) = &s.text_shape {
-                if let Some(p) = (0..a.doc.data().loops.len()).find_map(|i| crate::text::shape_path(a.doc.data(), i)) {
-                    a.tools.text.flow = putiacnc_core::text::Flow::Shape; a.tools.text.path = p; a.tools.text.outside = side == "outside";
+                if let Some(p) = (0..a.doc.data().loops.len())
+                    .find_map(|i| crate::text::shape_path(a.doc.data(), i))
+                {
+                    a.tools.text.flow = putiacnc_core::text::Flow::Shape;
+                    a.tools.text.path = p;
+                    a.tools.text.outside = side == "outside";
                     a.tools.text.sections.insert("layout".into());
-                    if let Some(v) = s.text_deg { a.tools.text.arc_deg = v; }
+                    if let Some(v) = s.text_deg {
+                        a.tools.text.arc_deg = v;
+                    }
                     a.tools.text.arc_in = s.text_in;
                     a.tools.text.align = putiacnc_core::text::Align::Center;
-                    if s.text_place { crate::text::place(a); a.tools.text.open = false; a.canvas.mode = Mode::Select; }
+                    if s.text_place {
+                        crate::text::place(a);
+                        a.tools.text.open = false;
+                        a.canvas.mode = Mode::Select;
+                    }
                 }
             }
         }
         if let Some(text) = &s.place_text {
-            a.tools.text.content = text.clone(); a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap_or(0); a.tools.text.pos = Some([20.0, 30.0]); a.tools.text.size = 15.0; a.tools.text.angle = 20.0;
-            if let Some(pos) = s.place_at { a.tools.text.pos = Some(pos); }
+            a.tools.text.content = text.clone();
+            a.tools.text.sel = a
+                .tools
+                .text
+                .fonts
+                .iter()
+                .position(|f| f.label == "Hack")
+                .unwrap_or(0);
+            a.tools.text.pos = Some([20.0, 30.0]);
+            a.tools.text.size = 15.0;
+            a.tools.text.angle = 20.0;
+            if let Some(pos) = s.place_at {
+                a.tools.text.pos = Some(pos);
+            }
             crate::text::place(a);
-            if s.edit_text { if let Some(g) = a.doc.data().groups.last().map(|g| g.id) { a.edit_text(g); } }
+            if s.edit_text {
+                if let Some(g) = a.doc.data().groups.last().map(|g| g.id) {
+                    a.edit_text(g);
+                }
+            }
         }
         if let Some([x, y]) = s.dyn_in {
             a.canvas.mode = Mode::Ellipse;
-            a.canvas.dyn_in = Some(crate::dynin::DynIn { kind: crate::dynin::Kind::Box, vals: vec!["2".into(), String::new(), String::new(), String::new()], active: 0, focus: true, diam: false, pos: eframe::egui::pos2(x, y) });
+            a.canvas.dyn_in = Some(crate::dynin::DynIn {
+                kind: crate::dynin::Kind::Box,
+                vals: vec!["2".into(), String::new(), String::new(), String::new()],
+                active: 0,
+                focus: true,
+                diam: false,
+                pos: eframe::egui::pos2(x, y),
+            });
         }
         if let Some(i) = s.node_edit {
             let id = a.doc.data().loops.get(i).map(|l| l.id);
             a.canvas.mode = Mode::Node;
             a.canvas.node_edit = id;
-            if let Some(id) = id { a.doc.sel_mut().insert(id); }
+            if let Some(id) = id {
+                a.doc.sel_mut().insert(id);
+            }
             a.canvas.node_sel.extend([0usize, 1]);
         }
         if s.tab_edit {
             let tabbed = a.edit(None, |d| {
                 let loops = d.loops.clone();
-                d.ops.iter_mut().find(|o| o.p.tabs).map(|o| { o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4)); o.id })
+                d.ops.iter_mut().find(|o| o.p.tabs).map(|o| {
+                    o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
+                    o.id
+                })
             });
-            if let Some(id) = tabbed { a.canvas.tab_edit = Some(id); }
+            if let Some(id) = tabbed {
+                a.canvas.tab_edit = Some(id);
+            }
         }
 
         // Start-up showcase hooks previously run in `main.rs` right after `App::new`.
@@ -553,29 +847,69 @@ impl App {
             }
         }
         if s.tab_edit {
-            let first = a.edit(None, |d| d.ops.first_mut().map(|o| { o.p.tabs = true; o.p.tab_pts = Some(vec![]); o.id }));
-            if let Some(id) = first { a.canvas.tab_edit = Some(id); a.doc.set_active_op(id); }
+            let first = a.edit(None, |d| {
+                d.ops.first_mut().map(|o| {
+                    o.p.tabs = true;
+                    o.p.tab_pts = Some(vec![]);
+                    o.id
+                })
+            });
+            if let Some(id) = first {
+                a.canvas.tab_edit = Some(id);
+                a.doc.set_active_op(id);
+            }
         }
         if let Some(n) = s.op {
             if let Some(id) = a.doc.data().ops.get(n.saturating_sub(1)).map(|o| o.id) {
                 a.doc.set_active_op(id);
-                a.doc.set_selection(a.doc.data().loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id).collect());
-                a.ui.collapsed = a.doc.data().ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+                a.doc.set_selection(
+                    a.doc
+                        .data()
+                        .loops
+                        .iter()
+                        .filter(|l| l.uses_operation(id))
+                        .map(|l| l.id)
+                        .collect(),
+                );
+                a.ui.collapsed = a
+                    .doc
+                    .data()
+                    .ops
+                    .iter()
+                    .map(|o| o.id)
+                    .filter(|&o| o != id)
+                    .collect();
             }
         }
         for &n in &s.collapse {
-            if let Some(o) = a.doc.data().ops.get(n.saturating_sub(1)) { a.ui.collapsed.insert(o.id); }
+            if let Some(o) = a.doc.data().ops.get(n.saturating_sub(1)) {
+                a.ui.collapsed.insert(o.id);
+            }
         }
         if let Some(v) = &s.show_setup {
             a.ui.setup.start(v != "again");
-            if s.setup_inches { a.ui.setup.inches = true; a.ui.setup.machine.inches = true; }
-            if let Some(i) = s.setup_pick { a.ui.setup.pick_machine(i); }
+            if s.setup_inches {
+                a.ui.setup.inches = true;
+                a.ui.setup.machine.inches = true;
+            }
+            if let Some(i) = s.setup_pick {
+                a.ui.setup.pick_machine(i);
+            }
             a.ui.setup.step = s.setup_step.unwrap_or(0);
         }
-        if let Some(p) = &s.show_photo { a.import_picture_as(p, crate::imagechoice::Pick::Photo); }
-        if let Some(p) = &s.show_picchoice { a.import_bitmap(p); }
-        if s.no_paths { a.canvas.overlays.toolpath = false; }
-        if let Some(step) = s.show_tour { a.ui.tour.start(); a.ui.tour.step = step; }
+        if let Some(p) = &s.show_photo {
+            a.import_picture_as(p, crate::imagechoice::Pick::Photo);
+        }
+        if let Some(p) = &s.show_picchoice {
+            a.import_bitmap(p);
+        }
+        if s.no_paths {
+            a.canvas.overlays.toolpath = false;
+        }
+        if let Some(step) = s.show_tour {
+            a.ui.tour.start();
+            a.ui.tour.step = step;
+        }
         if let Some(kind) = &s.show_sample {
             a.load_sample(match kind.as_str() {
                 "box" => putiacnc_core::sample::Kind::Box,
@@ -585,28 +919,68 @@ impl App {
                 _ => putiacnc_core::sample::Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
-            if s.air { a.edit(None, |d| for o in &mut d.ops { o.p.air = true; }); }
-            if s.no_paths { a.canvas.overlays.toolpath = false; }
+            if s.air {
+                a.edit(None, |d| {
+                    for o in &mut d.ops {
+                        o.p.air = true;
+                    }
+                });
+            }
+            if s.no_paths {
+                a.canvas.overlays.toolpath = false;
+            }
         }
         if let Some(kind) = &s.show_rest {
-            let by = |a: &App, n: &str| a.doc.data().tools.iter().find(|t| t.name == n).map(|t| t.id.clone());
-            if let (Some(big), Some(small)) = (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill")) {
+            let by = |a: &App, n: &str| {
+                a.doc
+                    .data()
+                    .tools
+                    .iter()
+                    .find(|t| t.name == n)
+                    .map(|t| t.id.clone())
+            };
+            if let (Some(big), Some(small)) =
+                (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill"))
+            {
                 let mut p = shapes::default_op_params(&big);
-                p.kind = putiacnc_core::opkind::OpKind::Pocket; p.depth = 4.0; p.rest = Some(small);
+                p.kind = putiacnc_core::opkind::OpKind::Pocket;
+                p.depth = 4.0;
+                p.rest = Some(small);
                 let narrow = kind == "narrow";
-                if narrow { p.rest = None; }
+                if narrow {
+                    p.rest = None;
+                }
                 a.edit(None, |d| {
-                d.stock.w = 100.0; d.stock.h = 80.0; d.stock.t = 10.0;
-                d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p }); d.oid = 1; d.act = 1;
-                d.loops.push(shapes::new_rect([20.0, 20.0], [80.0, if narrow { 24.0 } else { 60.0 }], 0.0, 1));
+                    d.stock.w = 100.0;
+                    d.stock.h = 80.0;
+                    d.stock.t = 10.0;
+                    d.ops.push(putiacnc_core::model::Operation {
+                        name: String::new(),
+                        id: 1,
+                        p,
+                    });
+                    d.oid = 1;
+                    d.act = 1;
+                    d.loops.push(shapes::new_rect(
+                        [20.0, 20.0],
+                        [80.0, if narrow { 24.0 } else { 60.0 }],
+                        0.0,
+                        1,
+                    ));
                 });
                 s.apply_step(&mut a.ui);
             }
         }
         if let Some(v) = &s.show_surface {
             if v == "add" {
-                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.data().tools).cloned() {
-                    a.edit(None, |d| { let _ = putiacnc_core::surface::add_surfacing(d, &putiacnc_core::surface::defaults(&t, false)); });
+                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
+                {
+                    a.edit(None, |d| {
+                        let _ = putiacnc_core::surface::add_surfacing(
+                            d,
+                            &putiacnc_core::surface::defaults(&t, false),
+                        );
+                    });
                 }
                 s.apply_step(&mut a.ui);
             } else {
@@ -629,7 +1003,11 @@ mod tests {
         while let Some(pos) = text[i..].find("PUTIACNC_") {
             let start = i + pos;
             let mut end = start + "PUTIACNC_".len();
-            while end < bytes.len() && (bytes[end].is_ascii_uppercase() || bytes[end].is_ascii_digit() || bytes[end] == b'_') {
+            while end < bytes.len()
+                && (bytes[end].is_ascii_uppercase()
+                    || bytes[end].is_ascii_digit()
+                    || bytes[end] == b'_')
+            {
                 end += 1;
             }
             let name = &text[start..end];
@@ -647,7 +1025,11 @@ mod tests {
         assert!(!plain.ui.win.about);
         assert!(!plain.ui.win.shortcuts);
 
-        let scenes = Scenes { show_about: true, show_shortcuts: true, ..Default::default() };
+        let scenes = Scenes {
+            show_about: true,
+            show_shortcuts: true,
+            ..Default::default()
+        };
         let with = App::with(None, &scenes);
         assert!(with.ui.win.about);
         assert!(with.ui.win.shortcuts);
@@ -658,7 +1040,10 @@ mod tests {
         let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let scenes_src = std::fs::read_to_string(manifest.join("src/scenes.rs")).unwrap();
         // Only inspect non-test code of scenes.rs (before #[cfg(test)]).
-        let prod_scenes = scenes_src.split("#[cfg(test)]").next().unwrap_or(&scenes_src);
+        let prod_scenes = scenes_src
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap_or(&scenes_src);
         let in_scenes = extract_putiacnc_vars(prod_scenes);
 
         let docs_src = std::fs::read_to_string(manifest.join("../docs/testing.md")).unwrap();
@@ -670,7 +1055,11 @@ mod tests {
                     let b = a + 1 + rel_b;
                     for tok in line[a + 1..b].split('`').skip(1).step_by(2) {
                         let key = tok.split('=').next().unwrap_or(tok);
-                        if !key.is_empty() && key.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
+                        if !key.is_empty()
+                            && key
+                                .chars()
+                                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                        {
                             in_docs.insert(format!("PUTIACNC_SHOW_{key}"));
                         }
                     }

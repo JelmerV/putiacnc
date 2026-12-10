@@ -12,7 +12,12 @@ pub struct OffsetTool {
 
 impl Default for OffsetTool {
     fn default() -> Self {
-        Self { open: false, mm: 1.0, inward: false, keep: true }
+        Self {
+            open: false,
+            mm: 1.0,
+            inward: false,
+            keep: true,
+        }
     }
 }
 
@@ -26,7 +31,12 @@ pub struct CombineTool {
 
 impl Default for CombineTool {
     fn default() -> Self {
-        Self { open: false, op: shapes::BoolOp::Union, keep: false, swap: false }
+        Self {
+            open: false,
+            op: shapes::BoolOp::Union,
+            keep: false,
+            swap: false,
+        }
     }
 }
 
@@ -84,7 +94,9 @@ impl ToolWindows {
 
     /// Closes the Text window and clears any active text edit.
     pub fn close_text(&mut self) {
-        if !self.text.open && self.text.edit.is_none() { return; }
+        if !self.text.open && self.text.edit.is_none() {
+            return;
+        }
         self.text.open = false;
         self.text.edit = None;
         self.text.angle = 0.0;
@@ -116,6 +128,9 @@ impl ToolWindows {
 
     /// Returns the stored tool note if it belongs to `key`.
     pub fn note_for(&self, key: &str) -> Option<&String> {
-        self.note.as_ref().filter(|(k, _)| *k == key).map(|(_, m)| m)
+        self.note
+            .as_ref()
+            .filter(|(k, _)| *k == key)
+            .map(|(_, m)| m)
     }
 }

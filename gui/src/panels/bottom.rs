@@ -1,11 +1,15 @@
 //! The toolbar at the bottom of the window and its drop-up menus.
-use putiacnc_core::i18n::{tr};
 use super::*;
+use putiacnc_core::i18n::tr;
 
 /// Modal-style prompt shown when an action would discard unsaved changes.
 /// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
 /// options and playback beside it; `Design`: the drawing's options).
-pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut crate::app::Chrome) {
+pub fn tool_bar(
+    ui: &mut Ui,
+    canvas: &mut crate::app::CanvasState,
+    chrome: &mut crate::app::Chrome,
+) {
     if chrome.only_3d() {
         // the bar beside the drawing (2D + 3D) without the drawing's own options: every control in the same spot in both views (the place of
         // Guides is kept empty), on one row or on two in the same windows, so switching views moves nothing
@@ -19,14 +23,31 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
         let playback = |ui: &mut Ui, v3: &mut crate::view3d::State| {
             crate::view3d::speed_box(ui, v3, 64.0);
             let w = ui.available_width().max(0.0);
-            ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, v3));
+            ui.allocate_ui_with_layout(
+                egui::vec2(w, h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| crate::view3d::play_bar(ui, v3),
+            );
         };
         if !bar_two_rows(ui) {
-            ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { toggles(ui, canvas); playback(ui, &mut chrome.v3); }); });
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    toggles(ui, canvas);
+                    playback(ui, &mut chrome.v3);
+                });
+            });
         } else {
             // the timeline at the bottom, as beside the drawing
-            ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| toggles(ui, canvas)); });
-            ui.horizontal(|ui| { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| playback(ui, &mut chrome.v3)); });
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    toggles(ui, canvas)
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    playback(ui, &mut chrome.v3)
+                });
+            });
         }
         return;
     }
@@ -64,7 +85,11 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::view3d::speed_box(ui, &mut chrome.v3, 64.0);
                 let w = ui.available_width().max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(w, h), egui::Layout::left_to_right(egui::Align::Center), |ui| crate::view3d::play_bar(ui, &mut chrome.v3));
+                ui.allocate_ui_with_layout(
+                    egui::vec2(w, h),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| crate::view3d::play_bar(ui, &mut chrome.v3),
+                );
             });
         });
     }
@@ -74,30 +99,61 @@ pub fn tool_bar(ui: &mut Ui, canvas: &mut crate::app::CanvasState, chrome: &mut 
 /// and stays open while the toggles are clicked.
 pub(super) fn dropup_size(ui: &Ui, label: &str) -> egui::Vec2 {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let w = ui.painter().layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER).size().x;
+    let w = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER)
+        .size()
+        .x;
     egui::vec2(w + 36.0, ui.spacing().interact_size.y)
 }
 
-pub(super) fn guides_size(ui: &Ui) -> egui::Vec2 { dropup_size(ui, tr("Guides")) }
+pub(super) fn guides_size(ui: &Ui) -> egui::Vec2 {
+    dropup_size(ui, tr("Guides"))
+}
 
 /// Whether the bar under a 3D view (2D + 3D, or 3D preview) needs two rows: when one row would leave the timeline less than 300 pt.
 /// Both views ask what the 2D + 3D bar needs, the fuller of the two, so the bar has the same rows in both and switching views does not
 /// move it; on two rows the timeline is the bottom one in both.
 fn bar_two_rows(ui: &Ui) -> bool {
     let sp = ui.spacing();
-    let (gap, extra) = (sp.item_spacing.x, sp.icon_width + sp.icon_spacing + 2.0 * sp.button_padding.x);
-    let field = if crate::widgets::inches(ui) { 56.0 } else { 54.0 };
-    let left = extra + tw(ui, tr("Grid")) + field + tw(ui, crate::widgets::len_unit(ui)) + dropup_size(ui, tr("Snap")).x + 3.0 * gap;
-    let right = guides_size(ui).x + 2.0 * extra + tw(ui, tr("Rapids")) + tw(ui, tr("Toolpaths")) + 64.0 + 4.0 * gap;
+    let (gap, extra) = (
+        sp.item_spacing.x,
+        sp.icon_width + sp.icon_spacing + 2.0 * sp.button_padding.x,
+    );
+    let field = if crate::widgets::inches(ui) {
+        56.0
+    } else {
+        54.0
+    };
+    let left = extra
+        + tw(ui, tr("Grid"))
+        + field
+        + tw(ui, crate::widgets::len_unit(ui))
+        + dropup_size(ui, tr("Snap")).x
+        + 3.0 * gap;
+    let right = guides_size(ui).x
+        + 2.0 * extra
+        + tw(ui, tr("Rapids"))
+        + tw(ui, tr("Toolpaths"))
+        + 64.0
+        + 4.0 * gap;
     ui.available_width() - left - right - 2.0 * gap < 300.0
 }
 
 pub(super) fn guides_menu(ui: &mut Ui, canvas: &mut crate::app::CanvasState) {
     dropup(ui, "guides_menu", tr("Guides"), |ui| {
-        ui.set_width(checks_width(ui, &[tr("Rulers"), tr("Axes"), tr("Machine area")])); // a set width: a separator would otherwise stretch the menu across the screen
+        ui.set_width(checks_width(
+            ui,
+            &[tr("Rulers"), tr("Axes"), tr("Machine area")],
+        )); // a set width: a separator would otherwise stretch the menu across the screen
         crate::widgets::check(ui, &mut canvas.overlays.rulers, tr("Rulers")).on_hover_text(tr("Rulers in mm along the top and left of the drawing area; they mark the pointer and the selection"));
-        crate::widgets::check(ui, &mut canvas.overlays.axes, tr("Axes")).on_hover_text(tr("Graduated X and Y axes along the stock's lower and left edges"));
-        crate::widgets::check(ui, &mut canvas.overlays.machine_area, tr("Machine area")).on_hover_text(tr("Outline of the machine work area, from the stock's lower-left corner"));
+        crate::widgets::check(ui, &mut canvas.overlays.axes, tr("Axes")).on_hover_text(tr(
+            "Graduated X and Y axes along the stock's lower and left edges",
+        ));
+        crate::widgets::check(ui, &mut canvas.overlays.machine_area, tr("Machine area"))
+            .on_hover_text(tr(
+                "Outline of the machine work area, from the stock's lower-left corner",
+            ));
     });
 }
 
@@ -111,45 +167,93 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
     let id = ui.id().with(name);
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    if std::env::var("PUTIACNC_DROPUP").is_ok_and(|v| v == name) { open = true; } // for screenshots
+    if std::env::var("PUTIACNC_DROPUP").is_ok_and(|v| v == name) {
+        open = true;
+    } // for screenshots
     let font = egui::TextStyle::Button.resolve(ui.style());
-    let galley = ui.painter().layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
     let size = dropup_size(ui, label);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
     let v = ui.style().interact_selectable(&resp, open);
-    ui.painter().rect(rect.expand(v.expansion), v.rounding, v.bg_fill, v.bg_stroke);
+    ui.painter()
+        .rect(rect.expand(v.expansion), v.rounding, v.bg_fill, v.bg_stroke);
     let col = v.fg_stroke.color;
-    ui.painter().galley(egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, col);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        col,
+    );
     let c = egui::pos2(rect.right() - 12.0, rect.center().y);
-    let tri = if open { [c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)] } else { [c + egui::vec2(-4.0, 3.0), c + egui::vec2(4.0, 3.0), c + egui::vec2(0.0, -2.0)] };
-    ui.painter().add(egui::Shape::convex_polygon(tri.to_vec(), col, egui::Stroke::NONE));
+    let tri = if open {
+        [
+            c + egui::vec2(-4.0, -2.0),
+            c + egui::vec2(4.0, -2.0),
+            c + egui::vec2(0.0, 3.0),
+        ]
+    } else {
+        [
+            c + egui::vec2(-4.0, 3.0),
+            c + egui::vec2(4.0, 3.0),
+            c + egui::vec2(0.0, -2.0),
+        ]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(
+        tri.to_vec(),
+        col,
+        egui::Stroke::NONE,
+    ));
     let mut open_now = open;
-    if resp.clicked() { open_now = !open; }
+    if resp.clicked() {
+        open_now = !open;
+    }
     if open_now {
-        let area = egui::Area::new(id).order(egui::Order::Foreground).pivot(egui::Align2::RIGHT_BOTTOM).fixed_pos(rect.right_top() - egui::vec2(0.0, 4.0))
+        let area = egui::Area::new(id)
+            .order(egui::Order::Foreground)
+            .pivot(egui::Align2::RIGHT_BOTTOM)
+            .fixed_pos(rect.right_top() - egui::vec2(0.0, 4.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.style_mut().wrap = Some(false);
                     contents(ui);
                 });
             });
-        let outside = ui.input(|i| i.pointer.any_click()) && !resp.clicked()
-            && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
-        if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) { open_now = false; }
+        let outside = ui.input(|i| i.pointer.any_click())
+            && !resp.clicked()
+            && ui
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|p| !area.response.rect.contains(p));
+        if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open_now = false;
+        }
     }
-    if open_now != open { ui.data_mut(|d| d.insert_temp(id, open_now)); ui.ctx().request_repaint(); }
+    if open_now != open {
+        ui.data_mut(|d| d.insert_temp(id, open_now));
+        ui.ctx().request_repaint();
+    }
 }
 
 /// The `2D + 3D` toggle of `Operations` and, while it is on, the orientation of the split.
 fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
     crate::widgets::check(ui, &mut chrome.arrange, tr("Arrange")).on_hover_text(tr("Move, rotate and resize shapes here (A). Off, a click only selects, so operations, tabs and start points are safe to pick"));
     ui.separator();
-    crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D")).on_hover_text(tr("Show the 3D preview beside the drawing"));
+    crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D"))
+        .on_hover_text(tr("Show the 3D preview beside the drawing"));
     if chrome.ops_split {
-        egui::ComboBox::from_id_source("split_orientation").width(0.0).selected_text(if chrome.prefs.split_vertical { tr("Stacked") } else { tr("Side by side") }).show_ui(ui, |ui| {
-            ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
-            ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
-        }).response.on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+        egui::ComboBox::from_id_source("split_orientation")
+            .width(0.0)
+            .selected_text(if chrome.prefs.split_vertical {
+                tr("Stacked")
+            } else {
+                tr("Side by side")
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
+                ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
+            })
+            .response
+            .on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
     }
 }
 
@@ -161,14 +265,24 @@ mod bar_tests {
     /// The texts of the bottom bars (the tool bar and the status bar) of a window `w` wide: none runs into another.
     fn overlaps(step: Step, split: bool, w: f32) -> Vec<String> {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         a.ui.step = step;
         a.ui.ops_split = split;
         let ctx = egui::Context::default();
         crate::theme::apply_style(&ctx, &a.ui.theme);
         let h = 640.0;
         let frame = |a: &mut App, i: usize| {
-            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), time: Some(0.1 * i as f64), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(w, h),
+                )),
+                time: Some(0.1 * i as f64),
+                ..Default::default()
+            };
             ctx.run(input, |ctx| a.ui_frame(ctx))
         };
         // The first frame starts the toolpath on a worker (Operations and Export; Design waits for 0.4 s of quiet, which these
@@ -178,16 +292,37 @@ mod bar_tests {
         a.finish_generation();
         a.finish_checks();
         let mut out = None;
-        for i in 1..4 { out = Some(frame(&mut a, i)); }
-        assert!(a.background_idle(), "{step:?} split={split} {w}px: background work started again while drawing");
-        let texts: Vec<(String, egui::Rect)> = out.unwrap().shapes.into_iter().filter_map(|s| match s.shape {
-            egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => Some((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()).intersect(s.clip_rect))),
-            _ => None,
-        }).filter(|(_, r)| r.min.y > h - 80.0 && r.width() > 0.0).collect();
+        for i in 1..4 {
+            out = Some(frame(&mut a, i));
+        }
+        assert!(
+            a.background_idle(),
+            "{step:?} split={split} {w}px: background work started again while drawing"
+        );
+        let texts: Vec<(String, egui::Rect)> = out
+            .unwrap()
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => Some((
+                    t.galley.text().to_string(),
+                    t.galley
+                        .rect
+                        .translate(t.pos.to_vec2())
+                        .intersect(s.clip_rect),
+                )),
+                _ => None,
+            })
+            .filter(|(_, r)| r.min.y > h - 80.0 && r.width() > 0.0)
+            .collect();
         let mut bad = vec![];
         for (i, (ta, ra)) in texts.iter().enumerate() {
             for (tb, rb) in &texts[i + 1..] {
-                if ra.shrink(1.0).intersects(rb.shrink(1.0)) { bad.push(format!("{step:?} split={split} {w}px: \"{ta}\" {ra:?} runs into \"{tb}\" {rb:?}")); }
+                if ra.shrink(1.0).intersects(rb.shrink(1.0)) {
+                    bad.push(format!(
+                        "{step:?} split={split} {w}px: \"{ta}\" {ra:?} runs into \"{tb}\" {rb:?}"
+                    ));
+                }
             }
         }
         bad
@@ -198,7 +333,9 @@ mod bar_tests {
         let mut bad = vec![];
         for w in [1354.0, 1920.0] {
             for step in putiacnc_core::workflow::STEPS {
-                for split in [false, true] { bad.extend(overlaps(step, split, w)); }
+                for split in [false, true] {
+                    bad.extend(overlaps(step, split, w));
+                }
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));

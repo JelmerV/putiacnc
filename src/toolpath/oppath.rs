@@ -2,9 +2,9 @@
 //!
 //! All coordinates are in millimetres in stock coordinates (before work-zero offsets), feeds in mm/min,
 //! and dwells in seconds.
+use super::TabMark;
 use crate::model::OpParams;
 pub use crate::program::CommentKind;
-use super::TabMark;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -13,11 +13,21 @@ use std::sync::Arc;
 pub struct Cancel(Arc<AtomicBool>);
 
 impl Cancel {
-    pub fn never() -> Self { Self(Arc::new(AtomicBool::new(false))) }
-    pub fn new() -> Self { Self::never() }
-    pub fn cancel(&self) { self.0.store(true, Ordering::Relaxed); }
-    pub fn is_cancelled(&self) -> bool { self.0.load(Ordering::Relaxed) }
-    pub(crate) fn flag(&self) -> &AtomicBool { &self.0 }
+    pub fn never() -> Self {
+        Self(Arc::new(AtomicBool::new(false)))
+    }
+    pub fn new() -> Self {
+        Self::never()
+    }
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+    pub(crate) fn flag(&self) -> &AtomicBool {
+        &self.0
+    }
 }
 
 /// Failure of a strategy's `prepare` or `plan`.
@@ -28,7 +38,9 @@ pub enum GenError {
 }
 
 impl From<String> for GenError {
-    fn from(s: String) -> Self { Self::Failed(s) }
+    fn from(s: String) -> Self {
+        Self::Failed(s)
+    }
 }
 
 /// What a strategy and its dressups decided for one operation, before the emitter applies modal rules.
@@ -42,14 +54,24 @@ pub struct OpPath {
 #[derive(Debug, Clone)]
 pub enum Item {
     Move(Seg),
-    Comment { kind: CommentKind, text: String },
+    Comment {
+        kind: CommentKind,
+        text: String,
+    },
     /// Use the operation's tool `which` (0 its tool, 1 its second tool, 2 the relief's detail tool);
     /// the emitter writes the change, spindle start and wait. `safe_z`: stock coordinates, mm.
-    Tool { which: u8, safe_z: f64 },
+    Tool {
+        which: u8,
+        safe_z: f64,
+    },
     /// An operator pause (`op_pause`): stop the spindle if it ran and emit `Stop` with `message`.
-    Stop { message: String },
+    Stop {
+        message: String,
+    },
     /// A requested dwell (a pen-down rest), seconds.
-    Dwell { seconds: f64 },
+    Dwell {
+        seconds: f64,
+    },
 }
 
 /// One straight move in an `OpPath`. Packed so `Item` stays compact (48 bytes) on million-move jobs.
@@ -69,7 +91,14 @@ pub struct Seg {
 }
 
 impl Seg {
-    pub fn new(rapid: bool, to: [Option<f64>; 3], feed: f64, kind: MoveKind, pass: u32, lap: bool) -> Self {
+    pub fn new(
+        rapid: bool,
+        to: [Option<f64>; 3],
+        feed: f64,
+        kind: MoveKind,
+        pass: u32,
+        lap: bool,
+    ) -> Self {
         let mut vals = [0.0; 3];
         let mut mask = 0u8;
         for i in 0..3 {
@@ -78,12 +107,26 @@ impl Seg {
                 mask |= 1 << i;
             }
         }
-        Self { to: vals, feed, pass, mask, rapid, kind, lap }
+        Self {
+            to: vals,
+            feed,
+            pass,
+            mask,
+            rapid,
+            kind,
+            lap,
+        }
     }
 
-    pub fn x(&self) -> Option<f64> { (self.mask & 1 != 0).then_some(self.to[0]) }
-    pub fn y(&self) -> Option<f64> { (self.mask & 2 != 0).then_some(self.to[1]) }
-    pub fn z(&self) -> Option<f64> { (self.mask & 4 != 0).then_some(self.to[2]) }
+    pub fn x(&self) -> Option<f64> {
+        (self.mask & 1 != 0).then_some(self.to[0])
+    }
+    pub fn y(&self) -> Option<f64> {
+        (self.mask & 2 != 0).then_some(self.to[1])
+    }
+    pub fn z(&self) -> Option<f64> {
+        (self.mask & 4 != 0).then_some(self.to[2])
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,21 +178,57 @@ impl PathBuilder {
     }
 
     pub(super) fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, kind: MoveKind) {
-        if let Some(v) = x { self.cur[0] = v; }
-        if let Some(v) = y { self.cur[1] = v; }
-        if let Some(v) = z { self.cur[2] = v; }
-        self.items.push(Item::Move(Seg::new(true, [x, y, z], 0.0, kind, self.pn, self.lap)));
+        if let Some(v) = x {
+            self.cur[0] = v;
+        }
+        if let Some(v) = y {
+            self.cur[1] = v;
+        }
+        if let Some(v) = z {
+            self.cur[2] = v;
+        }
+        self.items.push(Item::Move(Seg::new(
+            true,
+            [x, y, z],
+            0.0,
+            kind,
+            self.pn,
+            self.lap,
+        )));
     }
 
-    pub(super) fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64, kind: MoveKind) {
-        if let Some(v) = x { self.cur[0] = v; }
-        if let Some(v) = y { self.cur[1] = v; }
-        if let Some(v) = z { self.cur[2] = v; }
-        self.items.push(Item::Move(Seg::new(false, [x, y, z], fd, kind, self.pn, self.lap)));
+    pub(super) fn feed(
+        &mut self,
+        x: Option<f64>,
+        y: Option<f64>,
+        z: Option<f64>,
+        fd: f64,
+        kind: MoveKind,
+    ) {
+        if let Some(v) = x {
+            self.cur[0] = v;
+        }
+        if let Some(v) = y {
+            self.cur[1] = v;
+        }
+        if let Some(v) = z {
+            self.cur[2] = v;
+        }
+        self.items.push(Item::Move(Seg::new(
+            false,
+            [x, y, z],
+            fd,
+            kind,
+            self.pn,
+            self.lap,
+        )));
     }
 
     pub(super) fn op_comment(&mut self, text: String) {
-        self.items.push(Item::Comment { kind: CommentKind::Operation, text });
+        self.items.push(Item::Comment {
+            kind: CommentKind::Operation,
+            text,
+        });
     }
 
     pub(super) fn tool(&mut self, which: u8, safe_z: f64) {
@@ -174,13 +253,25 @@ impl PathBuilder {
                 .take(80)
                 .collect();
             self.rapid(None, None, Some(safe_z), MoveKind::Retract);
-            let message = if msg.is_empty() { format!("Operation {} done: resume when ready", k + 1) } else { msg };
+            let message = if msg.is_empty() {
+                format!("Operation {} done: resume when ready", k + 1)
+            } else {
+                msg
+            };
             self.items.push(Item::Stop { message });
         }
     }
 
     pub(super) fn finish(self) -> (OpPath, Vec<TabMark>, usize, usize) {
-        (OpPath { items: self.items, end: self.cur }, self.marks, self.lead_skipped, self.helix_skipped)
+        (
+            OpPath {
+                items: self.items,
+                end: self.cur,
+            },
+            self.marks,
+            self.lead_skipped,
+            self.helix_skipped,
+        )
     }
 }
 
@@ -190,7 +281,15 @@ mod tests {
 
     #[test]
     fn seg_and_item_stay_compact() {
-        assert!(std::mem::size_of::<Seg>() <= 48, "Seg is {} bytes", std::mem::size_of::<Seg>());
-        assert!(std::mem::size_of::<Item>() <= 56, "Item is {} bytes", std::mem::size_of::<Item>());
+        assert!(
+            std::mem::size_of::<Seg>() <= 48,
+            "Seg is {} bytes",
+            std::mem::size_of::<Seg>()
+        );
+        assert!(
+            std::mem::size_of::<Item>() <= 56,
+            "Item is {} bytes",
+            std::mem::size_of::<Item>()
+        );
     }
 }

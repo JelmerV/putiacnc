@@ -5,14 +5,25 @@ use crate::shapes::S;
 
 type P = [f64; 2];
 
-fn pts(l: &LoopData) -> Vec<P> { l.pts.chunks_exact(2).map(|c| [c[0] as f64 / S, c[1] as f64 / S]).collect() }
-fn dist(a: P, b: P) -> f64 { (a[0] - b[0]).hypot(a[1] - b[1]) }
+fn pts(l: &LoopData) -> Vec<P> {
+    l.pts
+        .chunks_exact(2)
+        .map(|c| [c[0] as f64 / S, c[1] as f64 / S])
+        .collect()
+}
+fn dist(a: P, b: P) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
 
 /// A plain polyline that cleanup may change: not a rectangle, circle, ellipse or drill point.
-fn plain(l: &LoopData) -> bool { l.pt.is_none() && l.rc.is_none() && l.cr.is_none() && l.el.is_none() }
+fn plain(l: &LoopData) -> bool {
+    l.pt.is_none() && l.rc.is_none() && l.cr.is_none() && l.el.is_none()
+}
 
 /// Open paths (with at least two points) that are not drill points.
-pub fn is_open_path(l: &LoopData) -> bool { l.pt.is_none() && !l.closed() && l.pts.len() >= 4 }
+pub fn is_open_path(l: &LoopData) -> bool {
+    l.pt.is_none() && !l.closed() && l.pts.len() >= 4
+}
 
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Report {
@@ -27,42 +38,70 @@ pub struct Report {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Options { pub join: bool, pub duplicates: bool, pub tiny: bool, pub tol: f64 }
+pub struct Options {
+    pub join: bool,
+    pub duplicates: bool,
+    pub tiny: bool,
+    pub tol: f64,
+}
 
 /// The loose ends of the open paths among `loops`: `(shape index, first or last point, position, joinable)`,
 /// where `joinable` means another open end lies within `tol` of it (so Join would connect them).
 pub fn loose_ends(loops: &[LoopData], tol: f64) -> Vec<(usize, bool, P, bool)> {
     let mut ends: Vec<(usize, bool, P)> = Vec::new();
     for (i, l) in loops.iter().enumerate() {
-        if !is_open_path(l) { continue; }
+        if !is_open_path(l) {
+            continue;
+        }
         let v = pts(l);
         ends.push((i, false, v[0]));
         ends.push((i, true, v[v.len() - 1]));
     }
-    ends.iter().enumerate().map(|(k, &(i, last, p))| {
-        let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| m != k && loops[i].ops==loops[j].ops && !(i == j && last == jl) && dist(p, q) <= tol);
-        (i, last, p, join)
-    }).collect()
+    ends.iter()
+        .enumerate()
+        .map(|(k, &(i, last, p))| {
+            let join = ends.iter().enumerate().any(|(m, &(j, jl, q))| {
+                m != k
+                    && loops[i].ops == loops[j].ops
+                    && !(i == j && last == jl)
+                    && dist(p, q) <= tol
+            });
+            (i, last, p, join)
+        })
+        .collect()
 }
 
 /// Number of open contours among `loops`.
-pub fn open_count(loops: &[LoopData]) -> usize { loops.iter().filter(|l| is_open_path(l)).count() }
+pub fn open_count(loops: &[LoopData]) -> usize {
+    loops.iter().filter(|l| is_open_path(l)).count()
+}
 
 /// Simplify: drops the points of the plain outlines in `scope` that a straight line between their neighbours would stay within `tol` mm of
 /// (Douglas-Peucker). The ends of an open path and every corner that matters stay where they are. Returns how many points were removed.
 /// Rectangles, circles, ellipses and drill points are left alone.
-pub fn simplify(loops: &mut [LoopData], scope: &std::collections::BTreeSet<usize>, tol: f64) -> usize {
+pub fn simplify(
+    loops: &mut [LoopData],
+    scope: &std::collections::BTreeSet<usize>,
+    tol: f64,
+) -> usize {
     let mut removed = 0;
     for &i in scope {
         let Some(l) = loops.get_mut(i) else { continue };
         let n = l.pts.len() / 2;
         let closed = l.closed();
-        if !plain(l) || n < if closed { 4 } else { 3 } { continue; }
+        if !plain(l) || n < if closed { 4 } else { 3 } {
+            continue;
+        }
         let v = pts(l);
         let keep = thin(&v, closed, tol);
         let k = keep.iter().filter(|&&b| b).count();
         if k < n && k >= if closed { 3 } else { 2 } {
-            l.pts = v.iter().zip(&keep).filter(|(_, &b)| b).flat_map(|(p, _)| [(p[0] * S).round() as i64, (p[1] * S).round() as i64]).collect();
+            l.pts = v
+                .iter()
+                .zip(&keep)
+                .filter(|(_, &b)| b)
+                .flat_map(|(p, _)| [(p[0] * S).round() as i64, (p[1] * S).round() as i64])
+                .collect();
             removed += n - k;
         }
     }
@@ -77,27 +116,43 @@ fn thin(v: &[P], closed: bool, tol: f64) -> Vec<bool> {
         // iterative, so a long outline cannot overflow the stack
         let mut stack = vec![(a, b)];
         while let Some((a, b)) = stack.pop() {
-            if b <= a + 1 { continue; }
+            if b <= a + 1 {
+                continue;
+            }
             let (pa, pb) = (v[a % n], v[b % n]);
             let (dx, dy) = (pb[0] - pa[0], pb[1] - pa[1]);
             let l = dx.hypot(dy);
             let mut worst = (0.0_f64, 0usize);
             for i in a + 1..b {
                 let q = v[i % n];
-                let d = if l < 1e-12 { dist(pa, q) } else { ((q[0] - pa[0]) * dy - (q[1] - pa[1]) * dx).abs() / l };
-                if d > worst.0 { worst = (d, i); }
+                let d = if l < 1e-12 {
+                    dist(pa, q)
+                } else {
+                    ((q[0] - pa[0]) * dy - (q[1] - pa[1]) * dx).abs() / l
+                };
+                if d > worst.0 {
+                    worst = (d, i);
+                }
             }
-            if worst.0 > tol { keep[worst.1 % n] = true; stack.push((a, worst.1)); stack.push((worst.1, b)); }
+            if worst.0 > tol {
+                keep[worst.1 % n] = true;
+                stack.push((a, worst.1));
+                stack.push((worst.1, b));
+            }
         }
     };
     if closed {
         // split the ring at point 0 and the point farthest from it, and thin both halves
-        let far = (1..n).max_by(|&a, &b| dist(v[0], v[a]).total_cmp(&dist(v[0], v[b]))).unwrap_or(1);
-        keep[0] = true; keep[far] = true;
+        let far = (1..n)
+            .max_by(|&a, &b| dist(v[0], v[a]).total_cmp(&dist(v[0], v[b])))
+            .unwrap_or(1);
+        keep[0] = true;
+        keep[far] = true;
         seg(0, far, &mut keep);
         seg(far, n, &mut keep);
     } else {
-        keep[0] = true; keep[n - 1] = true;
+        keep[0] = true;
+        keep[n - 1] = true;
         seg(0, n - 1, &mut keep);
     }
     keep
@@ -130,13 +185,19 @@ fn key(l: &LoopData) -> Vec<i64> {
 fn outline_length(l: &LoopData) -> f64 {
     let v = pts(l);
     let mut t: f64 = v.windows(2).map(|w| dist(w[0], w[1])).sum();
-    if l.closed() && v.len() > 1 { t += dist(v[v.len() - 1], v[0]); }
+    if l.closed() && v.len() > 1 {
+        t += dist(v[v.len() - 1], v[0]);
+    }
     t
 }
 
 /// Cleans the shapes whose indices are in `scope` (all of them when `None`). Returns the new list of shapes and the
 /// indices (in the old list) of the shapes that are gone, for fixing up references such as holding tabs.
-pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize>>, o: Options) -> (Vec<LoopData>, Vec<usize>, Report) {
+pub fn clean(
+    loops: &[LoopData],
+    scope: Option<&std::collections::BTreeSet<usize>>,
+    o: Options,
+) -> (Vec<LoopData>, Vec<usize>, Report) {
     let n = loops.len();
     let in_scope = |i: usize| scope.is_none_or(|s| s.contains(&i));
     let mut out: Vec<Option<LoopData>> = loops.iter().cloned().map(Some).collect();
@@ -145,43 +206,80 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
     // degenerate shapes: no length at all (or shorter than the tolerance), and repeated points
     if o.tiny {
         for i in 0..n {
-            if !in_scope(i) { continue; }
+            if !in_scope(i) {
+                continue;
+            }
             let Some(l) = out[i].as_mut() else { continue };
-            if l.pt.is_some() { continue; }
+            if l.pt.is_some() {
+                continue;
+            }
             if plain(l) {
                 // drop points that sit on top of the previous one
                 let v = pts(l);
                 let mut keep: Vec<P> = Vec::with_capacity(v.len());
-                for q in v { if keep.last().is_none_or(|p| dist(*p, q) > 1e-6) { keep.push(q); } }
-                if l.closed() && keep.len() > 1 && dist(keep[0], keep[keep.len() - 1]) <= 1e-6 { keep.pop(); }
-                if keep.len() * 2 != l.pts.len() { l.pts = keep.iter().flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64]).collect(); }
+                for q in v {
+                    if keep.last().is_none_or(|p| dist(*p, q) > 1e-6) {
+                        keep.push(q);
+                    }
+                }
+                if l.closed() && keep.len() > 1 && dist(keep[0], keep[keep.len() - 1]) <= 1e-6 {
+                    keep.pop();
+                }
+                if keep.len() * 2 != l.pts.len() {
+                    l.pts = keep
+                        .iter()
+                        .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
+                        .collect();
+                }
             }
-            let degenerate = l.pts.len() < 4 || (l.closed() && l.pts.len() < 6) || outline_length(l) < o.tol.max(1e-6);
-            if degenerate { out[i] = None; report.tiny += 1; }
+            let degenerate = l.pts.len() < 4
+                || (l.closed() && l.pts.len() < 6)
+                || outline_length(l) < o.tol.max(1e-6);
+            if degenerate {
+                out[i] = None;
+                report.tiny += 1;
+            }
         }
     }
 
     // the same shape drawn twice: the later copy goes
     if o.duplicates {
-        let mut seen: std::collections::HashSet<(Vec<i64>,Vec<i64>)> = std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<(Vec<i64>, Vec<i64>)> =
+            std::collections::HashSet::new();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
-            if l.pt.is_some() || l.pts.is_empty() { continue; }
-            let k = (key(l),l.ops.clone());
-            if !seen.insert(k) && in_scope(i) { out[i] = None; report.duplicates += 1; }
+            if l.pt.is_some() || l.pts.is_empty() {
+                continue;
+            }
+            let k = (key(l), l.ops.clone());
+            if !seen.insert(k) && in_scope(i) {
+                out[i] = None;
+                report.duplicates += 1;
+            }
         }
     }
 
     // join open paths whose ends meet
     if o.join {
-        let ids: Vec<usize> = (0..n).filter(|&i| in_scope(i) && out[i].as_ref().is_some_and(|l| plain(l) && is_open_path(l))).collect();
-        let mut paths: Vec<Option<(Vec<P>, usize)>> = ids.iter().map(|&i| out[i].as_ref().map(|l| (pts(l), i))).collect();
+        let ids: Vec<usize> = (0..n)
+            .filter(|&i| {
+                in_scope(i) && out[i].as_ref().is_some_and(|l| plain(l) && is_open_path(l))
+            })
+            .collect();
+        let mut paths: Vec<Option<(Vec<P>, usize)>> = ids
+            .iter()
+            .map(|&i| out[i].as_ref().map(|l| (pts(l), i)))
+            .collect();
         let m = paths.len();
         let mut closed_set: Vec<usize> = Vec::new();
         for a in 0..m {
             loop {
-                let Some((pa, ia)) = paths[a].clone() else { break };
-                if closed_set.contains(&ia) { break; }
+                let Some((pa, ia)) = paths[a].clone() else {
+                    break;
+                };
+                if closed_set.contains(&ia) {
+                    break;
+                }
                 let tail = pa[pa.len() - 1];
                 // a path whose two ends meet is closed
                 if pa.len() >= 3 && dist(pa[0], tail) <= o.tol {
@@ -191,17 +289,27 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
                 // otherwise the nearest end of another path within the tolerance continues it
                 let mut best: Option<(usize, bool, f64)> = None; // path, true when its last point is the match
                 for b in 0..m {
-                    if b == a { continue; }
+                    if b == a {
+                        continue;
+                    }
                     let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
+                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops {
+                        continue;
+                    }
                     let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
-                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }
+                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) {
+                        best = Some((b, rev, d));
+                    }
                 }
                 // or its own start continues it (the pieces are in the other order)
                 let Some((b, rev, _)) = best else { break };
-                let Some((mut pb, _)) = paths[b].take() else { break };
-                if rev { pb.reverse(); }
+                let Some((mut pb, _)) = paths[b].take() else {
+                    break;
+                };
+                if rev {
+                    pb.reverse();
+                }
                 let mut merged = pa;
                 // the shared point is kept once
                 // the two ends are one point: the first piece's stays
@@ -212,29 +320,50 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
         }
         // a path can also continue at its start: run the same joining on reversed paths once more
         for a in 0..m {
-            let Some((mut pa, ia)) = paths[a].clone() else { continue };
-            if closed_set.contains(&ia) { continue; }
+            let Some((mut pa, ia)) = paths[a].clone() else {
+                continue;
+            };
+            if closed_set.contains(&ia) {
+                continue;
+            }
             pa.reverse();
             paths[a] = Some((pa, ia));
         }
         for a in 0..m {
             loop {
-                let Some((pa, ia)) = paths[a].clone() else { break };
-                if closed_set.contains(&ia) { break; }
+                let Some((pa, ia)) = paths[a].clone() else {
+                    break;
+                };
+                if closed_set.contains(&ia) {
+                    break;
+                }
                 let tail = pa[pa.len() - 1];
-                if pa.len() >= 3 && dist(pa[0], tail) <= o.tol { closed_set.push(ia); break; }
+                if pa.len() >= 3 && dist(pa[0], tail) <= o.tol {
+                    closed_set.push(ia);
+                    break;
+                }
                 let mut best: Option<(usize, bool, f64)> = None;
                 for b in 0..m {
-                    if b == a { continue; }
+                    if b == a {
+                        continue;
+                    }
                     let Some((pb, jb)) = &paths[b] else { continue };
-                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops { continue; }
+                    if closed_set.contains(jb) || loops[ia].ops != loops[*jb].ops {
+                        continue;
+                    }
                     let (d0, d1) = (dist(tail, pb[0]), dist(tail, pb[pb.len() - 1]));
                     let (d, rev) = if d0 <= d1 { (d0, false) } else { (d1, true) };
-                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) { best = Some((b, rev, d)); }
+                    if d <= o.tol && best.is_none_or(|(_, _, bd)| d < bd) {
+                        best = Some((b, rev, d));
+                    }
                 }
                 let Some((b, rev, _)) = best else { break };
-                let Some((mut pb, _)) = paths[b].take() else { break };
-                if rev { pb.reverse(); }
+                let Some((mut pb, _)) = paths[b].take() else {
+                    break;
+                };
+                if rev {
+                    pb.reverse();
+                }
                 let mut merged = pa;
                 // the two ends are one point: the first piece's stays
                 merged.extend(pb.into_iter().skip(1));
@@ -245,12 +374,21 @@ pub fn clean(loops: &[LoopData], scope: Option<&std::collections::BTreeSet<usize
         // write the results back: the first piece's slot keeps the merged path, the others are gone
         for (k, &i) in ids.iter().enumerate() {
             match paths[k].take() {
-                None => { out[i] = None; }
+                None => {
+                    out[i] = None;
+                }
                 Some((mut v, _)) => {
                     let Some(l) = out[i].as_mut() else { continue };
                     let close = v.len() >= 3 && dist(v[0], v[v.len() - 1]) <= o.tol;
-                    if close { v.pop(); l.c = 1; report.closed += 1; }
-                    l.pts = v.iter().flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64]).collect();
+                    if close {
+                        v.pop();
+                        l.c = 1;
+                        report.closed += 1;
+                    }
+                    l.pts = v
+                        .iter()
+                        .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
+                        .collect();
                 }
             }
         }
@@ -268,19 +406,46 @@ mod tests {
     fn simplify_drops_points_on_straight_runs_but_keeps_corners_and_ends() {
         use std::collections::BTreeSet;
         // a closed square with five extra points on each side, and an open wiggle
-        let mut sq: Vec<crate::model::LoopData> = vec![crate::shapes::new_rect([0.0, 0.0], [1.0, 1.0], 0.0, 0)];
-        sq[0].rc = None; sq[0].c = 1;
-        let side = |a: [f64; 2], b: [f64; 2]| (0..10).map(move |i| { let f = i as f64 / 10.0; [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] });
-        let ring: Vec<[f64; 2]> = side([0.0, 0.0], [40.0, 0.0]).chain(side([40.0, 0.0], [40.0, 40.0])).chain(side([40.0, 40.0], [0.0, 40.0])).chain(side([0.0, 40.0], [0.0, 0.0])).collect();
-        sq[0].pts = ring.iter().flat_map(|q| [(q[0] * 1000.0) as i64, (q[1] * 1000.0) as i64]).collect();
+        let mut sq: Vec<crate::model::LoopData> =
+            vec![crate::shapes::new_rect([0.0, 0.0], [1.0, 1.0], 0.0, 0)];
+        sq[0].rc = None;
+        sq[0].c = 1;
+        let side = |a: [f64; 2], b: [f64; 2]| {
+            (0..10).map(move |i| {
+                let f = i as f64 / 10.0;
+                [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+            })
+        };
+        let ring: Vec<[f64; 2]> = side([0.0, 0.0], [40.0, 0.0])
+            .chain(side([40.0, 0.0], [40.0, 40.0]))
+            .chain(side([40.0, 40.0], [0.0, 40.0]))
+            .chain(side([0.0, 40.0], [0.0, 0.0]))
+            .collect();
+        sq[0].pts = ring
+            .iter()
+            .flat_map(|q| [(q[0] * 1000.0) as i64, (q[1] * 1000.0) as i64])
+            .collect();
         let n = super::simplify(&mut sq, &BTreeSet::from([0]), 0.01);
         assert_eq!(n, 36, "only the four corners stay");
         assert_eq!(sq[0].pts.len(), 8);
         // an open line keeps its ends, a gentle bend inside the tolerance goes
-        let mut line = vec![crate::shapes::new_poly(&[[0.0, 0.0], [5.0, 0.004], [10.0, 0.0], [10.0, 10.0]], false, 0).unwrap()];
+        let mut line = vec![crate::shapes::new_poly(
+            &[[0.0, 0.0], [5.0, 0.004], [10.0, 0.0], [10.0, 10.0]],
+            false,
+            0,
+        )
+        .unwrap()];
         let n = super::simplify(&mut line, &BTreeSet::from([0]), 0.01);
         assert_eq!(n, 1);
-        assert_eq!((line[0].pts[0], line[0].pts[1], line[0].pts[line[0].pts.len() - 2], line[0].pts[line[0].pts.len() - 1]), (0, 0, 10000, 10000));
+        assert_eq!(
+            (
+                line[0].pts[0],
+                line[0].pts[1],
+                line[0].pts[line[0].pts.len() - 2],
+                line[0].pts[line[0].pts.len() - 1]
+            ),
+            (0, 0, 10000, 10000)
+        );
         // a rectangle is left as it is
         let mut r = vec![crate::shapes::new_rect([0.0, 0.0], [10.0, 5.0], 0.0, 0)];
         assert_eq!(super::simplify(&mut r, &BTreeSet::from([0]), 1.0), 0);
@@ -289,8 +454,17 @@ mod tests {
     use super::*;
     use crate::shapes::{new_poly, new_rect};
 
-    fn line(a: P, b: P) -> LoopData { new_poly(&[a, b], false, 0).unwrap() }
-    fn opts(tol: f64) -> Options { Options { join: true, duplicates: true, tiny: true, tol } }
+    fn line(a: P, b: P) -> LoopData {
+        new_poly(&[a, b], false, 0).unwrap()
+    }
+    fn opts(tol: f64) -> Options {
+        Options {
+            join: true,
+            duplicates: true,
+            tiny: true,
+            tol,
+        }
+    }
 
     #[test]
     fn four_lines_become_a_closed_rectangle() {
@@ -313,7 +487,10 @@ mod tests {
 
     #[test]
     fn gaps_wider_than_the_tolerance_stay_open() {
-        let l = vec![line([0.0, 0.0], [10.0, 0.0]), line([10.5, 0.0], [20.0, 0.0])];
+        let l = vec![
+            line([0.0, 0.0], [10.0, 0.0]),
+            line([10.5, 0.0], [20.0, 0.0]),
+        ];
         let (r, _, rep) = clean(&l, None, opts(0.1));
         assert_eq!(r.len(), 2);
         assert_eq!(rep.open_left, 2);
@@ -329,11 +506,22 @@ mod tests {
         let rect = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
         let mut again = rect.clone();
         // same outline, started elsewhere and run backwards
-        let mut v = pts(&again); v.rotate_left(2); v.reverse();
-        again.pts = v.iter().flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64]).collect();
+        let mut v = pts(&again);
+        v.rotate_left(2);
+        v.reverse();
+        again.pts = v
+            .iter()
+            .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
+            .collect();
         let mut dot = line([5.0, 5.0], [6.0, 5.0]);
         dot.pts = vec![5000, 5000, 5000, 5000];
-        let l = vec![rect, again, dot, line([0.0, 20.0], [10.0, 20.0]), line([10.0, 20.0], [0.0, 20.0])];
+        let l = vec![
+            rect,
+            again,
+            dot,
+            line([0.0, 20.0], [10.0, 20.0]),
+            line([10.0, 20.0], [0.0, 20.0]),
+        ];
         let (r, removed, rep) = clean(&l, None, opts(0.05));
         assert_eq!((rep.duplicates, rep.tiny), (2, 1), "{:?}", rep);
         assert_eq!(r.len(), 2);
@@ -342,7 +530,11 @@ mod tests {
 
     #[test]
     fn loose_ends_tell_joinable_from_lost() {
-        let l = vec![line([0.0, 0.0], [10.0, 0.0]), line([10.05, 0.0], [10.0, 10.0]), new_rect([50.0, 50.0], [60.0, 60.0], 0.0, 0)];
+        let l = vec![
+            line([0.0, 0.0], [10.0, 0.0]),
+            line([10.05, 0.0], [10.0, 10.0]),
+            new_rect([50.0, 50.0], [60.0, 60.0], 0.0, 0),
+        ];
         let e = loose_ends(&l, 0.1);
         assert_eq!(e.len(), 4); // closed shapes have no ends
         let joinable = e.iter().filter(|x| x.3).count();
@@ -351,7 +543,12 @@ mod tests {
 
     #[test]
     fn scope_limits_the_cleanup() {
-        let l = vec![line([0.0, 0.0], [10.0, 0.0]), line([10.0, 0.0], [10.0, 10.0]), line([100.0, 0.0], [110.0, 0.0]), line([110.0, 0.0], [110.0, 10.0])];
+        let l = vec![
+            line([0.0, 0.0], [10.0, 0.0]),
+            line([10.0, 0.0], [10.0, 10.0]),
+            line([100.0, 0.0], [110.0, 0.0]),
+            line([110.0, 0.0], [110.0, 10.0]),
+        ];
         let scope: std::collections::BTreeSet<usize> = [0usize, 1].into_iter().collect();
         let (r, removed, _) = clean(&l, Some(&scope), opts(0.1));
         assert_eq!(r.len(), 3);

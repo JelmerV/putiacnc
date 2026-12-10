@@ -5,7 +5,11 @@ fn main() {
     let t = std::time::Instant::now();
     let mut o = usvg::Options::default();
     o.fontdb_mut().load_system_fonts();
-    println!("load system fonts: {:?} ({} faces)", t.elapsed(), o.fontdb.faces().count());
+    println!(
+        "load system fonts: {:?} ({} faces)",
+        t.elapsed(),
+        o.fontdb.faces().count()
+    );
     let t = std::time::Instant::now();
     let i = putiacnc_core::svg::import(&b).unwrap();
     println!("whole import: {:?}, {} loops", t.elapsed(), i.loops.len());

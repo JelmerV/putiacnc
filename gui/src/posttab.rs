@@ -3,18 +3,25 @@
 //! and the post's settings as a form made from its `[properties]`. The decisions are the core's: `machines::set_post` (the values the new
 //! post keeps), `Store::customise` / `use_own_post` / `reload`, `machines::post_issues`, `post::describe::caps_summary`, `post::props`
 //! (reading a field, the check the export makes) and `machines::set_prop` (a default is not stored). This file draws and calls.
-use putiacnc_core::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
+use putiacnc_core::i18n::{n_, tr, tr_dyn, tr_f};
 use putiacnc_core::machines::{self as machs, Customised};
 use putiacnc_core::post::{self, props, Dialect, Post, PropKind, PropValue};
 
 /// The titles of the built-in posts' and the TX-35's settings, so that they are translated (a post's own titles are shown as written).
 #[cfg_attr(not(test), allow(dead_code))]
-pub const TITLES: [&str; 8] = [n_("Line numbers (N10, N20…)"), n_("Arcs (G2/G3) for circles and rounded corners"), n_("Start code: your own lines after the setup, before the first move"),
-    n_("End code: your own lines just before the program ends"), n_("Stop spindle (M5) before M06"), n_("Pre-select next tool after M06"), n_("Park height at the end (mm, work Z)"),
-    n_("Feed set on the first line (mm/min): the controller has a feed before the first move")];
+pub const TITLES: [&str; 8] = [
+    n_("Line numbers (N10, N20…)"),
+    n_("Arcs (G2/G3) for circles and rounded corners"),
+    n_("Start code: your own lines after the setup, before the first move"),
+    n_("End code: your own lines just before the program ends"),
+    n_("Stop spindle (M5) before M06"),
+    n_("Pre-select next tool after M06"),
+    n_("Park height at the end (mm, work Z)"),
+    n_("Feed set on the first line (mm/min): the controller has a feed before the first move"),
+];
 
 /// The hover help of a setting: PutiaCNC's words for the settings it reads itself, the title and the default for a post's own.
 pub fn help(key: &str, title: &str, default: &PropValue) -> String {
@@ -30,7 +37,9 @@ pub fn help(key: &str, title: &str, default: &PropValue) -> String {
 }
 
 pub fn post_tab(ui: &mut Ui, app: &mut App) {
-    let Some(mut m) = app.libs.machines.get(&app.libs.mach_sel).cloned() else { return };
+    let Some(mut m) = app.libs.machines.get(&app.libs.mach_sel).cloned() else {
+        return;
+    };
     let id = m.id.clone();
     let lw = 92.0_f32;
     let local = post::machine::choice(m.post.as_deref()) == post::machine::PostChoice::Local;
@@ -104,9 +113,15 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
         ui.add(egui::Label::new(egui::RichText::new(tr("The machine's folder already has a post.toml. Replace it with a fresh copy of the built-in, or use the one that is there?")).color(col)).wrap(true));
         ui.horizontal(|ui| {
-            if ui.button(tr("Replace it")).clicked() { post_action = Some("customise!".into()); }
-            if ui.button(tr("Use the one in the folder")).clicked() { post_action = Some("use-own".into()); }
-            if ui.button(tr("Cancel")).clicked() { app.libs.customise_ask = false; }
+            if ui.button(tr("Replace it")).clicked() {
+                post_action = Some("customise!".into());
+            }
+            if ui.button(tr("Use the one in the folder")).clicked() {
+                post_action = Some("use-own".into());
+            }
+            if ui.button(tr("Cancel")).clicked() {
+                app.libs.customise_ask = false;
+            }
         });
     }
 
@@ -121,12 +136,28 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
                 (Some(f), None) => format!("{f}: "),
                 _ => String::new(),
             };
-            ui.add(egui::Label::new(egui::RichText::new(format!("{at}{}", i.message)).color(col)).wrap(true));
+            ui.add(
+                egui::Label::new(egui::RichText::new(format!("{at}{}", i.message)).color(col))
+                    .wrap(true),
+            );
         }
-        ui.add(egui::Label::new(egui::RichText::new(tr("This machine cannot export until this is fixed.")).color(col).strong()).wrap(true));
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(tr("This machine cannot export until this is fixed."))
+                    .color(col)
+                    .strong(),
+            )
+            .wrap(true),
+        );
         // settings the post does not have or refuses: one click takes them out
         let mut fixed = m.clone();
-        if m.post.is_some() && !machs::set_post(&mut fixed, m.post.as_deref().unwrap_or_default()).is_empty() && ui.button(tr("Remove these settings")).clicked() { m = fixed; changed = true; }
+        if m.post.is_some()
+            && !machs::set_post(&mut fixed, m.post.as_deref().unwrap_or_default()).is_empty()
+            && ui.button(tr("Remove these settings")).clicked()
+        {
+            m = fixed;
+            changed = true;
+        }
     }
 
     ui.add_space(8.0);
@@ -136,12 +167,19 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
     ui.add_space(4.0);
     match post::for_machine(&m) {
         Ok(p) => changed |= settings(ui, app.ui.disp_in, &mut app.libs.mach_msg, &mut m, &p),
-        Err(_) => { ui.weak(tr("The settings show when the post loads.")); }
+        Err(_) => {
+            ui.weak(tr("The settings show when the post loads."));
+        }
     }
 
-    if let Some(a) = post_action { act(app, &id, &a); return; }
+    if let Some(a) = post_action {
+        act(app, &id, &a);
+        return;
+    }
     if changed {
-        if let Some(slot) = app.libs.machines.get_mut(&id) { *slot = m; }
+        if let Some(slot) = app.libs.machines.get_mut(&id) {
+            *slot = m;
+        }
         app.libs.mach_msg.clear();
         app.machine_edited();
     }
@@ -149,10 +187,24 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
 
 /// An action on the machine's post: a post picked, Customise (and its answers), Open folder, Reload.
 fn act(app: &mut App, id: &str, a: &str) {
-    let removed = |d: &[String]| if d.is_empty() { String::new() } else { format!(" {}", tr_f("Settings the new post does not have were removed: {keys}.", &[("keys", &d.join(", "))])) };
+    let removed = |d: &[String]| {
+        if d.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " {}",
+                tr_f(
+                    "Settings the new post does not have were removed: {keys}.",
+                    &[("keys", &d.join(", "))]
+                )
+            )
+        }
+    };
     match a {
         "open" => {
-            if app.libs.mach_store.folder_of(id).is_none() { app.save_machines(); }
+            if app.libs.mach_store.folder_of(id).is_none() {
+                app.save_machines();
+            }
             match app.libs.mach_store.folder_of(id) {
                 Some(d) => { let _ = std::fs::create_dir_all(&d); let _ = open::that_detached(d); }
                 None => app.libs.mach_msg = tr("PutiaCNC has no settings folder on this computer, so a machine has no folder for a post of its own.").into(),
@@ -160,24 +212,57 @@ fn act(app: &mut App, id: &str, a: &str) {
             return;
         }
         "reload" => match app.libs.mach_store.reload(&mut app.libs.machines, id) {
-            Ok(n) if n.is_empty() => app.libs.mach_msg = tr("Read post.toml again from the machine's folder.").into(),
+            Ok(n) if n.is_empty() => {
+                app.libs.mach_msg = tr("Read post.toml again from the machine's folder.").into()
+            }
             Ok(n) => app.libs.mach_msg = n.join(" "),
-            Err(e) => { app.libs.mach_msg = e; return; }
+            Err(e) => {
+                app.libs.mach_msg = e;
+                return;
+            }
         },
         "customise" | "customise!" => {
-            let name = app.libs.machines.get(id).and_then(|m| post::for_machine(m).ok()).map(|p| p.name().to_string()).unwrap_or_default();
-            match app.libs.mach_store.customise(&mut app.libs.machines, id, a == "customise!") {
-                Ok(Customised::Done { dropped }) => { app.libs.customise_ask = false; app.libs.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + removed(&dropped).as_str(); }
-                Ok(Customised::Exists) => { app.libs.customise_ask = true; return; }
-                Err(e) => { app.libs.mach_msg = e; return; }
+            let name = app
+                .libs
+                .machines
+                .get(id)
+                .and_then(|m| post::for_machine(m).ok())
+                .map(|p| p.name().to_string())
+                .unwrap_or_default();
+            match app
+                .libs
+                .mach_store
+                .customise(&mut app.libs.machines, id, a == "customise!")
+            {
+                Ok(Customised::Done { dropped }) => {
+                    app.libs.customise_ask = false;
+                    app.libs.mach_msg = tr_f("{name} is now this machine's own post: edit post.toml in its folder, then press Reload.", &[("name", &name)]) + removed(&dropped).as_str();
+                }
+                Ok(Customised::Exists) => {
+                    app.libs.customise_ask = true;
+                    return;
+                }
+                Err(e) => {
+                    app.libs.mach_msg = e;
+                    return;
+                }
             }
         }
         "use-own" => match app.libs.mach_store.use_own_post(&mut app.libs.machines, id) {
-            Ok(d) => { app.libs.customise_ask = false; app.libs.mach_msg = tr("The machine uses the post.toml in its folder.").to_string() + removed(&d).as_str(); }
-            Err(e) => { app.libs.mach_msg = e; return; }
+            Ok(d) => {
+                app.libs.customise_ask = false;
+                app.libs.mach_msg = tr("The machine uses the post.toml in its folder.").to_string()
+                    + removed(&d).as_str();
+            }
+            Err(e) => {
+                app.libs.mach_msg = e;
+                return;
+            }
         },
         p => {
-            let Some(m) = app.libs.machines.get_mut(id) else { return };
+            let Some(m) = app.libs.machines.get_mut(id) else {
+                return;
+            };
             let d = machs::set_post(m, p);
             app.libs.mach_msg = removed(&d).trim().to_string();
         }
@@ -188,18 +273,36 @@ fn act(app: &mut App, id: &str, a: &str) {
 /// The form of the post's settings: a checkbox, a number field (in the app's length units for a length), a drop-down or a text box, each
 /// with its title and its help. A value is saved only when the post accepts it (the export's own check); a wrong one is shown at its
 /// field. Returns true when a value changed.
-fn settings(ui: &mut Ui, disp_in: bool, mach_msg: &mut String, m: &mut putiacnc_core::model::Machine, p: &post::machine::MachinePost) -> bool {
+fn settings(
+    ui: &mut Ui,
+    disp_in: bool,
+    mach_msg: &mut String,
+    m: &mut putiacnc_core::model::Machine,
+    p: &post::machine::MachinePost,
+) -> bool {
     let mut changed = false;
-    if p.properties().is_empty() { ui.weak(tr("This post has no settings.")); }
+    if p.properties().is_empty() {
+        ui.weak(tr("This post has no settings."));
+    }
     let width = ui.available_width() - 12.0;
     for def in p.properties_in_file_order() {
-        let cur = m.post_props.get(&def.key).cloned().unwrap_or_else(|| def.default.clone());
+        let cur = m
+            .post_props
+            .get(&def.key)
+            .cloned()
+            .unwrap_or_else(|| def.default.clone());
         let title = tr_dyn(&def.title).to_string();
         let tip = help(&def.key, &title, &def.default);
         match &def.kind {
             PropKind::Bool => {
                 let mut b = matches!(cur, PropValue::Bool(true));
-                if crate::widgets::check(ui, &mut b, title.as_str()).tip(tip).changed() { machs::set_prop(m, &def.key, PropValue::Bool(b)); changed = true; }
+                if crate::widgets::check(ui, &mut b, title.as_str())
+                    .tip(tip)
+                    .changed()
+                {
+                    machs::set_prop(m, &def.key, PropValue::Bool(b));
+                    changed = true;
+                }
             }
             PropKind::Int | PropKind::Number => {
                 let length = props::is_length(&def.key);
@@ -207,53 +310,123 @@ fn settings(ui: &mut Ui, disp_in: bool, mach_msg: &mut String, m: &mut putiacnc_
                 let bid = egui::Id::new(("prop_text", &m.id, &def.key, length && disp_in));
                 let eid = bid.with("error");
                 let mut err: Option<String> = ui.data(|d| d.get_temp(eid));
-                let mut text: String = ui.data(|d| d.get_temp(bid)).unwrap_or_else(|| props::input_text(&cur, k));
+                let mut text: String = ui
+                    .data(|d| d.get_temp(bid))
+                    .unwrap_or_else(|| props::input_text(&cur, k));
                 ui.horizontal(|ui| {
-                    let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(80.0)).tip(tip.clone());
-                    if length { ui.weak(if disp_in { "in" } else { "mm" }); }
+                    let r = ui
+                        .add(egui::TextEdit::singleline(&mut text).desired_width(80.0))
+                        .tip(tip.clone());
+                    if length {
+                        ui.weak(if disp_in { "in" } else { "mm" });
+                    }
                     let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
                     crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                     if r.changed() {
-                        match props::parse_input(def, &text, k).and_then(|v| p.check_prop(&def.key, &v)) {
-                            Ok(v) => { machs::set_prop(m, &def.key, v); changed = true; err = None; }
+                        match props::parse_input(def, &text, k)
+                            .and_then(|v| p.check_prop(&def.key, &v))
+                        {
+                            Ok(v) => {
+                                machs::set_prop(m, &def.key, v);
+                                changed = true;
+                                err = None;
+                            }
                             Err(e) => err = Some(e.message()),
                         }
                     }
                     // not being typed in and right: the field shows the saved value (after a Reload, a switch of units)
-                    if !r.has_focus() && err.is_none() { text = props::input_text(m.post_props.get(&def.key).unwrap_or(&def.default), k); }
+                    if !r.has_focus() && err.is_none() {
+                        text = props::input_text(
+                            m.post_props.get(&def.key).unwrap_or(&def.default),
+                            k,
+                        );
+                    }
                 });
-                ui.data_mut(|d| { d.insert_temp(bid, text); match &err { Some(e) => d.insert_temp(eid, e.clone()), None => d.remove::<String>(eid) } });
-                if let Some(e) = err { ui.colored_label(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode), tr_f("Not saved: {why}", &[("why", &e)])); }
+                ui.data_mut(|d| {
+                    d.insert_temp(bid, text);
+                    match &err {
+                        Some(e) => d.insert_temp(eid, e.clone()),
+                        None => d.remove::<String>(eid),
+                    }
+                });
+                if let Some(e) = err {
+                    ui.colored_label(
+                        crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode),
+                        tr_f("Not saved: {why}", &[("why", &e)]),
+                    );
+                }
             }
             PropKind::Enum(opts) => {
                 let mut pick: Option<String> = None;
                 ui.horizontal(|ui| {
                     let shown = cur.to_string();
-                    let r = egui::ComboBox::from_id_source(("prop_enum", &def.key)).selected_text(shown.clone()).show_ui(ui, |ui| {
-                        for o in opts { if ui.selectable_label(*o == shown, o).clicked() { pick = Some(o.clone()); } }
-                    });
+                    let r = egui::ComboBox::from_id_source(("prop_enum", &def.key))
+                        .selected_text(shown.clone())
+                        .show_ui(ui, |ui| {
+                            for o in opts {
+                                if ui.selectable_label(*o == shown, o).clicked() {
+                                    pick = Some(o.clone());
+                                }
+                            }
+                        });
                     r.response.tip(tip.clone());
                     let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
                     crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
                 });
-                if let Some(o) = pick { if let Ok(v) = p.check_prop(&def.key, &PropValue::Text(o)) { machs::set_prop(m, &def.key, v); changed = true; } }
+                if let Some(o) = pick {
+                    if let Ok(v) = p.check_prop(&def.key, &PropValue::Text(o)) {
+                        machs::set_prop(m, &def.key, v);
+                        changed = true;
+                    }
+                }
             }
             PropKind::Text => {
                 let lr = ui.add(egui::Label::new(title.as_str()).wrap(true));
                 crate::widgets::tip_rect(ui, lr.rect, &def.key, tip.clone());
-                let mut s = match &cur { PropValue::Text(t) => t.clone(), v => v.to_string() };
+                let mut s = match &cur {
+                    PropValue::Text(t) => t.clone(),
+                    v => v.to_string(),
+                };
                 let one = p.prop_one_line(&def.key);
-                let edit = if one { egui::TextEdit::singleline(&mut s).desired_width(width) } else { egui::TextEdit::multiline(&mut s).code_editor().desired_rows(3).desired_width(width) };
-                let hint = match def.key.as_str() { post::START_CODE => "e.g. M3 S8000", post::END_CODE => "e.g. G53 G0 X0 Y200", _ => "" };
+                let edit = if one {
+                    egui::TextEdit::singleline(&mut s).desired_width(width)
+                } else {
+                    egui::TextEdit::multiline(&mut s)
+                        .code_editor()
+                        .desired_rows(3)
+                        .desired_width(width)
+                };
+                let hint = match def.key.as_str() {
+                    post::START_CODE => "e.g. M3 S8000",
+                    post::END_CODE => "e.g. G53 G0 X0 Y200",
+                    _ => "",
+                };
                 let r = ui.add(edit.hint_text(hint)).tip(tip.clone());
                 if r.changed() {
-                    let v = PropValue::Text(if s.trim().is_empty() { String::new() } else { s });
+                    let v = PropValue::Text(if s.trim().is_empty() {
+                        String::new()
+                    } else {
+                        s
+                    });
                     match p.check_prop(&def.key, &v) {
-                        Ok(v) => { machs::set_prop(m, &def.key, v); changed = true; }
-                        Err(e) => { ui.colored_label(crate::msg::colour(crate::app::Level::Error, ui.visuals().dark_mode), tr_f("Not saved: {why}", &[("why", &e.message())])); }
+                        Ok(v) => {
+                            machs::set_prop(m, &def.key, v);
+                            changed = true;
+                        }
+                        Err(e) => {
+                            ui.colored_label(
+                                crate::msg::colour(
+                                    crate::app::Level::Error,
+                                    ui.visuals().dark_mode,
+                                ),
+                                tr_f("Not saved: {why}", &[("why", &e.message())]),
+                            );
+                        }
                     }
                 }
-                if !one { ui.add(egui::Label::new(egui::RichText::new(tr("Added as typed. The time estimate and the 3D preview ignore any moves in these lines.")).small().weak()).wrap(true)); }
+                if !one {
+                    ui.add(egui::Label::new(egui::RichText::new(tr("Added as typed. The time estimate and the 3D preview ignore any moves in these lines.")).small().weak()).wrap(true));
+                }
             }
         }
         ui.add_space(4.0);
@@ -276,10 +449,26 @@ mod tests {
     /// Every title of a built-in's or the TX-35's settings is in `TITLES`, so that the translation has it.
     #[test]
     fn the_shipped_posts_settings_are_translated() {
-        let tx = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/machines/tx35/post.toml")).unwrap();
+        let tx = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../examples/machines/tx35/post.toml"
+        ))
+        .unwrap();
         let tx = putiacnc_core::post::Package::load("tx35", &tx).unwrap();
-        let mut all: Vec<&putiacnc_core::post::Package> = putiacnc_core::post::Dialect::ALL.iter().map(|d| putiacnc_core::post::builtin(*d)).collect();
+        let mut all: Vec<&putiacnc_core::post::Package> = putiacnc_core::post::Dialect::ALL
+            .iter()
+            .map(|d| putiacnc_core::post::builtin(*d))
+            .collect();
         all.push(&tx);
-        for p in all { for d in p.properties() { assert!(TITLES.contains(&d.title.as_str()), "{}: \"{}\" is not in TITLES", p.name(), d.title); } }
+        for p in all {
+            for d in p.properties() {
+                assert!(
+                    TITLES.contains(&d.title.as_str()),
+                    "{}: \"{}\" is not in TITLES",
+                    p.name(),
+                    d.title
+                );
+            }
+        }
     }
 }

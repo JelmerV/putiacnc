@@ -8,84 +8,204 @@ use putiacnc_core::changes;
 use putiacnc_core::i18n::{tr, tr_f, tr_n};
 
 /// What the window asked for this frame.
-enum Go { Undo(usize), Redo(usize) }
+enum Go {
+    Undo(usize),
+    Redo(usize),
+}
 
 /// The preview of undoing back to undo step `i`: (the changes, the shapes now that it would touch, the shapes it would bring back).
-pub fn preview(app: &App, i: usize) -> (Vec<changes::Change>, Vec<usize>, Vec<putiacnc_core::model::LoopData>) {
-    let Some(e) = app.doc.history().undo.get(i) else { return (vec![], vec![], vec![]) };
+pub fn preview(
+    app: &App,
+    i: usize,
+) -> (
+    Vec<changes::Change>,
+    Vec<usize>,
+    Vec<putiacnc_core::model::LoopData>,
+) {
+    let Some(e) = app.doc.history().undo.get(i) else {
+        return (vec![], vec![], vec![]);
+    };
     let cur = app.doc.data();
     // going back from now to just before step i
     let ch = changes::diff(cur, &e.snap);
     let (now, back) = changes::affected(&e.snap, cur);
     let now = putiacnc_core::ids::positions(cur, &now.into_iter().collect());
-    (ch, now, back.into_iter().filter_map(|k| e.snap.loops.iter().find(|l| l.id == k).cloned()).collect())
+    (
+        ch,
+        now,
+        back.into_iter()
+            .filter_map(|k| e.snap.loops.iter().find(|l| l.id == k).cloned())
+            .collect(),
+    )
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
-    if !app.ui.win.history { return; }
+    if !app.ui.win.history {
+        return;
+    }
     let mut close = false;
     let mut go = None;
-    type HistoryHover = (String, Vec<changes::Change>, Vec<usize>, Vec<putiacnc_core::model::LoopData>);
+    type HistoryHover = (
+        String,
+        Vec<changes::Change>,
+        Vec<usize>,
+        Vec<putiacnc_core::model::LoopData>,
+    );
     let mut hover: Option<HistoryHover> = None;
     let n_undo = app.doc.history().undo.len();
-    let at = egui::pos2(app.canvas.canvas_right - 12.0, app.canvas.bars_bottom + 12.0);
-    egui::Window::new("History").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).resizable(false)
-        .pivot(egui::Align2::RIGHT_TOP).default_pos(at).show(ctx, crate::csd::trapped(|ui| {
-        ui.set_width(crate::csd::dialog_w(330.0));
-        if crate::csd::dialog_header(ui, tr("History"), true) { close = true; }
-        if n_undo == 0 && app.doc.history().redo.is_empty() { ui.weak(tr("Nothing to undo yet. Each change you make is listed here by name.")); return; }
-        ui.weak(tr("Point at a step to see what undoing back to it changes; click to go there."));
-        ui.add_space(4.0);
-        egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-            ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                // redo steps above, greyed: the newest state is at the top, as the list reads from now backwards
-                for k in 0..app.doc.history().redo.len() {
-                    let label = app.doc.history().redo_label(k);
-                    let r = ui.add(egui::Button::new(egui::RichText::new(format!("↷ {label}")).weak()).frame(false)).on_hover_text(tr("Undone: click to redo up to this step"));
-                    if r.clicked() { go = Some(Go::Redo(k)); }
+    let at = egui::pos2(
+        app.canvas.canvas_right - 12.0,
+        app.canvas.bars_bottom + 12.0,
+    );
+    egui::Window::new("History")
+        .frame(crate::csd::dialog_frame(ctx))
+        .constrain_to(crate::csd::dialog_bounds(ctx))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .default_pos(at)
+        .show(
+            ctx,
+            crate::csd::trapped(|ui| {
+                ui.set_width(crate::csd::dialog_w(330.0));
+                if crate::csd::dialog_header(ui, tr("History"), true) {
+                    close = true;
                 }
-                let now = ui.add(egui::Button::new(egui::RichText::new(tr("● Now")).strong()).frame(false).selected(true));
-                now.on_hover_text(tr("The project as it is"));
-                for i in (0..n_undo).rev() {
-                    let label = app.doc.history().undo_label(i, app.doc.data());
-                    let steps = n_undo - i;
-                    let r = ui.add(egui::Button::new(format!("↶ {label}")).frame(false));
-                    if r.hovered() {
+                if n_undo == 0 && app.doc.history().redo.is_empty() {
+                    ui.weak(tr(
+                        "Nothing to undo yet. Each change you make is listed here by name.",
+                    ));
+                    return;
+                }
+                ui.weak(tr(
+                    "Point at a step to see what undoing back to it changes; click to go there.",
+                ));
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical()
+                    .max_height(300.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            // redo steps above, greyed: the newest state is at the top, as the list reads from now backwards
+                            for k in 0..app.doc.history().redo.len() {
+                                let label = app.doc.history().redo_label(k);
+                                let r = ui
+                                    .add(
+                                        egui::Button::new(
+                                            egui::RichText::new(format!("↷ {label}")).weak(),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_text(tr("Undone: click to redo up to this step"));
+                                if r.clicked() {
+                                    go = Some(Go::Redo(k));
+                                }
+                            }
+                            let now = ui.add(
+                                egui::Button::new(egui::RichText::new(tr("● Now")).strong())
+                                    .frame(false)
+                                    .selected(true),
+                            );
+                            now.on_hover_text(tr("The project as it is"));
+                            for i in (0..n_undo).rev() {
+                                let label = app.doc.history().undo_label(i, app.doc.data());
+                                let steps = n_undo - i;
+                                let r =
+                                    ui.add(egui::Button::new(format!("↶ {label}")).frame(false));
+                                if r.hovered() {
+                                    let (ch, now, back) = preview(app, i);
+                                    let title = if steps == 1 {
+                                        tr_f("Undo {step}", &[("step", &label)])
+                                    } else {
+                                        tr_f(
+                                            "Undo {n} steps, back to before {step}",
+                                            &[("n", &steps), ("step", &label)],
+                                        )
+                                    };
+                                    hover = Some((title, ch, now, back));
+                                }
+                                if r.clicked() {
+                                    go = Some(Go::Undo(steps));
+                                }
+                            }
+                        });
+                    });
+                // PUTIACNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
+                if hover.is_none() {
+                    if let Some(k) = std::env::var("PUTIACNC_HISTORY_HOVER")
+                        .ok()
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .filter(|k| (1..=n_undo).contains(k))
+                    {
+                        let i = n_undo - k;
+                        let label = app.doc.history().undo_label(i, app.doc.data());
                         let (ch, now, back) = preview(app, i);
-                        let title = if steps == 1 { tr_f("Undo {step}", &[("step", &label)]) } else { tr_f("Undo {n} steps, back to before {step}", &[("n", &steps), ("step", &label)]) };
+                        let title = if k == 1 {
+                            tr_f("Undo {step}", &[("step", &label)])
+                        } else {
+                            tr_f(
+                                "Undo {n} steps, back to before {step}",
+                                &[("n", &k), ("step", &label)],
+                            )
+                        };
                         hover = Some((title, ch, now, back));
                     }
-                    if r.clicked() { go = Some(Go::Undo(steps)); }
                 }
-            });
-        });
-        // PUTIACNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
-        if hover.is_none() {
-            if let Some(k) = std::env::var("PUTIACNC_HISTORY_HOVER").ok().and_then(|v| v.parse::<usize>().ok()).filter(|k| (1..=n_undo).contains(k)) {
-                let i = n_undo - k;
-                let label = app.doc.history().undo_label(i, app.doc.data());
-                let (ch, now, back) = preview(app, i);
-                let title = if k == 1 { tr_f("Undo {step}", &[("step", &label)]) } else { tr_f("Undo {n} steps, back to before {step}", &[("n", &k), ("step", &label)]) };
-                hover = Some((title, ch, now, back));
-            }
-        }
-        ui.separator();
-        match &hover {
-            Some((title, ch, ..)) => {
-                ui.strong(title);
-                let localize = |t: &str| crate::units::localize(t, app.ui.disp_in, app.ui.frac_in);
-                for c in ch.iter().take(8) { ui.label(format!("• {}", localize(&c.text))); }
-                if ch.len() > 8 { ui.weak(tr_n((ch.len() - 8) as u64, "and {n} more change", "and {n} more changes")); }
-                if ch.is_empty() { ui.weak(tr("No visible change")); }
-            }
-            None => { ui.weak(match app.doc.history().next_label(app.doc.data(), Scope::All, true) { Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]), None => tr("Nothing left to undo").to_string() }); }
-        }
-    }));
-    if let Some((_, _, now, back)) = hover { crate::hoverlink::loops(ctx, now); crate::hoverlink::ghosts(ctx, back); }
-    if close { app.ui.win.history = false; }
+                ui.separator();
+                match &hover {
+                    Some((title, ch, ..)) => {
+                        ui.strong(title);
+                        let localize =
+                            |t: &str| crate::units::localize(t, app.ui.disp_in, app.ui.frac_in);
+                        for c in ch.iter().take(8) {
+                            ui.label(format!("• {}", localize(&c.text)));
+                        }
+                        if ch.len() > 8 {
+                            ui.weak(tr_n(
+                                (ch.len() - 8) as u64,
+                                "and {n} more change",
+                                "and {n} more changes",
+                            ));
+                        }
+                        if ch.is_empty() {
+                            ui.weak(tr("No visible change"));
+                        }
+                    }
+                    None => {
+                        ui.weak(
+                            match app
+                                .doc
+                                .history()
+                                .next_label(app.doc.data(), Scope::All, true)
+                            {
+                                Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]),
+                                None => tr("Nothing left to undo").to_string(),
+                            },
+                        );
+                    }
+                }
+            }),
+        );
+    if let Some((_, _, now, back)) = hover {
+        crate::hoverlink::loops(ctx, now);
+        crate::hoverlink::ghosts(ctx, back);
+    }
+    if close {
+        app.ui.win.history = false;
+    }
     match go {
-        Some(Go::Undo(n)) => { for _ in 0..n { app.do_undo(); } }
-        Some(Go::Redo(k)) => { let n = app.doc.history().redo.len() - k; for _ in 0..n { app.do_redo(); } }
+        Some(Go::Undo(n)) => {
+            for _ in 0..n {
+                app.do_undo();
+            }
+        }
+        Some(Go::Redo(k)) => {
+            let n = app.doc.history().redo.len() - k;
+            for _ in 0..n {
+                app.do_redo();
+            }
+        }
         None => {}
     }
 }
@@ -98,28 +218,65 @@ mod tests {
     #[test]
     fn the_preview_of_a_step_lists_its_changes_and_the_shapes_it_touches() {
         let mut a = App::new(None);
-        a.set_up(|d| d.loops = vec![shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0), shapes::new_circle([60.0, 10.0], 5.0, 0)]);
+        a.set_up(|d| {
+            d.loops = vec![
+                shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0),
+                shapes::new_circle([60.0, 10.0], 5.0, 0),
+            ]
+        });
         let (rect, circle) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
-        a.edit(None, |d| { shapes::translate(&mut d.loops[1], 10.0, 0.0); });
-        a.edit(None, |d| { d.loops.push(shapes::new_point([5.0, 5.0], 0)); });
+        a.edit(None, |d| {
+            shapes::translate(&mut d.loops[1], 10.0, 0.0);
+        });
+        a.edit(None, |d| {
+            d.loops.push(shapes::new_point([5.0, 5.0], 0));
+        });
         let point = a.doc.data().loops[2].id;
         assert_eq!(a.doc.history().undo_label(0, a.doc.data()), "Move circle");
         assert_eq!(a.doc.history().undo_label(1, a.doc.data()), "Add point");
         // back to before the move: the point goes and the circle moves back
         let (ch, now, back) = preview(&a, 0);
         assert_eq!(ch.len(), 2, "{ch:?}");
-        let touched: std::collections::BTreeSet<u64> = ch.iter().flat_map(|c| c.shape.into_iter().chain(c.was)).collect();
-        assert_eq!(touched, [circle, point].into_iter().collect::<std::collections::BTreeSet<u64>>(), "{ch:?}");
+        let touched: std::collections::BTreeSet<u64> = ch
+            .iter()
+            .flat_map(|c| c.shape.into_iter().chain(c.was))
+            .collect();
+        assert_eq!(
+            touched,
+            [circle, point]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<u64>>(),
+            "{ch:?}"
+        );
         assert!(!touched.contains(&rect), "the rectangle did not change");
-        assert_eq!(now, putiacnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect()));
+        assert_eq!(
+            now,
+            putiacnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
+        );
         assert_eq!(back.len(), 1);
-        assert_eq!(back[0].id, circle, "the shape it would bring back is the circle");
+        assert_eq!(
+            back[0].id, circle,
+            "the shape it would bring back is the circle"
+        );
         assert_eq!(shapes::bbox(&back[0]).map(|b| b[0]), Some(55.0));
         // going there takes two undo steps
         a.ui.win.history = true;
-        for _ in 0..2 { a.do_undo(); }
+        for _ in 0..2 {
+            a.do_undo();
+        }
         assert_eq!(a.doc.data().loops.len(), 2);
-        assert_eq!(a.doc.history().redo_label(0), "Add point", "the top of the redo list is the newest state");
-        assert_eq!(a.doc.history().next_label(a.doc.data(), Scope::All, false).as_deref(), Some("Move circle"), "the next redo");
+        assert_eq!(
+            a.doc.history().redo_label(0),
+            "Add point",
+            "the top of the redo list is the newest state"
+        );
+        assert_eq!(
+            a.doc
+                .history()
+                .next_label(a.doc.data(), Scope::All, false)
+                .as_deref(),
+            Some("Move circle"),
+            "the next redo"
+        );
     }
 }

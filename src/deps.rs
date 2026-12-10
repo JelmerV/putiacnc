@@ -16,24 +16,55 @@ pub struct Impact {
 
 impl Impact {
     /// It would be left with nothing to cut.
-    pub fn emptied(&self) -> bool { self.losing >= self.total }
+    pub fn emptied(&self) -> bool {
+        self.losing >= self.total
+    }
     /// The sentence the question shows.
     pub fn text(&self) -> String {
         use crate::i18n::{tr_f, tr_nf};
         if self.emptied() {
-            if self.total == 1 { tr_f("{op} loses its only shape and will have nothing to cut", &[("op", &self.name)]) }
-            else { tr_f("{op} loses all {n} of its shapes and will have nothing to cut", &[("op", &self.name), ("n", &self.total)]) }
-        } else { tr_nf(self.total as u64, "{op} loses {k} of its {n} shape", "{op} loses {k} of its {n} shapes", &[("op", &self.name), ("k", &self.losing), ("n", &self.total)]) }
+            if self.total == 1 {
+                tr_f(
+                    "{op} loses its only shape and will have nothing to cut",
+                    &[("op", &self.name)],
+                )
+            } else {
+                tr_f(
+                    "{op} loses all {n} of its shapes and will have nothing to cut",
+                    &[("op", &self.name), ("n", &self.total)],
+                )
+            }
+        } else {
+            tr_nf(
+                self.total as u64,
+                "{op} loses {k} of its {n} shape",
+                "{op} loses {k} of its {n} shapes",
+                &[("op", &self.name), ("k", &self.losing), ("n", &self.total)],
+            )
+        }
     }
 }
 
 /// The operations that would lose shapes if `sel` were deleted, in the order of the operation list.
 pub fn impact(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<Impact> {
-    d.ops.iter().filter_map(|o| {
-        let total = d.unit_count_of(d.loops.iter().filter(|l| d.op_cuts(o, l)));
-        let losing = d.unit_count_of(d.loops.iter().filter(|l| sel.contains(&l.id)).filter(|l| d.op_cuts(o, l)));
-        (losing > 0).then(|| Impact { op: o.id, name: crate::objects::operation_name(o), losing, total })
-    }).collect()
+    d.ops
+        .iter()
+        .filter_map(|o| {
+            let total = d.unit_count_of(d.loops.iter().filter(|l| d.op_cuts(o, l)));
+            let losing = d.unit_count_of(
+                d.loops
+                    .iter()
+                    .filter(|l| sel.contains(&l.id))
+                    .filter(|l| d.op_cuts(o, l)),
+            );
+            (losing > 0).then(|| Impact {
+                op: o.id,
+                name: crate::objects::operation_name(o),
+                losing,
+                total,
+            })
+        })
+        .collect()
 }
 
 /// What deleting the Part instances `insts` takes from the operations, one sentence per operation that cuts their Part: "Pocket
@@ -42,13 +73,34 @@ pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
     use crate::i18n::{tr_f, tr_nf};
     let mut out = Vec::new();
     for o in &d.ops {
-        for p in d.parts.iter().filter(|p| p.loops.iter().any(|l| d.op_cuts(o, l))) {
+        for p in d
+            .parts
+            .iter()
+            .filter(|p| p.loops.iter().any(|l| d.op_cuts(o, l)))
+        {
             let total = d.instances.iter().filter(|i| i.part == p.id).count();
-            let losing = d.instances.iter().filter(|i| i.part == p.id && insts.contains(&i.id)).count();
-            if losing == 0 { continue; }
+            let losing = d
+                .instances
+                .iter()
+                .filter(|i| i.part == p.id && insts.contains(&i.id))
+                .count();
+            if losing == 0 {
+                continue;
+            }
             let op = crate::objects::operation_name(o);
-            out.push(if losing >= total { tr_f("{op} loses the part {part}", &[("op", &op), ("part", &p.name)]) }
-                else { tr_nf(losing as u64, "{op} loses {n} instance ({k} remain)", "{op} loses {n} instances ({k} remain)", &[("op", &op), ("k", &(total - losing))]) });
+            out.push(if losing >= total {
+                tr_f(
+                    "{op} loses the part {part}",
+                    &[("op", &op), ("part", &p.name)],
+                )
+            } else {
+                tr_nf(
+                    losing as u64,
+                    "{op} loses {n} instance ({k} remain)",
+                    "{op} loses {n} instances ({k} remain)",
+                    &[("op", &op), ("k", &(total - losing))],
+                )
+            });
         }
     }
     out
@@ -68,27 +120,54 @@ mod tests {
     #[test]
     fn deleting_names_the_operations_that_lose_shapes_and_detaching_spares_the_rest() {
         let mut d = shapes::blank_project().data;
-        d.loops = vec![shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0), shapes::new_circle([10.0, 10.0], 2.0, 0), shapes::new_circle([90.0, 10.0], 2.0, 0)];
+        d.loops = vec![
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
+            shapes::new_circle([10.0, 10.0], 2.0, 0),
+            shapes::new_circle([90.0, 10.0], 2.0, 0),
+        ];
         crate::ids::normalize(&mut d);
         let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
-        shapes::add_operation(&mut d, &[ids[0]].into_iter().collect(), crate::opkind::OpKind::Outside);
+        shapes::add_operation(
+            &mut d,
+            &[ids[0]].into_iter().collect(),
+            crate::opkind::OpKind::Outside,
+        );
         let profile = d.act;
-        shapes::add_operation(&mut d, &[ids[1], ids[2]].into_iter().collect(), crate::opkind::OpKind::Drill);
+        shapes::add_operation(
+            &mut d,
+            &[ids[1], ids[2]].into_iter().collect(),
+            crate::opkind::OpKind::Drill,
+        );
         let drill = d.act;
         // the first circle is shared with the profile too
-        shapes::edit_operation_shapes(&mut d, &[ids[1]].into_iter().collect(), profile, shapes::Membership::Add);
+        shapes::edit_operation_shapes(
+            &mut d,
+            &[ids[1]].into_iter().collect(),
+            profile,
+            shapes::Membership::Add,
+        );
         let sel: BTreeSet<u64> = [ids[1]].into_iter().collect();
         let im = impact(&d, &sel);
-        assert_eq!(im.iter().map(|i| (i.op, i.losing, i.total)).collect::<Vec<_>>(), vec![(profile, 1, 2), (drill, 1, 2)]);
+        assert_eq!(
+            im.iter()
+                .map(|i| (i.op, i.losing, i.total))
+                .collect::<Vec<_>>(),
+            vec![(profile, 1, 2), (drill, 1, 2)]
+        );
         assert_eq!(im[1].text(), "Drill loses 1 of its 2 shapes");
         assert!(impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].emptied());
-        assert_eq!(impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].text(), "Profile outside loses all 2 of its shapes and will have nothing to cut");
+        assert_eq!(
+            impact(&d, &[ids[0], ids[1]].into_iter().collect())[0].text(),
+            "Profile outside loses all 2 of its shapes and will have nothing to cut"
+        );
         // detach from the profile only: the circle stays, still drilled
         assert!(detach(&mut d, &sel, profile));
         assert_eq!(d.loops.len(), 3);
         assert!(d.loops[1].uses_operation(drill) && !d.loops[1].uses_operation(profile));
         assert_eq!(impact(&d, &sel).len(), 1);
-        assert!(impact(&d, &[ids[0]].into_iter().collect())[0].text().contains("its only shape"));
+        assert!(impact(&d, &[ids[0]].into_iter().collect())[0]
+            .text()
+            .contains("its only shape"));
         assert!(impact(&d, &BTreeSet::new()).is_empty());
     }
 }

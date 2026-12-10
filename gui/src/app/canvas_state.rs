@@ -23,14 +23,31 @@ pub struct Overlays {
 impl Default for Overlays {
     fn default() -> Self {
         // the same defaults as `putiacnc_core::workspace::Shown`, plus the open-end marks the workspace does not carry
-        Self { toolpath: true, rapids: false, machine_area: true, rulers: true, axes: false, badges: true, clamps: true, open_ends: false }
+        Self {
+            toolpath: true,
+            rapids: false,
+            machine_area: true,
+            rulers: true,
+            axes: false,
+            badges: true,
+            clamps: true,
+            open_ends: false,
+        }
     }
 }
 
 impl Overlays {
     /// The saved subset, for the workspace round-trip.
     pub fn shown(self) -> putiacnc_core::workspace::Shown {
-        putiacnc_core::workspace::Shown { toolpath: self.toolpath, rapids: self.rapids, machine_area: self.machine_area, rulers: self.rulers, axes: self.axes, badges: self.badges, clamps: self.clamps }
+        putiacnc_core::workspace::Shown {
+            toolpath: self.toolpath,
+            rapids: self.rapids,
+            machine_area: self.machine_area,
+            rulers: self.rulers,
+            axes: self.axes,
+            badges: self.badges,
+            clamps: self.clamps,
+        }
     }
 
     /// Takes the saved subset back; `open_ends` is not part of it and is left alone.
@@ -66,7 +83,15 @@ pub struct SnapGrid {
 
 impl Default for SnapGrid {
     fn default() -> Self {
-        Self { grid_on: true, snap_on: true, snap_mm: 1.0, osnap_on: true, tol_mm: 0.5, skip: Vec::new(), extra: Vec::new() }
+        Self {
+            grid_on: true,
+            snap_on: true,
+            snap_mm: 1.0,
+            osnap_on: true,
+            tol_mm: 0.5,
+            skip: Vec::new(),
+            extra: Vec::new(),
+        }
     }
 }
 
@@ -97,7 +122,21 @@ pub struct ShapeOptions {
 
 impl Default for ShapeOptions {
     fn default() -> Self {
-        Self { circle_mode: false, circle_diam: false, rect_radius: 0.0, poly_sides: 6.0, poly_star: false, poly_inner: 50.0, point_ring: false, point_grid: false, grid_cols: 4.0, grid_rows: 3.0, point_count: 6.0, point_sweep: 360.0, trim_extend: false }
+        Self {
+            circle_mode: false,
+            circle_diam: false,
+            rect_radius: 0.0,
+            poly_sides: 6.0,
+            poly_star: false,
+            poly_inner: 50.0,
+            point_ring: false,
+            point_grid: false,
+            grid_cols: 4.0,
+            grid_rows: 3.0,
+            point_count: 6.0,
+            point_sweep: 360.0,
+            trim_extend: false,
+        }
     }
 }
 

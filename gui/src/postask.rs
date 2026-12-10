@@ -2,19 +2,26 @@
 //! machine's current post, or keep the project's. The facts are the core's (`machines::post_difference`: both posts' names and hashes, the
 //! installed folder, what differs); the answer goes to `App::answer_post_question`. While the window is open, and when it is closed without
 //! an answer, the installed post is in use, and the banner says so.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::Libraries;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::machines::PostDifference;
 use putiacnc_core::model::Machine;
 
 /// The question and what it needs: the facts, and the project's copy of the machine (to keep its post).
 #[derive(Debug, Clone)]
-pub struct Question { pub diff: PostDifference, pub copy: Machine }
+pub struct Question {
+    pub diff: PostDifference,
+    pub copy: Machine,
+}
 
 /// The answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer { UseMachine, KeepProject, Dismissed }
+pub enum Answer {
+    UseMachine,
+    KeepProject,
+    Dismissed,
+}
 
 pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
     let q = libs.post_question.clone()?;
@@ -53,6 +60,8 @@ pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
         });
         ui.add_space(4.0);
     }));
-    if answer.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) { answer = Some(Answer::Dismissed); }
+    if answer.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        answer = Some(Answer::Dismissed);
+    }
     answer
 }

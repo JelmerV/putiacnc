@@ -1,9 +1,9 @@
 //! 3D preview: the simulated stock (height field) seen through an orbit camera, the toolpath and a
 //! playback bar that replays the job move by move.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::App;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::glow::{self, HasContext};
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::model::ProjectData;
 use putiacnc_core::replay::{Kind, Replay};
 use putiacnc_core::sim::Sim;
@@ -11,15 +11,34 @@ use putiacnc_core::toolpath::{Cancel, Move, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
-
-pub const SPEEDS: [(f64, &str); 6] = [(1.0, "1×"), (5.0, "5×"), (20.0, "20×"), (60.0, "60×"), (200.0, "200×"), (1000.0, "1000×")];
+pub const SPEEDS: [(f64, &str); 6] = [
+    (1.0, "1×"),
+    (5.0, "5×"),
+    (20.0, "20×"),
+    (60.0, "60×"),
+    (200.0, "200×"),
+    (1000.0, "1000×"),
+];
 const MAX_CELLS: usize = 800_000;
 
 type V3 = [f32; 3];
-fn sub(a: V3, b: V3) -> V3 { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] }
-fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
-fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-fn norm(a: V3) -> V3 { let l = dot(a, a).sqrt().max(1e-9); [a[0] / l, a[1] / l, a[2] / l] }
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn norm(a: V3) -> V3 {
+    let l = dot(a, a).sqrt().max(1e-9);
+    [a[0] / l, a[1] / l, a[2] / l]
+}
 
 pub struct State {
     pub sim: Option<Sim>,
@@ -83,10 +102,16 @@ pub type PendingHeightmap = std::sync::Mutex<Option<(usize, usize, Vec<f32>)>>;
 type PrepKey = (u64, usize, Vec<bool>);
 
 /// A simulation made on a worker thread for the current toolpath and visibility.
-pub struct Prep { key: PrepKey, job: crate::jobs::Job<Option<Prepared>>, cancel: Cancel }
+pub struct Prep {
+    key: PrepKey,
+    job: crate::jobs::Job<Option<Prepared>>,
+    cancel: Cancel,
+}
 
 impl Drop for Prep {
-    fn drop(&mut self) { self.cancel.cancel(); }
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
 }
 
 struct Prepared {
@@ -103,24 +128,43 @@ impl Prepared {
     fn new(data: &ProjectData, out: Option<&Output>, hid: Vec<bool>) -> Self {
         let mut sim = Sim::new(data, cells(&data.stock));
         sim.skip = hid;
-        let rp = Arc::new(out.map(|o| putiacnc_core::replay::replay(&o.lines, data)).unwrap_or_default());
+        let rp = Arc::new(
+            out.map(|o| putiacnc_core::replay::replay(&o.lines, data))
+                .unwrap_or_default(),
+        );
         let mut total = 0.0;
-        let cum: Vec<_> = rp.moves.iter().map(|m| {
-            if !sim.skip.get(m.op).copied().unwrap_or(false) { total += m.dt; }
-            total
-        }).collect();
+        let cum: Vec<_> = rp
+            .moves
+            .iter()
+            .map(|m| {
+                if !sim.skip.get(m.op).copied().unwrap_or(false) {
+                    total += m.dt;
+                }
+                total
+            })
+            .collect();
         let mut step_lines = Vec::with_capacity(rp.info.len());
         let mut stops = Vec::new();
         let mut spindle = Vec::new();
         for (i, info) in rp.info.iter().enumerate() {
             step_lines.push(info.line);
             match &info.kind {
-                Kind::Stop(msg) if !sim.skip.get(rp.moves[i].op).copied().unwrap_or(false) => stops.push((cum[i], msg.clone())),
+                Kind::Stop(msg) if !sim.skip.get(rp.moves[i].op).copied().unwrap_or(false) => {
+                    stops.push((cum[i], msg.clone()))
+                }
                 Kind::Spindle(on) => spindle.push((i, *on)),
                 _ => {}
             }
         }
-        Self { sim, rp, step_lines, cum, stops, spindle, total }
+        Self {
+            sim,
+            rp,
+            step_lines,
+            cum,
+            stops,
+            spindle,
+            total,
+        }
     }
 }
 
@@ -129,44 +173,119 @@ const BACKGROUND: bool = !cfg!(test);
 
 impl Default for State {
     fn default() -> Self {
-        State { sim: None, part: 0, built_part: 0, goto_mv: None, rp: Default::default(), goto_line: None, step_lines: vec![], stops: vec![], spindle: vec![], ver: u64::MAX, yaw: -1.15, pitch: 0.62, dist: 300.0, target: [0.0; 3], ortho: false, back: 1000.0, framed: false, anim: None, cum: vec![], hid: vec![], total: 0.0, t: 0.0,
-            playing: false, speed_idx: 2, init_frac: None, gen: 0, uploaded: None, catching_up: false, last_upload: None, glres: Default::default(), pending: Default::default(),
-            prep: None, loading: false, prep_failed: false }
+        State {
+            sim: None,
+            part: 0,
+            built_part: 0,
+            goto_mv: None,
+            rp: Default::default(),
+            goto_line: None,
+            step_lines: vec![],
+            stops: vec![],
+            spindle: vec![],
+            ver: u64::MAX,
+            yaw: -1.15,
+            pitch: 0.62,
+            dist: 300.0,
+            target: [0.0; 3],
+            ortho: false,
+            back: 1000.0,
+            framed: false,
+            anim: None,
+            cum: vec![],
+            hid: vec![],
+            total: 0.0,
+            t: 0.0,
+            playing: false,
+            speed_idx: 2,
+            init_frac: None,
+            gen: 0,
+            uploaded: None,
+            catching_up: false,
+            last_upload: None,
+            glres: Default::default(),
+            pending: Default::default(),
+            prep: None,
+            loading: false,
+            prep_failed: false,
+        }
     }
 }
 
-struct Cam { eye: V3, f: V3, r: V3, u: V3, focal: f32, c: Pos2, ortho: bool, target: V3, half: f32 }
+struct Cam {
+    eye: V3,
+    f: V3,
+    r: V3,
+    u: V3,
+    focal: f32,
+    c: Pos2,
+    ortho: bool,
+    target: V3,
+    half: f32,
+}
 
 impl Cam {
     fn new(s: &State, rect: Rect) -> Cam {
         let (cy, sy) = (s.yaw.cos(), s.yaw.sin());
         let (cp, sp) = (s.pitch.cos(), s.pitch.sin());
-        let eye = [s.target[0] + s.dist * cp * cy, s.target[1] + s.dist * cp * sy, s.target[2] + s.dist * sp];
+        let eye = [
+            s.target[0] + s.dist * cp * cy,
+            s.target[1] + s.dist * cp * sy,
+            s.target[2] + s.dist * sp,
+        ];
         let f = norm(sub(s.target, eye));
         let r = norm(cross(f, [0.0, 0.0, 1.0]));
         let u = cross(r, f);
         let tanh = (35.0_f32.to_radians() * 0.5).tan();
         let focal = rect.height() * 0.5 / tanh;
         // orthographic: the eye moves back past the whole stock and the picture keeps the size it has at the target
-        let eye = if s.ortho { [s.target[0] - f[0] * s.back, s.target[1] - f[1] * s.back, s.target[2] - f[2] * s.back] } else { eye };
-        Cam { eye, f, r, u, focal, c: rect.center(), ortho: s.ortho, target: s.target, half: s.dist * tanh }
+        let eye = if s.ortho {
+            [
+                s.target[0] - f[0] * s.back,
+                s.target[1] - f[1] * s.back,
+                s.target[2] - f[2] * s.back,
+            ]
+        } else {
+            eye
+        };
+        Cam {
+            eye,
+            f,
+            r,
+            u,
+            focal,
+            c: rect.center(),
+            ortho: s.ortho,
+            target: s.target,
+            half: s.dist * tanh,
+        }
     }
     fn p(&self, q: V3) -> Option<Pos2> {
         if self.ortho {
             let d = sub(q, self.target);
             let k = self.focal / (self.half / (35.0_f32.to_radians() * 0.5).tan());
-            return Some(Pos2::new(self.c.x + dot(d, self.r) * k, self.c.y - dot(d, self.u) * k));
+            return Some(Pos2::new(
+                self.c.x + dot(d, self.r) * k,
+                self.c.y - dot(d, self.u) * k,
+            ));
         }
         let d = sub(q, self.eye);
         let z = dot(d, self.f);
-        if z < 1.0 { return None; }
-        Some(Pos2::new(self.c.x + dot(d, self.r) / z * self.focal, self.c.y - dot(d, self.u) / z * self.focal))
+        if z < 1.0 {
+            return None;
+        }
+        Some(Pos2::new(
+            self.c.x + dot(d, self.r) / z * self.focal,
+            self.c.y - dot(d, self.u) / z * self.focal,
+        ))
     }
 }
 
 fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32) {
     st.anim = None;
-    if distance == st.dist || rect.height() <= 0.0 { return; }
+    if distance == st.dist || rect.height() <= 0.0 {
+        return;
+    }
     let cam = Cam::new(st, rect);
     // Move the perspective eye along the cursor ray. In orthographic mode the
     // same sideways shift compensates for the change in scale.
@@ -183,20 +302,41 @@ impl App {
     /// with this program.
     pub fn current_gcode_lines(&self) -> Option<std::ops::Range<usize>> {
         let st = &self.ui.v3;
-        if self.gen_stale() || st.ver != self.tp.state.out_ver || st.built_part != st.part || st.rp.moves.is_empty() { return None; }
-        let i = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(st.rp.moves.len() - 1);
+        if self.gen_stale()
+            || st.ver != self.tp.state.out_ver
+            || st.built_part != st.part
+            || st.rp.moves.is_empty()
+        {
+            return None;
+        }
+        let i = st
+            .cum
+            .partition_point(|&c| c <= st.t + 1e-12)
+            .min(st.rp.moves.len() - 1);
         putiacnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
     }
 
     /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
     pub fn gcode_source(&self, part: usize) -> &[Option<usize>] {
-        let o = match part.checked_sub(1) { Some(i) => self.tp.state.pieces.get(i).map(|pp| &pp.output), None => self.tp.state.output.as_ref() };
+        let o = match part.checked_sub(1) {
+            Some(i) => self.tp.state.pieces.get(i).map(|pp| &pp.output),
+            None => self.tp.state.output.as_ref(),
+        };
         o.map_or(&[][..], |o| o.source.as_slice())
     }
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
     pub fn v3_data(&self) -> &putiacnc_core::ProjectData {
-        match self.ui.v3.part.checked_sub(1).and_then(|i| self.tp.state.pieces.get(i)) { Some(pp) => &pp.job.data, None => self.doc.data() }
+        match self
+            .ui
+            .v3
+            .part
+            .checked_sub(1)
+            .and_then(|i| self.tp.state.pieces.get(i))
+        {
+            Some(pp) => &pp.job.data,
+            None => self.doc.data(),
+        }
     }
 }
 
@@ -207,19 +347,39 @@ fn fmt_time(min: f64) -> String {
 
 /// The operations the 3D view leaves out: the hidden ones, or all but the one shown alone.
 fn hidden(app: &App) -> Vec<bool> {
-    app.doc.data().ops.iter().map(|o| match app.canvas.solo_op {Some(id)=>id!=o.id,None=>app.doc.data().hidden_ops.contains(&o.id)}).collect()
+    app.doc
+        .data()
+        .ops
+        .iter()
+        .map(|o| match app.canvas.solo_op {
+            Some(id) => id != o.id,
+            None => app.doc.data().hidden_ops.contains(&o.id),
+        })
+        .collect()
 }
 
 /// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
-fn cells(stk: &putiacnc_core::model::Stock) -> usize { (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize }
+fn cells(stk: &putiacnc_core::model::Stock) -> usize {
+    (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize
+}
 
 /// Starts a preview for this output, or reuses the work started while the viewer was closed.
 fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
-    if app.ui.v3.prep.as_ref().is_some_and(|p| p.key == key) { return; }
-    let (data, out) = match key.1.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)) {
+    if app.ui.v3.prep.as_ref().is_some_and(|p| p.key == key) {
+        return;
+    }
+    let (data, out) = match key
+        .1
+        .checked_sub(1)
+        .and_then(|i| app.tp.state.pieces.get(i))
+    {
         Some(pp) => (Arc::new(pp.job.data.clone()), Some(pp.output.clone())),
         None => (
-            app.tp.state.out_from.clone().unwrap_or_else(|| app.doc.edit_snapshot()),
+            app.tp
+                .state
+                .out_from
+                .clone()
+                .unwrap_or_else(|| app.doc.edit_snapshot()),
             app.tp.state.output.clone(),
         ),
     };
@@ -227,10 +387,16 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
     let cancel = Cancel::new();
     let worker_cancel = cancel.clone();
     let job = crate::jobs::Job::spawn(ctx, "3d-preview", move || {
-        if worker_cancel.is_cancelled() { return None; }
+        if worker_cancel.is_cancelled() {
+            return None;
+        }
         let mut ready = Prepared::new(&data, out.as_deref(), hid);
         while !worker_cancel.is_cancelled() {
-            if ready.sim.advance_for(&ready.rp.moves, ready.rp.moves.len(), Some(Duration::from_millis(20))) {
+            if ready.sim.advance_for(
+                &ready.rp.moves,
+                ready.rp.moves.len(),
+                Some(Duration::from_millis(20)),
+            ) {
                 return Some(ready);
             }
         }
@@ -243,18 +409,29 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
 pub fn prepare(app: &mut App, ctx: &egui::Context) {
     // the 3D view is closed: once the program it showed is gone (a new output, another project, the output cleared) its toolpath mesh
     // can never be drawn again, so it is not kept in egui's memory until the view next opens
-    if app.tp.state.output.is_none() || app.ui.v3.ver != app.tp.state.out_ver { drop_toolpath_mesh(ctx); }
-    if !BACKGROUND { return; }
+    if app.tp.state.output.is_none() || app.ui.v3.ver != app.tp.state.out_ver {
+        drop_toolpath_mesh(ctx);
+    }
+    if !BACKGROUND {
+        return;
+    }
     if app.gen_stale() || app.tp.state.output.is_none() {
         app.ui.v3.prep = None;
         return;
     }
-    let part = if app.ui.v3.part <= app.tp.state.pieces.len() { app.ui.v3.part } else { 0 };
+    let part = if app.ui.v3.part <= app.tp.state.pieces.len() {
+        app.ui.v3.part
+    } else {
+        0
+    };
     let key = (app.tp.state.out_ver, part, hidden(app));
     let st = &app.ui.v3;
     let built = st.sim.is_some() && st.ver == key.0 && st.built_part == part && st.hid == key.2;
-    if built { app.ui.v3.prep = None; }
-    else { ensure_prep(app, ctx, key); }
+    if built {
+        app.ui.v3.prep = None;
+    } else {
+        ensure_prep(app, ctx, key);
+    }
 }
 
 /// Paint the status on the first frame, without waiting for a floating area's sizing pass.
@@ -269,7 +446,10 @@ fn status_card(ui: &mut Ui, rect: Rect, text: &str, loading: bool) {
         ui.visuals().text_color(),
         (rect.width() - padding).max(1.0),
     );
-    let card = Rect::from_center_size(rect.center(), Vec2::new(label.size().x + padding, label.size().y.max(18.0) + 16.0));
+    let card = Rect::from_center_size(
+        rect.center(),
+        Vec2::new(label.size().x + padding, label.size().y.max(18.0) + 16.0),
+    );
     painter.rect(card, style.rounding, style.fill, style.stroke);
     let pos = card.left_center() + Vec2::new(10.0, 0.0);
     if loading {
@@ -289,10 +469,13 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         app.ui.v3.prep = None;
         return;
     }
-    if app.ui.v3.part > app.tp.state.pieces.len() { app.ui.v3.part = 0; }
+    if app.ui.v3.part > app.tp.state.pieces.len() {
+        app.ui.v3.part = 0;
+    }
     let hid = hidden(app);
     let st = &app.ui.v3;
-    let same_output = st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part;
+    let same_output =
+        st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part;
     let only_hid = same_output && st.hid != hid;
     let rebuild = !same_output || only_hid;
     let mut made = None;
@@ -301,14 +484,29 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         ensure_prep(app, ctx, key);
         let st = &mut app.ui.v3;
         match st.prep.as_ref().map(|p| p.job.poll()) {
-            Some(crate::jobs::Poll::Ready(Some(ready))) => { made = Some(ready); st.prep = None; }
-            Some(crate::jobs::Poll::Running) => { st.loading = true; return; }
-            _ => { st.prep_failed = true; return; }
+            Some(crate::jobs::Poll::Ready(Some(ready))) => {
+                made = Some(ready);
+                st.prep = None;
+            }
+            Some(crate::jobs::Poll::Running) => {
+                st.loading = true;
+                return;
+            }
+            _ => {
+                st.prep_failed = true;
+                return;
+            }
         }
     } else {
         app.ui.v3.prep = None;
     }
-    let (data, out) = match app.ui.v3.part.checked_sub(1).and_then(|i| app.tp.state.pieces.get(i)) {
+    let (data, out) = match app
+        .ui
+        .v3
+        .part
+        .checked_sub(1)
+        .and_then(|i| app.tp.state.pieces.get(i))
+    {
         Some(pp) => (&pp.job.data, Some(&pp.output)),
         None => (app.doc.data(), app.tp.state.output.as_ref()),
     };
@@ -317,8 +515,15 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         let other_part = st.built_part != st.part;
         let was_end = st.t >= st.total - 1e-9 || other_part;
         let frac = if st.total > 0.0 { st.t / st.total } else { 0.0 };
-        let Prepared { sim, rp, step_lines, cum, stops, spindle, total } =
-            made.unwrap_or_else(|| Prepared::new(data, out.map(Arc::as_ref), hid.clone()));
+        let Prepared {
+            sim,
+            rp,
+            step_lines,
+            cum,
+            stops,
+            spindle,
+            total,
+        } = made.unwrap_or_else(|| Prepared::new(data, out.map(Arc::as_ref), hid.clone()));
         st.sim = Some(sim);
         st.hid = hid;
         st.gen += 1;
@@ -330,12 +535,31 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.stops = stops;
         st.spindle = spindle;
         st.total = total;
-        st.t = if was_end { st.total } else if only_hid { st.total * frac } else { st.t.min(st.total) };
+        st.t = if was_end {
+            st.total
+        } else if only_hid {
+            st.total * frac
+        } else {
+            st.t.min(st.total)
+        };
         st.ver = app.tp.state.out_ver;
-        if other_part { st.framed = false; st.playing = false; }
+        if other_part {
+            st.framed = false;
+            st.playing = false;
+        }
         st.built_part = st.part;
-        if st.total > 0.0 { if let Some(f) = st.init_frac.take() { st.t = if f < 0.0 { st.stops.get((-f) as usize - 1).map_or(0.0, |s| s.0) } else { st.total * f }; } }
-        if !st.framed { frame(st, &data.stock); }
+        if st.total > 0.0 {
+            if let Some(f) = st.init_frac.take() {
+                st.t = if f < 0.0 {
+                    st.stops.get((-f) as usize - 1).map_or(0.0, |s| s.0)
+                } else {
+                    st.total * f
+                };
+            }
+        }
+        if !st.framed {
+            frame(st, &data.stock);
+        }
         // The playback controls and G-code panel were laid out before the simulation was installed.
         ctx.request_repaint();
     }
@@ -344,37 +568,83 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if st.built_part == st.part {
         // a warning points at one of the generator's moves; the same place in the text's steps is the first one of that operation and pass that passes through it
         if let Some(mv) = st.goto_mv.take() {
-            let at = out.and_then(|o| o.moves.get(mv)).map(|g| (g.op, g.pass, g.cut, g.to));
+            let at = out
+                .and_then(|o| o.moves.get(mv))
+                .map(|g| (g.op, g.pass, g.cut, g.to));
             let step = at.and_then(|(op, pass, cut, p)| {
-                let near = |m: &Move| { let (a, b) = (m.from, m.to); let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; let l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]; let t = if l2 > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l2).clamp(0.0, 1.0) } else { 0.0 }; ((a[0] + d[0] * t - p[0]).powi(2) + (a[1] + d[1] * t - p[1]).powi(2) + (a[2] + d[2] * t - p[2]).powi(2)).sqrt() < 0.03 };
-                moves.iter().position(|m| m.op == op && m.cut == cut && (m.pass == pass || !cut) && near(m))
+                let near = |m: &Move| {
+                    let (a, b) = (m.from, m.to);
+                    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                    let l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                    let t = if l2 > 0.0 {
+                        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / l2)
+                            .clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    ((a[0] + d[0] * t - p[0]).powi(2)
+                        + (a[1] + d[1] * t - p[1]).powi(2)
+                        + (a[2] + d[2] * t - p[2]).powi(2))
+                    .sqrt()
+                        < 0.03
+                };
+                moves
+                    .iter()
+                    .position(|m| m.op == op && m.cut == cut && (m.pass == pass || !cut) && near(m))
             });
-            if let Some(&c) = step.and_then(|i| st.cum.get(i)) { st.t = c; st.playing = false; }
+            if let Some(&c) = step.and_then(|i| st.cum.get(i)) {
+                st.t = c;
+                st.playing = false;
+            }
         }
     }
     // a line of the G-code was clicked: go to where the machine is just before it runs the event of that line (the source map)
     if st.built_part == st.part && out.is_some() {
         if let Some(line) = st.goto_line.take() {
-            let step = putiacnc_core::gcodelink::step_for_line(out.map_or(&[][..], |o| o.source.as_slice()), &st.step_lines, line);
-            st.t = if step == 0 { 0.0 } else { st.cum.get(step - 1).copied().unwrap_or(st.total) };
+            let step = putiacnc_core::gcodelink::step_for_line(
+                out.map_or(&[][..], |o| o.source.as_slice()),
+                &st.step_lines,
+                line,
+            );
+            st.t = if step == 0 {
+                0.0
+            } else {
+                st.cum.get(step - 1).copied().unwrap_or(st.total)
+            };
             st.playing = false;
         }
     }
     // for recording the demo: the replay time (minutes) is read from a file, so every frame is exact whatever the machine's frame rate
-    if let Some(v) = std::env::var_os("PUTIACNC_T_FILE").and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| t.trim().parse::<f64>().ok()) {
+    if let Some(v) = std::env::var_os("PUTIACNC_T_FILE")
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| t.trim().parse::<f64>().ok())
+    {
         st.t = v.clamp(0.0, st.total);
         st.playing = true; // only so the play button shows as playing; the time is set from the file every frame
-        // Demo recording mode: re-read replay timestamp file while active.
+                           // Demo recording mode: re-read replay timestamp file while active.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     if st.playing && std::env::var_os("PUTIACNC_T_FILE").is_none() {
         let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
         let next = st.t + dt * SPEEDS[st.speed_idx].0 / 60.0;
         // the program stops where it says M0, like the machine: playback waits there until Play is pressed again
-        let stop = st.stops.iter().map(|s| s.0).find(|&c| c > st.t + 1e-12 && c <= next + 1e-12);
+        let stop = st
+            .stops
+            .iter()
+            .map(|s| s.0)
+            .find(|&c| c > st.t + 1e-12 && c <= next + 1e-12);
         match stop {
-            Some(c) => { st.t = c; st.playing = false; }
-            None => { st.t = next; if st.t >= st.total { st.t = st.total; st.playing = false; } }
+            Some(c) => {
+                st.t = c;
+                st.playing = false;
+            }
+            None => {
+                st.t = next;
+                if st.t >= st.total {
+                    st.t = st.total;
+                    st.playing = false;
+                }
+            }
         }
         ctx.request_repaint();
     }
@@ -383,29 +653,54 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     if let Some(sim) = st.sim.as_mut() {
         // a slow frame (software drawing, big window) gets a longer slice, so the replay does not crawl
         let slice = (ctx.input(|i| i.stable_dt) * 0.6).clamp(0.010, 0.05);
-        st.catching_up = !sim.advance_for(moves, idx, Some(std::time::Duration::from_secs_f32(slice)));
-        if st.catching_up { ctx.request_repaint(); }
-        else if let Some(m) = moves.get(sim.done) {
+        st.catching_up =
+            !sim.advance_for(moves, idx, Some(std::time::Duration::from_secs_f32(slice)));
+        if st.catching_up {
+            ctx.request_repaint();
+        } else if let Some(m) = moves.get(sim.done) {
             // the move in progress is cut as far as the cutter has got
-            let start = if sim.done > 0 { st.cum.get(sim.done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-            let f = if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 };
+            let start = if sim.done > 0 {
+                st.cum.get(sim.done - 1).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let f = if m.dt > 1e-12 {
+                ((st.t - start) / m.dt).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
             sim.advance_into(moves, f);
         }
     }
 }
 
 pub(crate) fn frame(st: &mut State, stock: &putiacnc_core::model::Stock) {
-    st.target = [stock.w as f32 / 2.0, stock.h as f32 / 2.0, -(stock.t as f32) / 2.0];
+    st.target = [
+        stock.w as f32 / 2.0,
+        stock.h as f32 / 2.0,
+        -(stock.t as f32) / 2.0,
+    ];
     let diag = ((stock.w * stock.w + stock.h * stock.h + stock.t * stock.t) as f32).sqrt();
     st.dist = diag * 1.9;
     st.back = diag * 3.0 + 100.0;
-    if let Some(z) = std::env::var("PUTIACNC_ZOOM").ok().and_then(|s| s.parse::<f32>().ok()) { st.dist *= z; st.target = [stock.w as f32 * 0.35, stock.h as f32 * 0.55, 0.0]; }
+    if let Some(z) = std::env::var("PUTIACNC_ZOOM")
+        .ok()
+        .and_then(|s| s.parse::<f32>().ok())
+    {
+        st.dist *= z;
+        st.target = [stock.w as f32 * 0.35, stock.h as f32 * 0.55, 0.0];
+    }
     st.framed = true;
 }
 
 /// An underlined tab row (`Export`'s panel), with a small amber count after the label of any tab whose number is not zero (warnings
 /// waiting there).
-pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme, cur: &mut T, items: &[(T, &str, usize)]) {
+pub fn tabs_badged<T: PartialEq + Copy>(
+    ui: &mut Ui,
+    theme: &crate::theme::Theme,
+    cur: &mut T,
+    items: &[(T, &str, usize)],
+) {
     let (accent, strong) = (theme.accent, theme.text());
     let weak = ui.visuals().weak_text_color();
     ui.horizontal(|ui| {
@@ -413,24 +708,70 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
         for (tab, label, badge) in items {
             let sel = *cur == *tab;
             let font = egui::TextStyle::Body.resolve(ui.style());
-            let galley = ui.painter().layout_no_wrap(label.to_string(), font, if sel { strong } else { weak });
+            let galley = ui.painter().layout_no_wrap(
+                label.to_string(),
+                font,
+                if sel { strong } else { weak },
+            );
             let badge_w = if *badge > 0 { 22.0 } else { 0.0 };
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(galley.size().x + 28.0 + badge_w, 26.0), Sense::click());
-            let resp = if *badge > 0 { resp.on_hover_text(putiacnc_core::i18n::tr_n(*badge as u64, "{n} warning in this tab", "{n} warnings in this tab")) } else { resp };
-            if resp.hovered() && !sel { ui.painter().rect_filled(rect.shrink2(Vec2::new(0.0, 3.0)), 6.0, ui.visuals().widgets.hovered.weak_bg_fill); }
+            let (rect, resp) = ui.allocate_exact_size(
+                Vec2::new(galley.size().x + 28.0 + badge_w, 26.0),
+                Sense::click(),
+            );
+            let resp = if *badge > 0 {
+                resp.on_hover_text(putiacnc_core::i18n::tr_n(
+                    *badge as u64,
+                    "{n} warning in this tab",
+                    "{n} warnings in this tab",
+                ))
+            } else {
+                resp
+            };
+            if resp.hovered() && !sel {
+                ui.painter().rect_filled(
+                    rect.shrink2(Vec2::new(0.0, 3.0)),
+                    6.0,
+                    ui.visuals().widgets.hovered.weak_bg_fill,
+                );
+            }
             let col = if sel || resp.hovered() { strong } else { weak };
             let gw = galley.size().x;
             let lx = rect.center().x - (gw + badge_w) / 2.0;
-            ui.painter().galley(Pos2::new(lx, rect.center().y - galley.size().y / 2.0), galley, col);
+            ui.painter().galley(
+                Pos2::new(lx, rect.center().y - galley.size().y / 2.0),
+                galley,
+                col,
+            );
             if *badge > 0 {
                 let amber = crate::msg::colour(crate::app::Level::Warning, theme.dark);
                 let c = Pos2::new(lx + gw + 4.0 + 9.0, rect.center().y);
                 ui.painter().circle_filled(c, 9.0, amber);
-                let t = if *badge > 9 { "9+".to_string() } else { badge.to_string() };
-                ui.painter().text(c, egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(11.0), Color32::from_rgb(30, 20, 0));
+                let t = if *badge > 9 {
+                    "9+".to_string()
+                } else {
+                    badge.to_string()
+                };
+                ui.painter().text(
+                    c,
+                    egui::Align2::CENTER_CENTER,
+                    t,
+                    egui::FontId::proportional(11.0),
+                    Color32::from_rgb(30, 20, 0),
+                );
             }
-            if sel { ui.painter().rect_filled(Rect::from_min_max(Pos2::new(rect.left() + 8.0, rect.bottom() - 2.0), Pos2::new(rect.right() - 8.0, rect.bottom())), 1.0, accent); }
-            if resp.clicked() { *cur = *tab; }
+            if sel {
+                ui.painter().rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(rect.left() + 8.0, rect.bottom() - 2.0),
+                        Pos2::new(rect.right() - 8.0, rect.bottom()),
+                    ),
+                    1.0,
+                    accent,
+                );
+            }
+            if resp.clicked() {
+                *cur = *tab;
+            }
         }
     });
 }
@@ -439,15 +780,53 @@ pub fn tabs_badged<T: PartialEq + Copy>(ui: &mut Ui, theme: &crate::theme::Theme
 fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
     let resp = resp.on_hover_text(tip);
-    if resp.hovered() { ui.painter().rect_filled(rect, 5.0, ui.visuals().widgets.hovered.weak_bg_fill); }
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
     let col = ui.visuals().text_color();
     let c = rect.center();
     let p = ui.painter();
     match kind {
-        0 => { p.add(Shape::convex_polygon(vec![c + Vec2::new(-4.5, -6.0), c + Vec2::new(-4.5, 6.0), c + Vec2::new(6.0, 0.0)], col, Stroke::NONE)); }
-        1 => { p.rect_filled(Rect::from_center_size(c + Vec2::new(-3.5, 0.0), Vec2::new(3.5, 12.0)), 1.0, col); p.rect_filled(Rect::from_center_size(c + Vec2::new(3.5, 0.0), Vec2::new(3.5, 12.0)), 1.0, col); }
-        _ => { p.rect_filled(Rect::from_center_size(c + Vec2::new(-5.0, 0.0), Vec2::new(2.5, 12.0)), 1.0, col);
-               p.add(Shape::convex_polygon(vec![c + Vec2::new(6.0, -6.0), c + Vec2::new(6.0, 6.0), c + Vec2::new(-3.0, 0.0)], col, Stroke::NONE)); }
+        0 => {
+            p.add(Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(-4.5, -6.0),
+                    c + Vec2::new(-4.5, 6.0),
+                    c + Vec2::new(6.0, 0.0),
+                ],
+                col,
+                Stroke::NONE,
+            ));
+        }
+        1 => {
+            p.rect_filled(
+                Rect::from_center_size(c + Vec2::new(-3.5, 0.0), Vec2::new(3.5, 12.0)),
+                1.0,
+                col,
+            );
+            p.rect_filled(
+                Rect::from_center_size(c + Vec2::new(3.5, 0.0), Vec2::new(3.5, 12.0)),
+                1.0,
+                col,
+            );
+        }
+        _ => {
+            p.rect_filled(
+                Rect::from_center_size(c + Vec2::new(-5.0, 0.0), Vec2::new(2.5, 12.0)),
+                1.0,
+                col,
+            );
+            p.add(Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(6.0, -6.0),
+                    c + Vec2::new(6.0, 6.0),
+                    c + Vec2::new(-3.0, 0.0),
+                ],
+                col,
+                Stroke::NONE,
+            ));
+        }
     }
     resp
 }
@@ -456,34 +835,78 @@ fn glyph_button(ui: &mut Ui, kind: u8, tip: &str) -> egui::Response {
 /// view toggles sit to its right, in the bottom bar (`panels::tool_bar`).
 pub fn play_bar(ui: &mut Ui, v3: &mut State) {
     let have = v3.total > 0.0 && !v3.loading && !v3.prep_failed;
-    crate::widgets::why_ui(ui.add_enabled_ui(have, |ui| {
-        if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() { v3.t = 0.0; v3.playing = true; }
-        let playing = v3.playing;
-        if glyph_button(ui, if playing { 1 } else { 0 }, if playing { tr("Pause") } else { tr("Play") }).clicked() {
-            if playing { v3.playing = false; } else { if v3.t >= v3.total - 1e-9 { v3.t = 0.0; } v3.playing = true; }
-        }
-    }), (!have).then(|| tr("No toolpath to play yet")));
+    crate::widgets::why_ui(
+        ui.add_enabled_ui(have, |ui| {
+            if glyph_button(ui, 2, tr("Restart from the beginning")).clicked() {
+                v3.t = 0.0;
+                v3.playing = true;
+            }
+            let playing = v3.playing;
+            if glyph_button(
+                ui,
+                if playing { 1 } else { 0 },
+                if playing { tr("Pause") } else { tr("Play") },
+            )
+            .clicked()
+            {
+                if playing {
+                    v3.playing = false;
+                } else {
+                    if v3.t >= v3.total - 1e-9 {
+                        v3.t = 0.0;
+                    }
+                    v3.playing = true;
+                }
+            }
+        }),
+        (!have).then(|| tr("No toolpath to play yet")),
+    );
     let label = format!("{} / {}", fmt_time(v3.t), fmt_time(v3.total));
     // room for the longest time this job can show (its total), at most 3 digits of minutes: no spare space either side
     let digits = ((v3.total.max(0.0) as u64).to_string().len()).clamp(1, 3);
     let wide = "0".repeat(digits);
     let lw = crate::panels::tw(ui, &format!("{wide}:00 / {wide}:00")) + 2.0;
     // the slider takes everything the time label leaves
-    ui.spacing_mut().slider_width = (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
+    ui.spacing_mut().slider_width =
+        (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
     let total = v3.total.max(1e-6);
     let mut t = v3.t;
-    let r = ui.add_enabled(have, egui::Slider::new(&mut t, 0.0..=total).show_value(false)).on_disabled_hover_text(tr("No toolpath to play yet"));
-    if r.changed() { v3.t = t; v3.playing = false; }
-    ui.allocate_ui_with_layout(Vec2::new(lw, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(label); });
+    let r = ui
+        .add_enabled(
+            have,
+            egui::Slider::new(&mut t, 0.0..=total).show_value(false),
+        )
+        .on_disabled_hover_text(tr("No toolpath to play yet"));
+    if r.changed() {
+        v3.t = t;
+        v3.playing = false;
+    }
+    ui.allocate_ui_with_layout(
+        Vec2::new(lw, ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            ui.label(label);
+        },
+    );
 }
 
 /// The playback speed box, `width` wide (the width of the Guides button in the 2D bar, so the toggles next to it stay put).
 pub fn speed_box(ui: &mut Ui, v3: &mut State, width: f32) {
-    crate::widgets::why_ui(ui.add_enabled_ui(v3.total > 0.0, |ui| {
-        egui::ComboBox::from_id_source("speed").width(width).selected_text(SPEEDS[v3.speed_idx].1).show_ui(ui, |ui| {
-            for (i, (_, n)) in SPEEDS.iter().enumerate() { ui.selectable_value(&mut v3.speed_idx, i, *n); }
-        }).response.on_hover_text(tr("Playback speed relative to the machine's real time"));
-    }), (!(v3.total > 0.0)).then(|| tr("No toolpath to play yet")));
+    crate::widgets::why_ui(
+        ui.add_enabled_ui(v3.total > 0.0, |ui| {
+            egui::ComboBox::from_id_source("speed")
+                .width(width)
+                .selected_text(SPEEDS[v3.speed_idx].1)
+                .show_ui(ui, |ui| {
+                    for (i, (_, n)) in SPEEDS.iter().enumerate() {
+                        ui.selectable_value(&mut v3.speed_idx, i, *n);
+                    }
+                })
+                .response
+                .on_hover_text(tr("Playback speed relative to the machine's real time"));
+        }),
+        (!(v3.total > 0.0)).then(|| tr("No toolpath to play yet")),
+    );
 }
 
 pub fn preview(ui: &mut Ui, app: &mut App) {
@@ -502,21 +925,28 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     }));
     // where the things drawn over the bottom of the view start: above the hint, however many lines it wraps to in a narrow view (at the
     // bottom of the view when it is hidden)
-    let above_hint = hint.map_or(rect.bottom() - 10.0, |h| h.response.rect.top().min(rect.bottom() - 34.0));
+    let above_hint = hint.map_or(rect.bottom() - 10.0, |h| {
+        h.response.rect.top().min(rect.bottom() - 34.0)
+    });
 
     // camera controls
     crate::viewcube::step(&mut app.ui.v3, &ctx);
     {
         let stock = app.v3_data().stock.clone();
         let st = &mut app.ui.v3;
-        if resp.dragged() { st.anim = None; }
-        let pan = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary)
+        if resp.dragged() {
+            st.anim = None;
+        }
+        let pan = resp.dragged_by(egui::PointerButton::Middle)
+            || resp.dragged_by(egui::PointerButton::Secondary)
             || (resp.dragged_by(egui::PointerButton::Primary) && ctx.input(|i| i.modifiers.shift));
         if pan {
             let cam = Cam::new(st, rect);
             let d = resp.drag_delta();
             let k = st.dist / cam.focal;
-            for i in 0..3 { st.target[i] += (-cam.r[i] * d.x + cam.u[i] * d.y) * k; }
+            for i in 0..3 {
+                st.target[i] += (-cam.r[i] * d.x + cam.u[i] * d.y) * k;
+            }
         } else if resp.dragged_by(egui::PointerButton::Primary) {
             let d = resp.drag_delta();
             st.yaw -= d.x * 0.008;
@@ -525,7 +955,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         if let Some(pointer) = resp.hover_pos() {
             let s = ctx.input(|i| i.smooth_scroll_delta.y);
             if s != 0.0 {
-                zoom_at(st, rect, pointer, (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0));
+                zoom_at(
+                    st,
+                    rect,
+                    pointer,
+                    (st.dist * (-s * 0.0015).exp()).clamp(5.0, 20000.0),
+                );
             }
             // a pinch on a trackpad, or Ctrl and the wheel
             let z = crate::zoomcard::pinch(&ctx);
@@ -533,18 +968,37 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 zoom_at(st, rect, pointer, (st.dist / z).clamp(5.0, 20000.0));
             }
         }
-        if resp.double_clicked() { st.framed = false; st.yaw = -1.15; st.pitch = 0.62; frame(st, &stock); }
+        if resp.double_clicked() {
+            st.framed = false;
+            st.yaw = -1.15;
+            st.pitch = 0.62;
+            frame(st, &stock);
+        }
     }
 
     // the view cube, top right
     crate::viewcube::show(&ctx, app, rect);
     // The preview is still being prepared.
-    if app.ui.v3.prep_failed { status_card(ui, rect, tr("Could not prepare the 3D preview"), false); }
-    else if !renderer_ready || app.ui.v3.loading { status_card(ui, rect, tr("Preparing the 3D preview…"), true); }
+    if app.ui.v3.prep_failed {
+        status_card(ui, rect, tr("Could not prepare the 3D preview"), false);
+    } else if !renderer_ready || app.ui.v3.loading {
+        status_card(ui, rect, tr("Preparing the 3D preview…"), true);
+    }
 
     // a job with plugs on separate pieces of stock: which piece the preview shows
     if !app.tp.state.pieces.is_empty() {
-        let names: Vec<String> = app.tp.state.pieces.iter().map(|pp| tr_f("Plug piece (operation {n})", &[("n", &(pp.job.op_index + 1))])).collect();
+        let names: Vec<String> = app
+            .tp
+            .state
+            .pieces
+            .iter()
+            .map(|pp| {
+                tr_f(
+                    "Plug piece (operation {n})",
+                    &[("n", &(pp.job.op_index + 1))],
+                )
+            })
+            .collect();
         let mut part = app.ui.v3.part;
         egui::Area::new(egui::Id::new("v3_part")).order(egui::Order::Middle).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_hint - 8.0)).show(&ctx, |ui| {
             // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
@@ -566,26 +1020,53 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             return;
         }
     }
-    if !renderer_ready || app.ui.v3.loading || app.ui.v3.prep_failed { return; }
+    if !renderer_ready || app.ui.v3.loading || app.ui.v3.prep_failed {
+        return;
+    }
     let cam = Cam::new(&app.ui.v3, rect);
-    let Some(sim) = app.ui.v3.sim.as_ref() else { return };
+    let Some(sim) = app.ui.v3.sim.as_ref() else {
+        return;
+    };
     let (w, h, t) = (sim.w as f32, sim.h as f32, sim.t as f32);
     let cell = sim.cell as f32;
     // hand the new heights to the GPU only when the simulation changed
     let stamp = (app.ui.v3.gen, sim.rev as usize);
     // while catching up the copy for the GPU is made a few times a second only
-    let due = !app.ui.v3.catching_up || app.ui.v3.last_upload.is_none_or(|t| t.elapsed().as_millis() > 150);
+    let due = !app.ui.v3.catching_up
+        || app
+            .ui
+            .v3
+            .last_upload
+            .is_none_or(|t| t.elapsed().as_millis() > 150);
     if app.ui.v3.uploaded != Some(stamp) && due {
-        *app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some((sim.nx, sim.ny, sim.z.clone()));
+        *app.ui.v3.pending.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((sim.nx, sim.ny, sim.z.clone()));
         app.ui.v3.uploaded = Some(stamp);
         app.ui.v3.last_upload = Some(std::time::Instant::now());
     }
-    let col = |c: Color32| [c.r() as f32 / 255.0, c.g() as f32 / 255.0, c.b() as f32 / 255.0];
+    let col = |c: Color32| {
+        [
+            c.r() as f32 / 255.0,
+            c.g() as f32 / 255.0,
+            c.b() as f32 / 255.0,
+        ]
+    };
     let u = Uniforms {
-        eye: cam.eye, f: cam.f, r: cam.r, u: cam.u, tanh: (35.0_f32.to_radians() * 0.5).tan(), ortho: if cam.ortho { cam.half } else { 0.0 },
-        bx: [w, h, t], cell, n: [sim.nx as i32, sim.ny as i32],
+        eye: cam.eye,
+        f: cam.f,
+        r: cam.r,
+        u: cam.u,
+        tanh: (35.0_f32.to_radians() * 0.5).tan(),
+        ortho: if cam.ortho { cam.half } else { 0.0 },
+        bx: [w, h, t],
+        cell,
+        n: [sim.nx as i32, sim.ny as i32],
         wood: col(app.ui.theme.material(&app.v3_data().stock.mat).top),
-        floor: col(if dark { Color32::from_rgb(70, 70, 76) } else { Color32::from_rgb(120, 120, 128) }),
+        floor: col(if dark {
+            Color32::from_rgb(70, 70, 76)
+        } else {
+            Color32::from_rgb(120, 120, 128)
+        }),
         side: col(app.ui.theme.material(&app.v3_data().stock.mat).side),
         grain: app.ui.theme.material(&app.v3_data().stock.mat).grain,
         rings: app.ui.theme.material(&app.v3_data().stock.mat).rings,
@@ -594,9 +1075,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     let (glres, pending) = (app.ui.v3.glres.clone(), app.ui.v3.pending.clone());
     painter.add(egui::PaintCallback {
         rect,
-        callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |info, p| draw_gl(&glres, &pending, &u, &info, p))),
+        callback: std::sync::Arc::new(eframe::egui_glow::CallbackFn::new(move |info, p| {
+            draw_gl(&glres, &pending, &u, &info, p)
+        })),
     });
-    let Some(sim) = app.ui.v3.sim.as_ref() else { return };
+    let Some(sim) = app.ui.v3.sim.as_ref() else {
+        return;
+    };
 
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
     let now = tool_now(app);
@@ -605,30 +1090,64 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             let d = app.v3_data();
             let r = putiacnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
             let h = putiacnc_core::checks::holder_of(d, n.op, n.which);
-            d.clamps.iter().enumerate().filter_map(|(i, c)| putiacnc_core::checks::clamp_contact(c, n.tip, r, h).map(|p| (i, p))).collect()
+            d.clamps
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| {
+                    putiacnc_core::checks::clamp_contact(c, n.tip, r, h).map(|p| (i, p))
+                })
+                .collect()
         }
         _ => vec![],
     };
 
     // clamps: translucent red boxes from the table to their top; one the tool is in the way of turns solid
-    for (ci, c) in app.v3_data().clamps.iter().enumerate().filter(|_| app.canvas.overlays.clamps) {
+    for (ci, c) in app
+        .v3_data()
+        .clamps
+        .iter()
+        .enumerate()
+        .filter(|_| app.canvas.overlays.clamps)
+    {
         let hit = contacts.iter().any(|(i, _)| *i == ci);
         let (z0, z1) = (-(app.v3_data().stock.t as f32), c.height as f32);
-        let (x0, y0, x1, y1) = (c.x as f32, c.y as f32, (c.x + c.w) as f32, (c.y + c.h) as f32);
-        let corner = |i: usize, z: f32| cam.p([if i == 1 || i == 2 { x1 } else { x0 }, if i >= 2 { y1 } else { y0 }, z]);
+        let (x0, y0, x1, y1) = (
+            c.x as f32,
+            c.y as f32,
+            (c.x + c.w) as f32,
+            (c.y + c.h) as f32,
+        );
+        let corner = |i: usize, z: f32| {
+            cam.p([
+                if i == 1 || i == 2 { x1 } else { x0 },
+                if i >= 2 { y1 } else { y0 },
+                z,
+            ])
+        };
         let fill = Color32::from_rgba_unmultiplied(0xe0, 0x1b, 0x24, if hit { 185 } else { 70 });
-        let edge = Stroke::new(if hit { 2.5_f32 } else { 1.5_f32 }, Color32::from_rgb(0xe0, 0x1b, 0x24));
+        let edge = Stroke::new(
+            if hit { 2.5_f32 } else { 1.5_f32 },
+            Color32::from_rgb(0xe0, 0x1b, 0x24),
+        );
         for i in 0..4 {
             let j = (i + 1) % 4;
-            if let (Some(a), Some(b), Some(c2), Some(d)) = (corner(i, z0), corner(j, z0), corner(j, z1), corner(i, z1)) {
+            if let (Some(a), Some(b), Some(c2), Some(d)) =
+                (corner(i, z0), corner(j, z0), corner(j, z1), corner(i, z1))
+            {
                 painter.add(Shape::convex_polygon(vec![a, b, c2, d], fill, Stroke::NONE));
             }
         }
         let top: Vec<Pos2> = (0..4).filter_map(|i| corner(i, z1)).collect();
-        if top.len() == 4 { painter.add(Shape::convex_polygon(top.clone(), fill, edge)); }
+        if top.len() == 4 {
+            painter.add(Shape::convex_polygon(top.clone(), fill, edge));
+        }
         for i in 0..4 {
-            if let (Some(a), Some(b)) = (corner(i, z0), corner(i, z1)) { painter.line_segment([a, b], edge); }
-            if let (Some(a), Some(b)) = (corner(i, z0), corner((i + 1) % 4, z0)) { painter.line_segment([a, b], edge); }
+            if let (Some(a), Some(b)) = (corner(i, z0), corner(i, z1)) {
+                painter.line_segment([a, b], edge);
+            }
+            if let (Some(a), Some(b)) = (corner(i, z0), corner((i + 1) % 4, z0)) {
+                painter.line_segment([a, b], edge);
+            }
         }
     }
 
@@ -640,13 +1159,21 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let style = ToolpathStyle::new(ui.ctx(), app, o.moves.len(), &sim.skip);
         let cache_key = Toolpath3dMeshKey::new(&app.ui.v3, done, rect, style);
         let cache_id = toolpath_mesh_id();
-        let cached: Arc<Cached3dToolpathMesh> = match ui.ctx().data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id)) {
+        let cached: Arc<Cached3dToolpathMesh> = match ui
+            .ctx()
+            .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(cache_id))
+        {
             Some(c) if c.key == cache_key => c,
             _ => {
                 let tess = cache_key.style.tessellator(ui.ctx());
                 let (below, above) = build_3d_toolpath_mesh(o, done, &cam, &cache_key.style, tess);
-                let arc = Arc::new(Cached3dToolpathMesh { key: cache_key, below, above });
-                ui.ctx().data_mut(|d| d.insert_temp(cache_id, Arc::clone(&arc)));
+                let arc = Arc::new(Cached3dToolpathMesh {
+                    key: cache_key,
+                    below,
+                    above,
+                });
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(cache_id, Arc::clone(&arc)));
                 arc
             }
         };
@@ -660,7 +1187,9 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         // The pen's stroke in progress (move `done`, as far as the play position has got): it follows `st.t` from frame to frame, so it
         // is drawn here and not cached. It goes between the two halves of the mesh, where the per-frame drawing before the cache put it:
         // over everything drawn for the moves before it, under the faint lines of the moves still to come.
-        if let Some((a, b, w, ink_col)) = pen_in_progress(&app.ui.v3, o, done, &cam, &cached.key.style) {
+        if let Some((a, b, w, ink_col)) =
+            pen_in_progress(&app.ui.v3, o, done, &cam, &cached.key.style)
+        {
             painter.line_segment([a, b], Stroke::new(w, ink_col));
             painter.circle_filled(b, w / 2.0, ink_col);
         }
@@ -670,47 +1199,110 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
         if let Some(r) = app.current_gcode_lines() {
             let st = &app.ui.v3;
-            let (a, b) = (st.step_lines.partition_point(|&l| l < r.start), st.step_lines.partition_point(|&l| l < r.end));
+            let (a, b) = (
+                st.step_lines.partition_point(|&l| l < r.start),
+                st.step_lines.partition_point(|&l| l < r.end),
+            );
             // amber with a dark edge: it stands out from every operation's colour, the wood and the cut
             let amber = Color32::from_rgb(0xff, 0xb3, 0x00);
             for m in o.moves.get(a..b).unwrap_or(&[]) {
-                if sim.skip.get(m.op).copied().unwrap_or(false) { continue; }
-                let (Some(p), Some(q)) = (cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]), cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32])) else { continue };
+                if sim.skip.get(m.op).copied().unwrap_or(false) {
+                    continue;
+                }
+                let (Some(p), Some(q)) = (
+                    cam.p([m.from[0] as f32, m.from[1] as f32, m.from[2] as f32]),
+                    cam.p([m.to[0] as f32, m.to[1] as f32, m.to[2] as f32]),
+                ) else {
+                    continue;
+                };
                 painter.line_segment([p, q], Stroke::new(6.0_f32, Color32::from_black_alpha(150)));
                 painter.line_segment([p, q], Stroke::new(3.5_f32, amber));
             }
         }
-        for i in (0..app.tp.state.checks.len()).filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part)) {
-            let Some(f) = app.tp.state.checks.get(i) else { continue };
-            if f.mv.is_none() || f.op.is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false)) { continue; }
-            if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) { crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title()); }
+        for i in (0..app.tp.state.checks.len())
+            .filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part))
+        {
+            let Some(f) = app.tp.state.checks.get(i) else {
+                continue;
+            };
+            if f.mv.is_none()
+                || f.op
+                    .is_some_and(|o| sim.skip.get(o).copied().unwrap_or(false))
+            {
+                continue;
+            }
+            if let Some(a) = cam.p([f.at[0] as f32, f.at[1] as f32, f.at[2] as f32]) {
+                crate::checkui::marker(&painter, a, app.ui.check_sel == Some(i), f.kind.title());
+            }
         }
         // the cutter: it glides along the move in progress, so rapids and plunges are not shown as jumps
         let st = &app.ui.v3;
         if (done > 0 || st.t > 0.0) && done < o.moves.len() {
             let m = &o.moves[done];
-            let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-            let f = if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 };
-            let tip: Vec<f32> = (0..3).map(|i| (m.from[i] + (m.to[i] - m.from[i]) * f) as f32).collect();
+            let start = if done > 0 {
+                st.cum.get(done - 1).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            let f = if m.dt > 1e-12 {
+                ((st.t - start) / m.dt).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let tip: Vec<f32> = (0..3)
+                .map(|i| (m.from[i] + (m.to[i] - m.from[i]) * f) as f32)
+                .collect();
             // with the holder known the tool is drawn as long as it sticks out, and the holder above it
             let holder = putiacnc_core::checks::holder_of(app.v3_data(), m.op, m.which());
-            let cutter_hit = contacts.iter().any(|(_, p)| *p == putiacnc_core::checks::Part::Cutter);
-            let holder_hit = contacts.iter().any(|(_, p)| *p == putiacnc_core::checks::Part::Holder);
-            if let Some(hd) = holder { draw_holder(&painter, &cam, [tip[0], tip[1], tip[2] + hd.stick as f32], hd.r as f32, holder_hit || cutter_hit); }
+            let cutter_hit = contacts
+                .iter()
+                .any(|(_, p)| *p == putiacnc_core::checks::Part::Cutter);
+            let holder_hit = contacts
+                .iter()
+                .any(|(_, p)| *p == putiacnc_core::checks::Part::Holder);
+            if let Some(hd) = holder {
+                draw_holder(
+                    &painter,
+                    &cam,
+                    [tip[0], tip[1], tip[2] + hd.stick as f32],
+                    hd.r as f32,
+                    holder_hit || cutter_hit,
+                );
+            }
             let up = holder.map_or(30.0, |hd| hd.stick as f32);
-            if let (Some(a), Some(b)) = (cam.p([tip[0], tip[1], tip[2]]), cam.p([tip[0], tip[1], tip[2] + up])) {
+            if let (Some(a), Some(b)) = (
+                cam.p([tip[0], tip[1], tip[2]]),
+                cam.p([tip[0], tip[1], tip[2] + up]),
+            ) {
                 let c = crate::theme::op_color(m.op, dark);
-                let c = if cutter_hit { Color32::from_rgb(0xe0, 0x1b, 0x24) } else { c };
+                let c = if cutter_hit {
+                    Color32::from_rgb(0xe0, 0x1b, 0x24)
+                } else {
+                    c
+                };
                 // lighter while rapiding: the tool is not cutting
                 let c = if m.cut { c } else { c.gamma_multiply(0.55) };
                 // faded while the spindle is stopped (before it starts, during a pause, at the end)
-                let on = match st.spindle.partition_point(|&(i, _)| i < done) { 0 => st.spindle.is_empty(), k => st.spindle[k - 1].1 };
+                let on = match st.spindle.partition_point(|&(i, _)| i < done) {
+                    0 => st.spindle.is_empty(),
+                    k => st.spindle[k - 1].1,
+                };
                 let c = if on { c } else { c.gamma_multiply(0.4) };
                 // a dark edge, a white halo and the operation colour: readable on wood, metal, foam and the toolpath lines
-                painter.line_segment([a, b], Stroke::new(9.0_f32, Color32::from_black_alpha(if m.cut { 130 } else { 80 })));
+                painter.line_segment(
+                    [a, b],
+                    Stroke::new(
+                        9.0_f32,
+                        Color32::from_black_alpha(if m.cut { 130 } else { 80 }),
+                    ),
+                );
                 painter.line_segment([a, b], Stroke::new(7.0_f32, Color32::WHITE));
                 painter.line_segment([a, b], Stroke::new(4.0_f32, c));
-                painter.circle_filled(a, 7.0, Color32::from_black_alpha(if m.cut { 130 } else { 80 }));
+                painter.circle_filled(
+                    a,
+                    7.0,
+                    Color32::from_black_alpha(if m.cut { 130 } else { 80 }),
+                );
                 painter.circle_filled(a, 6.0, Color32::WHITE);
                 painter.circle_filled(a, 4.0, c);
             }
@@ -722,52 +1314,155 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // which operation and pass the replay is on. Retracts and rapids carry no pass, so the last real pass is kept; and at high
     // speed the label changes at most a few times a second and its box keeps one width, so it does not flicker
     if let (o, Some(sim)) = (&*rp_arc, app.ui.v3.sim.as_ref()) {
-        let mut cur = sim.done.saturating_sub(1).min(o.moves.len().saturating_sub(1));
-        while cur > 0 && sim.skip.get(o.moves[cur].op).copied().unwrap_or(false) { cur -= 1; }
+        let mut cur = sim
+            .done
+            .saturating_sub(1)
+            .min(o.moves.len().saturating_sub(1));
+        while cur > 0 && sim.skip.get(o.moves[cur].op).copied().unwrap_or(false) {
+            cur -= 1;
+        }
         if let Some(m) = o.moves.get(cur) {
-            let pass = o.moves[..=cur].iter().rev().take_while(|x| x.op == m.op).find(|x| x.pass > 0).map_or(0, |x| x.pass);
-            let passes = o.moves.iter().filter(|x| x.op == m.op).map(|x| x.pass).max().unwrap_or(0);
-            let name = app.doc.data().ops.get(m.op).map(crate::panels::operation_name).unwrap_or_default();
+            let pass = o.moves[..=cur]
+                .iter()
+                .rev()
+                .take_while(|x| x.op == m.op)
+                .find(|x| x.pass > 0)
+                .map_or(0, |x| x.pass);
+            let passes = o
+                .moves
+                .iter()
+                .filter(|x| x.op == m.op)
+                .map(|x| x.pass)
+                .max()
+                .unwrap_or(0);
+            let name = app
+                .doc
+                .data()
+                .ops
+                .get(m.op)
+                .map(crate::panels::operation_name)
+                .unwrap_or_default();
             // the Z the pass cuts down to, as the G-code writes it (a ramp reaches it by the end of the pass)
             let imp = app.ui.imperial;
-            let zfmt = |z: f64| if imp { format!("{:.4} in", z / 25.4) } else { format!("{:.3} mm", z) };
+            let zfmt = |z: f64| {
+                if imp {
+                    format!("{:.4} in", z / 25.4)
+                } else {
+                    format!("{:.3} mm", z)
+                }
+            };
             // lowest Z of each pass of this operation, worked out once per output
             let cid = egui::Id::new(("v3_pass_z", m.op, app.ui.v3.gen));
-            let lows: std::sync::Arc<Vec<f64>> = ui.data(|d| d.get_temp(cid)).unwrap_or_else(|| {
-                let mut v = vec![f64::INFINITY; passes + 1];
-                for x in o.moves.iter().filter(|x| x.op == m.op && x.cut && x.pass > 0 && x.pass <= passes) { v[x.pass] = v[x.pass].min(x.from[2]).min(x.to[2]); }
-                let v = std::sync::Arc::new(v);
-                ui.data_mut(|d| d.insert_temp(cid, v.clone()));
-                v
-            });
-            let zof = |_op: usize, pass: usize| -> Option<f64> { lows.get(pass).copied().filter(|z| z.is_finite()) };
-            let fmt = |op: usize, pass: usize, lap: bool| if pass > 0 && passes > 0 {
-                let what = if lap { tr("Levelling lap").to_string() } else { tr_f("Pass {pass} of {passes}", &[("pass", &pass), ("passes", &passes)]) };
-                match zof(op, pass) { Some(z) => tr_f("Operation {n} · {name}  ·  {what}  ·  to Z {z}", &[("n", &(op + 1)), ("name", &name), ("what", &what), ("z", &zfmt(z))]), None => tr_f("Operation {n} · {name}  ·  {what}", &[("n", &(op + 1)), ("name", &name), ("what", &what)]) }
-            } else { tr_f("Operation {n} · {name}", &[("n", &(op + 1)), ("name", &name)]) };
+            let lows: std::sync::Arc<Vec<f64>> =
+                ui.data(|d| d.get_temp(cid)).unwrap_or_else(|| {
+                    let mut v = vec![f64::INFINITY; passes + 1];
+                    for x in o
+                        .moves
+                        .iter()
+                        .filter(|x| x.op == m.op && x.cut && x.pass > 0 && x.pass <= passes)
+                    {
+                        v[x.pass] = v[x.pass].min(x.from[2]).min(x.to[2]);
+                    }
+                    let v = std::sync::Arc::new(v);
+                    ui.data_mut(|d| d.insert_temp(cid, v.clone()));
+                    v
+                });
+            let zof = |_op: usize, pass: usize| -> Option<f64> {
+                lows.get(pass).copied().filter(|z| z.is_finite())
+            };
+            let fmt = |op: usize, pass: usize, lap: bool| {
+                if pass > 0 && passes > 0 {
+                    let what = if lap {
+                        tr("Levelling lap").to_string()
+                    } else {
+                        tr_f(
+                            "Pass {pass} of {passes}",
+                            &[("pass", &pass), ("passes", &passes)],
+                        )
+                    };
+                    match zof(op, pass) {
+                        Some(z) => tr_f(
+                            "Operation {n} · {name}  ·  {what}  ·  to Z {z}",
+                            &[
+                                ("n", &(op + 1)),
+                                ("name", &name),
+                                ("what", &what),
+                                ("z", &zfmt(z)),
+                            ],
+                        ),
+                        None => tr_f(
+                            "Operation {n} · {name}  ·  {what}",
+                            &[("n", &(op + 1)), ("name", &name), ("what", &what)],
+                        ),
+                    }
+                } else {
+                    tr_f(
+                        "Operation {n} · {name}",
+                        &[("n", &(op + 1)), ("name", &name)],
+                    )
+                }
+            };
             let lap = m.lap && m.cut;
             let hid = egui::Id::new("v3_label");
             let now = ui.input(|i| i.time);
-            let (mut shown, since): ((usize, usize, bool), f64) = ui.data(|d| d.get_temp(hid)).unwrap_or(((m.op, pass, lap), -1.0));
+            let (mut shown, since): ((usize, usize, bool), f64) = ui
+                .data(|d| d.get_temp(hid))
+                .unwrap_or(((m.op, pass, lap), -1.0));
             let mut since = since;
             if shown != (m.op, pass, lap) {
-                if now - since > 0.3 || shown.0 != m.op && now - since > 0.1 { shown = (m.op, pass, lap); since = now; }
+                if now - since > 0.3 || shown.0 != m.op && now - since > 0.1 {
+                    shown = (m.op, pass, lap);
+                    since = now;
+                }
                 // HUD label debounce: wait briefly before swapping pass/op text during fast playback.
-                else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
+                else {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(100));
+                }
             }
             ui.data_mut(|d| d.insert_temp(hid, (shown, since)));
             let widest = {
-                let low = (1..=passes).filter_map(|p| zof(m.op, p)).fold(f64::INFINITY, f64::min);
+                let low = (1..=passes)
+                    .filter_map(|p| zof(m.op, p))
+                    .fold(f64::INFINITY, f64::min);
                 // the widest text this operation can show: every digit as an 8
-                let what = tr_f("Pass {pass} of {passes}", &[("pass", &"8".repeat(passes.max(1).to_string().len())), ("passes", &passes)]);
-                if low.is_finite() { tr_f("Operation {n} · {name}  ·  {what}  ·  to Z {z}", &[("n", &(m.op + 1)), ("name", &name), ("what", &what), ("z", &zfmt(low).replace(|c: char| c.is_ascii_digit(), "8"))]) }
-                else { tr_f("Operation {n} · {name}  ·  {what}", &[("n", &(m.op + 1)), ("name", &name), ("what", &what)]) }
+                let what = tr_f(
+                    "Pass {pass} of {passes}",
+                    &[
+                        ("pass", &"8".repeat(passes.max(1).to_string().len())),
+                        ("passes", &passes),
+                    ],
+                );
+                if low.is_finite() {
+                    tr_f(
+                        "Operation {n} · {name}  ·  {what}  ·  to Z {z}",
+                        &[
+                            ("n", &(m.op + 1)),
+                            ("name", &name),
+                            ("what", &what),
+                            ("z", &zfmt(low).replace(|c: char| c.is_ascii_digit(), "8")),
+                        ],
+                    )
+                } else {
+                    tr_f(
+                        "Operation {n} · {name}  ·  {what}",
+                        &[("n", &(m.op + 1)), ("name", &name), ("what", &what)],
+                    )
+                }
             };
             // no wider than the room left of the view cube: in a narrow view the line wraps instead of running under it
             let max_w = (rect.width() - 20.0 - 18.0 - 150.0).max(140.0);
             let wg = painter.layout(widest, FontId::proportional(13.0), Color32::WHITE, max_w);
-            let g = painter.layout(fmt(shown.0, shown.1, shown.2), FontId::proportional(13.0), Color32::WHITE, max_w);
-            let r = Rect::from_min_size(rect.left_top() + Vec2::new(10.0, 10.0), Vec2::new(wg.size().x.max(g.size().x), g.size().y) + Vec2::new(18.0, 10.0));
+            let g = painter.layout(
+                fmt(shown.0, shown.1, shown.2),
+                FontId::proportional(13.0),
+                Color32::WHITE,
+                max_w,
+            );
+            let r = Rect::from_min_size(
+                rect.left_top() + Vec2::new(10.0, 10.0),
+                Vec2::new(wg.size().x.max(g.size().x), g.size().y) + Vec2::new(18.0, 10.0),
+            );
             painter.rect_filled(r, 6.0, Color32::from_black_alpha(150));
             painter.galley(r.min + Vec2::new(9.0, 5.0), g, Color32::WHITE);
             label_bottom = r.bottom();
@@ -777,29 +1472,89 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // what the program is doing when it is not cutting: a stop for the operator, or the wait for the spindle
     {
         let st = &app.ui.v3;
-        let step = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(rp_arc.moves.len().saturating_sub(1));
-        let stop = st.stops.iter().find(|s| (s.0 - st.t).abs() < 1e-9 && !st.playing).map(|s| s.1.clone());
+        let step = st
+            .cum
+            .partition_point(|&c| c <= st.t + 1e-12)
+            .min(rp_arc.moves.len().saturating_sub(1));
+        let stop = st
+            .stops
+            .iter()
+            .find(|s| (s.0 - st.t).abs() < 1e-9 && !st.playing)
+            .map(|s| s.1.clone());
         let touch = contacts.first().map(|(ci, p)| {
             let n = ci + 1;
-            (if *p == putiacnc_core::checks::Part::Holder { tr_f("The tool holder runs into Clamp {n}", &[("n", &n)]) } else { tr_f("The tool runs into Clamp {n}", &[("n", &n)]) }, tr("Move the clamp, raise the safe height or use a longer tool.").to_string(), 2u8)
+            (
+                if *p == putiacnc_core::checks::Part::Holder {
+                    tr_f("The tool holder runs into Clamp {n}", &[("n", &n)])
+                } else {
+                    tr_f("The tool runs into Clamp {n}", &[("n", &n)])
+                },
+                tr("Move the clamp, raise the safe height or use a longer tool.").to_string(),
+                2u8,
+            )
         });
         let msg = match (stop, rp_arc.info.get(step).map(|i| &i.kind)) {
-            (Some(m), _) => Some((tr_f("Paused: {m}", &[("m", &m)]), tr("Press Play to continue").to_string(), 1u8)),
+            (Some(m), _) => Some((
+                tr_f("Paused: {m}", &[("m", &m)]),
+                tr("Press Play to continue").to_string(),
+                1u8,
+            )),
             _ if touch.is_some() => touch,
-            (None, Some(putiacnc_core::replay::Kind::Wait(s))) if st.playing || st.t > 0.0 => Some((tr_f("Waiting {s} s for the spindle to reach speed", &[("s", &s)]), String::new(), 0u8)),
+            (None, Some(putiacnc_core::replay::Kind::Wait(s))) if st.playing || st.t > 0.0 => {
+                Some((
+                    tr_f("Waiting {s} s for the spindle to reach speed", &[("s", &s)]),
+                    String::new(),
+                    0u8,
+                ))
+            }
             _ => None,
         };
         if let Some((a, b, amber)) = msg {
             let font = FontId::proportional(13.0);
-            let g1 = painter.layout(a, font.clone(), Color32::WHITE, (rect.width() - 80.0).max(120.0));
-            let g2 = (!b.is_empty()).then(|| painter.layout_no_wrap(b, FontId::proportional(12.0), Color32::from_white_alpha(200)));
+            let g1 = painter.layout(
+                a,
+                font.clone(),
+                Color32::WHITE,
+                (rect.width() - 80.0).max(120.0),
+            );
+            let g2 = (!b.is_empty()).then(|| {
+                painter.layout_no_wrap(
+                    b,
+                    FontId::proportional(12.0),
+                    Color32::from_white_alpha(200),
+                )
+            });
             let w = g1.size().x.max(g2.as_ref().map_or(0.0, |g| g.size().x)) + 24.0;
             let h = g1.size().y + g2.as_ref().map_or(0.0, |g| g.size().y + 2.0) + 14.0;
-            let r = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom().min(above_hint + 34.0) - 70.0 - h / 2.0), Vec2::new(w, h));
-            painter.rect_filled(r, 8.0, match amber { 2 => Color32::from_rgba_unmultiplied(170, 25, 30, 230), 1 => Color32::from_rgba_unmultiplied(150, 100, 0, 225), _ => Color32::from_black_alpha(170) });
+            let r = Rect::from_center_size(
+                Pos2::new(
+                    rect.center().x,
+                    rect.bottom().min(above_hint + 34.0) - 70.0 - h / 2.0,
+                ),
+                Vec2::new(w, h),
+            );
+            painter.rect_filled(
+                r,
+                8.0,
+                match amber {
+                    2 => Color32::from_rgba_unmultiplied(170, 25, 30, 230),
+                    1 => Color32::from_rgba_unmultiplied(150, 100, 0, 225),
+                    _ => Color32::from_black_alpha(170),
+                },
+            );
             let y2 = r.min.y + 7.0 + g1.size().y + 2.0;
-            painter.galley(Pos2::new(r.center().x - g1.size().x / 2.0, r.min.y + 7.0), g1, Color32::WHITE);
-            if let Some(g) = g2 { painter.galley(Pos2::new(r.center().x - g.size().x / 2.0, y2), g, Color32::WHITE); }
+            painter.galley(
+                Pos2::new(r.center().x - g1.size().x / 2.0, r.min.y + 7.0),
+                g1,
+                Color32::WHITE,
+            );
+            if let Some(g) = g2 {
+                painter.galley(
+                    Pos2::new(r.center().x - g.size().x / 2.0, y2),
+                    g,
+                    Color32::WHITE,
+                );
+            }
         }
     }
 
@@ -807,15 +1562,38 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
     // (under the playback line, which can take two lines in a narrow view)
     let n_hid = app.ui.v3.hid.iter().filter(|&&h| h).count();
     if n_hid > 0 {
-        let text = if app.canvas.solo_op.is_some() {tr("Exit Solo").to_string()} else {putiacnc_core::i18n::tr_n(n_hid as u64, "{n} operation hidden · Show all", "{n} operations hidden · Show all")};
+        let text = if app.canvas.solo_op.is_some() {
+            tr("Exit Solo").to_string()
+        } else {
+            putiacnc_core::i18n::tr_n(
+                n_hid as u64,
+                "{n} operation hidden · Show all",
+                "{n} operations hidden · Show all",
+            )
+        };
         let g = painter.layout_no_wrap(text, FontId::proportional(12.5), Color32::WHITE);
-        let r = Rect::from_min_size(Pos2::new(rect.left() + 10.0, (rect.top() + 50.0).max(label_bottom + 8.0)), g.size() + Vec2::new(18.0, 8.0));
-        let resp = ui.interact(r, ui.id().with("v3_show_all"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        painter.rect_filled(r, 6.0, Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }));
+        let r = Rect::from_min_size(
+            Pos2::new(
+                rect.left() + 10.0,
+                (rect.top() + 50.0).max(label_bottom + 8.0),
+            ),
+            g.size() + Vec2::new(18.0, 8.0),
+        );
+        let resp = ui
+            .interact(r, ui.id().with("v3_show_all"), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        painter.rect_filled(
+            r,
+            6.0,
+            Color32::from_black_alpha(if resp.hovered() { 200 } else { 150 }),
+        );
         painter.galley(r.min + Vec2::new(9.0, 4.0), g, Color32::WHITE);
         if resp.clicked() {
-            if app.canvas.solo_op.is_some() { app.canvas.solo_op = None; }
-            else { app.doc.set_hidden_ops(vec![]); }
+            if app.canvas.solo_op.is_some() {
+                app.canvas.solo_op = None;
+            } else {
+                app.doc.set_hidden_ops(vec![]);
+            }
         }
     }
     if app.ui.v3.catching_up {
@@ -825,24 +1603,52 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         painter.rect_filled(r, 8.0, Color32::from_black_alpha(170));
         let c = r.left_center() + Vec2::new(26.0, 0.0);
         let a = ui.input(|i| i.time) as f32 * 6.0;
-        let pts: Vec<Pos2> = (0..=18).map(|k| { let t = a + k as f32 * 0.2; c + Vec2::new(t.cos(), t.sin()) * 9.0 }).collect();
+        let pts: Vec<Pos2> = (0..=18)
+            .map(|k| {
+                let t = a + k as f32 * 0.2;
+                c + Vec2::new(t.cos(), t.sin()) * 9.0
+            })
+            .collect();
         painter.add(Shape::line(pts, Stroke::new(2.5_f32, Color32::WHITE)));
-        painter.text(c + Vec2::new(24.0, 0.0), egui::Align2::LEFT_CENTER, tr_f("Preparing 3D preview… {pct}%", &[("pct", &pct)]), FontId::proportional(13.0), Color32::WHITE);
+        painter.text(
+            c + Vec2::new(24.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            tr_f("Preparing 3D preview… {pct}%", &[("pct", &pct)]),
+            FontId::proportional(13.0),
+            Color32::WHITE,
+        );
     }
     if let Some(e) = &app.tp.state.gen_error {
         // framed like the message bars: the panel colour, the error icon, and the same softer red (plain red on the dark canvas is hard to read)
         let col = crate::msg::colour(crate::app::Level::Error, dark);
-        let g = painter.layout(e.clone(), FontId::proportional(13.0), col, (rect.width() - 24.0 - 44.0 - 150.0).max(100.0));
-        let r = Rect::from_min_size(rect.left_top() + Vec2::new(12.0, 10.0), g.size() + Vec2::new(44.0, 20.0));
+        let g = painter.layout(
+            e.clone(),
+            FontId::proportional(13.0),
+            col,
+            (rect.width() - 24.0 - 44.0 - 150.0).max(100.0),
+        );
+        let r = Rect::from_min_size(
+            rect.left_top() + Vec2::new(12.0, 10.0),
+            g.size() + Vec2::new(44.0, 20.0),
+        );
         painter.rect_filled(r, 8.0, app.ui.theme.header());
         painter.rect_stroke(r, 8.0, Stroke::new(1.0_f32, col.gamma_multiply(0.55)));
         let c = Pos2::new(r.left() + 20.0, r.top() + 10.0 + 9.0);
         painter.circle_filled(c, 8.0, col);
-        painter.line_segment([c + Vec2::new(0.0, -3.5), c + Vec2::new(0.0, 1.0)], Stroke::new(1.8_f32, Color32::WHITE));
+        painter.line_segment(
+            [c + Vec2::new(0.0, -3.5), c + Vec2::new(0.0, 1.0)],
+            Stroke::new(1.8_f32, Color32::WHITE),
+        );
         painter.circle_filled(c + Vec2::new(0.0, 4.0), 1.1, Color32::WHITE);
         painter.galley(r.left_top() + Vec2::new(36.0, 10.0), g, col);
     } else if rp_arc.moves.is_empty() {
-        painter.text(rect.center_top() + Vec2::new(0.0, 14.0), egui::Align2::CENTER_TOP, tr("No toolpaths yet: add an operation to preview the cut"), FontId::proportional(13.0), ui.visuals().weak_text_color());
+        painter.text(
+            rect.center_top() + Vec2::new(0.0, 14.0),
+            egui::Align2::CENTER_TOP,
+            tr("No toolpaths yet: add an operation to preview the cut"),
+            FontId::proportional(13.0),
+            ui.visuals().weak_text_color(),
+        );
     }
 }
 
@@ -865,7 +1671,10 @@ fn drop_toolpath_mesh(ctx: &egui::Context) {
 }
 
 /// egui's tessellation options for a toolpath of `n_moves` moves: feathering off above `FEATHER_MAX_MOVES`.
-fn toolpath_tess_options(mut opts: egui::epaint::TessellationOptions, n_moves: usize) -> egui::epaint::TessellationOptions {
+fn toolpath_tess_options(
+    mut opts: egui::epaint::TessellationOptions,
+    n_moves: usize,
+) -> egui::epaint::TessellationOptions {
     opts.feathering &= n_moves <= FEATHER_MAX_MOVES;
     opts
 }
@@ -912,14 +1721,25 @@ impl ToolpathStyle {
         let (font_tex_size, discs) = ctx.fonts(|f| {
             let atlas = f.texture_atlas();
             let atlas = atlas.lock();
-            (atlas.size(), atlas.prepared_discs().iter().map(|d| (d.r, d.w, d.uv)).collect())
+            (
+                atlas.size(),
+                atlas
+                    .prepared_discs()
+                    .iter()
+                    .map(|d| (d.r, d.w, d.uv))
+                    .collect(),
+            )
         });
         ToolpathStyle {
             ppp: ctx.pixels_per_point(),
             dark: app.ui.theme.dark,
             show_toolpath: app.canvas.overlays.toolpath,
             show_rapids: app.canvas.overlays.rapids,
-            hot_ops: data.ops.iter().map(|op| hover_ops.contains(&op.id)).collect(),
+            hot_ops: data
+                .ops
+                .iter()
+                .map(|op| hover_ops.contains(&op.id))
+                .collect(),
             skip: skip.to_vec(),
             pen_dia,
             tess,
@@ -970,7 +1790,12 @@ impl Toolpath3dMeshKey {
             target_bits: st.target.map(f32::to_bits),
             ortho: st.ortho,
             back_bits: st.back.to_bits(),
-            rect_bits: [rect.min.x.to_bits(), rect.min.y.to_bits(), rect.max.x.to_bits(), rect.max.y.to_bits()],
+            rect_bits: [
+                rect.min.x.to_bits(),
+                rect.min.y.to_bits(),
+                rect.max.x.to_bits(),
+                rect.max.y.to_bits(),
+            ],
             style,
         }
     }
@@ -1003,7 +1828,13 @@ fn p3(q: [f64; 3]) -> [f32; 3] {
 
 /// The pen's stroke in progress: the part of move `done` the play position has got through, when that move draws (a pen operation's
 /// sideways cut, not hidden) and play has started. Its ends on screen, width and ink.
-fn pen_in_progress(st: &State, o: &Replay, done: usize, cam: &Cam, style: &ToolpathStyle) -> Option<(Pos2, Pos2, f32, Color32)> {
+fn pen_in_progress(
+    st: &State,
+    o: &Replay,
+    done: usize,
+    cam: &Cam,
+    style: &ToolpathStyle,
+) -> Option<(Pos2, Pos2, f32, Color32)> {
     let m = o.moves.get(done)?;
     if !(done > 0 || st.t > 0.0) || style.skip.get(m.op).copied().unwrap_or(false) {
         return None;
@@ -1012,8 +1843,16 @@ fn pen_in_progress(st: &State, o: &Replay, done: usize, cam: &Cam, style: &Toolp
     if !(m.cut && sideways(m)) {
         return None;
     }
-    let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-    let progress = if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 };
+    let start = if done > 0 {
+        st.cum.get(done - 1).copied().unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let progress = if m.dt > 1e-12 {
+        ((st.t - start) / m.dt).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let end = [0, 1, 2].map(|k| (m.from[k] + (m.to[k] - m.from[k]) * progress) as f32);
     let beg = p3(m.from);
     Some((cam.p(beg)?, cam.p(end)?, ink_w(cam, beg, dia), ink))
@@ -1022,18 +1861,33 @@ fn pen_in_progress(st: &State, o: &Replay, done: usize, cam: &Cam, style: &Toolp
 /// Tessellates the 3D toolpath as the per-frame drawing did, shape for shape and in the same order: executed moves in their
 /// operation's colour, those to come faint, the hovered operation wider, rapids grey, a pen's executed strokes as ink with a dot at
 /// the end. Returns the meshes before and from move `done` when that move is a pen's stroke (see `Cached3dToolpathMesh`).
-fn build_3d_toolpath_mesh(o: &Replay, done: usize, cam: &Cam, style: &ToolpathStyle, mut tess: egui::epaint::Tessellator) -> (egui::Mesh, egui::Mesh) {
+fn build_3d_toolpath_mesh(
+    o: &Replay,
+    done: usize,
+    cam: &Cam,
+    style: &ToolpathStyle,
+    mut tess: egui::epaint::Tessellator,
+) -> (egui::Mesh, egui::Mesh) {
     let mut below: Option<egui::Mesh> = None;
     let mut mesh = egui::Mesh::default();
     let mut run_path = egui::epaint::PathShape::line(Vec::with_capacity(256), Stroke::NONE);
     let mut run_key: Option<(usize, bool)> = None;
 
-    let flush = |tess: &mut egui::epaint::Tessellator, mesh: &mut egui::Mesh, run_path: &mut egui::epaint::PathShape, key: Option<(usize, bool)>| {
+    let flush = |tess: &mut egui::epaint::Tessellator,
+                 mesh: &mut egui::Mesh,
+                 run_path: &mut egui::epaint::PathShape,
+                 key: Option<(usize, bool)>| {
         if run_path.points.len() >= 2 {
             if let Some((op, executed)) = key {
                 let c = crate::theme::op_color(op, style.dark);
                 let hot = style.hot_ops.get(op).copied().unwrap_or(false);
-                let (c, wd) = if hot { (c, 2.8_f32) } else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
+                let (c, wd) = if hot {
+                    (c, 2.8_f32)
+                } else if executed {
+                    (c, 1.6_f32)
+                } else {
+                    (c.gamma_multiply(0.35), 1.0_f32)
+                };
                 run_path.stroke = Stroke::new(wd, c);
                 tess.tessellate_path(run_path, mesh);
             }
@@ -1043,7 +1897,8 @@ fn build_3d_toolpath_mesh(o: &Replay, done: usize, cam: &Cam, style: &ToolpathSt
 
     for (i, m) in o.moves.iter().enumerate() {
         // split only where a stroke in progress can go, so a program without pens builds one mesh in one growing buffer
-        if i == done && style.pen_dia.get(m.op).copied().flatten().is_some() && m.cut && sideways(m) {
+        if i == done && style.pen_dia.get(m.op).copied().flatten().is_some() && m.cut && sideways(m)
+        {
             below = Some(std::mem::take(&mut mesh));
         }
         if style.skip.get(m.op).copied().unwrap_or(false) {
@@ -1059,7 +1914,10 @@ fn build_3d_toolpath_mesh(o: &Replay, done: usize, cam: &Cam, style: &ToolpathSt
                 if let (Some(a), Some(b)) = (cam.p(beg), cam.p(p3(m.to))) {
                     let w = ink_w(cam, beg, dia);
                     tess.tessellate_line([a, b], Stroke::new(w, ink_col), &mut mesh);
-                    tess.tessellate_circle(egui::epaint::CircleShape::filled(b, w / 2.0, ink_col), &mut mesh);
+                    tess.tessellate_circle(
+                        egui::epaint::CircleShape::filled(b, w / 2.0, ink_col),
+                        &mut mesh,
+                    );
                 }
             }
             // what is drawn is shown as ink, not as a coloured toolpath line over it; what is still to come stays a faint line
@@ -1074,7 +1932,12 @@ fn build_3d_toolpath_mesh(o: &Replay, done: usize, cam: &Cam, style: &ToolpathSt
             run_key = None;
             if style.show_rapids {
                 if let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) {
-                    let grey = Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 });
+                    let grey = Color32::from_rgba_unmultiplied(
+                        160,
+                        160,
+                        160,
+                        if executed { 150 } else { 50 },
+                    );
                     tess.tessellate_line([a, b], Stroke::new(1.0_f32, grey), &mut mesh);
                 }
             }
@@ -1122,7 +1985,21 @@ pub struct GlRes {
 
 #[derive(Clone, Copy)]
 pub struct Uniforms {
-    eye: V3, f: V3, r: V3, u: V3, tanh: f32, ortho: f32, bx: V3, cell: f32, n: [i32; 2], wood: V3, floor: V3, side: V3, grain: f32, rings: f32, brush: f32,
+    eye: V3,
+    f: V3,
+    r: V3,
+    u: V3,
+    tanh: f32,
+    ortho: f32,
+    bx: V3,
+    cell: f32,
+    n: [i32; 2],
+    wood: V3,
+    floor: V3,
+    side: V3,
+    grain: f32,
+    rings: f32,
+    brush: f32,
 }
 
 const VS: &str = "void main(){ vec2 p = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0); gl_Position = vec4(p, 0.0, 1.0); }";
@@ -1235,23 +2112,40 @@ void main() {
 }
 "#;
 
-fn build(gl: &glow::Context, sv: eframe::egui_glow::ShaderVersion) -> Result<(glow::Program, glow::VertexArray), String> {
+fn build(
+    gl: &glow::Context,
+    sv: eframe::egui_glow::ShaderVersion,
+) -> Result<(glow::Program, glow::VertexArray), String> {
     unsafe {
-        let head = format!("{}{}", sv.version_declaration(), if sv.is_embedded() { "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n" } else { "" });
+        let head = format!(
+            "{}{}",
+            sv.version_declaration(),
+            if sv.is_embedded() {
+                "precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+            } else {
+                ""
+            }
+        );
         let mk = |kind: u32, src: &str| -> Result<glow::Shader, String> {
             let s = gl.create_shader(kind)?;
             gl.shader_source(s, &format!("{head}{src}"));
             gl.compile_shader(s);
-            if !gl.get_shader_compile_status(s) { return Err(gl.get_shader_info_log(s)); }
+            if !gl.get_shader_compile_status(s) {
+                return Err(gl.get_shader_info_log(s));
+            }
             Ok(s)
         };
         let vs = mk(glow::VERTEX_SHADER, VS)?;
         let fs = mk(glow::FRAGMENT_SHADER, FS)?;
         let p = gl.create_program()?;
-        gl.attach_shader(p, vs); gl.attach_shader(p, fs);
+        gl.attach_shader(p, vs);
+        gl.attach_shader(p, fs);
         gl.link_program(p);
-        if !gl.get_program_link_status(p) { return Err(gl.get_program_info_log(p)); }
-        gl.delete_shader(vs); gl.delete_shader(fs);
+        if !gl.get_program_link_status(p) {
+            return Err(gl.get_program_info_log(p));
+        }
+        gl.delete_shader(vs);
+        gl.delete_shader(fs);
         let vao = gl.create_vertex_array()?;
         Ok((p, vao))
     }
@@ -1260,7 +2154,9 @@ fn build(gl: &glow::Context, sv: eframe::egui_glow::ShaderVersion) -> Result<(gl
 /// Issue a tiny draw after the first frame. Some drivers specialize the shader on its first draw, even after it is linked.
 /// The ray points away from the dummy stock, so this paints no visible pixels.
 pub fn warm_gl(ui: &Ui, app: &App) -> bool {
-    if cfg!(test) || app.ui.v3.glres.lock().is_ok_and(|r| r.tried) { return true; }
+    if cfg!(test) || app.ui.v3.glres.lock().is_ok_and(|r| r.tried) {
+        return true;
+    }
     let ctx = ui.ctx().clone();
     if ctx.frame_nr() == 0 {
         ctx.request_repaint();
@@ -1273,9 +2169,21 @@ pub fn warm_gl(ui: &Ui, app: &App) -> bool {
         callback: Arc::new(eframe::egui_glow::CallbackFn::new(move |info, painter| {
             let pending = PendingHeightmap::new(Some((1, 1, vec![0.0])));
             let u = Uniforms {
-                eye: [2.0, 0.5, 0.0], f: [1.0, 0.0, 0.0], r: [0.0, 1.0, 0.0], u: [0.0, 0.0, 1.0],
-                tanh: 0.3, ortho: 0.0, bx: [1.0; 3], cell: 1.0, n: [1, 1],
-                wood: [0.0; 3], side: [0.0; 3], floor: [0.0; 3], grain: 0.0, rings: 0.0, brush: 0.0,
+                eye: [2.0, 0.5, 0.0],
+                f: [1.0, 0.0, 0.0],
+                r: [0.0, 1.0, 0.0],
+                u: [0.0, 0.0, 1.0],
+                tanh: 0.3,
+                ortho: 0.0,
+                bx: [1.0; 3],
+                cell: 1.0,
+                n: [1, 1],
+                wood: [0.0; 3],
+                side: [0.0; 3],
+                floor: [0.0; 3],
+                grain: 0.0,
+                rings: 0.0,
+                brush: 0.0,
             };
             draw_gl(&glres, &pending, &u, &info, painter);
             ctx.request_repaint();
@@ -1290,38 +2198,96 @@ fn compile(r: &mut GlRes, gl: &glow::Context) {
         let sv = eframe::egui_glow::ShaderVersion::get(gl);
         if sv.is_new_shader_interface() {
             match build(gl, sv) {
-                Ok((p, v)) => { r.prog = Some(p); r.vao = Some(v); r.ok = true; }
+                Ok((p, v)) => {
+                    r.prog = Some(p);
+                    r.vao = Some(v);
+                    r.ok = true;
+                }
                 Err(e) => eprintln!("3D preview shader failed: {e}"),
             }
-        } else { eprintln!("3D preview needs OpenGL 3.1 or newer"); }
+        } else {
+            eprintln!("3D preview needs OpenGL 3.1 or newer");
+        }
     }
 }
 
-fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &PendingHeightmap, u: &Uniforms, info: &egui::PaintCallbackInfo, painter: &eframe::egui_glow::Painter) {
+fn draw_gl(
+    res: &std::sync::Mutex<GlRes>,
+    pending: &PendingHeightmap,
+    u: &Uniforms,
+    info: &egui::PaintCallbackInfo,
+    painter: &eframe::egui_glow::Painter,
+) {
     let gl: &glow::Context = painter.gl();
     let mut r = res.lock().unwrap_or_else(|e| e.into_inner());
     compile(&mut r, gl);
-    if !r.ok { return; }
+    if !r.ok {
+        return;
+    }
     unsafe {
         gl.active_texture(glow::TEXTURE1);
-        if r.tex.is_none() { r.tex = gl.create_texture().ok(); }
+        if r.tex.is_none() {
+            r.tex = gl.create_texture().ok();
+        }
         gl.bind_texture(glow::TEXTURE_2D, r.tex);
         if let Some((nx, ny, z)) = pending.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let bytes = std::slice::from_raw_parts(z.as_ptr() as *const u8, z.len() * 4);
             if r.dims != (nx, ny) {
-                gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::R32F as i32, nx as i32, ny as i32, 0, glow::RED, glow::FLOAT, Some(bytes));
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
-                gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::R32F as i32,
+                    nx as i32,
+                    ny as i32,
+                    0,
+                    glow::RED,
+                    glow::FLOAT,
+                    Some(bytes),
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_MIN_FILTER,
+                    glow::NEAREST as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_MAG_FILTER,
+                    glow::NEAREST as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_WRAP_S,
+                    glow::CLAMP_TO_EDGE as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_WRAP_T,
+                    glow::CLAMP_TO_EDGE as i32,
+                );
                 r.dims = (nx, ny);
             } else {
-                gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, nx as i32, ny as i32, glow::RED, glow::FLOAT, glow::PixelUnpackData::Slice(bytes));
+                gl.tex_sub_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    0,
+                    0,
+                    nx as i32,
+                    ny as i32,
+                    glow::RED,
+                    glow::FLOAT,
+                    glow::PixelUnpackData::Slice(bytes),
+                );
             }
         }
-        if r.dims == (0, 0) { gl.active_texture(glow::TEXTURE0); return; }
+        if r.dims == (0, 0) {
+            gl.active_texture(glow::TEXTURE0);
+            return;
+        }
         let vp = info.viewport_in_pixels();
-        let Some(prog) = r.prog else { gl.active_texture(glow::TEXTURE0); return; };
+        let Some(prog) = r.prog else {
+            gl.active_texture(glow::TEXTURE0);
+            return;
+        };
         gl.use_program(Some(prog));
         let loc = |n: &str| gl.get_uniform_location(prog, n);
         gl.uniform_1_i32(loc("u_h").as_ref(), 1);
@@ -1329,8 +2295,16 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &PendingHeightmap, u: &Unifor
         gl.uniform_3_f32_slice(loc("u_f").as_ref(), &u.f);
         gl.uniform_3_f32_slice(loc("u_r").as_ref(), &u.r);
         gl.uniform_3_f32_slice(loc("u_u").as_ref(), &u.u);
-        gl.uniform_2_f32(loc("u_org").as_ref(), vp.left_px as f32, vp.from_bottom_px as f32);
-        gl.uniform_2_f32(loc("u_res").as_ref(), vp.width_px as f32, vp.height_px as f32);
+        gl.uniform_2_f32(
+            loc("u_org").as_ref(),
+            vp.left_px as f32,
+            vp.from_bottom_px as f32,
+        );
+        gl.uniform_2_f32(
+            loc("u_res").as_ref(),
+            vp.width_px as f32,
+            vp.height_px as f32,
+        );
         gl.uniform_1_f32(loc("u_tanh").as_ref(), u.tanh);
         gl.uniform_1_f32(loc("u_ortho").as_ref(), u.ortho);
         gl.uniform_1_f32(loc("u_cell").as_ref(), u.cell);
@@ -1350,37 +2324,79 @@ fn draw_gl(res: &std::sync::Mutex<GlRes>, pending: &PendingHeightmap, u: &Unifor
     }
 }
 
-
 /// The tool tip's place now: the move in progress, at the point the cutter has got to.
-struct ToolNow { op: usize, which: usize, tip: [f64; 3] }
+struct ToolNow {
+    op: usize,
+    which: usize,
+    tip: [f64; 3],
+}
 
 fn tool_now(app: &App) -> Option<ToolNow> {
     let (st, o) = (&app.ui.v3, &*app.ui.v3.rp);
     let done = st.sim.as_ref()?.done;
-    if !(done > 0 || st.t > 0.0) || done >= o.moves.len() { return None; }
+    if !(done > 0 || st.t > 0.0) || done >= o.moves.len() {
+        return None;
+    }
     let m = &o.moves[done];
-    let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-    let f = if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 };
+    let start = if done > 0 {
+        st.cum.get(done - 1).copied().unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let f = if m.dt > 1e-12 {
+        ((st.t - start) / m.dt).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
     let tip = [0, 1, 2].map(|i| m.from[i] + (m.to[i] - m.from[i]) * f);
-    Some(ToolNow { op: m.op, which: m.which(), tip })
+    Some(ToolNow {
+        op: m.op,
+        which: m.which(),
+        tip,
+    })
 }
 
 /// The tool holder as a short cylinder whose underside is at `base`: translucent sides, a ring at each end. Red when it is in the way.
 fn draw_holder(painter: &egui::Painter, cam: &Cam, base: [f32; 3], r: f32, hit: bool) {
     const N: usize = 28;
     let height = (r * 2.0).clamp(12.0, 40.0);
-    let ring = |z: f32| -> Vec<Option<Pos2>> { (0..N).map(|i| { let a = i as f32 / N as f32 * std::f32::consts::TAU; cam.p([base[0] + r * a.cos(), base[1] + r * a.sin(), z]) }).collect() };
+    let ring = |z: f32| -> Vec<Option<Pos2>> {
+        (0..N)
+            .map(|i| {
+                let a = i as f32 / N as f32 * std::f32::consts::TAU;
+                cam.p([base[0] + r * a.cos(), base[1] + r * a.sin(), z])
+            })
+            .collect()
+    };
     let (lo, hi) = (ring(base[2]), ring(base[2] + height));
-    let (fill, edge) = if hit { (Color32::from_rgba_unmultiplied(0xe0, 0x1b, 0x24, 70), Color32::from_rgb(0xe0, 0x1b, 0x24)) } else { (Color32::from_rgba_unmultiplied(130, 135, 150, 55), Color32::from_rgba_unmultiplied(90, 95, 110, 210)) };
+    let (fill, edge) = if hit {
+        (
+            Color32::from_rgba_unmultiplied(0xe0, 0x1b, 0x24, 70),
+            Color32::from_rgb(0xe0, 0x1b, 0x24),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(130, 135, 150, 55),
+            Color32::from_rgba_unmultiplied(90, 95, 110, 210),
+        )
+    };
     for i in 0..N {
         let j = (i + 1) % N;
-        if let (Some(a), Some(b), Some(c), Some(d)) = (lo[i], lo[j], hi[j], hi[i]) { painter.add(Shape::convex_polygon(vec![a, b, c, d], fill, Stroke::NONE)); }
+        if let (Some(a), Some(b), Some(c), Some(d)) = (lo[i], lo[j], hi[j], hi[i]) {
+            painter.add(Shape::convex_polygon(vec![a, b, c, d], fill, Stroke::NONE));
+        }
     }
     for pts in [&lo, &hi] {
         let v: Vec<Pos2> = pts.iter().flatten().copied().collect();
-        if v.len() == N { painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge))); }
+        if v.len() == N {
+            painter.add(Shape::closed_line(v, Stroke::new(1.4_f32, edge)));
+        }
     }
-    for i in (0..N).step_by(N / 4) { if let (Some(a), Some(b)) = (lo[i], hi[i]) { painter.line_segment([a, b], Stroke::new(1.0_f32, edge)); } }
+    for i in (0..N).step_by(N / 4) {
+        if let (Some(a), Some(b)) = (lo[i], hi[i]) {
+            painter.line_segment([a, b], Stroke::new(1.0_f32, edge));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1392,14 +2408,20 @@ mod camera_tests {
         let rect = Rect::from_min_size(Pos2::new(700.0, 40.0), Vec2::new(520.0, 680.0));
         let point = [40.0, 25.0, -6.0];
         for ortho in [false, true] {
-            let mut st = State { ortho, ..Default::default() };
+            let mut st = State {
+                ortho,
+                ..Default::default()
+            };
             let cursor = Cam::new(&st, rect).p(point).unwrap();
             assert!(rect.contains(cursor) && cursor.distance(rect.center()) > 10.0);
             for distance in [210.0, 400.0] {
                 zoom_at(&mut st, rect, cursor, distance);
                 assert_eq!(st.dist, distance);
                 let projected = Cam::new(&st, rect).p(point).unwrap();
-                assert!(projected.distance(cursor) < 0.01, "ortho={ortho}: {projected:?} vs {cursor:?}");
+                assert!(
+                    projected.distance(cursor) < 0.01,
+                    "ortho={ortho}: {projected:?} vs {cursor:?}"
+                );
             }
         }
     }
@@ -1410,13 +2432,32 @@ mod split_layout_tests {
     use super::*;
     #[test]
     fn both_split_orientations_render_and_keep_their_preference() {
-        for vertical in [false,true] {
-            let mut a = App::new(None); a.ui.step = crate::app::Step::Operations; a.ui.ops_split = true; a.ui.prefs.split_vertical = vertical;
+        for vertical in [false, true] {
+            let mut a = App::new(None);
+            a.ui.step = crate::app::Step::Operations;
+            a.ui.ops_split = true;
+            a.ui.prefs.split_vertical = vertical;
             let ctx = egui::Context::default();
-            for n in 0..4 { let _ = ctx.run(egui::RawInput { screen_rect:Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0,1000.0))), time:Some(n as f64 * 0.1), ..Default::default() }, |ctx| a.ui_frame(ctx)); }
+            for n in 0..4 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            Pos2::ZERO,
+                            Vec2::new(1600.0, 1000.0),
+                        )),
+                        time: Some(n as f64 * 0.1),
+                        ..Default::default()
+                    },
+                    |ctx| a.ui_frame(ctx),
+                );
+            }
             let r = a.canvas.split_rect.expect("3D has a separate panel");
-            if vertical { assert!(r.width()>r.height(),"{r:?}"); } else { assert!(r.height()>r.width(),"{r:?}"); }
-            assert_eq!(a.ui.prefs.split_vertical,vertical);
+            if vertical {
+                assert!(r.width() > r.height(), "{r:?}");
+            } else {
+                assert!(r.height() > r.width(), "{r:?}");
+            }
+            assert_eq!(a.ui.prefs.split_vertical, vertical);
         }
     }
 }
@@ -1426,23 +2467,50 @@ mod solo_tests {
     use super::*;
     #[test]
     fn solo_changes_only_the_views_and_restores_previous_visibility() {
-        let mut app=App::new(None);
-        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
+        let mut app = App::new(None);
+        app.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
         app.regenerate();
-        let id=app.doc.data().ops[0].id;
+        let id = app.doc.data().ops[0].id;
         app.doc.set_hidden_ops(vec![id]);
-        app.ui.step=crate::app::Step::Operations;app.ui.ops_split=true;
-        let ctx=egui::Context::default();
-        let frame=|app:&mut App|{let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1600.0,1000.0))),..Default::default()},|ctx|app.ui_frame(ctx));};
-        for _ in 0..4 {frame(&mut app);}
-        let before=app.doc.data().clone();let program=app.tp.state.output.as_ref().unwrap().lines.clone();
-        app.canvas.solo_op=Some(id);
-        for _ in 0..4 {frame(&mut app);}
-        assert_eq!(app.ui.v3.hid,vec![false,true]);
-        assert_eq!(*app.doc.data(),before,"Solo is temporary view state, not project/operation membership");
-        assert_eq!(app.tp.state.output.as_ref().unwrap().lines,program);
-        app.canvas.solo_op=None;for _ in 0..4 {frame(&mut app);}
-        assert_eq!(app.ui.v3.hid,vec![true,false]);
+        app.ui.step = crate::app::Step::Operations;
+        app.ui.ops_split = true;
+        let ctx = egui::Context::default();
+        let frame = |app: &mut App| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
+                    ..Default::default()
+                },
+                |ctx| app.ui_frame(ctx),
+            );
+        };
+        for _ in 0..4 {
+            frame(&mut app);
+        }
+        let before = app.doc.data().clone();
+        let program = app.tp.state.output.as_ref().unwrap().lines.clone();
+        app.canvas.solo_op = Some(id);
+        for _ in 0..4 {
+            frame(&mut app);
+        }
+        assert_eq!(app.ui.v3.hid, vec![false, true]);
+        assert_eq!(
+            *app.doc.data(),
+            before,
+            "Solo is temporary view state, not project/operation membership"
+        );
+        assert_eq!(app.tp.state.output.as_ref().unwrap().lines, program);
+        app.canvas.solo_op = None;
+        for _ in 0..4 {
+            frame(&mut app);
+        }
+        assert_eq!(app.ui.v3.hid, vec![true, false]);
     }
 }
 
@@ -1454,29 +2522,64 @@ mod scrub_tests {
     #[test]
     fn scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock() {
         let mut app = App::new(None);
-        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
+        app.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
         app.regenerate();
         app.ui.step = crate::app::Step::Export;
         let ctx = egui::Context::default();
         let mut t = 0.0;
-        let mut frame = |app: &mut App| { t += 0.1; let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))), time: Some(t), ..Default::default() }, |ctx| app.ui_frame(ctx)); };
+        let mut frame = |app: &mut App| {
+            t += 0.1;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1600.0, 1000.0))),
+                    time: Some(t),
+                    ..Default::default()
+                },
+                |ctx| app.ui_frame(ctx),
+            );
+        };
         // The simulation advances in slices of wall-clock time per frame (`advance_for`), so a loaded machine needs more frames
         // to catch up: draw until it has (the bound only turns a hang into a failure), never a fixed number of frames.
-        for _ in 0..2000 { frame(&mut app); if app.ui.v3.sim.is_some() && !app.ui.v3.catching_up && app.ui.v3.ver == app.tp.state.out_ver { break; } }
+        for _ in 0..2000 {
+            frame(&mut app);
+            if app.ui.v3.sim.is_some()
+                && !app.ui.v3.catching_up
+                && app.ui.v3.ver == app.tp.state.out_ver
+            {
+                break;
+            }
+        }
         let n = app.ui.v3.rp.moves.len();
-        assert!(n > 20 && app.ui.v3.sim.as_ref().unwrap().done == n, "built to the end");
+        assert!(
+            n > 20 && app.ui.v3.sim.as_ref().unwrap().done == n,
+            "built to the end"
+        );
         let gen = app.ui.v3.gen;
         for frac in [0.6, 0.3, 0.55, 0.35] {
             let before = app.ui.v3.sim.as_ref().unwrap().replayed;
             app.ui.v3.t = app.ui.v3.total * frac;
-            for _ in 0..2000 { frame(&mut app); if !app.ui.v3.catching_up { break; } }
+            for _ in 0..2000 {
+                frame(&mut app);
+                if !app.ui.v3.catching_up {
+                    break;
+                }
+            }
             let idx = app.ui.v3.cum.partition_point(|&c| c <= app.ui.v3.t + 1e-12);
             let sim = app.ui.v3.sim.as_ref().unwrap();
             assert_eq!(app.ui.v3.gen, gen, "the simulation is not made again");
             assert_eq!(sim.done, idx, "at {frac}");
             // from the uncut stock it would cut all `idx` moves again; from the nearest kept copy only the few after it
             let work = (sim.replayed - before) as usize;
-            assert!(work <= n / 4 && work < idx, "at {frac}: {work} moves cut again to reach step {idx} of {n}");
+            assert!(
+                work <= n / 4 && work < idx,
+                "at {frac}: {work} moves cut again to reach step {idx} of {n}"
+            );
         }
     }
 }
@@ -1495,7 +2598,8 @@ mod toolpath_mesh_tests {
     }
 
     fn bytes(m: &egui::Mesh) -> usize {
-        m.vertices.len() * std::mem::size_of::<egui::epaint::Vertex>() + m.indices.len() * std::mem::size_of::<u32>()
+        m.vertices.len() * std::mem::size_of::<egui::epaint::Vertex>()
+            + m.indices.len() * std::mem::size_of::<u32>()
     }
 
     /// An app on the Export step with `project` generated, and a frame function at a screen size and DPI of the test's choosing.
@@ -1509,34 +2613,57 @@ mod toolpath_mesh_tests {
     impl Rig {
         fn new(project: &str) -> Rig {
             let mut app = App::new(None);
-            app.doc.replace(putiacnc_core::load_project(project).unwrap(), String::new());
+            app.doc
+                .replace(putiacnc_core::load_project(project).unwrap(), String::new());
             app.regenerate();
             app.ui.step = crate::app::Step::Export;
-            Rig { app, ctx: egui::Context::default(), t: 0.0, size: Vec2::new(1600.0, 1000.0) }
+            Rig {
+                app,
+                ctx: egui::Context::default(),
+                t: 0.0,
+                size: Vec2::new(1600.0, 1000.0),
+            }
         }
         /// Two inlays, each plug cut from its own piece of stock: three parts (the main stock and two plug pieces).
         fn with_pieces() -> Rig {
             use putiacnc_core::shapes;
             let mut app = App::new(None);
             app.edit(None, |d| {
-                d.loops.push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 0));
+                d.loops
+                    .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 0));
                 d.loops.push(shapes::new_circle([120.0, 60.0], 20.0, 0));
             });
             for k in 0..2 {
                 let shape = app.doc.data().loops[k].id;
-                app.edit(None, |d| { shapes::add_inlay(d, &[shape].into_iter().collect()); });
-                let (pocket, plug) = { let o = &app.doc.data().ops; (o[o.len() - 2].id, o[o.len() - 1].id) };
+                app.edit(None, |d| {
+                    shapes::add_inlay(d, &[shape].into_iter().collect());
+                });
+                let (pocket, plug) = {
+                    let o = &app.doc.data().ops;
+                    (o[o.len() - 2].id, o[o.len() - 1].id)
+                };
                 let pc = putiacnc_core::pieces::default_piece(&app.doc.data().stock);
-                app.edit(None, |d| shapes::put_plug_on_piece(d, pocket, plug, Some(pc)));
+                app.edit(None, |d| {
+                    shapes::put_plug_on_piece(d, pocket, plug, Some(pc))
+                });
             }
             app.after_doc_edit();
             crate::fuzz::settle(&mut app).expect("the toolpath settles");
             app.ui.step = crate::app::Step::Export;
-            Rig { app, ctx: egui::Context::default(), t: 0.0, size: Vec2::new(1600.0, 1000.0) }
+            Rig {
+                app,
+                ctx: egui::Context::default(),
+                t: 0.0,
+                size: Vec2::new(1600.0, 1000.0),
+            }
         }
         fn frame(&mut self) {
             self.t += 0.1;
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.t), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                time: Some(self.t),
+                ..Default::default()
+            };
             let app = &mut self.app;
             let _ = self.ctx.run(input, |ctx| app.ui_frame(ctx));
         }
@@ -1544,7 +2671,11 @@ mod toolpath_mesh_tests {
             for _ in 0..60 {
                 self.frame();
                 let st = &self.app.ui.v3;
-                if st.sim.is_some() && !st.catching_up && st.ver == self.app.tp.state.out_ver && st.built_part == st.part {
+                if st.sim.is_some()
+                    && !st.catching_up
+                    && st.ver == self.app.tp.state.out_ver
+                    && st.built_part == st.part
+                {
                     break;
                 }
             }
@@ -1561,7 +2692,9 @@ mod toolpath_mesh_tests {
 
     #[test]
     fn toolpath_3d_mesh_cache_reuses_on_idle_and_invalidates_on_view_change() {
-        let mut r = Rig::new(include_str!("../../tests/data/two_ops_toolchange.project.json"));
+        let mut r = Rig::new(include_str!(
+            "../../tests/data/two_ops_toolchange.project.json"
+        ));
         r.settle();
         let first = cached(&r.ctx).expect("3D toolpath mesh cached");
         assert!(!first.below.is_empty());
@@ -1581,7 +2714,9 @@ mod toolpath_mesh_tests {
         r.ctx.set_pixels_per_point(1.5);
         assert!(r.rebuilt(), "DPI");
         // the panels settle into the new scale over a few frames, then the mesh stays
-        for _ in 0..5 { r.frame(); }
+        for _ in 0..5 {
+            r.frame();
+        }
         assert!(!r.rebuilt(), "steady at the new DPI");
         assert_eq!(cached(&r.ctx).unwrap().key.style.ppp, 1.5);
         // the theme
@@ -1593,7 +2728,10 @@ mod toolpath_mesh_tests {
         r.frame();
         r.frame();
         let half = cached(&r.ctx).unwrap();
-        assert!(half.key.done < r.app.ui.v3.rp.moves.len() && half.above.is_empty(), "no pen: one mesh, nothing to split");
+        assert!(
+            half.key.done < r.app.ui.v3.rp.moves.len() && half.above.is_empty(),
+            "no pen: one mesh, nothing to split"
+        );
         // hiding an operation (a new simulation, a new `gen`, and the skip list)
         let id = r.app.doc.data().ops[0].id;
         r.app.canvas.solo_op = Some(id);
@@ -1610,7 +2748,10 @@ mod toolpath_mesh_tests {
         r.app.canvas.overlays.toolpath = false;
         r.frame();
         let hidden = cached(&r.ctx).unwrap();
-        assert!(hidden.below.is_empty() && hidden.above.is_empty(), "hiding toolpath and rapids leaves nothing to draw");
+        assert!(
+            hidden.below.is_empty() && hidden.above.is_empty(),
+            "hiding toolpath and rapids leaves nothing to draw"
+        );
         assert_eq!(retained(&r.ctx), 1, "one mesh in egui's memory all along");
     }
 
@@ -1626,33 +2767,67 @@ mod toolpath_mesh_tests {
             r.settle();
             let c = cached(&r.ctx).expect("a mesh for the part on screen");
             assert_eq!(c.key.part, part);
-            assert_eq!(retained(&r.ctx), 1, "only the mesh of the part on screen is kept (at part {part})");
+            assert_eq!(
+                retained(&r.ctx),
+                1,
+                "only the mesh of the part on screen is kept (at part {part})"
+            );
             // the per-part slot of the first version of the cache is never filled
-            assert!(r.ctx.data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(egui::Id::new(("v3_toolpath_mesh", part)))).is_none());
+            assert!(r
+                .ctx
+                .data(|d| d.get_temp::<Arc<Cached3dToolpathMesh>>(egui::Id::new((
+                    "v3_toolpath_mesh",
+                    part
+                ))))
+                .is_none());
         }
     }
 
     /// Opening another project frees the old mesh as soon as the 3D view is closed, and a new `gen` keeps an open view from using it.
     #[test]
     fn toolpath_3d_mesh_is_dropped_when_the_project_is_replaced() {
-        let mut r = Rig::new(include_str!("../../tests/data/two_ops_toolchange.project.json"));
+        let mut r = Rig::new(include_str!(
+            "../../tests/data/two_ops_toolchange.project.json"
+        ));
         r.settle();
         let old = cached(&r.ctx).unwrap();
         // with the 3D view closed
         r.app.ui.step = crate::app::Step::Design;
         r.frame();
-        assert!(cached(&r.ctx).is_some(), "the 3D view closed with the same output keeps its mesh for when it opens again");
-        r.app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/outside_holes.project.json")).unwrap(), String::new());
+        assert!(
+            cached(&r.ctx).is_some(),
+            "the 3D view closed with the same output keeps its mesh for when it opens again"
+        );
+        r.app.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/outside_holes.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
         r.app.tp.clear_on_load();
         r.frame();
-        assert_eq!(retained(&r.ctx), 0, "the old project's mesh is freed while the 3D view is closed");
+        assert_eq!(
+            retained(&r.ctx),
+            0,
+            "the old project's mesh is freed while the 3D view is closed"
+        );
         r.app.regenerate();
         r.app.ui.step = crate::app::Step::Export;
         r.settle();
         let new = cached(&r.ctx).unwrap();
-        assert!(new.key.v3_gen > old.key.v3_gen, "the new program has a new gen");
+        assert!(
+            new.key.v3_gen > old.key.v3_gen,
+            "the new program has a new gen"
+        );
         // with the 3D view open: the rebuild in `sync` frees the old mesh before the new one is made
-        r.app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
+        r.app.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
         r.app.tp.clear_on_load();
         r.app.regenerate();
         r.settle();
@@ -1683,9 +2858,14 @@ mod toolpath_mesh_tests {
     fn toolpath_3d_mesh_key_changes_with_every_visual_input() {
         let st = State::default();
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0));
-        let key = |st: &State, done: usize, rect: Rect, style: ToolpathStyle| Toolpath3dMeshKey::new(st, done, rect, style);
+        let key = |st: &State, done: usize, rect: Rect, style: ToolpathStyle| {
+            Toolpath3dMeshKey::new(st, done, rect, style)
+        };
         let base = key(&st, 5, rect, base_style());
-        assert!(base == key(&st, 5, rect, base_style()), "the same inputs make the same key");
+        assert!(
+            base == key(&st, 5, rect, base_style()),
+            "the same inputs make the same key"
+        );
         let states: [Tweak<State>; 10] = [
             ("gen", |s| s.gen += 1),
             ("part", |s| s.part += 1),
@@ -1704,8 +2884,19 @@ mod toolpath_mesh_tests {
             assert!(base != key(&s, 5, rect, base_style()), "{what}");
         }
         assert!(base != key(&st, 6, rect, base_style()), "done");
-        assert!(base != key(&st, 5, rect.translate(Vec2::new(10.0, 0.0)), base_style()), "viewport moved");
-        assert!(base != key(&st, 5, Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0)), base_style()), "viewport resized");
+        assert!(
+            base != key(&st, 5, rect.translate(Vec2::new(10.0, 0.0)), base_style()),
+            "viewport moved"
+        );
+        assert!(
+            base != key(
+                &st,
+                5,
+                Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 500.0)),
+                base_style()
+            ),
+            "viewport resized"
+        );
         let styles: [Tweak<ToolpathStyle>; 13] = [
             ("ppp", |s| s.ppp = 2.0),
             ("dark", |s| s.dark = true),
@@ -1713,11 +2904,15 @@ mod toolpath_mesh_tests {
             ("rapids overlay", |s| s.show_rapids = false),
             ("hover", |s| s.hot_ops[1] = true),
             ("skip", |s| s.skip[0] = true),
-            ("pen width", |s| s.pen_dia[0] = Some((2.0, Color32::from_rgb(24, 28, 48)))),
+            ("pen width", |s| {
+                s.pen_dia[0] = Some((2.0, Color32::from_rgb(24, 28, 48)))
+            }),
             ("pen colour", |s| s.pen_dia[0] = Some((1.0, Color32::RED))),
             ("pen op", |s| s.pen_dia[1] = Some((1.0, Color32::RED))),
             ("feathering", |s| s.tess.feathering = false),
-            ("feathering size", |s| s.tess.feathering_size_in_pixels = 2.0),
+            ("feathering size", |s| {
+                s.tess.feathering_size_in_pixels = 2.0
+            }),
             ("discs", |s| s.discs.push((1.0, 2.0, Rect::ZERO))),
             ("atlas size", |s| s.font_tex_size = [2, 2]),
         ];
@@ -1729,15 +2924,34 @@ mod toolpath_mesh_tests {
     }
 
     fn mv(from: [f64; 3], to: [f64; 3], cut: bool, op: usize) -> Move {
-        Move { from, to, cut, dt: 0.01, feed: 1000.0, stop: false, pass: 1, op, alt: false, det: false, lap: false }
+        Move {
+            from,
+            to,
+            cut,
+            dt: 0.01,
+            feed: 1000.0,
+            stop: false,
+            pass: 1,
+            op,
+            alt: false,
+            det: false,
+            lap: false,
+        }
     }
 
     /// A pen drawing (op 0) and a milled pocket (op 1), with the rapids between: pen down, strokes, pen up.
     fn pen_replay() -> Replay {
-        let mut m = vec![mv([0.0, 0.0, 5.0], [10.0, 10.0, 5.0], false, 0), mv([10.0, 10.0, 5.0], [10.0, 10.0, 0.0], true, 0)];
+        let mut m = vec![
+            mv([0.0, 0.0, 5.0], [10.0, 10.0, 5.0], false, 0),
+            mv([10.0, 10.0, 5.0], [10.0, 10.0, 0.0], true, 0),
+        ];
         let mut p = [10.0, 10.0, 0.0];
         for k in 0..12 {
-            let q = [10.0 + 4.0 * (k as f64 * 0.7).cos() * k as f64, 10.0 + 3.0 * k as f64, 0.0];
+            let q = [
+                10.0 + 4.0 * (k as f64 * 0.7).cos() * k as f64,
+                10.0 + 3.0 * k as f64,
+                0.0,
+            ];
             m.push(mv(p, q, true, 0));
             p = q;
         }
@@ -1750,11 +2964,20 @@ mod toolpath_mesh_tests {
             m.push(mv(p, q, true, 1));
             p = q;
         }
-        Replay { moves: m, ..Default::default() }
+        Replay {
+            moves: m,
+            ..Default::default()
+        }
     }
 
     /// The pre-cache drawing (`git show 4230f55:gui/src/view3d.rs`, the toolpath section of `preview`), shape for shape.
-    fn reference_shapes(o: &Replay, done: usize, cam: &Cam, style: &ToolpathStyle, st: &State) -> Vec<Shape> {
+    fn reference_shapes(
+        o: &Replay,
+        done: usize,
+        cam: &Cam,
+        style: &ToolpathStyle,
+        st: &State,
+    ) -> Vec<Shape> {
         let mut out = vec![];
         let mut run: Vec<Pos2> = Vec::new();
         let mut run_key: Option<(usize, bool)> = None;
@@ -1763,7 +2986,13 @@ mod toolpath_mesh_tests {
                 if let Some((op, executed)) = key {
                     let c = crate::theme::op_color(op, style.dark);
                     let hot = style.hot_ops.get(op).copied().unwrap_or(false);
-                    let (c, wd) = if hot { (c, 2.8_f32) } else if executed { (c, 1.6_f32) } else { (c.gamma_multiply(0.35), 1.0_f32) };
+                    let (c, wd) = if hot {
+                        (c, 2.8_f32)
+                    } else if executed {
+                        (c, 1.6_f32)
+                    } else {
+                        (c.gamma_multiply(0.35), 1.0_f32)
+                    };
                     out.push(Shape::line(std::mem::take(run), Stroke::new(wd, c)));
                 }
             }
@@ -1771,13 +3000,25 @@ mod toolpath_mesh_tests {
         };
         let progress = if (done > 0 || st.t > 0.0) && done < o.moves.len() {
             let m = &o.moves[done];
-            let start = if done > 0 { st.cum.get(done - 1).copied().unwrap_or(0.0) } else { 0.0 };
-            if m.dt > 1e-12 { ((st.t - start) / m.dt).clamp(0.0, 1.0) } else { 1.0 }
+            let start = if done > 0 {
+                st.cum.get(done - 1).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
+            if m.dt > 1e-12 {
+                ((st.t - start) / m.dt).clamp(0.0, 1.0)
+            } else {
+                1.0
+            }
         } else {
             1.0
         };
         for (i, m) in o.moves.iter().enumerate() {
-            if style.skip.get(m.op).copied().unwrap_or(false) { flush(&mut out, &mut run, run_key); run_key = None; continue; }
+            if style.skip.get(m.op).copied().unwrap_or(false) {
+                flush(&mut out, &mut run, run_key);
+                run_key = None;
+                continue;
+            }
             let executed = i < done;
             if let Some((dia, ink_col)) = style.pen_dia.get(m.op).copied().flatten() {
                 let sideways = (m.to[0] - m.from[0]).abs() + (m.to[1] - m.from[1]).abs() > 1e-9;
@@ -1791,22 +3032,50 @@ mod toolpath_mesh_tests {
                         out.push(Shape::circle_filled(b, w / 2.0, ink_col));
                     }
                 }
-                if m.cut && executed { flush(&mut out, &mut run, run_key); run_key = None; continue; }
+                if m.cut && executed {
+                    flush(&mut out, &mut run, run_key);
+                    run_key = None;
+                    continue;
+                }
             }
             if !m.cut {
-                flush(&mut out, &mut run, run_key); run_key = None;
+                flush(&mut out, &mut run, run_key);
+                run_key = None;
                 if style.show_rapids {
                     if let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) {
-                        out.push(Shape::line_segment([a, b], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 160, 160, if executed { 150 } else { 50 }))));
+                        out.push(Shape::line_segment(
+                            [a, b],
+                            Stroke::new(
+                                1.0_f32,
+                                Color32::from_rgba_unmultiplied(
+                                    160,
+                                    160,
+                                    160,
+                                    if executed { 150 } else { 50 },
+                                ),
+                            ),
+                        ));
                     }
                 }
                 continue;
             }
-            if !style.show_toolpath { flush(&mut out, &mut run, run_key); run_key = None; continue; }
+            if !style.show_toolpath {
+                flush(&mut out, &mut run, run_key);
+                run_key = None;
+                continue;
+            }
             let key = (m.op, executed);
-            if run_key != Some(key) { flush(&mut out, &mut run, run_key); run_key = Some(key); }
-            let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) else { flush(&mut out, &mut run, run_key); continue };
-            if run.is_empty() { run.push(a); }
+            if run_key != Some(key) {
+                flush(&mut out, &mut run, run_key);
+                run_key = Some(key);
+            }
+            let (Some(a), Some(b)) = (cam.p(p3(m.from)), cam.p(p3(m.to))) else {
+                flush(&mut out, &mut run, run_key);
+                continue;
+            };
+            if run.is_empty() {
+                run.push(a);
+            }
             run.push(b);
         }
         flush(&mut out, &mut run, run_key);
@@ -1819,14 +3088,35 @@ mod toolpath_mesh_tests {
         let (font_tex_size, discs) = ctx.fonts(|f| {
             let atlas = f.texture_atlas();
             let atlas = atlas.lock();
-            (atlas.size(), atlas.prepared_discs().iter().map(|d| (d.r, d.w, d.uv)).collect())
+            (
+                atlas.size(),
+                atlas
+                    .prepared_discs()
+                    .iter()
+                    .map(|d| (d.r, d.w, d.uv))
+                    .collect(),
+            )
         });
-        ToolpathStyle { tess: toolpath_tess_options(ctx.tessellation_options(|o| *o), n_moves), font_tex_size, discs, ..base_style() }
+        ToolpathStyle {
+            tess: toolpath_tess_options(ctx.tessellation_options(|o| *o), n_moves),
+            font_tex_size,
+            discs,
+            ..base_style()
+        }
     }
 
     /// What the cached path puts on screen (lower half, the stroke in progress, upper half) against the pre-cache shapes, as one mesh.
-    fn compare(o: &Replay, st: &State, cam: &Cam, style: &ToolpathStyle, ctx: &egui::Context) -> (egui::Mesh, egui::Mesh) {
-        let done = st.cum.partition_point(|&c| c <= st.t + 1e-12).min(o.moves.len());
+    fn compare(
+        o: &Replay,
+        st: &State,
+        cam: &Cam,
+        style: &ToolpathStyle,
+        ctx: &egui::Context,
+    ) -> (egui::Mesh, egui::Mesh) {
+        let done = st
+            .cum
+            .partition_point(|&c| c <= st.t + 1e-12)
+            .min(o.moves.len());
         let (below, above) = build_3d_toolpath_mesh(o, done, cam, style, style.tessellator(ctx));
         let mut ours = below;
         let mut tess = style.tessellator(ctx);
@@ -1846,7 +3136,14 @@ mod toolpath_mesh_tests {
     fn timed_state(o: &Replay, t_frac: f64) -> State {
         let mut st = State::default();
         let mut acc = 0.0;
-        st.cum = o.moves.iter().map(|m| { acc += m.dt; acc }).collect();
+        st.cum = o
+            .moves
+            .iter()
+            .map(|m| {
+                acc += m.dt;
+                acc
+            })
+            .collect();
         st.total = acc;
         st.t = acc * t_frac;
         st
@@ -1860,13 +3157,19 @@ mod toolpath_mesh_tests {
         let mut checked_stroke = false;
         // every play position: before the start, inside each move (a pen stroke half drawn), at the end
         let n = o.moves.len();
-        let fracs: Vec<f64> = std::iter::once(0.0).chain((0..n).map(|i| (i as f64 + 0.5) / n as f64)).chain([1.0]).collect();
+        let fracs: Vec<f64> = std::iter::once(0.0)
+            .chain((0..n).map(|i| (i as f64 + 0.5) / n as f64))
+            .chain([1.0])
+            .collect();
         for variant in 0..4 {
             let mut style = ctx_style(&ctx, n);
             match variant {
                 1 => style.hot_ops = vec![true, true],
                 2 => style.skip = vec![false, true],
-                3 => { style.dark = true; style.show_rapids = false; }
+                3 => {
+                    style.dark = true;
+                    style.show_rapids = false;
+                }
                 _ => {}
             }
             for &f in &fracs {
@@ -1884,11 +3187,21 @@ mod toolpath_mesh_tests {
     }
 
     fn big_replay(n: usize) -> Replay {
-        let moves = (0..n).map(|i| {
-            let (a, b) = (i as f64 * 0.01, (i + 1) as f64 * 0.01);
-            mv([a.cos() * 40.0, a.sin() * 30.0, -1.0], [b.cos() * 40.0, b.sin() * 30.0, -1.0], i % 50 != 0, (i / 5000) % 2)
-        }).collect();
-        Replay { moves, ..Default::default() }
+        let moves = (0..n)
+            .map(|i| {
+                let (a, b) = (i as f64 * 0.01, (i + 1) as f64 * 0.01);
+                mv(
+                    [a.cos() * 40.0, a.sin() * 30.0, -1.0],
+                    [b.cos() * 40.0, b.sin() * 30.0, -1.0],
+                    i % 50 != 0,
+                    (i / 5000) % 2,
+                )
+            })
+            .collect();
+        Replay {
+            moves,
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -1905,10 +3218,16 @@ mod toolpath_mesh_tests {
             let st = timed_state(&o, 0.4);
             let cam = Cam::new(&st, rect);
             let (ours, theirs) = compare(&o, &st, &cam, &style, &ctx);
-            assert!(ours.vertices == theirs.vertices && ours.indices == theirs.indices, "{n} moves: the same mesh as the shapes tessellated with the same options");
+            assert!(
+                ours.vertices == theirs.vertices && ours.indices == theirs.indices,
+                "{n} moves: the same mesh as the shapes tessellated with the same options"
+            );
             verts.push(ours.vertices.len());
         }
-        assert!(verts[0] > verts[1] * 3 / 2, "feathering about doubles the vertices: {verts:?}");
+        assert!(
+            verts[0] > verts[1] * 3 / 2,
+            "feathering about doubles the vertices: {verts:?}"
+        );
     }
 
     /// Release only, `--ignored`: the busy 212k-move project of `perf.rs` and an inlay job with plug pieces. Prints the mesh size, what
@@ -1918,7 +3237,16 @@ mod toolpath_mesh_tests {
     #[ignore]
     fn toolpath_3d_mesh_memory_and_clone_cost() {
         fn status(k: &str) -> String {
-            std::fs::read_to_string("/proc/self/status").unwrap_or_default().lines().find(|l| l.starts_with(k)).unwrap_or("").split_whitespace().nth(1).unwrap_or("?").to_string() + " kB"
+            std::fs::read_to_string("/proc/self/status")
+                .unwrap_or_default()
+                .lines()
+                .find(|l| l.starts_with(k))
+                .unwrap_or("")
+                .split_whitespace()
+                .nth(1)
+                .unwrap_or("?")
+                .to_string()
+                + " kB"
         }
         // the busy project: mesh size and the per-frame copy
         // `perf::busy_project(12)`: a pocket of 12 circles with a 1 mm tool, 20 % stepover, 0.5 mm passes
@@ -1933,14 +3261,27 @@ mod toolpath_mesh_tests {
             let mut p = putiacnc_core::shapes::default_op_params(&d.tools[0].id.clone());
             p.kind = putiacnc_core::opkind::OpKind::Pocket;
             p.depth = 6.0;
-            d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
+            d.ops.push(putiacnc_core::model::Operation {
+                name: String::new(),
+                id: 1,
+                p,
+            });
             d.loops.clear();
             for i in 0..12 {
-                d.loops.push(putiacnc_core::shapes::new_circle([14.0 + (i % 18) as f64 * 16.0, 14.0 + (i / 18) as f64 * 16.0], 7.0, 1));
+                d.loops.push(putiacnc_core::shapes::new_circle(
+                    [14.0 + (i % 18) as f64 * 16.0, 14.0 + (i / 18) as f64 * 16.0],
+                    7.0,
+                    1,
+                ));
             }
         });
         crate::fuzz::settle(&mut a).expect("the toolpath settles");
-        let mut r = Rig { app: a, ctx: egui::Context::default(), t: 0.0, size: Vec2::new(1500.0, 900.0) };
+        let mut r = Rig {
+            app: a,
+            ctx: egui::Context::default(),
+            t: 0.0,
+            size: Vec2::new(1500.0, 900.0),
+        };
         r.app.ui.step = crate::app::Step::Export;
         r.settle();
         let c = cached(&r.ctx).unwrap();
@@ -1958,12 +3299,27 @@ mod toolpath_mesh_tests {
         // the same program feathered, for the threshold's sake
         let mut style = c.key.style.clone();
         style.tess.feathering = true;
-        let cam = Cam::new(&r.app.ui.v3, Rect::from_min_size(Pos2::ZERO, Vec2::new(1500.0, 900.0)));
+        let cam = Cam::new(
+            &r.app.ui.v3,
+            Rect::from_min_size(Pos2::ZERO, Vec2::new(1500.0, 900.0)),
+        );
         let t0 = std::time::Instant::now();
-        let (fb, fa) = build_3d_toolpath_mesh(&r.app.ui.v3.rp, c.key.done, &cam, &style, style.tessellator(&r.ctx));
+        let (fb, fa) = build_3d_toolpath_mesh(
+            &r.app.ui.v3.rp,
+            c.key.done,
+            &cam,
+            &style,
+            style.tessellator(&r.ctx),
+        );
         let build_f = t0.elapsed().as_secs_f64() * 1000.0;
         let t0 = std::time::Instant::now();
-        let _ = build_3d_toolpath_mesh(&r.app.ui.v3.rp, c.key.done, &cam, &c.key.style, c.key.style.tessellator(&r.ctx));
+        let _ = build_3d_toolpath_mesh(
+            &r.app.ui.v3.rp,
+            c.key.done,
+            &cam,
+            &c.key.style,
+            c.key.style.tessellator(&r.ctx),
+        );
         let build_nf = t0.elapsed().as_secs_f64() * 1000.0;
         let t0 = std::time::Instant::now();
         for _ in 0..reps {
@@ -1974,7 +3330,11 @@ mod toolpath_mesh_tests {
             (bytes(&fb) + bytes(&fa)) as f64 / 1e6);
         drop(r);
         // the inlay job: every part in turn
-        eprintln!("before the inlay job: VmRSS {} VmHWM {}", status("VmRSS:"), status("VmHWM:"));
+        eprintln!(
+            "before the inlay job: VmRSS {} VmHWM {}",
+            status("VmRSS:"),
+            status("VmHWM:")
+        );
         let mut r = Rig::with_pieces();
         r.settle();
         let parts = r.app.tp.state.pieces.len() + 1;
@@ -1983,11 +3343,17 @@ mod toolpath_mesh_tests {
             r.app.ui.v3.part = part;
             r.settle();
             let c = cached(&r.ctx).unwrap();
-            if per_part.len() < parts { per_part.push(bytes(&c.below) + bytes(&c.above)); }
+            if per_part.len() < parts {
+                per_part.push(bytes(&c.below) + bytes(&c.above));
+            }
         }
         let one_slot = cached(&r.ctx).map_or(0, |c| bytes(&c.below) + bytes(&c.above));
         eprintln!("inlay job, {parts} parts, mesh bytes per part {per_part:?}: retained now {} entries = {one_slot} B; a slot per part would retain {} B",
             retained(&r.ctx), per_part.iter().sum::<usize>());
-        eprintln!("after the inlay job: VmRSS {} VmHWM {}", status("VmRSS:"), status("VmHWM:"));
+        eprintln!(
+            "after the inlay job: VmRSS {} VmHWM {}",
+            status("VmRSS:"),
+            status("VmHWM:")
+        );
     }
 }

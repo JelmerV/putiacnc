@@ -1,9 +1,11 @@
 //! Sandboxed Rhai scripts for local post packages.
 use super::{template::Handler, PostError, PropDef, PropValue};
-use rhai::packages::{ArithmeticPackage, BasicIteratorPackage, BasicStringPackage, LogicPackage, Package};
+use rhai::packages::{
+    ArithmeticPackage, BasicIteratorPackage, BasicStringPackage, LogicPackage, Package,
+};
 use rhai::{
-    CallFnOptions, Dynamic, Engine, EvalAltResult, Expr, FnAccess, ImmutableString, Map, NativeCallContext,
-    OptimizationLevel, Position, Scope, Stmt, AST, ASTNode,
+    ASTNode, CallFnOptions, Dynamic, Engine, EvalAltResult, Expr, FnAccess, ImmutableString, Map,
+    NativeCallContext, OptimizationLevel, Position, Scope, Stmt, AST,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,23 +31,43 @@ pub(super) struct Script {
 
 impl Script {
     pub fn compile(file: &str, src: &str) -> Result<Self, PostError> {
-        let fail = |pos: Position, message| PostError { file: file.into(), line: pos.line(), message };
+        let fail = |pos: Position, message| PostError {
+            file: file.into(),
+            line: pos.line(),
+            message,
+        };
         if src.len() > SOURCE_BYTES {
-            return Err(fail(Position::NONE, format!("script exceeds {SOURCE_BYTES} bytes")));
+            return Err(fail(
+                Position::NONE,
+                format!("script exceeds {SOURCE_BYTES} bytes"),
+            ));
         }
-        let mut ast = sandbox().compile(src).map_err(|e| fail(e.position(), e.to_string()))?;
+        let mut ast = sandbox()
+            .compile(src)
+            .map_err(|e| fail(e.position(), e.to_string()))?;
         if let Some(stmt) = ast.statements().first() {
-            return Err(fail(stmt.position(), "post.rhai can only define functions at the top level".into()));
+            return Err(fail(
+                stmt.position(),
+                "post.rhai can only define functions at the top level".into(),
+            ));
         }
         // Rhai counts map values towards its data limits. Cap map keys as well, and keep new keys
         // in literals where their size can be checked before execution.
         let mut bad = None;
         ast.walk(&mut |path| {
             bad = match path.last() {
-                Some(ASTNode::Expr(Expr::Map(map, _))) => map.0.iter().find(|(key, _)| key.name.len() > KEY_BYTES)
+                Some(ASTNode::Expr(Expr::Map(map, _))) => map
+                    .0
+                    .iter()
+                    .find(|(key, _)| key.name.len() > KEY_BYTES)
                     .map(|(key, _)| (key.pos, "map keys must be at most 128 bytes")),
-                Some(ASTNode::Stmt(stmt @ Stmt::Assignment(assignment))) if matches!(assignment.1.lhs, Expr::Dot(..) | Expr::Index(..)) => {
-                    Some((stmt.position(), "assign to a local variable instead of changing an array or map entry"))
+                Some(ASTNode::Stmt(stmt @ Stmt::Assignment(assignment)))
+                    if matches!(assignment.1.lhs, Expr::Dot(..) | Expr::Index(..)) =>
+                {
+                    Some((
+                        stmt.position(),
+                        "assign to a local variable instead of changing an array or map entry",
+                    ))
                 }
                 _ => None,
             };
@@ -63,43 +85,86 @@ impl Script {
                 }
                 continue;
             }
-            let Some(h) = Handler::ALL.into_iter().find(|h| h.key() == f.name.as_str()) else {
+            let Some(h) = Handler::ALL
+                .into_iter()
+                .find(|h| h.key() == f.name.as_str())
+            else {
                 return Err(fail(pos, format!("unknown post handler {}", f.name)));
             };
             if f.params.len() != 2 || f.access != FnAccess::Public || f.this_type.is_some() {
-                return Err(fail(pos, format!("define the handler as fn {}(event, ctx)", f.name)));
+                return Err(fail(
+                    pos,
+                    format!("define the handler as fn {}(event, ctx)", f.name),
+                ));
             }
             handlers[h.idx()] = Some(pos.line().unwrap_or(1));
         }
         ast.set_source(file);
-        Ok(Self { file: file.into(), ast, handlers })
+        Ok(Self {
+            file: file.into(),
+            ast,
+            handlers,
+        })
     }
 
-    pub fn runtime(&self, defs: &[PropDef], values: &[PropValue], units: &str, wcs: &str, safe_z: f64) -> Result<Runtime, PostError> {
-        let input_bytes = values.iter().map(|v| match v { PropValue::Text(s) => s.len(), _ => 0 }).sum::<usize>();
-        let fail = |message| PostError { file: self.file.clone(), line: None, message };
-        if defs.len() + 4 > MAP_ENTRIES || defs.iter().any(|d| d.key.len() > KEY_BYTES)
+    pub fn runtime(
+        &self,
+        defs: &[PropDef],
+        values: &[PropValue],
+        units: &str,
+        wcs: &str,
+        safe_z: f64,
+    ) -> Result<Runtime, PostError> {
+        let input_bytes = values
+            .iter()
+            .map(|v| match v {
+                PropValue::Text(s) => s.len(),
+                _ => 0,
+            })
+            .sum::<usize>();
+        let fail = |message| PostError {
+            file: self.file.clone(),
+            line: None,
+            message,
+        };
+        if defs.len() + 4 > MAP_ENTRIES
+            || defs.iter().any(|d| d.key.len() > KEY_BYTES)
             || input_bytes + units.len() + wcs.len() > STRING_BYTES
         {
-            return Err(fail("post properties exceed the script context data limit".into()));
+            return Err(fail(
+                "post properties exceed the script context data limit".into(),
+            ));
         }
-        let props: Map = defs.iter().zip(values).map(|(def, v)| {
-            let value = match v {
-                PropValue::Bool(b) => (*b).into(),
-                PropValue::Int(i) => (*i).into(),
-                PropValue::Number(n) => (*n).into(),
-                PropValue::Text(s) => s.as_str().into(),
-            };
-            (def.key.as_str().into(), value)
-        }).collect();
-        Runtime::new(map([("props", props.into()), ("units", units.into()), ("wcs", wcs.into()), ("safe_z", safe_z.into())]))
-            .map_err(|e| fail(format!("script context: {e}")))
+        let props: Map = defs
+            .iter()
+            .zip(values)
+            .map(|(def, v)| {
+                let value = match v {
+                    PropValue::Bool(b) => (*b).into(),
+                    PropValue::Int(i) => (*i).into(),
+                    PropValue::Number(n) => (*n).into(),
+                    PropValue::Text(s) => s.as_str().into(),
+                };
+                (def.key.as_str().into(), value)
+            })
+            .collect();
+        Runtime::new(map([
+            ("props", props.into()),
+            ("units", units.into()),
+            ("wcs", wcs.into()),
+            ("safe_z", safe_z.into()),
+        ]))
+        .map_err(|e| fail(format!("script context: {e}")))
     }
 }
 
 /// Effects a handler requested. Only the renderer can turn these into G-code or notes.
 #[derive(Clone, Copy)]
-pub(super) enum Effect { Block, Comment, Warning }
+pub(super) enum Effect {
+    Block,
+    Comment,
+    Warning,
+}
 
 pub(super) struct Request {
     pub effect: Effect,
@@ -150,24 +215,50 @@ impl Runtime {
         });
 
         let requests = Arc::new(Mutex::new(Requests::default()));
-        for (name, effect) in [("block", Effect::Block), ("comment", Effect::Comment), ("warning", Effect::Warning)] {
+        for (name, effect) in [
+            ("block", Effect::Block),
+            ("comment", Effect::Comment),
+            ("warning", Effect::Warning),
+        ] {
             let buffer = Arc::clone(&requests);
-            engine.register_fn(name, move |call: NativeCallContext, text: ImmutableString| {
-                let pos = call.call_position();
-                let mut buffer = buffer.lock().map_err(|_| script_error("post output buffer unavailable".into(), pos))?;
-                buffer.push(Request { effect, text, line: pos.line() })
-                    .map_err(|e| script_error(e.into(), pos))
-            });
+            engine.register_fn(
+                name,
+                move |call: NativeCallContext, text: ImmutableString| {
+                    let pos = call.call_position();
+                    let mut buffer = buffer
+                        .lock()
+                        .map_err(|_| script_error("post output buffer unavailable".into(), pos))?;
+                    buffer
+                        .push(Request {
+                            effect,
+                            text,
+                            line: pos.line(),
+                        })
+                        .map_err(|e| script_error(e.into(), pos))
+                },
+            );
         }
-        engine.register_fn("error", |call: NativeCallContext, text: ImmutableString| -> Result<(), Box<EvalAltResult>> {
-            let token = check_line(&text).map_or_else(Into::into, |()| text.into());
-            Err(script_error(token, call.call_position()))
-        });
+        engine.register_fn(
+            "error",
+            |call: NativeCallContext, text: ImmutableString| -> Result<(), Box<EvalAltResult>> {
+                let token = check_line(&text).map_or_else(Into::into, |()| text.into());
+                Err(script_error(token, call.call_position()))
+            },
+        );
 
-        Ok(Self { engine, ctx, requests })
+        Ok(Self {
+            engine,
+            ctx,
+            requests,
+        })
     }
 
-    pub fn run(&self, script: &Script, handler: Handler, event: Map) -> Result<Vec<Request>, Box<EvalAltResult>> {
+    pub fn run(
+        &self,
+        script: &Script,
+        handler: Handler,
+        event: Map,
+    ) -> Result<Vec<Request>, Box<EvalAltResult>> {
         let event = Dynamic::from_map(event);
         self.engine.ensure_data_size_within_limits(&event)?;
         let _ = self.engine.call_fn_with_options::<Dynamic>(
@@ -177,7 +268,9 @@ impl Runtime {
             handler.key(),
             (event.into_read_only(), self.ctx.clone().into_read_only()),
         )?;
-        let mut requests = self.requests.lock()
+        let mut requests = self
+            .requests
+            .lock()
             .map_err(|_| script_error("post output buffer unavailable".into(), Position::NONE))?;
         Ok(std::mem::take(&mut requests.pending))
     }
@@ -196,7 +289,10 @@ fn check_line(line: &str) -> Result<(), &'static str> {
     if line.len() > LINE_BYTES {
         return Err("script output exceeds 4096 bytes on one line");
     }
-    if line.chars().any(|c| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')) {
+    if line
+        .chars()
+        .any(|c| (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}'))
+    {
         return Err("script output must be a single line without control characters");
     }
     Ok(())
@@ -213,7 +309,9 @@ pub(super) fn error_line(err: &EvalAltResult) -> Option<usize> {
 
 pub(super) fn error_message(err: &EvalAltResult) -> String {
     match err.unwrap_inner() {
-        EvalAltResult::ErrorTerminated(token, _) | EvalAltResult::ErrorRuntime(token, _) => token.to_string(),
+        EvalAltResult::ErrorTerminated(token, _) | EvalAltResult::ErrorRuntime(token, _) => {
+            token.to_string()
+        }
         _ => err.to_string(),
     }
 }
@@ -224,7 +322,10 @@ fn script_error(token: Dynamic, pos: Position) -> Box<EvalAltResult> {
 }
 
 pub(super) fn map<const N: usize>(entries: [(&str, Dynamic); N]) -> Map {
-    entries.into_iter().map(|(key, value)| (key.into(), value)).collect()
+    entries
+        .into_iter()
+        .map(|(key, value)| (key.into(), value))
+        .collect()
 }
 
 pub(super) fn number(value: Option<f64>) -> Dynamic {
@@ -236,12 +337,14 @@ pub(super) fn number(value: Option<f64>) -> Dynamic {
 pub(super) fn sandbox() -> Engine {
     static LIBS: OnceLock<[rhai::Shared<rhai::Module>; 4]> = OnceLock::new();
     let mut engine = Engine::new_raw();
-    for lib in LIBS.get_or_init(|| [
-        ArithmeticPackage::new().as_shared_module(),
-        BasicIteratorPackage::new().as_shared_module(),
-        BasicStringPackage::new().as_shared_module(),
-        LogicPackage::new().as_shared_module(),
-    ]) {
+    for lib in LIBS.get_or_init(|| {
+        [
+            ArithmeticPackage::new().as_shared_module(),
+            BasicIteratorPackage::new().as_shared_module(),
+            BasicStringPackage::new().as_shared_module(),
+            LogicPackage::new().as_shared_module(),
+        ]
+    }) {
         engine.register_global_module(lib.clone());
     }
     engine
@@ -269,7 +372,11 @@ mod tests {
         let engine = sandbox();
         let ast = engine.compile(src)?;
         engine.call_fn_with_options(
-            CallFnOptions::new().eval_ast(false), &mut Scope::new(), &ast, "run", (),
+            CallFnOptions::new().eval_ast(false),
+            &mut Scope::new(),
+            &ast,
+            "run",
+            (),
         )
     }
 
@@ -282,7 +389,10 @@ mod tests {
             ("\nfn on_opne(e, c) {}", "unknown post handler"),
             ("\nfn block(x) {}", "reserved post helper"),
             ("\nfn on_open(e, c) { let = ; }", "Expecting"),
-            ("\nfn on_open(e, c) { c.props.arcs = true; }", "array or map entry"),
+            (
+                "\nfn on_open(e, c) { c.props.arcs = true; }",
+                "array or map entry",
+            ),
         ] {
             let err = Script::compile("machines/shop/post.rhai", src).unwrap_err();
             assert_eq!(err.file, "machines/shop/post.rhai");
@@ -290,14 +400,22 @@ mod tests {
             assert!(err.message.contains(problem), "{err}");
         }
         let key = "a".repeat(KEY_BYTES + 1);
-        let err = Script::compile("post.rhai", &format!(r#"fn helper() {{ #{{"{key}": 1}} }}"#)).unwrap_err();
+        let err = Script::compile(
+            "post.rhai",
+            &format!(r#"fn helper() {{ #{{"{key}": 1}} }}"#),
+        )
+        .unwrap_err();
         assert!(err.message.contains("map keys"), "{err}");
         assert!(Script::compile("post.rhai", &" ".repeat(SOURCE_BYTES + 1)).is_err());
     }
 
     #[test]
     fn compiles_without_running_the_handlers_or_helpers() {
-        let script = Script::compile("post.rhai", "fn helper() { loop {} }\nfn on_open(e, c) { helper(); }").unwrap();
+        let script = Script::compile(
+            "post.rhai",
+            "fn helper() { loop {} }\nfn on_open(e, c) { helper(); }",
+        )
+        .unwrap();
         assert_eq!(script.file, "post.rhai");
         assert_eq!(script.ast.source(), Some("post.rhai"));
         assert_eq!(script.handlers[Handler::Open.idx()], Some(2));
@@ -325,9 +443,18 @@ mod tests {
         for (body, problem) in [
             ("loop {}", "Too many operations"),
             ("run();", "Stack overflow"),
-            (r#"let s = "x"; for n in 0..20 { s += s; }"#, "Length of string"),
-            ("let a = [0]; for n in 0..20 { a = [a, a]; }", "Size of array"),
-            ("let a = #{x: 0}; for n in 0..20 { a = #{x: a, y: a}; }", "Size of object map"),
+            (
+                r#"let s = "x"; for n in 0..20 { s += s; }"#,
+                "Length of string",
+            ),
+            (
+                "let a = [0]; for n in 0..20 { a = [a, a]; }",
+                "Size of array",
+            ),
+            (
+                "let a = #{x: 0}; for n in 0..20 { a = #{x: a, y: a}; }",
+                "Size of object map",
+            ),
         ] {
             let err = result(&format!("fn run() {{\n{body}\n}}")).unwrap_err();
             assert!(err.to_string().contains(problem), "{err}");
@@ -336,17 +463,34 @@ mod tests {
 
     #[test]
     fn output_budget_survives_between_events_and_covers_expansion() {
-        let mut requests = Requests { count: PROGRAM_REQUESTS - 1, bytes: 0, pending: vec![] };
-        let request = || Request { effect: Effect::Block, text: "G90".into(), line: Some(1) };
+        let mut requests = Requests {
+            count: PROGRAM_REQUESTS - 1,
+            bytes: 0,
+            pending: vec![],
+        };
+        let request = || Request {
+            effect: Effect::Block,
+            text: "G90".into(),
+            line: Some(1),
+        };
         requests.push(request()).unwrap();
         requests.pending.clear();
-        assert_eq!(requests.push(request()), Err("script exceeded the program output budget"));
+        assert_eq!(
+            requests.push(request()),
+            Err("script exceeded the program output budget")
+        );
 
         requests.count = 0;
         requests.bytes = PROGRAM_BYTES - 2;
-        assert_eq!(requests.push(request()), Err("script exceeded the program output budget"));
+        assert_eq!(
+            requests.push(request()),
+            Err("script exceeded the program output budget")
+        );
 
         let mut written = PROGRAM_BYTES - 2;
-        assert_eq!(count_written(&mut written, "G90"), Err("script exceeded the program output budget after formatting"));
+        assert_eq!(
+            count_written(&mut written, "G90"),
+            Err("script exceeded the program output budget after formatting")
+        );
     }
 }

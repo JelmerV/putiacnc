@@ -23,20 +23,22 @@ const GUI_TEST_ONLY: &[&str] = &[
     "walkthrough.rs",
 ];
 
-const CORE_TEST_ONLY: &[&str] = &[
-    "post/tests.rs",
-];
+const CORE_TEST_ONLY: &[&str] = &["post/tests.rs"];
 
 fn gui_src() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
 fn core_src() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("src")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("src")
 }
 
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -54,7 +56,10 @@ fn strip_comments_and_strings(src: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'/' {
-            while i < b.len() && b[i] != b'\n' { out.push(b' '); i += 1; }
+            while i < b.len() && b[i] != b'\n' {
+                out.push(b' ');
+                i += 1;
+            }
             continue;
         }
         if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
@@ -63,9 +68,13 @@ fn strip_comments_and_strings(src: &str) -> String {
             i += 2;
             while i < b.len() && depth > 0 {
                 if b[i] == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
-                    depth += 1; out.extend_from_slice(b"  "); i += 2;
+                    depth += 1;
+                    out.extend_from_slice(b"  ");
+                    i += 2;
                 } else if b[i] == b'*' && i + 1 < b.len() && b[i + 1] == b'/' {
-                    depth -= 1; out.extend_from_slice(b"  "); i += 2;
+                    depth -= 1;
+                    out.extend_from_slice(b"  ");
+                    i += 2;
                 } else {
                     out.push(if b[i] == b'\n' { b'\n' } else { b' ' });
                     i += 1;
@@ -75,10 +84,15 @@ fn strip_comments_and_strings(src: &str) -> String {
         }
         if b[i] == b'r' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
             let mut j = i + 1;
-            while j < b.len() && b[j] == b'#' { j += 1; }
+            while j < b.len() && b[j] == b'#' {
+                j += 1;
+            }
             if j < b.len() && b[j] == b'"' {
                 let hashes = j - (i + 1);
-                while i <= j { out.push(b' '); i += 1; }
+                while i <= j {
+                    out.push(b' ');
+                    i += 1;
+                }
                 while i < b.len() {
                     if b[i] == b'"' && b[i + 1..].starts_with(&vec![b'#'; hashes]) {
                         out.extend(std::iter::repeat_n(b' ', hashes + 1));
@@ -137,20 +151,32 @@ fn strip_cfg_test(clean: &str) -> String {
         let mut i = start + "#[cfg(test)]".len();
         let mut brace = None;
         while i < b.len() {
-            if b[i] == b'{' { brace = Some(i); break; }
-            if b[i] == b';' { i += 1; break; }
+            if b[i] == b'{' {
+                brace = Some(i);
+                break;
+            }
+            if b[i] == b';' {
+                i += 1;
+                break;
+            }
             i += 1;
         }
         if let Some(open) = brace {
             let mut depth = 1usize;
             i = open + 1;
             while i < b.len() && depth > 0 {
-                if b[i] == b'{' { depth += 1; } else if b[i] == b'}' { depth -= 1; }
+                if b[i] == b'{' {
+                    depth += 1;
+                } else if b[i] == b'}' {
+                    depth -= 1;
+                }
                 i += 1;
             }
         }
         for slot in &mut out[start..i] {
-            if *slot != b'\n' { *slot = b' '; }
+            if *slot != b'\n' {
+                *slot = b' ';
+            }
         }
         from = i;
     }
@@ -165,26 +191,41 @@ fn prod_code(src: &str) -> String {
 /// binary or library cannot slip past the deny-attribute check by not being in a list someone forgot to update.
 fn crate_roots(repo_root: &Path) -> Vec<String> {
     let mut roots = Vec::new();
-    for (manifest, prefix) in [(repo_root.join("Cargo.toml"), ""), (repo_root.join("gui/Cargo.toml"), "gui/")] {
-        let Ok(src) = std::fs::read_to_string(&manifest) else { continue };
+    for (manifest, prefix) in [
+        (repo_root.join("Cargo.toml"), ""),
+        (repo_root.join("gui/Cargo.toml"), "gui/"),
+    ] {
+        let Ok(src) = std::fs::read_to_string(&manifest) else {
+            continue;
+        };
         // a `[[bin]]`/`[lib]` block names its entry point; a bare package has `src/main.rs` or `src/lib.rs` as its target.
         // A `[[test]]` block is a test binary, not a production crate root.
         let mut in_test = false;
         for line in src.lines() {
             let line = line.trim();
-            if line.starts_with('[') { in_test = line == "[[test]]"; }
-            if in_test { continue; }
+            if line.starts_with('[') {
+                in_test = line == "[[test]]";
+            }
+            if in_test {
+                continue;
+            }
             if let Some(path) = line.strip_prefix("path = ") {
                 let path = path.trim().trim_matches('"');
-                if path.ends_with(".rs") { roots.push(format!("{prefix}{path}")); }
+                if path.ends_with(".rs") {
+                    roots.push(format!("{prefix}{path}"));
+                }
             }
         }
         let src_dir = manifest.parent().unwrap();
         let (main, lib) = (src_dir.join("src/main.rs"), src_dir.join("src/lib.rs"));
         let main_rel = format!("{prefix}src/main.rs");
         let lib_rel = format!("{prefix}src/lib.rs");
-        if main.is_file() && !roots.iter().any(|r| r == &main_rel) { roots.push(main_rel); }
-        if lib.is_file() && !roots.iter().any(|r| r == &lib_rel) { roots.push(lib_rel); }
+        if main.is_file() && !roots.iter().any(|r| r == &main_rel) {
+            roots.push(main_rel);
+        }
+        if lib.is_file() && !roots.iter().any(|r| r == &lib_rel) {
+            roots.push(lib_rel);
+        }
     }
     roots.sort();
     roots.dedup();
@@ -212,35 +253,60 @@ fn mut_app_fns(clean: &str) -> Vec<(usize, String)> {
         let pos = from + k;
         from = pos + 3;
         let before = if pos == 0 { b' ' } else { b[pos - 1] };
-        if before.is_ascii_alphanumeric() || before == b'_' { continue; }
+        if before.is_ascii_alphanumeric() || before == b'_' {
+            continue;
+        }
         let mut i = pos + 3;
-        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
+        while i < b.len() && (b[i] as char).is_whitespace() {
+            i += 1;
+        }
         let name_start = i;
-        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') { i += 1; }
-        if i == name_start { continue; }
+        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+            i += 1;
+        }
+        if i == name_start {
+            continue;
+        }
         let name = &clean[name_start..i];
         // Skip optional generics <...>
-        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
+        while i < b.len() && (b[i] as char).is_whitespace() {
+            i += 1;
+        }
         if i < b.len() && b[i] == b'<' {
             let mut depth = 1usize;
             i += 1;
             while i < b.len() && depth > 0 {
-                if b[i] == b'<' { depth += 1; } else if b[i] == b'>' { depth -= 1; }
+                if b[i] == b'<' {
+                    depth += 1;
+                } else if b[i] == b'>' {
+                    depth -= 1;
+                }
                 i += 1;
             }
         }
-        while i < b.len() && (b[i] as char).is_whitespace() { i += 1; }
-        if i >= b.len() || b[i] != b'(' { continue; }
+        while i < b.len() && (b[i] as char).is_whitespace() {
+            i += 1;
+        }
+        if i >= b.len() || b[i] != b'(' {
+            continue;
+        }
         let open = i;
         let mut depth = 1usize;
         i += 1;
         while i < b.len() && depth > 0 {
-            if b[i] == b'(' { depth += 1; } else if b[i] == b')' { depth -= 1; }
+            if b[i] == b'(' {
+                depth += 1;
+            } else if b[i] == b')' {
+                depth -= 1;
+            }
             i += 1;
         }
         let params = &clean[open..i];
         let compact: String = params.chars().filter(|c| !c.is_whitespace()).collect();
-        if compact.contains("&mutApp") || compact.contains("&mutcrate::app::App") || compact.contains("&mutapp::App") {
+        if compact.contains("&mutApp")
+            || compact.contains("&mutcrate::app::App")
+            || compact.contains("&mutapp::App")
+        {
             let line = clean[..pos].matches('\n').count() + 1;
             out.push((line, name.to_string()));
         }
@@ -257,8 +323,14 @@ fn threads_only_in_jobs() {
     let mut stray = Vec::new();
     let mut in_jobs = 0usize;
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+            continue;
+        }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for pat in ["thread::spawn", "thread::Builder"] {
             for line in find_pattern(&clean, pat) {
@@ -270,8 +342,15 @@ fn threads_only_in_jobs() {
             }
         }
     }
-    assert!(in_jobs >= 1, "expected gui/src/jobs.rs to own thread creation");
-    assert!(stray.is_empty(), "direct thread creation outside gui/src/jobs.rs:\n{}", stray.join("\n"));
+    assert!(
+        in_jobs >= 1,
+        "expected gui/src/jobs.rs to own thread creation"
+    );
+    assert!(
+        stray.is_empty(),
+        "direct thread creation outside gui/src/jobs.rs:\n{}",
+        stray.join("\n")
+    );
 }
 
 #[test]
@@ -282,8 +361,14 @@ fn no_env_reads_in_app() {
     files.sort();
     let mut found = Vec::new();
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "shared_geometry_tests.rs" { continue; }
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == "shared_geometry_tests.rs" {
+            continue;
+        }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for pat in ["env::var(", "env::var_os("] {
             for line in find_pattern(&clean, pat) {
@@ -291,25 +376,47 @@ fn no_env_reads_in_app() {
             }
         }
     }
-    assert!(found.is_empty(), "env reads in gui/src/app/ (move to gui/src/scenes.rs):\n{}", found.join("\n"));
+    assert!(
+        found.is_empty(),
+        "env reads in gui/src/app/ (move to gui/src/scenes.rs):\n{}",
+        found.join("\n")
+    );
 }
 
 /// The document is `putiacnc_core::document::Document` (the core has no egui, so the compiler keeps it free of the interface): the
 /// GUI does not grow a document of its own again.
 #[test]
 fn the_document_lives_in_the_core() {
-    assert!(!gui_src().join("app/document.rs").exists(), "gui/src/app/document.rs is back: the document lives in src/document.rs");
+    assert!(
+        !gui_src().join("app/document.rs").exists(),
+        "gui/src/app/document.rs is back: the document lives in src/document.rs"
+    );
     let root = gui_src();
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
     let mut found = vec![];
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        for line in find_pattern(&prod_code(&std::fs::read_to_string(&f).unwrap()), "struct Document") { found.push(format!("gui/src/{rel}:{line}")); }
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        for line in find_pattern(
+            &prod_code(&std::fs::read_to_string(&f).unwrap()),
+            "struct Document",
+        ) {
+            found.push(format!("gui/src/{rel}:{line}"));
+        }
     }
-    assert!(found.is_empty(), "a Document type in the GUI:
-{}", found.join("
-"));
+    assert!(
+        found.is_empty(),
+        "a Document type in the GUI:
+{}",
+        found.join(
+            "
+"
+        )
+    );
 }
 
 #[test]
@@ -391,19 +498,44 @@ fn mut_app_functions_allowlist() {
     files.sort();
     let mut found: Vec<(String, String)> = Vec::new();
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+            continue;
+        }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for (_line, name) in mut_app_fns(&clean) {
             found.push((rel.clone(), name));
         }
     }
     found.sort();
-    let allowed: Vec<(String, String)> = ALLOWED.iter().map(|(f, n)| ((*f).to_string(), (*n).to_string())).collect();
-    let unexpected: Vec<_> = found.iter().filter(|x| !allowed.contains(x)).map(|(f, n)| format!("gui/src/{f}: {n}")).collect();
-    let stale: Vec<_> = allowed.iter().filter(|x| !found.contains(x)).map(|(f, n)| format!("gui/src/{f}: {n}")).collect();
-    assert!(unexpected.is_empty(), "new &mut App functions not in allowlist:\n{}", unexpected.join("\n"));
-    assert!(stale.is_empty(), "stale entries in &mut App allowlist (remove them!):\n{}", stale.join("\n"));
+    let allowed: Vec<(String, String)> = ALLOWED
+        .iter()
+        .map(|(f, n)| ((*f).to_string(), (*n).to_string()))
+        .collect();
+    let unexpected: Vec<_> = found
+        .iter()
+        .filter(|x| !allowed.contains(x))
+        .map(|(f, n)| format!("gui/src/{f}: {n}"))
+        .collect();
+    let stale: Vec<_> = allowed
+        .iter()
+        .filter(|x| !found.contains(x))
+        .map(|(f, n)| format!("gui/src/{f}: {n}"))
+        .collect();
+    assert!(
+        unexpected.is_empty(),
+        "new &mut App functions not in allowlist:\n{}",
+        unexpected.join("\n")
+    );
+    assert!(
+        stale.is_empty(),
+        "stale entries in &mut App allowlist (remove them!):\n{}",
+        stale.join("\n")
+    );
 }
 
 #[test]
@@ -438,8 +570,17 @@ fn no_unwrap_outside_tests_and_toolpath() {
     collect_rs(&core_src(), &mut core_files);
     core_files.sort();
     for f in core_files {
-        let rel = f.strip_prefix(core_src()).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "toolpath.rs" || rel.starts_with("toolpath/") || CORE_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let rel = f
+            .strip_prefix(core_src())
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == "toolpath.rs"
+            || rel.starts_with("toolpath/")
+            || CORE_TEST_ONLY.contains(&rel.as_str())
+        {
+            continue;
+        }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for line in find_pattern(&clean, ".unwrap()") {
             core_hits.push(format!("src/{rel}:{line}"));
@@ -451,16 +592,30 @@ fn no_unwrap_outside_tests_and_toolpath() {
     collect_rs(&gui_src(), &mut gui_files);
     gui_files.sort();
     for f in gui_files {
-        let rel = f.strip_prefix(gui_src()).unwrap().to_string_lossy().replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let rel = f
+            .strip_prefix(gui_src())
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+            continue;
+        }
         let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
         for line in find_pattern(&clean, ".unwrap()") {
             gui_hits.push(format!("gui/src/{rel}:{line}"));
         }
     }
 
-    assert!(core_hits.is_empty(), "production .unwrap() in core outside src/toolpath.rs:\n{}", core_hits.join("\n"));
-    assert!(gui_hits.is_empty(), "production .unwrap() in gui:\n{}", gui_hits.join("\n"));
+    assert!(
+        core_hits.is_empty(),
+        "production .unwrap() in core outside src/toolpath.rs:\n{}",
+        core_hits.join("\n")
+    );
+    assert!(
+        gui_hits.is_empty(),
+        "production .unwrap() in gui:\n{}",
+        gui_hits.join("\n")
+    );
 }
 
 /// The `expect_used` half of [`no_unwrap_outside_tests_and_toolpath`]. The lint attributes are asserted above, but a
@@ -475,8 +630,14 @@ fn no_expect_outside_tests() {
         collect_rs(&root, &mut files);
         files.sort();
         for f in files {
-            let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-            if test_only.contains(&rel.as_str()) { continue; }
+            let rel = f
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if test_only.contains(&rel.as_str()) {
+                continue;
+            }
             let clean = prod_code(&std::fs::read_to_string(&f).unwrap());
             for line in find_pattern(&clean, ".expect(") {
                 hits.push(format!("{rel}:{line}"));
@@ -516,7 +677,10 @@ fn every_part_constructor_sets_the_fields_it_names() {
         .unwrap();
     let silent: Vec<&str> = body
         .lines()
-        .filter_map(|l| l.split_once(':').map(|(name, value)| (name.trim(), value.trim())))
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(name, value)| (name.trim(), value.trim()))
+        })
         .filter(|(name, _)| !name.is_empty() && !name.contains(' ') && !name.starts_with('<'))
         .filter(|(_, value)| is_silent(value))
         .map(|(name, _)| name)
@@ -534,7 +698,10 @@ fn every_part_constructor_sets_the_fields_it_names() {
         "recovery",     // no recovery scan yet
         "win",          // every window starts closed
     ];
-    let unexpected: Vec<&&str> = silent.iter().filter(|n| !ALLOWED_DEFAULT.contains(n)).collect();
+    let unexpected: Vec<&&str> = silent
+        .iter()
+        .filter(|n| !ALLOWED_DEFAULT.contains(n))
+        .collect();
     assert!(
         unexpected.is_empty(),
         "Chrome::new leaves these fields at Default::default() — give each a real value or add it to ALLOWED_DEFAULT \
@@ -554,12 +721,33 @@ fn the_toolpath_groups_are_built_field_by_field() {
         (
             "ToolpathState",
             &[
-                "output", "pieces", "out_ver", "summary", "gcode_seen", "gcode_part",
-                "gen_pending", "gen_cache", "gen_error", "gen_ms", "gen_from", "out_from",
-                "checks", "checks_ver", "clamp_hits",
+                "output",
+                "pieces",
+                "out_ver",
+                "summary",
+                "gcode_seen",
+                "gcode_part",
+                "gen_pending",
+                "gen_cache",
+                "gen_error",
+                "gen_ms",
+                "gen_from",
+                "out_from",
+                "checks",
+                "checks_ver",
+                "clamp_hits",
             ],
         ),
-        ("ToolpathJobs", &["design_idle", "gen_cancel", "gen_job", "gen_started", "checks_job"]),
+        (
+            "ToolpathJobs",
+            &[
+                "design_idle",
+                "gen_cancel",
+                "gen_job",
+                "gen_started",
+                "checks_job",
+            ],
+        ),
         ("ExportJobs", &["export_snap", "export_job"]),
     ];
     let src = std::fs::read_to_string(gui_src().join("app/toolpaths.rs")).unwrap();
@@ -588,7 +776,10 @@ fn the_toolpath_groups_are_built_field_by_field() {
         // with no `new` is all-default, which is fine only while every field is genuinely zero in a fresh app.
         let has_new = clean.contains(&format!("impl {group} {{"));
         if group == "ToolpathState" {
-            assert!(has_new, "ToolpathState::new sets gen_pending and gen_cache; it cannot be all-default");
+            assert!(
+                has_new,
+                "ToolpathState::new sets gen_pending and gen_cache; it cannot be all-default"
+            );
             let new_body = clean
                 .split(&format!("impl {group} {{"))
                 .nth(1)
@@ -597,7 +788,10 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 .next()
                 .unwrap();
             for named in ["gen_pending", "gen_cache"] {
-                assert!(new_body.contains(named), "{group}::new must name {named}, not inherit it from Default");
+                assert!(
+                    new_body.contains(named),
+                    "{group}::new must name {named}, not inherit it from Default"
+                );
             }
         } else {
             assert!(!has_new, "{group} is all-default; a `new` that only forwards to Default is a place to forget a field");
@@ -617,11 +811,21 @@ fn job_thread_names_fit_the_kernel_limit() {
     let mut seen = Vec::new();
     let mut bad = Vec::new();
     for f in files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        if GUI_TEST_ONLY.contains(&rel.as_str()) { continue; }
+        let rel = f
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if GUI_TEST_ONLY.contains(&rel.as_str()) {
+            continue;
+        }
         let raw = std::fs::read_to_string(&f).unwrap();
         let clean = prod_code(&raw);
-        assert_eq!(clean.len(), raw.len(), "prod_code must preserve byte offsets for {rel}");
+        assert_eq!(
+            clean.len(),
+            raw.len(),
+            "prod_code must preserve byte offsets for {rel}"
+        );
         let mut from = 0;
         while let Some(k) = clean[from..].find("Job::spawn(") {
             let pos = from + k;
@@ -629,7 +833,9 @@ fn job_thread_names_fit_the_kernel_limit() {
             let line = clean[..pos].matches('\n').count() + 1;
             let after_args = &raw[from..];
             let Some((_, rest)) = after_args.split_once(',') else {
-                bad.push(format!("gui/src/{rel}:{line}: could not parse Job::spawn arguments"));
+                bad.push(format!(
+                    "gui/src/{rel}:{line}: could not parse Job::spawn arguments"
+                ));
                 continue;
             };
             let trimmed = rest.trim_start();
@@ -644,15 +850,26 @@ fn job_thread_names_fit_the_kernel_limit() {
                         ));
                     }
                 } else {
-                    bad.push(format!("gui/src/{rel}:{line}: unterminated thread name literal"));
+                    bad.push(format!(
+                        "gui/src/{rel}:{line}: unterminated thread name literal"
+                    ));
                 }
             } else {
-                bad.push(format!("gui/src/{rel}:{line}: Job::spawn thread name must be a static string literal"));
+                bad.push(format!(
+                    "gui/src/{rel}:{line}: Job::spawn thread name must be a static string literal"
+                ));
             }
         }
     }
-    assert!(seen.len() >= 10, "expected to scan all Job::spawn callsites, only found {seen:?}");
-    assert!(bad.is_empty(), "invalid Job::spawn thread names:\n{}", bad.join("\n"));
+    assert!(
+        seen.len() >= 10,
+        "expected to scan all Job::spawn callsites, only found {seen:?}"
+    );
+    assert!(
+        bad.is_empty(),
+        "invalid Job::spawn thread names:\n{}",
+        bad.join("\n")
+    );
 }
 
 /// Finding 3d: the deny-attribute check used a hard-coded list of four paths. It now reads the manifests, so this
@@ -667,10 +884,19 @@ fn the_deny_attribute_covers_every_crate_root() {
         "src/bin/putia-i18n.rs",
         "gui/src/main.rs",
     ] {
-        assert!(roots.iter().any(|r| r == expected), "crate root {expected} is not checked; found {roots:?}");
-        assert!(repo_root.join(expected).is_file(), "{expected} does not exist");
+        assert!(
+            roots.iter().any(|r| r == expected),
+            "crate root {expected} is not checked; found {roots:?}"
+        );
+        assert!(
+            repo_root.join(expected).is_file(),
+            "{expected} does not exist"
+        );
     }
-    assert!(roots.iter().all(|r| repo_root.join(r).is_file()), "crate_roots invented a path: {roots:?}");
+    assert!(
+        roots.iter().all(|r| repo_root.join(r).is_file()),
+        "crate_roots invented a path: {roots:?}"
+    );
 }
 
 /// The menus and the command palette take every item from the action list (`app::actions`): `menu.rs` builds its rows with
@@ -679,16 +905,39 @@ fn the_deny_attribute_covers_every_crate_root() {
 fn menus_and_the_palette_are_built_from_actions() {
     let menu = prod_code(&std::fs::read_to_string(gui_src().join("panels/menu.rs")).unwrap());
     // the recent projects (each file, and "Clear list") and the greyed row of a submenu that does not apply
-    assert_eq!(find_pattern(&menu, "ui.button(").len(), 2, "panels/menu.rs: a menu row that is not an action");
-    assert_eq!(find_pattern(&menu, "Button::new(").len(), 1, "panels/menu.rs: a menu row that is not an action");
+    assert_eq!(
+        find_pattern(&menu, "ui.button(").len(),
+        2,
+        "panels/menu.rs: a menu row that is not an action"
+    );
+    assert_eq!(
+        find_pattern(&menu, "Button::new(").len(),
+        1,
+        "panels/menu.rs: a menu row that is not an action"
+    );
     for pat in ["shortcut_text(", "widgets::check(", ".clicked()"] {
         let lines = find_pattern(&menu, pat);
         let allowed = if pat == ".clicked()" { 2 } else { 0 };
-        assert_eq!(lines.len(), allowed, "panels/menu.rs: `{pat}` outside the action list (lines {lines:?})");
+        assert_eq!(
+            lines.len(),
+            allowed,
+            "panels/menu.rs: `{pat}` outside the action list (lines {lines:?})"
+        );
     }
     let palette = prod_code(&std::fs::read_to_string(gui_src().join("commands.rs")).unwrap());
-    for pat in ["enum Command", "fn execute", "Button::new(", "shortcut_text("] {
-        assert!(find_pattern(&palette, pat).is_empty(), "commands.rs: `{pat}`: the palette lists the action list only");
+    for pat in [
+        "enum Command",
+        "fn execute",
+        "Button::new(",
+        "shortcut_text(",
+    ] {
+        assert!(
+            find_pattern(&palette, pat).is_empty(),
+            "commands.rs: `{pat}`: the palette lists the action list only"
+        );
     }
-    assert!(!find_pattern(&palette, "ACTIONS").is_empty(), "commands.rs reads the action list");
+    assert!(
+        !find_pattern(&palette, "ACTIONS").is_empty(),
+        "commands.rs reads the action list"
+    );
 }

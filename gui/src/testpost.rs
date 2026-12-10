@@ -2,9 +2,9 @@
 //! event, an arc, a stop) as the machine's post writes it, beside the post's own file, both read-only with line numbers, and above them
 //! what the check found: the capabilities, the settings with the machine's values, the post's notes and its errors. It is the report of
 //! `post::check::check_machine`, the function `putia-gcode --check-post <folder>` prints, so the two always agree.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::Libraries;
 use eframe::egui::{self, Ui};
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::post::check::{check_machine, post_source};
 
 /// Lines with their numbers, read-only, in the monospace font; a long line wraps under itself (the number stays on its first row).
@@ -12,27 +12,65 @@ fn code_view(ui: &mut Ui, id: &str, lines: &[String], h: f32) {
     let font = egui::TextStyle::Monospace.resolve(ui.style());
     let (col, weak) = (ui.visuals().text_color(), ui.visuals().weak_text_color());
     let digits = lines.len().max(1).to_string().len();
-    let gutter = ui.fonts(|f| f.layout_no_wrap("0".repeat(digits), font.clone(), weak).size().x) + 10.0;
-    egui::ScrollArea::vertical().id_source(id).max_height(h).min_scrolled_height(h).auto_shrink([false, false]).show(ui, |ui| {
-        let w = ui.available_width();
-        for (i, l) in lines.iter().enumerate() {
-            let g = ui.painter().layout(if l.is_empty() { " ".into() } else { l.clone() }, font.clone(), col, (w - gutter - 4.0).max(40.0));
-            let (r, _) = ui.allocate_exact_size(egui::vec2(w, g.size().y), egui::Sense::hover());
-            if !ui.is_rect_visible(r) { continue; }
-            let n = ui.painter().layout_no_wrap(format!("{}", i + 1), font.clone(), weak);
-            ui.painter().galley(egui::pos2(r.min.x + gutter - 10.0 - n.size().x, r.min.y), n, weak);
-            ui.painter().galley(egui::pos2(r.min.x + gutter, r.min.y), g, col);
-        }
-    });
+    let gutter = ui.fonts(|f| {
+        f.layout_no_wrap("0".repeat(digits), font.clone(), weak)
+            .size()
+            .x
+    }) + 10.0;
+    egui::ScrollArea::vertical()
+        .id_source(id)
+        .max_height(h)
+        .min_scrolled_height(h)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let w = ui.available_width();
+            for (i, l) in lines.iter().enumerate() {
+                let g = ui.painter().layout(
+                    if l.is_empty() { " ".into() } else { l.clone() },
+                    font.clone(),
+                    col,
+                    (w - gutter - 4.0).max(40.0),
+                );
+                let (r, _) =
+                    ui.allocate_exact_size(egui::vec2(w, g.size().y), egui::Sense::hover());
+                if !ui.is_rect_visible(r) {
+                    continue;
+                }
+                let n = ui
+                    .painter()
+                    .layout_no_wrap(format!("{}", i + 1), font.clone(), weak);
+                ui.painter().galley(
+                    egui::pos2(r.min.x + gutter - 10.0 - n.size().x, r.min.y),
+                    n,
+                    weak,
+                );
+                ui.painter()
+                    .galley(egui::pos2(r.min.x + gutter, r.min.y), g, col);
+            }
+        });
 }
 
 pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
-    if !*open { return; }
-    let Some(m) = libs.machines.get(&libs.mach_sel).cloned() else { *open = false; return };
+    if !*open {
+        return;
+    }
+    let Some(m) = libs.machines.get(&libs.mach_sel).cloned() else {
+        *open = false;
+        return;
+    };
     let imperial = m.inches == Some(true);
-    let units = if imperial { putiacnc_core::Units::Imperial } else { putiacnc_core::Units::Metric };
+    let units = if imperial {
+        putiacnc_core::Units::Imperial
+    } else {
+        putiacnc_core::Units::Metric
+    };
     // the folder as putia-gcode --check-post would be given it
-    let label = libs.mach_store.folder_of(&m.id).map(|d| d.display().to_string()).or_else(|| m.post_package.as_ref().map(|p| p.folder.clone())).unwrap_or_else(|| m.name.clone());
+    let label = libs
+        .mach_store
+        .folder_of(&m.id)
+        .map(|d| d.display().to_string())
+        .or_else(|| m.post_package.as_ref().map(|p| p.folder.clone()))
+        .unwrap_or_else(|| m.name.clone());
     let report = check_machine(&m, &label, units);
     let source = post_source(&m);
     let scr = ctx.screen_rect();
@@ -89,5 +127,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
         });
         ui.add_space(4.0);
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = false;
+    }
 }

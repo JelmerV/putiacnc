@@ -3,31 +3,53 @@
 //! (`H#`). Rows can be added, removed and sorted by slot; a slot two rows share, a tool in two rows, slot 0 or a tool the library does not
 //! have are shown at the row (`toolnum::rack_problems`, the rule `toolnum::resolve` refuses a program by). The rack is written to the list
 //! machine and, through `machine_edited` → `machines::apply_to_project`, to the project's copy.
-use putiacnc_core::i18n::tr;
 use crate::app::{Document, Libraries};
 use crate::widgets::Tip;
 use eframe::egui::{self, Sense, Ui};
+use putiacnc_core::i18n::tr;
 use putiacnc_core::model::ToolSlot;
 use putiacnc_core::toolnum;
 
 /// How a rack row names its tool: the tool's line in the picker (name and size), or that it is not in the library.
 fn tool_text(tools: &[putiacnc_core::model::Tool], id: &str) -> String {
     match tools.iter().find(|t| t.id == id) {
-        Some(t) => { let (name, dia) = (t.name.replace('″', "\""), putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true)); if name.contains(&dia) { name } else { format!("{name}  ({dia})") } }
+        Some(t) => {
+            let (name, dia) = (
+                t.name.replace('″', "\""),
+                putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true),
+            );
+            if name.contains(&dia) {
+                name
+            } else {
+                format!("{name}  ({dia})")
+            }
+        }
         None => tr("A tool not in this library").into(),
     }
 }
 
 pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &mut bool) -> bool {
-    let Some(mut m) = libs.machines.get(&libs.mach_sel).cloned() else { return false };
+    let Some(mut m) = libs.machines.get(&libs.mach_sel).cloned() else {
+        return false;
+    };
     let tools = libs.tool_libs.current().tools.clone();
     // the tools the project's operations use: the picker offers them first
     let mut used: Vec<String> = Vec::new();
-    for o in &doc.data().ops { if !o.p.tool.is_empty() && !used.contains(&o.p.tool) { used.push(o.p.tool.clone()); } }
+    for o in &doc.data().ops {
+        if !o.p.tool.is_empty() && !used.contains(&o.p.tool) {
+            used.push(o.p.tool.clone());
+        }
+    }
     let mut changed = false;
     ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
     ui.add_space(6.0);
-    let atc = putiacnc_core::post::for_machine(&m).ok().map(|p| { use putiacnc_core::post::Post; p.caps().tool_change == putiacnc_core::post::ToolChangeMode::Atc }).unwrap_or(false);
+    let atc = putiacnc_core::post::for_machine(&m)
+        .ok()
+        .map(|p| {
+            use putiacnc_core::post::Post;
+            p.caps().tool_change == putiacnc_core::post::ToolChangeMode::Atc
+        })
+        .unwrap_or(false);
     if m.tool_table.is_empty() {
         ui.weak(tr("No tools in the rack yet."));
         ui.add(egui::Label::new(egui::RichText::new(if atc { tr("This machine changes tools itself: add a slot for every tool your jobs use, or the export stops and names them.") }
@@ -81,23 +103,58 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
             }
         });
     }
-    if manage { *tools_open = true; }
-    if let Some((i, id)) = pick { if let Some(s) = m.tool_table.get_mut(i) { s.tool_id = id; changed = true; } }
-    if let Some(i) = remove { m.tool_table.remove(i); changed = true; }
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if ui.button(tr("+ Add a slot")).on_hover_text(tr("A new row with the lowest free slot and a tool the rack does not have yet")).clicked() {
-            let tool = tools.iter().find(|t| !m.tool_table.iter().any(|s| s.tool_id == t.id)).or(tools.first()).map(|t| t.id.clone()).unwrap_or_default();
-            m.tool_table.push(ToolSlot { tool_id: tool, number: toolnum::free_slot(&m.tool_table), length_offset: None });
+    if manage {
+        *tools_open = true;
+    }
+    if let Some((i, id)) = pick {
+        if let Some(s) = m.tool_table.get_mut(i) {
+            s.tool_id = id;
             changed = true;
         }
-        if ui.add_enabled(m.tool_table.len() > 1, egui::Button::new(tr("Sort by slot"))).on_disabled_hover_text(tr("There is only one row to sort")).on_hover_text(tr("Put the rows in the order of their slots")).clicked() {
+    }
+    if let Some(i) = remove {
+        m.tool_table.remove(i);
+        changed = true;
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if ui
+            .button(tr("+ Add a slot"))
+            .on_hover_text(tr(
+                "A new row with the lowest free slot and a tool the rack does not have yet",
+            ))
+            .clicked()
+        {
+            let tool = tools
+                .iter()
+                .find(|t| !m.tool_table.iter().any(|s| s.tool_id == t.id))
+                .or(tools.first())
+                .map(|t| t.id.clone())
+                .unwrap_or_default();
+            m.tool_table.push(ToolSlot {
+                tool_id: tool,
+                number: toolnum::free_slot(&m.tool_table),
+                length_offset: None,
+            });
+            changed = true;
+        }
+        if ui
+            .add_enabled(
+                m.tool_table.len() > 1,
+                egui::Button::new(tr("Sort by slot")),
+            )
+            .on_disabled_hover_text(tr("There is only one row to sort"))
+            .on_hover_text(tr("Put the rows in the order of their slots"))
+            .clicked()
+        {
             m.tool_table = toolnum::sorted(&m.tool_table);
             changed = true;
         }
     });
     if changed {
-        if let Some(slot) = libs.machines.get_mut(&libs.mach_sel) { *slot = m; }
+        if let Some(slot) = libs.machines.get_mut(&libs.mach_sel) {
+            *slot = m;
+        }
         libs.mach_msg.clear();
     }
     changed

@@ -25,7 +25,11 @@ fn is_doc(rel: &str) -> bool {
 
 /// The documents to check, as paths relative to the repository root.
 fn documents(root: &Path) -> Vec<String> {
-    let git = Command::new("git").arg("-C").arg(root).args(["ls-files", "-z", "--", "*.md", "*.html"]).output();
+    let git = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["ls-files", "-z", "--", "*.md", "*.html"])
+        .output();
     let mut files: Vec<String> = match git {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
             .split('\0')
@@ -44,10 +48,16 @@ fn documents(root: &Path) -> Vec<String> {
 }
 
 fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         if path.is_dir() {
             if !skipped_dir(&format!("{rel}/")) {
                 walk(root, &path, found);
@@ -77,7 +87,11 @@ fn links(text: &str, markdown: bool) -> Vec<(usize, String)> {
                 continue;
             }
         }
-        let line = if markdown { strip_code_spans(line) } else { line.to_owned() };
+        let line = if markdown {
+            strip_code_spans(line)
+        } else {
+            line.to_owned()
+        };
         if markdown {
             let mut rest = line.as_str();
             while let Some(at) = rest.find("](") {
@@ -141,7 +155,8 @@ fn external(link: &str) -> bool {
         return true;
     }
     // a scheme: letters, then letters, digits, `+`, `-` or `.`, then `:`
-    let scheme_end = link.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
+    let scheme_end =
+        link.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
     matches!(scheme_end, Some(i) if i > 0 && link.as_bytes()[i] == b':' && link.as_bytes()[0].is_ascii_alphabetic())
 }
 
@@ -197,8 +212,16 @@ fn broken_links(root: &Path) -> (usize, Vec<String>) {
 #[test]
 fn every_relative_link_in_the_docs_points_at_a_file() {
     let (checked, broken) = broken_links(&root());
-    assert!(checked > 50, "only {checked} relative links found: is the walk reading the documents?");
-    assert!(broken.is_empty(), "{} broken relative link(s) (file:line: link):\n{}", broken.len(), broken.join("\n"));
+    assert!(
+        checked > 50,
+        "only {checked} relative links found: is the walk reading the documents?"
+    );
+    assert!(
+        broken.is_empty(),
+        "{} broken relative link(s) (file:line: link):\n{}",
+        broken.len(),
+        broken.join("\n")
+    );
 }
 
 #[test]
@@ -206,13 +229,37 @@ fn the_link_reader_reads_what_it_should() {
     let md = "See [a](a.md#x) and [b](<b c.md>) and [t](t.md \"title\"), `[no](code.md)`, [w](https://x.y) [m](mailto:a@b).\n\
               <img src=\"pic.png\"> <source srcset=\"d.png 1x, e.png 2x\"> <a data-src=\"no.png\" href='h.html?q=1'>\n\
               ```\n[no](fenced.md)\n```\n[after](after.md)\n";
-    let got: Vec<String> = links(md, true).into_iter().map(|(_, l)| l).filter(|l| !external(l)).collect();
+    let got: Vec<String> = links(md, true)
+        .into_iter()
+        .map(|(_, l)| l)
+        .filter(|l| !external(l))
+        .collect();
     // per line: Markdown links, then the attributes in the order src, href, srcset; `data-src` and code are not links
-    assert_eq!(got, ["a.md#x", "b c.md", "t.md", "pic.png", "h.html?q=1", "d.png", "e.png", "after.md"]);
+    assert_eq!(
+        got,
+        [
+            "a.md#x",
+            "b c.md",
+            "t.md",
+            "pic.png",
+            "h.html?q=1",
+            "d.png",
+            "e.png",
+            "after.md"
+        ]
+    );
     assert_eq!(path_of("a.md#x"), "a.md");
     assert_eq!(path_of("h.html?q=1"), "h.html");
     assert_eq!(path_of("my%20file.md"), "my file.md");
-    for skip in ["https://a", "http://a", "mailto:a@b", "data:image/png;base64,x", "//cdn.x/y.js", "#top", ""] {
+    for skip in [
+        "https://a",
+        "http://a",
+        "mailto:a@b",
+        "data:image/png;base64,x",
+        "//cdn.x/y.js",
+        "#top",
+        "",
+    ] {
         assert!(external(skip), "{skip} is skipped");
     }
     for keep in ["a.md", "../b/c.png", "./", "/docs/README.md", "dir/"] {

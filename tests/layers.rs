@@ -4,7 +4,10 @@ use putiacnc_core::shapes;
 
 fn project() -> putiacnc_core::model::ProjectData {
     let mut d = shapes::blank_project().data;
-    d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0), shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0)];
+    d.loops = vec![
+        shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+        shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0),
+    ];
     d
 }
 
@@ -17,7 +20,10 @@ fn the_first_layer_always_exists_and_old_files_have_no_layers() {
     assert_eq!((all[0].id, all[0].name.as_str()), (0, "Layer 1"));
     assert!(!d.shape_hidden(&d.loops[0]));
     let json = serde_json::to_string(&d).unwrap();
-    assert!(!json.contains("layers") && !json.contains("active_layer") && !json.contains("\"lay\""), "nothing is saved until layers are used");
+    assert!(
+        !json.contains("layers") && !json.contains("active_layer") && !json.contains("\"lay\""),
+        "nothing is saved until layers are used"
+    );
 }
 
 #[test]
@@ -64,27 +70,53 @@ fn picking_skips_the_hidden() {
 #[test]
 fn a_hidden_layer_is_still_cut() {
     use putiacnc_core::{generate, load_project, Units};
-    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("outside_ramp.project.json");
-    let mut d = load_project(&std::fs::read_to_string(p).unwrap()).unwrap().data;
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("data")
+        .join("outside_ramp.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
     let before = generate(&d, Units::Metric).unwrap().gcode();
     let b = d.add_layer("Box");
-    for l in &mut d.loops { l.lay = Some(b); }
+    for l in &mut d.loops {
+        l.lay = Some(b);
+    }
     d.layer_mut(b).unwrap().hidden = true;
     let after = generate(&d, Units::Metric).unwrap();
-    assert_eq!(after.gcode(), before, "the eye changes nothing in the program");
+    assert_eq!(
+        after.gcode(),
+        before,
+        "the eye changes nothing in the program"
+    );
     let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
-    assert!(rows.iter().any(|r| r.label == "Hidden layers" && r.warn), "the summary says it");
+    assert!(
+        rows.iter().any(|r| r.label == "Hidden layers" && r.warn),
+        "the summary says it"
+    );
 }
 
 #[test]
 fn an_individually_hidden_object_is_still_cut_and_warned() {
     use putiacnc_core::{generate, load_project, Units};
-    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join("outside_ramp.project.json");
-    let mut d = load_project(&std::fs::read_to_string(p).unwrap()).unwrap().data;
+    let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("data")
+        .join("outside_ramp.project.json");
+    let mut d = load_project(&std::fs::read_to_string(p).unwrap())
+        .unwrap()
+        .data;
     let before = generate(&d, Units::Metric).unwrap().gcode();
     d.loops[0].hide = true;
     let after = generate(&d, Units::Metric).unwrap();
-    assert_eq!(after.gcode(), before, "hiding an object changes nothing in the program");
+    assert_eq!(
+        after.gcode(),
+        before,
+        "hiding an object changes nothing in the program"
+    );
     let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
-    assert!(rows.iter().any(|r| r.label == "Hidden objects" && r.warn), "the summary warns about hidden objects: {rows:?}");
+    assert!(
+        rows.iter().any(|r| r.label == "Hidden objects" && r.warn),
+        "the summary warns about hidden objects: {rows:?}"
+    );
 }
