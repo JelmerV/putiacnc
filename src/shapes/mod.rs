@@ -27,7 +27,7 @@ pub use ops::{
     Membership,
 };
 pub use query::{
-    bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box,
+    bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box, iter_points,
     nearest_on_loop, pick, pick_where, point_at_fraction, point_in_loop, points, touches_box,
 };
 
