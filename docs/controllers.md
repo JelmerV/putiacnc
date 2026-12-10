@@ -135,7 +135,7 @@ comments through `comments = "paren"`. A first package could be the GRBL manifes
 ### Representative future golden cases
 
 1. **Two operations, one manual tool change.** A project with a pocket and an outside profile, two different tools,
-   arcs on. Expected shape: one `(PutiaCNC - …)` header, `G21 G90`, a `G54`, an `M3 S…`, `G2`/`G3` with `I`/`J`,
+   arcs on. Expected shape: one `(PatioCNC - …)` header, `G21 G90`, a `G54`, an `M3 S…`, `G2`/`G3` with `I`/`J`,
    a stop with the tool name, and `M5` before the end. This exercises `wcs_count`, `arcs`, `spindle` and the manual
    tool-change path.
 2. **Inch export of the same project.** The same file with inches selected: `G20` in `on_open`, coordinates to four

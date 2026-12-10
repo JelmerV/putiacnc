@@ -1272,7 +1272,7 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .gcode()
-                .contains("(PutiaCNC - Own)"),
+                .contains("(PatioCNC - Own)"),
             "{:?}",
             a.tp.state.gen_error
         );
@@ -1346,7 +1346,7 @@ mod tests {
             a.tp.state
                 .output
                 .as_ref()
-                .is_some_and(|o| o.gcode().contains("(PutiaCNC - GRBL)")),
+                .is_some_and(|o| o.gcode().contains("(PatioCNC - GRBL)")),
             "{:?}",
             a.tp.state.gen_error
         );

@@ -261,7 +261,7 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
         assert!(body(&l[0]).starts_with("(Summary"), "{:?}", l[0]);
         let n = l
             .iter()
-            .take_while(|x| body(x).starts_with('(') && !body(x).starts_with("(PutiaCNC"))
+            .take_while(|x| body(x).starts_with('(') && !body(x).starts_with("(PatioCNC"))
             .count();
         assert!(
             n >= 4 && l[..n].iter().all(|x| !body(x).contains(';')),

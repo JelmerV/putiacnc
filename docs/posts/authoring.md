@@ -32,7 +32,7 @@ program (`post::test_program`: two tools, every kind of event, an arc and a stop
 ```toml
 [post]
 format_version = 1
-name = "GRBL"            # written in the first comment: (PutiaCNC - GRBL)
+name = "GRBL"            # written in the first comment: (PatioCNC - GRBL)
 extension = "nc"
 line_ending = "lf"
 ```
@@ -156,7 +156,7 @@ M2
 What it writes for the test program (`patio-gcode --check-post builtin:grbl`):
 
 ```
-(PutiaCNC - test program)
+(PatioCNC - test program)
 (Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5

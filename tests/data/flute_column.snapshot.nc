@@ -1,4 +1,4 @@
-(PutiaCNC - GRBL)
+(PatioCNC - GRBL)
 (Stock 200 x 100 x 18 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5

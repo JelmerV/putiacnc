@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X5.357)
 (                        Y1.6875.)
@@ -8,7 +8,7 @@
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -0.5 in. 211.8 in of cutting, about 5 min 3 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
-(PutiaCNC - grblHAL)
+(PatioCNC - grblHAL)
 (Stock 7.75 x 5.75 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface)
 G20 G90 G17 G94 G54
 G0 Z0.1969

@@ -63,7 +63,7 @@ fn check(out: &patiocnc_core::Output, style: &str, numbered: bool) {
     if style == "none" {
         assert!(lines.iter().all(|l| !l.contains(';')), "no comments at all");
     } else {
-        assert_eq!(lines[0], "; Summary, written by PutiaCNC");
+        assert_eq!(lines[0], "; Summary, written by PatioCNC");
     }
 }
 

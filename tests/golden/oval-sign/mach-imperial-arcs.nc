@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 12000 rpm and waits 2 s, then moves to X1.9419)
 (                        Y2.9788.)
@@ -6,7 +6,7 @@
 (                        changes -M6-.)
 (Cutting:                Down to Z -0.5906 in. 740.9 in of cutting, about 48 min 9 s in all.)
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
-(PutiaCNC - Mach3 / LinuxCNC)
+(PatioCNC - Mach3 / LinuxCNC)
 (Stock 10.2362 x 6.6929 x 0.5906 in; XY0 = lower-left corner of stock, Z0 = top surface)
 G20 G90 G17 G94
 G40 G49 G80

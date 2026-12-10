@@ -1,4 +1,4 @@
-; Summary, written by PutiaCNC
+; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
@@ -12,7 +12,7 @@
 ; End:                    Lifts to Z 5 mm, goes to X0 Y0.
 ; File 2 of 2: 30 engraving bit 1/8in operation 3
 ; Before you start: change to 30 engraving bit 1/8in and touch off Z0 again.
-; PutiaCNC - Marlin (no spindle control)
+; PatioCNC - Marlin (no spindle control)
 ; Stock 200 x 150 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
 G21 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file

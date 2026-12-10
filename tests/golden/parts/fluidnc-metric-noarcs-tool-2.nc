@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X29.5)
 (                        Y37.5.)
@@ -7,7 +7,7 @@
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
 (File 2 of 2: 3 mm flat end mill operations 2, 3)
 (Before you start: change to 3 mm flat end mill and touch off Z0 again.)
-(PutiaCNC - FluidNC)
+(PatioCNC - FluidNC)
 (Stock 300 x 200 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5

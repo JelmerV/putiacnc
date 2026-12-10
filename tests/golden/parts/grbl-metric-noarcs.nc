@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X58 Y27.)
 (Tools:                  6 mm flat end mill, 3 mm flat end mill. The program pauses 1 time for)
@@ -7,7 +7,7 @@
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -6 mm. 3384 mm of cutting, about 3 min 10 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
-(PutiaCNC - GRBL)
+(PatioCNC - GRBL)
 (Stock 300 x 200 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5

@@ -149,7 +149,7 @@ fn exported_summary_obeys_the_posts_comment_style_and_line_ending() {
         );
         assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']));
         assert_eq!(
-            text.starts_with("; Summary, written by PutiaCNC\r\n"),
+            text.starts_with("; Summary, written by PatioCNC\r\n"),
             style == "semicolon"
         );
         if style == "none" {
@@ -337,7 +337,7 @@ fn the_file_gets_the_posts_extension_and_line_ending() {
     assert!(
         !lf.contains('\r')
             && !lf.ends_with('\n')
-            && lf.starts_with("(Summary, written by PutiaCNC)")
+            && lf.starts_with("(Summary, written by PatioCNC)")
     );
     // stdout: the same text with a newline for the terminal
     let o = run(&[&project("two_ops_toolchange")], &t);
@@ -462,7 +462,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(String::from_utf8_lossy(&o.stdout)
         .into_owned()
-        .starts_with("N10 (PutiaCNC - test program)"));
+        .starts_with("N10 (PatioCNC - test program)"));
     assert!(
         stderr(&o).contains("property line_numbers = false, the machine's: true"),
         "{}",
@@ -551,7 +551,7 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     assert!(
         fs::read_to_string(t.join("job.nc"))
             .unwrap()
-            .contains("(PutiaCNC - Shop B)"),
+            .contains("(PatioCNC - Shop B)"),
         "the project's copy is used"
     );
     // An installed built-in can retain exactly the files in the project's local copy: that is still a different selected post.

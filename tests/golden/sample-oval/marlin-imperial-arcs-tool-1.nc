@@ -1,4 +1,4 @@
-; Summary, written by PutiaCNC
+; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
@@ -11,7 +11,7 @@
 ; Cutting:                Down to Z -0.0945 in. 423.3 in of cutting, about 8 min 22 s in all.
 ; End:                    Lifts to Z 0.1969 in, goes to X0 Y0.
 ; File 1 of 3: 60 V-bit 1/4in operation 1
-; PutiaCNC - Marlin (no spindle control)
+; PatioCNC - Marlin (no spindle control)
 ; Stock 10.2362 x 6.6929 x 0.5906 in; XY0 = lower-left corner of stock, Z0 = top surface
 G20 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file

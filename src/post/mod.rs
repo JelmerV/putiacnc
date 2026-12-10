@@ -470,7 +470,7 @@ pub fn test_program(caps: &Caps) -> Program {
         kind,
     };
     let mut ev = vec![
-        c("PutiaCNC - test program", CommentKind::Info),
+        c("PatioCNC - test program", CommentKind::Info),
         c(
             "Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface",
             CommentKind::Info,

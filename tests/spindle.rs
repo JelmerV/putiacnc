@@ -148,6 +148,6 @@ fn grblhal_and_fluidnc_write_what_grbl_writes_under_their_own_name() {
         assert_eq!(l.len(), grbl.len());
         let diff: Vec<_> = l.iter().zip(&grbl).filter(|(a, b)| a != b).collect();
         assert_eq!(diff.len(), 1, "{diff:?}");
-        assert_eq!(diff[0].0, &format!("(PutiaCNC - {name})"));
+        assert_eq!(diff[0].0, &format!("(PatioCNC - {name})"));
     }
 }
