@@ -1,0 +1,468 @@
+//! Characterization of shape ids, the shared id space of shapes, Parts and instances, and the ids expansion makes, pinned
+//! before the typed-id refactor (R2.1): the counter's high-water mark across save and load, the exact ids `normalize` hands out
+//! on collisions between collections, the provenance and determinism of `expand`, and that expansion allocates nothing.
+//!
+//! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
+//! `// characterization: current behaviour, see ...` comment.
+use putiacnc_core::document::Document;
+use putiacnc_core::expand::{self, ShapeRef};
+use putiacnc_core::history::Scope;
+use putiacnc_core::ids::{self, EXPANDED_ID};
+use putiacnc_core::model::{
+    GridArray, LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ProjectFile, TabPt,
+};
+use putiacnc_core::opkind::OpKind;
+use putiacnc_core::{load_project, save_project, shapes};
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+fn fixture(name: &str) -> ProjectFile {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name);
+    load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+fn round_trip(f: &ProjectFile) -> ProjectFile {
+    load_project(&save_project(f).unwrap()).unwrap()
+}
+
+fn rect_at(x: f64) -> LoopData {
+    shapes::new_rect([x, 0.0], [x + 10.0, 10.0], 0.0, 0)
+}
+
+#[test]
+fn the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused() {
+    let mut doc = Document::new(shapes::blank_project(), String::new());
+    doc.edit(None, |d| {
+        shapes::with_fresh_ids(d, |d| {
+            d.loops.extend([rect_at(0.0), rect_at(20.0), rect_at(40.0)])
+        })
+    });
+    let ids: Vec<u64> = doc.data().loops.iter().map(|l| l.id).collect();
+    assert_eq!(ids, vec![1, 2, 3]);
+    let gone: BTreeSet<u64> = [2, 3].into_iter().collect();
+    doc.edit(None, |d| shapes::delete_shapes(d, &gone));
+    assert_eq!(
+        doc.data().sid,
+        3,
+        "deleting shapes does not lower the counter"
+    );
+    let back = round_trip(doc.file());
+    assert_eq!(
+        back.data.sid, 3,
+        "the counter is saved and read back above the largest id left"
+    );
+    let mut d = back.data;
+    assert_eq!(
+        ids::fresh(&mut d),
+        4,
+        "a deleted shape's id is never handed out again, even after a reload"
+    );
+}
+
+#[test]
+fn undo_keeps_the_counter_and_a_reopened_document_has_no_history() {
+    let mut doc = Document::new(shapes::blank_project(), String::new());
+    doc.edit(None, |d| {
+        shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(0.0)))
+    });
+    doc.edit(None, |d| {
+        shapes::with_fresh_ids(d, |d| d.loops.push(rect_at(20.0)))
+    });
+    assert_eq!(doc.data().sid, 2);
+    doc.undo(Scope::All).unwrap();
+    doc.undo(Scope::All).unwrap();
+    assert!(doc.data().loops.is_empty());
+    assert_eq!(doc.data().sid, 2, "undo keeps the counter");
+    let v = serde_json::to_value(doc.file()).unwrap();
+    assert_eq!(
+        v["data"]["sid"],
+        serde_json::json!(2),
+        "and it is saved with no shape left"
+    );
+    // a reloaded document starts with no history
+    let reopened = Document::new(round_trip(doc.file()), "x".into());
+    assert!(!reopened.history().can_undo(Scope::All));
+    assert_eq!(reopened.data().sid, 2);
+}
+
+/// Shapes, a Part, its shapes and an instance that all claim id 5, the Part placed by the instance.
+fn colliding_project() -> ProjectFile {
+    let mut f = shapes::blank_project();
+    let d = &mut f.data;
+    let mut top = rect_at(0.0);
+    top.id = 5;
+    let mut inner = rect_at(0.0);
+    inner.id = 5;
+    d.loops.push(top);
+    d.parts.push(PartDef {
+        id: 5,
+        name: "P".into(),
+        loops: vec![inner],
+        ..PartDef::default()
+    });
+    d.instances.push(PartInstance {
+        id: 5,
+        part: 5,
+        x: 50.0,
+        y: 50.0,
+        ..PartInstance::default()
+    });
+    d.sid = 5;
+    f
+}
+
+#[test]
+fn colliding_ids_across_collections_are_renumbered_in_slot_order() {
+    let mut d = colliding_project().data;
+    ids::normalize(&mut d);
+    // slot order: top-level shapes, then each Part's id and its shapes, then the instances; the first keeps the id and the
+    // others take the next free ids above the largest id in use (and above `sid`)
+    assert_eq!(d.loops[0].id, 5);
+    assert_eq!(d.parts[0].id, 6);
+    assert_eq!(d.parts[0].loops[0].id, 7);
+    assert_eq!(d.instances[0].id, 8);
+    assert_eq!(d.sid, 8);
+    // characterization: current behaviour, see `ids::normalize`, which renumbers id slots only: the instance still names
+    // Part 5, which is now the top-level shape's id, not a Part.
+    assert_eq!(d.instances[0].part, 5);
+}
+
+#[test]
+fn loading_a_part_whose_id_collides_with_a_shape_loses_the_part_and_its_instance() {
+    let back = round_trip(&colliding_project());
+    let d = &back.data;
+    // characterization: current behaviour, see `load_project` (`ids::normalize`, then `shapes::repair_refs` ->
+    // `parts::repair_refs`): the Part is renumbered to 6, its instance still names 5, so the instance is dropped as naming
+    // no Part and the Part as placed by no instance. The design is lost without a message.
+    assert_eq!(d.loops.len(), 1);
+    assert_eq!(d.loops[0].id, 5);
+    assert!(d.parts.is_empty(), "{:?}", d.parts);
+    assert!(d.instances.is_empty(), "{:?}", d.instances);
+    assert_eq!(
+        d.sid, 8,
+        "the counter keeps the ids handed out to the slots that went"
+    );
+}
+
+#[test]
+fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
+    let mut f = shapes::blank_project();
+    let tool = f.data.tools[0].id.clone();
+    let mut a = rect_at(0.0);
+    let mut b = rect_at(20.0);
+    a.id = 7;
+    b.id = 7;
+    a.ops = vec![1];
+    b.ops = vec![1];
+    f.data.loops = vec![a, b];
+    let mut p = shapes::default_op_params(&tool);
+    p.tab_pts = Some(vec![TabPt {
+        s: 7,
+        u: 0.5,
+        v: 0.0,
+    }]);
+    f.data.ops.push(putiacnc_core::model::Operation {
+        id: 1,
+        name: String::new(),
+        p,
+    });
+    let d = round_trip(&f).data;
+    assert_eq!(d.loops[0].id, 7);
+    assert_eq!(d.loops[1].id, 8);
+    assert_eq!(
+        d.ops[0].p.tab_pts.as_deref(),
+        Some(
+            &[TabPt {
+                s: 7,
+                u: 0.5,
+                v: 0.0
+            }][..]
+        )
+    );
+}
+
+#[test]
+fn a_part_tab_on_a_renumbered_part_shape_is_dropped() {
+    let mut f = shapes::blank_project();
+    let tool = f.data.tools[0].id.clone();
+    f.data.ops.push(putiacnc_core::model::Operation {
+        id: 1,
+        name: String::new(),
+        p: shapes::default_op_params(&tool),
+    });
+    let mut a = rect_at(0.0);
+    let mut b = rect_at(20.0);
+    a.id = 2;
+    b.id = 2;
+    b.ops = vec![1];
+    f.data.loops.push(a);
+    f.data.parts.push(PartDef {
+        id: 3,
+        name: "P".into(),
+        loops: vec![b],
+        tabs: vec![PartTabPt {
+            op: 1,
+            s: 2,
+            x: 0.0,
+            y: 0.0,
+        }],
+        ..PartDef::default()
+    });
+    f.data.instances.push(PartInstance {
+        id: 4,
+        part: 3,
+        ..PartInstance::default()
+    });
+    let d = round_trip(&f).data;
+    assert_eq!(
+        d.parts[0].loops[0].id, 5,
+        "the Part shape that repeats a top-level id is renumbered"
+    );
+    // characterization: current behaviour, see `parts::repair_refs`: the Part tab still names id 2, which is now a top-level
+    // shape, so it is dropped as naming no shape of the Part.
+    assert!(d.parts[0].tabs.is_empty());
+}
+
+#[test]
+fn the_shared_id_space_counts_shapes_parts_part_shapes_and_instances() {
+    let d = fixture("parts.project.json").data;
+    let all = ids::all_ids(&d);
+    let expect: HashSet<u64> = [1, 2, 3, 4, 5, 6, 7, 8].into_iter().collect();
+    assert_eq!(all, expect, "Part 5, its shapes 1..4 and instances 6..8");
+    assert_eq!(d.sid, 8);
+    let mut d = d;
+    assert_eq!(ids::fresh(&mut d), 9);
+    assert_eq!(d.sid, 9);
+}
+
+#[test]
+fn expanded_ids_are_a_fixed_hash_of_where_the_shape_came_from() {
+    // pinned values: the per-operation cache keys and the selection of synthetic shapes rely on these never changing
+    assert_eq!(
+        expand::expanded_id(0, 0, 0, 0, 0),
+        13_895_467_478_717_717_573
+    );
+    assert_eq!(
+        expand::expanded_id(6, 0, 0, 0, 1),
+        16_475_228_942_389_861_602
+    );
+    assert_eq!(
+        expand::expanded_id(0, 1, 0, 1, 3),
+        12_211_167_305_144_761_894
+    );
+    assert_eq!(
+        expand::expanded_id(7, -1, 2, 3, 4),
+        10_559_330_468_709_463_647
+    );
+    for id in [
+        expand::expanded_id(0, 0, 0, 0, 0),
+        expand::expanded_id(u64::MAX, i64::MIN, u32::MAX, u32::MAX, u64::MAX),
+    ] {
+        assert!(id >= EXPANDED_ID);
+    }
+}
+
+/// A project with every source of synthetic shapes: the parts fixture (a Part placed three times, one instance in a live
+/// array) plus a top-level shape that is an original of a second live array.
+fn busy_project() -> ProjectData {
+    let mut d = fixture("parts.project.json").data;
+    let mut l = shapes::new_circle([20.0, 120.0], 4.0, 0);
+    l.ops = vec![1];
+    l.arr = Some(2);
+    d.loops.push(l);
+    d.arrays.push(GridArray {
+        id: 2,
+        cols: 3,
+        rows: 1,
+        sx: 15.0,
+        sy: 0.0,
+        ..GridArray::default()
+    });
+    ids::normalize(&mut d);
+    d
+}
+
+#[test]
+fn expansion_provenance_maps_every_synthetic_shape_back_to_its_source() {
+    let d = busy_project();
+    let e = expand::for_cutting(&d);
+    let x = e.as_ref();
+    assert_eq!(e.provenance.len(), x.loops.len());
+    let part_shapes: HashSet<u64> = d
+        .parts
+        .iter()
+        .flat_map(|p| p.loops.iter().map(|l| l.id))
+        .collect();
+    let top: HashSet<u64> = d.loops.iter().map(|l| l.id).collect();
+    let insts: HashSet<u64> = d.instances.iter().map(|i| i.id).collect();
+    let arrays: HashSet<i64> = d.arrays.iter().map(|g| g.id).collect();
+    let (mut own, mut copies, mut placed) = (0, 0, 0);
+    for (l, r) in x.loops.iter().zip(&e.provenance) {
+        if l.id < EXPANDED_ID {
+            // a shape of the drawing itself keeps its id and points at itself
+            assert_eq!(
+                *r,
+                ShapeRef {
+                    shape: l.id,
+                    instance: None,
+                    cell: None,
+                    skipped: false
+                }
+            );
+            own += 1;
+            continue;
+        }
+        match r.instance {
+            Some(i) => {
+                assert!(insts.contains(&i), "{r:?}");
+                assert!(part_shapes.contains(&r.shape), "{r:?}");
+                let (arr, col, row) = r.cell.unwrap_or((0, 0, 0));
+                // the hash input; a collision would move the id on, which these few shapes do not hit
+                assert_eq!(
+                    l.id,
+                    expand::expanded_id(i, arr, col, row, r.shape),
+                    "{r:?}"
+                );
+                placed += 1;
+            }
+            None => {
+                let (arr, col, row) = r
+                    .cell
+                    .unwrap_or_else(|| panic!("an array copy has its cell: {r:?}"));
+                assert!(arrays.contains(&arr) && top.contains(&r.shape), "{r:?}");
+                assert_eq!(
+                    l.id,
+                    expand::expanded_id(0, arr, col, row, r.shape),
+                    "{r:?}"
+                );
+                copies += 1;
+            }
+        }
+    }
+    // 1 own shape (the array original); 2 copies of it; 3 instances + 1 array copy of the first, 4 shapes each
+    assert_eq!((own, copies, placed), (1, 2, 16));
+    let unique: HashSet<u64> = x.loops.iter().map(|l| l.id).collect();
+    assert_eq!(
+        unique.len(),
+        x.loops.len(),
+        "every id of the expansion is unique"
+    );
+}
+
+#[test]
+fn expansion_is_deterministic_and_display_uses_the_cutting_ids() {
+    let d = busy_project();
+    let a = expand::for_cutting(&d);
+    let d2 = d.clone();
+    let b = expand::for_cutting(&d2);
+    assert_eq!(a.as_ref(), b.as_ref());
+    assert_eq!(a.provenance, b.provenance);
+    assert_eq!(
+        expand::cutting(&d).as_ref(),
+        a.as_ref(),
+        "the provenance-free entry point makes the same project"
+    );
+    let shown = expand::for_display(&d);
+    let key = |r: &ShapeRef| (r.shape, r.instance, r.cell);
+    let by_ref: HashMap<_, u64> = a
+        .provenance
+        .iter()
+        .map(key)
+        .zip(a.as_ref().loops.iter().map(|l| l.id))
+        .collect();
+    assert!(!shown.shapes.is_empty());
+    for (l, r) in shown.shapes.iter().zip(&shown.refs) {
+        assert_eq!(
+            by_ref.get(&key(r)),
+            Some(&l.id),
+            "the canvas and the generator give {r:?} the same id"
+        );
+    }
+}
+
+#[test]
+fn expansion_allocates_no_id_and_leaves_the_project_alone() {
+    let d = busy_project();
+    let before = d.clone();
+    let e = expand::for_cutting(&d);
+    let _ = expand::for_display(&d);
+    assert_eq!(d, before, "expansion reads the project only");
+    assert_eq!(
+        e.as_ref().sid,
+        d.sid,
+        "the expansion's copy carries the counter unchanged"
+    );
+    assert!(
+        e.as_ref()
+            .loops
+            .iter()
+            .filter(|l| l.id >= EXPANDED_ID)
+            .count()
+            > 0
+    );
+    // a document edit after an expansion hands out the next id as if no expansion had happened
+    let mut doc = Document::new(
+        ProjectFile {
+            data: d.clone(),
+            ..shapes::blank_project()
+        },
+        String::new(),
+    );
+    let _ = expand::for_cutting(doc.data());
+    doc.edit(None, |p| {
+        shapes::with_fresh_ids(p, |p| p.loops.push(rect_at(200.0)))
+    });
+    assert_eq!(doc.data().loops.last().map(|l| l.id), Some(d.sid + 1));
+}
+
+#[test]
+fn a_reserved_id_selected_from_the_canvas_selects_nothing_in_the_document() {
+    let d = busy_project();
+    let e = expand::for_cutting(&d);
+    let synthetic = e
+        .as_ref()
+        .loops
+        .iter()
+        .find(|l| l.id >= EXPANDED_ID)
+        .unwrap()
+        .id;
+    let sel: BTreeSet<u64> = [synthetic].into_iter().collect();
+    assert!(ids::positions(&d, &sel).is_empty());
+    let mut doc = Document::new(
+        ProjectFile {
+            data: d,
+            ..shapes::blank_project()
+        },
+        String::new(),
+    );
+    doc.set_selection(sel);
+    // an undo step prunes the selection to ids that exist in the project; the synthetic one is not one of them
+    doc.edit(None, |p| p.stock.w += 1.0);
+    doc.undo(Scope::All).unwrap();
+    assert!(doc.selection().is_empty());
+}
+
+#[test]
+fn add_operation_on_a_part_shape_links_the_part_shape_not_a_synthetic_one() {
+    let mut d = fixture("parts.project.json").data;
+    let shape = d.parts[0].loops[1].id;
+    let sel: BTreeSet<u64> = [shape].into_iter().collect();
+    shapes::add_operation(&mut d, &sel, OpKind::Pocket);
+    let id = d.oid;
+    assert!(d.parts[0].loops[1].uses_operation(id));
+    let e = expand::for_cutting(&d);
+    let cut: Vec<&ShapeRef> = e
+        .provenance
+        .iter()
+        .zip(&e.as_ref().loops)
+        .filter(|(_, l)| l.uses_operation(id))
+        .map(|(r, _)| r)
+        .collect();
+    assert_eq!(
+        cut.len(),
+        4,
+        "the three instances and the array copy of the first each cut it"
+    );
+    assert!(cut.iter().all(|r| r.shape == shape));
+}
