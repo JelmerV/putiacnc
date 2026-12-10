@@ -6,9 +6,9 @@
 //!   memoised by `(prep_key, plan_key, from)`, `from` being the tool's exact start position.
 //! - [`fingerprint`]: both together, the public [`OpKey`] of [`op_key`] and [`op_keys`]. `stale::stale_ops` compares fingerprints, so
 //!   the UI's "updating" marks agree with what the cache recomputes.
-use crate::model::{Machine, ProjectData, Units};
 use super::input::{OpEnv, OpInput, PlanEnv};
 use super::strategy::{Planned, Prepared};
+use crate::model::{Machine, ProjectData, Units};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::Hasher;
@@ -34,7 +34,10 @@ struct DualHashWriter {
 
 impl DualHashWriter {
     fn new() -> Self {
-        Self { sip: DefaultHasher::new(), fnv: 0xcbf2_9ce4_8422_2325 }
+        Self {
+            sip: DefaultHasher::new(),
+            fnv: 0xcbf2_9ce4_8422_2325,
+        }
     }
 
     fn feed(&mut self, bytes: &[u8]) {
@@ -57,7 +60,9 @@ impl Write for DualHashWriter {
         self.feed(buf);
         Ok(buf.len())
     }
-    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
@@ -72,7 +77,13 @@ fn write_json<T: serde::Serialize>(w: &mut DualHashWriter, val: &T) {
 pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> OpKey {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
-    match super::input::resolve(data, OpEnv::of(data, machine), &PlanEnv::of(data, machine), k, units) {
+    match super::input::resolve(
+        data,
+        OpEnv::of(data, machine),
+        &PlanEnv::of(data, machine),
+        k,
+        units,
+    ) {
         Some(input) => fingerprint(&input),
         None => missing(k),
     }
@@ -82,7 +93,15 @@ pub fn op_key(data: &ProjectData, machine: &Machine, k: usize, units: Units) -> 
 pub fn op_keys(data: &ProjectData, machine: &Machine, units: Units) -> Vec<OpKey> {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
-    super::input::resolve_all(data, OpEnv::of(data, machine), &PlanEnv::of(data, machine), units).iter().map(fingerprint).collect()
+    super::input::resolve_all(
+        data,
+        OpEnv::of(data, machine),
+        &PlanEnv::of(data, machine),
+        units,
+    )
+    .iter()
+    .map(fingerprint)
+    .collect()
 }
 
 fn missing(k: usize) -> OpKey {
@@ -136,7 +155,12 @@ struct LruMap<K, V> {
 
 impl<K: Eq + std::hash::Hash + Copy, V: Clone> LruMap<K, V> {
     fn new(max_bytes: usize) -> Self {
-        Self { entries: HashMap::new(), tick: 0, bytes: 0, max_bytes }
+        Self {
+            entries: HashMap::new(),
+            tick: 0,
+            bytes: 0,
+            max_bytes,
+        }
     }
 
     fn get(&mut self, key: &K) -> Option<V> {
@@ -154,7 +178,9 @@ impl<K: Eq + std::hash::Hash + Copy, V: Clone> LruMap<K, V> {
             self.bytes = self.bytes.saturating_sub(old_bytes);
         }
         while self.bytes + bytes > self.max_bytes {
-            let Some((&oldest, _)) = self.entries.iter().min_by_key(|(_, (t, _, _))| *t) else { break };
+            let Some((&oldest, _)) = self.entries.iter().min_by_key(|(_, (t, _, _))| *t) else {
+                break;
+            };
             if let Some((_, b, _)) = self.entries.remove(&oldest) {
                 self.bytes = self.bytes.saturating_sub(b);
             }
@@ -202,7 +228,9 @@ struct CacheInner {
 pub struct Cache(Arc<CacheInner>);
 
 impl Default for Cache {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 fn env_no_cache() -> bool {
@@ -250,7 +278,9 @@ impl Cache {
         }))
     }
 
-    pub fn is_enabled(&self) -> bool { self.0.enabled }
+    pub fn is_enabled(&self) -> bool {
+        self.0.enabled
+    }
 
     pub fn clear(&self) {
         if let Ok(mut s) = self.0.state.lock() {
@@ -268,8 +298,18 @@ impl Cache {
     }
 
     pub fn stats(&self) -> CacheStats {
-        let (prep_entries, prep_bytes, plan_entries, plan_bytes) = self.0.state.lock()
-            .map(|s| (s.prep.entries.len(), s.prep.bytes, s.plan.entries.len(), s.plan.bytes))
+        let (prep_entries, prep_bytes, plan_entries, plan_bytes) = self
+            .0
+            .state
+            .lock()
+            .map(|s| {
+                (
+                    s.prep.entries.len(),
+                    s.prep.bytes,
+                    s.plan.entries.len(),
+                    s.plan.bytes,
+                )
+            })
             .unwrap_or((0, 0, 0, 0));
         CacheStats {
             prepare_hits: self.0.prepare_hits.load(Ordering::Relaxed),
@@ -284,7 +324,9 @@ impl Cache {
     }
 
     pub(super) fn get_prep(&self, key: OpKey) -> Option<Arc<Prepared>> {
-        if !self.0.enabled { return None; }
+        if !self.0.enabled {
+            return None;
+        }
         let hit = self.0.state.lock().ok()?.prep.get(&key);
         if hit.is_some() {
             self.0.prepare_hits.fetch_add(1, Ordering::Relaxed);
@@ -297,15 +339,30 @@ impl Cache {
     }
 
     pub(super) fn insert_prep(&self, key: OpKey, prep: Arc<Prepared>) {
-        if !self.0.enabled { return; }
+        if !self.0.enabled {
+            return;
+        }
         if let Ok(mut s) = self.0.state.lock() {
             s.prep.insert(key, prep.bytes, prep);
         }
     }
 
-    pub(super) fn get_plan(&self, key: OpKey, plan_key: OpKey, from: [f64; 3]) -> Option<Arc<Planned>> {
-        if !self.0.enabled { return None; }
-        let hit = self.0.state.lock().ok()?.plan.get(&(key, plan_key, from_bits(from)));
+    pub(super) fn get_plan(
+        &self,
+        key: OpKey,
+        plan_key: OpKey,
+        from: [f64; 3],
+    ) -> Option<Arc<Planned>> {
+        if !self.0.enabled {
+            return None;
+        }
+        let hit = self
+            .0
+            .state
+            .lock()
+            .ok()?
+            .plan
+            .get(&(key, plan_key, from_bits(from)));
         if hit.is_some() {
             self.0.plan_hits.fetch_add(1, Ordering::Relaxed);
         }
@@ -316,11 +373,20 @@ impl Cache {
         self.0.plan_runs.fetch_add(1, Ordering::Relaxed);
     }
 
-    pub(super) fn insert_plan(&self, key: OpKey, plan_key: OpKey, from: [f64; 3], planned: Arc<Planned>) {
-        if !self.0.enabled || !planned.produced { return; }
+    pub(super) fn insert_plan(
+        &self,
+        key: OpKey,
+        plan_key: OpKey,
+        from: [f64; 3],
+        planned: Arc<Planned>,
+    ) {
+        if !self.0.enabled || !planned.produced {
+            return;
+        }
         let bytes = planned.estimated_bytes();
         if let Ok(mut s) = self.0.state.lock() {
-            s.plan.insert((key, plan_key, from_bits(from)), bytes, planned);
+            s.plan
+                .insert((key, plan_key, from_bits(from)), bytes, planned);
         }
     }
 }
@@ -328,8 +394,8 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::opkind::OpKind;
     use crate::model::{GridArray, Operation, TabPt};
+    use crate::opkind::OpKind;
 
     #[test]
     fn lru_evicts_least_recently_used_and_respects_budget() {
@@ -352,12 +418,22 @@ mod tests {
     /// A profile operation on a 10 x 4 rectangle at (10, 10) (shape id 1), plus an unrelated shape (id 2).
     fn tab_project(tabs: Option<Vec<TabPt>>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
-        let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let tool = d
+            .tools
+            .iter()
+            .find(|t| t.shape == "flat")
+            .unwrap()
+            .id
+            .clone();
         let mut p = crate::shapes::default_op_params(&tool);
         p.kind = OpKind::Outside;
         p.tabs = true;
         p.tab_pts = tabs;
-        d.ops.push(Operation { name: String::new(), id: 1, p });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 1,
+            p,
+        });
         let mut cut = crate::shapes::new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 1);
         cut.id = 1;
         d.loops.push(cut);
@@ -367,9 +443,13 @@ mod tests {
         d
     }
 
-    fn tab(u: f64, v: f64) -> TabPt { TabPt { s: 1, u, v } }
+    fn tab(u: f64, v: f64) -> TabPt {
+        TabPt { s: 1, u, v }
+    }
 
-    fn key(d: &ProjectData) -> OpKey { op_key(d, &Machine::default(), 0, Units::Metric) }
+    fn key(d: &ProjectData) -> OpKey {
+        op_key(d, &Machine::default(), 0, Units::Metric)
+    }
 
     #[test]
     fn op_key_is_id_and_order_invariant_with_manual_tabs() {
@@ -393,7 +473,12 @@ mod tests {
         // an unrelated live array, and its copy count
         let mut arrayed = base.clone();
         arrayed.loops[1].arr = Some(1);
-        arrayed.arrays.push(GridArray { id: 1, cols: 3, rows: 2, ..GridArray::default() });
+        arrayed.arrays.push(GridArray {
+            id: 1,
+            cols: 3,
+            rows: 2,
+            ..GridArray::default()
+        });
         assert_eq!(key(&arrayed), k, "an unrelated live array");
         arrayed.arrays[0].cols = 5;
         arrayed.arrays[0].rows = 4;
@@ -428,7 +513,11 @@ mod tests {
     fn op_key_tells_none_from_empty_manual_tabs() {
         let auto = tab_project(None);
         let empty = tab_project(Some(vec![]));
-        assert_ne!(key(&auto), key(&empty), "None (auto) differs from Some(vec![]) (manual, none placed)");
+        assert_ne!(
+            key(&auto),
+            key(&empty),
+            "None (auto) differs from Some(vec![]) (manual, none placed)"
+        );
     }
 
     /// Two profile operations: one on shape 1 (at x=10..20), one on shape 2 (at x=40..50) with manual tabs.
@@ -439,19 +528,52 @@ mod tests {
         let mut d = crate::shapes::blank_project().data;
         d.stock.w = 200.0;
         d.stock.h = 150.0;
-        let tool = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
+        let tool = d
+            .tools
+            .iter()
+            .find(|t| t.shape == "flat")
+            .unwrap()
+            .id
+            .clone();
         let mut p_plain = crate::shapes::default_op_params(&tool);
         p_plain.kind = OpKind::Outside;
         let mut p_tabs = crate::shapes::default_op_params(&tool);
         p_tabs.kind = OpKind::Outside;
         p_tabs.tabs = true;
-        p_tabs.tab_pts = Some(vec![TabPt { s: 2, u: 0.5, v: 0.0 }, TabPt { s: 2, u: 0.5, v: 1.0 }]);
+        p_tabs.tab_pts = Some(vec![
+            TabPt {
+                s: 2,
+                u: 0.5,
+                v: 0.0,
+            },
+            TabPt {
+                s: 2,
+                u: 0.5,
+                v: 1.0,
+            },
+        ]);
         if tabs_first {
-            d.ops.push(Operation { name: String::new(), id: 2, p: p_tabs });
-            d.ops.push(Operation { name: String::new(), id: 1, p: p_plain });
+            d.ops.push(Operation {
+                name: String::new(),
+                id: 2,
+                p: p_tabs,
+            });
+            d.ops.push(Operation {
+                name: String::new(),
+                id: 1,
+                p: p_plain,
+            });
         } else {
-            d.ops.push(Operation { name: String::new(), id: 1, p: p_plain });
-            d.ops.push(Operation { name: String::new(), id: 2, p: p_tabs });
+            d.ops.push(Operation {
+                name: String::new(),
+                id: 1,
+                p: p_plain,
+            });
+            d.ops.push(Operation {
+                name: String::new(),
+                id: 2,
+                p: p_tabs,
+            });
         }
         let mut s1 = crate::shapes::new_rect([10.0, 10.0], [20.0, 20.0], 0.0, 1);
         s1.id = 1;
@@ -472,7 +594,15 @@ mod tests {
             // 1. Plain shapes: adding, reordering, or deleting shapes of the other op keeps the manual-tab op cached.
             let mut base = two_op_manual_tab_project(tabs_first);
             let cache = Cache::new();
-            generate_cached_with(&base, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &base,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
 
             let mut added = base.clone();
             let mut extra = crate::shapes::new_rect([10.0, 30.0], [20.0, 40.0], 0.0, 1);
@@ -484,11 +614,25 @@ mod tests {
                 op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
             );
             cache.reset_counts();
-            generate_cached_with(&added, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &added,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
             let s = cache.stats();
-            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after adding other op's shape: {s:?}");
+            assert!(
+                s.prepare_hits >= 1,
+                "manual-tab op should hit prepare cache after adding other op's shape: {s:?}"
+            );
             if tabs_first {
-                assert!(s.plan_hits >= 1, "manual-tab op should also hit plan cache when its `from` is unchanged: {s:?}");
+                assert!(
+                    s.plan_hits >= 1,
+                    "manual-tab op should also hit plan cache when its `from` is unchanged: {s:?}"
+                );
             }
 
             let mut reordered = added.clone();
@@ -498,11 +642,25 @@ mod tests {
                 op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
             );
             cache.reset_counts();
-            generate_cached_with(&reordered, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &reordered,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
             let s = cache.stats();
-            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after reordering shapes: {s:?}");
+            assert!(
+                s.prepare_hits >= 1,
+                "manual-tab op should hit prepare cache after reordering shapes: {s:?}"
+            );
             if tabs_first {
-                assert!(s.plan_hits >= 1, "manual-tab op should hit plan cache after reordering shapes: {s:?}");
+                assert!(
+                    s.plan_hits >= 1,
+                    "manual-tab op should hit plan cache after reordering shapes: {s:?}"
+                );
             }
 
             let mut deleted = added.clone();
@@ -512,35 +670,95 @@ mod tests {
                 op_key(&base, &Machine::default(), tab_op_idx, Units::Metric)
             );
             cache.reset_counts();
-            generate_cached_with(&deleted, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &deleted,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
             let s = cache.stats();
-            assert!(s.prepare_hits >= 1, "manual-tab op should hit prepare cache after deleting other op's shape: {s:?}");
+            assert!(
+                s.prepare_hits >= 1,
+                "manual-tab op should hit prepare cache after deleting other op's shape: {s:?}"
+            );
             if tabs_first {
-                assert!(s.plan_hits >= 1, "manual-tab op should hit plan cache after deleting other op's shape: {s:?}");
+                assert!(
+                    s.plan_hits >= 1,
+                    "manual-tab op should hit plan cache after deleting other op's shape: {s:?}"
+                );
             }
 
             // 2. Live arrays: growing live array 1's copy count keeps the manual-tab op on live array 2 cached.
             base.loops[0].arr = Some(1);
             base.loops[1].arr = Some(2);
-            base.arrays.push(GridArray { id: 1, cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..GridArray::default() });
-            base.arrays.push(GridArray { id: 2, cols: 2, rows: 1, sx: 5.0, sy: 5.0, ..GridArray::default() });
+            base.arrays.push(GridArray {
+                id: 1,
+                cols: 2,
+                rows: 1,
+                sx: 5.0,
+                sy: 5.0,
+                ..GridArray::default()
+            });
+            base.arrays.push(GridArray {
+                id: 2,
+                cols: 2,
+                rows: 1,
+                sx: 5.0,
+                sy: 5.0,
+                ..GridArray::default()
+            });
             let cache = Cache::new();
-            generate_cached_with(&base, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &base,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
 
             let mut grown = base.clone();
             grown.arrays[0].cols = 3;
             grown.arrays[0].rows = 2;
             assert_eq!(
-                op_key(&crate::expand::cutting(&grown), &Machine::default(), tab_op_idx, Units::Metric),
-                op_key(&crate::expand::cutting(&base), &Machine::default(), tab_op_idx, Units::Metric),
+                op_key(
+                    &crate::expand::cutting(&grown),
+                    &Machine::default(),
+                    tab_op_idx,
+                    Units::Metric
+                ),
+                op_key(
+                    &crate::expand::cutting(&base),
+                    &Machine::default(),
+                    tab_op_idx,
+                    Units::Metric
+                ),
                 "changing live array 1's copy count must not change manual-tab op's key"
             );
             cache.reset_counts();
-            generate_cached_with(&grown, Units::Metric, &*post, &props, &cache, &Cancel::never()).unwrap();
+            generate_cached_with(
+                &grown,
+                Units::Metric,
+                &*post,
+                &props,
+                &cache,
+                &Cancel::never(),
+            )
+            .unwrap();
             let s = cache.stats();
-            assert!(s.prepare_hits >= 1, "manual-tab op on live array 2 should hit prepare cache when array 1 grows: {s:?}");
+            assert!(
+                s.prepare_hits >= 1,
+                "manual-tab op on live array 2 should hit prepare cache when array 1 grows: {s:?}"
+            );
             if tabs_first {
-                assert!(s.plan_hits >= 1, "manual-tab op on live array 2 should hit plan cache when array 1 grows: {s:?}");
+                assert!(
+                    s.plan_hits >= 1,
+                    "manual-tab op on live array 2 should hit plan cache when array 1 grows: {s:?}"
+                );
             }
         }
     }
@@ -548,16 +766,36 @@ mod tests {
     /// A V-carve with a flat clearing tool (op 0) and a pocket (op 1) on their own shapes, plus a shape no operation uses.
     fn input_project() -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
-        let flat = d.tools.iter().find(|t| t.shape == "flat").unwrap().id.clone();
-        let vbit = d.tools.iter().find(|t| t.shape == "vbit").unwrap().id.clone();
+        let flat = d
+            .tools
+            .iter()
+            .find(|t| t.shape == "flat")
+            .unwrap()
+            .id
+            .clone();
+        let vbit = d
+            .tools
+            .iter()
+            .find(|t| t.shape == "vbit")
+            .unwrap()
+            .id
+            .clone();
         let mut v = crate::shapes::default_op_params(&vbit);
         v.kind = OpKind::VCarve;
         v.flat = Some(2.0);
         v.tool2 = Some(flat.clone());
-        d.ops.push(Operation { name: String::new(), id: 1, p: v });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 1,
+            p: v,
+        });
         let mut p = crate::shapes::default_op_params(&flat);
         p.kind = OpKind::Pocket;
-        d.ops.push(Operation { name: String::new(), id: 2, p });
+        d.ops.push(Operation {
+            name: String::new(),
+            id: 2,
+            p,
+        });
         for (id, op, x) in [(1, 1, 10.0), (2, 2, 40.0), (3, 0, 80.0)] {
             let mut l = crate::shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, op);
             l.id = id;
@@ -566,7 +804,11 @@ mod tests {
         d
     }
 
-    fn keys(d: &ProjectData) -> Vec<OpKey> { (0..d.ops.len()).map(|k| op_key(d, &Machine::default(), k, Units::Metric)).collect() }
+    fn keys(d: &ProjectData) -> Vec<OpKey> {
+        (0..d.ops.len())
+            .map(|k| op_key(d, &Machine::default(), k, Units::Metric))
+            .collect()
+    }
 
     #[test]
     fn op_keys_resolves_the_same_keys_as_op_key() {
@@ -574,9 +816,23 @@ mod tests {
         assert_eq!(op_keys(&d, &Machine::default(), Units::Metric), keys(&d));
         let mut arrayed = d.clone();
         arrayed.loops[0].arr = Some(1);
-        arrayed.arrays.push(GridArray { id: 1, cols: 3, rows: 2, sx: 5.0, sy: 5.0, ..GridArray::default() });
-        assert_eq!(op_keys(&arrayed, &Machine::default(), Units::Metric), keys(&arrayed));
-        assert_ne!(keys(&arrayed)[0], keys(&d)[0], "the array's copies are the V-carve's shapes");
+        arrayed.arrays.push(GridArray {
+            id: 1,
+            cols: 3,
+            rows: 2,
+            sx: 5.0,
+            sy: 5.0,
+            ..GridArray::default()
+        });
+        assert_eq!(
+            op_keys(&arrayed, &Machine::default(), Units::Metric),
+            keys(&arrayed)
+        );
+        assert_ne!(
+            keys(&arrayed)[0],
+            keys(&d)[0],
+            "the array's copies are the V-carve's shapes"
+        );
         assert_eq!(keys(&arrayed)[1], keys(&d)[1], "the pocket has no copies");
     }
 
@@ -588,35 +844,121 @@ mod tests {
         let tool_of = |d: &ProjectData, k: usize| d.ops[k].p.tool.clone();
         type Edit = Box<dyn Fn(&mut ProjectData)>;
         let edits: Vec<(&str, Edit, [bool; 2])> = vec![
-            ("V-bit angle", Box::new(move |d| { let t = tool_of(d, 0); d.tools.iter_mut().find(|x| x.id == t).unwrap().angle += 10.0; }), [true, false]),
-            ("flat depth", Box::new(|d| d.ops[0].p.flat = Some(1.0)), [true, false]),
-            ("clearing pass depth", Box::new(|d| d.ops[0].p.flat_pass = Some(0.5)), [true, false]),
-            ("clearing stock", Box::new(|d| d.ops[0].p.flat_stock = Some(0.2)), [true, false]),
-            ("wall stock", Box::new(|d| d.ops[1].p.w_leave = Some(0.3)), [false, true]),
-            ("custom feeds", Box::new(|d| d.ops[1].p.custom = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [false, true]),
-            ("second custom feeds", Box::new(|d| d.ops[0].p.custom2 = Some(crate::model::CustomFeeds { feed: Some(321.0), ..Default::default() })), [true, false]),
-            ("selected geometry", Box::new(|d| crate::shapes::translate(&mut d.loops[1], 1.0, 0.0)), [false, true]),
-            ("start point", Box::new(|d| d.loops[1].start = Some(0.25)), [false, true]),
+            (
+                "V-bit angle",
+                Box::new(move |d| {
+                    let t = tool_of(d, 0);
+                    d.tools.iter_mut().find(|x| x.id == t).unwrap().angle += 10.0;
+                }),
+                [true, false],
+            ),
+            (
+                "flat depth",
+                Box::new(|d| d.ops[0].p.flat = Some(1.0)),
+                [true, false],
+            ),
+            (
+                "clearing pass depth",
+                Box::new(|d| d.ops[0].p.flat_pass = Some(0.5)),
+                [true, false],
+            ),
+            (
+                "clearing stock",
+                Box::new(|d| d.ops[0].p.flat_stock = Some(0.2)),
+                [true, false],
+            ),
+            (
+                "wall stock",
+                Box::new(|d| d.ops[1].p.w_leave = Some(0.3)),
+                [false, true],
+            ),
+            (
+                "custom feeds",
+                Box::new(|d| {
+                    d.ops[1].p.custom = Some(crate::model::CustomFeeds {
+                        feed: Some(321.0),
+                        ..Default::default()
+                    })
+                }),
+                [false, true],
+            ),
+            (
+                "second custom feeds",
+                Box::new(|d| {
+                    d.ops[0].p.custom2 = Some(crate::model::CustomFeeds {
+                        feed: Some(321.0),
+                        ..Default::default()
+                    })
+                }),
+                [true, false],
+            ),
+            (
+                "selected geometry",
+                Box::new(|d| crate::shapes::translate(&mut d.loops[1], 1.0, 0.0)),
+                [false, true],
+            ),
+            (
+                "start point",
+                Box::new(|d| d.loops[1].start = Some(0.25)),
+                [false, true],
+            ),
             // the flat end mill is the V-carve's clearing tool and the pocket's tool
-            ("shared tool diameter", Box::new(move |d| { let t = tool_of(d, 1); d.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 0.5; }), [true, true]),
+            (
+                "shared tool diameter",
+                Box::new(move |d| {
+                    let t = tool_of(d, 1);
+                    d.tools.iter_mut().find(|x| x.id == t).unwrap().dia += 0.5;
+                }),
+                [true, true],
+            ),
             ("safe height", Box::new(|d| d.job.safe += 1.0), [true, true]),
             ("air cut", Box::new(|d| d.job.air = true), [true, true]),
-            ("stock thickness", Box::new(|d| d.stock.t += 1.0), [true, true]),
-            ("machine feed limit", Box::new(|d| d.machine = Some(Machine { feed_max: Some(500.0), ..Machine::default() })), [true, true]),
+            (
+                "stock thickness",
+                Box::new(|d| d.stock.t += 1.0),
+                [true, true],
+            ),
+            (
+                "machine feed limit",
+                Box::new(|d| {
+                    d.machine = Some(Machine {
+                        feed_max: Some(500.0),
+                        ..Machine::default()
+                    })
+                }),
+                [true, true],
+            ),
             // the pocket's too-wide-tool advice may name any flat end mill of the library
-            ("a flat end mill added to the library", Box::new(|d| {
-                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
-                t.id = "spare".into(); t.dia = 0.8; t.name = "Spare 0.8".into();
-                d.tools.push(t);
-            }), [false, true]),
+            (
+                "a flat end mill added to the library",
+                Box::new(|d| {
+                    let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                    t.id = "spare".into();
+                    t.dia = 0.8;
+                    t.name = "Spare 0.8".into();
+                    d.tools.push(t);
+                }),
+                [false, true],
+            ),
         ];
         for (what, edit, changes) in edits {
             let mut d = base.clone();
             edit(&mut d);
             let m = d.machine.clone().unwrap_or_default();
-            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            let k1: Vec<OpKey> = (0..d.ops.len())
+                .map(|k| op_key(&d, &m, k, Units::Metric))
+                .collect();
             for k in 0..2 {
-                assert_eq!(k1[k] != k0[k], changes[k], "{what}: op {k} key {}", if changes[k] { "should change" } else { "should not change" });
+                assert_eq!(
+                    k1[k] != k0[k],
+                    changes[k],
+                    "{what}: op {k} key {}",
+                    if changes[k] {
+                        "should change"
+                    } else {
+                        "should not change"
+                    }
+                );
             }
         }
     }
@@ -628,30 +970,76 @@ mod tests {
         let k0 = keys(&base);
         type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
         let edits: Vec<(&str, Edit)> = vec![
-            ("a shape's name and lock", Box::new(|d, _| { d.loops[0].name = "Sign".into(); d.loops[0].lock = true; })),
-            ("a shape's id, layer, group and eye", Box::new(|d, _| { d.loops[0].id = 77; d.loops[0].lay = Some(4); d.loops[0].grp = Some(2); d.loops[0].hide = true; })),
-            ("a used tool's notes, colour and unit system", Box::new(|d, _| {
-                let id = d.ops[1].p.tool.clone();
-                let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
-                t.notes = "sharpen".into(); t.sys = "in".into();
-            })),
-            ("the unused shape", Box::new(|d, _| crate::shapes::translate(&mut d.loops[2], 5.0, 5.0))),
-            ("the operation's name", Box::new(|d, _| d.ops[1].name = "Clear".into())),
-            ("the operation's preset link", Box::new(|d, _| d.ops[1].p.preset = Some("x".into()))),
-            ("a ball nose added to the library", Box::new(|d, _| {
-                let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
-                t.id = "ball".into(); t.shape = "ball".into(); t.dia = 0.8;
-                d.tools.push(t);
-            })),
-            ("work zero and WCS", Box::new(|d, _| { d.stock.zr = "c".into(); d.job.wcs = 2; })),
+            (
+                "a shape's name and lock",
+                Box::new(|d, _| {
+                    d.loops[0].name = "Sign".into();
+                    d.loops[0].lock = true;
+                }),
+            ),
+            (
+                "a shape's id, layer, group and eye",
+                Box::new(|d, _| {
+                    d.loops[0].id = 77;
+                    d.loops[0].lay = Some(4);
+                    d.loops[0].grp = Some(2);
+                    d.loops[0].hide = true;
+                }),
+            ),
+            (
+                "a used tool's notes, colour and unit system",
+                Box::new(|d, _| {
+                    let id = d.ops[1].p.tool.clone();
+                    let t = d.tools.iter_mut().find(|t| t.id == id).unwrap();
+                    t.notes = "sharpen".into();
+                    t.sys = "in".into();
+                }),
+            ),
+            (
+                "the unused shape",
+                Box::new(|d, _| crate::shapes::translate(&mut d.loops[2], 5.0, 5.0)),
+            ),
+            (
+                "the operation's name",
+                Box::new(|d, _| d.ops[1].name = "Clear".into()),
+            ),
+            (
+                "the operation's preset link",
+                Box::new(|d, _| d.ops[1].p.preset = Some("x".into())),
+            ),
+            (
+                "a ball nose added to the library",
+                Box::new(|d, _| {
+                    let mut t = d.tools.iter().find(|t| t.shape == "flat").unwrap().clone();
+                    t.id = "ball".into();
+                    t.shape = "ball".into();
+                    t.dia = 0.8;
+                    d.tools.push(t);
+                }),
+            ),
+            (
+                "work zero and WCS",
+                Box::new(|d, _| {
+                    d.stock.zr = "c".into();
+                    d.job.wcs = 2;
+                }),
+            ),
             // the rapid rate and the travel are V-carve planning inputs (`planning_inputs_change_only_the_plan_key`)
-            ("machine rigidity and post", Box::new(|_, m| { m.rigid = "heavy".into(); m.post = Some("builtin:mach3".into()); })),
+            (
+                "machine rigidity and post",
+                Box::new(|_, m| {
+                    m.rigid = "heavy".into();
+                    m.post = Some("builtin:mach3".into());
+                }),
+            ),
         ];
         for (what, edit) in edits {
             let mut d = base.clone();
             let mut m = Machine::default();
             edit(&mut d, &mut m);
-            let k1: Vec<OpKey> = (0..d.ops.len()).map(|k| op_key(&d, &m, k, Units::Metric)).collect();
+            let k1: Vec<OpKey> = (0..d.ops.len())
+                .map(|k| op_key(&d, &m, k, Units::Metric))
+                .collect();
             assert_eq!(k1, k0, "{what} must not change any operation's key");
         }
     }
@@ -660,72 +1048,219 @@ mod tests {
     /// fingerprint and never its prepare key; operations of other kinds keep every key.
     #[test]
     fn planning_inputs_change_only_the_plan_key() {
-        use crate::model::Clamp;
         use super::super::input::{resolve_all, OpEnv, PlanEnv};
+        use crate::model::Clamp;
         fn all(d: &ProjectData, m: &Machine) -> Vec<(OpKey, OpKey, OpKey)> {
             let d = crate::expand::cutting(d);
-            resolve_all(&d, OpEnv::of(&d, m), &PlanEnv::of(&d, m), Units::Metric).iter().map(|i| (prep_key(i), plan_key(i), fingerprint(i))).collect()
+            resolve_all(&d, OpEnv::of(&d, m), &PlanEnv::of(&d, m), Units::Metric)
+                .iter()
+                .map(|i| (prep_key(i), plan_key(i), fingerprint(i)))
+                .collect()
         }
-        let known = Machine { x: 400.0, y: 300.0, z: 80.0, ..Machine::default() };
+        let known = Machine {
+            x: 400.0,
+            y: 300.0,
+            z: 80.0,
+            ..Machine::default()
+        };
         let mut base = input_project();
         base.machine = Some(known.clone());
         let k0 = all(&base, &known);
         type Edit = Box<dyn Fn(&mut ProjectData, &mut Machine)>;
-        let both = |d: &mut ProjectData, m: &mut Machine, f: &dyn Fn(&mut Machine)| { f(m); d.machine = Some(m.clone()); };
+        let both = |d: &mut ProjectData, m: &mut Machine, f: &dyn Fn(&mut Machine)| {
+            f(m);
+            d.machine = Some(m.clone());
+        };
         let edits: Vec<(&str, Edit)> = vec![
-            ("no machine selected, same effective numbers", Box::new(|d, _| d.machine = None)),
-            ("X travel", Box::new(move |d, m| both(d, m, &|m| m.x = 410.0))),
-            ("Y travel", Box::new(move |d, m| both(d, m, &|m| m.y = 310.0))),
-            ("Z travel", Box::new(move |d, m| both(d, m, &|m| m.z = 90.0))),
-            ("raw zero travel", Box::new(|d, _| d.machine.as_mut().unwrap().x = 0.0)),
-            ("holder on", Box::new(move |d, m| both(d, m, &|m| { m.holder_on = true; m.holder = Some(20.0); }))),
-            ("holder diameter", Box::new(move |d, m| both(d, m, &|m| m.holder = Some(22.0)))),
-            ("rapid", Box::new(move |d, m| both(d, m, &|m| m.rapid = 9000.0))),
-            ("time correction", Box::new(move |d, m| both(d, m, &|m| m.tsc = 1.5))),
-            ("axis rate X", Box::new(move |d, m| both(d, m, &|m| m.rate = Some(3000.0)))),
-            ("axis rate Y", Box::new(move |d, m| both(d, m, &|m| { m.rate = Some(3000.0); m.rate_y = Some(2000.0); }))),
-            ("axis rate Z", Box::new(move |d, m| both(d, m, &|m| { m.rate = Some(3000.0); m.rate_z = Some(800.0); }))),
-            ("acceleration X", Box::new(move |d, m| both(d, m, &|m| m.accel = Some(500.0)))),
-            ("acceleration Y", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.accel_y = Some(300.0); }))),
-            ("acceleration Z", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.accel_z = Some(200.0); }))),
-            ("junction deviation", Box::new(move |d, m| both(d, m, &|m| { m.accel = Some(500.0); m.junction = Some(0.05); }))),
-            ("clamp added", Box::new(|d, _| d.clamps.push(Clamp { x: -30.0, y: 0.0, w: 20.0, h: 20.0, height: 15.0 }))),
+            (
+                "no machine selected, same effective numbers",
+                Box::new(|d, _| d.machine = None),
+            ),
+            (
+                "X travel",
+                Box::new(move |d, m| both(d, m, &|m| m.x = 410.0)),
+            ),
+            (
+                "Y travel",
+                Box::new(move |d, m| both(d, m, &|m| m.y = 310.0)),
+            ),
+            (
+                "Z travel",
+                Box::new(move |d, m| both(d, m, &|m| m.z = 90.0)),
+            ),
+            (
+                "raw zero travel",
+                Box::new(|d, _| d.machine.as_mut().unwrap().x = 0.0),
+            ),
+            (
+                "holder on",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.holder_on = true;
+                        m.holder = Some(20.0);
+                    })
+                }),
+            ),
+            (
+                "holder diameter",
+                Box::new(move |d, m| both(d, m, &|m| m.holder = Some(22.0))),
+            ),
+            (
+                "rapid",
+                Box::new(move |d, m| both(d, m, &|m| m.rapid = 9000.0)),
+            ),
+            (
+                "time correction",
+                Box::new(move |d, m| both(d, m, &|m| m.tsc = 1.5)),
+            ),
+            (
+                "axis rate X",
+                Box::new(move |d, m| both(d, m, &|m| m.rate = Some(3000.0))),
+            ),
+            (
+                "axis rate Y",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.rate = Some(3000.0);
+                        m.rate_y = Some(2000.0);
+                    })
+                }),
+            ),
+            (
+                "axis rate Z",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.rate = Some(3000.0);
+                        m.rate_z = Some(800.0);
+                    })
+                }),
+            ),
+            (
+                "acceleration X",
+                Box::new(move |d, m| both(d, m, &|m| m.accel = Some(500.0))),
+            ),
+            (
+                "acceleration Y",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.accel = Some(500.0);
+                        m.accel_y = Some(300.0);
+                    })
+                }),
+            ),
+            (
+                "acceleration Z",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.accel = Some(500.0);
+                        m.accel_z = Some(200.0);
+                    })
+                }),
+            ),
+            (
+                "junction deviation",
+                Box::new(move |d, m| {
+                    both(d, m, &|m| {
+                        m.accel = Some(500.0);
+                        m.junction = Some(0.05);
+                    })
+                }),
+            ),
+            (
+                "clamp added",
+                Box::new(|d, _| {
+                    d.clamps.push(Clamp {
+                        x: -30.0,
+                        y: 0.0,
+                        w: 20.0,
+                        h: 20.0,
+                        height: 15.0,
+                    })
+                }),
+            ),
         ];
         for (what, edit) in edits {
             let mut d = base.clone();
             let mut m = known.clone();
             edit(&mut d, &mut m);
             let k1 = all(&d, &m);
-            assert_eq!(k1[0].0, k0[0].0, "{what}: the V-carve's prepare key must not change");
-            assert_ne!(k1[0].1, k0[0].1, "{what}: the V-carve's plan key must change");
-            assert_ne!(k1[0].2, k0[0].2, "{what}: the V-carve's fingerprint must change");
+            assert_eq!(
+                k1[0].0, k0[0].0,
+                "{what}: the V-carve's prepare key must not change"
+            );
+            assert_ne!(
+                k1[0].1, k0[0].1,
+                "{what}: the V-carve's plan key must change"
+            );
+            assert_ne!(
+                k1[0].2, k0[0].2,
+                "{what}: the V-carve's fingerprint must change"
+            );
             assert_eq!(k1[1], k0[1], "{what}: the pocket keeps every key");
         }
         // an acceleration on Y without one on X leaves the motion model (and so the plan) unchanged
         let mut d = base.clone();
         d.machine.as_mut().unwrap().accel_y = Some(300.0);
-        assert_eq!(all(&d, d.machine.as_ref().unwrap()), k0, "accel_y alone is not read");
+        assert_eq!(
+            all(&d, d.machine.as_ref().unwrap()),
+            k0,
+            "accel_y alone is not read"
+        );
         // a clamp edit is the clamp's position, size or height, or its removal
         let mut with = base.clone();
-        with.clamps.push(Clamp { x: -30.0, y: 0.0, w: 20.0, h: 20.0, height: 15.0 });
+        with.clamps.push(Clamp {
+            x: -30.0,
+            y: 0.0,
+            w: 20.0,
+            h: 20.0,
+            height: 15.0,
+        });
         let kc = all(&with, &known);
         type ClampEdit = (&'static str, fn(&mut Clamp));
-        let clamp_edits: [ClampEdit; 5] = [("x", |c| c.x += 1.0), ("y", |c| c.y += 1.0), ("w", |c| c.w += 1.0), ("h", |c| c.h += 1.0), ("height", |c| c.height += 1.0)];
+        let clamp_edits: [ClampEdit; 5] = [
+            ("x", |c| c.x += 1.0),
+            ("y", |c| c.y += 1.0),
+            ("w", |c| c.w += 1.0),
+            ("h", |c| c.h += 1.0),
+            ("height", |c| c.height += 1.0),
+        ];
         for (what, f) in clamp_edits {
             let mut d = with.clone();
             f(&mut d.clamps[0]);
             let k1 = all(&d, &known);
-            assert!(k1[0].0 == kc[0].0 && k1[0].1 != kc[0].1 && k1[1] == kc[1], "clamp {what}");
+            assert!(
+                k1[0].0 == kc[0].0 && k1[0].1 != kc[0].1 && k1[1] == kc[1],
+                "clamp {what}"
+            );
         }
-        assert_eq!(all(&base, &known), k0, "removing the clamp gives the old keys back");
+        assert_eq!(
+            all(&base, &known),
+            k0,
+            "removing the clamp gives the old keys back"
+        );
     }
 
     #[test]
     fn the_relief_model_is_keyed_only_for_relief_operations() {
         let mut d = input_project();
         let k0 = keys(&d);
-        d.relief = Some(crate::model::Relief { name: "m".into(), nx: 2, ny: 2, res: 1.0, zmax: 3.0, hm: "AAAAAAAAAAA=".into(), x: 0.0, y: 0.0, scale: 1.0, edge: false });
-        assert_eq!(keys(&d), k0, "a V-carve and a pocket do not read the relief");
+        d.relief = Some(crate::model::Relief {
+            name: "m".into(),
+            nx: 2,
+            ny: 2,
+            res: 1.0,
+            zmax: 3.0,
+            hm: "AAAAAAAAAAA=".into(),
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            edge: false,
+        });
+        assert_eq!(
+            keys(&d),
+            k0,
+            "a V-carve and a pocket do not read the relief"
+        );
         d.ops[1].p.kind = OpKind::Relief;
         let k1 = keys(&d)[1];
         d.relief.as_mut().unwrap().name = "renamed".into();

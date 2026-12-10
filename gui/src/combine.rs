@@ -1,17 +1,44 @@
 //! Combine dialog: union, subtract, intersect or exclude the selected shapes.
-use putiacnc_core::i18n::{tr, tr_n};
 use crate::app::App;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_n};
 use putiacnc_core::shapes::BoolOp;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.combine.open { app.canvas.ghost.clear_if("combine"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "combine") { app.tools.note = None; } return; }
-    {
-        let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
-        let code = match op { BoolOp::Union => 0, BoolOp::Subtract => 1, BoolOp::Intersect => 2, BoolOp::Exclude => 3 };
-        app.preview("combine", &[code, keep as u64, swap as u64], move |a| a.combine_selection(op, keep, swap));
+    if !app.tools.combine.open {
+        app.canvas.ghost.clear_if("combine");
+        if app
+            .tools
+            .note
+            .as_ref()
+            .is_some_and(|(k, _)| *k == "combine")
+        {
+            app.tools.note = None;
+        }
+        return;
     }
-    let pnote = app.canvas.ghost.note_of("combine").filter(|_| app.doc.selection().len() >= 2).map(String::from);
+    {
+        let (op, keep, swap) = (
+            app.tools.combine.op,
+            app.tools.combine.keep,
+            app.tools.combine.swap,
+        );
+        let code = match op {
+            BoolOp::Union => 0,
+            BoolOp::Subtract => 1,
+            BoolOp::Intersect => 2,
+            BoolOp::Exclude => 3,
+        };
+        app.preview("combine", &[code, keep as u64, swap as u64], move |a| {
+            a.combine_selection(op, keep, swap)
+        });
+    }
+    let pnote = app
+        .canvas
+        .ghost
+        .note_of("combine")
+        .filter(|_| app.doc.selection().len() >= 2)
+        .map(String::from);
     let n = app.doc.selection().len();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Combine shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -51,9 +78,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
     }));
     if apply {
-        let (op, keep, swap) = (app.tools.combine.op, app.tools.combine.keep, app.tools.combine.swap);
+        let (op, keep, swap) = (
+            app.tools.combine.op,
+            app.tools.combine.keep,
+            app.tools.combine.swap,
+        );
         app.canvas.ghost.clear();
-        if app.run_tool("combine", |a| a.combine_selection(op, keep, swap)) { app.tools.combine.open = false; }
+        if app.run_tool("combine", |a| a.combine_selection(op, keep, swap)) {
+            app.tools.combine.open = false;
+        }
     }
-    if close { app.tools.combine.open = false; }
+    if close {
+        app.tools.combine.open = false;
+    }
 }

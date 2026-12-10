@@ -8,8 +8,19 @@ fn main() {
         match generate_parts(&p.data, Units::Metric) {
             Ok(parts) => {
                 for (i, part) in parts.iter().enumerate() {
-                    let rap: f64 = part.out.moves.iter().filter(|m| !m.cut).map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1])).sum();
-                    println!("{path} part {i}: rapid XY {:.0} mm, estimated {:.2} min, {} lines", rap, part.out.time_min, part.out.lines.len());
+                    let rap: f64 = part
+                        .out
+                        .moves
+                        .iter()
+                        .filter(|m| !m.cut)
+                        .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+                        .sum();
+                    println!(
+                        "{path} part {i}: rapid XY {:.0} mm, estimated {:.2} min, {} lines",
+                        rap,
+                        part.out.time_min,
+                        part.out.lines.len()
+                    );
                 }
             }
             Err(e) => println!("{path}: {e}"),

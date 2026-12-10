@@ -4,33 +4,56 @@
 //! The text is read word by word, with or without spaces between the words (`G0 X10 Y-2.5` as the built-ins write it, `G0X78.413Y21.588`,
 //! `M06T10`, `S18000M03` and `M3S14000` as a tool-changer post such as the TX-35 writes it), lines that continue the last motion
 //! without a G (`X23.000`), comments and the message of a stop left out.
-use crate::opkind::OpKind;
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
+use crate::opkind::OpKind;
 use crate::toolpath::Output;
 use crate::Units;
 
 /// One line of the summary. `warn` marks something to do or look at before starting.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Row { pub label: &'static str, pub text: String, pub warn: bool }
+pub struct Row {
+    pub label: &'static str,
+    pub text: String,
+    pub warn: bool,
+}
 
-fn row(label: &'static str, text: impl Into<String>, warn: bool) -> Row { Row { label, text: text.into(), warn } }
+fn row(label: &'static str, text: impl Into<String>, warn: bool) -> Row {
+    Row {
+        label,
+        text: text.into(),
+        warn,
+    }
+}
 
 /// The words of a program line: letter (upper case), the word as written ("X-1.5") and its value, with or without spaces between
 /// them, leaving out comments (`(…)`, `; …`) and the message of a stop (`M0 message`).
 fn words(line: &str) -> Vec<(char, &str, f64)> {
-    let code = match line.find("M0 ") { Some(i) => &line[..i + 2], None => line };
+    let code = match line.find("M0 ") {
+        Some(i) => &line[..i + 2],
+        None => line,
+    };
     let b = code.as_bytes();
     let (mut out, mut i, mut depth) = (Vec::new(), 0, 0u32);
     while i < b.len() {
         match b[i] {
-            b'(' => { depth += 1; i += 1; }
-            b')' => { depth = depth.saturating_sub(1); i += 1; }
+            b'(' => {
+                depth += 1;
+                i += 1;
+            }
+            b')' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
             b';' if depth == 0 => break,
             c if depth == 0 && c.is_ascii_alphabetic() => {
                 let mut j = i + 1;
-                while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'+' | b'-' | b'.')) { j += 1; }
-                if let Ok(v) = code[i + 1..j].parse::<f64>() { out.push(((c as char).to_ascii_uppercase(), &code[i..j], v)); }
+                while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'+' | b'-' | b'.')) {
+                    j += 1;
+                }
+                if let Ok(v) = code[i + 1..j].parse::<f64>() {
+                    out.push(((c as char).to_ascii_uppercase(), &code[i..j], v));
+                }
                 i = j.max(i + 1);
             }
             _ => i += 1,
@@ -41,39 +64,68 @@ fn words(line: &str) -> Vec<(char, &str, f64)> {
 
 /// One program line as read: its words and, for a line that moves in work coordinates, its motion (0 rapid, 1 cut, 2 and 3 arcs; a
 /// line of axis words without a G continues the last motion).
-struct Read<'a> { w: Vec<(char, &'a str, f64)>, motion: Option<u8> }
+struct Read<'a> {
+    w: Vec<(char, &'a str, f64)>,
+    motion: Option<u8>,
+}
 
 impl Read<'_> {
     /// The value of the first word with this letter.
-    fn get(&self, letter: char) -> Option<f64> { self.w.iter().find(|x| x.0 == letter).map(|x| x.2) }
+    fn get(&self, letter: char) -> Option<f64> {
+        self.w.iter().find(|x| x.0 == letter).map(|x| x.2)
+    }
     /// The line has this word ("M3" as `M3` or `M03`).
-    fn has(&self, letter: char, v: f64) -> bool { self.w.iter().any(|x| x.0 == letter && x.2 == v) }
+    fn has(&self, letter: char, v: f64) -> bool {
+        self.w.iter().any(|x| x.0 == letter && x.2 == v)
+    }
     /// A rapid or straight cut (not an arc).
-    fn is_move(&self) -> bool { matches!(self.motion, Some(0 | 1)) }
-    fn is_rapid(&self) -> bool { self.motion == Some(0) }
+    fn is_move(&self) -> bool {
+        matches!(self.motion, Some(0 | 1))
+    }
+    fn is_rapid(&self) -> bool {
+        self.motion == Some(0)
+    }
     /// Its axis words as written, with a space between them ("X78.413 Y21.588").
-    fn xyz(&self) -> String { self.w.iter().filter(|x| matches!(x.0, 'X' | 'Y' | 'Z')).map(|x| x.1).collect::<Vec<_>>().join(" ") }
+    fn xyz(&self) -> String {
+        self.w
+            .iter()
+            .filter(|x| matches!(x.0, 'X' | 'Y' | 'Z'))
+            .map(|x| x.1)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 /// Every line, read with the motion carried from line to line.
 fn read(lines: &[String]) -> Vec<Read<'_>> {
     let mut mode: Option<u8> = None;
-    lines.iter().map(|l| {
-        let w = words(l);
-        for x in &w { if x.0 == 'G' && (0.0..=3.0).contains(&x.2) && x.2.fract() == 0.0 { mode = Some(x.2 as u8); } }
-        let axes = w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'));
-        // machine coordinates and moves home are not work moves
-        let other = w.iter().any(|x| x.0 == 'G' && (x.2 == 53.0 || x.2 == 28.0 || x.2 == 30.0));
-        let motion = if axes && !other { mode } else { None };
-        Read { w, motion }
-    }).collect()
+    lines
+        .iter()
+        .map(|l| {
+            let w = words(l);
+            for x in &w {
+                if x.0 == 'G' && (0.0..=3.0).contains(&x.2) && x.2.fract() == 0.0 {
+                    mode = Some(x.2 as u8);
+                }
+            }
+            let axes = w.iter().any(|x| matches!(x.0, 'X' | 'Y' | 'Z'));
+            // machine coordinates and moves home are not work moves
+            let other = w
+                .iter()
+                .any(|x| x.0 == 'G' && (x.2 == 53.0 || x.2 == 28.0 || x.2 == 30.0));
+            let motion = if axes && !other { mode } else { None };
+            Read { w, motion }
+        })
+        .collect()
 }
 
 fn strip_number(l: &str) -> &str {
     let b = l.as_bytes();
     if b.first() == Some(&b'N') {
         let digits = b[1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if digits > 0 && b.get(1 + digits) == Some(&b' ') { return &l[digits + 2..]; }
+        if digits > 0 && b.get(1 + digits) == Some(&b' ') {
+            return &l[digits + 2..];
+        }
     }
     l
 }
@@ -83,44 +135,77 @@ fn strip_number(l: &str) -> &str {
 /// `None` for any other line.
 pub(crate) fn stock_comment_at(line: &str) -> Option<usize> {
     let body = strip_number(line);
-    let rest = body.strip_prefix('(').or_else(|| body.strip_prefix(';').map(str::trim_start))?;
+    let rest = body
+        .strip_prefix('(')
+        .or_else(|| body.strip_prefix(';').map(str::trim_start))?;
     (rest.starts_with("Stock ") || rest.starts_with("Plug piece ")).then(|| line.len() - rest.len())
 }
 
 /// "2 min 8 s", "45 s", "1 h 05 min".
 pub fn duration(min: f64) -> String {
     let s = (min * 60.0).round().max(0.0) as u64;
-    if s >= 3600 { format!("{} h {:02} min", s / 3600, (s % 3600) / 60) }
-    else if s >= 60 { format!("{} min {} s", s / 60, s % 60) }
-    else { format!("{} s", s) }
+    if s >= 3600 {
+        format!("{} h {:02} min", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{} min {} s", s / 60, s % 60)
+    } else {
+        format!("{} s", s)
+    }
 }
 
 /// `piece`: the program is for a separate plug piece, so what is read from the project (tool names, air cut) is left out.
 /// Whether the operation writes anything: it has shapes, or it is a relief. An operation with no shapes is skipped by the generator (as it is
 /// in a file of a split program, where the other operations keep their place in the list but have no shapes), so the summary leaves it out.
 fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
-    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { data.relief.is_some() } else { data.loops.iter().any(|l| l.uses_operation(o.id)) }
+    if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
+        data.relief.is_some()
+    } else {
+        data.loops.iter().any(|l| l.uses_operation(o.id))
+    }
 }
 
 /// The tools of a program for a tool changer that writes length offsets, as its text loads them: for every `M6` followed by a `G43`,
 /// the tool number (`T`), its `H` and the speed of the spindle start that follows, before the next move; the name from the program's
 /// tool changes when the numbers agree. Empty when the text writes no `G43` (every built-in post).
 fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<String>, String)> {
-    if !r.iter().any(|x| x.has('G', 43.0)) { return vec![]; }
-    let names: Vec<(u16, &str)> = out.program.events.iter().filter_map(|e| match e { crate::program::Event::ToolChange { tool } => Some((tool.number, tool.name.as_str())), _ => None }).collect();
+    if !r.iter().any(|x| x.has('G', 43.0)) {
+        return vec![];
+    }
+    let names: Vec<(u16, &str)> = out
+        .program
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            crate::program::Event::ToolChange { tool } => Some((tool.number, tool.name.as_str())),
+            _ => None,
+        })
+        .collect();
     let mut t: Option<f64> = None;
     let mut found = Vec::new();
     for (i, x) in r.iter().enumerate() {
-        if let Some(v) = x.get('T') { t = Some(v); }
-        if !x.has('M', 6.0) { continue; }
+        if let Some(v) = x.get('T') {
+            t = Some(v);
+        }
+        if !x.has('M', 6.0) {
+            continue;
+        }
         let Some(number) = t else { continue };
-        let after = r[i + 1..].iter().take_while(|y| y.motion.is_none() && !y.has('M', 6.0));
+        let after = r[i + 1..]
+            .iter()
+            .take_while(|y| y.motion.is_none() && !y.has('M', 6.0));
         let (mut h, mut s) = (None, None);
         for y in after {
-            if y.has('G', 43.0) { h = h.or(y.get('H').map(|v| v as i64)); }
-            if y.has('M', 3.0) { s = s.or(y.get('S').map(|v| format!("{}", v as i64))); }
+            if y.has('G', 43.0) {
+                h = h.or(y.get('H').map(|v| v as i64));
+            }
+            if y.has('M', 3.0) {
+                s = s.or(y.get('S').map(|v| format!("{}", v as i64)));
+            }
         }
-        let name = names.get(found.len()).filter(|n| n.0 as f64 == number).map_or(String::new(), |n| n.1.to_string());
+        let name = names
+            .get(found.len())
+            .filter(|n| n.0 as f64 == number)
+            .map_or(String::new(), |n| n.1.to_string());
         found.push((number as i64, h, s, name));
     }
     found
@@ -129,27 +214,52 @@ fn racked_tools(r: &[Read], out: &Output) -> Vec<(i64, Option<i64>, Option<Strin
 pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> Vec<Row> {
     let un = units.name();
     // numbered programs ("N120 G0 Z5") are read without their numbers
-    let plain: Vec<String> = out.lines.iter().map(|x| strip_number(x).to_string()).collect();
+    let plain: Vec<String> = out
+        .lines
+        .iter()
+        .map(|x| strip_number(x).to_string())
+        .collect();
     let l = &plain;
     let r = read(l);
     let mut rows = Vec::new();
 
     // zero: the header comment says it, for the main piece and for a plug piece alike; a post that writes no comments: the project
     let wcs = data.wcs_name();
-    let zero = l.iter().find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')')))
+    let zero = l
+        .iter()
+        .find_map(|x| stock_comment_at(x).map(|i| x[i..].trim_end().trim_end_matches(')')))
         .and_then(|h| h.split_once("; ").map(|(_, z)| z.to_string()))
-        .or_else(|| (out.comments == crate::post::CommentStyle::None && !piece).then(|| crate::toolpath::zero_text(&data.stock, units)));
+        .or_else(|| {
+            (out.comments == crate::post::CommentStyle::None && !piece)
+                .then(|| crate::toolpath::zero_text(&data.stock, units))
+        });
     if let Some(z) = zero {
         // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
-        let selects = l.iter().any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
-        rows.push(row(tr("Zero"), if selects { tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)]) } else { z }, false));
+        let selects = l
+            .iter()
+            .any(|x| !x.starts_with(['(', ';']) && x.split_whitespace().any(|w| w == wcs));
+        rows.push(row(
+            tr("Zero"),
+            if selects {
+                tr_f("{zero}, in {wcs}", &[("zero", &z), ("wcs", &wcs)])
+            } else {
+                z
+            },
+            false,
+        ));
     }
 
     // the first sideways move with no lift before it: the tool goes wherever it stands
-    let first_xy = r.iter().position(|x| x.is_move() && (x.get('X').is_some() || x.get('Y').is_some()));
+    let first_xy = r
+        .iter()
+        .position(|x| x.is_move() && (x.get('X').is_some() || x.get('Y').is_some()));
     // a lift counts when it is a rapid Z move, also in machine coordinates (G53) as a machine's own start code or a tool-changer post's
     // header does it
-    let lifted = first_xy.is_some_and(|i| r[..i].iter().any(|x| (x.is_rapid() || x.has('G', 53.0)) && x.get('Z').is_some()));
+    let lifted = first_xy.is_some_and(|i| {
+        r[..i]
+            .iter()
+            .any(|x| (x.is_rapid() || x.has('G', 53.0)) && x.get('Z').is_some())
+    });
     if first_xy.is_some() && !lifted {
         rows.push(row(tr("Before you start"), tr("Raise the tool clear of the stock and clamps. The program does not lift first: its first move travels sideways at the height the tool is at."), true));
     }
@@ -157,10 +267,20 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     // start: spindle (M3 S12000, M3S14000, S18000M03), dwell, first move
     if let Some(i) = r.iter().position(|x| x.has('M', 3.0)) {
         let rpm = r[i].get('S').map(|v| format!("{}", v as i64));
-        let wait = r.get(i + 1).filter(|x| x.has('G', 4.0)).and_then(|x| x.get('P'));
-        let mut t = match rpm { Some(r) => tr_f("Starts the spindle at {rpm} rpm", &[("rpm", &r)]), None => tr("Starts the spindle").to_string() };
-        if let Some(w) = wait { t += &tr_f(" and waits {s} s", &[("s", &w)]); }
-        if let Some(f) = first_xy { t += &tr_f(", then moves to {xy}", &[("xy", &r[f].xyz())]); }
+        let wait = r
+            .get(i + 1)
+            .filter(|x| x.has('G', 4.0))
+            .and_then(|x| x.get('P'));
+        let mut t = match rpm {
+            Some(r) => tr_f("Starts the spindle at {rpm} rpm", &[("rpm", &r)]),
+            None => tr("Starts the spindle").to_string(),
+        };
+        if let Some(w) = wait {
+            t += &tr_f(" and waits {s} s", &[("s", &w)]);
+        }
+        if let Some(f) = first_xy {
+            t += &tr_f(", then moves to {xy}", &[("xy", &r[f].xyz())]);
+        }
         rows.push(row(tr("Start"), t + ".", false));
     }
 
@@ -178,110 +298,293 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
     // tools: the names from the operations, and where the program stops for a change
     let mut names: Vec<String> = Vec::new();
     if !piece {
-        let mut add = |id: &str| { if let Some(t) = data.tools.iter().find(|t| t.id == id) { if !names.contains(&t.name) { names.push(t.name.clone()); } } };
+        let mut add = |id: &str| {
+            if let Some(t) = data.tools.iter().find(|t| t.id == id) {
+                if !names.contains(&t.name) {
+                    names.push(t.name.clone());
+                }
+            }
+        };
         for (i, o) in data.ops.iter().enumerate().filter(|(_, o)| runs(data, o)) {
             if o.p.kind == OpKind::Relief {
-                if !o.p.r_off { if let Some(t) = &o.p.tool2 { add(t); } }
-                if !o.p.f_off { add(&o.p.tool); }
+                if !o.p.r_off {
+                    if let Some(t) = &o.p.tool2 {
+                        add(t);
+                    }
+                }
+                if !o.p.f_off {
+                    add(&o.p.tool);
+                }
             } else if let Some(t) = o.p.flat_mill() {
-                if out.moves.iter().any(|m| m.op == i && m.alt && m.cut) { add(t); }
+                if out.moves.iter().any(|m| m.op == i && m.alt && m.cut) {
+                    add(t);
+                }
                 add(&o.p.tool);
             } else {
                 add(&o.p.tool);
-                if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) { if let Some(t) = &o.p.tool2 { add(t); } }
-                if o.p.kind == OpKind::Pocket { if let Some(t) = &o.p.rest { add(t); } }
+                if matches!(o.p.kind, OpKind::Inlay | OpKind::Plug) {
+                    if let Some(t) = &o.p.tool2 {
+                        add(t);
+                    }
+                }
+                if o.p.kind == OpKind::Pocket {
+                    if let Some(t) = &o.p.rest {
+                        add(t);
+                    }
+                }
             }
         }
     }
-    let stops: Vec<&str> = l.iter().filter_map(|x| crate::toolpath::stop_message(x)).filter_map(|m| m.strip_prefix("Change tool to ")).map(|m| m.split(", then").next().unwrap_or("")).collect();
+    let stops: Vec<&str> = l
+        .iter()
+        .filter_map(|x| crate::toolpath::stop_message(x))
+        .filter_map(|m| m.strip_prefix("Change tool to "))
+        .map(|m| m.split(", then").next().unwrap_or(""))
+        .collect();
     // tool changes the controller makes (T5 M6, M06T10); the first M6 loads the first tool
-    let m6 = r.iter().filter(|x| x.has('M', 6.0)).count().saturating_sub(1);
+    let m6 = r
+        .iter()
+        .filter(|x| x.has('M', 6.0))
+        .count()
+        .saturating_sub(1);
     let changes = stops.len().max(m6);
     // a tool changer with length offsets (G43 H): each tool as the text loads it, with its offset and speed
     let racked = racked_tools(&r, out);
     if !racked.is_empty() && !piece {
-        names = vec![racked.iter().map(|(t, h, s, name)| {
-            let mut x = format!("T{t}");
-            if !name.is_empty() { x += &format!(" {name}"); }
-            if let Some(s) = s { x += &tr_f(" at {rpm} rpm", &[("rpm", s)]); }
-            if let Some(h) = h.filter(|h| h != t) { x += &format!(" (H{h})"); }
-            x
-        }).collect::<Vec<_>>().join(tr(", then "))];
+        names = vec![racked
+            .iter()
+            .map(|(t, h, s, name)| {
+                let mut x = format!("T{t}");
+                if !name.is_empty() {
+                    x += &format!(" {name}");
+                }
+                if let Some(s) = s {
+                    x += &tr_f(" at {rpm} rpm", &[("rpm", s)]);
+                }
+                if let Some(h) = h.filter(|h| h != t) {
+                    x += &format!(" (H{h})");
+                }
+                x
+            })
+            .collect::<Vec<_>>()
+            .join(tr(", then "))];
     }
-    let mut t = if names.is_empty() { String::new() } else { names.join(", ") };
-    if changes == 0 { if !t.is_empty() { t += tr(". No tool change."); } }
-    else if !stops.is_empty() {
-        if !t.is_empty() { t += ". "; }
-        t += &crate::i18n::tr_nf(changes as u64, "The program pauses {n} time for you to change the tool (to {tools}).", "The program pauses {n} times for you to change the tool (to {tools}).", &[("tools", &stops.join(tr(", then ")))]);
+    let mut t = if names.is_empty() {
+        String::new()
     } else {
-        if !t.is_empty() { t += ". "; }
-        t += &tr_n(changes as u64, "{n} tool change (M6).", "{n} tool changes (M6).");
+        names.join(", ")
+    };
+    if changes == 0 {
+        if !t.is_empty() {
+            t += tr(". No tool change.");
+        }
+    } else if !stops.is_empty() {
+        if !t.is_empty() {
+            t += ". ";
+        }
+        t += &crate::i18n::tr_nf(
+            changes as u64,
+            "The program pauses {n} time for you to change the tool (to {tools}).",
+            "The program pauses {n} times for you to change the tool (to {tools}).",
+            &[("tools", &stops.join(tr(", then ")))],
+        );
+    } else {
+        if !t.is_empty() {
+            t += ". ";
+        }
+        t += &tr_n(
+            changes as u64,
+            "{n} tool change (M6).",
+            "{n} tool changes (M6).",
+        );
     }
-    if !t.is_empty() { rows.push(row(tr("Tools"), t, false)); }
+    if !t.is_empty() {
+        rows.push(row(tr("Tools"), t, false));
+    }
     if !stops.is_empty() {
         rows.push(row(tr("At a tool change"), tr("Touch off Z0 again with the new tool before you resume: the controller does not know how long each tool is."), true));
     }
     if !racked.is_empty() {
-        let slots = racked.iter().map(|(t, h, ..)| match h { Some(h) => format!("T{t}/H{h}"), None => format!("T{t}") }).collect::<Vec<_>>().join(", ");
+        let slots = racked
+            .iter()
+            .map(|(t, h, ..)| match h {
+                Some(h) => format!("T{t}/H{h}"),
+                None => format!("T{t}"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         rows.push(row(tr("Tool rack"), tr_f("The machine changes the tools itself and applies each tool's length offset (G43 H). Before you start, check that every tool is in its slot and its length is measured into its offset ({slots}): every depth after a tool change depends on it.", &[("slots", &slots)]), true));
     }
 
     // pauses the operator asked for (a tool change has its own row); a post that writes no comments writes a bare M0
-    let mut pauses: Vec<String> = l.iter().filter_map(|x| crate::toolpath::stop_message(x)).filter(|m| !m.starts_with("Change tool to "))
-        .map(|m| format!("\u{201c}{m}\u{201d}")).collect();
-    for _ in l.iter().zip(&r).filter(|(x, rd)| rd.has('M', 0.0) && crate::toolpath::stop_message(x).is_none()) { pauses.push(tr("an M0 with no message").to_string()); }
+    let mut pauses: Vec<String> = l
+        .iter()
+        .filter_map(|x| crate::toolpath::stop_message(x))
+        .filter(|m| !m.starts_with("Change tool to "))
+        .map(|m| format!("\u{201c}{m}\u{201d}"))
+        .collect();
+    for _ in l
+        .iter()
+        .zip(&r)
+        .filter(|(x, rd)| rd.has('M', 0.0) && crate::toolpath::stop_message(x).is_none())
+    {
+        pauses.push(tr("an M0 with no message").to_string());
+    }
     if !pauses.is_empty() {
         let n = pauses.len() as u64;
-        let text = if plotter { crate::i18n::tr_nf(n, "The program stops {n} time: {what}. Resume it when you are ready.", "The program stops {n} times: {what}. Resume it when you are ready.", &[("what", &pauses.join(", "))]) }
-            else { crate::i18n::tr_nf(n, "The program stops {n} time with the spindle off: {what}. Resume it when you are ready; the spindle starts again by itself.", "The program stops {n} times with the spindle off: {what}. Resume it when you are ready; the spindle starts again by itself.", &[("what", &pauses.join(", "))]) };
+        let text = if plotter {
+            crate::i18n::tr_nf(
+                n,
+                "The program stops {n} time: {what}. Resume it when you are ready.",
+                "The program stops {n} times: {what}. Resume it when you are ready.",
+                &[("what", &pauses.join(", "))],
+            )
+        } else {
+            crate::i18n::tr_nf(n, "The program stops {n} time with the spindle off: {what}. Resume it when you are ready; the spindle starts again by itself.", "The program stops {n} times with the spindle off: {what}. Resume it when you are ready; the spindle starts again by itself.", &[("what", &pauses.join(", "))])
+        };
         rows.push(row(tr("Pauses"), text, false));
     }
 
     // how deep, how much, how long
-    let deepest = r.iter().filter(|x| x.motion == Some(1)).filter_map(|x| x.get('Z')).fold(f64::MAX, f64::min);
+    let deepest = r
+        .iter()
+        .filter(|x| x.motion == Some(1))
+        .filter_map(|x| x.get('Z'))
+        .fold(f64::MAX, f64::min);
     let k = units.factor();
     let mut t = String::new();
     if deepest < f64::MAX {
-        let z: [(&str, &dyn std::fmt::Display); 2] = [("z", &crate::toolpath::num(deepest)), ("un", &un)];
-        t += &if plotter { tr_f("Pen down at Z {z} {un}. ", &z) } else { tr_f("Down to Z {z} {un}. ", &z) };
+        let z: [(&str, &dyn std::fmt::Display); 2] =
+            [("z", &crate::toolpath::num(deepest)), ("un", &un)];
+        t += &if plotter {
+            tr_f("Pen down at Z {z} {un}. ", &z)
+        } else {
+            tr_f("Down to Z {z} {un}. ", &z)
+        };
     }
-    let len = crate::toolpath::num(crate::toolpath::to_fixed(out.cut_len_mm / k, if k == 1.0 { 0 } else { 1 }));
-    let all: [(&str, &dyn std::fmt::Display); 3] = [("len", &len), ("un", &un), ("time", &duration(out.time_min))];
-    t += &if plotter { tr_f("{len} {un} of drawing, about {time} in all.", &all) } else { tr_f("{len} {un} of cutting, about {time} in all.", &all) };
-    rows.push(row(if plotter { tr("Drawing") } else { tr("Cutting") }, t, false));
+    let len = crate::toolpath::num(crate::toolpath::to_fixed(
+        out.cut_len_mm / k,
+        if k == 1.0 { 0 } else { 1 },
+    ));
+    let all: [(&str, &dyn std::fmt::Display); 3] = [
+        ("len", &len),
+        ("un", &un),
+        ("time", &duration(out.time_min)),
+    ];
+    t += &if plotter {
+        tr_f("{len} {un} of drawing, about {time} in all.", &all)
+    } else {
+        tr_f("{len} {un} of cutting, about {time} in all.", &all)
+    };
+    rows.push(row(
+        if plotter {
+            tr("Drawing")
+        } else {
+            tr("Cutting")
+        },
+        t,
+        false,
+    ));
 
     // the end: the last lift, the spindle stop and the park among the last six lines
     let tail = &r[r.len().saturating_sub(6)..];
-    let lift = tail.iter().rev().filter(|x| x.is_rapid()).find_map(|x| x.get('Z'));
+    let lift = tail
+        .iter()
+        .rev()
+        .filter(|x| x.is_rapid())
+        .find_map(|x| x.get('Z'));
     let mut t = Vec::new();
-    if let Some(z) = lift { t.push(tr_f("lifts to Z {z} {un}", &[("z", &crate::toolpath::num(z)), ("un", &un)])); }
-    if tail.iter().any(|x| x.has('M', 5.0)) { t.push(tr("stops the spindle").into()); }
-    if let Some(x) = tail.iter().rev().find(|x| x.is_rapid() && x.get('X').is_some()) { t.push(tr_f("goes to {xy}", &[("xy", &x.xyz())])); }
-    if !t.is_empty() { let mut s = t.join(", "); if let Some(c) = s.chars().next() { s = c.to_uppercase().collect::<String>() + &s[c.len_utf8()..]; } rows.push(row(tr("End"), s + ".", false)); }
+    if let Some(z) = lift {
+        t.push(tr_f(
+            "lifts to Z {z} {un}",
+            &[("z", &crate::toolpath::num(z)), ("un", &un)],
+        ));
+    }
+    if tail.iter().any(|x| x.has('M', 5.0)) {
+        t.push(tr("stops the spindle").into());
+    }
+    if let Some(x) = tail
+        .iter()
+        .rev()
+        .find(|x| x.is_rapid() && x.get('X').is_some())
+    {
+        t.push(tr_f("goes to {xy}", &[("xy", &x.xyz())]));
+    }
+    if !t.is_empty() {
+        let mut s = t.join(", ");
+        if let Some(c) = s.chars().next() {
+            s = c.to_uppercase().collect::<String>() + &s[c.len_utf8()..];
+        }
+        rows.push(row(tr("End"), s + ".", false));
+    }
 
     // air cut: nothing is cut
     if !piece {
-        let air: Vec<String> = data.ops.iter().enumerate().filter(|(_, o)| runs(data, o) && (o.p.air || data.job.air)).map(|(i, _)| (i + 1).to_string()).collect();
-        if !air.is_empty() { rows.push(row(tr("Air cut"), crate::i18n::tr_nf(air.len() as u64, "Operation {ops} runs 10 mm above the stock: nothing is cut.", "Operations {ops} run 10 mm above the stock: nothing is cut.", &[("ops", &air.join(", "))]), true)); }
+        let air: Vec<String> = data
+            .ops
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| runs(data, o) && (o.p.air || data.job.air))
+            .map(|(i, _)| (i + 1).to_string())
+            .collect();
+        if !air.is_empty() {
+            rows.push(row(
+                tr("Air cut"),
+                crate::i18n::tr_nf(
+                    air.len() as u64,
+                    "Operation {ops} runs 10 mm above the stock: nothing is cut.",
+                    "Operations {ops} run 10 mm above the stock: nothing is cut.",
+                    &[("ops", &air.join(", "))],
+                ),
+                true,
+            ));
+        }
     }
 
     // Visibility is carried onto the copies and placed instances that actually cut.
-    if !piece && (data.layers.iter().any(|l| l.hidden)
-        || data.instances.iter().any(|i| i.hide)
-        || data.loops.iter().chain(data.parts.iter().flat_map(|p| &p.loops)).any(|l| l.hide))
+    if !piece
+        && (data.layers.iter().any(|l| l.hidden)
+            || data.instances.iter().any(|i| i.hide)
+            || data
+                .loops
+                .iter()
+                .chain(data.parts.iter().flat_map(|p| &p.loops))
+                .any(|l| l.hide))
     {
         let data = crate::expand::cutting(data);
         if data.layers.iter().any(|l| l.hidden) {
-            let ops: Vec<String> = data.ops.iter().enumerate()
-                .filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && data.layer_hidden(data.layer_of(l))))
-                .map(|(i, _)| (i + 1).to_string()).collect();
-            if !ops.is_empty() { rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
+            let ops: Vec<String> =
+                data.ops
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| {
+                        o.p.kind != OpKind::Relief
+                            && data.loops.iter().any(|l| {
+                                l.uses_operation(o.id) && data.layer_hidden(data.layer_of(l))
+                            })
+                    })
+                    .map(|(i, _)| (i + 1).to_string())
+                    .collect();
+            if !ops.is_empty() {
+                rows.push(row(tr("Hidden layers"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts shapes on a hidden layer: hiding a layer only hides it from the drawing.", "Operations {ops} cut shapes on a hidden layer: hiding a layer only hides it from the drawing.", &[("ops", &ops.join(", "))]), true));
+            }
         }
         if data.loops.iter().any(|l| l.hide) {
-            let ops: Vec<String> = data.ops.iter().enumerate()
-                .filter(|(_, o)| o.p.kind != OpKind::Relief && data.loops.iter().any(|l| l.uses_operation(o.id) && l.hide && !data.layer_hidden(data.layer_of(l))))
-                .map(|(i, _)| (i + 1).to_string()).collect();
-            if !ops.is_empty() { rows.push(row(tr("Hidden objects"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts hidden objects: hiding an object only hides it from the drawing.", "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.", &[("ops", &ops.join(", "))]), true)); }
+            let ops: Vec<String> = data
+                .ops
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| {
+                    o.p.kind != OpKind::Relief
+                        && data.loops.iter().any(|l| {
+                            l.uses_operation(o.id) && l.hide && !data.layer_hidden(data.layer_of(l))
+                        })
+                })
+                .map(|(i, _)| (i + 1).to_string())
+                .collect();
+            if !ops.is_empty() {
+                rows.push(row(tr("Hidden objects"), crate::i18n::tr_nf(ops.len() as u64, "Operation {ops} cuts hidden objects: hiding an object only hides it from the drawing.", "Operations {ops} cut hidden objects: hiding an object only hides it from the drawing.", &[("ops", &ops.join(", "))]), true));
+            }
         }
     }
 
@@ -292,33 +595,65 @@ pub fn describe(data: &ProjectData, out: &Output, units: Units, piece: bool) -> 
 /// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
 /// program changes (the comments are ignored by every sender and by the 3D replay).
 pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: bool) {
-    if out.comments == crate::post::CommentStyle::None { return; }
+    if out.comments == crate::post::CommentStyle::None {
+        return;
+    }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
     let rows = crate::i18n::english(|| describe(data, out, units, piece));
     let mut head = vec!["(Summary, written by PutiaCNC)".to_string()];
     for r in &rows {
-        let text: String = crate::toolpath::tool_label(&r.text.replace(['\u{201c}', '\u{201d}'], "'").replace('\u{2019}', "'"));
+        let text: String = crate::toolpath::tool_label(
+            &r.text
+                .replace(['\u{201c}', '\u{201d}'], "'")
+                .replace('\u{2019}', "'"),
+        );
         let mut first = true;
         let mut line = String::new();
         let mut flush = |line: &mut String, first: &mut bool| {
-            let lab = if *first { format!("{}:", if r.warn { format!("{} (!)", r.label) } else { r.label.to_string() }) } else { String::new() };
+            let lab = if *first {
+                format!(
+                    "{}:",
+                    if r.warn {
+                        format!("{} (!)", r.label)
+                    } else {
+                        r.label.to_string()
+                    }
+                )
+            } else {
+                String::new()
+            };
             head.push(format!("({lab:<24}{line})").replace("  )", " )"));
             line.clear();
             *first = false;
         };
         for w in text.split_whitespace() {
-            if !line.is_empty() && line.len() + 1 + w.len() > 70 { flush(&mut line, &mut first); }
-            if !line.is_empty() { line.push(' '); }
+            if !line.is_empty() && line.len() + 1 + w.len() > 70 {
+                flush(&mut line, &mut first);
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
             line.push_str(w);
         }
-        if !line.is_empty() { flush(&mut line, &mut first); }
+        if !line.is_empty() {
+            flush(&mut line, &mut first);
+        }
     }
-    let head: Vec<String> = head.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l)).collect();
+    let head: Vec<String> = head
+        .into_iter()
+        .filter_map(|l| crate::post::text::machine_line(out.comments, &l))
+        .collect();
     // the header has no event: the source map shifts by its length (`Output::insert_lines`); numbered lines are numbered again from N10
     let numbered = out.numbered;
-    if numbered { for l in out.lines.iter_mut() { *l = strip_number(l).to_string(); } }
+    if numbered {
+        for l in out.lines.iter_mut() {
+            *l = strip_number(l).to_string();
+        }
+    }
     out.insert_lines(0, head);
-    if numbered { out.lines = crate::toolpath::number_lines(std::mem::take(&mut out.lines)); }
+    if numbered {
+        out.lines = crate::toolpath::number_lines(std::mem::take(&mut out.lines));
+    }
 }
 
 #[cfg(test)]
@@ -327,16 +662,21 @@ mod tests {
     use crate::{generate, load_project};
 
     fn rows(name: &str, units: Units) -> Vec<Row> {
-        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/data/{name}.project.json"));
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/data/{name}.project.json"));
         let f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         let out = generate(&f.data, units).unwrap();
         describe(&f.data, &out, units, false)
     }
-    fn get<'a>(r: &'a [Row], l: &str) -> Option<&'a Row> { r.iter().find(|x| x.label == l) }
+    fn get<'a>(r: &'a [Row], l: &str) -> Option<&'a Row> {
+        r.iter().find(|x| x.label == l)
+    }
 
     #[test]
     fn layer_assignments_warn_about_hidden_shapes_layers_and_part_instances() {
-        let mut d = load_project(include_str!("../tests/data/outside_holes.project.json")).unwrap().data;
+        let mut d = load_project(include_str!("../tests/data/outside_holes.project.json"))
+            .unwrap()
+            .data;
         crate::ids::normalize(&mut d);
         let layer = d.add_layer("Cut");
         for l in &mut d.loops {
@@ -359,18 +699,35 @@ mod tests {
         d.instances[0].hide = true;
         check(&d, "Hidden objects");
         let out = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
-        assert!(out[0].out.lines.iter().any(|line| line.contains("cuts hidden objects")));
+        assert!(out[0]
+            .out
+            .lines
+            .iter()
+            .any(|line| line.contains("cuts hidden objects")));
     }
 
     #[test]
     fn a_single_tool_job_is_summarised() {
         let r = rows("outside_holes", Units::Metric);
-        assert!(get(&r, "Zero").unwrap().text.contains("lower-left corner of stock"));
-        assert!(get(&r, "Zero").unwrap().text.ends_with(", in G54"), "{}", get(&r, "Zero").unwrap().text);
-        assert!(get(&r, "Start").unwrap().text.contains("rpm") && get(&r, "Start").unwrap().text.contains("waits 2 s"));
+        assert!(get(&r, "Zero")
+            .unwrap()
+            .text
+            .contains("lower-left corner of stock"));
+        assert!(
+            get(&r, "Zero").unwrap().text.ends_with(", in G54"),
+            "{}",
+            get(&r, "Zero").unwrap().text
+        );
+        assert!(
+            get(&r, "Start").unwrap().text.contains("rpm")
+                && get(&r, "Start").unwrap().text.contains("waits 2 s")
+        );
         assert!(get(&r, "Tools").unwrap().text.contains("No tool change"));
         let c = &get(&r, "Cutting").unwrap().text;
-        assert!(c.contains("Down to Z -") && c.contains("mm of cutting") && c.contains("in all"), "{c}");
+        assert!(
+            c.contains("Down to Z -") && c.contains("mm of cutting") && c.contains("in all"),
+            "{c}"
+        );
         assert!(get(&r, "End").unwrap().text.contains("stops the spindle"));
         // the program lifts to safe Z before its first sideways move, so there is nothing to warn about
         assert!(get(&r, "Before you start").is_none());
@@ -379,10 +736,15 @@ mod tests {
 
     #[test]
     fn a_program_without_a_lift_is_warned_about() {
-        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/outside_holes.project.json");
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/outside_holes.project.json");
         let f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         let mut out = generate(&f.data, Units::Metric).unwrap();
-        let at = out.lines.iter().position(|x| x.starts_with("G0 Z")).unwrap();
+        let at = out
+            .lines
+            .iter()
+            .position(|x| x.starts_with("G0 Z"))
+            .unwrap();
         out.lines.remove(at);
         let r = describe(&f.data, &out, Units::Metric, false);
         assert!(get(&r, "Before you start").unwrap().warn);
@@ -390,25 +752,43 @@ mod tests {
 
     #[test]
     fn a_tool_change_is_announced() {
-        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/outside_holes.project.json");
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/outside_holes.project.json");
         let mut f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         // the second operation takes the last shape and a tool of another diameter
-        let mut t2 = f.data.tools.iter().find(|t| t.id == f.data.ops[0].p.tool).unwrap().clone();
-        t2.id = "t2".into(); t2.name = "6 mm flat end mill".into(); t2.dia = 6.0;
+        let mut t2 = f
+            .data
+            .tools
+            .iter()
+            .find(|t| t.id == f.data.ops[0].p.tool)
+            .unwrap()
+            .clone();
+        t2.id = "t2".into();
+        t2.name = "6 mm flat end mill".into();
+        t2.dia = 6.0;
         f.data.tools.push(t2);
         let other = "t2".to_string();
         let mut o2 = f.data.ops[0].clone();
-        o2.id = 99; o2.p.tool = other;
+        o2.id = 99;
+        o2.p.tool = other;
         f.data.ops.push(o2);
         f.data.loops.last_mut().unwrap().set_operation(99);
         let out = generate(&f.data, Units::Metric).unwrap();
-        let t = describe(&f.data, &out, Units::Metric, false).into_iter().find(|x| x.label == "Tools").unwrap().text;
-        assert!(t.contains("pauses 1 time") && t.contains("change the tool"), "{t}");
+        let t = describe(&f.data, &out, Units::Metric, false)
+            .into_iter()
+            .find(|x| x.label == "Tools")
+            .unwrap()
+            .text;
+        assert!(
+            t.contains("pauses 1 time") && t.contains("change the tool"),
+            "{t}"
+        );
     }
 
     #[test]
     fn an_air_cut_is_flagged_and_inches_are_used() {
-        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/outside_holes.project.json");
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/outside_holes.project.json");
         let mut f = load_project(&std::fs::read_to_string(p).unwrap()).unwrap();
         f.data.ops[0].p.air = true;
         let out = generate(&f.data, Units::Imperial).unwrap();

@@ -5,62 +5,99 @@ use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-fn d_true() -> bool { true }
-fn d_flat() -> String { "flat".into() }
-fn d_two() -> u32 { 2 }
-fn d_60() -> f64 { 60.0 }
-fn d_ll() -> String { "ll".into() }
-fn d_top() -> String { "top".into() }
-fn d_wood() -> String { "wood".into() }
-fn d_climb() -> String { "climb".into() }
+fn d_true() -> bool {
+    true
+}
+fn d_flat() -> String {
+    "flat".into()
+}
+fn d_two() -> u32 {
+    2
+}
+fn d_60() -> f64 {
+    60.0
+}
+fn d_ll() -> String {
+    "ll".into()
+}
+fn d_top() -> String {
+    "top".into()
+}
+fn d_wood() -> String {
+    "wood".into()
+}
+fn d_climb() -> String {
+    "climb".into()
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ProjectFile {
     pub app: String,
-    #[serde(default)] pub v: u32,
-    #[serde(default)] pub name: String,
+    #[serde(default)]
+    pub v: u32,
+    #[serde(default)]
+    pub name: String,
     pub data: ProjectData,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct ProjectData {
     pub stock: Stock,
-    #[serde(default)] pub job: Job,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub machine: Option<Machine>,
-    #[serde(default)] pub ops: Vec<Operation>,
-    #[serde(default)] pub tools: Vec<Tool>,
-    #[serde(default)] pub loops: Vec<LoopData>,
+    #[serde(default)]
+    pub job: Job,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Machine>,
+    #[serde(default)]
+    pub ops: Vec<Operation>,
+    #[serde(default)]
+    pub tools: Vec<Tool>,
+    #[serde(default)]
+    pub loops: Vec<LoopData>,
     /// Imported drawings, listed in the left panel (shapes point to them with `grp`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<ShapeGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ShapeGroup>,
     /// Clamps and other things on the table that the tool must keep away from.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub clamps: Vec<Clamp>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clamps: Vec<Clamp>,
     /// A picture shown behind the drawing as a reference (never cut, never in the G-code).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub backdrop: Option<crate::backdrop::Backdrop>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backdrop: Option<crate::backdrop::Backdrop>,
     /// A 3D model (height map) for relief operations.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub relief: Option<Relief>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relief: Option<Relief>,
     /// Free-form notes about the job.
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub notes: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
     /// Active operation id and last-used operation id (browser app bookkeeping).
-    #[serde(default)] pub act: i64,
-    #[serde(default)] pub oid: i64,
+    #[serde(default)]
+    pub act: i64,
+    #[serde(default)]
+    pub oid: i64,
     /// Operations (by id) left out of the 3D preview; the G-code still has them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub hidden_ops: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_ops: Vec<i64>,
     /// Layers of the drawing. The first layer (id 0) always exists even when it is not in the list; the list holds
     /// it once it has been renamed, hidden, locked or recoloured. A hidden layer is only hidden from the drawing:
     /// operations still cut its shapes.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<Layer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
     /// The layer new shapes go on.
-    #[serde(default, skip_serializing_if = "is_zero_i64")] pub active_layer: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub active_layer: i64,
     /// Live grid arrays: their originals are the shapes with `arr` set to the array's id; the copies are made from them when needed
     /// (`expand::for_cutting`), never stored.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub arrays: Vec<GridArray>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrays: Vec<GridArray>,
     /// Linked Parts: reusable designs in local coordinates (`parts`), and their placed copies (`instances`). The shapes a Part cuts
     /// are made from them when needed (`expand::for_cutting`), never stored; ids come from the same counter as shapes (`sid`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub parts: Vec<PartDef>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub instances: Vec<PartInstance>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<PartDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instances: Vec<PartInstance>,
     /// The last shape id handed out (`ids::fresh`); it only grows, like `oid` for operations. Undo never lowers it, and ids are
     /// never reused. Never reaches `ids::EXPANDED_ID`, which expansion reserves for synthetic shapes.
-    #[serde(default, skip_serializing_if = "is_zero_u64")] pub sid: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub sid: u64,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array
@@ -75,23 +112,47 @@ pub struct GridArray {
     /// Spacing along X and Y in mm: the gap between the edges of neighbouring copies, or with `centres` the distance between their centres.
     pub sx: f64,
     pub sy: f64,
-    #[serde(default, skip_serializing_if = "is_false")] pub centres: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub centres: bool,
     /// Every other row is moved this far along X (a brick pattern), and every other column this far along Y, in mm.
-    #[serde(default, rename = "rowShift", skip_serializing_if = "is_zero")] pub row_shift: f64,
-    #[serde(default, rename = "colShift", skip_serializing_if = "is_zero")] pub col_shift: f64,
+    #[serde(default, rename = "rowShift", skip_serializing_if = "is_zero")]
+    pub row_shift: f64,
+    #[serde(default, rename = "colShift", skip_serializing_if = "is_zero")]
+    pub col_shift: f64,
     /// Mirror the copies of every other column (`mir_col_*`) or row (`mir_row_*`), left to right (`*_x`) or top to bottom (`*_y`).
-    #[serde(default, rename = "mirColX", skip_serializing_if = "is_false")] pub mir_col_x: bool,
-    #[serde(default, rename = "mirColY", skip_serializing_if = "is_false")] pub mir_col_y: bool,
-    #[serde(default, rename = "mirRowX", skip_serializing_if = "is_false")] pub mir_row_x: bool,
-    #[serde(default, rename = "mirRowY", skip_serializing_if = "is_false")] pub mir_row_y: bool,
+    #[serde(default, rename = "mirColX", skip_serializing_if = "is_false")]
+    pub mir_col_x: bool,
+    #[serde(default, rename = "mirColY", skip_serializing_if = "is_false")]
+    pub mir_col_y: bool,
+    #[serde(default, rename = "mirRowX", skip_serializing_if = "is_false")]
+    pub mir_row_x: bool,
+    #[serde(default, rename = "mirRowY", skip_serializing_if = "is_false")]
+    pub mir_row_y: bool,
     /// The grid grows to the left (`rev_x`) or downwards (`rev_y`) from the originals, instead of to the right and upwards.
-    #[serde(default, rename = "revX", skip_serializing_if = "is_false")] pub rev_x: bool,
-    #[serde(default, rename = "revY", skip_serializing_if = "is_false")] pub rev_y: bool,
+    #[serde(default, rename = "revX", skip_serializing_if = "is_false")]
+    pub rev_x: bool,
+    #[serde(default, rename = "revY", skip_serializing_if = "is_false")]
+    pub rev_y: bool,
 }
 
 impl Default for GridArray {
     fn default() -> Self {
-        GridArray { id: 0, cols: 3, rows: 1, sx: 5.0, sy: 5.0, centres: false, row_shift: 0.0, col_shift: 0.0, mir_col_x: false, mir_col_y: false, mir_row_x: false, mir_row_y: false, rev_x: false, rev_y: false }
+        GridArray {
+            id: 0,
+            cols: 3,
+            rows: 1,
+            sx: 5.0,
+            sy: 5.0,
+            centres: false,
+            row_shift: 0.0,
+            col_shift: 0.0,
+            mir_col_x: false,
+            mir_col_y: false,
+            mir_row_x: false,
+            mir_row_y: false,
+            rev_x: false,
+            rev_y: false,
+        }
     }
 }
 
@@ -101,22 +162,29 @@ pub struct Layer {
     pub id: i64,
     pub name: String,
     /// "#rrggbb"; empty = the drawing's usual colours.
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub color: String,
-    #[serde(default, skip_serializing_if = "is_false")] pub hidden: bool,
-    #[serde(default, skip_serializing_if = "is_false")] pub locked: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
 }
 
 impl Layer {
     /// The layer's colour as red, green and blue, if it has a valid one.
     pub fn rgb(&self) -> Option<[u8; 3]> {
         let h = self.color.strip_prefix('#')?;
-        if h.len() != 6 || !h.is_ascii() { return None; }
+        if h.len() != 6 || !h.is_ascii() {
+            return None;
+        }
         let v = u32::from_str_radix(h, 16).ok()?;
         Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
     }
 }
 
-fn is_zero_i64(v: &i64) -> bool { *v == 0 }
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
+}
 
 impl ProjectData {
     /// How many things the person sees in these shapes: a group (placed text, or Ctrl+G) is one, whatever number of outlines it is made of
@@ -126,9 +194,13 @@ impl ProjectData {
         let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug { ugs.insert(u); }
-            else if let Some(g) = l.grp { groups.insert(g); }
-            else { single += 1; }
+            if let Some(u) = l.ug {
+                ugs.insert(u);
+            } else if let Some(g) = l.grp {
+                groups.insert(g);
+            } else {
+                single += 1;
+            }
         }
         single + groups.len() + ugs.len()
     }
@@ -136,14 +208,23 @@ impl ProjectData {
     /// Counts selectable object units among `loops`: placed text (`ShapeGroup.text.is_some()`) and user groups (`ug`)
     /// each count once, while individual contours of an imported SVG/DXF count individually (matching `objects::rows`).
     pub fn unit_count_of<'a>(&self, loops: impl IntoIterator<Item = &'a LoopData>) -> usize {
-        let text_groups: std::collections::HashSet<i64> = self.groups.iter().filter(|g| g.text.is_some()).map(|g| g.id).collect();
+        let text_groups: std::collections::HashSet<i64> = self
+            .groups
+            .iter()
+            .filter(|g| g.text.is_some())
+            .map(|g| g.id)
+            .collect();
         let mut texts = std::collections::BTreeSet::new();
         let mut ugs = std::collections::BTreeSet::new();
         let mut single = 0;
         for l in loops {
-            if let Some(u) = l.ug { ugs.insert(u); }
-            else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) { texts.insert(g); }
-            else { single += 1; }
+            if let Some(u) = l.ug {
+                ugs.insert(u);
+            } else if let Some(g) = l.grp.filter(|g| text_groups.contains(g)) {
+                texts.insert(g);
+            } else {
+                single += 1;
+            }
         }
         single + texts.len() + ugs.len()
     }
@@ -151,73 +232,151 @@ impl ProjectData {
     /// Every layer, the first one included, in order.
     pub fn all_layers(&self) -> Vec<Layer> {
         let mut v = self.layers.clone();
-        if !v.iter().any(|l| l.id == 0) { v.insert(0, Layer { id: 0, name: "Layer 1".into(), color: String::new(), hidden: false, locked: false }); }
+        if !v.iter().any(|l| l.id == 0) {
+            v.insert(
+                0,
+                Layer {
+                    id: 0,
+                    name: "Layer 1".into(),
+                    color: String::new(),
+                    hidden: false,
+                    locked: false,
+                },
+            );
+        }
         v
     }
     /// The layer a shape is on: a number that is no longer in the list counts as the first layer.
     pub fn layer_of(&self, l: &LoopData) -> i64 {
         let id = l.lay.unwrap_or(0);
-        if id == 0 || self.layers.iter().any(|x| x.id == id) { id } else { 0 }
+        if id == 0 || self.layers.iter().any(|x| x.id == id) {
+            id
+        } else {
+            0
+        }
     }
     /// Whether operation `o` cuts shape `l`: linked to it, or on one of its layers (`OpParams.layers`).
-    pub fn op_cuts(&self, o: &Operation, l: &LoopData) -> bool { l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l))) }
+    pub fn op_cuts(&self, o: &Operation, l: &LoopData) -> bool {
+        l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l)))
+    }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
-    pub fn cut_by(&self, l: &LoopData) -> Vec<i64> { self.ops.iter().filter(|o| self.op_cuts(o, l)).map(|o| o.id).collect() }
+    pub fn cut_by(&self, l: &LoopData) -> Vec<i64> {
+        self.ops
+            .iter()
+            .filter(|o| self.op_cuts(o, l))
+            .map(|o| o.id)
+            .collect()
+    }
     /// The layers operation `id` cuts by (empty when it has none, or is not there).
-    pub fn op_layers(&self, id: i64) -> &[i64] { self.ops.iter().find(|o| o.id == id).map(|o| o.p.layers.as_slice()).unwrap_or(&[]) }
-    pub fn layer_hidden(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.hidden) }
-    pub fn layer_locked(&self, id: i64) -> bool { self.layers.iter().any(|l| l.id == id && l.locked) }
+    pub fn op_layers(&self, id: i64) -> &[i64] {
+        self.ops
+            .iter()
+            .find(|o| o.id == id)
+            .map(|o| o.p.layers.as_slice())
+            .unwrap_or(&[])
+    }
+    pub fn layer_hidden(&self, id: i64) -> bool {
+        self.layers.iter().any(|l| l.id == id && l.hidden)
+    }
+    pub fn layer_locked(&self, id: i64) -> bool {
+        self.layers.iter().any(|l| l.id == id && l.locked)
+    }
     /// Hidden by its own eye in the object list or by its layer's.
-    pub fn shape_hidden(&self, l: &LoopData) -> bool { l.hide || (!self.layers.is_empty() && self.layer_hidden(self.layer_of(l))) }
+    pub fn shape_hidden(&self, l: &LoopData) -> bool {
+        l.hide || (!self.layers.is_empty() && self.layer_hidden(self.layer_of(l)))
+    }
     /// Locked by its own lock in the object list or by its layer's.
-    pub fn shape_locked(&self, l: &LoopData) -> bool { l.lock || (!self.layers.is_empty() && self.layer_locked(self.layer_of(l))) }
+    pub fn shape_locked(&self, l: &LoopData) -> bool {
+        l.lock || (!self.layers.is_empty() && self.layer_locked(self.layer_of(l)))
+    }
     /// The layer to change, put in the list first if it is the first layer and not there yet.
     pub fn layer_mut(&mut self, id: i64) -> Option<&mut Layer> {
-        if id == 0 && !self.layers.iter().any(|l| l.id == 0) { let first = self.all_layers().remove(0); self.layers.insert(0, first); }
+        if id == 0 && !self.layers.iter().any(|l| l.id == 0) {
+            let first = self.all_layers().remove(0);
+            self.layers.insert(0, first);
+        }
         self.layers.iter_mut().find(|l| l.id == id)
     }
     /// A new layer called `name`, returned by id.
     pub fn add_layer(&mut self, name: &str) -> i64 {
-        if !self.layers.iter().any(|l| l.id == 0) { let first = self.all_layers().remove(0); self.layers.insert(0, first); }
+        if !self.layers.iter().any(|l| l.id == 0) {
+            let first = self.all_layers().remove(0);
+            self.layers.insert(0, first);
+        }
         let id = self.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
-        self.layers.push(Layer { id, name: name.to_string(), color: String::new(), hidden: false, locked: false });
+        self.layers.push(Layer {
+            id,
+            name: name.to_string(),
+            color: String::new(),
+            hidden: false,
+            locked: false,
+        });
         id
     }
     /// Deletes layer `id` (never the first): its shapes, Part shapes included, move to the first layer, and the operations that cut
     /// it stop cutting it (a later layer that gets the same id is not cut by them). True when it was there.
     pub fn remove_layer(&mut self, id: i64) -> bool {
-        if id == 0 || !self.layers.iter().any(|x| x.id == id) { return false; }
-        for l in self.loops.iter_mut().chain(self.parts.iter_mut().flat_map(|p| p.loops.iter_mut())).filter(|l| l.lay == Some(id)) { l.lay = None; }
-        for o in &mut self.ops { o.p.layers.retain(|x| *x != id); }
+        if id == 0 || !self.layers.iter().any(|x| x.id == id) {
+            return false;
+        }
+        for l in self
+            .loops
+            .iter_mut()
+            .chain(self.parts.iter_mut().flat_map(|p| p.loops.iter_mut()))
+            .filter(|l| l.lay == Some(id))
+        {
+            l.lay = None;
+        }
+        for o in &mut self.ops {
+            o.p.layers.retain(|x| *x != id);
+        }
         self.layers.retain(|x| x.id != id);
-        if self.active_layer == id { self.active_layer = 0; }
+        if self.active_layer == id {
+            self.active_layer = 0;
+        }
         true
     }
     /// The operations that cut layer `id` as a whole, in the order of the operation list.
-    pub fn ops_cutting_layer(&self, id: i64) -> Vec<&Operation> { self.ops.iter().filter(|o| o.p.layers.contains(&id)).collect() }
+    pub fn ops_cutting_layer(&self, id: i64) -> Vec<&Operation> {
+        self.ops
+            .iter()
+            .filter(|o| o.p.layers.contains(&id))
+            .collect()
+    }
 }
 
 /// A rectangle on the table, in mm from the stock's lower-left corner, standing `height` mm above the stock top.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Clamp {
-    pub x: f64, pub y: f64, pub w: f64, pub h: f64,
-    #[serde(default = "d_clamp_h")] pub height: f64,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    #[serde(default = "d_clamp_h")]
+    pub height: f64,
 }
-fn d_clamp_h() -> f64 { 20.0 }
+fn d_clamp_h() -> f64 {
+    20.0
+}
 
 /// A reusable design in local coordinates (origin at the centre of its shapes' bounding box when it was made). Its shapes carry
 /// operation links (`LoopData.ops`), layers, names, ids and start points like top-level shapes; every placed copy (`PartInstance`)
 /// is cut with them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartDef {
-    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
-    #[serde(default)] pub name: String,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub id: u64,
+    #[serde(default)]
+    pub name: String,
     /// Shapes of this part, in local coordinates (1/1000 mm integers).
-    #[serde(default)] pub loops: Vec<LoopData>,
+    #[serde(default)]
+    pub loops: Vec<LoopData>,
     /// Placed texts or imported groups inside this part (its shapes' `grp`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<ShapeGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ShapeGroup>,
     /// Manual holding tabs anchored to shapes of this part.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub tabs: Vec<PartTabPt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<PartTabPt>,
 }
 
 /// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding
@@ -236,28 +395,36 @@ pub struct PartTabPt {
 /// One placed copy of a `PartDef` on the stock.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct PartInstance {
-    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub id: u64,
     pub part: u64,
     /// Optional label; empty shows `<PartDef.name> #N` when there are several instances.
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Where the Part's local origin goes, in mm.
     pub x: f64,
     pub y: f64,
     /// Counter-clockwise rotation in degrees about the local origin, after the mirror, kept in [0, 360).
-    #[serde(default, skip_serializing_if = "is_zero")] pub rot_deg: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rot_deg: f64,
     /// Flip left to right (across the local Y axis) before the rotation. A top-to-bottom flip is `mirror` plus 180° − rotation, so
     /// one placement has one encoding.
-    #[serde(default, skip_serializing_if = "is_false")] pub mirror: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror: bool,
     /// The live grid array this instance is an original of (as `LoopData.arr`).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub arr: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arr: Option<i64>,
     /// Hidden from the 2D canvas; operations still cut it (like `LoopData.hide`).
-    #[serde(default, skip_serializing_if = "is_false")] pub hide: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide: bool,
     /// Not cut: every operation leaves this instance out of the toolpath, the 3D simulation and the G-code, while it stays drawn
     /// (greyed, with a "not cut" mark). Separate from `hide`, so a hidden instance is never skipped by accident and a skipped one is
     /// never invisible.
-    #[serde(default, skip_serializing_if = "is_false")] pub skip: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skip: bool,
     /// Locked against move, rotate, mirror and delete.
-    #[serde(default, skip_serializing_if = "is_false")] pub lock: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lock: bool,
 }
 
 /// A file of shapes imported as one unit.
@@ -266,10 +433,12 @@ pub struct ShapeGroup {
     pub id: i64,
     pub name: String,
     /// Locked: it cannot be moved, resized, rotated or flipped by accident.
-    #[serde(default, skip_serializing_if = "is_false")] pub locked: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
     /// Set when the shapes are letters placed with the Text tool: what it takes to set the same text again,
     /// so the text can be edited later (see `text::fit_affine`).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub text: Option<TextSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextSpec>,
 }
 
 /// The settings a text was set with. The shapes of its group are these settings turned into outlines at the
@@ -283,21 +452,31 @@ pub struct TextSpec {
     pub size: f64,
     pub spacing: f64,
     /// Extra space after each space character, mm; and whether the font's pair kerning is applied (texts made before it existed have it off).
-    #[serde(default)] pub word_spacing: f64,
-    #[serde(default)] pub kerning: bool,
+    #[serde(default)]
+    pub word_spacing: f64,
+    #[serde(default)]
+    pub kerning: bool,
     pub align: crate::text::Align,
-    #[serde(default)] pub flow: crate::text::Flow,
-    #[serde(default)] pub radius: f64,
-    #[serde(default = "ninety")] pub arc_deg: f64,
-    #[serde(default)] pub arc_in: bool,
+    #[serde(default)]
+    pub flow: crate::text::Flow,
+    #[serde(default)]
+    pub radius: f64,
+    #[serde(default = "ninety")]
+    pub arc_deg: f64,
+    #[serde(default)]
+    pub arc_in: bool,
     /// Width (mm) the text was fitted to, 0 when its height was set by hand.
-    #[serde(default)] pub fit_width: f64,
-    #[serde(default)] pub shadow: [f64; 2],
+    #[serde(default)]
+    pub fit_width: f64,
+    #[serde(default)]
+    pub shadow: [f64; 2],
     /// Flow::Shape: the outline (mm) of the shape the text follows, as it was when the text was set; `radius` is then the
     /// distance from its edge to the letters.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub path: Vec<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<[f64; 2]>,
     /// Flow::Shape: the text goes round the outside of the shape instead of along the inside of its edge.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub outside: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 /// A 3D model reduced to a height map (seen from above), carved by relief operations.
@@ -325,15 +504,22 @@ pub struct Relief {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Stock {
-    pub w: f64, pub h: f64, pub t: f64,
-    #[serde(default = "d_wood")] pub mat: String,
+    pub w: f64,
+    pub h: f64,
+    pub t: f64,
+    #[serde(default = "d_wood")]
+    pub mat: String,
     /// What is being cut, for the feeds and speeds suggestion (an id of `feeds::MATERIALS`; empty = not set). Not the look of the stock: that is `mat`.
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub cut: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cut: String,
     /// Work zero: ll, lr, ul, ur or c.
-    #[serde(default = "d_ll")] pub zr: String,
+    #[serde(default = "d_ll")]
+    pub zr: String,
     /// Z zero: "top" or "h" (height above the stock bottom, see `zh`).
-    #[serde(default = "d_top")] pub zm: String,
-    #[serde(default)] pub zh: f64,
+    #[serde(default = "d_top")]
+    pub zm: String,
+    #[serde(default)]
+    pub zh: f64,
 }
 
 impl Stock {
@@ -372,109 +558,167 @@ impl Stock {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct Job {
-    #[serde(default)] pub safe: f64,
-    #[serde(default)] pub air: bool,
+    #[serde(default)]
+    pub safe: f64,
+    #[serde(default)]
+    pub air: bool,
     /// The work coordinate system the program runs in: 0 = G54 (the default) to 5 = G59, then G59.1 to G59.3 (Mach3 / LinuxCNC only).
-    #[serde(default, skip_serializing_if = "is_zero_u8")] pub wcs: u8,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub wcs: u8,
 }
 
-fn is_zero_u8(v: &u8) -> bool { *v == 0 }
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
 
 /// The work coordinate systems in the order of `Job::wcs`.
-pub const WCS: [&str; 9] = ["G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"];
+pub const WCS: [&str; 9] = [
+    "G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3",
+];
 
 impl ProjectData {
     /// The machine the project is made for: its own copy, or the default machine when it has none.
     pub fn machine_or_default(&self) -> std::borrow::Cow<'_, Machine> {
-        match &self.machine { Some(m) => std::borrow::Cow::Borrowed(m), None => std::borrow::Cow::Owned(Machine::default()) }
+        match &self.machine {
+            Some(m) => std::borrow::Cow::Borrowed(m),
+            None => std::borrow::Cow::Owned(Machine::default()),
+        }
     }
     /// The capabilities of the machine's post (`post::for_machine`); the built-in GRBL's when the post does not load (an export then
     /// fails with the reason, so this only feeds what the window shows).
     pub fn post_caps(&self) -> crate::post::Caps {
         use crate::post::Post;
-        match crate::post::for_machine(&self.machine_or_default()) { Ok(p) => p.caps().clone(), Err(_) => crate::post::builtin(crate::post::Dialect::Grbl).caps().clone() }
+        match crate::post::for_machine(&self.machine_or_default()) {
+            Ok(p) => p.caps().clone(),
+            Err(_) => crate::post::builtin(crate::post::Dialect::Grbl)
+                .caps()
+                .clone(),
+        }
     }
     /// The name of the machine's post, for the G-code tab ("GRBL", "Mach3 / LinuxCNC", a user post's name).
     pub fn post_name(&self) -> String {
         use crate::post::Post;
-        match crate::post::for_machine(&self.machine_or_default()) { Ok(p) => p.name().to_string(), Err(_) => "?".into() }
+        match crate::post::for_machine(&self.machine_or_default()) {
+            Ok(p) => p.name().to_string(),
+            Err(_) => "?".into(),
+        }
     }
     /// How many work coordinate systems the controller has (its post's `caps.wcs_count`): GRBL knows G54 to G59, Mach3 / LinuxCNC
     /// three more, Marlin one.
-    pub fn wcs_count(&self) -> usize { self.post_caps().wcs_count as usize }
+    pub fn wcs_count(&self) -> usize {
+        self.post_caps().wcs_count as usize
+    }
     /// The G-code word of the chosen system (G54 when the choice is not one this controller has).
-    pub fn wcs_name(&self) -> &'static str { self.post_caps().wcs_name(self.job.wcs) }
+    pub fn wcs_name(&self) -> &'static str {
+        self.post_caps().wcs_name(self.job.wcs)
+    }
     /// Seconds per unit of a dwell's `P` word, as the controller reads it (the post's `caps.dwell`): 0.001 for a controller that reads
     /// milliseconds (Marlin), else 1. A fact about the controller for the 3D replay, which reads the text on its own.
-    pub fn dwell_p_seconds(&self) -> f64 { if self.post_caps().dwell == crate::post::DwellUnit::Milliseconds { 0.001 } else { 1.0 } }
+    pub fn dwell_p_seconds(&self) -> f64 {
+        if self.post_caps().dwell == crate::post::DwellUnit::Milliseconds {
+            0.001
+        } else {
+            1.0
+        }
+    }
     /// Whether the program's lines are numbered (the post's `line_numbers` property, from the machine copy).
     pub fn numbered(&self) -> bool {
         let m = self.machine_or_default();
-        match crate::post::for_machine(&m) { Ok(p) => crate::post::bool_prop(&*p, &m.post_props, crate::post::LINE_NUMBERS), Err(_) => false }
+        match crate::post::for_machine(&m) {
+            Ok(p) => crate::post::bool_prop(&*p, &m.post_props, crate::post::LINE_NUMBERS),
+            Err(_) => false,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Machine {
-    #[serde(default)] pub id: String,
-    #[serde(default)] pub name: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
     pub rapid: f64,
     pub tsc: f64,
-    pub x: f64, pub y: f64, pub z: f64,
-    #[serde(default)] pub notes: String,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    #[serde(default)]
+    pub notes: String,
     /// The post that writes this machine's G-code: `"builtin:<name>"` (grbl, grblhal, fluidnc, mach, marlin) or `"local"`, the machine's
     /// own package (`post.toml` in its folder, carried in `post_package`). Nothing else is a post: no value, or a dialect name as versions
     /// before 0.8.0 wrote it ("", "mach"), is an error when the machine exports (`post::machine::choice`), and a project whose machine copy
     /// has one asks for its machine to be chosen again (`machines::old_machine_note`).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub post: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post: Option<String>,
     /// The values of the post's properties (its manifest's `[properties]`); a property left out takes the post's default. The built-ins
     /// have `line_numbers`, `arcs`, `start_code` and `end_code`.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub post_props: BTreeMap<String, crate::post::PropValue>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub post_props: BTreeMap<String, crate::post::PropValue>,
     /// The machine's own post package (with `post = "local"`): its files and their hash. A project's machine copy carries it, so the
     /// project writes the same G-code on any computer and generating reads no file; `machine.json` never holds it (the files are beside
     /// it in the machine's folder).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub post_package: Option<PostPackage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_package: Option<PostPackage>,
     /// Safe Z: the height above the stock where the tool travels, in mm.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub safe: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safe: Option<f64>,
     /// Spindle speed limits in rpm: a tool outside them is held to the limit in the G-code (`None` = no limit).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rpm_min: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rpm_max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpm_min: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpm_max: Option<f64>,
     /// Fastest cutting feed and plunge rate the machine can do, in mm/min (`None` = no limit).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub feed_max: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub plunge_max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_max: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plunge_max: Option<f64>,
     /// Seconds to wait after the spindle starts or changes speed before the tool touches anything (`None` = 2 s, 0 = no wait).
-    #[serde(default, rename = "spinUp", skip_serializing_if = "Option::is_none")] pub spin_up: Option<f64>,
+    #[serde(default, rename = "spinUp", skip_serializing_if = "Option::is_none")]
+    pub spin_up: Option<f64>,
     /// Write the G-code in inches (G20) when a project uses this machine (`None` = leave the current choice).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub inches: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inches: Option<bool>,
     /// Diameter in mm of the tool holder (the collet nut or the spindle nose, whatever hangs lowest). `None` = not known (the holder is not checked).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub holder: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<f64>,
     /// Check and draw the tool holder (switched off by default; the diameter above is kept while it is off).
-    #[serde(default, rename = "holderOn", skip_serializing_if = "is_false")] pub holder_on: bool,
+    #[serde(default, rename = "holderOn", skip_serializing_if = "is_false")]
+    pub holder_on: bool,
     /// Acceleration in mm/s² (Grbl's `$120`): when set, the time estimate and the playback let the machine speed up, slow down and take corners
     /// the way it really does (`None` = no acceleration model: time is length / feed times the correction).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub accel: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accel: Option<f64>,
     /// The Y and Z accelerations (Grbl's `$121` and `$122`) where they differ from `accel` (`None` = the same as `accel`).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub accel_y: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub accel_z: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accel_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accel_z: Option<f64>,
     /// The top speed of each axis in mm/min (Grbl's `$110` to `$112`): no move is run faster than the slowest axis in it allows. `None` = no limit; Y and Z
     /// follow X where they are not set.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rate: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rate_y: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rate_z: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_z: Option<f64>,
     /// Junction deviation in mm (Grbl's `$11`; `None` = 0.01): how fast the machine takes corners when an acceleration is set.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub junction: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junction: Option<f64>,
     /// How stiff the machine is, for the feeds and speeds suggestion: "light" (also when empty), "medium" or "heavy" (`feeds::RIGIDITY`).
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub rigid: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rigid: String,
     /// The machine's tool rack: which tool sits in which slot (`T#`) and its length offset register (`H#`). The slot belongs to the
     /// machine, not the tool: the same cutter can be slot 3 here and slot 7 on another machine. Empty = no rack (`toolnum`).
-    #[serde(default, rename = "toolTable", skip_serializing_if = "Vec::is_empty")] pub tool_table: Vec<ToolSlot>,
+    #[serde(default, rename = "toolTable", skip_serializing_if = "Vec::is_empty")]
+    pub tool_table: Vec<ToolSlot>,
 }
 
 /// A machine's own post package as a project carries it (`Machine.post_package`).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct PostPackage {
     /// Where the package was copied from ("machines/tx35", or the folder given to `putia-gcode --machine`), for messages only.
-    #[serde(default)] pub folder: String,
+    #[serde(default)]
+    pub folder: String,
     /// The package's files by name: `post.toml` (and later `post.rhai`).
     pub files: BTreeMap<String, String>,
     /// SHA-256 of the files (`post::package_hash`): the copy is the folder's when the hashes agree.
@@ -485,7 +729,11 @@ impl PostPackage {
     /// The package of these files, with their hash.
     pub fn new(folder: &str, files: BTreeMap<String, String>) -> PostPackage {
         let hash = crate::post::package_hash(&files);
-        PostPackage { folder: folder.to_string(), files, hash }
+        PostPackage {
+            folder: folder.to_string(),
+            files,
+            hash,
+        }
     }
 }
 
@@ -497,18 +745,32 @@ pub struct ToolSlot {
     /// The slot: the tool number the program writes (`T#`).
     pub number: u16,
     /// The length offset register (`H#`) of this slot; `None` = the slot number.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub length_offset: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_offset: Option<u16>,
 }
 
 impl Machine {
     /// The wait after the spindle starts, in seconds.
-    pub fn spin_up_s(&self) -> f64 { self.spin_up.unwrap_or(2.0).clamp(0.0, 60.0) }
+    pub fn spin_up_s(&self) -> f64 {
+        self.spin_up.unwrap_or(2.0).clamp(0.0, 60.0)
+    }
     /// The tool as this machine can run it: spindle speed, feed and plunge held to the machine's limits.
-    pub fn hold(&self, t: &Tool) -> Tool { self.limits().hold(t) }
+    pub fn hold(&self, t: &Tool) -> Tool {
+        self.limits().hold(t)
+    }
     /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
-    pub fn hold_text(&self, t: &Tool) -> String { self.limits().hold_text(t) }
+    pub fn hold_text(&self, t: &Tool) -> String {
+        self.limits().hold_text(t)
+    }
     /// The machine's feed and speed limits.
-    pub fn limits(&self) -> Limits { Limits { rpm_min: self.rpm_min, rpm_max: self.rpm_max, feed_max: self.feed_max, plunge_max: self.plunge_max } }
+    pub fn limits(&self) -> Limits {
+        Limits {
+            rpm_min: self.rpm_min,
+            rpm_max: self.rpm_max,
+            feed_max: self.feed_max,
+            plunge_max: self.plunge_max,
+        }
+    }
 }
 
 /// A machine's spindle, feed and plunge limits (`None` = no limit): what [`Machine::hold`] holds a tool to.
@@ -524,10 +786,26 @@ impl Limits {
     /// The tool held to these limits.
     pub fn hold(&self, t: &Tool) -> Tool {
         let mut h = t.clone();
-        if let Some(m) = self.rpm_max { if h.rpm > m { h.rpm = m; } }
-        if let Some(m) = self.rpm_min { if h.rpm < m { h.rpm = m; } }
-        if let Some(m) = self.feed_max { if h.feed > m { h.feed = m; } }
-        if let Some(m) = self.plunge_max { if h.plunge > m { h.plunge = m; } }
+        if let Some(m) = self.rpm_max {
+            if h.rpm > m {
+                h.rpm = m;
+            }
+        }
+        if let Some(m) = self.rpm_min {
+            if h.rpm < m {
+                h.rpm = m;
+            }
+        }
+        if let Some(m) = self.feed_max {
+            if h.feed > m {
+                h.feed = m;
+            }
+        }
+        if let Some(m) = self.plunge_max {
+            if h.plunge > m {
+                h.plunge = m;
+            }
+        }
         h
     }
     /// What `hold` changes, as words; empty when nothing changes. Feeds are in mm/min.
@@ -535,67 +813,128 @@ impl Limits {
         let h = self.hold(t);
         let n = |v: f64| format!("{}", (v * 100.0).round() / 100.0);
         let mut w: Vec<String> = vec![];
-        if h.rpm != t.rpm { w.push(format!("spindle {} rpm (tool: {})", n(h.rpm), n(t.rpm))); }
-        if h.feed != t.feed { w.push(format!("feed {} mm/min (tool: {})", n(h.feed), n(t.feed))); }
-        if h.plunge != t.plunge { w.push(format!("plunge {} mm/min (tool: {})", n(h.plunge), n(t.plunge))); }
+        if h.rpm != t.rpm {
+            w.push(format!("spindle {} rpm (tool: {})", n(h.rpm), n(t.rpm)));
+        }
+        if h.feed != t.feed {
+            w.push(format!("feed {} mm/min (tool: {})", n(h.feed), n(t.feed)));
+        }
+        if h.plunge != t.plunge {
+            w.push(format!(
+                "plunge {} mm/min (tool: {})",
+                n(h.plunge),
+                n(t.plunge)
+            ));
+        }
         w.join(", ")
     }
 }
 
 impl Default for Machine {
     fn default() -> Self {
-        Machine { id: String::new(), name: "My CNC machine".into(), rapid: 2000.0, tsc: 1.2, x: 300.0, y: 200.0, z: 60.0, notes: String::new(),
-                  post: Some("builtin:grbl".into()), post_props: BTreeMap::new(), post_package: None, safe: Some(5.0), rpm_min: None, rpm_max: None, feed_max: None, plunge_max: None, inches: Some(false), spin_up: Some(2.0), holder: None, holder_on: false, rigid: String::new(), accel: None, accel_y: None, accel_z: None, rate: None, rate_y: None, rate_z: None, junction: None, tool_table: vec![] }
+        Machine {
+            id: String::new(),
+            name: "My CNC machine".into(),
+            rapid: 2000.0,
+            tsc: 1.2,
+            x: 300.0,
+            y: 200.0,
+            z: 60.0,
+            notes: String::new(),
+            post: Some("builtin:grbl".into()),
+            post_props: BTreeMap::new(),
+            post_package: None,
+            safe: Some(5.0),
+            rpm_min: None,
+            rpm_max: None,
+            feed_max: None,
+            plunge_max: None,
+            inches: Some(false),
+            spin_up: Some(2.0),
+            holder: None,
+            holder_on: false,
+            rigid: String::new(),
+            accel: None,
+            accel_y: None,
+            accel_z: None,
+            rate: None,
+            rate_y: None,
+            rate_z: None,
+            junction: None,
+            tool_table: vec![],
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Tool {
     pub id: String,
-    #[serde(default)] pub name: String,
-    #[serde(default)] pub sys: String,
-    #[serde(default = "d_flat")] pub shape: String,
-    #[serde(default = "d_60")] pub angle: f64,
-    #[serde(default = "d_two")] pub flutes: u32,
-    pub dia: f64, pub rpm: f64, pub feed: f64, pub plunge: f64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub sys: String,
+    #[serde(default = "d_flat")]
+    pub shape: String,
+    #[serde(default = "d_60")]
+    pub angle: f64,
+    #[serde(default = "d_two")]
+    pub flutes: u32,
+    pub dia: f64,
+    pub rpm: f64,
+    pub feed: f64,
+    pub plunge: f64,
     /// Stepover, percent of the diameter.
     pub so: f64,
     /// Maximum depth per pass.
     pub pd: f64,
-    #[serde(default)] pub notes: String,
+    #[serde(default)]
+    pub notes: String,
     /// Tip radius in mm of a V-bit, engraving bit or tapered ball nose (0 = sharp tip).
-    #[serde(default, skip_serializing_if = "is_zero")] pub tip: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tip: f64,
     /// Arc profile bit: radius in mm of the arc that forms the cutting edge. Convex: below half the diameter leaves a flat bottom (a bull nose); above it is a shallow dome. Concave: never less than half the diameter.
-    #[serde(default, skip_serializing_if = "is_zero")] pub arc: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub arc: f64,
     /// Arc profile bit: the edge is a concave arc (flared, like a cove) instead of a convex one (rounded, like a ball).
-    #[serde(default, skip_serializing_if = "is_false")] pub concave: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub concave: bool,
     /// Cutting length (flute length) in mm: how deep the cutter can go before the shank rubs. 0 = not known.
-    #[serde(default, skip_serializing_if = "is_zero")] pub flute: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub flute: f64,
     /// Shank diameter in mm. 0 = the same as the cutter.
-    #[serde(default, skip_serializing_if = "is_zero")] pub shank: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shank: f64,
     /// Stick-out in mm: how far the tool tip is below the bottom of the holder (collet nut). 0 = not known (the holder is not checked).
-    #[serde(default, skip_serializing_if = "is_zero")] pub stick: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stick: f64,
     /// Pen: the colour of its ink as "#rrggbb" (shown in the 3D preview and the tool lists); `None` = the usual dark ink.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// The tool's own default tool number (`T#`), used when the machine's tool table (`Machine.tool_table`) does not list it (`None` =
     /// none: an ATC post that needs one refuses to export, the others number by order of first use). See `toolnum`.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub number: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u16>,
     /// The tool's own default length offset register (`H#`) for `G43`, with `number` (`None` = the resolved tool number).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub length_offset: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_offset: Option<u16>,
 }
 
 impl Tool {
     /// The ink colour of a pen as red, green and blue, if it has a valid one.
     pub fn ink_rgb(&self) -> Option<[u8; 3]> {
         let h = self.color.as_deref()?.strip_prefix('#')?;
-        if h.len() != 6 || !h.is_ascii() { return None; }
+        if h.len() != 6 || !h.is_ascii() {
+            return None;
+        }
         let v = u32::from_str_radix(h, 16).ok()?;
         Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
     }
 }
 
 /// "#rrggbb" for a colour.
-pub fn hex_rgb(c: [u8; 3]) -> String { format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]) }
+pub fn hex_rgb(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Operation {
@@ -607,19 +946,36 @@ pub struct Operation {
 
 impl OpParams {
     /// The operation's second tool: the flat end mill of an inlay or relief (`tool2`), or the cleanup cutter of a pocket (`rest`).
-    pub fn second_tool(&self) -> Option<&str> { if self.kind == OpKind::Pocket { self.rest.as_deref() } else { self.tool2.as_deref() } }
+    pub fn second_tool(&self) -> Option<&str> {
+        if self.kind == OpKind::Pocket {
+            self.rest.as_deref()
+        } else {
+            self.tool2.as_deref()
+        }
+    }
     /// The flat end mill of a V-carve with a flat depth ("Clear with"): it roughs the carve before the V-bit.
-    pub fn flat_mill(&self) -> Option<&str> { if self.kind == OpKind::VCarve && self.flat.is_some_and(|f| f > 1e-6) { self.tool2.as_deref() } else { None } }
+    pub fn flat_mill(&self) -> Option<&str> {
+        if self.kind == OpKind::VCarve && self.flat.is_some_and(|f| f > 1e-6) {
+            self.tool2.as_deref()
+        } else {
+            None
+        }
+    }
     /// Flat-floor maximum stepdown. An explicit setting replaces the shared pass limit,
     /// while older projects keep using the smaller of the operation and tool limits.
     pub fn vcarve_clear_pass(&self, tool: &Tool) -> f64 {
         let positive = |v: &f64| v.is_finite() && *v > 0.0;
-        self.flat_pass.filter(positive).or_else(|| self.pass_depth.filter(positive))
-            .unwrap_or(tool.pd).min(tool.pd)
+        self.flat_pass
+            .filter(positive)
+            .or_else(|| self.pass_depth.filter(positive))
+            .unwrap_or(tool.pd)
+            .min(tool.pd)
     }
     /// Horizontal stock at the edge of a V-carve floor for the V-bit to finish.
     pub fn vcarve_wall_stock(&self) -> f64 {
-        self.flat_stock.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0)
+        self.flat_stock
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0)
     }
     /// Requested maximum cusp height (mm) on a sharp V-bit flat floor; `None` uses the default quality.
     pub fn vcarve_floor_cusp(&self) -> Option<f64> {
@@ -627,145 +983,231 @@ impl OpParams {
     }
     /// Every tool id the operation references (`tool`, `tool2`, `rest`), whether or not its kind uses the second or third one now.
     pub fn tool_refs(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.tool.as_str()).chain(self.tool2.as_deref()).chain(self.rest.as_deref())
+        std::iter::once(self.tool.as_str())
+            .chain(self.tool2.as_deref())
+            .chain(self.rest.as_deref())
     }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
-    pub fn detail_tool(&self) -> Option<&str> { if self.kind == OpKind::Relief { self.rest.as_deref() } else { None } }
+    pub fn detail_tool(&self) -> Option<&str> {
+        if self.kind == OpKind::Relief {
+            self.rest.as_deref()
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct OpParams {
     /// outside, inside, online, pocket, vcarve, drill, inlay (pocket), plug (inlay plug), relief or draw (a pen).
-    #[serde(rename = "type", default)] pub kind: crate::opkind::OpKind,
-    #[serde(default = "d_climb")] pub dir: String,
+    #[serde(rename = "type", default)]
+    pub kind: crate::opkind::OpKind,
+    #[serde(default = "d_climb")]
+    pub dir: String,
     pub depth: f64,
-    #[serde(default = "d_true")] pub ramp: bool,
-    #[serde(default)] pub tool: String,
-    #[serde(default)] pub tabs: bool,
+    #[serde(default = "d_true")]
+    pub ramp: bool,
+    #[serde(default)]
+    pub tool: String,
+    #[serde(default)]
+    pub tabs: bool,
     /// Air cut: run this operation 10 mm above the stock, without cutting.
-    #[serde(default, skip_serializing_if = "is_false")] pub air: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub air: bool,
     /// A surfacing pocket (made by the Surface tool): its rectangle is a cutter radius larger than the stock on purpose, so it is not warned about.
-    #[serde(default, skip_serializing_if = "is_false")] pub surf: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub surf: bool,
     /// Rest machining (pockets): a smaller flat cutter (a tool id) that clears the corners and narrow parts the main tool could not reach.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<String>,
     /// Depth per pass in mm; `None` = the tool's own pass depth.
-    #[serde(default, rename = "passD", skip_serializing_if = "Option::is_none")] pub pass_depth: Option<f64>,
+    #[serde(default, rename = "passD", skip_serializing_if = "Option::is_none")]
+    pub pass_depth: Option<f64>,
     /// Radius (mm) of the arc the tool uses to enter and leave a profile cut; `None` = plunge straight onto the line.
-    #[serde(default, rename = "leadR", skip_serializing_if = "Option::is_none")] pub lead: Option<f64>,
+    #[serde(default, rename = "leadR", skip_serializing_if = "Option::is_none")]
+    pub lead: Option<f64>,
     /// Slow down in tight corners: the feed there as a percentage of the normal one (`None` = off).
-    #[serde(default, rename = "cornerSlow", skip_serializing_if = "Option::is_none")] pub cslow: Option<f64>,
+    #[serde(
+        default,
+        rename = "cornerSlow",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cslow: Option<f64>,
     /// Corner relief on inside corners of Profile (inside/outside) and Pocket cuts: `"dogbone"` or `"tbone"` (`None` = round, default).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub corners: Option<String>,
-    #[serde(default, rename = "tabN", skip_serializing_if = "Option::is_none")] pub tab_n: Option<f64>,
-    #[serde(default, rename = "tabW", skip_serializing_if = "Option::is_none")] pub tab_w: Option<f64>,
-    #[serde(default, rename = "tabH", skip_serializing_if = "Option::is_none")] pub tab_h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<String>,
+    #[serde(default, rename = "tabN", skip_serializing_if = "Option::is_none")]
+    pub tab_n: Option<f64>,
+    #[serde(default, rename = "tabW", skip_serializing_if = "Option::is_none")]
+    pub tab_w: Option<f64>,
+    #[serde(default, rename = "tabH", skip_serializing_if = "Option::is_none")]
+    pub tab_h: Option<f64>,
     /// Manually placed holding tabs. `Some` = manual placement, `None` = evenly spaced tabs (`tabN`).
     /// Each tab is anchored to a shape, so it follows when the shape is moved or resized.
-    #[serde(default, rename = "tabPts", skip_serializing_if = "Option::is_none")] pub tab_pts: Option<Vec<TabPt>>,
+    #[serde(default, rename = "tabPts", skip_serializing_if = "Option::is_none")]
+    pub tab_pts: Option<Vec<TabPt>>,
     /// V-carve: the depth of a flat floor. The end mill in `tool2` roughs
     /// wherever it fits, then the V-bit carves the slopes and the rest of the floor.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub flat: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flat: Option<f64>,
     /// V-carve flat end mill: maximum depth per clearing pass in mm, capped by the tool's limit.
-    #[serde(default, rename = "flatPass", skip_serializing_if = "Option::is_none")] pub flat_pass: Option<f64>,
+    #[serde(default, rename = "flatPass", skip_serializing_if = "Option::is_none")]
+    pub flat_pass: Option<f64>,
     /// V-carve flat end mill: horizontal stock to leave at the floor edge in mm.
-    #[serde(default, rename = "flatStock", skip_serializing_if = "Option::is_none")] pub flat_stock: Option<f64>,
+    #[serde(default, rename = "flatStock", skip_serializing_if = "Option::is_none")]
+    pub flat_stock: Option<f64>,
     /// V-carve sharp V-bit: maximum floor cusp height in mm (`None` = default 0.12 mm full / 0.065 mm residual).
-    #[serde(default, rename = "flatCusp", skip_serializing_if = "Option::is_none")] pub flat_cusp: Option<f64>,
+    #[serde(default, rename = "flatCusp", skip_serializing_if = "Option::is_none")]
+    pub flat_cusp: Option<f64>,
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
-    #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")] pub tool2: Option<String>,
+    #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")]
+    pub tool2: Option<String>,
     /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub fit: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<f64>,
     /// Inlay plug: cut from this separate piece of stock instead of the main one (its own G-code file, its own zero).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub piece: Option<PlugPiece>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub piece: Option<PlugPiece>,
     /// 3D relief: the depth was typed in; otherwise it follows the model's height (capped at the stock thickness).
-    #[serde(default, rename = "dMan", skip_serializing_if = "is_false")] pub d_man: bool,
+    #[serde(default, rename = "dMan", skip_serializing_if = "is_false")]
+    pub d_man: bool,
     /// 3D relief: skip the roughing step.
-    #[serde(default, rename = "rOff", skip_serializing_if = "is_false")] pub r_off: bool,
+    #[serde(default, rename = "rOff", skip_serializing_if = "is_false")]
+    pub r_off: bool,
     /// 3D relief: skip the finishing step.
-    #[serde(default, rename = "fOff", skip_serializing_if = "is_false")] pub f_off: bool,
+    #[serde(default, rename = "fOff", skip_serializing_if = "is_false")]
+    pub f_off: bool,
     /// 3D relief roughing: material left on the surface for the finishing pass, in mm (default 0.3).
-    #[serde(default, rename = "rLeave", skip_serializing_if = "Option::is_none")] pub r_leave: Option<f64>,
+    #[serde(default, rename = "rLeave", skip_serializing_if = "Option::is_none")]
+    pub r_leave: Option<f64>,
     /// 3D relief roughing: stepover in % of the tool diameter; `None` = the roughing tool's own.
-    #[serde(default, rename = "rSo", skip_serializing_if = "Option::is_none")] pub r_so: Option<f64>,
+    #[serde(default, rename = "rSo", skip_serializing_if = "Option::is_none")]
+    pub r_so: Option<f64>,
     /// 3D relief finishing: stepover in % of the tool diameter; `None` = the finishing tool's own.
-    #[serde(default, rename = "fSo", skip_serializing_if = "Option::is_none")] pub f_so: Option<f64>,
+    #[serde(default, rename = "fSo", skip_serializing_if = "Option::is_none")]
+    pub f_so: Option<f64>,
     /// Profile and pocket: leave this much (mm) on the walls in the depth passes and cut them to size in a finishing pass; `None` = no finishing pass.
     /// Enter a pocket's first ring or a profile with a helix (a spiral down the waste side) instead of ramping along the path.
-    #[serde(default, skip_serializing_if = "is_false")] pub helix: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub helix: bool,
     /// The helix circle the tool centre follows, as a percentage of the tool diameter (`None` = 100), and the steepest angle of the spiral in degrees (`None` = 3).
-    #[serde(default, rename = "helixD", skip_serializing_if = "Option::is_none")] pub helix_d: Option<f64>,
-    #[serde(default, rename = "helixA", skip_serializing_if = "Option::is_none")] pub helix_a: Option<f64>,
+    #[serde(default, rename = "helixD", skip_serializing_if = "Option::is_none")]
+    pub helix_d: Option<f64>,
+    #[serde(default, rename = "helixA", skip_serializing_if = "Option::is_none")]
+    pub helix_a: Option<f64>,
     /// Pocket: adaptive clearing: a light stepover (`adaptive_so` % of the tool, `None` = 12) and the corners of the inner rings rounded, so the tool
     /// meets about the same amount of material all along the path and can cut at full flute depth.
-    #[serde(default, skip_serializing_if = "is_false")] pub adaptive: bool,
-    #[serde(default, rename = "adaptiveSo", skip_serializing_if = "Option::is_none")] pub adaptive_so: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adaptive: bool,
+    #[serde(
+        default,
+        rename = "adaptiveSo",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub adaptive_so: Option<f64>,
     /// Pocket: trochoidal clearing: the rings are cut as a string of small loops (`troch_so` % of the tool is how far each loop moves on, `None` = 20),
     /// so the tool only ever meets a thin sliver of material.
-    #[serde(default, skip_serializing_if = "is_false")] pub troch: bool,
-    #[serde(default, rename = "trochSo", skip_serializing_if = "Option::is_none")] pub troch_so: Option<f64>,
-    #[serde(default, rename = "wLeave", skip_serializing_if = "Option::is_none")] pub w_leave: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub troch: bool,
+    #[serde(default, rename = "trochSo", skip_serializing_if = "Option::is_none")]
+    pub troch_so: Option<f64>,
+    #[serde(default, rename = "wLeave", skip_serializing_if = "Option::is_none")]
+    pub w_leave: Option<f64>,
     /// How deep each step of the finishing pass goes (mm): `None` = by itself (the whole depth at once when the tool's cut length is known
     /// and reaches it, else at the depths of the passes before it); `Some(0)` = the whole depth at once; `Some(v)` = steps of at most `v`.
     /// It only takes the thin layer the depth passes left on the walls, so it can go much deeper than they did.
-    #[serde(default, rename = "fPass", skip_serializing_if = "Option::is_none")] pub f_pass: Option<f64>,
+    #[serde(default, rename = "fPass", skip_serializing_if = "Option::is_none")]
+    pub f_pass: Option<f64>,
     /// 3D relief finishing: the direction of the lines, "x" (default), "y", or "xy" (along X, then along Y over the same surface).
-    #[serde(default, rename = "fDir", skip_serializing_if = "Option::is_none")] pub f_dir: Option<String>,
+    #[serde(default, rename = "fDir", skip_serializing_if = "Option::is_none")]
+    pub f_dir: Option<String>,
     /// 3D relief detail tool: stepover in % of the tool diameter; `None` = the detail tool's own.
-    #[serde(default, rename = "dSo", skip_serializing_if = "Option::is_none")] pub d_so: Option<f64>,
+    #[serde(default, rename = "dSo", skip_serializing_if = "Option::is_none")]
+    pub d_so: Option<f64>,
     /// Stop the program after this operation: the tool lifts, the spindle stops, and the program waits (`M0`) with this message until you resume
     /// (flip the stock, move a clamp, clean up chips). `Some("")` = a pause with a standard message; `None` = no pause.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub pause: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<String>,
     /// Custom feeds and speeds for this operation; `None` = the tool's own. Only the values that are set differ from the tool.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub custom: Option<CustomFeeds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomFeeds>,
     /// The same for the second tool (the flat end mill of an inlay); `None` = the tool's own.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub custom2: Option<CustomFeeds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom2: Option<CustomFeeds>,
     /// Draw (pen): how far above the paper the pen travels between strokes, in mm; `None` = 2 mm (never above the safe height).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub lift: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<f64>,
     /// Draw (pen): fill the closed shapes with lines instead of drawing only their outlines; `None` = outlines only.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub hatch: Option<Hatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hatch: Option<Hatch>,
     /// Draw (pen): when the next stroke starts closer than this (mm) to where the last one ended, the pen stays down and draws a line
     /// across instead of lifting; `None` = always lift. (The lines of a fill are joined on their own.)
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub join: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join: Option<f64>,
     /// Draw (pen): how many times the whole drawing is gone over (a darker, more even line); `None` = once.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub repeat: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<u32>,
     /// Draw (pen): seconds the pen rests on the paper after going down, before the stroke starts (ink flow, dots, a spring holder settling); `None` = none.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub dwell: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dwell: Option<f64>,
     /// The operation preset (by name) this operation was made from or saved as; `None` = none. Only a link: the settings are the
     /// operation's own, and `op_presets::status` says whether they still match the preset.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
     /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
     /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layers: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<i64>,
     /// Flute: how the depth changes along the path and the pattern woven over it (`crate::flute`); `None` = the default flute
     /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub flute: Option<crate::flute::Flute>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flute: Option<crate::flute::Flute>,
 }
 
 /// How a Draw operation fills closed shapes: parallel lines (and a second set across them when `cross`).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Hatch {
     /// Direction of the lines, degrees counter-clockwise from the X axis.
-    #[serde(default = "d_hatch_angle")] pub angle: f64,
+    #[serde(default = "d_hatch_angle")]
+    pub angle: f64,
     /// Distance between the lines in mm; `None` = the pen's line width (the ink just touches).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub gap: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f64>,
     /// A second set of lines at right angles.
-    #[serde(default)] pub cross: bool,
+    #[serde(default)]
+    pub cross: bool,
     /// Also draw the outline of every shape.
-    #[serde(default = "d_true")] pub outline: bool,
+    #[serde(default = "d_true")]
+    pub outline: bool,
 }
 
-fn d_hatch_angle() -> f64 { 45.0 }
+fn d_hatch_angle() -> f64 {
+    45.0
+}
 
-impl Default for Hatch { fn default() -> Self { Hatch { angle: 45.0, gap: None, cross: false, outline: true } } }
+impl Default for Hatch {
+    fn default() -> Self {
+        Hatch {
+            angle: 45.0,
+            gap: None,
+            cross: false,
+            outline: true,
+        }
+    }
+}
 
 /// Spindle speed (rpm), cutting feed, plunge feed (mm/min) and stepover (% of the diameter) of one operation that differ from its tool's.
 /// `None` = follow the tool, so changing the tool's value later still reaches the operation.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 pub struct CustomFeeds {
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rpm: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub feed: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub plunge: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub so: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plunge: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub so: Option<f64>,
 }
 
 impl CustomFeeds {
@@ -773,10 +1215,18 @@ impl CustomFeeds {
     pub fn apply(&self, t: &Tool) -> Tool {
         let ok = |v: Option<f64>| v.filter(|x| x.is_finite() && *x > 0.0);
         let mut o = t.clone();
-        if let Some(v) = ok(self.rpm) { o.rpm = v; }
-        if let Some(v) = ok(self.feed) { o.feed = v; }
-        if let Some(v) = ok(self.plunge) { o.plunge = v; }
-        if let Some(v) = ok(self.so) { o.so = v.min(100.0); }
+        if let Some(v) = ok(self.rpm) {
+            o.rpm = v;
+        }
+        if let Some(v) = ok(self.feed) {
+            o.feed = v;
+        }
+        if let Some(v) = ok(self.plunge) {
+            o.plunge = v;
+        }
+        if let Some(v) = ok(self.so) {
+            o.so = v.min(100.0);
+        }
         o
     }
 }
@@ -786,27 +1236,56 @@ impl CustomFeeds {
 /// the same as `Stock`; the G-code of the piece uses its own work zero.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct PlugPiece {
-    pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub t: f64,
-    #[serde(default = "d_wood")] pub mat: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub t: f64,
+    #[serde(default = "d_wood")]
+    pub mat: String,
     /// Work zero: ll, lr, ul, ur or c.
-    #[serde(default = "d_ll")] pub zr: String,
+    #[serde(default = "d_ll")]
+    pub zr: String,
     /// Z zero: "top" or "h" (height above the piece's bottom, see `zh`).
-    #[serde(default = "d_top")] pub zm: String,
-    #[serde(default)] pub zh: f64,
+    #[serde(default = "d_top")]
+    pub zm: String,
+    #[serde(default)]
+    pub zh: f64,
     /// The piece takes the main stock's place on the machine (the main stock is swapped for it): it has the main stock's
     /// size and work zero, so the machine needs no new XY zero. Only its thickness and material are its own.
-    #[serde(default, skip_serializing_if = "is_false")] pub same: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub same: bool,
 }
 
 impl PlugPiece {
     /// The piece as it is cut: a piece that replaces the main stock has its size and zero.
     pub fn effective(&self, main: &Stock) -> PlugPiece {
-        if !self.same { return self.clone(); }
-        PlugPiece { w: main.w, h: main.h, zr: main.zr.clone(), zm: main.zm.clone(), zh: main.zh, ..self.clone() }
+        if !self.same {
+            return self.clone();
+        }
+        PlugPiece {
+            w: main.w,
+            h: main.h,
+            zr: main.zr.clone(),
+            zm: main.zm.clone(),
+            zh: main.zh,
+            ..self.clone()
+        }
     }
 
     /// The piece as a stock of its own, with its lower-left corner at (0, 0).
-    pub fn stock(&self) -> Stock { Stock { w: self.w, h: self.h, t: self.t, mat: self.mat.clone(), cut: String::new(), zr: self.zr.clone(), zm: self.zm.clone(), zh: self.zh } }
+    pub fn stock(&self) -> Stock {
+        Stock {
+            w: self.w,
+            h: self.h,
+            t: self.t,
+            mat: self.mat.clone(),
+            cut: String::new(),
+            zr: self.zr.clone(),
+            zm: self.zm.clone(),
+            zh: self.zh,
+        }
+    }
 }
 
 /// A manually placed holding tab, anchored to a shape: `s` is the shape's id (`LoopData::id`; 0 = not given yet),
@@ -815,7 +1294,8 @@ impl PlugPiece {
 /// moves the tab with it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct TabPt {
-    #[serde(default, skip_serializing_if = "is_zero_u64")] pub s: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub s: u64,
     pub u: f64,
     pub v: f64,
 }
@@ -831,45 +1311,62 @@ pub struct FingerSpec {
     /// The thickness (mm) the fingers were cut for.
     pub depth: f64,
     /// Cutter diameter of the dogbone reliefs, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub dog: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dog: Option<f64>,
     /// How far (mm) the dogbones stop short of the corners, for a press fit (`joints::reliefs_with_undercut`); none = full reliefs.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub undercut: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undercut: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
 pub struct LoopData {
     /// The shape's stable id, unique in the project (`ids::normalize`); 0 = not given yet, and reserved ids (`0`, `>= ids::EXPANDED_ID`) are never saved.
-    #[serde(default, skip_serializing_if = "is_zero_u64")] pub id: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub id: u64,
     /// 1 = closed.
-    #[serde(default)] pub c: u8,
+    #[serde(default)]
+    pub c: u8,
     /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
     /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
     #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
     pub ops: Vec<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub rc: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub cr: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub el: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rc: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cr: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub el: Option<f64>,
     /// A drill point: a tiny shape that only the Drill operation uses (it drills at its centre).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub pt: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pt: Option<f64>,
     /// The imported file this shape came from (see `ProjectData::groups`), so it can be sized and moved as one.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub grp: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grp: Option<i64>,
     /// The group the user made with Edit > Group: shapes with the same number are selected, moved, scaled and turned together.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub ug: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ug: Option<i64>,
     /// The layer this shape is on (`ProjectData::layers`); none = the first layer.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub lay: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lay: Option<i64>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub fj: Option<FingerSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fj: Option<FingerSpec>,
     /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
-    #[serde(default, skip_serializing_if = "String::is_empty")] pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Hidden from the drawing by the object list (like a hidden layer: operations still cut it).
-    #[serde(default, skip_serializing_if = "is_false")] pub hide: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide: bool,
     /// Locked by the object list: it cannot be moved or changed.
-    #[serde(default, skip_serializing_if = "is_false")] pub lock: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lock: bool,
     /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
     /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub arr: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arr: Option<i64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm.
     pub pts: Vec<i64>,
 }
@@ -879,44 +1376,100 @@ mod operation_ids {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Ids { One(i64), Many(Vec<i64>) }
-    pub fn deserialize<'de,D:Deserializer<'de>>(d:D)->Result<Vec<i64>,D::Error> {
-        let mut ids=match Ids::deserialize(d)? {Ids::One(0)=>vec![],Ids::One(id)=>vec![id],Ids::Many(ids)=>ids};
-        ids.retain(|id|*id!=0);ids.sort_unstable();ids.dedup();Ok(ids)
+    enum Ids {
+        One(i64),
+        Many(Vec<i64>),
     }
-    pub fn serialize<S:Serializer>(ids:&[i64],s:S)->Result<S::Ok,S::Error> {
-        match ids {[]=>0i64.serialize(s),[id]=>id.serialize(s),_=>ids.serialize(s)}
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<i64>, D::Error> {
+        let mut ids = match Ids::deserialize(d)? {
+            Ids::One(0) => vec![],
+            Ids::One(id) => vec![id],
+            Ids::Many(ids) => ids,
+        };
+        ids.retain(|id| *id != 0);
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+    pub fn serialize<S: Serializer>(ids: &[i64], s: S) -> Result<S::Ok, S::Error> {
+        match ids {
+            [] => 0i64.serialize(s),
+            [id] => id.serialize(s),
+            _ => ids.serialize(s),
+        }
     }
 }
 
 impl LoopData {
-    pub fn uses_operation(&self,id:i64)->bool {id!=0 && self.ops.contains(&id)}
-    pub fn first_operation(&self)->i64 {self.ops.first().copied().unwrap_or(0)}
-    /// Add a reference without moving geometry out of any other operation.
-    pub fn add_operation(&mut self,id:i64)->bool {
-        if id==0 || self.uses_operation(id) {return false;} self.ops.push(id);self.ops.sort_unstable();true
+    pub fn uses_operation(&self, id: i64) -> bool {
+        id != 0 && self.ops.contains(&id)
     }
-    pub fn remove_operation(&mut self,id:i64)->bool {let n=self.ops.len();self.ops.retain(|&o|o!=id);n!=self.ops.len()}
-    pub fn set_operation(&mut self,id:i64) {self.ops.clear();self.add_operation(id);}
+    pub fn first_operation(&self) -> i64 {
+        self.ops.first().copied().unwrap_or(0)
+    }
+    /// Add a reference without moving geometry out of any other operation.
+    pub fn add_operation(&mut self, id: i64) -> bool {
+        if id == 0 || self.uses_operation(id) {
+            return false;
+        }
+        self.ops.push(id);
+        self.ops.sort_unstable();
+        true
+    }
+    pub fn remove_operation(&mut self, id: i64) -> bool {
+        let n = self.ops.len();
+        self.ops.retain(|&o| o != id);
+        n != self.ops.len()
+    }
+    pub fn set_operation(&mut self, id: i64) {
+        self.ops.clear();
+        self.add_operation(id);
+    }
 
-    pub fn path(&self) -> Vec<[i64; 2]> { self.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect() }
-    pub fn closed(&self) -> bool { self.c != 0 }
+    pub fn path(&self) -> Vec<[i64; 2]> {
+        self.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect()
+    }
+    pub fn closed(&self) -> bool {
+        self.c != 0
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Units { Metric, Imperial }
-
-impl Units {
-    pub fn factor(self) -> f64 { if self == Units::Imperial { 25.4 } else { 1.0 } }
-    pub fn name(self) -> &'static str { if self == Units::Imperial { "in" } else { "mm" } }
+pub enum Units {
+    Metric,
+    Imperial,
 }
 
+impl Units {
+    pub fn factor(self) -> f64 {
+        if self == Units::Imperial {
+            25.4
+        } else {
+            1.0
+        }
+    }
+    pub fn name(self) -> &'static str {
+        if self == Units::Imperial {
+            "in"
+        } else {
+            "mm"
+        }
+    }
+}
 
-fn is_false(b: &bool) -> bool { !*b }
-fn is_zero(v: &f64) -> bool { *v == 0.0 }
-fn is_zero_u64(v: &u64) -> bool { *v == 0 }
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
 
-fn ninety() -> f64 { 90.0 }
+fn ninety() -> f64 {
+    90.0
+}
 
 #[cfg(test)]
 mod stock_origin_tests {

@@ -82,11 +82,16 @@ pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
         #[serde(default, rename = "tabPts")]
         tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
     }
-    let Some(d) = serde_json::from_str::<File>(json).ok().and_then(|f| f.data) else { return Vec::new() };
+    let Some(d) = serde_json::from_str::<File>(json).ok().and_then(|f| f.data) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for (i, o) in d.ops.iter().enumerate() {
         let Some(pts) = &o.p.tab_pts else { continue };
-        if !pts.iter().any(|t| t.contains_key("l") && !t.contains_key("s")) {
+        if !pts
+            .iter()
+            .any(|t| t.contains_key("l") && !t.contains_key("s"))
+        {
             continue;
         }
         let label = if o.name.trim().is_empty() {

@@ -25,28 +25,55 @@ pub struct PartEditCtx {
 
 impl App {
     /// The in-place Part editor is open.
-    pub fn part_editing(&self) -> bool { self.canvas.part_edit.is_some() }
+    pub fn part_editing(&self) -> bool {
+        self.canvas.part_edit.is_some()
+    }
 
     /// The edit bar's text: "Editing part: Side panel (3 instances)".
     pub fn part_edit_title(&self) -> Option<String> {
         let c = self.canvas.part_edit.as_ref()?;
-        let n = c.main.data().instances.iter().filter(|i| i.part == c.part).count();
-        Some(tr_f("Editing part: {name} ({count})", &[("name", &c.name), ("count", &tr_n(n as u64, "{n} instance", "{n} instances"))]))
+        let n = c
+            .main
+            .data()
+            .instances
+            .iter()
+            .filter(|i| i.part == c.part)
+            .count();
+        Some(tr_f(
+            "Editing part: {name} ({count})",
+            &[
+                ("name", &c.name),
+                ("count", &tr_n(n as u64, "{n} instance", "{n} instances")),
+            ],
+        ))
     }
 
     /// The single instance of the selection, if that is all it holds.
     pub fn selected_instance(&self) -> Option<u64> {
         let sel = self.doc.selection();
         let insts = parts::selected_instances(self.doc.data(), sel);
-        (insts.len() == 1 && sel.len() == 1).then(|| insts.into_iter().next()).flatten()
+        (insts.len() == 1 && sel.len() == 1)
+            .then(|| insts.into_iter().next())
+            .flatten()
     }
 
     /// Opens instance `inst` in the Part editor (double click, Edit part, Enter). Design only; nothing happens while it is open.
     pub fn enter_part_edit(&mut self, inst: u64) {
-        if self.part_editing() { return; }
-        let Some(sub) = parts::edit_session(self.doc.data(), inst) else { return };
-        let Some(i) = parts::instance(self.doc.data(), inst) else { return };
-        let (part, name) = (i.part, parts::part_of(self.doc.data(), i).map(|p| p.name.clone()).unwrap_or_default());
+        if self.part_editing() {
+            return;
+        }
+        let Some(sub) = parts::edit_session(self.doc.data(), inst) else {
+            return;
+        };
+        let Some(i) = parts::instance(self.doc.data(), inst) else {
+            return;
+        };
+        let (part, name) = (
+            i.part,
+            parts::part_of(self.doc.data(), i)
+                .map(|p| p.name.clone())
+                .unwrap_or_default(),
+        );
         self.close_tool_windows();
         self.canvas.drag = super::Drag::None;
         self.canvas.rotate_mode = false;
@@ -54,14 +81,27 @@ impl App {
         self.ui.step = Step::Design;
         let session = self.doc.session(sub);
         let main = std::mem::replace(&mut self.doc, session);
-        self.canvas.part_edit = Some(Box::new(PartEditCtx { part, instance: inst, name, main, ghosts: None }));
+        self.canvas.part_edit = Some(Box::new(PartEditCtx {
+            part,
+            instance: inst,
+            name,
+            main,
+            ghosts: None,
+        }));
     }
 
     /// Closes the Part editor and writes the Part back into the project as one undo step (none when nothing changed). The opened
     /// instance is selected again.
     pub fn finish_part_edit(&mut self) {
-        let Some(ctx) = self.canvas.part_edit.take() else { return };
-        let PartEditCtx { instance, name, main, .. } = *ctx;
+        let Some(ctx) = self.canvas.part_edit.take() else {
+            return;
+        };
+        let PartEditCtx {
+            instance,
+            name,
+            main,
+            ..
+        } = *ctx;
         self.canvas.node_edit = None;
         self.canvas.drag = super::Drag::None;
         let session = std::mem::replace(&mut self.doc, main);
@@ -69,15 +109,23 @@ impl App {
         if !session.history().undo.is_empty() {
             let sub = session.data().clone();
             let label = tr_f("Edit part {name}", &[("name", &name)]);
-            self.edit(Some(&label), |d| { parts::commit_session(d, instance, &sub); });
+            self.edit(Some(&label), |d| {
+                parts::commit_session(d, instance, &sub);
+            });
         }
         let keep = self.doc.data().instances.iter().any(|i| i.id == instance);
-        self.doc.set_selection(if keep { BTreeSet::from([instance]) } else { BTreeSet::new() });
+        self.doc.set_selection(if keep {
+            BTreeSet::from([instance])
+        } else {
+            BTreeSet::new()
+        });
     }
 
     /// Run every frame: the editor belongs to Design, so leaving Design closes it.
     pub fn part_edit_guard(&mut self) {
-        if self.part_editing() && self.ui.step != Step::Design { self.finish_part_edit(); }
+        if self.part_editing() && self.ui.step != Step::Design {
+            self.finish_part_edit();
+        }
     }
 
     /// The drawing around the open Part (dimmed on the canvas): the rest of the project and every other placement, live.
@@ -85,7 +133,11 @@ impl App {
         let ver = self.doc.edit_ver();
         let sub = self.doc.data();
         let c = self.canvas.part_edit.as_mut()?;
-        if let Some((v, g)) = &c.ghosts { if *v == ver { return Some(Arc::clone(g)); } }
+        if let Some((v, g)) = &c.ghosts {
+            if *v == ver {
+                return Some(Arc::clone(g));
+            }
+        }
         let g = Arc::new(parts::session_ghosts(c.main.data(), c.instance, sub));
         c.ghosts = Some((ver, Arc::clone(&g)));
         Some(g)
@@ -94,23 +146,37 @@ impl App {
     /// Make Part (`Ctrl+Shift+P`): the selected shapes become a Part with one instance in their place, which is then selected.
     pub fn make_part_from_selection(&mut self) {
         let sel = self.doc.selection().clone();
-        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() { return; }
+        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() {
+            return;
+        }
         let inst = self.edit(Some(tr("Make Part")), |d| parts::make_part(d, &sel, ""));
-        if let Some(i) = inst { self.doc.set_selection(BTreeSet::from([i])); }
+        if let Some(i) = inst {
+            self.doc.set_selection(BTreeSet::from([i]));
+        }
     }
 
     /// Make unique: the selected instances get a copy of their Part of their own.
     pub fn make_unique_selection(&mut self) {
         let ids = parts::selected_instances(self.doc.data(), self.doc.selection());
-        if ids.is_empty() { return; }
-        self.edit(Some(tr("Make unique")), |d| { parts::make_unique(d, &ids); });
+        if ids.is_empty() {
+            return;
+        }
+        self.edit(Some(tr("Make unique")), |d| {
+            parts::make_unique(d, &ids);
+        });
     }
 
     /// Break into shapes: each selected instance becomes shapes of its own, which are then selected.
     pub fn break_selection(&mut self) {
         let ids = parts::selected_instances(self.doc.data(), self.doc.selection());
-        if ids.is_empty() { return; }
-        let fresh: BTreeSet<u64> = self.edit(Some(tr("Break into shapes")), |d| ids.iter().flat_map(|&i| parts::break_into_shapes(d, i)).collect());
+        if ids.is_empty() {
+            return;
+        }
+        let fresh: BTreeSet<u64> = self.edit(Some(tr("Break into shapes")), |d| {
+            ids.iter()
+                .flat_map(|&i| parts::break_into_shapes(d, i))
+                .collect()
+        });
         self.doc.set_selection(fresh);
     }
 
@@ -118,16 +184,28 @@ impl App {
     pub fn toggle_skip_selection(&mut self) {
         let d = self.doc.data();
         let ids = parts::selected_instances(d, self.doc.selection());
-        if ids.is_empty() { return; }
-        let skip = !d.instances.iter().filter(|i| ids.contains(&i.id)).all(|i| i.skip);
-        self.edit(None, |d| { parts::set_skip(d, &ids, skip); });
+        if ids.is_empty() {
+            return;
+        }
+        let skip = !d
+            .instances
+            .iter()
+            .filter(|i| ids.contains(&i.id))
+            .all(|i| i.skip);
+        self.edit(None, |d| {
+            parts::set_skip(d, &ids, skip);
+        });
     }
 
     /// The selection is all instances, all skipped (the menus' check mark).
     pub fn selection_skipped(&self) -> bool {
         let d = self.doc.data();
         let ids = parts::selected_instances(d, self.doc.selection());
-        !ids.is_empty() && d.instances.iter().filter(|i| ids.contains(&i.id)).all(|i| i.skip)
+        !ids.is_empty()
+            && d.instances
+                .iter()
+                .filter(|i| ids.contains(&i.id))
+                .all(|i| i.skip)
     }
 }
 
@@ -143,7 +221,8 @@ mod tests {
         a.ui.step = Step::Design;
         a.edit(None, |d| {
             d.loops.clear();
-            d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
+            d.loops
+                .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
             d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, 0));
             putiacnc_core::ids::normalize(d);
         });
@@ -151,7 +230,11 @@ mod tests {
         a.doc.set_selection(all);
         a.make_part_from_selection();
         let first = a.selected_instance().unwrap();
-        let second = a.edit(None, |d| putiacnc_core::parts::duplicate_instance(d, first, 100.0, 0.0)).unwrap();
+        let second = a
+            .edit(None, |d| {
+                putiacnc_core::parts::duplicate_instance(d, first, 100.0, 0.0)
+            })
+            .unwrap();
         (a, first, second)
     }
 
@@ -172,7 +255,10 @@ mod tests {
         let before = putiacnc_core::expand::cutting(a.doc.data()).into_owned();
         a.enter_part_edit(first);
         assert!(a.part_editing());
-        assert_eq!(a.part_edit_title().unwrap(), "Editing part: Part 1 (2 instances)");
+        assert_eq!(
+            a.part_edit_title().unwrap(),
+            "Editing part: Part 1 (2 instances)"
+        );
         // the editor's drawing is the Part, placed where the first instance is
         assert_eq!(a.doc.data().loops.len(), 2);
         assert!(a.doc.data().parts.is_empty());
@@ -183,20 +269,45 @@ mod tests {
         a.doc.set_selection(BTreeSet::from([hole]));
         a.nudge(5.0, 0.0);
         let ghosts = a.part_edit_ghosts().unwrap();
-        let moved = ghosts.iter().map(|l| shapes::bbox(l).unwrap()).any(|b| (b[0] - 123.0).abs() < 0.01);
-        assert!(moved, "the sibling follows live: {:?}", ghosts.iter().map(shapes::bbox).collect::<Vec<_>>());
+        let moved = ghosts
+            .iter()
+            .map(|l| shapes::bbox(l).unwrap())
+            .any(|b| (b[0] - 123.0).abs() < 0.01);
+        assert!(
+            moved,
+            "the sibling follows live: {:?}",
+            ghosts.iter().map(shapes::bbox).collect::<Vec<_>>()
+        );
         // leaving Design closes the editor and writes the Part back
         a.ui.step = Step::Operations;
         a.part_edit_guard();
         assert!(!a.part_editing());
         assert_eq!(a.doc.selection(), &BTreeSet::from([first]));
         let after = putiacnc_core::expand::cutting(a.doc.data()).into_owned();
-        let hole_x = |d: &putiacnc_core::model::ProjectData| d.loops.iter().filter(|l| l.cr.is_some()).map(|l| (shapes::bbox(l).unwrap()[0] * 100.0).round() / 100.0).collect::<Vec<_>>();
+        let hole_x = |d: &putiacnc_core::model::ProjectData| {
+            d.loops
+                .iter()
+                .filter(|l| l.cr.is_some())
+                .map(|l| (shapes::bbox(l).unwrap()[0] * 100.0).round() / 100.0)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(hole_x(&before), vec![18.0, 118.0]);
         assert_eq!(hole_x(&after), vec![23.0, 123.0], "both instances");
-        assert_eq!(a.doc.history().undo.last().and_then(|s| s.label.clone()).as_deref(), Some("Edit part Part 1"));
+        assert_eq!(
+            a.doc
+                .history()
+                .undo
+                .last()
+                .and_then(|s| s.label.clone())
+                .as_deref(),
+            Some("Edit part Part 1")
+        );
         a.do_undo_drawing();
-        assert_eq!(hole_x(&putiacnc_core::expand::cutting(a.doc.data())), vec![18.0, 118.0], "one step back");
+        assert_eq!(
+            hole_x(&putiacnc_core::expand::cutting(a.doc.data())),
+            vec![18.0, 118.0],
+            "one step back"
+        );
         let _ = second;
     }
 
@@ -215,7 +326,11 @@ mod tests {
         a.doc.set_selection(BTreeSet::from([second]));
         a.toggle_skip_selection();
         assert!(a.selection_skipped());
-        assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), 2, "only the first is cut");
+        assert_eq!(
+            putiacnc_core::expand::cutting(a.doc.data()).loops.len(),
+            2,
+            "only the first is cut"
+        );
         a.toggle_skip_selection();
         assert!(!a.selection_skipped());
         a.make_unique_selection();
@@ -224,7 +339,11 @@ mod tests {
         a.break_selection();
         assert_eq!(a.doc.data().loops.len(), 2);
         assert_eq!(a.doc.selection().len(), 2, "the new shapes are selected");
-        assert_eq!(a.doc.data().parts.len(), 1, "the first Part went with its last instance");
+        assert_eq!(
+            a.doc.data().parts.len(),
+            1,
+            "the first Part went with its last instance"
+        );
     }
 }
 
@@ -238,7 +357,12 @@ mod tools_tests {
     fn app() -> (App, u64) {
         let mut a = App::new(None);
         a.ui.step = Step::Design;
-        a.edit(None, |d| { d.loops.clear(); d.loops.push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0)); putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.loops.clear();
+            d.loops
+                .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+            putiacnc_core::ids::normalize(d);
+        });
         let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
         a.make_part_from_selection();
@@ -247,14 +371,26 @@ mod tools_tests {
     }
 
     fn boxes(a: &App) -> Vec<[f64; 4]> {
-        putiacnc_core::expand::cutting(a.doc.data()).loops.iter().map(|l| shapes::bbox(l).unwrap().map(|v| (v * 100.0).round() / 100.0)).collect()
+        putiacnc_core::expand::cutting(a.doc.data())
+            .loops
+            .iter()
+            .map(|l| {
+                shapes::bbox(l)
+                    .unwrap()
+                    .map(|v| (v * 100.0).round() / 100.0)
+            })
+            .collect()
     }
 
     #[test]
     fn duplicate_mirror_copy_rotate_and_delete_work_on_instances() {
         let (mut a, i) = app();
         a.duplicate_selection();
-        assert_eq!(a.doc.data().instances.len(), 2, "a new placement of the Part");
+        assert_eq!(
+            a.doc.data().instances.len(),
+            2,
+            "a new placement of the Part"
+        );
         assert_ne!(a.selected_instance(), Some(i));
         a.doc.set_selection(BTreeSet::from([i]));
         a.mirror_copy_selection(true);
@@ -263,7 +399,11 @@ mod tools_tests {
         a.doc.set_selection(BTreeSet::from([i]));
         a.rotate_selection_by(90.0);
         assert_eq!(a.doc.data().instances[0].rot_deg, 90.0);
-        assert_eq!(boxes(&a)[0], [15.0, 5.0, 25.0, 25.0], "turned about its centre");
+        assert_eq!(
+            boxes(&a)[0],
+            [15.0, 5.0, 25.0, 25.0],
+            "turned about its centre"
+        );
         a.nudge(1.0, 0.0);
         assert_eq!(boxes(&a)[0], [16.0, 5.0, 26.0, 25.0]);
         a.delete_selection();
@@ -273,7 +413,10 @@ mod tools_tests {
     #[test]
     fn align_nest_and_a_live_grid_take_instances_as_whole_units() {
         let (mut a, i) = app();
-        assert!(crate::align::align_selection(&mut a.doc, false, 0), "to the stock's left edge");
+        assert!(
+            crate::align::align_selection(&mut a.doc, false, 0),
+            "to the stock's left edge"
+        );
         assert_eq!(boxes(&a)[0][0], 0.0);
         a.tools.array.cols = 3.0;
         a.tools.array.rows = 1.0;
@@ -282,14 +425,28 @@ mod tools_tests {
         a.tools.array.editing = None;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.data().arrays.len(), 1);
-        assert_eq!(a.doc.data().instances[0].arr, Some(a.doc.data().arrays[0].id));
+        assert_eq!(
+            a.doc.data().instances[0].arr,
+            Some(a.doc.data().arrays[0].id)
+        );
         let xs: Vec<f64> = boxes(&a).iter().map(|b| b[0]).collect();
-        assert_eq!(xs, vec![0.0, 25.0, 50.0], "the instance and two live copies of it");
+        assert_eq!(
+            xs,
+            vec![0.0, 25.0, 50.0],
+            "the instance and two live copies of it"
+        );
         a.doc.set_selection(BTreeSet::from([i]));
         a.tools.array.circular = true;
-        assert!(a.array_selection().is_some(), "a circle of placed parts is refused with a note");
+        assert!(
+            a.array_selection().is_some(),
+            "a circle of placed parts is refused with a note"
+        );
         a.tools.array.circular = false;
         assert!(a.nest_selection().is_none());
-        assert_eq!(a.doc.data().instances.len(), 1, "nesting moves the instance, it does not break it");
+        assert_eq!(
+            a.doc.data().instances.len(),
+            1,
+            "nesting moves the instance, it does not break it"
+        );
     }
 }

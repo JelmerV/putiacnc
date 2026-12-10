@@ -1,63 +1,70 @@
 // Style lints that do not suit this code: geometry loops index several arrays by one counter (clearer than zips), and drawing/toolpath helpers take many plain parameters. Rewriting them would only risk changing the G-code.
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
-#![allow(clippy::needless_range_loop, clippy::field_reassign_with_default, clippy::explicit_counter_loop, clippy::manual_clamp, clippy::while_let_loop, clippy::neg_cmp_op_on_partial_ord)]
+#![allow(
+    clippy::needless_range_loop,
+    clippy::field_reassign_with_default,
+    clippy::explicit_counter_loop,
+    clippy::manual_clamp,
+    clippy::while_let_loop,
+    clippy::neg_cmp_op_on_partial_ord
+)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 pub mod arcs;
 pub mod arrays;
-pub mod flute;
-pub mod expand;
-pub mod parts;
-pub mod i18n;
-pub mod i18n_tools;
-pub mod ids;
 pub mod backdrop;
 pub mod backup;
 pub mod bitmap;
 pub mod checks;
-pub mod history;
-pub mod document;
-pub mod fingerprint;
-pub mod selection;
-pub mod number;
-pub mod path_cues;
-pub mod summary;
-pub mod verify;
-pub mod crosscheck;
-pub mod gcodelink;
-pub mod toolnum;
 pub mod cleanup;
 pub mod clip;
+pub mod crosscheck;
+pub mod document;
+pub mod drawing_export;
+pub mod dxf;
+pub mod expand;
+pub mod feeds;
+pub mod fingerprint;
+pub mod flute;
+pub mod gcodelink;
 pub mod grblsettings;
+pub mod history;
+pub mod i18n;
+pub mod i18n_tools;
+pub mod ids;
+pub mod joints;
+pub mod linetext;
 pub mod machines;
 pub mod model;
 pub mod motion;
 pub mod moves;
 pub mod nest;
-pub mod pieces;
+pub mod number;
+pub mod parts;
+pub mod path_cues;
 pub mod photo;
+pub mod pieces;
 pub mod post;
 pub mod program;
 pub mod relief;
 pub mod reliefshapes;
 pub mod replay;
+pub mod rest;
+pub mod sample;
+pub mod selection;
+pub mod setup;
+pub mod setupsheet;
+pub mod sha256;
 pub mod shapes;
 pub mod sim;
 pub mod split;
-pub mod dxf;
-pub mod drawing_export;
-pub mod svg;
-pub mod feeds;
-pub mod joints;
-pub mod setup;
-pub mod sample;
+pub mod summary;
 pub mod surface;
-pub mod rest;
-pub mod setupsheet;
-pub mod sha256;
-pub mod linetext;
+pub mod svg;
 pub mod text;
 pub mod toollib;
+pub mod toolnum;
+pub mod verify;
 // `src/toolpath.rs` waits until the toolpath-pipeline sprint moves it (see docs/devlog/app-architecture/spec.md).
 // Only `unwrap_used` is exempted: `expect_used` is enforced here too, because a panic in the G-code pipeline costs the
 // user their program.
@@ -65,7 +72,7 @@ pub mod toollib;
 pub mod toolpath;
 pub mod trim;
 
-pub use model::{ProjectFile, ProjectData, Units};
+pub use model::{ProjectData, ProjectFile, Units};
 pub use toolpath::{generate, generate_with, Output};
 
 /// Load a project file. Keys this version does not know are ignored. A project from a version before 0.8.0 keeps its machine copy as
@@ -75,20 +82,34 @@ pub use toolpath::{generate, generate_with, Output};
 /// kind refuses the file with a message that names the operation and the type; so does an operation with no type, no id (0) or the id
 /// of an earlier operation.
 pub fn load_project(json: &str) -> Result<ProjectFile, String> {
-    let f: ProjectFile = serde_json::from_str(json).map_err(|e| match opkind::first_unknown_type(json) {
-        Some((n, kind)) => i18n::tr_f("Operation {n} has an unknown type \"{kind}\".", &[("n", &n), ("kind", &kind)]),
-        None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
-    })?;
-    if f.app != "putia-cnc" { return Err(i18n::tr("This is not a PutiaCNC project file.").into()); }
+    let f: ProjectFile =
+        serde_json::from_str(json).map_err(|e| match opkind::first_unknown_type(json) {
+            Some((n, kind)) => i18n::tr_f(
+                "Operation {n} has an unknown type \"{kind}\".",
+                &[("n", &n), ("kind", &kind)],
+            ),
+            None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
+        })?;
+    if f.app != "putia-cnc" {
+        return Err(i18n::tr("This is not a PutiaCNC project file.").into());
+    }
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
     check_operation_ids(&f.data)?;
     let mut f = f;
     // the project-wide air-cut switch of older projects goes onto each operation: dropping it would cut what was meant as an air cut
-    if f.data.job.air { for o in f.data.ops.iter_mut() { o.p.air = true; } f.data.job.air = false; }
+    if f.data.job.air {
+        for o in f.data.ops.iter_mut() {
+            o.p.air = true;
+        }
+        f.data.job.air = false;
+    }
     if f.data.machine.is_none() && job_names_a_dialect(json) {
-        f.data.machine = Some(model::Machine { post: None, ..model::Machine::default() });
+        f.data.machine = Some(model::Machine {
+            post: None,
+            ..model::Machine::default()
+        });
     }
     ids::normalize(&mut f.data);
     shapes::repair_refs(&mut f.data);
@@ -96,7 +117,14 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
     // empty manual list would cut its part free although it asks for tabs, and the note saying so would be gone after one save, so it
     // gets evenly spaced tabs instead (`machines::old_tab_note` tells the person to check them).
     for (i, _) in machines::old_tab_ops(json) {
-        if let Some(o) = f.data.ops.get_mut(i).filter(|o| o.p.tab_pts.as_ref().is_some_and(Vec::is_empty)) { o.p.tab_pts = None; }
+        if let Some(o) = f
+            .data
+            .ops
+            .get_mut(i)
+            .filter(|o| o.p.tab_pts.as_ref().is_some_and(Vec::is_empty))
+        {
+            o.p.tab_pts = None;
+        }
     }
     Ok(f)
 }
@@ -108,9 +136,14 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for (i, o) in d.ops.iter().enumerate() {
         let n = i + 1;
-        if o.id == 0 { return Err(i18n::tr_f("Operation {n} has no id.", &[("n", &n)])); }
+        if o.id == 0 {
+            return Err(i18n::tr_f("Operation {n} has no id.", &[("n", &n)]));
+        }
         if !seen.insert(o.id) {
-            return Err(i18n::tr_f("Operation {n} has the id {id}, which an earlier operation has too.", &[("n", &n), ("id", &o.id)]));
+            return Err(i18n::tr_f(
+                "Operation {n} has the id {id}, which an earlier operation has too.",
+                &[("n", &n), ("id", &o.id)],
+            ));
         }
     }
     Ok(())
@@ -121,15 +154,28 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
 fn job_names_a_dialect(json: &str) -> bool {
     use serde::de::IgnoredAny;
     #[derive(serde::Deserialize)]
-    struct File { data: Data }
+    struct File {
+        data: Data,
+    }
     #[derive(serde::Deserialize)]
-    struct Data { #[serde(default)] job: Option<Job> }
+    struct Data {
+        #[serde(default)]
+        job: Option<Job>,
+    }
     #[derive(serde::Deserialize)]
-    struct Job { post: Option<IgnoredAny>, numbered: Option<IgnoredAny> }
-    serde_json::from_str::<File>(json).ok().and_then(|f| f.data.job).is_some_and(|j| j.post.is_some() || j.numbered.is_some())
+    struct Job {
+        post: Option<IgnoredAny>,
+        numbered: Option<IgnoredAny>,
+    }
+    serde_json::from_str::<File>(json)
+        .ok()
+        .and_then(|f| f.data.job)
+        .is_some_and(|j| j.post.is_some() || j.numbered.is_some())
 }
 
-pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_string(p).map_err(|e|e.to_string()) }
+pub fn save_project(p: &ProjectFile) -> Result<String, String> {
+    serde_json::to_string(p).map_err(|e| e.to_string())
+}
 
 /// The project as it is written to a file named `stem`: its name follows the file name, and its tool list keeps only the tools an
 /// operation references, through any of `tool`, `tool2` (inlay/plug flat, V-carve clearing mill, relief roughing) or `rest`
@@ -137,7 +183,8 @@ pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_strin
 pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
     let mut out = p.clone();
     out.name = stem.to_string();
-    let used: std::collections::BTreeSet<&str> = p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
+    let used: std::collections::BTreeSet<&str> =
+        p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
     out.data.tools.retain(|t| used.contains(t.id.as_str()));
     out
 }
@@ -154,8 +201,8 @@ pub mod multiop;
 
 pub mod why;
 
-pub mod workspace;
 pub mod workflow;
+pub mod workspace;
 
 pub mod deps;
 

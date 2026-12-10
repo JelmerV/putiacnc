@@ -1,12 +1,12 @@
 //! Client-side decorations: our own header bar (menus, Undo/Redo, the step tabs, the step action, window buttons), window dragging
 //! and edge resizing, so the window looks like a GNOME/libadwaita app on Wayland and X11 alike.
-use putiacnc_core::i18n::{tr};
 use crate::app::actions::{self, ActionId};
 use crate::app::{App, Step};
 use crate::icons::Icon;
-use putiacnc_core::workflow::STEPS;
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, ViewportCommand};
 use egui::viewport::ResizeDirection;
+use putiacnc_core::i18n::tr;
+use putiacnc_core::workflow::STEPS;
 
 pub const RADIUS: f32 = 12.0;
 /// Header bar content height (a bit taller than a plain menu bar, like a GNOME header bar).
@@ -15,13 +15,31 @@ pub const HEIGHT: f32 = 34.0;
 pub const HEADER_H: f32 = 36.0;
 
 pub fn is_maximized(ctx: &egui::Context) -> bool {
-    ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false))
+    ctx.input(|i| {
+        i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false)
+    })
 }
 
 /// Corner rounding for the outer bars (none when maximized).
 pub fn corners(ctx: &egui::Context, top: bool) -> egui::Rounding {
-    if is_maximized(ctx) { return egui::Rounding::ZERO; }
-    if top { egui::Rounding { nw: RADIUS, ne: RADIUS, sw: 0.0, se: 0.0 } } else { egui::Rounding { nw: 0.0, ne: 0.0, sw: RADIUS, se: RADIUS } }
+    if is_maximized(ctx) {
+        return egui::Rounding::ZERO;
+    }
+    if top {
+        egui::Rounding {
+            nw: RADIUS,
+            ne: RADIUS,
+            sw: 0.0,
+            se: 0.0,
+        }
+    } else {
+        egui::Rounding {
+            nw: 0.0,
+            ne: 0.0,
+            sw: RADIUS,
+            se: RADIUS,
+        }
+    }
 }
 
 /// The header bar contents: menus on the left, title in the middle, window buttons on the right.
@@ -44,12 +62,23 @@ const ICON_W: f32 = 30.0;
 const STEP_PAD: f32 = 14.0;
 
 fn text_w(ui: &Ui, s: &str) -> f32 {
-    ui.painter().layout_no_wrap(s.to_string(), egui::TextStyle::Button.resolve(ui.style()), egui::Color32::WHITE).size().x
+    ui.painter()
+        .layout_no_wrap(
+            s.to_string(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
 }
 
 /// The width of the seven menus in a row (as `panels::menu_bar` lays them out).
 fn menus_w(ui: &Ui) -> f32 {
-    ["File", "Edit", "Draw", "Modify", "Generate", "View", "Help"].iter().map(|m| text_w(ui, tr(m)) + 24.0 + 4.0).sum::<f32>() + 4.0
+    ["File", "Edit", "Draw", "Modify", "Generate", "View", "Help"]
+        .iter()
+        .map(|m| text_w(ui, tr(m)) + 24.0 + 4.0)
+        .sum::<f32>()
+        + 4.0
 }
 
 /// The step action of `step` (OrcaSlicer's *Slice* / *Print*): Generate in `Operations` while the toolpaths are out of date,
@@ -57,7 +86,8 @@ fn menus_w(ui: &Ui) -> f32 {
 fn step_action(app: &App) -> Option<(ActionId, &'static str)> {
     match app.ui.step {
         Step::Design => None,
-        Step::Operations => (app.gen_stale() && !app.doc.data().ops.is_empty()).then_some((ActionId::Generate, "Generate")),
+        Step::Operations => (app.gen_stale() && !app.doc.data().ops.is_empty())
+            .then_some((ActionId::Generate, "Generate")),
         Step::Export => Some((ActionId::Export, "Export G-code…")),
     }
 }
@@ -70,22 +100,50 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     ui.set_min_height(HEIGHT);
     let rect = ui.max_rect();
     let maximized = is_maximized(&ctx);
-    let mut out = HeaderLayout { menus: None, burger: None, undo: None, name: None, steps: Rect::NOTHING, command_center: None, action: None, controls: Rect::NOTHING };
+    let mut out = HeaderLayout {
+        menus: None,
+        burger: None,
+        undo: None,
+        name: None,
+        steps: Rect::NOTHING,
+        command_center: None,
+        action: None,
+        controls: Rect::NOTHING,
+    };
 
     // empty header space drags the window; double click maximizes
     let drag = ui.interact(rect, egui::Id::new("header_drag"), Sense::click_and_drag());
-    if drag.drag_started_by(egui::PointerButton::Primary) { ctx.send_viewport_cmd(ViewportCommand::StartDrag); }
-    if drag.double_clicked() { ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized)); }
+    if drag.drag_started_by(egui::PointerButton::Primary) {
+        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+    }
+    if drag.double_clicked() {
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+    }
 
     // window buttons and the toggles of the panels the step has
     let bw = 30.0;
     let (has_l, has_r) = putiacnc_core::workflow::panels(app.ui.step);
     let (sq_l, sq_r) = app.ui.squeezed;
     // in a window too narrow for either panel (half a screen, tiled) the toggles could not show one, so they make room
-    let toggles = !((sq_l || !app.ui.show_left || !has_l) && (sq_r || !app.ui.show_right || !has_r) && (sq_l || sq_r));
-    let n_toggles = if toggles { has_l as usize + has_r as usize } else { 0 };
-    let ctl_w = 3.0 * bw + 8.0 + if n_toggles > 0 { n_toggles as f32 * 30.0 + 14.0 } else { 0.0 };
-    let ctl = Rect::from_min_max(Pos2::new(rect.max.x - ctl_w, rect.min.y), Pos2::new(rect.max.x, rect.min.y + HEADER_H));
+    let toggles = !((sq_l || !app.ui.show_left || !has_l)
+        && (sq_r || !app.ui.show_right || !has_r)
+        && (sq_l || sq_r));
+    let n_toggles = if toggles {
+        has_l as usize + has_r as usize
+    } else {
+        0
+    };
+    let ctl_w = 3.0 * bw
+        + 8.0
+        + if n_toggles > 0 {
+            n_toggles as f32 * 30.0 + 14.0
+        } else {
+            0.0
+        };
+    let ctl = Rect::from_min_max(
+        Pos2::new(rect.max.x - ctl_w, rect.min.y),
+        Pos2::new(rect.max.x, rect.min.y + HEADER_H),
+    );
     out.controls = ctl;
     ui.allocate_ui_at_rect(ctl, |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -108,48 +166,82 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     });
 
     // the widths of the parts, then which of them fit
-    let steps_w: f32 = STEPS.iter().map(|s| text_w(ui, tr(s.label())) + 2.0 * STEP_PAD).sum::<f32>() + 18.0;
+    let steps_w: f32 = STEPS
+        .iter()
+        .map(|s| text_w(ui, tr(s.label())) + 2.0 * STEP_PAD)
+        .sum::<f32>()
+        + 18.0;
     let menus_full = menus_w(ui);
     let action = step_action(app);
     let action_w = action.map_or(0.0, |(_, l)| text_w(ui, tr(l)) + 24.0);
-    let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) = (true, true, true, action.is_some(), true);
+    let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) =
+        (true, true, true, action.is_some(), true);
     let name_min = 80.0;
     let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
-        let left = rect.min.x + if menus_on { menus_full } else { ICON_W + 10.0 } + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 } + if name_on { GAP + name_min } else { 0.0 };
-        let right_need = GAP + if cc_on { ICON_W + GAP } else { 0.0 } + if action_on { action_w + GAP } else { 0.0 };
+        let left = rect.min.x
+            + if menus_on { menus_full } else { ICON_W + 10.0 }
+            + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 }
+            + if name_on { GAP + name_min } else { 0.0 };
+        let right_need = GAP
+            + if cc_on { ICON_W + GAP } else { 0.0 }
+            + if action_on { action_w + GAP } else { 0.0 };
         // the tabs are centred on the window, moved right when the left side reaches them
         let x0 = (rect.center().x - steps_w / 2.0).max(left + GAP);
         (x0, x0 + steps_w + right_need <= ctl.min.x)
     };
     for step in 0..5 {
-        if layout(name_on, undo_on, cc_on, action_on, menus_on).1 { break; }
-        match step { 0 => name_on = false, 1 => undo_on = false, 2 => cc_on = false, 3 => action_on = false, _ => menus_on = false }
+        if layout(name_on, undo_on, cc_on, action_on, menus_on).1 {
+            break;
+        }
+        match step {
+            0 => name_on = false,
+            1 => undo_on = false,
+            2 => cc_on = false,
+            3 => action_on = false,
+            _ => menus_on = false,
+        }
     }
     let (x0, _) = layout(name_on, undo_on, cc_on, action_on, menus_on);
-    let steps = Rect::from_min_size(Pos2::new(x0, rect.min.y + (HEADER_H - 30.0) / 2.0), egui::vec2(steps_w, 30.0));
+    let steps = Rect::from_min_size(
+        Pos2::new(x0, rect.min.y + (HEADER_H - 30.0) / 2.0),
+        egui::vec2(steps_w, 30.0),
+    );
     out.steps = steps;
 
     // left: the menus (or ☰), Undo / Redo, the project name
     let mut x;
     let left_r = Rect::from_min_max(rect.min, Pos2::new(steps.min.x - GAP, rect.max.y));
     if menus_on {
-        let end = ui.allocate_ui_at_rect(left_r, |ui| { ui.set_min_height(HEADER_H); crate::panels::menu_bar(ui, app, false) }).inner;
+        let end = ui
+            .allocate_ui_at_rect(left_r, |ui| {
+                ui.set_min_height(HEADER_H);
+                crate::panels::menu_bar(ui, app, false)
+            })
+            .inner;
         out.menus = Some(Rect::from_min_max(rect.min, Pos2::new(end, rect.max.y)));
         x = end;
     } else {
-        let r = Rect::from_min_size(Pos2::new(rect.min.x + 4.0, rect.min.y + (HEADER_H - 30.0) / 2.0), egui::vec2(ICON_W + 6.0, 30.0));
+        let r = Rect::from_min_size(
+            Pos2::new(rect.min.x + 4.0, rect.min.y + (HEADER_H - 30.0) / 2.0),
+            egui::vec2(ICON_W + 6.0, 30.0),
+        );
         ui.allocate_ui_at_rect(r, |ui| crate::panels::menu_bar(ui, app, true));
         out.burger = Some(r);
         x = r.max.x;
     }
     if undo_on {
-        let r = Rect::from_min_size(Pos2::new(x + GAP, rect.min.y), egui::vec2(2.0 * ICON_W + 4.0, HEADER_H));
-        ui.allocate_ui_at_rect(r, |ui| ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.spacing_mut().interact_size.y = 28.0;
-            app.action_icon_button(ui, ActionId::Undo, Icon::Undo);
-            app.action_icon_button(ui, ActionId::Redo, Icon::Redo);
-        }));
+        let r = Rect::from_min_size(
+            Pos2::new(x + GAP, rect.min.y),
+            egui::vec2(2.0 * ICON_W + 4.0, HEADER_H),
+        );
+        ui.allocate_ui_at_rect(r, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().interact_size.y = 28.0;
+                app.action_icon_button(ui, ActionId::Undo, Icon::Undo);
+                app.action_icon_button(ui, ActionId::Redo, Icon::Redo);
+            })
+        });
         out.undo = Some(r);
         x = r.max.x;
     }
@@ -158,14 +250,27 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
         let name = app.file_name();
         let title = format!("{}{}", name, if app.doc.dirty() { " •" } else { "" });
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let mut job = egui::text::LayoutJob::single_section(title, egui::TextFormat { font_id: font, color: ui.visuals().strong_text_color(), ..Default::default() });
-        job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+        let mut job = egui::text::LayoutJob::single_section(
+            title,
+            egui::TextFormat {
+                font_id: font,
+                color: ui.visuals().strong_text_color(),
+                ..Default::default()
+            },
+        );
+        job.wrap = egui::text::TextWrapping {
+            max_width: room,
+            max_rows: 1,
+            break_anywhere: true,
+            overflow_character: Some('…'),
+        };
         let g = ui.painter().layout_job(job);
         let at = Pos2::new(x + GAP, rect.center().y - g.size().y / 2.0);
         let name_rect = Rect::from_min_size(at, g.size());
         out.name = Some(name_rect);
         if g.elided {
-            ui.interact(name_rect, egui::Id::new("header_filename"), Sense::hover()).on_hover_text(name);
+            ui.interact(name_rect, egui::Id::new("header_filename"), Sense::hover())
+                .on_hover_text(name);
         }
         ui.painter().galley(at, g, ui.visuals().strong_text_color());
     }
@@ -173,24 +278,48 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     // centre: the step tabs, then the command palette button
     let warnings = crate::checkui::bar_findings(app).len();
     let has_ops = !app.doc.data().ops.is_empty();
-    let badge = if has_ops && app.gen_running() { OpsBadge::Updating } else if has_ops && app.gen_deferred() { OpsBadge::Stale } else { OpsBadge::None };
-    if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings) { app.run_action(&ctx, id); }
+    let badge = if has_ops && app.gen_running() {
+        OpsBadge::Updating
+    } else if has_ops && app.gen_deferred() {
+        OpsBadge::Stale
+    } else {
+        OpsBadge::None
+    };
+    if let Some(id) = step_tabs(ui, steps, app.ui.step, badge, warnings) {
+        app.run_action(&ctx, id);
+    }
     crate::tour::note(&ctx, "steps", steps);
     let mut rx = steps.max.x + GAP;
     if cc_on {
-        let r = Rect::from_min_size(Pos2::new(rx, rect.min.y + (HEADER_H - 28.0) / 2.0), egui::vec2(ICON_W, 28.0));
-        if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) { let ctx = ctx.clone(); app.run_action(&ctx, ActionId::Palette); }
+        let r = Rect::from_min_size(
+            Pos2::new(rx, rect.min.y + (HEADER_H - 28.0) / 2.0),
+            egui::vec2(ICON_W, 28.0),
+        );
+        if search_button(ui, r, &format!("{} (Ctrl+K)", tr("Command palette"))) {
+            let ctx = ctx.clone();
+            app.run_action(&ctx, ActionId::Palette);
+        }
         out.command_center = Some(r);
         rx = r.max.x + GAP;
     }
     let _ = rx;
     // right: the step action, before the toggles
     if let (true, Some((id, label))) = (action_on, action) {
-        let r = Rect::from_min_size(Pos2::new(ctl.min.x - GAP - action_w, rect.min.y + (HEADER_H - 28.0) / 2.0), egui::vec2(action_w, 28.0));
+        let r = Rect::from_min_size(
+            Pos2::new(
+                ctl.min.x - GAP - action_w,
+                rect.min.y + (HEADER_H - 28.0) / 2.0,
+            ),
+            egui::vec2(action_w, 28.0),
+        );
         ui.allocate_ui_at_rect(r, |ui| {
             let fill = ui.visuals().selection.bg_fill;
             let text = egui::RichText::new(tr(label)).color(ui.visuals().selection.stroke.color);
-            app.action_button(ui, id, egui::Button::new(text).fill(fill).min_size(r.size()));
+            app.action_button(
+                ui,
+                id,
+                egui::Button::new(text).fill(fill).min_size(r.size()),
+            );
         });
         out.action = Some(r);
     }
@@ -210,53 +339,118 @@ enum OpsBadge {
 
 /// The segmented control of the three steps, with the `Operations` badge and the count of warnings on `Export`. Returns the action
 /// of the step clicked (`Ctrl+1/2/3`).
-fn step_tabs(ui: &mut Ui, r: Rect, now: Step, badge: OpsBadge, warnings: usize) -> Option<ActionId> {
+fn step_tabs(
+    ui: &mut Ui,
+    r: Rect,
+    now: Step,
+    badge: OpsBadge,
+    warnings: usize,
+) -> Option<ActionId> {
     let vis = ui.visuals().clone();
-    ui.painter().rect_filled(r, 8.0, vis.widgets.inactive.bg_fill);
+    ui.painter()
+        .rect_filled(r, 8.0, vis.widgets.inactive.bg_fill);
     let mut x = r.min.x + 3.0;
     let mut clicked = None;
     for step in STEPS {
         let label = tr(step.label());
         let w = text_w(ui, label) + 2.0 * STEP_PAD + 4.0;
-        let cell = Rect::from_min_size(Pos2::new(x, r.min.y + 3.0), egui::vec2(w, r.height() - 6.0));
+        let cell =
+            Rect::from_min_size(Pos2::new(x, r.min.y + 3.0), egui::vec2(w, r.height() - 6.0));
         x += w;
-        let id = match step { Step::Design => ActionId::StepDesign, Step::Operations => ActionId::StepOperations, Step::Export => ActionId::StepExport };
+        let id = match step {
+            Step::Design => ActionId::StepDesign,
+            Step::Operations => ActionId::StepOperations,
+            Step::Export => ActionId::StepExport,
+        };
         let a = actions::action(id);
-        let resp = ui.interact(cell, egui::Id::new(("step_tab", step.as_str())), Sense::click());
-        let resp = resp.on_hover_text(format!("{} ({})", tr(a.tip.unwrap_or(a.label)), actions::key_text(a)));
+        let resp = ui.interact(
+            cell,
+            egui::Id::new(("step_tab", step.as_str())),
+            Sense::click(),
+        );
+        let resp = resp.on_hover_text(format!(
+            "{} ({})",
+            tr(a.tip.unwrap_or(a.label)),
+            actions::key_text(a)
+        ));
         let on = now == step;
-        if on { ui.painter().rect_filled(cell, 6.0, vis.selection.bg_fill); } else if resp.hovered() { ui.painter().rect_filled(cell, 6.0, vis.widgets.hovered.bg_fill); }
-        let col = if on { vis.selection.stroke.color } else { vis.text_color() };
-        ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, label, egui::TextStyle::Button.resolve(ui.style()), col);
+        if on {
+            ui.painter().rect_filled(cell, 6.0, vis.selection.bg_fill);
+        } else if resp.hovered() {
+            ui.painter()
+                .rect_filled(cell, 6.0, vis.widgets.hovered.bg_fill);
+        }
+        let col = if on {
+            vis.selection.stroke.color
+        } else {
+            vis.text_color()
+        };
+        ui.painter().text(
+            cell.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::TextStyle::Button.resolve(ui.style()),
+            col,
+        );
         // the badges sit in the top right corner of the tab
         let corner = Pos2::new(cell.max.x - 6.0, cell.min.y + 6.0);
         if step == Step::Operations && badge == OpsBadge::Stale {
-            ui.painter().circle_filled(corner, 3.5, if on { col } else { vis.selection.bg_fill });
+            ui.painter()
+                .circle_filled(corner, 3.5, if on { col } else { vis.selection.bg_fill });
         }
         if step == Step::Operations && badge == OpsBadge::Updating {
             let t = ui.input(|i| i.time) as f32;
-            ui.painter().add(egui::Shape::line((0..8).map(|k| { let a = t * 6.0 + k as f32 * 0.6; corner + egui::vec2(a.cos(), a.sin()) * 3.5 }).collect(), Stroke::new(1.5_f32, col)));
+            ui.painter().add(egui::Shape::line(
+                (0..8)
+                    .map(|k| {
+                        let a = t * 6.0 + k as f32 * 0.6;
+                        corner + egui::vec2(a.cos(), a.sin()) * 3.5
+                    })
+                    .collect(),
+                Stroke::new(1.5_f32, col),
+            ));
             ui.ctx().request_repaint();
         }
         if step == Step::Export && warnings > 0 {
-            let amber = if vis.dark_mode { egui::Color32::from_rgb(0xf8, 0xe4, 0x5c) } else { egui::Color32::from_rgb(0xb5, 0x83, 0x00) };
+            let amber = if vis.dark_mode {
+                egui::Color32::from_rgb(0xf8, 0xe4, 0x5c)
+            } else {
+                egui::Color32::from_rgb(0xb5, 0x83, 0x00)
+            };
             ui.painter().circle_filled(corner, 6.0, amber);
-            ui.painter().text(corner, egui::Align2::CENTER_CENTER, warnings.min(99).to_string(), egui::FontId::proportional(9.0), egui::Color32::BLACK);
+            ui.painter().text(
+                corner,
+                egui::Align2::CENTER_CENTER,
+                warnings.min(99).to_string(),
+                egui::FontId::proportional(9.0),
+                egui::Color32::BLACK,
+            );
         }
-        if resp.clicked() { clicked = Some(id); }
+        if resp.clicked() {
+            clicked = Some(id);
+        }
     }
     clicked
 }
 
 /// The command palette button beside the step tabs (VS Code's Command Center): a painted magnifier.
 fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
-    let resp = ui.interact(r, egui::Id::new("command_center"), Sense::click()).on_hover_text(tip);
+    let resp = ui
+        .interact(r, egui::Id::new("command_center"), Sense::click())
+        .on_hover_text(tip);
     let vis = ui.visuals();
-    if resp.hovered() { ui.painter().rect_filled(r, 7.0, vis.widgets.hovered.bg_fill); }
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(r, 7.0, vis.widgets.hovered.bg_fill);
+    }
     let col = vis.text_color();
     let c = r.center() + egui::vec2(-2.0, -2.0);
-    ui.painter().circle_stroke(c, 5.5, Stroke::new(1.6_f32, col));
-    ui.painter().line_segment([c + egui::vec2(4.0, 4.0), c + egui::vec2(8.0, 8.0)], Stroke::new(1.8_f32, col));
+    ui.painter()
+        .circle_stroke(c, 5.5, Stroke::new(1.6_f32, col));
+    ui.painter().line_segment(
+        [c + egui::vec2(4.0, 4.0), c + egui::vec2(8.0, 8.0)],
+        Stroke::new(1.8_f32, col),
+    );
     resp.clicked()
 }
 
@@ -265,23 +459,52 @@ fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
 fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 28.0), Sense::click());
     let vis = ui.visuals().clone();
-    if resp.hovered() { ui.painter().rect_filled(rect.shrink2(egui::vec2(1.0, 1.0)), 7.0, vis.widgets.hovered.bg_fill); }
-    let col = if on { vis.text_color() } else { vis.text_color().gamma_multiply(0.65) };
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            rect.shrink2(egui::vec2(1.0, 1.0)),
+            7.0,
+            vis.widgets.hovered.bg_fill,
+        );
+    }
+    let col = if on {
+        vis.text_color()
+    } else {
+        vis.text_color().gamma_multiply(0.65)
+    };
     let st = Stroke::new(1.5_f32, col);
     let body = Rect::from_center_size(rect.center(), egui::vec2(18.0, 14.0));
     let strip_w = 6.0;
-    let strip = if left { Rect::from_min_size(body.min, egui::vec2(strip_w, body.height())) }
-                else { Rect::from_min_size(Pos2::new(body.max.x - strip_w, body.min.y), egui::vec2(strip_w, body.height())) };
-    if on { ui.painter().rect_filled(strip.shrink(1.0), 1.0, col.gamma_multiply(0.8)); }
+    let strip = if left {
+        Rect::from_min_size(body.min, egui::vec2(strip_w, body.height()))
+    } else {
+        Rect::from_min_size(
+            Pos2::new(body.max.x - strip_w, body.min.y),
+            egui::vec2(strip_w, body.height()),
+        )
+    };
+    if on {
+        ui.painter()
+            .rect_filled(strip.shrink(1.0), 1.0, col.gamma_multiply(0.8));
+    }
     ui.painter().rect_stroke(body, 3.0, st);
     let x = if left { strip.max.x } else { strip.min.x };
-    ui.painter().line_segment([Pos2::new(x, body.min.y), Pos2::new(x, body.max.y)], Stroke::new(1.2_f32, col));
+    ui.painter().line_segment(
+        [Pos2::new(x, body.min.y), Pos2::new(x, body.max.y)],
+        Stroke::new(1.2_f32, col),
+    );
     resp.on_hover_text(tip).clicked()
 }
 
 /// Which side panels fit in a window `w` wide next to a canvas of at least `canvas`: the operations panel (right) is the first to go,
 /// then the project panel (left). Returns (left, right) as shown.
-pub fn fit_panels(w: f32, canvas: f32, left_w: f32, right_w: f32, left: bool, right: bool) -> (bool, bool) {
+pub fn fit_panels(
+    w: f32,
+    canvas: f32,
+    left_w: f32,
+    right_w: f32,
+    left: bool,
+    right: bool,
+) -> (bool, bool) {
     let right = right && w >= canvas + right_w + if left { left_w } else { 0.0 };
     let left = left && w >= canvas + left_w + if right { right_w } else { 0.0 };
     (left, right)
@@ -294,13 +517,29 @@ mod fit_tests {
     fn the_operations_panel_goes_first_then_the_project_panel() {
         let f = |w: f32, l: bool, r: bool| fit_panels(w, 520.0, 394.0, 440.0, l, r);
         assert_eq!(f(1354.0, true, true), (true, true), "wide enough for both");
-        assert_eq!(f(1353.0, true, true), (true, false), "one pixel short: the right one goes");
+        assert_eq!(
+            f(1353.0, true, true),
+            (true, false),
+            "one pixel short: the right one goes"
+        );
         assert_eq!(f(1000.0, true, true), (true, false));
-        assert_eq!(f(900.0, true, true), (false, false), "not even the left one fits");
-        assert_eq!(f(1000.0, false, true), (false, true), "the right one alone fits");
+        assert_eq!(
+            f(900.0, true, true),
+            (false, false),
+            "not even the left one fits"
+        );
+        assert_eq!(
+            f(1000.0, false, true),
+            (false, true),
+            "the right one alone fits"
+        );
         assert_eq!(f(900.0, false, true), (false, false));
         assert_eq!(f(1000.0, true, false), (true, false));
-        assert_eq!(f(1000.0, false, false), (false, false), "panels the user hid stay hidden");
+        assert_eq!(
+            f(1000.0, false, false),
+            (false, false),
+            "panels the user hid stay hidden"
+        );
     }
 }
 
@@ -313,15 +552,29 @@ mod header_tests {
     fn layout(w: f32, step: Step) -> HeaderLayout {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
-        app.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap(), String::new());
-        app.doc.set_path("A sign with a rather long project name.putia".into());
+        app.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/two_ops_toolchange.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        app.doc
+            .set_path("A sign with a rather long project name.putia".into());
         app.ui.step = step;
         for n in 0..3 {
-            if step == Step::Operations { app.tp.state.gen_pending = true; }
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 800.0))), time: Some(n as f64 * 0.1), ..Default::default() };
+            if step == Step::Operations {
+                app.tp.state.gen_pending = true;
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 800.0))),
+                time: Some(n as f64 * 0.1),
+                ..Default::default()
+            };
             let _ = ctx.run(input, |ctx| app.ui_frame(ctx));
         }
-        ctx.data(|d| d.get_temp::<HeaderLayout>(egui::Id::new("header_layout"))).expect("the header was drawn")
+        ctx.data(|d| d.get_temp::<HeaderLayout>(egui::Id::new("header_layout")))
+            .expect("the header was drawn")
     }
 
     fn check_language(code: &str) {
@@ -331,21 +584,68 @@ mod header_tests {
                 let l = layout(w, step);
                 let what = format!("{w} px, {step:?} [{code}]");
                 // left to right, without overlapping: menus (or ☰), Undo/Redo, name | steps | palette button ... step action | toggles
-                let left_end = [l.menus, l.burger, l.undo, l.name].into_iter().flatten().map(|r| r.max.x).fold(0.0, f32::max);
-                assert!(left_end <= l.steps.min.x, "the left of the header runs into the step tabs at {what}: {l:?}");
+                let left_end = [l.menus, l.burger, l.undo, l.name]
+                    .into_iter()
+                    .flatten()
+                    .map(|r| r.max.x)
+                    .fold(0.0, f32::max);
+                assert!(
+                    left_end <= l.steps.min.x,
+                    "the left of the header runs into the step tabs at {what}: {l:?}"
+                );
                 let mut x = l.steps.max.x;
-                for r in [l.command_center, l.action].into_iter().flatten() { assert!(r.min.x >= x, "overlap right of the steps at {what}: {l:?}"); x = r.max.x; }
-                assert!(x <= l.controls.min.x && l.controls.max.x <= w + 0.5, "the right of the header runs into the window buttons at {what}: {l:?}");
-                assert!(l.menus.is_some() != l.burger.is_some(), "the menus are either in a row or under ☰ at {what}");
+                for r in [l.command_center, l.action].into_iter().flatten() {
+                    assert!(r.min.x >= x, "overlap right of the steps at {what}: {l:?}");
+                    x = r.max.x;
+                }
+                assert!(
+                    x <= l.controls.min.x && l.controls.max.x <= w + 0.5,
+                    "the right of the header runs into the window buttons at {what}: {l:?}"
+                );
+                assert!(
+                    l.menus.is_some() != l.burger.is_some(),
+                    "the menus are either in a row or under ☰ at {what}"
+                );
                 // the hiding order: the name, Undo/Redo, the palette button, the step action, then the menus fold
                 let has_action = step != Step::Design;
-                if l.name.is_some() { assert!(l.undo.is_some(), "the name outlives Undo/Redo at {what}"); }
-                if l.undo.is_some() { assert!(l.command_center.is_some(), "Undo/Redo outlive the palette button at {what}"); }
-                if l.command_center.is_some() && has_action { assert!(l.action.is_some(), "the palette button outlives the step action at {what}"); }
-                if l.burger.is_some() { assert!(l.action.is_none() && l.command_center.is_none(), "the menus folded before the rest went at {what}"); }
-                if w >= 1440.0 && code == "en" { assert!(l.menus.is_some() && l.undo.is_some() && l.name.is_some() && l.command_center.is_some() && (l.action.is_some() || !has_action), "a wide window has room for everything: {what}: {l:?}"); }
+                if l.name.is_some() {
+                    assert!(l.undo.is_some(), "the name outlives Undo/Redo at {what}");
+                }
+                if l.undo.is_some() {
+                    assert!(
+                        l.command_center.is_some(),
+                        "Undo/Redo outlive the palette button at {what}"
+                    );
+                }
+                if l.command_center.is_some() && has_action {
+                    assert!(
+                        l.action.is_some(),
+                        "the palette button outlives the step action at {what}"
+                    );
+                }
+                if l.burger.is_some() {
+                    assert!(
+                        l.action.is_none() && l.command_center.is_none(),
+                        "the menus folded before the rest went at {what}"
+                    );
+                }
+                if w >= 1440.0 && code == "en" {
+                    assert!(
+                        l.menus.is_some()
+                            && l.undo.is_some()
+                            && l.name.is_some()
+                            && l.command_center.is_some()
+                            && (l.action.is_some() || !has_action),
+                        "a wide window has room for everything: {what}: {l:?}"
+                    );
+                }
                 // the step tabs stay centred while there is room
-                if l.menus.is_some() && l.name.is_none() && w >= 1440.0 { assert!((l.steps.center().x - w / 2.0).abs() < 1.0, "the steps are centred at {what}"); }
+                if l.menus.is_some() && l.name.is_none() && w >= 1440.0 {
+                    assert!(
+                        (l.steps.center().x - w / 2.0).abs() < 1.0,
+                        "the steps are centred at {what}"
+                    );
+                }
             }
         }
     }
@@ -353,38 +653,73 @@ mod header_tests {
     /// The child process of `the_header_fits_every_width_and_language`.
     #[test]
     fn header_in_one_language() {
-        if let Ok(code) = std::env::var("PUTIACNC_HEADER_LANG") { check_language(&code); }
+        if let Ok(code) = std::env::var("PUTIACNC_HEADER_LANG") {
+            check_language(&code);
+        }
     }
 
     #[test]
     fn the_header_fits_every_width_and_language() {
         let exe = std::env::current_exe().unwrap();
         for code in ["en", "it", "pseudo"] {
-            let out = std::process::Command::new(&exe).args(["--exact", "csd::header_tests::header_in_one_language", "--nocapture"]).env("PUTIACNC_HEADER_LANG", code).env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putia-header-test-{code}"))).output().unwrap();
-            assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new(&exe)
+                .args([
+                    "--exact",
+                    "csd::header_tests::header_in_one_language",
+                    "--nocapture",
+                ])
+                .env("PUTIACNC_HEADER_LANG", code)
+                .env(
+                    "PUTIACNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("putia-header-test-{code}")),
+                )
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{code}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
 }
 
-
 #[derive(Clone, Copy, PartialEq)]
-enum WinIcon { Minimize, Maximize, Restore, Close }
+enum WinIcon {
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
 
 fn win_button(ui: &mut Ui, icon: WinIcon, tip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), Sense::click());
     let vis = ui.visuals().clone();
     if resp.hovered() || resp.is_pointer_button_down_on() {
-        let c = if resp.is_pointer_button_down_on() { vis.widgets.active.bg_fill } else { vis.widgets.hovered.bg_fill };
+        let c = if resp.is_pointer_button_down_on() {
+            vis.widgets.active.bg_fill
+        } else {
+            vis.widgets.hovered.bg_fill
+        };
         ui.painter().circle_filled(rect.center(), 12.0, c);
     }
     let st = Stroke::new(1.6_f32, vis.text_color());
     let c = rect.center();
     let p = ui.painter();
     match icon {
-        WinIcon::Minimize => { p.line_segment([c + egui::vec2(-5.0, 3.0), c + egui::vec2(5.0, 3.0)], st); }
-        WinIcon::Maximize => { p.rect_stroke(Rect::from_center_size(c, egui::vec2(10.0, 10.0)), 1.5, st); }
+        WinIcon::Minimize => {
+            p.line_segment([c + egui::vec2(-5.0, 3.0), c + egui::vec2(5.0, 3.0)], st);
+        }
+        WinIcon::Maximize => {
+            p.rect_stroke(Rect::from_center_size(c, egui::vec2(10.0, 10.0)), 1.5, st);
+        }
         WinIcon::Restore => {
-            p.rect_stroke(Rect::from_center_size(c + egui::vec2(-1.0, 1.0), egui::vec2(8.0, 8.0)), 1.5, st);
+            p.rect_stroke(
+                Rect::from_center_size(c + egui::vec2(-1.0, 1.0), egui::vec2(8.0, 8.0)),
+                1.5,
+                st,
+            );
             p.line_segment([c + egui::vec2(-1.0, -5.0), c + egui::vec2(5.0, -5.0)], st);
             p.line_segment([c + egui::vec2(5.0, -5.0), c + egui::vec2(5.0, 1.0)], st);
         }
@@ -398,13 +733,24 @@ fn win_button(ui: &mut Ui, icon: WinIcon, tip: &str) -> bool {
 
 /// Resize from the window edges and corners, and draw the thin window outline.
 pub fn edges(ctx: &egui::Context) {
-    if is_maximized(ctx) { return; }
+    if is_maximized(ctx) {
+        return;
+    }
     let screen = ctx.screen_rect();
     // outline
-    ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("csd_outline")))
-        .rect_stroke(screen.shrink(0.5), egui::Rounding::same(RADIUS), Stroke::new(1.0_f32, Color32::from_black_alpha(70)));
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("csd_outline"),
+    ))
+    .rect_stroke(
+        screen.shrink(0.5),
+        egui::Rounding::same(RADIUS),
+        Stroke::new(1.0_f32, Color32::from_black_alpha(70)),
+    );
 
-    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
+        return;
+    };
     let (m, cm) = (5.0_f32, 14.0_f32);
     let left = pos.x - screen.min.x < m;
     let right = screen.max.x - pos.x < m;
@@ -413,19 +759,40 @@ pub fn edges(ctx: &egui::Context) {
     let near_x = |edge: f32| (pos.x - edge).abs() < cm;
     let near_y = |edge: f32| (pos.y - edge).abs() < cm;
     use ResizeDirection as D;
-    let dir = if (left || top) && near_x(screen.min.x) && near_y(screen.min.y) && (left || top) { Some(D::NorthWest) }
-        else if (right || top) && near_x(screen.max.x) && near_y(screen.min.y) && (right || top) { Some(D::NorthEast) }
-        else if (left || bottom) && near_x(screen.min.x) && near_y(screen.max.y) && (left || bottom) { Some(D::SouthWest) }
-        else if (right || bottom) && near_x(screen.max.x) && near_y(screen.max.y) && (right || bottom) { Some(D::SouthEast) }
-        else if left { Some(D::West) } else if right { Some(D::East) } else if top { Some(D::North) } else if bottom { Some(D::South) } else { None };
+    let dir = if (left || top) && near_x(screen.min.x) && near_y(screen.min.y) && (left || top) {
+        Some(D::NorthWest)
+    } else if (right || top) && near_x(screen.max.x) && near_y(screen.min.y) && (right || top) {
+        Some(D::NorthEast)
+    } else if (left || bottom) && near_x(screen.min.x) && near_y(screen.max.y) && (left || bottom) {
+        Some(D::SouthWest)
+    } else if (right || bottom) && near_x(screen.max.x) && near_y(screen.max.y) && (right || bottom)
+    {
+        Some(D::SouthEast)
+    } else if left {
+        Some(D::West)
+    } else if right {
+        Some(D::East)
+    } else if top {
+        Some(D::North)
+    } else if bottom {
+        Some(D::South)
+    } else {
+        None
+    };
     if let Some(d) = dir {
         ctx.set_cursor_icon(match d {
-            D::North => CursorIcon::ResizeNorth, D::South => CursorIcon::ResizeSouth,
-            D::East => CursorIcon::ResizeEast, D::West => CursorIcon::ResizeWest,
-            D::NorthEast => CursorIcon::ResizeNorthEast, D::NorthWest => CursorIcon::ResizeNorthWest,
-            D::SouthEast => CursorIcon::ResizeSouthEast, D::SouthWest => CursorIcon::ResizeSouthWest,
+            D::North => CursorIcon::ResizeNorth,
+            D::South => CursorIcon::ResizeSouth,
+            D::East => CursorIcon::ResizeEast,
+            D::West => CursorIcon::ResizeWest,
+            D::NorthEast => CursorIcon::ResizeNorthEast,
+            D::NorthWest => CursorIcon::ResizeNorthWest,
+            D::SouthEast => CursorIcon::ResizeSouthEast,
+            D::SouthWest => CursorIcon::ResizeSouthWest,
         });
-        if ctx.input(|i| i.pointer.primary_pressed()) { ctx.send_viewport_cmd(ViewportCommand::BeginResize(d)); }
+        if ctx.input(|i| i.pointer.primary_pressed()) {
+            ctx.send_viewport_cmd(ViewportCommand::BeginResize(d));
+        }
     }
 }
 
@@ -438,59 +805,133 @@ pub fn dialog_header(ui: &mut Ui, title: &str, closable: bool) -> bool {
 
 /// The same header with a round "?" at its left end: hover it for `help`, the explanations that do not need to
 /// stay on screen. It mirrors the close button at the right end.
-pub fn dialog_header_help(ui: &mut Ui, title: &str, closable: bool, help: impl FnOnce(&mut Ui)) -> bool {
+pub fn dialog_header_help(
+    ui: &mut Ui,
+    title: &str,
+    closable: bool,
+    help: impl FnOnce(&mut Ui),
+) -> bool {
     dialog_header_inner(ui, title, closable, Some(help))
 }
 
-fn dialog_header_inner(ui: &mut Ui, title: &str, closable: bool, help: Option<impl FnOnce(&mut Ui)>) -> bool {
+fn dialog_header_inner(
+    ui: &mut Ui,
+    title: &str,
+    closable: bool,
+    help: Option<impl FnOnce(&mut Ui)>,
+) -> bool {
     let h = 34.0;
     let (alloc, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), h), Sense::hover());
     // The header reaches the window's real right edge: a window grows to its widest content, which can be wider than the room the
     // header was offered, so last frame's window rectangle (less the frame's side margin and stroke) decides where the title is
     // centred, the close button sits and the divider ends. Nothing is allocated for it, so a window can still shrink again.
-    let edge = ui.ctx().memory(|m| m.area_rect(ui.layer_id().id)).map_or(alloc.max.x, |r| r.max.x - 13.0);
+    let edge = ui
+        .ctx()
+        .memory(|m| m.area_rect(ui.layer_id().id))
+        .map_or(alloc.max.x, |r| r.max.x - 13.0);
     let rect = Rect::from_min_max(alloc.min, Pos2::new(alloc.max.x.max(edge), alloc.max.y));
     #[cfg(test)]
-    crate::audit::note(ui.ctx(), crate::audit::HeaderNote { title: title.to_string(), layer: ui.layer_id().id, header: rect, close: Rect::from_center_size(Pos2::new(rect.max.x - 15.0, rect.center().y), egui::vec2(28.0, 28.0)), has_header: true });
+    crate::audit::note(
+        ui.ctx(),
+        crate::audit::HeaderNote {
+            title: title.to_string(),
+            layer: ui.layer_id().id,
+            header: rect,
+            close: Rect::from_center_size(
+                Pos2::new(rect.max.x - 15.0, rect.center().y),
+                egui::vec2(28.0, 28.0),
+            ),
+            has_header: true,
+        },
+    );
     // the header is the handle that moves the dialog
     let key = ui.layer_id();
-    let grab = ui.interact(rect, ui.id().with(("dialog_drag", title)), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+    let grab = ui
+        .interact(rect, ui.id().with(("dialog_drag", title)), Sense::drag())
+        .on_hover_cursor(egui::CursorIcon::Grab);
     if grab.dragged() {
         // a drag moves the dialog from where it is shown, which can differ from where it was put if the window got too small for that
-        let shown = ui.ctx().data(|d| d.get_temp::<egui::Vec2>(shown_key(key)).or_else(|| d.get_temp::<egui::Vec2>(dialog_key(key)))).unwrap_or_default();
+        let shown = ui
+            .ctx()
+            .data(|d| {
+                d.get_temp::<egui::Vec2>(shown_key(key))
+                    .or_else(|| d.get_temp::<egui::Vec2>(dialog_key(key)))
+            })
+            .unwrap_or_default();
         let off = shown + grab.drag_delta();
         ui.ctx().data_mut(|d| d.insert_temp(dialog_key(key), off));
         ui.ctx().request_repaint();
     }
     let vis = ui.visuals().clone();
     let font = egui::FontId::proportional(14.5);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, title, font, vis.strong_text_color());
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        title,
+        font,
+        vis.strong_text_color(),
+    );
     let mut clicked = false;
     if closable {
-        let b = Rect::from_center_size(Pos2::new(rect.max.x - 15.0, rect.center().y), egui::vec2(28.0, 28.0));
+        let b = Rect::from_center_size(
+            Pos2::new(rect.max.x - 15.0, rect.center().y),
+            egui::vec2(28.0, 28.0),
+        );
         let resp = ui.interact(b, ui.id().with(("dialog_close", title)), Sense::click());
         if resp.hovered() || resp.is_pointer_button_down_on() {
-            let c = if resp.is_pointer_button_down_on() { vis.widgets.active.bg_fill } else { vis.widgets.hovered.bg_fill };
+            let c = if resp.is_pointer_button_down_on() {
+                vis.widgets.active.bg_fill
+            } else {
+                vis.widgets.hovered.bg_fill
+            };
             ui.painter().circle_filled(b.center(), 12.0, c);
         }
         let st = Stroke::new(1.6_f32, vis.text_color());
         let c = b.center();
-        ui.painter().line_segment([c + egui::vec2(-4.5, -4.5), c + egui::vec2(4.5, 4.5)], st);
-        ui.painter().line_segment([c + egui::vec2(-4.5, 4.5), c + egui::vec2(4.5, -4.5)], st);
+        ui.painter()
+            .line_segment([c + egui::vec2(-4.5, -4.5), c + egui::vec2(4.5, 4.5)], st);
+        ui.painter()
+            .line_segment([c + egui::vec2(-4.5, 4.5), c + egui::vec2(4.5, -4.5)], st);
         clicked = resp.on_hover_text(tr("Close")).clicked();
     }
     if let Some(help) = help {
-        let b = Rect::from_center_size(Pos2::new(rect.min.x + 15.0, rect.center().y), egui::vec2(28.0, 28.0));
+        let b = Rect::from_center_size(
+            Pos2::new(rect.min.x + 15.0, rect.center().y),
+            egui::vec2(28.0, 28.0),
+        );
         let resp = ui.interact(b, ui.id().with(("dialog_help", title)), Sense::hover());
-        if resp.hovered() { ui.painter().circle_filled(b.center(), 12.0, vis.widgets.hovered.bg_fill); }
-        let col = if resp.hovered() { vis.text_color() } else { vis.weak_text_color() };
-        ui.painter().circle_stroke(b.center(), 8.5, Stroke::new(1.3_f32, col));
-        ui.painter().text(b.center(), egui::Align2::CENTER_CENTER, "?", egui::FontId::proportional(12.0), col);
-        resp.on_hover_ui(|ui| { ui.set_max_width(300.0); help(ui); });
+        if resp.hovered() {
+            ui.painter()
+                .circle_filled(b.center(), 12.0, vis.widgets.hovered.bg_fill);
+        }
+        let col = if resp.hovered() {
+            vis.text_color()
+        } else {
+            vis.weak_text_color()
+        };
+        ui.painter()
+            .circle_stroke(b.center(), 8.5, Stroke::new(1.3_f32, col));
+        ui.painter().text(
+            b.center(),
+            egui::Align2::CENTER_CENTER,
+            "?",
+            egui::FontId::proportional(12.0),
+            col,
+        );
+        resp.on_hover_ui(|ui| {
+            ui.set_max_width(300.0);
+            help(ui);
+        });
     }
     // divider spanning the full dialog width (through the window's padding)
     let y = rect.max.y + 2.0;
-    ui.painter().line_segment([Pos2::new(rect.min.x - 12.0, y), Pos2::new(rect.max.x + 12.0, y)], vis.widgets.noninteractive.bg_stroke);
+    ui.painter().line_segment(
+        [
+            Pos2::new(rect.min.x - 12.0, y),
+            Pos2::new(rect.max.x + 12.0, y),
+        ],
+        vis.widgets.noninteractive.bg_stroke,
+    );
     ui.add_space(8.0);
     clicked
 }
@@ -507,28 +948,41 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
     // than it is offered, so it would stay stuck at 420. Giving it its own room of `h` lets it take exactly what the content
     // needs, up to the window's height, and scroll only beyond that.
     ui.allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
-        egui::ScrollArea::vertical().max_height(h).auto_shrink([false, true]).show_following(ui, add).inner
-    }).inner
+        egui::ScrollArea::vertical()
+            .max_height(h)
+            .auto_shrink([false, true])
+            .show_following(ui, add)
+            .inner
+    })
+    .inner
 }
 
 /// How far the user has moved a dialog from its starting spot: only dragging its header changes it.
-fn dialog_key(layer: egui::LayerId) -> egui::Id { egui::Id::new(("dialog_offset", layer)) }
+fn dialog_key(layer: egui::LayerId) -> egui::Id {
+    egui::Id::new(("dialog_offset", layer))
+}
 /// How far from its starting spot the dialog is shown this frame: where it was put, kept inside the window.
-fn shown_key(layer: egui::LayerId) -> egui::Id { egui::Id::new(("dialog_shown_offset", layer)) }
+fn shown_key(layer: egui::LayerId) -> egui::Id {
+    egui::Id::new(("dialog_shown_offset", layer))
+}
 
 /// Where the tool dialogs (array, combine, text, fillet, offset, clean up) open: at the top left of the drawing, under the palette and
 /// the option bar that is showing, where the tools' own options appear.
 pub fn anchor(app: &crate::app::App) -> Pos2 {
-    if app.canvas.bars_bottom <= 0.0 { return Pos2::new(650.0, 300.0); }
+    if app.canvas.bars_bottom <= 0.0 {
+        return Pos2::new(650.0, 300.0);
+    }
     Pos2::new(app.canvas.canvas_left + 10.0, app.canvas.bars_bottom + 8.0)
 }
 
 /// A dialog's width: the same in every language. The side panels are widened for a language with longer words (`i18n::width_factor`) because
 /// their layouts are fixed, but a dialog's controls fit in the English width in Italian too (the dialog audit checks it), and a window that
 /// changed its size with the language would only waste room. A dialog whose content really is wider grows by itself.
-pub fn dialog_w(base: f32) -> f32 { base.round() }
+pub fn dialog_w(base: f32) -> f32 {
+    base.round()
+}
 
-/// Where a dialog may be as a whole: the whole window below the header. 
+/// Where a dialog may be as a whole: the whole window below the header.
 pub fn dialog_bounds(ctx: &egui::Context) -> Rect {
     let mut r = ctx.screen_rect();
     r.min.y = (r.min.y + HEADER_H).min(r.max.y);
@@ -540,27 +994,43 @@ pub fn dialog_bounds(ctx: &egui::Context) -> Rect {
 /// was pushed up under the title bar, where its header was cut off. And a window that was squeezed by a small program window stayed
 /// squeezed when the program window grew again. This keeps the whole dialog inside its bounds and gives it back the height it had
 /// (or the one the user dragged it to) when there is room again.
-pub fn tall_dialog<'a>(ctx: &egui::Context, title: &str, win: egui::Window<'a>, width: f32, default_h: f32) -> egui::Window<'a> {
+pub fn tall_dialog<'a>(
+    ctx: &egui::Context,
+    title: &str,
+    win: egui::Window<'a>,
+    width: f32,
+    default_h: f32,
+) -> egui::Window<'a> {
     let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(title));
     let frame = dialog_frame(ctx);
     // the frame around the content: margins, the border, and a point to spare for rounding
     let edge = frame.inner_margin.top + frame.inner_margin.bottom + 2.0 * frame.stroke.width + 1.0;
     let max_h = (dialog_bounds(ctx).height() - edge).max(1.0);
-    let (want_key, max_key) = (egui::Id::new(("dialog_want_h", title)), egui::Id::new(("dialog_max_h", title)));
+    let (want_key, max_key) = (
+        egui::Id::new(("dialog_want_h", title)),
+        egui::Id::new(("dialog_max_h", title)),
+    );
     let (want, last_max) = ctx.data(|d| (d.get_temp::<f32>(want_key), d.get_temp::<f32>(max_key)));
     let mut want = want.unwrap_or(default_h);
-    let shown = ctx.memory(|m| m.area_rect(layer.id)).map(|r| r.height() - edge + 1.0);
+    let shown = ctx
+        .memory(|m| m.area_rect(layer.id))
+        .map(|r| r.height() - edge + 1.0);
     let mut win = win.max_height(max_h);
     if let (Some(h), Some(last)) = (shown, last_max) {
         if (last - max_h).abs() < 0.5 {
             // the program window kept its size: a different height is the user's (or the content's) doing, unless it is the limit
-            if (h - want).abs() > 1.0 && h < max_h - 1.0 { want = h; }
+            if (h - want).abs() > 1.0 && h < max_h - 1.0 {
+                want = h;
+            }
         } else if max_h > last && h + 1.0 < want.min(max_h) {
             // the program window grew: back towards the height it had
             win = win.fixed_size([width, want.min(max_h)]);
         }
     }
-    ctx.data_mut(|d| { d.insert_temp(want_key, want); d.insert_temp(max_key, max_h); });
+    ctx.data_mut(|d| {
+        d.insert_temp(want_key, want);
+        d.insert_temp(max_key, max_h);
+    });
     win
 }
 
@@ -568,7 +1038,9 @@ pub fn tall_dialog<'a>(ctx: &egui::Context, title: &str, win: egui::Window<'a>, 
 /// not its anchor point) stays inside the window below the header, so it can go over the side panels and the 3D half.
 pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {
     let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(title));
-    let off = ctx.data(|d| d.get_temp::<egui::Vec2>(dialog_key(layer))).unwrap_or_default();
+    let off = ctx
+        .data(|d| d.get_temp::<egui::Vec2>(dialog_key(layer)))
+        .unwrap_or_default();
     let last_key = egui::Id::new(("dialog_last_spot", title));
     let mut p = base + off;
     // where the dialog's borders were, relative to the anchor it was given last frame (any pivot works)
@@ -581,11 +1053,17 @@ pub fn spot(ctx: &egui::Context, title: &str, base: Pos2) -> Pos2 {
         p.y = p.y.min(b.max.y - hi.y).max(b.min.y - lo.y);
     } else {
         let s = b.shrink(30.0);
-        p = Pos2::new(p.x.clamp(s.min.x, s.max.x.max(s.min.x)), p.y.clamp(s.min.y, s.max.y.max(s.min.y)));
+        p = Pos2::new(
+            p.x.clamp(s.min.x, s.max.x.max(s.min.x)),
+            p.y.clamp(s.min.y, s.max.y.max(s.min.y)),
+        );
     }
     // only where it is shown is kept: where it was put stays as it was, so a dialog pushed in by a small window goes back to its place when
     // the window grows again (issue #37: it used to stay pushed in, at the bottom, until the program was restarted)
-    ctx.data_mut(|d| { d.insert_temp(shown_key(layer), p - base); d.insert_temp(last_key, p); });
+    ctx.data_mut(|d| {
+        d.insert_temp(shown_key(layer), p - base);
+        d.insert_temp(last_key, p);
+    });
     p
 }
 
@@ -615,20 +1093,49 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
     for e in &raw.events {
         // focus that came from the keyboard is drawn; a click on something does not make a ring
         match e {
-            egui::Event::Key { key: egui::Key::Tab, pressed: true, .. } => ctx.data_mut(|d| { d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), true); d.insert_temp(egui::Id::new("follow_focus_seen"), egui::Id::NULL); }),
-            egui::Event::PointerButton { pressed: true, .. } => ctx.data_mut(|d| d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), false)),
+            egui::Event::Key {
+                key: egui::Key::Tab,
+                pressed: true,
+                ..
+            } => ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), true);
+                d.insert_temp(egui::Id::new("follow_focus_seen"), egui::Id::NULL);
+            }),
+            egui::Event::PointerButton { pressed: true, .. } => {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::new(KEYBOARD_FOCUS), false))
+            }
             _ => {}
         }
-        if let egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } = e {
+        if let egui::Event::Key {
+            key: egui::Key::Tab,
+            pressed: true,
+            modifiers,
+            ..
+        } = e
+        {
             let s = modifiers.shift;
-            ctx.data_mut(|d| { d.insert_temp(egui::Id::new(TAB_SHIFT), s); d.insert_temp(egui::Id::new(TAB_THIS_FRAME), true); });
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::new(TAB_SHIFT), s);
+                d.insert_temp(egui::Id::new(TAB_THIS_FRAME), true);
+            });
         }
     }
     // Tab with nothing focused (a click on the drawing leaves it so), or with the focus outside the open dialog, goes to the dialog's
     // first control rather than to the panels behind it: it takes the Tab key out of this frame and has the next one send it again
     let now = ctx.frame_nr();
-    if let Some((stamp, start, inside)) = ctx.data(|d| d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG))) {
-        let tab = raw.events.iter().position(|e| matches!(e, egui::Event::Key { key: egui::Key::Tab, pressed: true, .. }));
+    if let Some((stamp, start, inside)) =
+        ctx.data(|d| d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG)))
+    {
+        let tab = raw.events.iter().position(|e| {
+            matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    pressed: true,
+                    ..
+                }
+            )
+        });
         if let (Some(i), true, false) = (tab, now <= stamp + 2, inside) {
             if let egui::Event::Key { modifiers, .. } = raw.events.remove(i) {
                 ctx.memory_mut(|m| m.request_focus(start));
@@ -638,57 +1145,136 @@ pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
         }
     }
     // Tab with nothing focused and no dialog open does nothing: it must not start a walk through the menu, toolbars and panels
-    let (dialog, dynin) = ctx.data(|d| (d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG)).is_some_and(|(st, _, _)| now <= st + 2), d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE)).is_some_and(|st| now <= st + 2)));
+    let (dialog, dynin) = ctx.data(|d| {
+        (
+            d.get_temp::<(u64, egui::Id, bool)>(egui::Id::new(OPEN_DIALOG))
+                .is_some_and(|(st, _, _)| now <= st + 2),
+            d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE))
+                .is_some_and(|st| now <= st + 2),
+        )
+    });
     if !dialog && !dynin && ctx.memory(|m| m.focused()).is_none() {
-        raw.events.retain(|e| !matches!(e, egui::Event::Key { key: egui::Key::Tab, .. }));
+        raw.events.retain(|e| {
+            !matches!(
+                e,
+                egui::Event::Key {
+                    key: egui::Key::Tab,
+                    ..
+                }
+            )
+        });
         ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_THIS_FRAME), false));
     }
     if let Some(shift) = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(TAB_PENDING))) {
         ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_THIS_FRAME), true));
-        let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
-        raw.events.push(egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers });
+        let modifiers = if shift {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        raw.events.push(egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
     }
 }
 
 /// Names a part of the main window Tab may visit (call for each side panel, every frame, after `tab_regions_reset`).
 pub fn allow_tab(ctx: &egui::Context, r: Rect) {
-    ctx.data_mut(|d| { let mut v = d.get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS)).unwrap_or_default(); v.push(r); d.insert_temp(egui::Id::new(TAB_REGIONS), v); });
+    ctx.data_mut(|d| {
+        let mut v = d
+            .get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS))
+            .unwrap_or_default();
+        v.push(r);
+        d.insert_temp(egui::Id::new(TAB_REGIONS), v);
+    });
 }
 pub fn tab_regions_reset(ctx: &egui::Context) {
-    ctx.data_mut(|d| { d.insert_temp(egui::Id::new(TAB_REGIONS), Vec::<Rect>::new()); d.insert_temp(egui::Id::new(TAB_DIALOGS), Vec::<egui::LayerId>::new()); });
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::new(TAB_REGIONS), Vec::<Rect>::new());
+        d.insert_temp(egui::Id::new(TAB_DIALOGS), Vec::<egui::LayerId>::new());
+    });
 }
 
 /// Whether Tab may stop at this widget: anything in a window, popup or menu, and in the main window only the side panels. The menu,
 /// the toolbars, the status bar and the drawing have shortcuts and the mouse.
 fn tab_allowed(ctx: &egui::Context, id: egui::Id) -> bool {
-    let Some(r) = ctx.read_response(id) else { return true };
+    let Some(r) = ctx.read_response(id) else {
+        return true;
+    };
     if r.layer_id.order == egui::Order::Middle {
-        return ctx.data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS))).is_none_or(|v| v.contains(&r.layer_id));
+        return ctx
+            .data(|d| d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS)))
+            .is_none_or(|v| v.contains(&r.layer_id));
     }
-    if r.layer_id.order != egui::Order::Background { return true; }
+    if r.layer_id.order != egui::Order::Background {
+        return true;
+    }
     let c = r.interact_rect.center();
-    ctx.data(|d| d.get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS))).is_none_or(|v| v.iter().any(|x| x.contains(c)))
+    ctx.data(|d| d.get_temp::<Vec<Rect>>(egui::Id::new(TAB_REGIONS)))
+        .is_none_or(|v| v.iter().any(|x| x.contains(c)))
 }
 
 /// Call at the end of every frame: when Tab has landed on a control it may not visit, press it again (the same way a dialog wraps).
 pub fn tab_skip(ctx: &egui::Context) {
-    let pressed = ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::new(TAB_THIS_FRAME))).unwrap_or(false);
-    let skipping = ctx.data(|d| d.get_temp::<u32>(egui::Id::new(TAB_HOPS))).unwrap_or(0) > 0;
-    let kb = ctx.data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS))).unwrap_or(false);
-    if !pressed && !skipping && !kb { return; }
+    let pressed = ctx
+        .data_mut(|d| d.remove_temp::<bool>(egui::Id::new(TAB_THIS_FRAME)))
+        .unwrap_or(false);
+    let skipping = ctx
+        .data(|d| d.get_temp::<u32>(egui::Id::new(TAB_HOPS)))
+        .unwrap_or(0)
+        > 0;
+    let kb = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .unwrap_or(false);
+    if !pressed && !skipping && !kb {
+        return;
+    }
     let now = ctx.frame_nr();
-    if ctx.data(|d| d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE))).is_some_and(|st| now <= st + 2) { return; }
+    if ctx
+        .data(|d| d.get_temp::<u64>(egui::Id::new(DYN_ACTIVE)))
+        .is_some_and(|st| now <= st + 2)
+    {
+        return;
+    }
     let done = |ctx: &egui::Context| ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_HOPS), 0u32));
     let Some(id) = ctx.memory(|m| m.focused()) else {
         // at the end of the whole order egui lets go of the focus for a frame before it starts again at the first control
-        if pressed || skipping { let waited = ctx.data_mut(|d| { let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1; d.insert_temp(egui::Id::new(TAB_HOPS), n); n }); if waited < 200 { ctx.request_repaint(); } else { done(ctx); } }
+        if pressed || skipping {
+            let waited = ctx.data_mut(|d| {
+                let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1;
+                d.insert_temp(egui::Id::new(TAB_HOPS), n);
+                n
+            });
+            if waited < 200 {
+                ctx.request_repaint();
+            } else {
+                done(ctx);
+            }
+        }
         return;
     };
     // the focus moves a frame after the key, so this is checked every frame while the keyboard has the focus, not only when Tab was pressed
-    if !kb || tab_allowed(ctx, id) { done(ctx); return; }
-    let hops = ctx.data_mut(|d| { let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1; d.insert_temp(egui::Id::new(TAB_HOPS), n); n });
-    if hops > 200 { ctx.memory_mut(|m| m.surrender_focus(id)); done(ctx); return; }
-    let shift = ctx.data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT))).unwrap_or(false);
+    if !kb || tab_allowed(ctx, id) {
+        done(ctx);
+        return;
+    }
+    let hops = ctx.data_mut(|d| {
+        let n = d.get_temp::<u32>(egui::Id::new(TAB_HOPS)).unwrap_or(0) + 1;
+        d.insert_temp(egui::Id::new(TAB_HOPS), n);
+        n
+    });
+    if hops > 200 {
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        done(ctx);
+        return;
+    }
+    let shift = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT)))
+        .unwrap_or(false);
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_PENDING), shift));
     ctx.request_repaint();
 }
@@ -696,39 +1282,80 @@ pub fn tab_skip(ctx: &egui::Context) {
 /// A ring round the control that has the keyboard focus, drawn after everything else so that every control shows it the same way, the
 /// custom ones (tick boxes, icon buttons, the zero corner picker) included. Not while a text field is being typed in: it has its cursor.
 pub fn focus_ring(ctx: &egui::Context) {
-    if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS))).unwrap_or(false) { return; }
-    let Some(id) = ctx.memory(|m| m.focused()) else { return };
-    if !tab_allowed(ctx, id) { return; }
-    if egui::text_edit::TextEditState::load(ctx, id).is_some() { return; }
-    let Some(r) = ctx.read_response(id) else { return };
+    if !ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return;
+    };
+    if !tab_allowed(ctx, id) {
+        return;
+    }
+    if egui::text_edit::TextEditState::load(ctx, id).is_some() {
+        return;
+    }
+    let Some(r) = ctx.read_response(id) else {
+        return;
+    };
     let rect = r.interact_rect;
-    if rect.width() < 4.0 || rect.height() < 4.0 { return; }
+    if rect.width() < 4.0 || rect.height() < 4.0 {
+        return;
+    }
     let col = ctx.style().visuals.selection.bg_fill;
-    ctx.layer_painter(r.layer_id).rect_stroke(rect.expand(2.0), 5.0, Stroke::new(2.0_f32, col));
+    ctx.layer_painter(r.layer_id)
+        .rect_stroke(rect.expand(2.0), 5.0, Stroke::new(2.0_f32, col));
 }
 
 /// Call at the end of a scroll area's contents: when Tab has just moved the focus to a control inside it, the area scrolls to show it
 /// (egui does not, so Tab would land on controls that are cut off, with no ring in sight).
 pub fn follow_focus(ui: &Ui) {
     let ctx = ui.ctx();
-    if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS))).unwrap_or(false) { return; }
-    let Some(id) = ctx.memory(|m| m.focused()) else { return };
+    if !ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .unwrap_or(false)
+    {
+        return;
+    }
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return;
+    };
     let seen = egui::Id::new("follow_focus_seen");
     // only when the focus has just arrived: scrolling with the wheel afterwards must not be undone
-    if ctx.data(|d| d.get_temp::<egui::Id>(seen)) == Some(id) { return; }
-    let Some(r) = ctx.read_response(id) else { return };
-    if r.layer_id != ui.layer_id() || !ui.min_rect().contains_rect(r.rect) { return; }
+    if ctx.data(|d| d.get_temp::<egui::Id>(seen)) == Some(id) {
+        return;
+    }
+    let Some(r) = ctx.read_response(id) else {
+        return;
+    };
+    if r.layer_id != ui.layer_id() || !ui.min_rect().contains_rect(r.rect) {
+        return;
+    }
     ui.scroll_to_rect(r.rect.expand(4.0), None);
     ctx.data_mut(|d| d.insert_temp(seen, id));
 }
 
 /// Scroll areas that follow the keyboard focus: `ScrollArea::vertical().show_following(ui, |ui| ...)`.
 pub trait ShowFollowing {
-    fn show_following<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R>;
+    fn show_following<R>(
+        self,
+        ui: &mut Ui,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R>;
 }
 impl ShowFollowing for egui::ScrollArea {
-    fn show_following<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
-        self.show(ui, |ui| { let r = add(ui); follow_focus(ui); r })
+    fn show_following<R>(
+        self,
+        ui: &mut Ui,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> egui::scroll_area::ScrollAreaOutput<R> {
+        self.show(ui, |ui| {
+            let r = add(ui);
+            follow_focus(ui);
+            r
+        })
     }
 }
 
@@ -742,15 +1369,23 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
         let end = tab_stop(ui, b, Pos2::new(at.x, ui.min_rect().max.y));
         {
             let ctx = ui.ctx();
-            let inside = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).is_some_and(|r| r.layer_id == ui.layer_id());
+            let inside = ctx
+                .memory(|m| m.focused())
+                .and_then(|id| ctx.read_response(id))
+                .is_some_and(|r| r.layer_id == ui.layer_id());
             let now = ctx.frame_nr();
             let layer = ui.layer_id();
             ctx.data_mut(|d| {
                 d.insert_temp(egui::Id::new(OPEN_DIALOG), (now, a, inside));
-                if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS)) { v.push(layer); d.insert_temp(egui::Id::new(TAB_DIALOGS), v); }
+                if let Some(mut v) = d.get_temp::<Vec<egui::LayerId>>(egui::Id::new(TAB_DIALOGS)) {
+                    v.push(layer);
+                    d.insert_temp(egui::Id::new(TAB_DIALOGS), v);
+                }
             });
         }
-        if start.gained_focus() || end.gained_focus() { tab_wrap(ui.ctx(), a, b); }
+        if start.gained_focus() || end.gained_focus() {
+            tab_wrap(ui.ctx(), a, b);
+        }
         r
     }
 }
@@ -758,34 +1393,62 @@ pub fn trapped<R>(f: impl FnOnce(&mut Ui) -> R) -> impl FnOnce(&mut Ui) -> R {
 /// Keeps Tab and Shift+Tab inside one card of a panel (an operation card): call `card_begin` before drawing it and `card_end` after.
 /// The same two stops as a dialog's, without the dialog's own handling (the panel stays reachable with the mouse and the other panels
 /// with Tab from outside). A card with nothing to focus must not get stops: Tab would bounce between them.
-pub struct CardTrap { a: egui::Id, b: egui::Id, start: egui::Response }
+pub struct CardTrap {
+    a: egui::Id,
+    b: egui::Id,
+    start: egui::Response,
+}
 pub fn card_begin(ui: &mut Ui, key: impl std::hash::Hash) -> CardTrap {
     let base = ui.id().with(("card_trap", key));
     let (a, b) = (base.with("start"), base.with("end"));
     let at = ui.next_widget_position();
-    CardTrap { a, b, start: tab_stop(ui, a, at) }
+    CardTrap {
+        a,
+        b,
+        start: tab_stop(ui, a, at),
+    }
 }
 pub fn card_end(ui: &mut Ui, t: CardTrap) {
     let at = ui.next_widget_position();
     let end = tab_stop(ui, t.b, at);
-    if t.start.gained_focus() || end.gained_focus() { tab_wrap(ui.ctx(), t.a, t.b); }
+    if t.start.gained_focus() || end.gained_focus() {
+        tab_wrap(ui.ctx(), t.a, t.b);
+    }
 }
 
 fn tab_stop(ui: &mut Ui, id: egui::Id, at: Pos2) -> egui::Response {
-    ui.interact(Rect::from_min_size(at, egui::Vec2::ZERO), id, Sense { click: false, drag: false, focusable: true })
+    ui.interact(
+        Rect::from_min_size(at, egui::Vec2::ZERO),
+        id,
+        Sense {
+            click: false,
+            drag: false,
+            focusable: true,
+        },
+    )
 }
 
 fn tab_wrap(ctx: &egui::Context, start: egui::Id, end: egui::Id) {
-    let shift = ctx.data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT))).unwrap_or(false);
+    let shift = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(TAB_SHIFT)))
+        .unwrap_or(false);
     let now = ctx.frame_nr();
     // a dialog with nothing to focus would bounce between its stops for ever
     let spin = ctx.data_mut(|d| {
-        let (last, n) = d.get_temp::<(u64, u32)>(egui::Id::new(TAB_SPIN)).unwrap_or((0, 0));
+        let (last, n) = d
+            .get_temp::<(u64, u32)>(egui::Id::new(TAB_SPIN))
+            .unwrap_or((0, 0));
         let n = if now <= last + 3 { n + 1 } else { 0 };
         d.insert_temp(egui::Id::new(TAB_SPIN), (now, n));
         n
     });
-    if spin >= 4 { ctx.memory_mut(|m| { m.surrender_focus(start); m.surrender_focus(end); }); return; }
+    if spin >= 4 {
+        ctx.memory_mut(|m| {
+            m.surrender_focus(start);
+            m.surrender_focus(end);
+        });
+        return;
+    }
     ctx.memory_mut(|m| m.request_focus(if shift { end } else { start }));
     ctx.data_mut(|d| d.insert_temp(egui::Id::new(TAB_PENDING), shift));
     ctx.request_repaint();
@@ -796,37 +1459,93 @@ mod trap_tests {
     use super::*;
     use egui::{Event, Key, Modifiers};
 
-    struct Rig { ctx: egui::Context, time: f64, ids: Vec<egui::Id>, rings: usize }
+    struct Rig {
+        ctx: egui::Context,
+        time: f64,
+        ids: Vec<egui::Id>,
+        rings: usize,
+    }
     impl Rig {
         fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
             self.time += 0.1;
-            let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))), time: Some(self.time), events, modifiers, ..Default::default() };
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))),
+                time: Some(self.time),
+                events,
+                modifiers,
+                ..Default::default()
+            };
             tab_hook(&self.ctx, &mut input);
             let ids = &mut self.ids;
             let out = self.ctx.run(input, |ctx| {
                 ids.clear();
-                egui::CentralPanel::default().show(ctx, |ui| { let r = ui.button("before"); ids.push(r.id); });
-                egui::Window::new("d").show(ctx, trapped(|ui| { for n in ["one", "two", "three"] { let r = ui.button(n); ids.push(r.id); } }));
-                egui::TopBottomPanel::bottom("p").show(ctx, |ui| { let r = ui.button("after"); ids.push(r.id); });
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let r = ui.button("before");
+                    ids.push(r.id);
+                });
+                egui::Window::new("d").show(
+                    ctx,
+                    trapped(|ui| {
+                        for n in ["one", "two", "three"] {
+                            let r = ui.button(n);
+                            ids.push(r.id);
+                        }
+                    }),
+                );
+                egui::TopBottomPanel::bottom("p").show(ctx, |ui| {
+                    let r = ui.button("after");
+                    ids.push(r.id);
+                });
                 focus_ring(ctx);
             });
             let col = self.ctx.style().visuals.selection.bg_fill;
             fn rings(s: &egui::Shape, col: egui::Color32, n: &mut usize) {
                 match s {
-                    egui::Shape::Rect(r) if r.stroke.width == 2.0 && r.stroke.color == col && r.fill == egui::Color32::TRANSPARENT => *n += 1,
-                    egui::Shape::Vec(v) => for x in v { rings(x, col, n); },
+                    egui::Shape::Rect(r)
+                        if r.stroke.width == 2.0
+                            && r.stroke.color == col
+                            && r.fill == egui::Color32::TRANSPARENT =>
+                    {
+                        *n += 1
+                    }
+                    egui::Shape::Vec(v) => {
+                        for x in v {
+                            rings(x, col, n);
+                        }
+                    }
                     _ => {}
                 }
             }
             self.rings = 0;
-            for c in &out.shapes { rings(&c.shape, col, &mut self.rings); }
+            for c in &out.shapes {
+                rings(&c.shape, col, &mut self.rings);
+            }
         }
         fn tab(&mut self, shift: bool) {
-            let m = if shift { Modifiers::SHIFT } else { Modifiers::NONE };
-            self.frame(vec![Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: m }], m);
-            for _ in 0..6 { self.frame(vec![], m); }
+            let m = if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            self.frame(
+                vec![Event::Key {
+                    key: Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: m,
+                }],
+                m,
+            );
+            for _ in 0..6 {
+                self.frame(vec![], m);
+            }
         }
-        fn at(&self) -> Option<usize> { self.ids.iter().position(|i| self.ctx.memory(|m| m.has_focus(*i))) }
+        fn at(&self) -> Option<usize> {
+            self.ids
+                .iter()
+                .position(|i| self.ctx.memory(|m| m.has_focus(*i)))
+        }
     }
 
     #[test]
@@ -834,13 +1553,22 @@ mod trap_tests {
         // issue #37: the push used to be kept as if the user had dragged the dialog there, until the program was restarted
         let ctx = egui::Context::default();
         let frame = |w: f32, h: f32| {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, h))), ..Default::default() };
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, h))),
+                ..Default::default()
+            };
             let mut at = Pos2::ZERO;
             for _ in 0..3 {
                 let _ = ctx.run(input.clone(), |ctx| {
                     let p = spot(ctx, "Big dialog", Pos2::new(560.0, 120.0));
-                    let r = egui::Window::new("Big dialog").title_bar(false).resizable(false).constrain_to(dialog_bounds(ctx)).current_pos(p)
-                        .show(ctx, |ui| { ui.allocate_space(egui::vec2(420.0, 500.0)); });
+                    let r = egui::Window::new("Big dialog")
+                        .title_bar(false)
+                        .resizable(false)
+                        .constrain_to(dialog_bounds(ctx))
+                        .current_pos(p)
+                        .show(ctx, |ui| {
+                            ui.allocate_space(egui::vec2(420.0, 500.0));
+                        });
                     at = r.unwrap().response.rect.min;
                 });
             }
@@ -848,9 +1576,15 @@ mod trap_tests {
         };
         let roomy = frame(1500.0, 1000.0);
         let small = frame(800.0, 520.0);
-        assert!(small.x < roomy.x - 1.0 && small.y < roomy.y - 1.0, "the small window pushes it in: {roomy:?} {small:?}");
+        assert!(
+            small.x < roomy.x - 1.0 && small.y < roomy.y - 1.0,
+            "the small window pushes it in: {roomy:?} {small:?}"
+        );
         let again = frame(1500.0, 1000.0);
-        assert!((again - roomy).length() < 1.0, "back where it was: {roomy:?} then {again:?}");
+        assert!(
+            (again - roomy).length() < 1.0,
+            "back where it was: {roomy:?} then {again:?}"
+        );
     }
 
     #[test]
@@ -860,9 +1594,29 @@ mod trap_tests {
         let mut ids: Vec<egui::Id> = vec![];
         let mut frame = |ids: &mut Vec<egui::Id>, focus: Option<usize>, tab: Option<bool>| {
             time += 0.1;
-            let m = if tab == Some(true) { Modifiers::SHIFT } else { Modifiers::NONE };
-            let events = if tab.is_some() { vec![Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: m }] } else { vec![] };
-            let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))), time: Some(time), events, modifiers: m, ..Default::default() };
+            let m = if tab == Some(true) {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            let events = if tab.is_some() {
+                vec![Event::Key {
+                    key: Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: m,
+                }]
+            } else {
+                vec![]
+            };
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 400.0))),
+                time: Some(time),
+                events,
+                modifiers: m,
+                ..Default::default()
+            };
             tab_hook(&ctx, &mut input);
             let prev = ids.clone();
             let _ = ctx.run(input, |ctx| {
@@ -870,11 +1624,18 @@ mod trap_tests {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     for card in 0..2 {
                         let t = card_begin(ui, card);
-                        for n in 0..2 { let r = ui.button(format!("c{card}b{n}")); ids.push(r.id); }
+                        for n in 0..2 {
+                            let r = ui.button(format!("c{card}b{n}"));
+                            ids.push(r.id);
+                        }
                         card_end(ui, t);
                     }
                 });
-                if let Some(f) = focus { if let Some(id) = prev.get(f) { ctx.memory_mut(|m| m.request_focus(*id)); } }
+                if let Some(f) = focus {
+                    if let Some(id) = prev.get(f) {
+                        ctx.memory_mut(|m| m.request_focus(*id));
+                    }
+                }
             });
         };
         let at = |ids: &Vec<egui::Id>| ids.iter().position(|i| ctx.memory(|m| m.has_focus(*i)));
@@ -882,32 +1643,72 @@ mod trap_tests {
         frame(&mut ids, Some(0), None);
         frame(&mut ids, None, None);
         assert_eq!(at(&ids), Some(0));
-        let mut press = |ids: &mut Vec<egui::Id>, shift: bool| { frame(ids, None, Some(shift)); for _ in 0..8 { frame(ids, None, None); } };
+        let mut press = |ids: &mut Vec<egui::Id>, shift: bool| {
+            frame(ids, None, Some(shift));
+            for _ in 0..8 {
+                frame(ids, None, None);
+            }
+        };
         press(&mut ids, false);
-        assert_eq!(at(&ids), Some(1), "Tab goes to the next control of the card");
+        assert_eq!(
+            at(&ids),
+            Some(1),
+            "Tab goes to the next control of the card"
+        );
         press(&mut ids, false);
-        assert_eq!(at(&ids), Some(0), "Tab at the end of the card wraps to its first control, not into the next card");
+        assert_eq!(
+            at(&ids),
+            Some(0),
+            "Tab at the end of the card wraps to its first control, not into the next card"
+        );
         press(&mut ids, true);
-        assert_eq!(at(&ids), Some(1), "Shift+Tab at the start wraps to the last control of the card");
+        assert_eq!(
+            at(&ids),
+            Some(1),
+            "Shift+Tab at the start wraps to the last control of the card"
+        );
     }
 
     #[test]
     fn tab_wraps_inside_the_dialog_both_ways() {
-        let mut r = Rig { ctx: egui::Context::default(), time: 0.0, ids: vec![], rings: 0 };
+        let mut r = Rig {
+            ctx: egui::Context::default(),
+            time: 0.0,
+            ids: vec![],
+            rings: 0,
+        };
         r.frame(vec![], Modifiers::NONE);
         r.ctx.memory_mut(|m| m.request_focus(r.ids[1]));
         r.frame(vec![], Modifiers::NONE);
         assert_eq!(r.at(), Some(1));
-        r.tab(false); assert_eq!(r.at(), Some(2));
-        r.tab(false); assert_eq!(r.at(), Some(3));
-        r.tab(false); assert_eq!(r.at(), Some(1), "Tab from the last control comes back to the first, not to the panel behind");
-        r.tab(true); assert_eq!(r.at(), Some(3), "Shift+Tab from the first control goes to the last");
-        r.tab(true); assert_eq!(r.at(), Some(2));
+        r.tab(false);
+        assert_eq!(r.at(), Some(2));
+        r.tab(false);
+        assert_eq!(r.at(), Some(3));
+        r.tab(false);
+        assert_eq!(
+            r.at(),
+            Some(1),
+            "Tab from the last control comes back to the first, not to the panel behind"
+        );
+        r.tab(true);
+        assert_eq!(
+            r.at(),
+            Some(3),
+            "Shift+Tab from the first control goes to the last"
+        );
+        r.tab(true);
+        assert_eq!(r.at(), Some(2));
     }
 
     #[test]
     fn the_control_that_tab_reaches_gets_a_ring_and_a_click_takes_it_away() {
-        let mut r = Rig { ctx: egui::Context::default(), time: 0.0, ids: vec![], rings: 0 };
+        let mut r = Rig {
+            ctx: egui::Context::default(),
+            time: 0.0,
+            ids: vec![],
+            rings: 0,
+        };
         r.frame(vec![], Modifiers::NONE);
         assert_eq!(r.rings, 0, "no ring before anything has focus");
         r.ctx.memory_mut(|m| m.request_focus(r.ids[1]));
@@ -916,7 +1717,15 @@ mod trap_tests {
         r.tab(false);
         assert_eq!(r.at(), Some(2));
         assert_eq!(r.rings, 1, "Tab puts one ring round the control");
-        r.frame(vec![Event::PointerButton { pos: Pos2::new(5.0, 5.0), button: egui::PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }], Modifiers::NONE);
+        r.frame(
+            vec![Event::PointerButton {
+                pos: Pos2::new(5.0, 5.0),
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+        );
         assert_eq!(r.rings, 0, "a click takes it away");
     }
 
@@ -928,27 +1737,50 @@ mod trap_tests {
         let mut tops: Vec<f32> = vec![];
         let mut run = |events: Vec<egui::Event>, ids: &mut Vec<egui::Id>| -> f32 {
             time += 0.1;
-            let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(time), events, ..Default::default() };
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
             tab_hook(&ctx, &mut input);
             let mut off = 0.0;
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     ids.clear();
-                    let o = egui::ScrollArea::vertical().max_height(100.0).auto_shrink([false, false]).show_following(ui, |ui| {
-                        for n in 0..30 { let r = ui.button(format!("button {n}")); ids.push(r.id); }
-                    });
+                    let o = egui::ScrollArea::vertical()
+                        .max_height(100.0)
+                        .auto_shrink([false, false])
+                        .show_following(ui, |ui| {
+                            for n in 0..30 {
+                                let r = ui.button(format!("button {n}"));
+                                ids.push(r.id);
+                            }
+                        });
                     off = o.state.offset.y;
                 });
             });
             off
         };
         run(vec![], &mut ids);
-        let tab = || egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        let tab = || egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
         ctx.memory_mut(|m| m.request_focus(ids[0]));
         run(vec![], &mut ids);
         let mut last = 0.0;
-        for _ in 0..12 { run(vec![tab()], &mut ids); last = run(vec![], &mut ids); }
-        assert!(last > 40.0, "twelve Tabs later the list must have scrolled with the focus: offset {last}");
+        for _ in 0..12 {
+            run(vec![tab()], &mut ids);
+            last = run(vec![], &mut ids);
+        }
+        assert!(
+            last > 40.0,
+            "twelve Tabs later the list must have scrolled with the focus: offset {last}"
+        );
         let _ = &mut tops;
     }
 }

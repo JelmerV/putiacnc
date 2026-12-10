@@ -1,18 +1,30 @@
 //! Undo and redo: snapshots of the project, each tagged with the part of it the edit touched, so the toolbar can step
 //! back through drawing changes only while the Edit menu steps back through everything.
 use crate::backdrop::Backdrop;
-use crate::model::{Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData, Relief, ShapeGroup, Stock, Tool};
+use crate::model::{
+    Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
+    Relief, ShapeGroup, Stock, Tool,
+};
 
 /// Which part of the project an edit touched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Drawing, Project, Both }
+pub enum Kind {
+    Drawing,
+    Project,
+    Both,
+}
 
 /// What an undo or redo command works on: the drawing (the shapes) only, or every change.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Scope { Drawing, All }
+pub enum Scope {
+    Drawing,
+    All,
+}
 
 impl Kind {
-    fn matches(self, s: Scope) -> bool { s == Scope::All || self != Kind::Project }
+    fn matches(self, s: Scope) -> bool {
+        s == Scope::All || self != Kind::Project
+    }
 }
 
 pub struct Entry {
@@ -28,24 +40,80 @@ pub struct Entry {
 /// The drawing: the shapes, their groups, the layers (and which one is active), the live arrays, the Parts and their instances, the
 /// backdrop and the 3D model.
 /// The shape-id counter (`sid`) is not here: undo never lowers it, so it is not part of the drawing's undo scope.
-type Drawing<'a> = (&'a Vec<LoopData>, &'a Vec<ShapeGroup>, &'a Vec<Layer>, &'a i64, &'a Vec<GridArray>, &'a Vec<PartDef>, &'a Vec<PartInstance>, &'a Option<Backdrop>, &'a Option<Relief>);
+type Drawing<'a> = (
+    &'a Vec<LoopData>,
+    &'a Vec<ShapeGroup>,
+    &'a Vec<Layer>,
+    &'a i64,
+    &'a Vec<GridArray>,
+    &'a Vec<PartDef>,
+    &'a Vec<PartInstance>,
+    &'a Option<Backdrop>,
+    &'a Option<Relief>,
+);
 /// The rest of the project: stock, job, machine, operations, cutters, clamps and notes. The operation-id counter (`oid`) is not here,
 /// for the same reason as `sid`: undo never lowers it, so an undone operation's id is never handed out to another operation.
-type Rest<'a> = (&'a Stock, &'a Job, &'a Option<Machine>, &'a Vec<Operation>, &'a Vec<Tool>, &'a Vec<Clamp>, &'a String);
+type Rest<'a> = (
+    &'a Stock,
+    &'a Job,
+    &'a Option<Machine>,
+    &'a Vec<Operation>,
+    &'a Vec<Tool>,
+    &'a Vec<Clamp>,
+    &'a String,
+);
 
 /// The project taken apart into the two parts an edit can touch. Every field is named (no `..`), so a new field of `ProjectData` does
 /// not compile until it is placed here, and in `restore`. The view fields (`act`, `hidden_ops`) are in neither part: changing them is
 /// not an undo step of its own and undo leaves them as they are. `sid` and `oid`, the shape-id and operation-id counters, are the same:
 /// they are never lowered by undo and are not part of either undo scope.
 fn parts(d: &ProjectData) -> (Drawing<'_>, Rest<'_>) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid: _, hidden_ops: _, sid: _ } = d;
-    ((loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief), (stock, job, machine, ops, tools, clamps, notes))
+    let ProjectData {
+        loops,
+        groups,
+        layers,
+        active_layer,
+        arrays,
+        parts,
+        instances,
+        stock,
+        job,
+        machine,
+        ops,
+        tools,
+        clamps,
+        backdrop,
+        relief,
+        notes,
+        act: _,
+        oid: _,
+        hidden_ops: _,
+        sid: _,
+    } = d;
+    (
+        (
+            loops,
+            groups,
+            layers,
+            active_layer,
+            arrays,
+            parts,
+            instances,
+            backdrop,
+            relief,
+        ),
+        (stock, job, machine, ops, tools, clamps, notes),
+    )
 }
 
 /// Whether two projects have the same drawing (the fields `parts` puts in the drawing).
-pub fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).0 == parts(b).0 }
+pub fn drawing_eq(a: &ProjectData, b: &ProjectData) -> bool {
+    parts(a).0 == parts(b).0
+}
 /// Whether two projects have the same rest (stock, job, machine, operations, cutters, clamps, notes).
-pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b).1 }
+pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool {
+    parts(a).1 == parts(b).1
+}
 
 /// A 64-bit fingerprint of the drawing and one of the rest, worked out without allocating (floats by their bits). A continuous
 /// edit compares them before and after each frame to say what that frame changed without cloning the project. Big pictures
@@ -54,7 +122,28 @@ pub fn rest_eq(a: &ProjectData, b: &ProjectData) -> bool { parts(a).1 == parts(b
 /// two pictures, so a new field does not compile until it is placed.
 pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     use crate::fingerprint::Fp;
-    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid: _, hidden_ops: _, sid: _ } = d;
+    let ProjectData {
+        loops,
+        groups,
+        layers,
+        active_layer,
+        arrays,
+        parts,
+        instances,
+        stock,
+        job,
+        machine,
+        ops,
+        tools,
+        clamps,
+        backdrop,
+        relief,
+        notes,
+        act: _,
+        oid: _,
+        hidden_ops: _,
+        sid: _,
+    } = d;
     let mut a = Fp::default();
     a.value(loops);
     a.value(groups);
@@ -65,10 +154,22 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     a.value(instances);
     match backdrop {
         None => a.u64(0),
-        Some(Backdrop { name, x, y, w, aspect, opacity, visible, locked, img }) => {
+        Some(Backdrop {
+            name,
+            x,
+            y,
+            w,
+            aspect,
+            opacity,
+            visible,
+            locked,
+            img,
+        }) => {
             a.u64(1);
             a.value(name);
-            for v in [x, y, w, aspect, opacity] { a.f64(*v); }
+            for v in [x, y, w, aspect, opacity] {
+                a.f64(*v);
+            }
             a.u64(*visible as u64);
             a.u64(*locked as u64);
             a.u64(img.as_ptr() as u64);
@@ -77,12 +178,25 @@ pub fn part_fingerprints(d: &ProjectData) -> (u64, u64) {
     }
     match relief {
         None => a.u64(0),
-        Some(Relief { name, nx, ny, res, zmax, hm, x, y, scale, edge }) => {
+        Some(Relief {
+            name,
+            nx,
+            ny,
+            res,
+            zmax,
+            hm,
+            x,
+            y,
+            scale,
+            edge,
+        }) => {
             a.u64(1);
             a.value(name);
             a.u64(*nx as u64);
             a.u64(*ny as u64);
-            for v in [res, zmax, x, y, scale] { a.f64(*v); }
+            for v in [res, zmax, x, y, scale] {
+                a.f64(*v);
+            }
             a.u64(*edge as u64);
             a.u64(hm.as_ptr() as u64);
             a.u64(hm.len() as u64);
@@ -111,51 +225,85 @@ pub struct History {
 }
 
 impl History {
-    pub fn record(&mut self, d: &ProjectData) { self.push(d.clone()); }
+    pub fn record(&mut self, d: &ProjectData) {
+        self.push(d.clone());
+    }
     /// Record a snapshot taken before an edit.
     pub fn push(&mut self, before: ProjectData) {
-        self.undo.push(Entry { snap: before, kind: None, label: None });
-        if self.undo.len() > 60 { self.undo.remove(0); }
+        self.undo.push(Entry {
+            snap: before,
+            kind: None,
+            label: None,
+        });
+        if self.undo.len() > 60 {
+            self.undo.remove(0);
+        }
     }
     /// Record a snapshot taken before an edit, with the name the command gives it.
     pub fn push_named(&mut self, before: ProjectData, label: impl Into<String>) {
         self.push(before);
-        if let Some(e) = self.undo.last_mut() { e.label = Some(label.into()); }
+        if let Some(e) = self.undo.last_mut() {
+            e.label = Some(label.into());
+        }
     }
-    pub fn record_named(&mut self, d: &ProjectData, label: impl Into<String>) { self.push_named(d.clone(), label); }
+    pub fn record_named(&mut self, d: &ProjectData, label: impl Into<String>) {
+        self.push_named(d.clone(), label);
+    }
     /// Names the last step, if it has no name yet (a command that recorded its snapshot through a helper names it afterwards).
     pub fn name_last(&mut self, label: impl Into<String>) {
-        if let Some(e) = self.undo.last_mut().filter(|e| e.label.is_none()) { e.label = Some(label.into()); }
+        if let Some(e) = self.undo.last_mut().filter(|e| e.label.is_none()) {
+            e.label = Some(label.into());
+        }
     }
     /// Record once per continuous edit gesture.
     pub fn record_once(&mut self, d: &ProjectData) {
-        if !self.open { self.record(d); self.open = true; }
+        if !self.open {
+            self.record(d);
+            self.open = true;
+        }
     }
 
     /// Work out what each recorded edit changed by comparing it with the state after it. Edits that
     /// changed nothing are dropped, and a new edit forgets the redo steps of the same scope.
     pub fn classify(&mut self, cur: &ProjectData) {
-        if self.undo.iter().all(|e| e.kind.is_some()) { return; }
+        if self.undo.iter().all(|e| e.kind.is_some()) {
+            return;
+        }
         let n = self.undo.len();
         let mut drop = vec![];
         for i in 0..n {
-            if self.undo[i].kind.is_some() { continue; }
-            let after = if i + 1 < n { &self.undo[i + 1].snap } else { cur };
+            if self.undo[i].kind.is_some() {
+                continue;
+            }
+            let after = if i + 1 < n {
+                &self.undo[i + 1].snap
+            } else {
+                cur
+            };
             let before = &self.undo[i].snap;
             let (d, p) = (!drawing_eq(before, after), !rest_eq(before, after));
-            let label = (self.undo[i].label.is_none() && (d || p)).then(|| crate::changes::label(before, after));
+            let label = (self.undo[i].label.is_none() && (d || p))
+                .then(|| crate::changes::label(before, after));
             match (d, p) {
                 (false, false) => drop.push(i),
                 (true, false) => self.undo[i].kind = Some(Kind::Drawing),
                 (false, true) => self.undo[i].kind = Some(Kind::Project),
                 (true, true) => self.undo[i].kind = Some(Kind::Both),
             }
-            if label.is_some() { self.undo[i].label = label; }
+            if label.is_some() {
+                self.undo[i].label = label;
+            }
             if let Some(k) = self.undo[i].kind {
-                self.redo.retain(|r| match k { Kind::Both => false, Kind::Drawing => r.kind == Some(Kind::Project), Kind::Project => r.kind == Some(Kind::Drawing) });
+                self.redo.retain(|r| match k {
+                    Kind::Both => false,
+                    Kind::Drawing => r.kind == Some(Kind::Project),
+                    Kind::Project => r.kind == Some(Kind::Drawing),
+                });
             }
         }
-        for i in drop.into_iter().rev() { self.undo.remove(i); }
+        for i in drop.into_iter().rev() {
+            self.undo.remove(i);
+        }
     }
 
     /// One undo (`undo`) or redo step of the given scope on `cur`: puts back the part of the project that the step's edit
@@ -163,33 +311,55 @@ impl History {
     pub fn step(&mut self, cur: &mut ProjectData, s: Scope, undo: bool) -> bool {
         self.classify(cur);
         let list = if undo { &mut self.undo } else { &mut self.redo };
-        let Some(i) = Self::next(list, s) else { return false };
+        let Some(i) = Self::next(list, s) else {
+            return false;
+        };
         let e = list.remove(i);
         let kind = e.kind.unwrap_or(Kind::Both);
         let before = cur.clone();
         restore(cur, e.snap, kind);
         let other = if undo { &mut self.redo } else { &mut self.undo };
-        other.push(Entry { snap: before, kind: Some(kind), label: e.label });
+        other.push(Entry {
+            snap: before,
+            kind: Some(kind),
+            label: e.label,
+        });
         true
     }
 
     /// The name of undo step `i` (an index into `undo`), worked out now if the step is still open. `cur` is the project as it is.
     pub fn undo_label(&self, i: usize, cur: &ProjectData) -> String {
-        let Some(e) = self.undo.get(i) else { return String::new() };
-        if let Some(l) = &e.label { return l.clone(); }
+        let Some(e) = self.undo.get(i) else {
+            return String::new();
+        };
+        if let Some(l) = &e.label {
+            return l.clone();
+        }
         let after = self.undo.get(i + 1).map_or(cur, |n| &n.snap);
         crate::changes::label(&e.snap, after)
     }
     /// The name of redo step `i` (an index into `redo`).
-    pub fn redo_label(&self, i: usize) -> String { self.redo.get(i).and_then(|e| e.label.clone()).unwrap_or_default() }
+    pub fn redo_label(&self, i: usize) -> String {
+        self.redo
+            .get(i)
+            .and_then(|e| e.label.clone())
+            .unwrap_or_default()
+    }
 
     /// The name of the step the next undo (or redo) of this scope would take back, if there is one.
     pub fn next_label(&self, cur: &ProjectData, s: Scope, undo: bool) -> Option<String> {
-        if undo { Self::next(&self.undo, s).map(|i| self.undo_label(i, cur)) } else { Self::next(&self.redo, s).map(|i| self.redo_label(i)) }
+        if undo {
+            Self::next(&self.undo, s).map(|i| self.undo_label(i, cur))
+        } else {
+            Self::next(&self.redo, s).map(|i| self.redo_label(i))
+        }
     }
 
     /// The last entry of `list` that a step of this scope may take back, whether or not taking it back is allowed (see [`History::next`]).
-    pub fn find(list: &[Entry], s: Scope) -> Option<usize> { list.iter().rposition(|e| e.kind.is_none_or(|k| k.matches(s))) }
+    pub fn find(list: &[Entry], s: Scope) -> Option<usize> {
+        list.iter()
+            .rposition(|e| e.kind.is_none_or(|k| k.matches(s)))
+    }
     /// The entry the next step of this scope takes back. `None` when there is none, and when the step would undo more than its scope:
     /// a drawing step skips the later steps of the rest, so it refuses a step that changed both parts while such a later step is
     /// still on the list, because putting back that step's rest would revert the later one too. The Edit menu (`Scope::All`) takes
@@ -200,8 +370,12 @@ impl History {
         let later_rest = list[i + 1..].iter().any(|e| e.kind != Some(Kind::Drawing));
         (s == Scope::All || !(both && later_rest)).then_some(i)
     }
-    pub fn can_undo(&self, s: Scope) -> bool { Self::next(&self.undo, s).is_some() }
-    pub fn can_redo(&self, s: Scope) -> bool { Self::next(&self.redo, s).is_some() }
+    pub fn can_undo(&self, s: Scope) -> bool {
+        Self::next(&self.undo, s).is_some()
+    }
+    pub fn can_redo(&self, s: Scope) -> bool {
+        Self::next(&self.redo, s).is_some()
+    }
     /// True when a step of this scope is on the list but [`History::next`] refuses it.
     pub fn blocked(&self, s: Scope, undo: bool) -> bool {
         let list = if undo { &self.undo } else { &self.redo };
@@ -223,21 +397,52 @@ impl History {
 /// the shape-id counter, and `oid`, the operation-id counter, are not restored: they only ever grow, so undo does not lower them
 /// (ids are never handed out again).
 pub fn restore(cur: &mut ProjectData, snap: ProjectData, kind: Kind) {
-    let ProjectData { loops, groups, layers, active_layer, arrays, parts, instances, stock, job, machine, ops, tools, clamps, backdrop, relief, notes, act: _, oid, hidden_ops: _, sid } = snap;
+    let ProjectData {
+        loops,
+        groups,
+        layers,
+        active_layer,
+        arrays,
+        parts,
+        instances,
+        stock,
+        job,
+        machine,
+        ops,
+        tools,
+        clamps,
+        backdrop,
+        relief,
+        notes,
+        act: _,
+        oid,
+        hidden_ops: _,
+        sid,
+    } = snap;
     // Ids are never handed out again: undo does not lower the counter, even when it puts back the shapes it counted.
     cur.sid = cur.sid.max(sid);
     cur.oid = cur.oid.max(oid);
     if kind != Kind::Project {
-        cur.loops = loops; cur.groups = groups; cur.layers = layers; cur.active_layer = active_layer; cur.arrays = arrays;
-        cur.parts = parts; cur.instances = instances;
-        cur.backdrop = backdrop; cur.relief = relief;
+        cur.loops = loops;
+        cur.groups = groups;
+        cur.layers = layers;
+        cur.active_layer = active_layer;
+        cur.arrays = arrays;
+        cur.parts = parts;
+        cur.instances = instances;
+        cur.backdrop = backdrop;
+        cur.relief = relief;
     }
     if kind != Kind::Drawing {
-        cur.stock = stock; cur.job = job; cur.machine = machine; cur.ops = ops; cur.tools = tools; cur.clamps = clamps;
+        cur.stock = stock;
+        cur.job = job;
+        cur.machine = machine;
+        cur.ops = ops;
+        cur.tools = tools;
+        cur.clamps = clamps;
         cur.notes = notes;
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -256,20 +461,80 @@ mod tests {
     /// One edit for every compared field, each changing only that field, with the part of the project it belongs to.
     fn one_field_edits() -> Vec<FieldEdit> {
         vec![
-            ("loops", Kind::Drawing, |d| d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))),
-            ("groups", Kind::Drawing, |d| d.groups.push(ShapeGroup { id: 1, name: "logo.svg".into(), locked: false, text: None })),
-            ("layers", Kind::Drawing, |d| { d.add_layer("Cut"); }),
+            ("loops", Kind::Drawing, |d| {
+                d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))
+            }),
+            ("groups", Kind::Drawing, |d| {
+                d.groups.push(ShapeGroup {
+                    id: 1,
+                    name: "logo.svg".into(),
+                    locked: false,
+                    text: None,
+                })
+            }),
+            ("layers", Kind::Drawing, |d| {
+                d.add_layer("Cut");
+            }),
             ("active_layer", Kind::Drawing, |d| d.active_layer = 1),
-            ("arrays", Kind::Drawing, |d| d.arrays.push(GridArray { id: 1, ..GridArray::default() })),
-            ("backdrop", Kind::Drawing, |d| d.backdrop = Some(Backdrop { name: "photo.png".into(), x: 0.0, y: 0.0, w: 100.0, aspect: 0.5, opacity: 0.4, visible: true, locked: false, img: "".into() })),
-            ("relief", Kind::Drawing, |d| d.relief = Some(Relief { name: "model.stl".into(), nx: 1, ny: 1, res: 1.0, zmax: 1.0, hm: std::sync::Arc::from(""), x: 0.0, y: 0.0, scale: 1.0, edge: false })),
+            ("arrays", Kind::Drawing, |d| {
+                d.arrays.push(GridArray {
+                    id: 1,
+                    ..GridArray::default()
+                })
+            }),
+            ("backdrop", Kind::Drawing, |d| {
+                d.backdrop = Some(Backdrop {
+                    name: "photo.png".into(),
+                    x: 0.0,
+                    y: 0.0,
+                    w: 100.0,
+                    aspect: 0.5,
+                    opacity: 0.4,
+                    visible: true,
+                    locked: false,
+                    img: "".into(),
+                })
+            }),
+            ("relief", Kind::Drawing, |d| {
+                d.relief = Some(Relief {
+                    name: "model.stl".into(),
+                    nx: 1,
+                    ny: 1,
+                    res: 1.0,
+                    zmax: 1.0,
+                    hm: std::sync::Arc::from(""),
+                    x: 0.0,
+                    y: 0.0,
+                    scale: 1.0,
+                    edge: false,
+                })
+            }),
             ("stock", Kind::Project, |d| d.stock.w += 10.0),
             ("job", Kind::Project, |d| d.job.safe += 1.0),
-            ("machine", Kind::Project, |d| d.machine = Some(Machine::default())),
-            ("ops", Kind::Project, |d| { let p = shapes::default_op_params(&d.tools[0].id); d.ops.push(Operation { id: 1, name: String::new(), p }); }),
+            ("machine", Kind::Project, |d| {
+                d.machine = Some(Machine::default())
+            }),
+            ("ops", Kind::Project, |d| {
+                let p = shapes::default_op_params(&d.tools[0].id);
+                d.ops.push(Operation {
+                    id: 1,
+                    name: String::new(),
+                    p,
+                });
+            }),
             ("tools", Kind::Project, |d| d.tools[0].dia += 1.0),
-            ("clamps", Kind::Project, |d| d.clamps.push(Clamp { x: 0.0, y: 0.0, w: 10.0, h: 10.0, height: 20.0 })),
-            ("notes", Kind::Project, |d| d.notes = "Use the 6 mm cutter".into()),
+            ("clamps", Kind::Project, |d| {
+                d.clamps.push(Clamp {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 10.0,
+                    h: 10.0,
+                    height: 20.0,
+                })
+            }),
+            ("notes", Kind::Project, |d| {
+                d.notes = "Use the 6 mm cutter".into()
+            }),
         ]
     }
 
@@ -278,7 +543,12 @@ mod tests {
     /// The view fields: not compared and not restored, so a change to one is not an undo step. `sid` and `oid` are the id counters: undo
     /// never lowers them, so they are not part of either scope.
     fn view_edits() -> Vec<ViewEdit> {
-        vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1), ("oid", |d| d.oid += 1)]
+        vec![
+            ("act", |d| d.act = 7),
+            ("hidden_ops", |d| d.hidden_ops = vec![1]),
+            ("sid", |d| d.sid += 1),
+            ("oid", |d| d.oid += 1),
+        ]
     }
 
     #[test]
@@ -294,8 +564,16 @@ mod tests {
             h.classify(&d);
             assert_eq!(h.undo.len(), 1, "{name}: one undo step");
             assert_eq!(h.undo[0].kind, Some(kind), "{name}: the part it belongs to");
-            assert_eq!(h.can_undo(Scope::Drawing), kind == Kind::Drawing, "{name}: the toolbar undoes drawing edits only");
-            let s = if kind == Kind::Drawing { Scope::Drawing } else { Scope::All };
+            assert_eq!(
+                h.can_undo(Scope::Drawing),
+                kind == Kind::Drawing,
+                "{name}: the toolbar undoes drawing edits only"
+            );
+            let s = if kind == Kind::Drawing {
+                Scope::Drawing
+            } else {
+                Scope::All
+            };
             assert!(h.step(&mut d, s, true), "{name}: undone");
             assert_eq!(d, old, "{name}: the undo puts the old value back");
             assert!(h.step(&mut d, s, false), "{name}: redone");
@@ -308,11 +586,19 @@ mod tests {
         let edits = one_field_edits();
         let cur = project_with_a_circle();
         let mut snap = cur.clone();
-        for (_, _, edit) in &edits { edit(&mut snap); }
-        for (_, edit) in view_edits() { edit(&mut snap); }
+        for (_, _, edit) in &edits {
+            edit(&mut snap);
+        }
+        for (_, edit) in view_edits() {
+            edit(&mut snap);
+        }
         for kind in [Kind::Drawing, Kind::Project, Kind::Both] {
             let mut want = cur.clone();
-            for (_, part, edit) in &edits { if kind == Kind::Both || kind == *part { edit(&mut want); } }
+            for (_, part, edit) in &edits {
+                if kind == Kind::Both || kind == *part {
+                    edit(&mut want);
+                }
+            }
             // the view fields are never restored: they stay as `cur` has them. `sid` is not restored either, but it only ever
             // grows: restoring never lowers the shape-id counter.
             want.sid = want.sid.max(snap.sid);
@@ -325,11 +611,19 @@ mod tests {
         let mut d = cur.clone();
         d.sid = snap.sid + 3;
         restore(&mut d, snap.clone(), Kind::Both);
-        assert_eq!(d.sid, snap.sid + 3, "restore never lowers the shape-id counter");
+        assert_eq!(
+            d.sid,
+            snap.sid + 3,
+            "restore never lowers the shape-id counter"
+        );
         let mut d = cur.clone();
         d.oid = snap.oid + 3;
         restore(&mut d, snap.clone(), Kind::Both);
-        assert_eq!(d.oid, snap.oid + 3, "restore never lowers the operation-id counter");
+        assert_eq!(
+            d.oid,
+            snap.oid + 3,
+            "restore never lowers the operation-id counter"
+        );
     }
 
     #[test]
@@ -340,8 +634,14 @@ mod tests {
             h.record(&d);
             edit(&mut d);
             h.classify(&d);
-            assert!(h.undo.is_empty(), "{name}: changing only a view field leaves no step");
-            assert!(!h.can_undo(Scope::All) && !h.can_undo(Scope::Drawing), "{name}: nothing to undo");
+            assert!(
+                h.undo.is_empty(),
+                "{name}: changing only a view field leaves no step"
+            );
+            assert!(
+                !h.can_undo(Scope::All) && !h.can_undo(Scope::Drawing),
+                "{name}: nothing to undo"
+            );
 
             // a view change made before an earlier step stays as it is through that step's undo and redo
             let mut e = project_with_a_circle();
@@ -352,10 +652,18 @@ mod tests {
             edit(&mut e);
             let view = (e.act, e.hidden_ops.clone(), e.sid);
             assert!(h.step(&mut e, Scope::All, true));
-            assert_eq!((e.act, e.hidden_ops.clone(), e.sid), view, "{name}: undo does not touch a view field");
+            assert_eq!(
+                (e.act, e.hidden_ops.clone(), e.sid),
+                view,
+                "{name}: undo does not touch a view field"
+            );
             assert_eq!(e.loops.len(), 1, "{name}: the drawing step goes back");
             assert!(h.step(&mut e, Scope::All, false));
-            assert_eq!((e.act, e.hidden_ops.clone(), e.sid), view, "{name}: redo does not touch it either");
+            assert_eq!(
+                (e.act, e.hidden_ops.clone(), e.sid),
+                view,
+                "{name}: redo does not touch it either"
+            );
         }
     }
 
@@ -367,12 +675,18 @@ mod tests {
         h.record(&d);
         let id = d.add_layer("Engrave");
         d.active_layer = id;
-        d.loops.push(LoopData { lay: Some(id), ..shapes::new_circle([50.0, 20.0], 5.0, 0) });
+        d.loops.push(LoopData {
+            lay: Some(id),
+            ..shapes::new_circle([50.0, 20.0], 5.0, 0)
+        });
         arrays::create(&mut d, &[1], GridArray::default());
         h.classify(&d);
         assert_eq!(h.undo[0].kind, Some(Kind::Drawing));
         assert!(h.step(&mut d, Scope::Drawing, true));
-        assert_eq!(d, old, "shapes, layers, the active layer and the array all go back");
+        assert_eq!(
+            d, old,
+            "shapes, layers, the active layer and the array all go back"
+        );
     }
 
     /// A step that changed the drawing and the rest atomically: the toolbar (Scope::Drawing) takes back both halves and pushes one
@@ -392,13 +706,24 @@ mod tests {
             assert_eq!(h.undo[0].kind, Some(Kind::Both), "{scope:?}");
             assert!(h.step(&mut d, scope, true), "{scope:?}: undone");
             assert_eq!(d, old, "{scope:?}: the drawing and the rest both go back");
-            assert!(h.undo.is_empty(), "{scope:?}: no half of the step stays behind");
+            assert!(
+                h.undo.is_empty(),
+                "{scope:?}: no half of the step stays behind"
+            );
             assert_eq!(h.redo.len(), 1, "{scope:?}: one redo entry");
-            assert_eq!(h.redo[0].kind, Some(Kind::Both), "{scope:?}: and it is a Kind::Both entry, not a split one");
+            assert_eq!(
+                h.redo[0].kind,
+                Some(Kind::Both),
+                "{scope:?}: and it is a Kind::Both entry, not a split one"
+            );
             assert!(h.step(&mut d, scope, false), "{scope:?}: redone");
             assert_eq!(d, new, "{scope:?}: both halves come back");
             assert!(h.redo.is_empty(), "{scope:?}: nothing left to redo");
-            assert_eq!(h.undo[0].kind, Some(Kind::Both), "{scope:?}: the step is whole again");
+            assert_eq!(
+                h.undo[0].kind,
+                Some(Kind::Both),
+                "{scope:?}: the step is whole again"
+            );
         }
     }
 
@@ -415,12 +740,25 @@ mod tests {
         d.loops[0].lay = Some(id);
         d.job.safe += 1.0; // mixed
         h.classify(&d);
-        assert_eq!(h.undo.iter().map(|e| e.kind).collect::<Vec<_>>(), vec![Some(Kind::Project), Some(Kind::Both)]);
+        assert_eq!(
+            h.undo.iter().map(|e| e.kind).collect::<Vec<_>>(),
+            vec![Some(Kind::Project), Some(Kind::Both)]
+        );
         assert!(h.step(&mut d, Scope::Drawing, true));
-        assert_eq!(d, after_stock, "the mixed step went back whole, and the stock change stayed");
-        assert_eq!(h.undo.len(), 1, "the pure project step is still there and was not touched");
+        assert_eq!(
+            d, after_stock,
+            "the mixed step went back whole, and the stock change stayed"
+        );
+        assert_eq!(
+            h.undo.len(),
+            1,
+            "the pure project step is still there and was not touched"
+        );
         assert_eq!(h.undo[0].kind, Some(Kind::Project));
-        assert!(!h.can_undo(Scope::Drawing), "only a pure project step is left, which the toolbar skips");
+        assert!(
+            !h.can_undo(Scope::Drawing),
+            "only a pure project step is left, which the toolbar skips"
+        );
     }
 
     /// A project with two shapes, each carrying a manual tab at a different place along its bottom edge, and a profile
@@ -430,15 +768,23 @@ mod tests {
         let mut d = project_with_a_circle();
         d.loops.clear();
         let p = shapes::default_op_params(&d.tools[0].id);
-        d.ops.push(Operation { id: 1, name: String::new(), p });
-        d.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
-        d.loops.push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
+        d.ops.push(Operation {
+            id: 1,
+            name: String::new(),
+            p,
+        });
+        d.loops
+            .push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
+        d.loops
+            .push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
         crate::ids::normalize(&mut d);
         let mut tabs = vec![];
         for (i, along) in [(0usize, 0.25), (1, 0.75)] {
             let b = shapes::bbox(&d.loops[i]).unwrap();
             let id = d.loops[i].id;
-            tabs.push(shapes::tab_anchor(&d.loops, id, [b[0] + along * (b[2] - b[0]), b[1]]).unwrap());
+            tabs.push(
+                shapes::tab_anchor(&d.loops, id, [b[0] + along * (b[2] - b[0]), b[1]]).unwrap(),
+            );
         }
         d.ops[0].p.tab_pts = Some(tabs);
         d
@@ -446,7 +792,14 @@ mod tests {
 
     /// The manual tabs resolved to points on their shapes, in the order they are stored.
     fn tab_points(d: &ProjectData) -> Vec<[f64; 2]> {
-        d.ops[0].p.tab_pts.as_ref().unwrap().iter().map(|t| shapes::tab_resolve(&d.loops, 1, t).unwrap().0).collect()
+        d.ops[0]
+            .p
+            .tab_pts
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|t| shapes::tab_resolve(&d.loops, 1, t).unwrap().0)
+            .collect()
     }
 
     /// Delete, Mirror and Rotate of shapes with manual tabs: undo and redo under both scopes, with the tabs following the shapes
@@ -458,13 +811,21 @@ mod tests {
             ("delete", |d| {
                 let gone = d.loops.remove(1).id;
                 for o in &mut d.ops {
-                    if let Some(v) = o.p.tab_pts.as_mut() { v.retain(|t| t.s != gone); }
+                    if let Some(v) = o.p.tab_pts.as_mut() {
+                        v.retain(|t| t.s != gone);
+                    }
                 }
             }),
             ("mirror", |d| {
                 let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
                 let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
-                assert!(shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0));
+                assert!(shapes::mirror_selection(
+                    &mut d.loops,
+                    &mut d.ops,
+                    &sel,
+                    true,
+                    &tabs0
+                ));
             }),
             ("rotate", |d| {
                 let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
@@ -484,23 +845,60 @@ mod tests {
                 let new = d.clone();
                 h.classify(&d);
                 assert_eq!(h.undo.len(), 1, "{name}/{scope:?}: one step");
-                assert_eq!(h.undo[0].kind, Some(Kind::Both), "{name}/{scope:?}: shapes and their tabs changed together");
-                assert_eq!(tab_points(&d).len(), tab_points(&new).len(), "{name}/{scope:?}: the edit keeps every tab");
+                assert_eq!(
+                    h.undo[0].kind,
+                    Some(Kind::Both),
+                    "{name}/{scope:?}: shapes and their tabs changed together"
+                );
+                assert_eq!(
+                    tab_points(&d).len(),
+                    tab_points(&new).len(),
+                    "{name}/{scope:?}: the edit keeps every tab"
+                );
 
                 // undo: every tab is back exactly where it was, on the shape it belongs to
                 assert!(h.step(&mut d, scope, true), "{name}/{scope:?}: undone");
-                assert_eq!(d, old, "{name}/{scope:?}: the shapes and their tabs are back");
-                assert_eq!(tab_points(&d), tab_points(&old), "{name}/{scope:?}: the tabs sit where they started");
-                assert_eq!(h.undo.iter().filter(|e| e.kind == Some(Kind::Both)).count(), 0, "{name}/{scope:?}: no half step stays");
+                assert_eq!(
+                    d, old,
+                    "{name}/{scope:?}: the shapes and their tabs are back"
+                );
+                assert_eq!(
+                    tab_points(&d),
+                    tab_points(&old),
+                    "{name}/{scope:?}: the tabs sit where they started"
+                );
+                assert_eq!(
+                    h.undo.iter().filter(|e| e.kind == Some(Kind::Both)).count(),
+                    0,
+                    "{name}/{scope:?}: no half step stays"
+                );
                 assert_eq!(h.redo.len(), 1, "{name}/{scope:?}: one redo entry");
-                assert_eq!(h.redo[0].kind, Some(Kind::Both), "{name}/{scope:?}: and it is the whole step");
+                assert_eq!(
+                    h.redo[0].kind,
+                    Some(Kind::Both),
+                    "{name}/{scope:?}: and it is the whole step"
+                );
 
                 // redo: the tabs follow the shapes the same way they did the first time
                 assert!(h.step(&mut d, scope, false), "{name}/{scope:?}: redone");
-                assert_eq!(d, new, "{name}/{scope:?}: the shapes and their tabs are forward again");
-                assert_eq!(tab_points(&d), tab_points(&new), "{name}/{scope:?}: the tabs moved with their shapes");
-                assert!(h.redo.is_empty() && h.undo.len() == 1, "{name}/{scope:?}: no split entry on either stack");
-                assert_eq!(h.undo[0].kind, Some(Kind::Both), "{name}/{scope:?}: the step is whole");
+                assert_eq!(
+                    d, new,
+                    "{name}/{scope:?}: the shapes and their tabs are forward again"
+                );
+                assert_eq!(
+                    tab_points(&d),
+                    tab_points(&new),
+                    "{name}/{scope:?}: the tabs moved with their shapes"
+                );
+                assert!(
+                    h.redo.is_empty() && h.undo.len() == 1,
+                    "{name}/{scope:?}: no split entry on either stack"
+                );
+                assert_eq!(
+                    h.undo[0].kind,
+                    Some(Kind::Both),
+                    "{name}/{scope:?}: the step is whole"
+                );
             }
         }
     }
@@ -518,7 +916,11 @@ mod tests {
         assert_eq!(d.loops.len(), 1, "the drawing edit is undone");
         assert_eq!(d.stock.w, w, "the stock change stays");
         assert!(h.step(&mut d, Scope::All, true));
-        assert_eq!(d.stock.w, w - 10.0, "the all-scope step goes back through the stock change");
+        assert_eq!(
+            d.stock.w,
+            w - 10.0,
+            "the all-scope step goes back through the stock change"
+        );
     }
 
     #[test]
@@ -550,23 +952,41 @@ mod tests {
         let mut h = History::default();
         h.record(&d);
         shapes::translate(&mut d.loops[0], 5.0, 0.0);
-        assert_eq!(h.next_label(&d, Scope::All, true).as_deref(), Some("Move circle"), "named while the step is still open");
+        assert_eq!(
+            h.next_label(&d, Scope::All, true).as_deref(),
+            Some("Move circle"),
+            "named while the step is still open"
+        );
         h.record_named(&d, "Mirror horizontally");
         shapes::translate(&mut d.loops[0], 0.0, 1.0);
-        assert_eq!(h.undo_label(1, &d), "Mirror horizontally", "a command's own name wins");
+        assert_eq!(
+            h.undo_label(1, &d),
+            "Mirror horizontally",
+            "a command's own name wins"
+        );
         assert!(h.step(&mut d, Scope::All, true));
         assert_eq!(h.redo_label(0), "Mirror horizontally");
-        assert_eq!(h.next_label(&d, Scope::All, true).as_deref(), Some("Move circle"));
+        assert_eq!(
+            h.next_label(&d, Scope::All, true).as_deref(),
+            Some("Move circle")
+        );
         assert!(h.step(&mut d, Scope::All, false));
         assert_eq!(h.undo_label(1, &d), "Mirror horizontally");
-        assert_eq!(h.undo[0].label.as_deref(), Some("Move circle"), "classified with its name");
+        assert_eq!(
+            h.undo[0].label.as_deref(),
+            Some("Move circle"),
+            "classified with its name"
+        );
     }
 
     #[test]
     fn only_the_last_sixty_steps_are_kept() {
         let mut d = project_with_a_circle();
         let mut h = History::default();
-        for _ in 0..70 { h.record(&d); d.stock.w += 1.0; }
+        for _ in 0..70 {
+            h.record(&d);
+            d.stock.w += 1.0;
+        }
         assert_eq!(h.undo.len(), 60);
     }
 
@@ -574,11 +994,16 @@ mod tests {
     fn a_new_drawing_edit_forgets_the_redo_of_drawing_edits_but_keeps_project_redo() {
         let mut d = project_with_a_circle();
         let mut h = History::default();
-        h.record(&d); d.stock.w += 5.0; // project edit
+        h.record(&d);
+        d.stock.w += 5.0; // project edit
         assert!(h.step(&mut d, Scope::All, true)); // undone: a project redo exists
-        h.record(&d); d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0)); // a new drawing edit
+        h.record(&d);
+        d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0)); // a new drawing edit
         h.classify(&d);
-        assert!(h.can_redo(Scope::All), "the stock redo survives a drawing edit");
+        assert!(
+            h.can_redo(Scope::All),
+            "the stock redo survives a drawing edit"
+        );
         assert!(!h.can_redo(Scope::Drawing));
     }
 }

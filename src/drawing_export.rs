@@ -22,27 +22,48 @@ impl Format {
 fn includes(project: &ProjectData, selection: Option<&BTreeSet<u64>>, shape: &LoopData) -> bool {
     let min_points = if shape.closed() { 3 } else { 2 };
     shape.pts.len() / 2 >= min_points
-        && selection.map_or_else(|| !project.shape_hidden(shape), |ids| ids.contains(&shape.id))
+        && selection.map_or_else(
+            || !project.shape_hidden(shape),
+            |ids| ids.contains(&shape.id),
+        )
 }
 
 pub fn can_export(project: &ProjectData, selection: Option<&BTreeSet<u64>>) -> bool {
-    project.loops.iter().any(|shape| includes(project, selection, shape))
+    project
+        .loops
+        .iter()
+        .any(|shape| includes(project, selection, shape))
 }
 
 /// With no selection, export the visible drawing. A selected array original includes its copies.
 /// Returns no file when the requested scope has no exportable geometry.
-pub fn encode(project: &ProjectData, selection: Option<&BTreeSet<u64>>, format: Format) -> Option<String> {
+pub fn encode(
+    project: &ProjectData,
+    selection: Option<&BTreeSet<u64>>,
+    format: Format,
+) -> Option<String> {
     let included = |shape: &LoopData| includes(project, selection, shape);
-    let mut contours: Vec<_> = project.loops.iter().filter(|shape| included(shape)).collect();
+    let mut contours: Vec<_> = project
+        .loops
+        .iter()
+        .filter(|shape| included(shape))
+        .collect();
     if contours.is_empty() {
         return None;
     }
     let array_ids: BTreeSet<_> = contours.iter().filter_map(|shape| shape.arr).collect();
-    let copies: Vec<_> = project.arrays.iter()
+    let copies: Vec<_> = project
+        .arrays
+        .iter()
         .filter(|array| array_ids.contains(&array.id))
         .flat_map(|array| crate::arrays::copies_of(project, array))
         .collect();
-    contours.extend(copies.iter().map(|copy| &copy.shape).filter(|shape| included(shape)));
+    contours.extend(
+        copies
+            .iter()
+            .map(|copy| &copy.shape)
+            .filter(|shape| included(shape)),
+    );
 
     match format {
         Format::Svg => svg(&contours),
@@ -60,9 +81,15 @@ fn svg(contours: &[&LoopData]) -> Option<String> {
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width:.3}mm\" height=\"{height:.3}mm\" viewBox=\"{x:.3} {y:.3} {width:.3} {height:.3}\">\n"
     );
-    out.push_str("  <g fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" stroke-linejoin=\"round\">\n");
+    out.push_str(
+        "  <g fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" stroke-linejoin=\"round\">\n",
+    );
     for shape in contours {
-        let tag = if shape.closed() { "polygon" } else { "polyline" };
+        let tag = if shape.closed() {
+            "polygon"
+        } else {
+            "polyline"
+        };
         let _ = write!(out, "    <{tag} points=\"");
         for (i, p) in shape.pts.chunks_exact(2).enumerate() {
             if i != 0 {
@@ -89,7 +116,12 @@ fn dxf(contours: &[&LoopData]) -> String {
             "0\nLWPOLYLINE\n100\nAcDbEntity\n8\n0\n100\nAcDbPolyline\n90\n{count}\n70\n{closed}\n"
         );
         for p in shape.pts.chunks_exact(2) {
-            let _ = write!(out, "10\n{:.3}\n20\n{:.3}\n", p[0] as f64 / S, p[1] as f64 / S);
+            let _ = write!(
+                out,
+                "10\n{:.3}\n20\n{:.3}\n",
+                p[0] as f64 / S,
+                p[1] as f64 / S
+            );
         }
     }
     out.push_str("0\nENDSEC\n0\nEOF\n");
@@ -114,7 +146,12 @@ mod tests {
         hidden.id = 3;
         hidden.hide = true;
         project.loops = vec![rect, line, hidden];
-        project.arrays = vec![GridArray { id: 1, cols: 2, rows: 1, ..Default::default() }];
+        project.arrays = vec![GridArray {
+            id: 1,
+            cols: 2,
+            rows: 1,
+            ..Default::default()
+        }];
         let selected = BTreeSet::from([1]);
 
         for (format, read) in [
@@ -124,7 +161,10 @@ mod tests {
             let drawing = encode(&project, None, format).unwrap();
             let imported = read(drawing.as_bytes()).unwrap();
             assert_eq!(imported.loops.len(), 3);
-            assert_eq!(imported.loops.iter().filter(|shape| shape.closed()).count(), 2);
+            assert_eq!(
+                imported.loops.iter().filter(|shape| shape.closed()).count(),
+                2
+            );
 
             let selection = encode(&project, Some(&selected), format).unwrap();
             let imported = read(selection.as_bytes()).unwrap();

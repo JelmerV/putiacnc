@@ -7,24 +7,54 @@ use super::*;
 pub(super) fn set_mode(app: &mut App, m: Mode) {
     // one tool at a time: another tool closes the windows of the selection tools, and leaving Text closes its window.
     // Select is how the shapes for those tools are picked, so it leaves them open.
-    if m != Mode::Select { app.close_tool_windows(); }
-    if m != Mode::Text { app.close_text_window(); }
+    if m != Mode::Select {
+        app.close_tool_windows();
+    }
+    if m != Mode::Text {
+        app.close_text_window();
+    }
     app.canvas.mode = m;
     app.canvas.poly.clear();
     app.canvas.tab_edit = None;
     app.canvas.node_edit = None;
     app.canvas.node_drag = NodeDrag::None;
     // the drawing tools start from a clean slate: nothing stays selected behind the new shape
-    if matches!(m, Mode::Line | Mode::Rect | Mode::Ellipse | Mode::Polygon | Mode::Point | Mode::Text | Mode::Trim | Mode::Measure) { app.doc.sel_mut().clear(); }
+    if matches!(
+        m,
+        Mode::Line
+            | Mode::Rect
+            | Mode::Ellipse
+            | Mode::Polygon
+            | Mode::Point
+            | Mode::Text
+            | Mode::Trim
+            | Mode::Measure
+    ) {
+        app.doc.sel_mut().clear();
+    }
     // the text window opens with the tool, so a position can be typed without clicking first
-    if m == Mode::Text { app.tools.text.open = true; }
-    if m == Mode::Node && app.doc.selection().len() == 1 { if let Some(&id) = app.doc.selection().iter().next() { enter_node_edit(app, id); } }
+    if m == Mode::Text {
+        app.tools.text.open = true;
+    }
+    if m == Mode::Node && app.doc.selection().len() == 1 {
+        if let Some(&id) = app.doc.selection().iter().next() {
+            enter_node_edit(app, id);
+        }
+    }
 }
 
 pub(super) fn enter_node_edit(app: &mut App, id: u64) {
-    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else { return };
-    if shapes::is_point(l) { return; }
-    if app.loop_locked(id) { app.canvas.mode = Mode::Select; app.canvas.node_edit = None; return; } // locked drawings can't be reshaped
+    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+        return;
+    };
+    if shapes::is_point(l) {
+        return;
+    }
+    if app.loop_locked(id) {
+        app.canvas.mode = Mode::Select;
+        app.canvas.node_edit = None;
+        return;
+    } // locked drawings can't be reshaped
     app.canvas.mode = Mode::Node;
     app.canvas.poly.clear();
     app.canvas.node_edit = Some(id);
@@ -38,7 +68,8 @@ pub(super) fn enter_node_edit(app: &mut App, id: u64) {
 /// Index of the point under the pointer, if any (8 px reach).
 pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize> {
     let s = app.canvas.scale as f64;
-    pts.iter().enumerate()
+    pts.iter()
+        .enumerate()
         .map(|(i, p)| (i, (p[0] - w[0]).hypot(p[1] - w[1]) * s))
         .filter(|(_, d)| *d <= 8.0)
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -46,23 +77,58 @@ pub(super) fn node_at(app: &App, pts: &[[f64; 2]], w: [f64; 2]) -> Option<usize>
 }
 
 pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
-    let Some(id) = app.canvas.node_edit else { return };
-    let Some(li) = putiacnc_core::ids::positions(app.doc.data(), &std::collections::BTreeSet::from([id])).first().copied() else { return };
+    let Some(id) = app.canvas.node_edit else {
+        return;
+    };
+    let Some(li) =
+        putiacnc_core::ids::positions(app.doc.data(), &std::collections::BTreeSet::from([id]))
+            .first()
+            .copied()
+    else {
+        return;
+    };
     let (esc, del, up, down, left, right, shift) = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
-        (i.key_pressed(Key::Escape), free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),
-         i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight), i.modifiers.shift)
+        (
+            i.key_pressed(Key::Escape),
+            free && (i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace)),
+            i.key_pressed(Key::ArrowUp),
+            i.key_pressed(Key::ArrowDown),
+            i.key_pressed(Key::ArrowLeft),
+            i.key_pressed(Key::ArrowRight),
+            i.modifiers.shift,
+        )
     });
     if esc {
-        if app.canvas.node_sel.is_empty() { app.canvas.node_edit = None; } else { app.canvas.node_sel.clear(); }
+        if app.canvas.node_sel.is_empty() {
+            app.canvas.node_edit = None;
+        } else {
+            app.canvas.node_sel.clear();
+        }
         return;
     }
     // other tool shortcuts leave point editing
     let tool = ctx.input(|i| {
         let free = !i.modifiers.command && !i.modifiers.alt;
-        [(Key::V, Mode::Select), (Key::L, Mode::Line), (Key::R, Mode::Rect), (Key::E, Mode::Ellipse), (Key::P, Mode::Polygon), (Key::D, Mode::Point), (Key::T, Mode::Text), (Key::X, Mode::Trim), (Key::M, Mode::Measure)].into_iter().find(|(k, _)| free && i.key_pressed(*k)).map(|(_, m)| m)
+        [
+            (Key::V, Mode::Select),
+            (Key::L, Mode::Line),
+            (Key::R, Mode::Rect),
+            (Key::E, Mode::Ellipse),
+            (Key::P, Mode::Polygon),
+            (Key::D, Mode::Point),
+            (Key::T, Mode::Text),
+            (Key::X, Mode::Trim),
+            (Key::M, Mode::Measure),
+        ]
+        .into_iter()
+        .find(|(k, _)| free && i.key_pressed(*k))
+        .map(|(_, m)| m)
     });
-    if let Some(m) = tool { set_mode(app, m); return; }
+    if let Some(m) = tool {
+        set_mode(app, m);
+        return;
+    }
     if del && !app.canvas.node_sel.is_empty() {
         let mut probe = app.doc.data().loops[li].clone();
         if shapes::delete_points(&mut probe, &app.canvas.node_sel) {
@@ -70,20 +136,40 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
             app.canvas.node_sel.clear();
         }
     }
-    let step = if app.canvas.snap.snap_on { app.canvas.snap.snap_mm } else { 1.0 } * if shift { 10.0 } else { 1.0 };
-    let (dx, dy) = ((right as i32 - left as i32) as f64 * step, (up as i32 - down as i32) as f64 * step);
+    let step = if app.canvas.snap.snap_on {
+        app.canvas.snap.snap_mm
+    } else {
+        1.0
+    } * if shift { 10.0 } else { 1.0 };
+    let (dx, dy) = (
+        (right as i32 - left as i32) as f64 * step,
+        (up as i32 - down as i32) as f64 * step,
+    );
     if (dx != 0.0 || dy != 0.0) && !app.canvas.node_sel.is_empty() {
         let nodes = app.canvas.node_sel.clone();
-        app.edit(None, |d| shapes::move_points(&mut d.loops[li], &nodes, dx, dy));
+        app.edit(None, |d| {
+            shapes::move_points(&mut d.loops[li], &nodes, dx, dy)
+        });
     }
 }
 
 #[allow(clippy::too_many_arguments)] // Canvas interaction helper taking per-frame pointer and view state
-pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::Response, view: &View, id: u64, hover_w: Option<[f64; 2]>, input: &snap::FrameInput, tol: f64) {
+pub(super) fn node_interaction(
+    ctx: &egui::Context,
+    app: &mut App,
+    resp: &egui::Response,
+    view: &View,
+    id: u64,
+    hover_w: Option<[f64; 2]>,
+    input: &snap::FrameInput,
+    tol: f64,
+) {
     let prim = PointerButton::Primary;
     let (keys, pointer_w) = (input.keys, input.pointer);
     let shift = keys.shift;
-    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else { return };
+    let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) else {
+        return;
+    };
     let pts = shapes::points(l);
     app.canvas.node_sel.retain(|&i| i < pts.len());
 
@@ -92,8 +178,17 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             let w = press.w;
             match node_at(app, &pts, w) {
                 Some(k) => {
-                    if !app.canvas.node_sel.contains(&k) { if !press.keys.shift { app.canvas.node_sel.clear(); } app.canvas.node_sel.insert(k); }
-                    app.canvas.node_drag = NodeDrag::Move { start: w, base: pts[k], applied: [0.0, 0.0] };
+                    if !app.canvas.node_sel.contains(&k) {
+                        if !press.keys.shift {
+                            app.canvas.node_sel.clear();
+                        }
+                        app.canvas.node_sel.insert(k);
+                    }
+                    app.canvas.node_drag = NodeDrag::Move {
+                        start: w,
+                        base: pts[k],
+                        applied: [0.0, 0.0],
+                    };
                 }
                 None => app.canvas.node_drag = NodeDrag::Box { start: w },
             }
@@ -101,7 +196,15 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
     }
     // the point follows the pointer while it moves and once more where the button comes up
     if resp.dragged_by(prim) || resp.drag_stopped_by(prim) {
-        if let (NodeDrag::Move { start, base, applied }, Some(cur)) = (&app.canvas.node_drag, pointer_w) {
+        if let (
+            NodeDrag::Move {
+                start,
+                base,
+                applied,
+            },
+            Some(cur),
+        ) = (&app.canvas.node_drag, pointer_w)
+        {
             let (start, base, applied) = (*start, *base, *applied);
             // Shift: along the horizontal, the vertical or a diagonal through where the point was; Alt or Ctrl: no snapping.
             // The picked point is the reference; the other selected points keep their offsets to it.
@@ -112,40 +215,79 @@ pub(super) fn node_interaction(ctx: &egui::Context, app: &mut App, resp: &egui::
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 let nodes = app.canvas.node_sel.clone();
-                app.edit_continuous(None, |d| if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) { shapes::move_points(l, &nodes, step[0], step[1]); });
-                app.canvas.node_drag = NodeDrag::Move { start, base, applied: desired };
+                app.edit_continuous(None, |d| {
+                    if let Some(l) = d.loops.iter_mut().find(|l| l.id == id) {
+                        shapes::move_points(l, &nodes, step[0], step[1]);
+                    }
+                });
+                app.canvas.node_drag = NodeDrag::Move {
+                    start,
+                    base,
+                    applied: desired,
+                };
             }
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
         }
     }
     if resp.drag_stopped_by(prim) {
         if let (NodeDrag::Box { start }, Some(end)) = (&app.canvas.node_drag, pointer_w) {
-            let r = [start[0].min(end[0]), start[1].min(end[1]), start[0].max(end[0]), start[1].max(end[1])];
-            if !shift { app.canvas.node_sel.clear(); }
-            for (i, p) in pts.iter().enumerate() { if p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3] { app.canvas.node_sel.insert(i); } }
+            let r = [
+                start[0].min(end[0]),
+                start[1].min(end[1]),
+                start[0].max(end[0]),
+                start[1].max(end[1]),
+            ];
+            if !shift {
+                app.canvas.node_sel.clear();
+            }
+            for (i, p) in pts.iter().enumerate() {
+                if p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3] {
+                    app.canvas.node_sel.insert(i);
+                }
+            }
         }
         app.canvas.node_drag = NodeDrag::None;
     }
     if resp.clicked_by(prim) {
         if let Some(w) = hover_w {
             if let Some(k) = node_at(app, &pts, w) {
-                if shift { if !app.canvas.node_sel.remove(&k) { app.canvas.node_sel.insert(k); } } else { app.canvas.node_sel.clear(); app.canvas.node_sel.insert(k); }
+                if shift {
+                    if !app.canvas.node_sel.remove(&k) {
+                        app.canvas.node_sel.insert(k);
+                    }
+                } else {
+                    app.canvas.node_sel.clear();
+                    app.canvas.node_sel.insert(k);
+                }
             } else {
-                let Some(mut l) = app.doc.data().loops.iter().find(|l| l.id == id).cloned() else { return };
+                let Some(mut l) = app.doc.data().loops.iter().find(|l| l.id == id).cloned() else {
+                    return;
+                };
                 if let Some(k) = shapes::insert_point(&mut l, w, tol) {
-                    app.edit(None, |d| if let Some(slot) = d.loops.iter_mut().find(|s| s.id == id) { *slot = l; });
+                    app.edit(None, |d| {
+                        if let Some(slot) = d.loops.iter_mut().find(|s| s.id == id) {
+                            *slot = l;
+                        }
+                    });
                     app.canvas.node_sel.clear();
                     app.canvas.node_sel.insert(k);
                 } else if let Some(h) = app.pick_shape(w, tol).filter(|&h| h != id) {
                     enter_node_edit(app, h); // clicking another shape edits that one instead
-                } else if !shift { app.canvas.node_sel.clear(); }
+                } else if !shift {
+                    app.canvas.node_sel.clear();
+                }
             }
         }
     }
     if matches!(app.canvas.node_drag, NodeDrag::None) {
         if let Some(w) = hover_w {
-            if node_at(app, &pts, w).is_some() { ctx.set_cursor_icon(egui::CursorIcon::Grab); }
-            else if let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) { if l.pts.len() >= 4 && shapes::dist_to_loop(l, w) <= tol { ctx.set_cursor_icon(egui::CursorIcon::Crosshair); } }
+            if node_at(app, &pts, w).is_some() {
+                ctx.set_cursor_icon(egui::CursorIcon::Grab);
+            } else if let Some(l) = app.doc.data().loops.iter().find(|l| l.id == id) {
+                if l.pts.len() >= 4 && shapes::dist_to_loop(l, w) <= tol {
+                    ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
+                }
+            }
         }
     }
 }
@@ -156,7 +298,17 @@ mod tool_window_tests {
     use crate::app::ToolWin;
 
     fn open_count(a: &App) -> usize {
-        [a.tools.align.open, a.tools.combine.open, a.tools.array.open, a.tools.offset.open, a.tools.corners.open, a.tools.clean.open].iter().filter(|o| **o).count()
+        [
+            a.tools.align.open,
+            a.tools.combine.open,
+            a.tools.array.open,
+            a.tools.offset.open,
+            a.tools.corners.open,
+            a.tools.clean.open,
+        ]
+        .iter()
+        .filter(|o| **o)
+        .count()
     }
 
     #[test]

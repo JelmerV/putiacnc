@@ -20,7 +20,12 @@ pub(in crate::toolpath) enum Role {
     /// An on-line cut (open or closed).
     Line,
     /// A pocket clearing ring; `loops` = cut as trochoidal loops, `skin` = plain wall pass after loops.
-    PocketRing { gen: usize, entry: bool, skin: bool, loops: bool },
+    PocketRing {
+        gen: usize,
+        entry: bool,
+        skin: bool,
+        loops: bool,
+    },
     /// The wall-finishing pass of a pocket (follows walls; no lead, helix, or ring linking).
     Finish,
     /// V-carve and inlay rings, relief lines, drawing strokes: no dressup applies.
@@ -109,7 +114,11 @@ pub(in crate::toolpath) fn choose_cut(
         && n_depths == 1
         && n_pts > 3
         && (!s.ramp || s.so <= 45.0);
-    CutSlots { try_lead, try_helix, try_link }
+    CutSlots {
+        try_lead,
+        try_helix,
+        try_link,
+    }
 }
 
 /// Whether this depth pass is below the tab top and eligible for holding tabs.
@@ -181,16 +190,48 @@ pub(in crate::toolpath) fn emit_body(
     if let (true, Some((rl, adv))) = (loops, s.troch) {
         let t = trochoid(pts, rl, adv);
         // the emitter computes the trochoidal arc-fitting ranges from contiguous MoveKind::Loop runs
-        for q in &t { b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Loop); }
+        for q in &t {
+            b.feed(
+                Some(q[0]),
+                Some(q[1]),
+                Some(s.z0 + z),
+                s.feed,
+                MoveKind::Loop,
+            );
+        }
         return;
     }
     let Some(&first) = pts.first() else { return };
-    b.feed(Some(first[0]), Some(first[1]), Some(s.z0 + z), s.feed, MoveKind::Cut);
+    b.feed(
+        Some(first[0]),
+        Some(first[1]),
+        Some(s.z0 + z),
+        s.feed,
+        MoveKind::Cut,
+    );
     for (i, q) in pts.iter().enumerate().skip(1) {
-        b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Cut);
+        b.feed(
+            Some(q[0]),
+            Some(q[1]),
+            Some(s.z0 + z),
+            s.feed,
+            MoveKind::Cut,
+        );
         if let Some(target) = reliefs.get(i).copied().flatten() {
-            b.feed(Some(target[0]), Some(target[1]), Some(s.z0 + z), s.feed, MoveKind::Relief);
-            b.feed(Some(q[0]), Some(q[1]), Some(s.z0 + z), s.feed, MoveKind::Relief);
+            b.feed(
+                Some(target[0]),
+                Some(target[1]),
+                Some(s.z0 + z),
+                s.feed,
+                MoveKind::Relief,
+            );
+            b.feed(
+                Some(q[0]),
+                Some(q[1]),
+                Some(s.z0 + z),
+                s.feed,
+                MoveKind::Relief,
+            );
         }
     }
 }
@@ -200,17 +241,27 @@ pub(in crate::toolpath) fn emit_body(
 /// The circles are written with plenty of points, so that the arc fitting turns each into G2/G3 arcs.
 fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64) -> Vec<[f64; 2]> {
     let mut cum = vec![0.0];
-    for w in pts.windows(2) { cum.push(cum.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])); }
+    for w in pts.windows(2) {
+        cum.push(cum.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
     let total = *cum.last().unwrap();
-    if pts.len() < 3 || total < 1e-6 || adv < 1e-6 { return pts.to_vec(); }
+    if pts.len() < 3 || total < 1e-6 || adv < 1e-6 {
+        return pts.to_vec();
+    }
     // the point at an arc length along the path, and the direction of travel there
     let at = |s: f64| -> ([f64; 2], [f64; 2]) {
         let s = s.rem_euclid(total);
-        let i = cum.partition_point(|&c| c <= s).saturating_sub(1).min(pts.len() - 2);
+        let i = cum
+            .partition_point(|&c| c <= s)
+            .saturating_sub(1)
+            .min(pts.len() - 2);
         let (a, b) = (pts[i], pts[i + 1]);
         let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-12);
         let t = (s - cum[i]) / l;
-        ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [(b[0] - a[0]) / l, (b[1] - a[1]) / l])
+        (
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l],
+        )
     };
     let n = (total / adv).ceil().max(1.0) as usize;
     let a = total / n as f64;
@@ -222,7 +273,10 @@ fn trochoid(pts: &[[f64; 2]], rl: f64, adv: f64) -> Vec<[f64; 2]> {
         let e1 = [t[1], -t[0]];
         for j in 0..=M {
             let th = std::f64::consts::TAU * j as f64 / M as f64;
-            out.push([c[0] + rl * (th.cos() * e1[0] + th.sin() * t[0]), c[1] + rl * (th.cos() * e1[1] + th.sin() * t[1])]);
+            out.push([
+                c[0] + rl * (th.cos() * e1[0] + th.sin() * t[0]),
+                c[1] + rl * (th.cos() * e1[1] + th.sin() * t[1]),
+            ]);
         }
     }
     // back to where the first circle began, so that the ring ends where it started
@@ -237,9 +291,21 @@ mod tests {
 
     fn base_settings() -> DressupSettings {
         DressupSettings {
-            dia: 6.0, so: 40.0, plunge: 300.0, feed: 1000.0, ramp: false, helix: None,
-            z0: 0.0, sz: 5.0, tabs_on: false, ztab: -4.0, tab_w: 5.0, tab_n: 4.0,
-            lead: 0.0, troch: None, corners: None,
+            dia: 6.0,
+            so: 40.0,
+            plunge: 300.0,
+            feed: 1000.0,
+            ramp: false,
+            helix: None,
+            z0: 0.0,
+            sz: 5.0,
+            tabs_on: false,
+            ztab: -4.0,
+            tab_w: 5.0,
+            tab_n: 4.0,
+            lead: 0.0,
+            troch: None,
+            corners: None,
         }
     }
 
@@ -249,10 +315,30 @@ mod tests {
             Role::Profile { inside: false },
             Role::Profile { inside: true },
             Role::Line,
-            Role::PocketRing { gen: 0, entry: false, skin: false, loops: false },
-            Role::PocketRing { gen: 1, entry: false, skin: false, loops: false },
-            Role::PocketRing { gen: 1, entry: true, skin: false, loops: true },
-            Role::PocketRing { gen: 0, entry: false, skin: true, loops: false },
+            Role::PocketRing {
+                gen: 0,
+                entry: false,
+                skin: false,
+                loops: false,
+            },
+            Role::PocketRing {
+                gen: 1,
+                entry: false,
+                skin: false,
+                loops: false,
+            },
+            Role::PocketRing {
+                gen: 1,
+                entry: true,
+                skin: false,
+                loops: true,
+            },
+            Role::PocketRing {
+                gen: 0,
+                entry: false,
+                skin: true,
+                loops: false,
+            },
             Role::Finish,
             Role::Other,
         ];
@@ -275,17 +361,29 @@ mod tests {
                                     Role::Profile { inside } if lead_on => Some(inside),
                                     _ => None,
                                 };
-                                assert_eq!(cut.try_lead, expect_lead, "lead mismatch for {role:?} lead={lead_on}");
+                                assert_eq!(
+                                    cut.try_lead, expect_lead,
+                                    "lead mismatch for {role:?} lead={lead_on}"
+                                );
 
                                 // Row 2: helix on closed Profile or gen==0 / entry PocketRing
                                 let expect_helix = if helix_on {
                                     match role {
                                         Role::Profile { inside } => Some(inside),
-                                        Role::PocketRing { gen, entry, .. } if gen == 0 || entry => Some(true),
+                                        Role::PocketRing { gen, entry, .. }
+                                            if gen == 0 || entry =>
+                                        {
+                                            Some(true)
+                                        }
                                         _ => None,
                                     }
-                                } else { None };
-                                assert_eq!(cut.try_helix, expect_helix, "helix mismatch for {role:?} helix={helix_on}");
+                                } else {
+                                    None
+                                };
+                                assert_eq!(
+                                    cut.try_helix, expect_helix,
+                                    "helix mismatch for {role:?} helix={helix_on}"
+                                );
 
                                 // Row 3: link only on inner non-entry PocketRing when tabs off and (!ramp || so <= 45)
                                 let expect_link = matches!(role, Role::PocketRing { gen, entry, .. } if gen > 0 && !entry)
@@ -298,9 +396,16 @@ mod tests {
                                 let has_helix = !has_lead && cut.try_helix.is_some();
 
                                 // Depth above tab top (-2.0) vs below tab top (-6.0)
-                                for &(z, last_op, last_cut) in &[(-2.0, false, false), (-6.0, true, true), (-2.0, false, true)] {
+                                for &(z, last_op, last_cut) in &[
+                                    (-2.0, false, false),
+                                    (-6.0, true, true),
+                                    (-2.0, false, true),
+                                ] {
                                     let has_tabs = tabs_due(role, true, z, &s);
-                                    let entry = choose_depth(role, true, 5, has_lead, has_helix, has_tabs, last_op, last_cut, &s);
+                                    let entry = choose_depth(
+                                        role, true, 5, has_lead, has_helix, has_tabs, last_op,
+                                        last_cut, &s,
+                                    );
 
                                     // Row 4: tabs always beat helix and ramp on depths below ztab
                                     if has_tabs {
@@ -315,13 +420,18 @@ mod tests {
                                     // Row 6: ramp when on, no lead, not Other, and not inner_plunge pocket ring
                                     let is_pocket = matches!(role, Role::PocketRing { .. });
                                     let ip = is_pocket && ramp_on && so <= 45.0;
-                                    let expect_ramp = ramp_on && !has_lead && !matches!(role, Role::Other)
+                                    let expect_ramp = ramp_on
+                                        && !has_lead
+                                        && !matches!(role, Role::Other)
                                         && match role {
-                                            Role::PocketRing { gen, entry, .. } => !ip || gen == 0 || entry,
+                                            Role::PocketRing { gen, entry, .. } => {
+                                                !ip || gen == 0 || entry
+                                            }
                                             _ => true,
                                         };
                                     if expect_ramp {
-                                        let level_lap = if is_pocket { ip || last_op } else { last_cut };
+                                        let level_lap =
+                                            if is_pocket { ip || last_op } else { last_cut };
                                         assert_eq!(entry, DepthEntry::Ramp { level_lap });
                                     } else {
                                         assert_eq!(entry, DepthEntry::Plunge);
@@ -335,10 +445,33 @@ mod tests {
         }
         // Open paths never get lead, helix, link, tabs or ramp
         let mut all_on = base_settings();
-        all_on.lead = 2.0; all_on.helix = Some((100.0, 3.0)); all_on.ramp = true; all_on.tabs_on = true;
+        all_on.lead = 2.0;
+        all_on.helix = Some((100.0, 3.0));
+        all_on.ramp = true;
+        all_on.tabs_on = true;
         let open = choose_cut(Role::Line, false, 4, 3, true, &all_on);
-        assert_eq!(open, CutSlots { try_lead: None, try_helix: None, try_link: false });
+        assert_eq!(
+            open,
+            CutSlots {
+                try_lead: None,
+                try_helix: None,
+                try_link: false
+            }
+        );
         assert!(!tabs_due(Role::Line, false, -6.0, &all_on));
-        assert_eq!(choose_depth(Role::Line, false, 4, false, false, false, true, true, &all_on), DepthEntry::Plunge);
+        assert_eq!(
+            choose_depth(
+                Role::Line,
+                false,
+                4,
+                false,
+                false,
+                false,
+                true,
+                true,
+                &all_on
+            ),
+            DepthEntry::Plunge
+        );
     }
 }

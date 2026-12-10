@@ -9,7 +9,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub type GenResult = (Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>, f64);
+pub type GenResult = (
+    Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>,
+    f64,
+);
 pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
@@ -26,12 +29,17 @@ pub struct Findings {
 }
 
 impl Findings {
+    pub fn clear(&mut self) {
+        self.rows.clear();
+    }
 
-    pub fn clear(&mut self) { self.rows.clear(); }
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
 
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
-
-    pub fn len(&self) -> usize { self.rows.len() }
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
 
     /// The warnings with the piece each belongs to.
     pub fn rows(&self) -> impl Iterator<Item = (usize, &putiacnc_core::checks::Finding)> {
@@ -44,11 +52,14 @@ impl Findings {
     }
 
     /// The piece of the warning at `i`, if there is one.
-    pub fn part(&self, i: usize) -> Option<usize> { self.rows.get(i).map(|(p, _)| *p) }
+    pub fn part(&self, i: usize) -> Option<usize> {
+        self.rows.get(i).map(|(p, _)| *p)
+    }
 
     /// The warning at `i`.
-    pub fn get(&self, i: usize) -> Option<&putiacnc_core::checks::Finding> { self.rows.get(i).map(|(_, f)| f) }
-
+    pub fn get(&self, i: usize) -> Option<&putiacnc_core::checks::Finding> {
+        self.rows.get(i).map(|(_, f)| f)
+    }
 
     pub fn push(&mut self, part: usize, finding: putiacnc_core::checks::Finding) {
         self.rows.push((part, finding));
@@ -92,7 +103,11 @@ pub struct ToolpathState {
 
 impl ToolpathState {
     pub fn new() -> Self {
-        Self { gen_pending: true, gen_cache: putiacnc_core::toolpath::Cache::new(), ..Self::default() }
+        Self {
+            gen_pending: true,
+            gen_cache: putiacnc_core::toolpath::Cache::new(),
+            ..Self::default()
+        }
     }
 }
 
@@ -155,11 +170,12 @@ impl Toolpaths {
         if !self.gen_stale() || self.state.output.is_none() {
             return None;
         }
-        self.stale_memo.get((self.state.out_ver, doc.edit_ver()), || {
-            let from = self.state.out_from.as_ref()?;
-            Some(putiacnc_core::stale::stale_ops(from, doc.data()))
-        })
-        .clone()
+        self.stale_memo
+            .get((self.state.out_ver, doc.edit_ver()), || {
+                let from = self.state.out_from.as_ref()?;
+                Some(putiacnc_core::stale::stale_ops(from, doc.data()))
+            })
+            .clone()
     }
 
     /// Drops any in-flight toolpath and results when a new project is opened or created.
@@ -189,46 +205,81 @@ impl Toolpaths {
 
     /// The generator's own warnings ("⚠ ..." notes) join the toolpath warnings, skipping any already reported by checks.
     pub fn add_setting_warnings(&mut self) {
-        let Some(out) = &self.state.output else { return };
+        let Some(out) = &self.state.output else {
+            return;
+        };
         use putiacnc_core::toolpath::{NoteCode, NoteLevel};
-        let notes: Vec<(Option<usize>, NoteCode, String)> = out.notes.iter().filter(|n| n.level == NoteLevel::Warning).map(|n| (n.op, n.code, n.plain().to_string())).collect();
+        let notes: Vec<(Option<usize>, NoteCode, String)> = out
+            .notes
+            .iter()
+            .filter(|n| n.level == NoteLevel::Warning)
+            .map(|n| (n.op, n.code, n.plain().to_string()))
+            .collect();
         for (op, code, text) in notes {
             // the toolpath checks say "too deep" themselves (with a place to show)
             let same_as_check = code == NoteCode::DepthExceedsStock
-                && self.state.checks.rows().any(|(p, f)| p == 0 && matches!(f.kind, putiacnc_core::checks::Kind::Spoilboard | putiacnc_core::checks::Kind::TooDeep) && f.op == op);
-            if same_as_check { continue; }
-            let msg = match op { Some(k) => putiacnc_core::i18n::tr_f("Operation {n}: {rest}", &[("n", &(k + 1)), ("rest", &text)]), None => text };
-            self.state.checks.push(0, putiacnc_core::checks::Finding { kind: putiacnc_core::checks::Kind::Setting, op, mv: None, at: [0.0; 3], count: 1, msg, clamps: vec![] });
+                && self.state.checks.rows().any(|(p, f)| {
+                    p == 0
+                        && matches!(
+                            f.kind,
+                            putiacnc_core::checks::Kind::Spoilboard
+                                | putiacnc_core::checks::Kind::TooDeep
+                        )
+                        && f.op == op
+                });
+            if same_as_check {
+                continue;
+            }
+            let msg = match op {
+                Some(k) => putiacnc_core::i18n::tr_f(
+                    "Operation {n}: {rest}",
+                    &[("n", &(k + 1)), ("rest", &text)],
+                ),
+                None => text,
+            };
+            self.state.checks.push(
+                0,
+                putiacnc_core::checks::Finding {
+                    kind: putiacnc_core::checks::Kind::Setting,
+                    op,
+                    mv: None,
+                    at: [0.0; 3],
+                    count: 1,
+                    msg,
+                    clamps: vec![],
+                },
+            );
         }
     }
 
     /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
     pub fn total_timing(&mut self, op_count: usize) -> Option<Timing> {
         self.state.output.as_ref()?;
-        self.timing_memo.get((self.state.out_ver, op_count), || {
-            let out = self.state.output.as_ref()?;
-            let mut t = out.timing(op_count);
-            for pp in &self.state.pieces {
-                let p = pp.output.timing(op_count);
-                if p.ops.len() > t.ops.len() {
-                    t.ops.resize(p.ops.len(), OpTime::default());
+        self.timing_memo
+            .get((self.state.out_ver, op_count), || {
+                let out = self.state.output.as_ref()?;
+                let mut t = out.timing(op_count);
+                for pp in &self.state.pieces {
+                    let p = pp.output.timing(op_count);
+                    if p.ops.len() > t.ops.len() {
+                        t.ops.resize(p.ops.len(), OpTime::default());
+                    }
+                    for (a, b) in t.ops.iter_mut().zip(&p.ops) {
+                        a.cut += b.cut;
+                        a.travel += b.travel;
+                    }
+                    t.waits += p.waits;
                 }
-                for (a, b) in t.ops.iter_mut().zip(&p.ops) {
-                    a.cut += b.cut;
-                    a.travel += b.travel;
-                }
-                t.waits += p.waits;
-            }
-            Some(t)
-        })
-        .clone()
+                Some(t)
+            })
+            .clone()
     }
 }
 
 #[cfg(test)]
 mod memo_key_tests {
-    use crate::app::App;
     use super::Findings;
+    use crate::app::App;
 
     /// Finding 1e: `stale_ops` used to key its memo on `(out_ver, edit_ver, stale)` although `stale` was
     /// necessarily `true` by the time the memo was reached. The key is now `(out_ver, edit_ver)`; the answers
@@ -236,19 +287,31 @@ mod memo_key_tests {
     #[test]
     fn the_stale_set_is_current_and_drops_to_none_once_the_toolpath_is_up_to_date() {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         a.start_generation();
         a.finish_generation();
         assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
         assert!(!a.tp.gen_stale(), "a finished toolpath is current");
-        assert_eq!(a.tp.stale_ops(&a.doc), None, "nothing is stale while the toolpath matches the drawing");
+        assert_eq!(
+            a.tp.stale_ops(&a.doc),
+            None,
+            "nothing is stale while the toolpath matches the drawing"
+        );
 
         // an edit makes the toolpath stale: the operation it touches (here: all, since the stock changed) is reported
-        a.edit(None, |d| { d.stock.h += 1.0; });
+        a.edit(None, |d| {
+            d.stock.h += 1.0;
+        });
         a.after_doc_edit();
         assert!(a.tp.gen_stale(), "an edit marks the toolpath pending");
         let stale = a.tp.stale_ops(&a.doc).expect("a stale set");
-        assert!(!stale.is_empty(), "the edit made operations out of date: {stale:?}");
+        assert!(
+            !stale.is_empty(),
+            "the edit made operations out of date: {stale:?}"
+        );
 
         // a second call with nothing changed must return the memoized answer, not a fresh computation of a changed answer
         assert_eq!(Some(a.tp.stale_ops(&a.doc).unwrap()), Some(stale));
@@ -259,17 +322,33 @@ mod memo_key_tests {
     #[test]
     fn clear_on_load_invalidates_the_toolpath_caches_but_leaves_edit_ver_to_the_reset() {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         a.start_generation();
         a.finish_generation();
         let (out_ver, edit_ver) = (a.tp.state.out_ver, a.doc.edit_ver());
         a.tp.clear_on_load();
-        assert!(a.tp.state.out_ver > out_ver, "the toolpath-keyed caches are invalidated");
-        assert_eq!(a.doc.edit_ver(), edit_ver, "clear_on_load alone does not touch the document caches");
+        assert!(
+            a.tp.state.out_ver > out_ver,
+            "the toolpath-keyed caches are invalidated"
+        );
+        assert_eq!(
+            a.doc.edit_ver(),
+            edit_ver,
+            "clear_on_load alone does not touch the document caches"
+        );
         assert!(a.tp.state.output.is_none() && a.tp.state.gen_pending);
         // the full load path is the one that covers both: the document it replaces keeps counting up
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
-        assert!(a.doc.edit_ver() > edit_ver, "loading a project is what moves the document caches");
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
+        assert!(
+            a.doc.edit_ver() > edit_ver,
+            "loading a project is what moves the document caches"
+        );
     }
 
     /// `checks` and `check_parts` were parallel vectors, and the pairing was kept by hand: `add_setting_warnings` pushed
@@ -282,29 +361,63 @@ mod memo_key_tests {
         let mut f = Findings::default();
         assert!(f.is_empty());
         for (i, part) in [0usize, 2, 0, 1].into_iter().enumerate() {
-            f.push(part, putiacnc_core::checks::Finding {
-                kind: putiacnc_core::checks::Kind::Spoilboard, op: Some(i), mv: None, at: [0.0; 3], count: 1,
-                msg: format!("finding {i}"), clamps: vec![],
-            });
+            f.push(
+                part,
+                putiacnc_core::checks::Finding {
+                    kind: putiacnc_core::checks::Kind::Spoilboard,
+                    op: Some(i),
+                    mv: None,
+                    at: [0.0; 3],
+                    count: 1,
+                    msg: format!("finding {i}"),
+                    clamps: vec![],
+                },
+            );
         }
         assert_eq!(f.len(), 4);
         // the piece follows its own finding, not the order of pushes
         assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [0, 2, 0, 1]);
-        assert_eq!(f.findings().map(|x| x.msg.as_str()).collect::<Vec<_>>(), ["finding 0", "finding 1", "finding 2", "finding 3"]);
+        assert_eq!(
+            f.findings().map(|x| x.msg.as_str()).collect::<Vec<_>>(),
+            ["finding 0", "finding 1", "finding 2", "finding 3"]
+        );
         // and the per-piece view keeps only that piece's findings, still in order
-        assert_eq!(f.rows().filter(|(p, _)| *p == 0).map(|(_, x)| x.msg.as_str()).collect::<Vec<_>>(), ["finding 0", "finding 2"]);
-        assert_eq!(f.rows().filter(|(p, _)| *p == 2).map(|(_, x)| x.msg.as_str()).collect::<Vec<_>>(), ["finding 1"]);
-        assert!(f.rows().all(|(p, _)| p != 3), "a piece with no findings has none");
+        assert_eq!(
+            f.rows()
+                .filter(|(p, _)| *p == 0)
+                .map(|(_, x)| x.msg.as_str())
+                .collect::<Vec<_>>(),
+            ["finding 0", "finding 2"]
+        );
+        assert_eq!(
+            f.rows()
+                .filter(|(p, _)| *p == 2)
+                .map(|(_, x)| x.msg.as_str())
+                .collect::<Vec<_>>(),
+            ["finding 1"]
+        );
+        assert!(
+            f.rows().all(|(p, _)| p != 3),
+            "a piece with no findings has none"
+        );
         // `part` and `get` agree on which finding is which
         assert_eq!(f.part(1), Some(2));
         assert_eq!(f.get(1).map(|x| x.op), Some(Some(1)));
         assert_eq!(f.part(4), None);
         assert!(f.get(4).is_none());
         // `set` replaces the whole list, so the old pairing cannot survive it
-        f.set(vec![(1, putiacnc_core::checks::Finding {
-            kind: putiacnc_core::checks::Kind::Spoilboard, op: None, mv: None, at: [0.0; 3], count: 1,
-            msg: "only one".into(), clamps: vec![],
-        })]);
+        f.set(vec![(
+            1,
+            putiacnc_core::checks::Finding {
+                kind: putiacnc_core::checks::Kind::Spoilboard,
+                op: None,
+                mv: None,
+                at: [0.0; 3],
+                count: 1,
+                msg: "only one".into(),
+                clamps: vec![],
+            },
+        )]);
         assert_eq!(f.rows().map(|(p, _)| p).collect::<Vec<_>>(), [1]);
         f.clear();
         assert!(f.is_empty() && f.part(0).is_none());
@@ -318,9 +431,14 @@ mod setting_warning_tests {
     /// The child process of `the_generators_warnings_join_the_list_in_any_language`.
     #[test]
     fn setting_warnings_in_one_language() {
-        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else { return };
+        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else {
+            return;
+        };
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         // after the app's start, which sets the language of the preferences
         putiacnc_core::i18n::set_language(&code);
         let t = a.doc.data().stock.t;
@@ -328,20 +446,51 @@ mod setting_warning_tests {
         a.regenerate();
         a.tp.state.checks.clear();
         a.tp.add_setting_warnings();
-        let rows: Vec<_> = a.tp.state.checks.rows().map(|(_, f)| (f.kind, f.op, f.msg.clone())).collect();
-        let deep = rows.iter().find(|r| r.1 == Some(1)).unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
+        let rows: Vec<_> =
+            a.tp.state
+                .checks
+                .rows()
+                .map(|(_, f)| (f.kind, f.op, f.msg.clone()))
+                .collect();
+        let deep = rows
+            .iter()
+            .find(|r| r.1 == Some(1))
+            .unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
         assert_eq!(deep.0, putiacnc_core::checks::Kind::Setting);
-        let want = if code == "it" { "Lavorazione 2: la profondità supera lo spessore del materiale." } else { "Operation 2: depth exceeds stock thickness." };
-        assert_eq!(deep.2, want, "read from the note's op and level, whatever the language");
+        let want = if code == "it" {
+            "Lavorazione 2: la profondità supera lo spessore del materiale."
+        } else {
+            "Operation 2: depth exceeds stock thickness."
+        };
+        assert_eq!(
+            deep.2, want,
+            "read from the note's op and level, whatever the language"
+        );
     }
 
     #[test]
     fn the_generators_warnings_join_the_list_in_any_language() {
         let exe = std::env::current_exe().unwrap();
         for code in ["en", "it"] {
-            let out = std::process::Command::new(&exe).args(["--exact", "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language", "--nocapture"]).env("PUTIACNC_NOTES_LANG", code)
-                .env("PUTIACNC_CONFIG_DIR", std::env::temp_dir().join(format!("putiacnc-notes-{code}"))).output().unwrap();
-            assert!(out.status.success(), "{code}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new(&exe)
+                .args([
+                    "--exact",
+                    "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language",
+                    "--nocapture",
+                ])
+                .env("PUTIACNC_NOTES_LANG", code)
+                .env(
+                    "PUTIACNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("putiacnc-notes-{code}")),
+                )
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{code}: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
         }
     }
 }

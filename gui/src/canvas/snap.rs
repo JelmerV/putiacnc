@@ -15,17 +15,34 @@ use putiacnc_core::alignment::{self, DragAxis};
 
 /// The modifier keys that change a gesture. `ctrl` is the physical Control key or egui's `command` (Cmd on a Mac).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub(crate) struct Keys { pub shift: bool, pub alt: bool, pub ctrl: bool }
+pub(crate) struct Keys {
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
 
 impl Keys {
-    pub(crate) fn of(m: Modifiers) -> Self { Keys { shift: m.shift, alt: m.alt, ctrl: m.ctrl || m.command } }
+    pub(crate) fn of(m: Modifiers) -> Self {
+        Keys {
+            shift: m.shift,
+            alt: m.alt,
+            ctrl: m.ctrl || m.command,
+        }
+    }
     /// Shift: a straight line (or a square, or 15° turns, depending on the gesture).
-    pub(crate) fn constrain(self) -> bool { self.shift }
+    pub(crate) fn constrain(self) -> bool {
+        self.shift
+    }
     /// Alt or Ctrl: no optional snapping, for a gesture where Alt has no other meaning.
-    pub(crate) fn free(self) -> bool { self.alt || self.ctrl }
+    pub(crate) fn free(self) -> bool {
+        self.alt || self.ctrl
+    }
     /// Whether the optional snapping is suspended under `policy`.
     pub(crate) fn bypass(self, policy: Policy) -> bool {
-        match policy { Policy::Point => self.free(), Policy::CentreBox => self.ctrl }
+        match policy {
+            Policy::Point => self.free(),
+            Policy::CentreBox => self.ctrl,
+        }
     }
 }
 
@@ -40,26 +57,45 @@ pub(crate) enum Policy {
 
 /// A resolved point and the object snap point it is on, if it jumped to one (None for the grid or a free point).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Resolved { pub p: [f64; 2], pub hit: Option<Hit> }
+pub(crate) struct Resolved {
+    pub p: [f64; 2],
+    pub hit: Option<Hit>,
+}
 
 impl Resolved {
-    pub(crate) fn raw(p: [f64; 2]) -> Self { Resolved { p, hit: None } }
+    pub(crate) fn raw(p: [f64; 2]) -> Self {
+        Resolved { p, hit: None }
+    }
 }
 
 /// An unconstrained point: the object snap point within reach, else the grid, else the point itself. `bypass` leaves it raw.
 pub(crate) fn resolve_point(app: &App, raw: [f64; 2], bypass: bool) -> Resolved {
-    if bypass { return Resolved::raw(raw); }
-    if let Some(h) = app.object_snap(raw) { return Resolved { p: h.p, hit: Some(h) }; }
+    if bypass {
+        return Resolved::raw(raw);
+    }
+    if let Some(h) = app.object_snap(raw) {
+        return Resolved {
+            p: h.p,
+            hit: Some(h),
+        };
+    }
     Resolved::raw(app.grid_snap(raw))
 }
 
 /// A point constrained by Shift to the nearest of eight directions through `anchor`. The direction is chosen from the raw offset;
 /// then only the free coordinate follows the grid (horizontal and vertical keep the fixed coordinate exactly, a diagonal keeps its
 /// slope of ±1). Object snap points off the line are not used, so no marker is claimed.
-pub(crate) fn resolve_directional(app: &App, anchor: [f64; 2], raw: [f64; 2], bypass: bool) -> Resolved {
+pub(crate) fn resolve_directional(
+    app: &App,
+    anchor: [f64; 2],
+    raw: [f64; 2],
+    bypass: bool,
+) -> Resolved {
     let (d, axis) = alignment::constrain([raw[0] - anchor[0], raw[1] - anchor[1]]);
     let t = [anchor[0] + d[0], anchor[1] + d[1]];
-    if bypass { return Resolved::raw(t); }
+    if bypass {
+        return Resolved::raw(t);
+    }
     Resolved::raw(constrained_grid(app, t, axis))
 }
 
@@ -69,24 +105,45 @@ pub(crate) fn constrained_grid(app: &App, t: [f64; 2], axis: DragAxis) -> [f64; 
     match axis {
         DragAxis::Horizontal => [g[0], t[1]],
         DragAxis::Vertical => [t[0], g[1]],
-        DragAxis::Diagonal => { let m = g[0] - t[0]; [g[0], t[1] + m] }
-        DragAxis::AntiDiagonal => { let m = g[0] - t[0]; [g[0], t[1] - m] }
+        DragAxis::Diagonal => {
+            let m = g[0] - t[0];
+            [g[0], t[1] + m]
+        }
+        DragAxis::AntiDiagonal => {
+            let m = g[0] - t[0];
+            [g[0], t[1] - m]
+        }
     }
 }
 
 /// A moved reference point (a clamp's corner, the model's corner, the backdrop's corner, the rotation centre): it keeps the offset
 /// at which it was grabbed. Shift keeps it on a straight line through where it started; Alt or Ctrl moves it freely.
-pub(crate) fn resolve_translation(app: &App, orig: [f64; 2], start: [f64; 2], cur: [f64; 2], keys: Keys) -> Resolved {
+pub(crate) fn resolve_translation(
+    app: &App,
+    orig: [f64; 2],
+    start: [f64; 2],
+    cur: [f64; 2],
+    keys: Keys,
+) -> Resolved {
     let raw = [orig[0] + cur[0] - start[0], orig[1] + cur[1] - start[1]];
-    if keys.constrain() { resolve_directional(app, orig, raw, keys.free()) } else { resolve_point(app, raw, keys.free()) }
+    if keys.constrain() {
+        resolve_directional(app, orig, raw, keys.free())
+    } else {
+        resolve_point(app, raw, keys.free())
+    }
 }
 
 /// Whether two points are the same within the precision the drawing is stored at.
-pub(crate) fn same_point(a: [f64; 2], b: [f64; 2]) -> bool { (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6 }
+pub(crate) fn same_point(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6
+}
 
 /// A pointer position in the drawing and the keys held with it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Sample { pub w: [f64; 2], pub keys: Keys }
+pub(crate) struct Sample {
+    pub w: [f64; 2],
+    pub keys: Keys,
+}
 
 /// The pointer and the keys of one frame of the canvas.
 ///
@@ -97,7 +154,12 @@ pub(crate) struct Sample { pub w: [f64; 2], pub keys: Keys }
 /// - `pointer`: the pointer position, on the frame of the release where the button came up. `mods` are the same keys as egui reports them, for the shortcuts that are not about
 ///   snapping (Ctrl-click cycles overlapping shapes, which is the physical Control key only).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FrameInput { pub press: Option<Sample>, pub keys: Keys, pub mods: Modifiers, pub pointer: Option<[f64; 2]> }
+pub(crate) struct FrameInput {
+    pub press: Option<Sample>,
+    pub keys: Keys,
+    pub mods: Modifiers,
+    pub pointer: Option<[f64; 2]>,
+}
 
 impl FrameInput {
     /// Reads the frame's input; keeps the press sample in `app.canvas.press` until the button is up again.
@@ -106,29 +168,65 @@ impl FrameInput {
             let mut press = None;
             let mut release = None;
             for e in &i.events {
-                if let egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers } = e {
-                    if *pressed { press = Some((*pos, *modifiers)); } else { release = Some((*pos, *modifiers)); }
+                if let egui::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers,
+                } = e
+                {
+                    if *pressed {
+                        press = Some((*pos, *modifiers));
+                    } else {
+                        release = Some((*pos, *modifiers));
+                    }
                 }
             }
-            (press, release, i.modifiers, i.pointer.latest_pos(), i.pointer.primary_down())
+            (
+                press,
+                release,
+                i.modifiers,
+                i.pointer.latest_pos(),
+                i.pointer.primary_down(),
+            )
         });
-        if let Some((pos, m)) = press_ev.filter(|(pos, _)| rect.contains(*pos)) { app.canvas.press = Some((view.s2w(pos), m)); }
-        let press = app.canvas.press.map(|(w, m)| Sample { w, keys: Keys::of(m) });
-        let release = release_ev.map(|(pos, m)| Sample { w: view.s2w(pos), keys: Keys::of(m) });
+        if let Some((pos, m)) = press_ev.filter(|(pos, _)| rect.contains(*pos)) {
+            app.canvas.press = Some((view.s2w(pos), m));
+        }
+        let press = app.canvas.press.map(|(w, m)| Sample {
+            w,
+            keys: Keys::of(m),
+        });
+        let release = release_ev.map(|(pos, m)| Sample {
+            w: view.s2w(pos),
+            keys: Keys::of(m),
+        });
         // the keys of the last primary button event of the frame win over the keys held now (a key-up can arrive with the mouse-up)
         let event_mods = release_ev.map(|r| r.1).or(press_ev.map(|p| p.1));
         let mods = event_mods.unwrap_or(frame_mods);
         let keys = Keys::of(mods);
         let pointer = release.map(|r| r.w).or_else(|| latest.map(|p| view.s2w(p)));
         // nothing is held any more (released, or the button went up outside the window): forget the press
-        if release_ev.is_some() || (!primary_down && press_ev.is_none()) { app.canvas.press = None; }
-        FrameInput { press, keys, mods, pointer }
+        if release_ev.is_some() || (!primary_down && press_ev.is_none()) {
+            app.canvas.press = None;
+        }
+        FrameInput {
+            press,
+            keys,
+            mods,
+            pointer,
+        }
     }
 
     /// The anchor sample of a drag that egui reports as started in this frame: the stored press, else the press origin with the
     /// current keys.
     pub(crate) fn drag_origin(&self, ctx: &egui::Context, view: &View) -> Option<Sample> {
-        self.press.or_else(|| ctx.input(|i| i.pointer.press_origin()).map(|p| Sample { w: view.s2w(p), keys: self.keys }))
+        self.press.or_else(|| {
+            ctx.input(|i| i.pointer.press_origin()).map(|p| Sample {
+                w: view.s2w(p),
+                keys: self.keys,
+            })
+        })
     }
 }
 
@@ -145,13 +243,21 @@ mod tests {
         a.canvas.snap.tol_mm = 0.5;
         a
     }
-    fn near(a: [f64; 2], b: [f64; 2]) -> bool { (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 }
+    fn near(a: [f64; 2], b: [f64; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+    }
 
     #[test]
     fn the_keys_decode_the_same_way_everywhere() {
         let k = Keys::of(Modifiers::SHIFT);
         assert!(k.constrain() && !k.free());
-        for m in [Modifiers::ALT, Modifiers::CTRL, Modifiers::COMMAND, Modifiers::MAC_CMD | Modifiers::COMMAND, Modifiers::ALT | Modifiers::CTRL] {
+        for m in [
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+            Modifiers::MAC_CMD | Modifiers::COMMAND,
+            Modifiers::ALT | Modifiers::CTRL,
+        ] {
             assert!(Keys::of(m).free(), "{m:?}");
             assert!(Keys::of(m).bypass(Policy::Point), "{m:?}");
         }
@@ -172,10 +278,14 @@ mod tests {
         assert!(near(r.p, [107.0, 104.0]) && r.hit.is_none(), "{r:?}");
         // an off-grid drill point within reach beats the grid
         let mut a = app_with(Some(1.0), true);
-        a.edit(None, |d| d.loops = vec![shapes::new_point([107.35, 104.15], 0)]);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_point([107.35, 104.15], 0)]
+        });
         let r = resolve_point(&a, raw, false);
         assert!(near(r.p, [107.35, 104.15]), "{r:?}");
-        assert!(r.hit.is_some_and(|h| near(h.p, r.p) && h.kind == crate::osnap::Kind::Centre));
+        assert!(r
+            .hit
+            .is_some_and(|h| near(h.p, r.p) && h.kind == crate::osnap::Kind::Centre));
         // the toggles are independent
         a.canvas.snap.snap_on = false;
         assert!(near(resolve_point(&a, raw, false).p, [107.35, 104.15]));
@@ -185,7 +295,12 @@ mod tests {
         assert!(near(resolve_point(&a, raw, false).p, [107.0, 104.0]));
         // Alt, Ctrl, Cmd: the raw point and no marker; the settings are unchanged
         a.canvas.snap.osnap_on = true;
-        for m in [Modifiers::ALT, Modifiers::CTRL, Modifiers::COMMAND, Modifiers::ALT | Modifiers::CTRL] {
+        for m in [
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+            Modifiers::ALT | Modifiers::CTRL,
+        ] {
             let r = resolve_point(&a, raw, Keys::of(m).free());
             assert!(near(r.p, raw) && r.hit.is_none(), "{m:?}");
         }
@@ -210,8 +325,12 @@ mod tests {
             let r = resolve_directional(&a, anchor, raw, false);
             let (dx, dy) = (r.p[0] - anchor[0], r.p[1] - anchor[1]);
             match axis {
-                DragAxis::Horizontal => assert!(dy.abs() < 1e-9 && (r.p[0] - r.p[0].round()).abs() < 1e-9),
-                DragAxis::Vertical => assert!(dx.abs() < 1e-9 && (r.p[1] - r.p[1].round()).abs() < 1e-9),
+                DragAxis::Horizontal => {
+                    assert!(dy.abs() < 1e-9 && (r.p[0] - r.p[0].round()).abs() < 1e-9)
+                }
+                DragAxis::Vertical => {
+                    assert!(dx.abs() < 1e-9 && (r.p[1] - r.p[1].round()).abs() < 1e-9)
+                }
                 DragAxis::Diagonal => assert!((dx - dy).abs() < 1e-9),
                 DragAxis::AntiDiagonal => assert!((dx + dy).abs() < 1e-9),
             }
@@ -223,9 +342,14 @@ mod tests {
         assert!((r.p[1] - anchor[1]).abs() < 1e-9);
         // an object snap point off the line is not claimed
         let mut a = app_with(Some(1.0), true);
-        a.edit(None, |d| d.loops = vec![shapes::new_point([109.9, 101.4], 0)]);
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_point([109.9, 101.4], 0)]
+        });
         let r = resolve_directional(&a, anchor, [109.9, 101.4], false);
-        assert!(r.hit.is_none() && (r.p[1] - anchor[1]).abs() < 1e-9, "{r:?}");
+        assert!(
+            r.hit.is_none() && (r.p[1] - anchor[1]).abs() < 1e-9,
+            "{r:?}"
+        );
     }
 
     // S11
@@ -233,7 +357,10 @@ mod tests {
     fn inch_grids_custom_grids_and_negative_coordinates() {
         let a = app_with(Some(25.4 / 32.0), false);
         let r = resolve_point(&a, [-3.0, 10.0], false);
-        assert!((r.p[0] / (25.4 / 32.0) - (r.p[0] / (25.4 / 32.0)).round()).abs() < 1e-9 && r.p[0] < 0.0);
+        assert!(
+            (r.p[0] / (25.4 / 32.0) - (r.p[0] / (25.4 / 32.0)).round()).abs() < 1e-9
+                && r.p[0] < 0.0
+        );
         let a = app_with(Some(2.5), false);
         assert!(near(resolve_point(&a, [-3.6, 4.0], false).p, [-2.5, 5.0]));
     }
@@ -242,13 +369,40 @@ mod tests {
     fn a_translation_keeps_the_grab_offset() {
         let a = app_with(Some(1.0), false);
         // the corner is at (10.3, 20.6) and was grabbed 5 mm to its right
-        let r = resolve_translation(&a, [10.3, 20.6], [15.3, 20.6], [20.0, 23.9], Keys::default());
+        let r = resolve_translation(
+            &a,
+            [10.3, 20.6],
+            [15.3, 20.6],
+            [20.0, 23.9],
+            Keys::default(),
+        );
         assert!(near(r.p, [15.0, 24.0]), "{r:?}");
-        let r = resolve_translation(&a, [10.3, 20.6], [15.3, 20.6], [20.0, 21.9], Keys::of(Modifiers::SHIFT));
+        let r = resolve_translation(
+            &a,
+            [10.3, 20.6],
+            [15.3, 20.6],
+            [20.0, 21.9],
+            Keys::of(Modifiers::SHIFT),
+        );
         assert!(near(r.p, [15.0, 20.6]), "{r:?}");
-        let r = resolve_translation(&a, [10.3, 20.6], [15.3, 20.6], [20.0, 21.9], Keys::of(Modifiers::SHIFT | Modifiers::ALT));
-        assert!(near(r.p, [15.0, 20.6]) && (r.p[0] - 15.0).abs() < 1e-9, "{r:?}");
-        let r = resolve_translation(&a, [10.3, 20.6], [15.3, 20.6], [20.04, 23.9], Keys::of(Modifiers::CTRL));
+        let r = resolve_translation(
+            &a,
+            [10.3, 20.6],
+            [15.3, 20.6],
+            [20.0, 21.9],
+            Keys::of(Modifiers::SHIFT | Modifiers::ALT),
+        );
+        assert!(
+            near(r.p, [15.0, 20.6]) && (r.p[0] - 15.0).abs() < 1e-9,
+            "{r:?}"
+        );
+        let r = resolve_translation(
+            &a,
+            [10.3, 20.6],
+            [15.3, 20.6],
+            [20.04, 23.9],
+            Keys::of(Modifiers::CTRL),
+        );
         assert!(near(r.p, [15.04, 23.9]), "{r:?}");
     }
 }

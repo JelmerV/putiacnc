@@ -59,28 +59,50 @@ pub struct Manifest {
 impl Manifest {
     /// A manifest for a file made now by this build.
     pub fn now(app_version: &str) -> Manifest {
-        Manifest { app: APP.into(), v: V, created: crate::workspace::now(), app_version: app_version.into() }
+        Manifest {
+            app: APP.into(),
+            v: V,
+            created: crate::workspace::now(),
+            app_version: app_version.into(),
+        }
     }
 
     /// The manifest as JSON.
-    pub fn to_json(&self) -> String { serde_json::to_string_pretty(self).unwrap_or_default() }
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
 
     /// The manifest of a bundle, when it has one that is ours. `Err` says why it is not.
     pub fn parse(text: &str) -> Result<Manifest, String> {
-        let m: Manifest = serde_json::from_str(text).map_err(|e| tr_f("The setup backup has no readable manifest ({e}).", &[("e", &e)]))?;
-        if m.app != APP { return Err(tr("This is not a PutiaCNC setup backup.").into()); }
-        if m.v > V { return Err(tr("This setup backup is from a newer version of PutiaCNC.").into()); }
+        let m: Manifest = serde_json::from_str(text).map_err(|e| {
+            tr_f(
+                "The setup backup has no readable manifest ({e}).",
+                &[("e", &e)],
+            )
+        })?;
+        if m.app != APP {
+            return Err(tr("This is not a PutiaCNC setup backup.").into());
+        }
+        if m.v > V {
+            return Err(tr("This setup backup is from a newer version of PutiaCNC.").into());
+        }
         Ok(m)
     }
 }
 
 /// The files of a setup, by their path inside the file.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Bundle { pub files: BTreeMap<String, String> }
+pub struct Bundle {
+    pub files: BTreeMap<String, String>,
+}
 
 impl Bundle {
     /// An empty bundle.
-    pub fn new() -> Bundle { Bundle { files: BTreeMap::new() } }
+    pub fn new() -> Bundle {
+        Bundle {
+            files: BTreeMap::new(),
+        }
+    }
 
     /// Adds a file (the path is checked against the rules of a setup).
     pub fn put(&mut self, path: &str, text: &str) {
@@ -88,13 +110,19 @@ impl Bundle {
     }
 
     /// The text of a file, when the bundle has it.
-    pub fn get(&self, path: &str) -> Option<&str> { self.files.get(path).map(String::as_str) }
+    pub fn get(&self, path: &str) -> Option<&str> {
+        self.files.get(path).map(String::as_str)
+    }
 
     /// Whether the bundle has a file.
-    pub fn has(&self, path: &str) -> bool { self.files.contains_key(path) }
+    pub fn has(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
 
     /// The manifest, when the bundle has one that is ours.
-    pub fn manifest(&self) -> Option<Manifest> { self.get(MANIFEST).and_then(|t| Manifest::parse(t).ok()) }
+    pub fn manifest(&self) -> Option<Manifest> {
+        self.get(MANIFEST).and_then(|t| Manifest::parse(t).ok())
+    }
 
     /// The files as a zip: deflated, with a fixed date, so the same setup gives the same bytes.
     pub fn to_zip(&self) -> Result<Vec<u8>, String> {
@@ -104,9 +132,12 @@ impl Bundle {
 
     fn encode_zip(&self) -> Result<Vec<u8>, String> {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).last_modified_time(zip::DateTime::default());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .last_modified_time(zip::DateTime::default());
         for (name, text) in &self.files {
-            w.start_file(name.as_str(), opts).map_err(|e| e.to_string())?;
+            w.start_file(name.as_str(), opts)
+                .map_err(|e| e.to_string())?;
             std::io::Write::write_all(&mut w, text.as_bytes()).map_err(|e| e.to_string())?;
         }
         let bytes = w.finish().map_err(|e| e.to_string())?.into_inner();
@@ -118,7 +149,8 @@ impl Bundle {
     /// refused as a whole: nothing is imported.
     pub fn from_zip(bytes: &[u8]) -> Result<Bundle, String> {
         check_archive_size(bytes.len() as u64)?;
-        let not_zip = |e: &dyn std::fmt::Display| tr_f("This is not a setup backup ({e}).", &[("e", &e)]);
+        let not_zip =
+            |e: &dyn std::fmt::Display| tr_f("This is not a setup backup ({e}).", &[("e", &e)]);
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| not_zip(&e))?;
         if zip.len() > MAX_ENTRIES || zip.has_duplicate_names() {
             return Err(not_zip(&"too many entries or duplicate names"));
@@ -130,15 +162,24 @@ impl Bundle {
         for i in 0..zip.len() {
             let file = zip.by_index(i).map_err(|e| not_zip(&e))?;
             let name = file.name().map_err(|e| not_zip(&e))?.to_string();
-            if file.is_dir() || file.is_symlink() || file.unix_mode().is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o100000)) {
+            if file.is_dir()
+                || file.is_symlink()
+                || file
+                    .unix_mode()
+                    .is_some_and(|mode| !matches!(mode & 0o170000, 0 | 0o100000))
+            {
                 return Err(format!("{name}: expected a regular file"));
             }
             check_path(&name, &mut paths)?;
             let limit = MAX_FILE.min(MAX_TOTAL - total);
             let size = file.size();
-            if size > limit { return Err(size_error(&name)); }
+            if size > limit {
+                return Err(size_error(&name));
+            }
             let text = read_limited(file, size, &name)?;
-            if text.len() as u64 != size { return Err(format!("{name}: incorrect entry size")); }
+            if text.len() as u64 != size {
+                return Err(format!("{name}: incorrect entry size"));
+            }
             total += size;
             files.insert(name, text);
         }
@@ -150,27 +191,38 @@ impl Bundle {
     /// Reads an archive with a bound on the actual bytes read, even if the file grows.
     pub fn read_zip(path: &Path) -> Result<Self, String> {
         let meta = at(path, fs::metadata(path))?;
-        if !meta.is_file() { return Err(format!("{}: expected a regular file", path.display())); }
+        if !meta.is_file() {
+            return Err(format!("{}: expected a regular file", path.display()));
+        }
         check_archive_size(meta.len())?;
         let file = at(path, fs::File::open(path))?;
         let mut bytes = Vec::new();
-        file.take(MAX_ARCHIVE + 1).read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        file.take(MAX_ARCHIVE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         Self::from_zip(&bytes)
     }
 
     /// Checks the shared archive rules and parses core configuration components.
     /// The GUI additionally parses settings with its own Settings type.
     pub fn validate(&self) -> Result<(), String> {
-        if self.files.len() > MAX_ENTRIES { return Err(size_error("entry count")); }
+        if self.files.len() > MAX_ENTRIES {
+            return Err(size_error("entry count"));
+        }
         let mut paths = BTreeMap::new();
         let mut total = 0;
         for (name, text) in &self.files {
             check_path(name, &mut paths)?;
             let size = text.len() as u64;
-            if size > MAX_FILE.min(MAX_TOTAL - total) { return Err(size_error(name)); }
+            if size > MAX_FILE.min(MAX_TOTAL - total) {
+                return Err(size_error(name));
+            }
             total += size;
         }
-        Manifest::parse(self.get(MANIFEST).ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?)?;
+        Manifest::parse(
+            self.get(MANIFEST)
+                .ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?,
+        )?;
         if PARTS.iter().all(|part| !self.includes(part)) {
             return Err("The setup backup contains no configuration components.".into());
         }
@@ -184,15 +236,24 @@ impl Bundle {
 
     /// Whether this part is present and will replace the old part.
     pub fn includes(&self, part: &str) -> bool {
-        if part == MACHINES { self.files.keys().any(|name| name.starts_with("machines/")) } else { self.has(part) }
+        if part == MACHINES {
+            self.files.keys().any(|name| name.starts_with("machines/"))
+        } else {
+            self.has(part)
+        }
     }
 
     /// Parses the tool store and checks the IDs the normal loader would otherwise repair.
     pub fn tool_libs(&self) -> Result<Option<crate::toollib::ToolLibs>, String> {
-        let Some(text) = self.get(TOOL_LIBS) else { return Ok(None) };
-        let mut libs = crate::toollib::ToolLibs::parse_json(text).map_err(|e| format!("{TOOL_LIBS}: {e}"))?;
+        let Some(text) = self.get(TOOL_LIBS) else {
+            return Ok(None);
+        };
+        let mut libs =
+            crate::toollib::ToolLibs::parse_json(text).map_err(|e| format!("{TOOL_LIBS}: {e}"))?;
         if libs.v != 1 || !libs.libs.iter().any(|lib| lib.id == libs.cur) {
-            return Err(format!("{TOOL_LIBS}: invalid version or current library reference"));
+            return Err(format!(
+                "{TOOL_LIBS}: invalid version or current library reference"
+            ));
         }
         let mut library_ids = BTreeSet::new();
         for lib in &libs.libs {
@@ -200,8 +261,16 @@ impl Bundle {
                 return Err(format!("{TOOL_LIBS}: missing or duplicate library ID"));
             }
             let mut tool_ids = BTreeSet::new();
-            if lib.tools.is_empty() || lib.tools.iter().any(|tool| tool.id.is_empty() || !tool_ids.insert(&tool.id)) {
-                return Err(format!("{TOOL_LIBS}: no tools, or missing or duplicate tool IDs in {}", lib.name));
+            if lib.tools.is_empty()
+                || lib
+                    .tools
+                    .iter()
+                    .any(|tool| tool.id.is_empty() || !tool_ids.insert(&tool.id))
+            {
+                return Err(format!(
+                    "{TOOL_LIBS}: no tools, or missing or duplicate tool IDs in {}",
+                    lib.name
+                ));
             }
         }
         libs.repair();
@@ -210,16 +279,26 @@ impl Bundle {
 
     /// Parses the remembered workspace layouts.
     pub fn workspaces(&self) -> Result<Option<crate::workspace::Store>, String> {
-        self.get(WORKSPACES).map(|text| parse_json(WORKSPACES, text)).transpose()
+        self.get(WORKSPACES)
+            .map(|text| parse_json(WORKSPACES, text))
+            .transpose()
     }
 
     fn read_installed(&self, config: &Path) -> Result<Self, String> {
         let mut installed = Bundle::new();
         for (name, expected) in &self.files {
-            if name == MANIFEST { continue; }
+            if name == MANIFEST {
+                continue;
+            }
             let path = config.join(name);
-            let actual = read_limited(at(&path, fs::File::open(&path))?, expected.len() as u64, name)?;
-            if actual != *expected { return Err(format!("{name}: restored content differs from the backup")); }
+            let actual = read_limited(
+                at(&path, fs::File::open(&path))?,
+                expected.len() as u64,
+                name,
+            )?;
+            if actual != *expected {
+                return Err(format!("{name}: restored content differs from the backup"));
+            }
             installed.files.insert(name.clone(), actual);
         }
         Ok(installed)
@@ -227,34 +306,55 @@ impl Bundle {
 
     fn validate_machines(&self) -> Result<(), String> {
         use crate::{machines, post::machine as post};
-        let index = self.get(MACHINE_INDEX).map(|text| parse_json::<machines::Index>(MACHINE_INDEX, text)).transpose()?;
+        let index = self
+            .get(MACHINE_INDEX)
+            .map(|text| parse_json::<machines::Index>(MACHINE_INDEX, text))
+            .transpose()?;
         let mut folders = BTreeSet::new();
         for path in self.files.keys() {
-            if let Some((folder, _)) = path.strip_prefix("machines/").and_then(|path| path.split_once('/')) {
+            if let Some((folder, _)) = path
+                .strip_prefix("machines/")
+                .and_then(|path| path.split_once('/'))
+            {
                 folders.insert(folder);
             }
         }
         let mut ids = BTreeSet::new();
         for folder in &folders {
             let label = format!("{MACHINES}/{folder}");
-            let json = self.get(&format!("{label}/{}", machines::MACHINE_JSON))
+            let json = self
+                .get(&format!("{label}/{}", machines::MACHINE_JSON))
                 .ok_or_else(|| format!("{label}: missing {}", machines::MACHINE_JSON))?;
-            let posts = machines::POST_FILES.into_iter().filter_map(|file| {
-                self.get(&format!("{label}/{file}")).map(|text| (file.to_string(), text.to_string()))
-            }).collect();
+            let posts = machines::POST_FILES
+                .into_iter()
+                .filter_map(|file| {
+                    self.get(&format!("{label}/{file}"))
+                        .map(|text| (file.to_string(), text.to_string()))
+                })
+                .collect();
             let (machine, _) = machines::parse_folder(json, folder, &label, posts)?;
             post::for_machine(&machine)?;
-            if let Some(package) = machine.post_package.as_ref().filter(|_| machine.post.as_deref() != Some("local")) {
+            if let Some(package) = machine
+                .post_package
+                .as_ref()
+                .filter(|_| machine.post.as_deref() != Some("local"))
+            {
                 post::load_package(package).map_err(|e| e.to_string())?;
             }
-            if !ids.insert(machine.id.clone()) { return Err(format!("{label}: duplicate machine id {}", machine.id)); }
+            if !ids.insert(machine.id.clone()) {
+                return Err(format!("{label}: duplicate machine id {}", machine.id));
+            }
         }
         if let Some(index) = index {
             let order: BTreeSet<&str> = index.order.iter().map(String::as_str).collect();
-            if index.v != 2 || order.len() != index.order.len() || !order.is_subset(&folders)
+            if index.v != 2
+                || order.len() != index.order.len()
+                || !order.is_subset(&folders)
                 || (!index.def.is_empty() && !ids.contains(&index.def))
             {
-                return Err(format!("{MACHINE_INDEX}: invalid version, folder order or default machine reference"));
+                return Err(format!(
+                    "{MACHINE_INDEX}: invalid version, folder order or default machine reference"
+                ));
             }
         }
         Ok(())
@@ -265,27 +365,45 @@ fn parse_json<T: serde::de::DeserializeOwned>(name: &str, text: &str) -> Result<
     serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))
 }
 
-fn size_error(name: &str) -> String { format!("{name}: setup backup size limit exceeded") }
+fn size_error(name: &str) -> String {
+    format!("{name}: setup backup size limit exceeded")
+}
 
 fn check_archive_size(size: u64) -> Result<(), String> {
-    if size > MAX_ARCHIVE { Err(size_error("archive")) } else { Ok(()) }
+    if size > MAX_ARCHIVE {
+        Err(size_error("archive"))
+    } else {
+        Ok(())
+    }
 }
 
 fn read_limited(input: impl Read, limit: u64, name: &str) -> Result<String, String> {
     let mut bytes = Vec::new();
-    input.take(limit + 1).read_to_end(&mut bytes).map_err(|e| format!("{name}: {e}"))?;
-    if bytes.len() as u64 > limit { return Err(size_error(name)); }
+    input
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{name}: {e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(size_error(name));
+    }
     String::from_utf8(bytes).map_err(|e| format!("{name}: {e}"))
 }
 
 fn check_path(name: &str, paths: &mut BTreeMap<String, String>) -> Result<(), String> {
     setup_path(name).ok_or_else(|| format!("{name}: unexpected setup backup path"))?;
     let mut insert = |path: &str| match paths.entry(path.to_ascii_lowercase()) {
-        std::collections::btree_map::Entry::Vacant(e) => { e.insert(path.to_string()); Ok(()) }
-        std::collections::btree_map::Entry::Occupied(e) if path != name && e.get() == path => Ok(()),
+        std::collections::btree_map::Entry::Vacant(e) => {
+            e.insert(path.to_string());
+            Ok(())
+        }
+        std::collections::btree_map::Entry::Occupied(e) if path != name && e.get() == path => {
+            Ok(())
+        }
         _ => Err(format!("{name}: duplicate path or filename collision")),
     };
-    if let Some((dir, _)) = name.rsplit_once('/') { insert(dir)?; }
+    if let Some((dir, _)) = name.rsplit_once('/') {
+        insert(dir)?;
+    }
     insert(name)
 }
 
@@ -293,22 +411,39 @@ fn check_path(name: &str, paths: &mut BTreeMap<String, String>) -> Result<(), St
 /// machine folders' files. `None` for anything else: a path that could point outside the config folder, a name the app could not
 /// have written, a file the app does not write.
 pub fn setup_path(name: &str) -> Option<String> {
-    if name.is_empty() { return None; }
+    if name.is_empty() {
+        return None;
+    }
     match name {
         MANIFEST | SETTINGS | TOOL_LIBS | WORKSPACES => return Some(name.into()),
         _ => {}
     }
     let rest = name.strip_prefix("machines/")?;
-    if rest == INDEX { return Some(name.into()); }
+    if rest == INDEX {
+        return Some(name.into());
+    }
     let (folder, file) = rest.split_once('/')?;
     let stem = folder.split('.').next()?.to_ascii_uppercase();
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ["COM", "LPT"].iter().any(|prefix| stem.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit()));
-    if folder.is_empty() || folder.len() > 255 || folder.starts_with('.') || folder.ends_with('.')
-        || folder.eq_ignore_ascii_case(INDEX) || reserved
-        || !folder.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
-    { return None; }
-    if file == crate::machines::MACHINE_JSON || crate::machines::POST_FILES.contains(&file) { return Some(name.into()); }
+        || ["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix)
+                .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        });
+    if folder.is_empty()
+        || folder.len() > 255
+        || folder.starts_with('.')
+        || folder.ends_with('.')
+        || folder.eq_ignore_ascii_case(INDEX)
+        || reserved
+        || !folder
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+    {
+        return None;
+    }
+    if file == crate::machines::MACHINE_JSON || crate::machines::POST_FILES.contains(&file) {
+        return Some(name.into());
+    }
     None
 }
 
@@ -319,7 +454,12 @@ pub fn collect(config: &Path) -> Result<Bundle, String> {
 }
 
 /// Saves the in-memory machine list to a snapshot while retaining its current on-disk posts.
-pub fn snapshot_machines(config: &Path, snapshot: &Path, store: &crate::machines::Store, machines: &crate::machines::Machines) -> Result<(), String> {
+pub fn snapshot_machines(
+    config: &Path,
+    snapshot: &Path,
+    store: &crate::machines::Store,
+    machines: &crate::machines::Machines,
+) -> Result<(), String> {
     let bundle = collect_parts(config, false)?;
     for (name, text) in bundle.files {
         stage_file(&snapshot.join(name), text.as_bytes())?;
@@ -337,35 +477,60 @@ fn collect_parts(config: &Path, include_other_parts: bool) -> Result<Bundle, Str
     let mut paths = BTreeMap::new();
     let mut add = |name: &str| -> Result<(), String> {
         let path = config.join(name);
-        let Some(meta) = metadata(&path)? else { return Ok(()) };
-        if !regular(&meta, false) { return Err(format!("{}: expected a regular file", path.display())); }
+        let Some(meta) = metadata(&path)? else {
+            return Ok(());
+        };
+        if !regular(&meta, false) {
+            return Err(format!("{}: expected a regular file", path.display()));
+        }
         check_path(name, &mut paths)?;
         let limit = MAX_FILE.min(MAX_TOTAL - total);
-        if meta.len() > limit || bundle.files.len() >= MAX_ENTRIES - 1 { return Err(size_error(name)); }
-        let text = read_limited(at(&path, fs::File::open(&path))?, limit, &path.display().to_string())?;
+        if meta.len() > limit || bundle.files.len() >= MAX_ENTRIES - 1 {
+            return Err(size_error(name));
+        }
+        let text = read_limited(
+            at(&path, fs::File::open(&path))?,
+            limit,
+            &path.display().to_string(),
+        )?;
         total += text.len() as u64;
         bundle.files.insert(name.to_string(), text);
         Ok(())
     };
     if include_other_parts {
-        for name in [SETTINGS, TOOL_LIBS, WORKSPACES] { add(name)?; }
+        for name in [SETTINGS, TOOL_LIBS, WORKSPACES] {
+            add(name)?;
+        }
     }
     let root = config.join(MACHINES);
     if let Some(meta) = metadata(&root)? {
-        if !regular(&meta, true) { return Err(format!("{}: expected a directory", root.display())); }
+        if !regular(&meta, true) {
+            return Err(format!("{}: expected a directory", root.display()));
+        }
         add(MACHINE_INDEX)?;
         for entry in at(&root, fs::read_dir(&root))? {
             let entry = at(&root, entry)?;
             let path = entry.path();
             let name = entry.file_name();
-            if name.to_string_lossy().starts_with('.') { continue; }
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
             let meta = at(&path, fs::symlink_metadata(&path))?;
             if !regular(&meta, true) && !regular(&meta, false) {
-                return Err(format!("{}: expected a regular file or directory", path.display()));
+                return Err(format!(
+                    "{}: expected a regular file or directory",
+                    path.display()
+                ));
             }
-            if !meta.is_dir() { continue; }
-            let folder = name.to_str().ok_or_else(|| format!("{}: filename is not UTF-8", path.display()))?;
-            for file in std::iter::once(crate::machines::MACHINE_JSON).chain(crate::machines::POST_FILES) {
+            if !meta.is_dir() {
+                continue;
+            }
+            let folder = name
+                .to_str()
+                .ok_or_else(|| format!("{}: filename is not UTF-8", path.display()))?;
+            for file in
+                std::iter::once(crate::machines::MACHINE_JSON).chain(crate::machines::POST_FILES)
+            {
                 add(&format!("{MACHINES}/{folder}/{file}"))?;
             }
         }
@@ -390,9 +555,15 @@ fn regular(meta: &fs::Metadata, directory: bool) -> bool {
     {
         use std::os::windows::fs::MetadataExt;
         // Reparse points include junctions, which are not reported as symlinks.
-        if meta.file_attributes() & 0x400 != 0 { return false; }
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
     }
-    if directory { meta.is_dir() } else { meta.is_file() }
+    if directory {
+        meta.is_dir()
+    } else {
+        meta.is_file()
+    }
 }
 
 fn stage_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -423,7 +594,10 @@ const PREVIOUS: &str = "previous";
 fn restore_lock(config: &Path) -> Result<crate::persist::FileLock, String> {
     let path = config.join(".setup-restore.lock");
     crate::persist::try_lock_file(&path).map_err(|e| {
-        format!("{}: could not lock setup restoration ({e}). Close any other restore and try again.", path.display())
+        format!(
+            "{}: could not lock setup restoration ({e}). Close any other restore and try again.",
+            path.display()
+        )
     })
 }
 
@@ -434,7 +608,9 @@ fn rename(from: &Path, to: &Path) -> Result<(), String> {
 fn unused_path(config: &Path, base: &str) -> Result<PathBuf, String> {
     for n in 1.. {
         let path = config.join(format!("{base}-{n}"));
-        if metadata(&path)?.is_none() { return Ok(path); }
+        if metadata(&path)?.is_none() {
+            return Ok(path);
+        }
     }
     unreachable!()
 }
@@ -443,9 +619,12 @@ fn rollback(config: &Path, journal: &Path) -> Result<(), String> {
     let plan = journal.join(PLAN);
     if metadata(&plan)?.is_some() {
         let parts: Vec<String> = parse_json(PLAN, &at(&plan, fs::read_to_string(&plan))?)?;
-        if parts.is_empty() || parts.iter().any(|name| !PARTS.contains(&name.as_str()))
+        if parts.is_empty()
+            || parts.iter().any(|name| !PARTS.contains(&name.as_str()))
             || parts.iter().collect::<BTreeSet<_>>().len() != parts.len()
-        { return Err("Invalid setup restore plan.".into()); }
+        {
+            return Err("Invalid setup restore plan.".into());
+        }
         for name in parts.iter().rev() {
             let staged = journal.join(STAGED).join(name);
             let previous = journal.join(PREVIOUS).join(name);
@@ -455,7 +634,12 @@ fn rollback(config: &Path, journal: &Path) -> Result<(), String> {
                 rename(&active, &staged)?;
             }
             if metadata(&previous)?.is_some() {
-                if metadata(&active)?.is_some() { return Err(format!("{} was changed during restoration", active.display())); }
+                if metadata(&active)?.is_some() {
+                    return Err(format!(
+                        "{} was changed during restoration",
+                        active.display()
+                    ));
+                }
                 rename(&previous, &active)?;
             }
         }
@@ -465,7 +649,11 @@ fn rollback(config: &Path, journal: &Path) -> Result<(), String> {
 
 fn finish_rollback(config: &Path, journal: &Path, interrupted: bool) -> Result<PathBuf, String> {
     // Move the marker away before cleanup. Interruption during deletion must not replay rollback.
-    let base = if interrupted { "setup-recovered" } else { ".setup-restore-discarded" };
+    let base = if interrupted {
+        "setup-recovered"
+    } else {
+        ".setup-restore-discarded"
+    };
     let finished = unused_path(config, base)?;
     rename(journal, &finished)?;
     if interrupted {
@@ -485,11 +673,19 @@ fn recovery_error(journal: &Path, error: &str) -> String {
 /// The returned location retains the captured in-memory values.
 pub fn recover(config: &Path) -> Result<Option<PathBuf>, String> {
     let journal = config.join(JOURNAL);
-    if metadata(&journal)?.is_none() { return Ok(None); }
+    if metadata(&journal)?.is_none() {
+        return Ok(None);
+    }
     let _lock = restore_lock(config)?;
-    let Some(meta) = metadata(&journal)? else { return Ok(None) };
-    if !regular(&meta, true) { return Err(recovery_error(&journal, "expected a recovery directory")); }
-    rollback(config, &journal).and_then(|()| finish_rollback(config, &journal, true)).map(Some)
+    let Some(meta) = metadata(&journal)? else {
+        return Ok(None);
+    };
+    if !regular(&meta, true) {
+        return Err(recovery_error(&journal, "expected a recovery directory"));
+    }
+    rollback(config, &journal)
+        .and_then(|()| finish_rollback(config, &journal, true))
+        .map(Some)
         .map_err(|e| recovery_error(&journal, &e))
 }
 
@@ -519,7 +715,10 @@ pub fn restore_and_load<T>(
     at(config, fs::create_dir_all(config))?;
     let _lock = restore_lock(config)?;
     ensure_ready(config)?;
-    let parts: Vec<_> = PARTS.into_iter().filter(|name| bundle.includes(name)).collect();
+    let parts: Vec<_> = PARTS
+        .into_iter()
+        .filter(|name| bundle.includes(name))
+        .collect();
     for &name in &parts {
         let path = config.join(name);
         if metadata(&path)?.is_some_and(|meta| !regular(&meta, name == MACHINES)) {
@@ -534,38 +733,60 @@ pub fn restore_and_load<T>(
         at(&previous, fs::create_dir(&previous))?;
         let mut restored = Restore::default();
         for (name, text) in &bundle.files {
-            if name == MANIFEST { continue; }
+            if name == MANIFEST {
+                continue;
+            }
             let path = staged.join(name);
             stage_file(&path, text.as_bytes())?;
-            restored.written.push(config.join(name).display().to_string());
+            restored
+                .written
+                .push(config.join(name).display().to_string());
         }
         let unsaved = journal.join("unsaved");
         at(&unsaved, fs::create_dir(&unsaved))?;
         preserve(&unsaved)?;
         let plan = journal.join(PLAN);
-        at(&plan, crate::persist::write_atomic(&plan, &serde_json::to_vec(&parts).map_err(|e| e.to_string())?))?;
-        let retained = unused_path(config, &format!("setup-replaced-{}", crate::workspace::now()))?;
+        at(
+            &plan,
+            crate::persist::write_atomic(
+                &plan,
+                &serde_json::to_vec(&parts).map_err(|e| e.to_string())?,
+            ),
+        )?;
+        let retained = unused_path(
+            config,
+            &format!("setup-replaced-{}", crate::workspace::now()),
+        )?;
         for name in parts {
             let active = config.join(name);
             if metadata(&active)?.is_some() {
                 rename(&active, &previous.join(name))?;
-                restored.kept.push(retained.join(PREVIOUS).join(name).display().to_string());
+                restored
+                    .kept
+                    .push(retained.join(PREVIOUS).join(name).display().to_string());
             }
             rename(&staged.join(name), &active)?;
         }
         let installed = bundle.read_installed(config)?;
         let loaded = load(config, &installed)?;
         if at(&unsaved, fs::read_dir(&unsaved))?.next().is_some() {
-            restored.kept.push(retained.join("unsaved").display().to_string());
+            restored
+                .kept
+                .push(retained.join("unsaved").display().to_string());
         }
         rename(&journal, &retained)?;
-        if restored.kept.is_empty() { let _ = fs::remove_dir_all(retained); }
-        else { restored.recovery_dir = Some(retained); }
+        if restored.kept.is_empty() {
+            let _ = fs::remove_dir_all(retained);
+        } else {
+            restored.recovery_dir = Some(retained);
+        }
         Ok((restored, loaded))
     })();
     match result {
         Ok(value) => Ok(value),
-        Err(error) => match rollback(config, &journal).and_then(|()| finish_rollback(config, &journal, false)) {
+        Err(error) => match rollback(config, &journal)
+            .and_then(|()| finish_rollback(config, &journal, false))
+        {
             Ok(_) => Err(error),
             Err(rollback) => Err(format!("{error}. {}", recovery_error(&journal, &rollback))),
         },
@@ -588,15 +809,28 @@ mod tests {
         b.put(MANIFEST, &Manifest::now("0.8.0").to_json());
         b.put(SETTINGS, r#"{"update_check":true}"#);
         b.put(TOOL_LIBS, &crate::toollib::ToolLibs::default().to_json());
-        b.put("machines/index.json", r#"{"v":2,"def":"m1","order":["shop"]}"#);
-        b.put("machines/shop/machine.json", &crate::machines::machine_json(&crate::model::Machine { id: "m1".into(), name: "Shop".into(), ..Default::default() }));
+        b.put(
+            "machines/index.json",
+            r#"{"v":2,"def":"m1","order":["shop"]}"#,
+        );
+        b.put(
+            "machines/shop/machine.json",
+            &crate::machines::machine_json(&crate::model::Machine {
+                id: "m1".into(),
+                name: "Shop".into(),
+                ..Default::default()
+            }),
+        );
         b
     }
 
     #[test]
     fn rejects_special_machine_folder_names() {
         for name in [".", "..", ".deleted", "CON", "LPT1.foo", "shop."] {
-            assert!(setup_path(&format!("machines/{name}/machine.json")).is_none(), "{name}");
+            assert!(
+                setup_path(&format!("machines/{name}/machine.json")).is_none(),
+                "{name}"
+            );
         }
     }
 
@@ -613,7 +847,9 @@ mod tests {
     #[test]
     fn export_refuses_too_many_entries() {
         let mut b = bundle();
-        for i in 0..MAX_ENTRIES { b.put(&format!("machines/m{i}/machine.json"), "{}"); }
+        for i in 0..MAX_ENTRIES {
+            b.put(&format!("machines/m{i}/machine.json"), "{}");
+        }
         assert!(b.to_zip().is_err());
     }
 
@@ -623,30 +859,68 @@ mod tests {
         let zip = b.to_zip().unwrap();
         let back = Bundle::from_zip(&zip).unwrap();
         assert_eq!(back.files, b.files);
-        assert_eq!(back.to_zip().unwrap(), zip, "the same bundle gives the same bytes");
+        assert_eq!(
+            back.to_zip().unwrap(),
+            zip,
+            "the same bundle gives the same bytes"
+        );
         assert_eq!(back.manifest().unwrap().app, APP);
         assert_eq!(back.manifest().unwrap().v, V);
     }
 
     #[test]
     fn a_path_outside_the_config_folder_is_refused() {
-        for name in ["../evil", "/etc/passwd", "a\\..\\b", "C:/evil", "machines/../../evil", "machines/shop/../../../evil"] {
-            assert!(setup_path(name).is_none(), "{name} must not be a path of a setup");
+        for name in [
+            "../evil",
+            "/etc/passwd",
+            "a\\..\\b",
+            "C:/evil",
+            "machines/../../evil",
+            "machines/shop/../../../evil",
+        ] {
+            assert!(
+                setup_path(name).is_none(),
+                "{name} must not be a path of a setup"
+            );
         }
         // the whole file is refused, not just the one entry
         let mut b = bundle();
         b.files.insert("../evil".into(), "x".into());
         let zip = b.encode_zip().unwrap();
-        assert!(Bundle::from_zip(&zip).is_err(), "a file with a path outside the config folder is refused as a whole");
+        assert!(
+            Bundle::from_zip(&zip).is_err(),
+            "a file with a path outside the config folder is refused as a whole"
+        );
     }
 
     #[test]
     fn an_unknown_name_is_refused() {
-        for name in ["notes.txt", "machines/shop/other.toml", "machines/shop/machine.json.bak", "settings2.json", "machines//machine.json"] {
-            assert!(setup_path(name).is_none(), "{name} must not be a path of a setup");
+        for name in [
+            "notes.txt",
+            "machines/shop/other.toml",
+            "machines/shop/machine.json.bak",
+            "settings2.json",
+            "machines//machine.json",
+        ] {
+            assert!(
+                setup_path(name).is_none(),
+                "{name} must not be a path of a setup"
+            );
         }
-        for name in [MANIFEST, SETTINGS, TOOL_LIBS, WORKSPACES, "machines/index.json", "machines/shop/machine.json", "machines/shop/post.toml", "machines/shop/post.rhai"] {
-            assert!(setup_path(name).is_some(), "{name} must be a path of a setup");
+        for name in [
+            MANIFEST,
+            SETTINGS,
+            TOOL_LIBS,
+            WORKSPACES,
+            "machines/index.json",
+            "machines/shop/machine.json",
+            "machines/shop/post.toml",
+            "machines/shop/post.rhai",
+        ] {
+            assert!(
+                setup_path(name).is_some(),
+                "{name} must be a path of a setup"
+            );
         }
     }
 
@@ -659,11 +933,17 @@ mod tests {
         assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err());
         // another app's file
         let mut b = Bundle::new();
-        b.put(MANIFEST, r#"{"app":"something-else","v":1,"created":0,"app_version":"0.8.0"}"#);
+        b.put(
+            MANIFEST,
+            r#"{"app":"something-else","v":1,"created":0,"app_version":"0.8.0"}"#,
+        );
         assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err());
         // a newer version
         let mut b = Bundle::new();
-        b.put(MANIFEST, r#"{"app":"putiacnc-setup","v":99,"created":0,"app_version":"9.9.9"}"#);
+        b.put(
+            MANIFEST,
+            r#"{"app":"putiacnc-setup","v":99,"created":0,"app_version":"9.9.9"}"#,
+        );
         assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err());
     }
 
@@ -671,7 +951,9 @@ mod tests {
     fn too_many_entries_are_refused() {
         let mut b = Bundle::new();
         b.put(MANIFEST, &Manifest::now("0.8.0").to_json());
-        for i in 0..(MAX_ENTRIES + 5) { b.put(&format!("machines/m{i}/machine.json"), "{}"); }
+        for i in 0..(MAX_ENTRIES + 5) {
+            b.put(&format!("machines/m{i}/machine.json"), "{}");
+        }
         assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err());
     }
 
@@ -695,8 +977,18 @@ mod tests {
 
         let b = collect(&dir).unwrap();
         assert!(b.has(SETTINGS) && b.has(TOOL_LIBS) && b.has(WORKSPACES));
-        assert!(b.has("machines/index.json") && b.has("machines/shop/machine.json") && b.has("machines/shop/post.toml"));
-        assert!(!b.files.keys().any(|k| k.contains("recovery") || k.contains("crash") || k.contains(".deleted")), "{:?}", b.files.keys());
+        assert!(
+            b.has("machines/index.json")
+                && b.has("machines/shop/machine.json")
+                && b.has("machines/shop/post.toml")
+        );
+        assert!(
+            !b.files
+                .keys()
+                .any(|k| k.contains("recovery") || k.contains("crash") || k.contains(".deleted")),
+            "{:?}",
+            b.files.keys()
+        );
         assert_eq!(b.files.len(), 6);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -711,15 +1003,33 @@ mod tests {
         let b = bundle();
         let r = restore(&b, &dir).unwrap();
         assert!(r.written.iter().any(|p| p.ends_with("settings.json")));
-        assert_eq!(std::fs::read_to_string(dir.join(SETTINGS)).unwrap(), r#"{"update_check":true}"#);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            r#"{"update_check":true}"#
+        );
         // the old settings are still there, next to the new ones
-        let aside = r.kept.iter().find(|p| p.ends_with(SETTINGS)).expect("the old settings are kept aside");
+        let aside = r
+            .kept
+            .iter()
+            .find(|p| p.ends_with(SETTINGS))
+            .expect("the old settings are kept aside");
         assert_eq!(std::fs::read_to_string(aside).unwrap(), r#"{"old":true}"#);
         // the old machine folder is kept as a whole
-        assert!(r.kept.iter().any(|p| p.contains("setup-replaced-") && p.ends_with(MACHINES)), "{:?}", r.kept);
+        assert!(
+            r.kept
+                .iter()
+                .any(|p| p.contains("setup-replaced-") && p.ends_with(MACHINES)),
+            "{:?}",
+            r.kept
+        );
         assert!(dir.join("machines/shop/machine.json").is_file());
         // nothing is deleted
-        let kept = std::fs::read_to_string(r.recovery_dir.unwrap().join("previous/machines/old/machine.json")).unwrap();
+        let kept = std::fs::read_to_string(
+            r.recovery_dir
+                .unwrap()
+                .join("previous/machines/old/machine.json"),
+        )
+        .unwrap();
         assert_eq!(kept, r#"{"id":"old"}"#);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -728,7 +1038,11 @@ mod tests {
     fn a_restore_into_an_empty_folder_works() {
         let dir = temp("empty");
         let r = restore(&bundle(), &dir).unwrap();
-        assert!(r.kept.is_empty(), "nothing was there to keep aside: {:?}", r.kept);
+        assert!(
+            r.kept.is_empty(),
+            "nothing was there to keep aside: {:?}",
+            r.kept
+        );
         assert!(dir.join(SETTINGS).is_file() && dir.join("machines/shop/machine.json").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -739,13 +1053,27 @@ mod tests {
         std::fs::write(dir.join(SETTINGS), "keep me").unwrap();
         let mut b = Bundle::new();
         b.put(SETTINGS, "new");
-        assert!(restore(&b, &dir).is_err(), "a bundle without a manifest is refused");
-        assert_eq!(std::fs::read_to_string(dir.join(SETTINGS)).unwrap(), "keep me", "nothing was written");
+        assert!(
+            restore(&b, &dir).is_err(),
+            "a bundle without a manifest is refused"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "keep me",
+            "nothing was written"
+        );
         let mut b = Bundle::new();
         b.put(MANIFEST, &Manifest::now("0.8.0").to_json());
         b.put("../evil", "x");
-        assert!(restore(&b, &dir).is_err(), "a bundle with a bad path is refused");
-        assert_eq!(std::fs::read_to_string(dir.join(SETTINGS)).unwrap(), "keep me", "nothing was written");
+        assert!(
+            restore(&b, &dir).is_err(),
+            "a bundle with a bad path is refused"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "keep me",
+            "nothing was written"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -754,7 +1082,10 @@ mod tests {
         for (name, value) in [
             (SETTINGS, "[]"),
             (TOOL_LIBS, r#"{"app":"other"}"#),
-            (TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"missing","libs":[]}"#),
+            (
+                TOOL_LIBS,
+                r#"{"app":"putia-cnc-toollibs","v":1,"cur":"missing","libs":[]}"#,
+            ),
             (WORKSPACES, r#"{"projects":false}"#),
             (MACHINE_INDEX, r#"{"v":2,"order":["missing"]}"#),
             ("machines/shop/machine.json", "{"),
@@ -764,7 +1095,10 @@ mod tests {
             let mut candidate = bundle();
             candidate.put(name, value);
             assert!(candidate.to_zip().is_err(), "{name}");
-            assert!(Bundle::from_zip(&candidate.encode_zip().unwrap()).is_err(), "{name}");
+            assert!(
+                Bundle::from_zip(&candidate.encode_zip().unwrap()).is_err(),
+                "{name}"
+            );
         }
     }
 
@@ -772,11 +1106,19 @@ mod tests {
     fn refuses_zip_entries_that_collide_or_are_not_regular_files() {
         use std::io::Write;
         let opts = zip::write::SimpleFileOptions::default();
-        for name in ["./settings.json", "machines/./machine.json", "machines/SHOP/post.toml", "machines/index.json/machine.json"] {
+        for name in [
+            "./settings.json",
+            "machines/./machine.json",
+            "machines/SHOP/post.toml",
+            "machines/index.json/machine.json",
+        ] {
             let mut b = bundle();
             b.put(name, "{}");
             assert!(b.to_zip().is_err(), "{name}");
-            assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err(), "{name}");
+            assert!(
+                Bundle::from_zip(&b.encode_zip().unwrap()).is_err(),
+                "{name}"
+            );
         }
         let mut b = bundle();
         b.put("settings.jsox", "{}");
@@ -790,12 +1132,17 @@ mod tests {
 
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         zip.add_directory("../unexpected/", opts).unwrap();
-        assert!(Bundle::from_zip(&zip.finish().unwrap().into_inner()).unwrap_err().contains("regular file"));
+        assert!(Bundle::from_zip(&zip.finish().unwrap().into_inner())
+            .unwrap_err()
+            .contains("regular file"));
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         zip.add_symlink(SETTINGS, "target", opts).unwrap();
         zip.start_file(MANIFEST, opts).unwrap();
-        zip.write_all(Manifest::now("0.8.0").to_json().as_bytes()).unwrap();
-        assert!(Bundle::from_zip(&zip.finish().unwrap().into_inner()).unwrap_err().contains("regular file"));
+        zip.write_all(Manifest::now("0.8.0").to_json().as_bytes())
+            .unwrap();
+        assert!(Bundle::from_zip(&zip.finish().unwrap().into_inner())
+            .unwrap_err()
+            .contains("regular file"));
     }
 
     #[test]
@@ -814,8 +1161,12 @@ mod tests {
             b.put(&format!("machines/extra-{n}/machine.json"), &padding);
         }
         assert!(b.to_zip().unwrap_err().contains("size limit"));
-        assert!(Bundle::from_zip(&b.encode_zip().unwrap()).unwrap_err().contains("size limit"));
-        assert!(Bundle::from_zip(&vec![0; MAX_ARCHIVE as usize + 1]).unwrap_err().contains("size limit"));
+        assert!(Bundle::from_zip(&b.encode_zip().unwrap())
+            .unwrap_err()
+            .contains("size limit"));
+        assert!(Bundle::from_zip(&vec![0; MAX_ARCHIVE as usize + 1])
+            .unwrap_err()
+            .contains("size limit"));
     }
 
     #[test]
@@ -835,14 +1186,26 @@ mod tests {
         let dir = temp("snapshot-failure");
         fs::write(dir.join(SETTINGS), "old settings").unwrap();
         fs::write(dir.join(TOOL_LIBS), "old libraries").unwrap();
-        let error = restore_and_load(&bundle(), &dir, |snapshot| {
-            fs::create_dir(snapshot.join(TOOL_LIBS)).unwrap();
-            stage_file(&snapshot.join(SETTINGS), b"unsaved settings")?;
-            stage_file(&snapshot.join(TOOL_LIBS), b"unsaved libraries")
-        }, |_, _| -> Result<(), String> { panic!("the snapshot failed") }).unwrap_err();
+        let error = restore_and_load(
+            &bundle(),
+            &dir,
+            |snapshot| {
+                fs::create_dir(snapshot.join(TOOL_LIBS)).unwrap();
+                stage_file(&snapshot.join(SETTINGS), b"unsaved settings")?;
+                stage_file(&snapshot.join(TOOL_LIBS), b"unsaved libraries")
+            },
+            |_, _| -> Result<(), String> { panic!("the snapshot failed") },
+        )
+        .unwrap_err();
         assert!(error.contains(TOOL_LIBS));
-        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "old settings");
-        assert_eq!(fs::read_to_string(dir.join(TOOL_LIBS)).unwrap(), "old libraries");
+        assert_eq!(
+            fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "old settings"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(TOOL_LIBS)).unwrap(),
+            "old libraries"
+        );
         assert!(!dir.join(JOURNAL).exists());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -854,14 +1217,29 @@ mod tests {
         fs::create_dir(dir.join(MACHINES)).unwrap();
         fs::write(dir.join(MACHINES).join("other"), "original machine file").unwrap();
         let b = bundle();
-        let error = restore_and_load(&b, &dir, |_| Ok(()), |path, _| {
-            assert_eq!(fs::read_to_string(path.join(SETTINGS)).unwrap(), b.get(SETTINGS).unwrap());
-            assert!(path.join(TOOL_LIBS).is_file());
-            Err::<(), _>("could not load restored setup".into())
-        }).unwrap_err();
+        let error = restore_and_load(
+            &b,
+            &dir,
+            |_| Ok(()),
+            |path, _| {
+                assert_eq!(
+                    fs::read_to_string(path.join(SETTINGS)).unwrap(),
+                    b.get(SETTINGS).unwrap()
+                );
+                assert!(path.join(TOOL_LIBS).is_file());
+                Err::<(), _>("could not load restored setup".into())
+            },
+        )
+        .unwrap_err();
         assert_eq!(error, "could not load restored setup");
-        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "old settings");
-        assert_eq!(fs::read_to_string(dir.join(MACHINES).join("other")).unwrap(), "original machine file");
+        assert_eq!(
+            fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "old settings"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(MACHINES).join("other")).unwrap(),
+            "original machine file"
+        );
         assert!(!dir.join(TOOL_LIBS).exists());
         assert!(recover(&dir).unwrap().is_none());
         fs::remove_dir_all(dir).unwrap();
@@ -875,10 +1253,18 @@ mod tests {
         let previous = journal.join(PREVIOUS);
         fs::create_dir_all(&stage).unwrap();
         fs::create_dir_all(&previous).unwrap();
-        fs::write(journal.join(PLAN), serde_json::to_vec(&[SETTINGS, TOOL_LIBS, WORKSPACES, MACHINES]).unwrap()).unwrap();
+        fs::write(
+            journal.join(PLAN),
+            serde_json::to_vec(&[SETTINGS, TOOL_LIBS, WORKSPACES, MACHINES]).unwrap(),
+        )
+        .unwrap();
         fs::write(previous.join(SETTINGS), "old settings").unwrap();
         fs::write(dir.join(SETTINGS), "installed settings").unwrap();
-        fs::write(dir.join(TOOL_LIBS), "installed libraries with no predecessor").unwrap();
+        fs::write(
+            dir.join(TOOL_LIBS),
+            "installed libraries with no predecessor",
+        )
+        .unwrap();
         fs::write(previous.join(WORKSPACES), "old workspaces").unwrap();
         fs::write(stage.join(WORKSPACES), "staged workspaces").unwrap();
         fs::create_dir(stage.join(MACHINES)).unwrap();
@@ -886,8 +1272,14 @@ mod tests {
 
         assert!(recover(&dir).unwrap().is_some());
         assert!(recover(&dir).unwrap().is_none());
-        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "old settings");
-        assert_eq!(fs::read_to_string(dir.join(WORKSPACES)).unwrap(), "old workspaces");
+        assert_eq!(
+            fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "old settings"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(WORKSPACES)).unwrap(),
+            "old workspaces"
+        );
         assert!(!dir.join(TOOL_LIBS).exists());
         assert!(dir.join(MACHINES).is_dir());
         fs::remove_dir_all(dir).unwrap();
@@ -905,7 +1297,10 @@ mod tests {
         fs::write(dir.join(SETTINGS), "conflicting write").unwrap();
         let error = recover(&dir).unwrap_err();
         assert!(error.contains(JOURNAL) && error.contains("restart"));
-        assert_eq!(fs::read_to_string(journal.join(PREVIOUS).join(SETTINGS)).unwrap(), "previous");
+        assert_eq!(
+            fs::read_to_string(journal.join(PREVIOUS).join(SETTINGS)).unwrap(),
+            "previous"
+        );
 
         fs::remove_file(dir.join(SETTINGS)).unwrap();
         assert!(recover(&dir).unwrap().is_some());
@@ -923,7 +1318,10 @@ mod tests {
         b.put(SETTINGS, "{}");
         restore(&b, &dir).unwrap();
         assert!(dir.join(TOOL_LIBS).is_dir());
-        assert_eq!(fs::read_to_string(dir.join(MACHINES)).unwrap(), "leave it alone");
+        assert_eq!(
+            fs::read_to_string(dir.join(MACHINES)).unwrap(),
+            "leave it alone"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -954,7 +1352,10 @@ mod tests {
 
         let err = restore(&bundle(), &dir).unwrap_err();
         assert!(err.contains("could not lock setup restoration"), "{err}");
-        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "live settings");
+        assert_eq!(
+            fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "live settings"
+        );
 
         let journal = dir.join(JOURNAL);
         fs::create_dir_all(journal.join(STAGED)).unwrap();
@@ -964,11 +1365,17 @@ mod tests {
 
         let err = recover(&dir).unwrap_err();
         assert!(err.contains("could not lock setup restoration"), "{err}");
-        assert!(journal.is_dir(), "locked recovery must leave the journal intact");
+        assert!(
+            journal.is_dir(),
+            "locked recovery must leave the journal intact"
+        );
 
         drop(guard);
         assert!(recover(&dir).unwrap().is_some());
-        assert_eq!(fs::read_to_string(dir.join(SETTINGS)).unwrap(), "recovered settings");
+        assert_eq!(
+            fs::read_to_string(dir.join(SETTINGS)).unwrap(),
+            "recovered settings"
+        );
         assert!(restore(&bundle(), &dir).is_ok());
         fs::remove_dir_all(dir).unwrap();
     }

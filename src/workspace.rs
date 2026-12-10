@@ -13,10 +13,28 @@ const FILE: &str = "workspaces.json";
 /// What is shown on the drawing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Shown { pub toolpath: bool, pub rapids: bool, pub machine_area: bool, pub rulers: bool, pub axes: bool, pub badges: bool, pub clamps: bool }
+pub struct Shown {
+    pub toolpath: bool,
+    pub rapids: bool,
+    pub machine_area: bool,
+    pub rulers: bool,
+    pub axes: bool,
+    pub badges: bool,
+    pub clamps: bool,
+}
 
 impl Default for Shown {
-    fn default() -> Self { Shown { toolpath: true, rapids: false, machine_area: true, rulers: true, axes: false, badges: true, clamps: true } }
+    fn default() -> Self {
+        Shown {
+            toolpath: true,
+            rapids: false,
+            machine_area: true,
+            rulers: true,
+            axes: false,
+            badges: true,
+            clamps: true,
+        }
+    }
 }
 
 /// One project's window arrangement.
@@ -41,52 +59,100 @@ pub struct Workspace {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Entry { at: u64, ws: Workspace }
+struct Entry {
+    at: u64,
+    ws: Workspace,
+}
 
 /// Every remembered project, by its path.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Store { projects: BTreeMap<String, Entry> }
+pub struct Store {
+    projects: BTreeMap<String, Entry>,
+}
 
 /// The key of a project: its full path, so the same file opened by another relative path is the same project.
 pub fn key(path: &str) -> String {
-    std::fs::canonicalize(path).map(|p| p.display().to_string()).unwrap_or_else(|_| path.to_string())
+    std::fs::canonicalize(path)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| path.to_string())
 }
 
 impl Store {
     /// The remembered workspaces in `dir` (none when the file is missing or unreadable: a damaged file never stops a project opening).
     pub fn load(dir: &Path) -> Store {
-        std::fs::read_to_string(dir.join(FILE)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(dir.join(FILE))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
     }
     pub fn save(&self, dir: &Path) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(dir)?;
         let p = dir.join(FILE);
-        crate::persist::write_atomic(&p, serde_json::to_string_pretty(self).unwrap_or_default().as_bytes())?;
+        crate::persist::write_atomic(
+            &p,
+            serde_json::to_string_pretty(self)
+                .unwrap_or_default()
+                .as_bytes(),
+        )?;
         Ok(p)
     }
     /// Remembers `ws` for the project at `path` (at time `now`, seconds), forgetting the projects used longest ago beyond `KEEP`.
     pub fn remember(&mut self, path: &str, ws: Workspace, now: u64) {
-        if path.trim().is_empty() { return; }
+        if path.trim().is_empty() {
+            return;
+        }
         self.projects.insert(key(path), Entry { at: now, ws });
         while self.projects.len() > KEEP {
-            let Some(oldest) = self.projects.iter().min_by_key(|(_, e)| e.at).map(|(k, _)| k.clone()) else { break };
+            let Some(oldest) = self
+                .projects
+                .iter()
+                .min_by_key(|(_, e)| e.at)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
             self.projects.remove(&oldest);
         }
     }
     /// The workspace remembered for the project at `path`.
-    pub fn recall(&self, path: &str) -> Option<&Workspace> { self.projects.get(&key(path)).map(|e| &e.ws) }
-    pub fn len(&self) -> usize { self.projects.len() }
-    pub fn is_empty(&self) -> bool { self.projects.is_empty() }
+    pub fn recall(&self, path: &str) -> Option<&Workspace> {
+        self.projects.get(&key(path)).map(|e| &e.ws)
+    }
+    pub fn len(&self) -> usize {
+        self.projects.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.projects.is_empty()
+    }
 }
 
 /// Seconds since 1970, for `remember`.
-pub fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn ws(scale: f32) -> Workspace {
-        Workspace { scale, offset: [12.0, -40.0], step: "operations".into(), ops_split: true, split_vertical: true, collapsed: vec![3, 5], shown: Shown { rapids: true, rulers: false, ..Default::default() }, sidebar_collapsed: vec!["stock".into()], export_tab: "gcode".into() }
+        Workspace {
+            scale,
+            offset: [12.0, -40.0],
+            step: "operations".into(),
+            ops_split: true,
+            split_vertical: true,
+            collapsed: vec![3, 5],
+            shown: Shown {
+                rapids: true,
+                rulers: false,
+                ..Default::default()
+            },
+            sidebar_collapsed: vec!["stock".into()],
+            export_tab: "gcode".into(),
+        }
     }
 
     #[test]
@@ -97,7 +163,11 @@ mod tests {
         let mut s = Store::default();
         s.remember("/projects/sign.json", ws(3.5), 100);
         s.remember("", ws(9.0), 100);
-        assert_eq!(s.len(), 1, "an unsaved project has no path to remember it by");
+        assert_eq!(
+            s.len(),
+            1,
+            "an unsaved project has no path to remember it by"
+        );
         s.save(&dir).unwrap();
         let back = Store::load(&dir);
         assert_eq!(back.recall("/projects/sign.json"), Some(&ws(3.5)));
@@ -110,7 +180,9 @@ mod tests {
     #[test]
     fn only_the_projects_used_last_are_kept() {
         let mut s = Store::default();
-        for i in 0..(KEEP as u64 + 5) { s.remember(&format!("/p/{i}.json"), ws(i as f32), i); }
+        for i in 0..(KEEP as u64 + 5) {
+            s.remember(&format!("/p/{i}.json"), ws(i as f32), i);
+        }
         assert_eq!(s.len(), KEEP);
         assert!(s.recall("/p/0.json").is_none() && s.recall("/p/4.json").is_none());
         assert!(s.recall("/p/5.json").is_some());
@@ -126,8 +198,13 @@ mod tests {
         assert_eq!(w.scale, 2.0);
         assert!(w.shown.toolpath && !w.shown.rapids);
         // a workspace from before the steps is not converted: its view and right tab are dropped and it opens in Design
-        let w: Workspace = serde_json::from_str(r#"{"scale": 2.0, "view": "preview", "right_tab": "gcode"}"#).unwrap();
-        assert_eq!(crate::workflow::Step::parse(&w.step), crate::workflow::Step::Design);
+        let w: Workspace =
+            serde_json::from_str(r#"{"scale": 2.0, "view": "preview", "right_tab": "gcode"}"#)
+                .unwrap();
+        assert_eq!(
+            crate::workflow::Step::parse(&w.step),
+            crate::workflow::Step::Design
+        );
         assert!(w.export_tab.is_empty() && !w.ops_split);
     }
 }

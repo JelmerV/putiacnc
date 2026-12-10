@@ -12,7 +12,17 @@ use std::collections::BTreeSet;
 fn mixed_tip<T>(d: &ProjectData, s: &Shared<T>, show: impl Fn(&T) -> String) -> String {
     match s {
         Shared::Same(v) => show(v),
-        Shared::Mixed(v) => v.iter().map(|(id, x)| format!("{}: {}", objects::operation_name_of(d, *id).unwrap_or_default(), show(x))).collect::<Vec<_>>().join("\n"),
+        Shared::Mixed(v) => v
+            .iter()
+            .map(|(id, x)| {
+                format!(
+                    "{}: {}",
+                    objects::operation_name_of(d, *id).unwrap_or_default(),
+                    show(x)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 
@@ -26,10 +36,14 @@ fn mixed_button(ui: &mut Ui, width: f32, tip: &str) -> bool {
 /// The card. `ids` are the selected operations; `changed` is set when a setting changed.
 pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, changed: &mut bool) {
     op_sel.retain(|id| d.ops.iter().any(|o| o.id == *id));
-    if op_sel.len() < 2 { return; }
+    if op_sel.len() < 2 {
+        return;
+    }
     let ids: Vec<i64> = op_sel.iter().copied().collect();
     let editing_key = egui::Id::new("multiop_editing");
-    let mut editing: Vec<Field> = ui.data(|x| x.get_temp::<Vec<Field>>(editing_key)).unwrap_or_default();
+    let mut editing: Vec<Field> = ui
+        .data(|x| x.get_temp::<Vec<Field>>(editing_key))
+        .unwrap_or_default();
     egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -125,7 +139,11 @@ pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, change
 /// makes it the only one. Returns the new operation selection.
 pub fn click(op_sel: &BTreeSet<i64>, id: i64, add: bool) -> BTreeSet<i64> {
     let mut s = if add { op_sel.clone() } else { BTreeSet::new() };
-    if add && s.contains(&id) { s.remove(&id); } else { s.insert(id); }
+    if add && s.contains(&id) {
+        s.remove(&id);
+    } else {
+        s.insert(id);
+    }
     s
 }
 
@@ -133,41 +151,95 @@ pub fn click(op_sel: &BTreeSet<i64>, id: i64, add: bool) -> BTreeSet<i64> {
 mod tests {
     use super::*;
 
-    fn frame(ctx: &egui::Context, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, events: Vec<egui::Event>, t: f64) -> (bool, Vec<(String, egui::Pos2)>) {
+    fn frame(
+        ctx: &egui::Context,
+        d: &mut ProjectData,
+        op_sel: &mut BTreeSet<i64>,
+        events: Vec<egui::Event>,
+        t: f64,
+    ) -> (bool, Vec<(String, egui::Pos2)>) {
         let mut changed = false;
-        let out = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 600.0))), time: Some(t), events, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| card(ui, d, op_sel, &mut changed));
-        });
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(420.0, 600.0),
+                )),
+                time: Some(t),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| card(ui, d, op_sel, &mut changed));
+            },
+        );
         let mut text = Vec::new();
-        for s in out.shapes { if let egui::Shape::Text(t) = s.shape { text.push((t.galley.text().to_string(), t.pos + t.galley.size() / 2.0)); } }
+        for s in out.shapes {
+            if let egui::Shape::Text(t) = s.shape {
+                text.push((t.galley.text().to_string(), t.pos + t.galley.size() / 2.0));
+            }
+        }
         (changed, text)
     }
 
     #[test]
     fn mixed_values_show_as_mixed_and_a_typed_value_reaches_every_operation() {
-        let mut d = putiacnc_core::load_project(include_str!("../../tests/data/two_ops_toolchange.project.json")).unwrap().data;
+        let mut d = putiacnc_core::load_project(include_str!(
+            "../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap()
+        .data;
         d.ops[0].p.depth = 3.0;
         d.ops[1].p.depth = 6.0;
         d.ops[0].p.dir = "climb".into();
         d.ops[1].p.dir = "climb".into();
         // the same cutter and passes, so the depth is the only Mixed value
         d.ops[1].p.tool = d.ops[0].p.tool.clone();
-        for o in &mut d.ops { o.p.pass_depth = Some(1.0); }
+        for o in &mut d.ops {
+            o.p.pass_depth = Some(1.0);
+        }
         let mut op_sel: BTreeSet<i64> = d.ops.iter().map(|o| o.id).collect();
         let ctx = egui::Context::default();
         let (_, text) = frame(&ctx, &mut d, &mut op_sel, vec![], 0.0);
         let (_, text2) = frame(&ctx, &mut d, &mut op_sel, vec![], 0.1);
         let text = if text2.is_empty() { text } else { text2 };
-        assert!(text.iter().any(|(s, _)| s == "2 operations selected"), "{text:?}");
-        assert!(text.iter().any(|(s, _)| s == "Mixed"), "the depths differ: {text:?}");
+        assert!(
+            text.iter().any(|(s, _)| s == "2 operations selected"),
+            "{text:?}"
+        );
+        assert!(
+            text.iter().any(|(s, _)| s == "Mixed"),
+            "the depths differ: {text:?}"
+        );
         assert!(text.iter().any(|(s, _)| s == "Climb"), "both cut climb");
         // click Mixed: the field appears with the first value; nothing changed yet
         let pos = text.iter().find(|(s, _)| s == "Mixed").unwrap().1;
         let mut t = 0.2;
-        for pressed in [true, false] { t += 0.05; frame(&ctx, &mut d, &mut op_sel, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }], t); }
+        for pressed in [true, false] {
+            t += 0.05;
+            frame(
+                &ctx,
+                &mut d,
+                &mut op_sel,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                t,
+            );
+        }
         assert_eq!((d.ops[0].p.depth, d.ops[1].p.depth), (3.0, 6.0));
         // the setting itself, as the card applies it
-        assert!(multiop::set(&mut d, &op_sel.iter().copied().collect::<Vec<_>>(), |p| p.depth = 4.5));
+        assert!(multiop::set(
+            &mut d,
+            &op_sel.iter().copied().collect::<Vec<_>>(),
+            |p| p.depth = 4.5
+        ));
         assert!(d.ops.iter().all(|o| o.p.depth == 4.5));
         let (_, text) = frame(&ctx, &mut d, &mut op_sel, vec![], t + 0.1);
         assert!(!text.iter().any(|(s, _)| s == "Mixed"), "{text:?}");

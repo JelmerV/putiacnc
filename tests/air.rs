@@ -1,9 +1,21 @@
 use putiacnc_core::{generate, load_project, Units};
 
-fn sample() -> String { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/outside_holes.project.json")).unwrap() }
+fn sample() -> String {
+    std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/data/outside_holes.project.json"
+    ))
+    .unwrap()
+}
 
 fn max_z(g: &str) -> f64 {
-    g.lines().filter_map(|l| l.split_whitespace().find(|w| w.starts_with('Z')).and_then(|w| w[1..].parse::<f64>().ok())).fold(f64::MIN, f64::max)
+    g.lines()
+        .filter_map(|l| {
+            l.split_whitespace()
+                .find(|w| w.starts_with('Z'))
+                .and_then(|w| w[1..].parse::<f64>().ok())
+        })
+        .fold(f64::MIN, f64::max)
 }
 
 #[test]

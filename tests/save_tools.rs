@@ -17,7 +17,7 @@ fn tool_id(d: &ProjectData, name: &str) -> String {
         .clone()
 }
 
-/// A V-carve with a flat floor cleared by a 2 mm end mill (`tool2`) and a pocket with a 2 mm rest tool (`rest`), next to tools no
+/// A V-carve with a flat floor cleared by a 2 mm end mill (`tool2`) and a pocket with a 3 mm rest tool (`rest`), next to tools no
 /// operation uses.
 fn project() -> ProjectFile {
     let mut f = shapes::blank_project();
@@ -26,9 +26,10 @@ fn project() -> ProjectFile {
     f.data.stock.w = 200.0;
     f.data.stock.h = 100.0;
     f.data.stock.t = 12.0;
-    let (vbit, flat2, flat6) = (
+    let (vbit, flat2, flat3, flat6) = (
         tool_id(&f.data, "90° V-bit (6 mm)"),
         tool_id(&f.data, "2 mm flat end mill"),
+        tool_id(&f.data, "3 mm flat end mill"),
         tool_id(&f.data, "6 mm flat end mill"),
     );
 
@@ -36,11 +37,11 @@ fn project() -> ProjectFile {
     v.kind = OpKind::VCarve;
     v.depth = 4.0;
     v.flat = Some(1.5);
-    v.tool2 = Some(flat2.clone());
+    v.tool2 = Some(flat2);
     let mut p = shapes::default_op_params(&flat6);
     p.kind = OpKind::Pocket;
     p.depth = 4.0;
-    p.rest = Some(flat2);
+    p.rest = Some(flat3);
     f.data.ops.push(Operation {
         name: String::new(),
         id: 1,
@@ -71,17 +72,15 @@ fn tool_lines(lines: &[String]) -> Vec<&String> {
 fn second_and_rest_tools_survive_the_save_and_the_program_is_unchanged() {
     let f = project();
     let mem = generate(&f.data, Units::Metric).unwrap();
-    // the project really uses three tools: V-bit, its clearing end mill and the pocket cutter (whose rest tool is the same end mill)
     assert!(
         !mem.notes.iter().any(|n| n.contains("not in the tool list")),
         "{:?}",
         mem.notes
     );
-    assert!(
-        tool_lines(&mem.lines).len() >= 3,
-        "{:?}",
-        tool_lines(&mem.lines)
-    );
+    let tools = tool_lines(&mem.lines);
+    for name in ["2 mm flat end mill", "3 mm flat end mill"] {
+        assert!(tools.iter().any(|line| line.contains(name)), "{tools:?}");
+    }
 
     let saved = project_for_save(&f, "design");
     assert_eq!(saved.name, "design");
@@ -91,6 +90,7 @@ fn second_and_rest_tools_survive_the_save_and_the_program_is_unchanged() {
         kept,
         [
             "2 mm flat end mill",
+            "3 mm flat end mill",
             "6 mm flat end mill",
             "90° V-bit (6 mm)"
         ]

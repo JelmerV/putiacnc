@@ -297,13 +297,21 @@ impl Boundary {
         self.safe(a, b, ra, rb)
     }
 
-    pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64, cancel: &Cancel) -> Result<Option<CutPath>, GenError> {
+    pub(super) fn floor_path(
+        &self,
+        pts: &[Point],
+        geo: &ToolGeo,
+        depth: f64,
+        cancel: &Cancel,
+    ) -> Result<Option<CutPath>, GenError> {
         let radius = geo.r_at(depth);
         let samples = Sampling {
             boundary: self,
             max_radius: radius,
         };
-        let Some(&first) = pts.first() else { return Ok(None); };
+        let Some(&first) = pts.first() else {
+            return Ok(None);
+        };
         let mut path = vec![samples.point(first)];
         for pair in pts.windows(2) {
             if cancel.is_cancelled() {
@@ -373,7 +381,15 @@ impl Sampling<'_> {
         [p[0], p[1], radius]
     }
 
-    fn append(&self, curve: &Curve, lo: f64, hi: f64, level: u32, out: &mut CutPath, cancel: &Cancel) -> Result<bool, GenError> {
+    fn append(
+        &self,
+        curve: &Curve,
+        lo: f64,
+        hi: f64,
+        level: u32,
+        out: &mut CutPath,
+        cancel: &Cancel,
+    ) -> Result<bool, GenError> {
         if out.len() >= MAX_EDGE_SAMPLES {
             return Ok(false);
         }
@@ -486,7 +502,15 @@ pub(super) fn graphs(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let Some(graph) = component_graph(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
+        let Some(graph) = component_graph(
+            component,
+            &floor,
+            geo,
+            depth,
+            keep_floor_connections,
+            cancel,
+        )?
+        else {
             return Ok(None);
         };
         if !graph.edges.is_empty() {
@@ -655,7 +679,10 @@ fn component_graph(
         let to = map_vertex(b, xy(*path.last().unwrap()));
         let samples: Vec<AxisSample> = path
             .iter()
-            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .map(|&p| AxisSample {
+                xy_mm: [p[0], p[1]],
+                clearance_mm: p[2],
+            })
             .collect();
         let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
         edges.push(AxisEdge {
@@ -678,7 +705,10 @@ fn component_graph(
         }
         let samples: Vec<AxisSample> = path
             .iter()
-            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .map(|&p| AxisSample {
+                xy_mm: [p[0], p[1]],
+                clearance_mm: p[2],
+            })
             .collect();
         let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
         edges.push(AxisEdge {

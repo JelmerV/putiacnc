@@ -4,30 +4,74 @@ use putiacnc_core::sim::Sim;
 use putiacnc_core::{generate, shapes, Units};
 
 fn pyramid_stl() -> Vec<u8> {
-    let (a, b, c, d, top) = ([0.0f32, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0], [0.0, 20.0, 0.0], [10.0f32, 10.0, 10.0]);
-    let tris = [[a, b, top], [b, c, top], [c, d, top], [d, a, top], [a, c, b], [a, d, c]];
+    let (a, b, c, d, top) = (
+        [0.0f32, 0.0, 0.0],
+        [20.0, 0.0, 0.0],
+        [20.0, 20.0, 0.0],
+        [0.0, 20.0, 0.0],
+        [10.0f32, 10.0, 10.0],
+    );
+    let tris = [
+        [a, b, top],
+        [b, c, top],
+        [c, d, top],
+        [d, a, top],
+        [a, c, b],
+        [a, d, c],
+    ];
     let mut out = vec![0u8; 80];
     out.extend((tris.len() as u32).to_le_bytes());
-    for t in tris { out.extend([0u8; 12]); for v in t { for x in v { out.extend(x.to_le_bytes()); } } out.extend([0u8; 2]); }
+    for t in tris {
+        out.extend([0u8; 12]);
+        for v in t {
+            for x in v {
+                out.extend(x.to_le_bytes());
+            }
+        }
+        out.extend([0u8; 2]);
+    }
     out
 }
 
 fn project(rough: bool) -> putiacnc_core::ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
-    d.stock.w = 40.0; d.stock.h = 40.0; d.stock.t = 12.0;
+    d.stock.w = 40.0;
+    d.stock.h = 40.0;
+    d.stock.t = 12.0;
     let mut rel = Relief::from_stl(&pyramid_stl(), "pyramid", 0.5).unwrap();
-    rel.x = 10.0; rel.y = 10.0;
+    rel.x = 10.0;
+    rel.y = 10.0;
     d.relief = Some(rel);
-    let ball = d.tools.iter().find(|t| t.shape == "ball" && t.dia < 4.0).unwrap().id.clone();
-    let flat = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
+    let ball = d
+        .tools
+        .iter()
+        .find(|t| t.shape == "ball" && t.dia < 4.0)
+        .unwrap()
+        .id
+        .clone();
+    let flat = d
+        .tools
+        .iter()
+        .find(|t| t.name.starts_with("3 mm flat"))
+        .unwrap()
+        .id
+        .clone();
     let mut p = shapes::default_op_params(&ball);
     p.kind = putiacnc_core::opkind::OpKind::Relief;
-    p.depth = 6.0; p.d_man = true;
+    p.depth = 6.0;
+    p.d_man = true;
     p.pass_depth = Some(1.5);
-    if rough { p.tool2 = Some(flat); }
-    d.ops.push(Operation { name: String::new(), id: 1, p });
-    d.oid = 1; d.act = 1;
+    if rough {
+        p.tool2 = Some(flat);
+    }
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 1,
+        p,
+    });
+    d.oid = 1;
+    d.act = 1;
     f.data
 }
 
@@ -43,18 +87,30 @@ fn relief_is_carved_to_the_surface_without_gouging() {
         let rel = d.relief.as_ref().unwrap();
         let f = Field::new(rel, 6.0, 2.0);
         let (mut worst_gouge, mut sum, mut n) = (0.0f32, 0.0f64, 0);
-        for iy in 0..s.ny { for ix in 0..s.nx {
-            let (x, y) = ((ix as f64 + 0.5) * s.cell, (iy as f64 + 0.5) * s.cell);
-            if !(12.0..=28.0).contains(&x) || !(12.0..=28.0).contains(&y) { continue; }
-            let (i, j) = (((x - f.ox) / f.g).round() as i64, ((y - f.oy) / f.g).round() as i64);
-            let target = f.at(i, j);
-            let err = s.at(ix, iy) - target;
-            worst_gouge = worst_gouge.min(err);
-            sum += err as f64; n += 1;
-        } }
+        for iy in 0..s.ny {
+            for ix in 0..s.nx {
+                let (x, y) = ((ix as f64 + 0.5) * s.cell, (iy as f64 + 0.5) * s.cell);
+                if !(12.0..=28.0).contains(&x) || !(12.0..=28.0).contains(&y) {
+                    continue;
+                }
+                let (i, j) = (
+                    ((x - f.ox) / f.g).round() as i64,
+                    ((y - f.oy) / f.g).round() as i64,
+                );
+                let target = f.at(i, j);
+                let err = s.at(ix, iy) - target;
+                worst_gouge = worst_gouge.min(err);
+                sum += err as f64;
+                n += 1;
+            }
+        }
         // never deeper than the model by more than the grid's rounding, and on average close to it
         assert!(worst_gouge > -0.25, "rough={rough}: gouged {worst_gouge}");
-        assert!(sum / n as f64 > -0.05 && sum / (n as f64) < 0.25, "rough={rough}: mean error {}", sum / n as f64);
+        assert!(
+            sum / n as f64 > -0.05 && sum / (n as f64) < 0.25,
+            "rough={rough}: mean error {}",
+            sum / n as f64
+        );
     }
 }
 
@@ -62,7 +118,9 @@ fn relief_is_carved_to_the_surface_without_gouging() {
 fn relief_needs_a_model() {
     let mut d = project(true);
     d.relief = None;
-    assert!(generate(&d, Units::Metric).unwrap_err().contains("3D model"));
+    assert!(generate(&d, Units::Metric)
+        .unwrap_err()
+        .contains("3D model"));
 }
 
 #[test]
@@ -83,8 +141,11 @@ fn relief_steps_can_be_switched_off_and_tuned() {
     assert!(!o.gcode().contains("finishing"));
     // both off is an error
     let mut d = project(true);
-    d.ops[0].p.r_off = true; d.ops[0].p.f_off = true;
-    assert!(generate(&d, Units::Metric).unwrap_err().contains("nothing to cut"));
+    d.ops[0].p.r_off = true;
+    d.ops[0].p.f_off = true;
+    assert!(generate(&d, Units::Metric)
+        .unwrap_err()
+        .contains("nothing to cut"));
     // a wider finishing stepover means fewer lines; a bigger leave shows in the comment
     let mut d = project(true);
     d.ops[0].p.f_so = Some(40.0);
@@ -92,7 +153,10 @@ fn relief_steps_can_be_switched_off_and_tuned() {
     assert!(wide.gcode().lines().count() < full.gcode().lines().count());
     let mut d = project(true);
     d.ops[0].p.r_leave = Some(0.8);
-    assert!(generate(&d, Units::Metric).unwrap().gcode().contains("leaving 0.8 mm"));
+    assert!(generate(&d, Units::Metric)
+        .unwrap()
+        .gcode()
+        .contains("leaving 0.8 mm"));
 }
 
 #[test]
@@ -110,7 +174,8 @@ fn relief_depth_follows_the_model_until_typed_in() {
     d.stock.t = 12.0;
     assert_eq!(putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 12.0);
     // a typed depth wins
-    d.ops[0].p.d_man = true; d.ops[0].p.depth = 3.0;
+    d.ops[0].p.d_man = true;
+    d.ops[0].p.depth = 3.0;
     assert_eq!(putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 3.0);
 }
 
@@ -118,24 +183,47 @@ fn relief_depth_follows_the_model_until_typed_in() {
 #[test]
 #[ignore]
 fn real_model() {
-    let Ok(path) = std::env::var("PUTIA_STL") else { return };
+    let Ok(path) = std::env::var("PUTIA_STL") else {
+        return;
+    };
     let bytes = std::fs::read(path).unwrap();
     let t0 = std::time::Instant::now();
     let mut d = project(true);
     let mut rel = Relief::from_stl(&bytes, "model", 0.5).unwrap();
-    println!("import {:?}, {}x{} cells, hm {} KB", t0.elapsed(), rel.nx, rel.ny, rel.hm.len() / 1024);
+    println!(
+        "import {:?}, {}x{} cells, hm {} KB",
+        t0.elapsed(),
+        rel.nx,
+        rel.ny,
+        rel.hm.len() / 1024
+    );
     let (w, h) = rel.size();
-    d.stock.w = w + 10.0; d.stock.h = h + 10.0; d.stock.t = rel.zmax + 5.0;
-    rel.x = 5.0; rel.y = 5.0;
+    d.stock.w = w + 10.0;
+    d.stock.h = h + 10.0;
+    d.stock.t = rel.zmax + 5.0;
+    rel.x = 5.0;
+    rel.y = 5.0;
     let depth = rel.zmax;
     d.relief = Some(rel);
     d.ops[0].p.depth = depth;
     d.ops[0].p.pass_depth = Some(3.0);
-    d.tools.iter_mut().for_each(|t| if t.name.starts_with("3 mm flat") { t.dia = 6.0; });
+    d.tools.iter_mut().for_each(|t| {
+        if t.name.starts_with("3 mm flat") {
+            t.dia = 6.0;
+        }
+    });
     let t1 = std::time::Instant::now();
     let out = generate(&d, Units::Metric).unwrap();
-    println!("generate {:?}: {} lines, {} moves, est. {:.0} min", t1.elapsed(), out.lines.len(), out.moves.len(), out.time_min);
-    for n in &out.notes { println!("note: {n}"); }
+    println!(
+        "generate {:?}: {} lines, {} moves, est. {:.0} min",
+        t1.elapsed(),
+        out.lines.len(),
+        out.moves.len(),
+        out.time_min
+    );
+    for n in &out.notes {
+        println!("note: {n}");
+    }
     let t2 = std::time::Instant::now();
     let mut s = Sim::new(&d, 400_000);
     s.advance(&out.moves, out.moves.len());
@@ -148,17 +236,39 @@ fn relief_roughing_and_finishing_take_their_own_custom_feeds_and_speeds() {
     let plain = generate(&project(true), Units::Metric).unwrap().gcode();
     let mut d = project(true);
     // finishing is `custom`, roughing is `custom2`; a stepover given there is left to the relief's own fields
-    d.ops[0].p.custom = Some(CustomFeeds { rpm: Some(11111.0), feed: Some(777.0), plunge: Some(222.0), so: None });
-    d.ops[0].p.custom2 = Some(CustomFeeds { rpm: Some(9999.0), feed: Some(1333.0), plunge: Some(444.0), so: None });
+    d.ops[0].p.custom = Some(CustomFeeds {
+        rpm: Some(11111.0),
+        feed: Some(777.0),
+        plunge: Some(222.0),
+        so: None,
+    });
+    d.ops[0].p.custom2 = Some(CustomFeeds {
+        rpm: Some(9999.0),
+        feed: Some(1333.0),
+        plunge: Some(444.0),
+        so: None,
+    });
     let g = generate(&d, Units::Metric).unwrap().gcode();
     assert_ne!(plain, g);
     // the spindle speed is set before the comment of its step, so split where the finishing tool starts
     let at = g.find("S11111").expect("finishing spindle start");
     let (rough, fin) = g.split_at(at);
-    assert!(rough.contains("F1333") && rough.contains("F444") && rough.contains("S9999"), "roughing values");
-    assert!(!rough.contains("F777") && !rough.contains("S11111"), "not the finishing ones");
-    assert!(fin.contains("F777") && fin.contains("F222") && fin.contains("S11111"), "finishing values");
-    assert!(!fin.contains("F1333") && !fin.contains("S9999"), "not the roughing ones");
+    assert!(
+        rough.contains("F1333") && rough.contains("F444") && rough.contains("S9999"),
+        "roughing values"
+    );
+    assert!(
+        !rough.contains("F777") && !rough.contains("S11111"),
+        "not the finishing ones"
+    );
+    assert!(
+        fin.contains("F777") && fin.contains("F222") && fin.contains("S11111"),
+        "finishing values"
+    );
+    assert!(
+        !fin.contains("F1333") && !fin.contains("S9999"),
+        "not the roughing ones"
+    );
     // roughing switched off: its block does nothing, the finishing one still applies
     d.ops[0].p.r_off = true;
     let g = generate(&d, Units::Metric).unwrap().gcode();
@@ -166,19 +276,35 @@ fn relief_roughing_and_finishing_take_their_own_custom_feeds_and_speeds() {
     // finishing switched off: the roughing tool keeps its own values and the finishing block is not applied to it
     let mut d = project(true);
     d.ops[0].p.f_off = true;
-    d.ops[0].p.custom = Some(CustomFeeds { rpm: None, feed: Some(777.0), plunge: None, so: None });
-    assert_eq!(generate(&d, Units::Metric).unwrap().gcode(), { d.ops[0].p.custom = None; generate(&d, Units::Metric).unwrap().gcode() });
+    d.ops[0].p.custom = Some(CustomFeeds {
+        rpm: None,
+        feed: Some(777.0),
+        plunge: None,
+        so: None,
+    });
+    assert_eq!(generate(&d, Units::Metric).unwrap().gcode(), {
+        d.ops[0].p.custom = None;
+        generate(&d, Units::Metric).unwrap().gcode()
+    });
     // an old project (no custom values) is unchanged
-    assert_eq!(plain, generate(&project(true), Units::Metric).unwrap().gcode());
+    assert_eq!(
+        plain,
+        generate(&project(true), Units::Metric).unwrap().gcode()
+    );
 }
 
 fn with_detail(big: f64, small: f64) -> putiacnc_core::ProjectData {
     let mut d = project(false);
     let mut t = d.tools.iter().find(|t| t.shape == "ball").unwrap().clone();
-    t.id = "big_ball".into(); t.name = "Big ball".into(); t.dia = big;
+    t.id = "big_ball".into();
+    t.name = "Big ball".into();
+    t.dia = big;
     let mut s = t.clone();
-    s.id = "small_ball".into(); s.name = "Small ball".into(); s.dia = small;
-    d.tools.push(t); d.tools.push(s);
+    s.id = "small_ball".into();
+    s.name = "Small ball".into();
+    s.dia = small;
+    d.tools.push(t);
+    d.tools.push(s);
     d.ops[0].p.tool = "big_ball".into();
     d.ops[0].p.rest = Some("small_ball".into());
     d
@@ -189,14 +315,23 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     let d = with_detail(6.0, 1.5);
     let out = generate(&d, Units::Metric).unwrap();
     let det: Vec<_> = out.moves.iter().filter(|m| m.det && m.cut).collect();
-    assert!(!det.is_empty(), "the foot of the pyramid is out of the big ball's reach");
+    assert!(
+        !det.is_empty(),
+        "the foot of the pyramid is out of the big ball's reach"
+    );
     // a ball reaches the convex slopes and the peak, but not the inside corner where the slopes meet the floor: the detail ball
     // works along the foot of the pyramid (9 to 10 mm from the middle) and nowhere else
-    let cheb = |m: &&putiacnc_core::toolpath::Move| (m.to[0] - 20.0).abs().max((m.to[1] - 20.0).abs());
-    assert!(det.iter().all(|m| cheb(m) > 7.5), "detail cuts on the open slopes");
+    let cheb =
+        |m: &&putiacnc_core::toolpath::Move| (m.to[0] - 20.0).abs().max((m.to[1] - 20.0).abs());
+    assert!(
+        det.iter().all(|m| cheb(m) > 7.5),
+        "detail cuts on the open slopes"
+    );
     let all = out.moves.iter().filter(|m| m.cut).count();
     assert!(det.len() * 2 < all, "{} of {}", det.len(), all);
-    assert!(out.gcode().contains("detail") && out.notes.iter().any(|n| n.contains("could not reach")));
+    assert!(
+        out.gcode().contains("detail") && out.notes.iter().any(|n| n.contains("could not reach"))
+    );
     // sim, checker and the surface: not gouged, and the apex is carved deeper than with the big ball alone
     let mut s = Sim::new(&d, 160_000);
     s.advance(&out.moves, out.moves.len());
@@ -217,7 +352,13 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
     use putiacnc_core::{pieces, post::describe::export_info, setupsheet};
 
     let mut d = with_detail(6.0, 1.5);
-    let rough = d.tools.iter().find(|t| t.name.starts_with("3 mm flat")).unwrap().id.clone();
+    let rough = d
+        .tools
+        .iter()
+        .find(|t| t.name.starts_with("3 mm flat"))
+        .unwrap()
+        .id
+        .clone();
     d.ops[0].p.tool2 = Some(rough.clone());
     let machine = d.machine.get_or_insert_with(Default::default);
     machine.post = Some("builtin:mach".into());
@@ -226,25 +367,62 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
     }
     let mut profile = shapes::default_op_params("small_ball");
     profile.kind = putiacnc_core::opkind::OpKind::Online;
-    d.ops.push(Operation { name: String::new(), id: 2, p: profile });
-    d.loops.push(shapes::new_rect([4.0, 4.0], [8.0, 8.0], 0.0, 2));
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 2,
+        p: profile,
+    });
+    d.loops
+        .push(shapes::new_rect([4.0, 4.0], [8.0, 8.0], 0.0, 2));
     let unused = d.tools.iter_mut().find(|t| t.number.is_none()).unwrap();
     unused.name = "Unused cutter".into();
     unused.number = Some(15);
-    d.ops.push(Operation { name: String::new(), id: 3, p: shapes::default_op_params(&unused.id) });
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 3,
+        p: shapes::default_op_params(&unused.id),
+    });
     let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
     let out = &parts[0].out;
     assert!(out.moves.iter().any(|m| m.cut && m.det));
-    let loads: Vec<_> = out.lines.iter().filter_map(|line| line.split_once(" M6").map(|(t, _)| t)).collect();
+    let loads: Vec<_> = out
+        .lines
+        .iter()
+        .filter_map(|line| line.split_once(" M6").map(|(t, _)| t))
+        .collect();
     assert_eq!(loads, ["T12", "T9", "T10"]);
-    let page = setupsheet::html(&d, &parts, Units::Metric, &setupsheet::SheetInfo { version: "0".into() }, "Pyramid");
-    let table = page.split_once("Tools, in the order they are used").unwrap().1.split_once("</table>").unwrap().0;
-    let detail = table.split("</tr>").find(|row| row.contains("Small ball")).expect("the detail cutter has a tool row");
-    assert!(detail.contains(">T10</td>") && detail.ends_with("<td>1, 2</td>"), "{detail}");
+    let page = setupsheet::html(
+        &d,
+        &parts,
+        Units::Metric,
+        &setupsheet::SheetInfo {
+            version: "0".into(),
+        },
+        "Pyramid",
+    );
+    let table = page
+        .split_once("Tools, in the order they are used")
+        .unwrap()
+        .1
+        .split_once("</table>")
+        .unwrap()
+        .0;
+    let detail = table
+        .split("</tr>")
+        .find(|row| row.contains("Small ball"))
+        .expect("the detail cutter has a tool row");
+    assert!(
+        detail.contains(">T10</td>") && detail.ends_with("<td>1, 2</td>"),
+        "{detail}"
+    );
     assert!(page.contains("Unused cutter") && !table.contains("Unused cutter"));
     let order = [12, 9, 10].map(|n| table.find(&format!(">T{n}</td>")).unwrap());
     assert!(order[0] < order[1] && order[1] < order[2]);
-    assert!(export_info(&d, &[out], false).unwrap().warnings.iter().any(|w| w.ends_with("(T9, T10, T12).")));
+    assert!(export_info(&d, &[out], false)
+        .unwrap()
+        .warnings
+        .iter()
+        .any(|w| w.ends_with("(T9, T10, T12).")));
 }
 
 #[test]
@@ -263,24 +441,46 @@ fn the_finishing_lines_can_run_along_y_or_both_ways() {
         d.ops[0].p.f_dir = dir.map(|s| s.to_string());
         let out = generate(&d, Units::Metric).unwrap();
         // the finishing lines are the cuts with the ball (not the second tool): their long moves run along x, along y, or both
-        let fin: Vec<_> = out.moves.iter().filter(|m| m.cut && !m.alt && (m.from[0] != m.to[0] || m.from[1] != m.to[1])).collect();
+        let fin: Vec<_> = out
+            .moves
+            .iter()
+            .filter(|m| m.cut && !m.alt && (m.from[0] != m.to[0] || m.from[1] != m.to[1]))
+            .collect();
         let along_x = fin.iter().filter(|m| m.from[1] == m.to[1]).count();
         let along_y = fin.iter().filter(|m| m.from[0] == m.to[0]).count();
-        match dir { None => assert!(along_x > 3 * along_y), Some("y") => assert!(along_y > 3 * along_x), _ => assert!(along_x > 20 && along_y > 20) }
+        match dir {
+            None => assert!(along_x > 3 * along_y),
+            Some("y") => assert!(along_y > 3 * along_x),
+            _ => assert!(along_x > 20 && along_y > 20),
+        }
         assert_eq!(out.gcode().contains("second direction"), dir == Some("xy"));
         // all of them leave the surface right: not gouged, and close to the model
         let mut s = Sim::new(&d, 160_000);
         s.advance(&out.moves, out.moves.len());
         let f = Field::new(d.relief.as_ref().unwrap(), 6.0, 2.0);
         let (mut gouge, mut sum, mut n) = (0.0f32, 0.0f64, 0);
-        for iy in 0..s.ny { for ix in 0..s.nx {
-            let (x, y) = ((ix as f64 + 0.5) * s.cell, (iy as f64 + 0.5) * s.cell);
-            if !(12.0..=28.0).contains(&x) || !(12.0..=28.0).contains(&y) { continue; }
-            let err = s.at(ix, iy) - f.at(((x - f.ox) / f.g).round() as i64, ((y - f.oy) / f.g).round() as i64);
-            gouge = gouge.min(err); sum += err as f64; n += 1;
-        } }
+        for iy in 0..s.ny {
+            for ix in 0..s.nx {
+                let (x, y) = ((ix as f64 + 0.5) * s.cell, (iy as f64 + 0.5) * s.cell);
+                if !(12.0..=28.0).contains(&x) || !(12.0..=28.0).contains(&y) {
+                    continue;
+                }
+                let err = s.at(ix, iy)
+                    - f.at(
+                        ((x - f.ox) / f.g).round() as i64,
+                        ((y - f.oy) / f.g).round() as i64,
+                    );
+                gouge = gouge.min(err);
+                sum += err as f64;
+                n += 1;
+            }
+        }
         assert!(gouge > -0.25, "{dir:?}: gouged {gouge}");
-        assert!(sum / (n as f64) > -0.1 && sum / (n as f64) < 0.25, "{dir:?}: mean {}", sum / n as f64);
+        assert!(
+            sum / (n as f64) > -0.1 && sum / (n as f64) < 0.25,
+            "{dir:?}: mean {}",
+            sum / n as f64
+        );
         worst.push(gouge);
     }
     assert_eq!(worst.len(), 3);
@@ -297,11 +497,42 @@ fn the_finishing_lines_clean_the_floor_as_far_out_as_the_roughing_cut() {
     let at = |x: f64, y: f64| s.at((x / s.cell) as usize, (y / s.cell) as usize);
     let leave_level = -6.0 + 0.3;
     // along the four lines through the middle of the model, from outside in: the longest flat run at the leave level
-    for (label, line) in [("left", (0..200).map(|k| at(k as f64 * 0.1, 20.0)).collect::<Vec<_>>()), ("right", (0..200).map(|k| at(40.0 - k as f64 * 0.1, 20.0)).collect()),
-                          ("front", (0..200).map(|k| at(20.0, k as f64 * 0.1)).collect()), ("back", (0..200).map(|k| at(20.0, 40.0 - k as f64 * 0.1)).collect())] {
+    for (label, line) in [
+        (
+            "left",
+            (0..200)
+                .map(|k| at(k as f64 * 0.1, 20.0))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "right",
+            (0..200).map(|k| at(40.0 - k as f64 * 0.1, 20.0)).collect(),
+        ),
+        (
+            "front",
+            (0..200).map(|k| at(20.0, k as f64 * 0.1)).collect(),
+        ),
+        (
+            "back",
+            (0..200).map(|k| at(20.0, 40.0 - k as f64 * 0.1)).collect(),
+        ),
+    ] {
         let (mut run, mut longest) = (0, 0);
-        for z in &line { if (z - leave_level).abs() < 0.02 { run += 1; longest = longest.max(run); } else { run = 0; } }
-        assert!(longest <= 3, "{label}: a strip of {longest} cells at the roughing's leave level");
-        assert!(line.iter().any(|&z| z < -5.9), "{label}: the pocket reaches the base");
+        for z in &line {
+            if (z - leave_level).abs() < 0.02 {
+                run += 1;
+                longest = longest.max(run);
+            } else {
+                run = 0;
+            }
+        }
+        assert!(
+            longest <= 3,
+            "{label}: a strip of {longest} cells at the roughing's leave level"
+        );
+        assert!(
+            line.iter().any(|&z| z < -5.9),
+            "{label}: the pocket reaches the base"
+        );
     }
 }

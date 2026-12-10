@@ -17,12 +17,26 @@ pub struct Tones {
 }
 
 impl Tones {
-    pub fn new(rel: &Relief) -> Tones { Tones { t: rel.heights(), nx: rel.nx, ny: rel.ny, g: rel.res * rel.scale, x0: rel.x, y0: rel.y } }
+    pub fn new(rel: &Relief) -> Tones {
+        Tones {
+            t: rel.heights(),
+            nx: rel.nx,
+            ny: rel.ny,
+            g: rel.res * rel.scale,
+            x0: rel.x,
+            y0: rel.y,
+        }
+    }
 
     pub fn at(&self, x: f64, y: f64) -> f32 {
         let (u, v) = ((x - self.x0) / self.g - 0.5, (y - self.y0) / self.g - 0.5);
-        if u < -1.0 || v < -1.0 || u > self.nx as f64 || v > self.ny as f64 { return 1.0; }
-        let (u, v) = (u.clamp(0.0, (self.nx - 1) as f64), v.clamp(0.0, (self.ny - 1) as f64));
+        if u < -1.0 || v < -1.0 || u > self.nx as f64 || v > self.ny as f64 {
+            return 1.0;
+        }
+        let (u, v) = (
+            u.clamp(0.0, (self.nx - 1) as f64),
+            v.clamp(0.0, (self.ny - 1) as f64),
+        );
         let (i, j) = (u.floor() as usize, v.floor() as usize);
         let (i1, j1) = ((i + 1).min(self.nx - 1), (j + 1).min(self.ny - 1));
         let (fu, fv) = ((u - i as f64) as f32, (v - j as f64) as f32);
@@ -32,7 +46,9 @@ impl Tones {
         top * (1.0 - fv) + bot * fv
     }
 
-    pub fn size(&self) -> (f64, f64) { (self.nx as f64 * self.g, self.ny as f64 * self.g) }
+    pub fn size(&self) -> (f64, f64) {
+        (self.nx as f64 * self.g, self.ny as f64 * self.g)
+    }
 }
 
 /// Grooves shallower than this (mm) are not cut: the bit lifts over the light parts of the picture.
@@ -48,7 +64,11 @@ pub const SPECK_LEN: f64 = 0.4;
 /// [`FIRST_SHARE`] of black (its grooves still leave wood between them) and the second direction crosses only the darker parts, so the
 /// two together give the tone and a light picture is not cut twice.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Pass { Single, First, Second }
+pub enum Pass {
+    Single,
+    First,
+    Second,
+}
 
 pub const FIRST_SHARE: f64 = 0.75;
 
@@ -59,19 +79,40 @@ pub fn coverage(dark: f64, pass: Pass) -> f64 {
         Pass::Single => d,
         Pass::First => d.min(FIRST_SHARE),
         // what is still missing once the first direction covered its share: 1 - (1 - c1)(1 - c2) = d
-        Pass::Second => if d <= FIRST_SHARE { 0.0 } else { 1.0 - (1.0 - d) / (1.0 - FIRST_SHARE) },
+        Pass::Second => {
+            if d <= FIRST_SHARE {
+                0.0
+            } else {
+                1.0 - (1.0 - d) / (1.0 - FIRST_SHARE)
+            }
+        }
     }
 }
 
 /// The lines of one direction (`along_x`: along X, otherwise along Y). Every line is a list of runs; a run is a groove of
 /// varying depth, as points (x, y, z) with z below the surface (negative). `depth`: the depth of black; `spacing`: the distance between lines.
-pub fn lines(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, pass: Pass) -> Vec<Vec<Vec<[f64; 3]>>> {
+pub fn lines(
+    tones: &Tones,
+    depth: f64,
+    spacing: f64,
+    along_x: bool,
+    tol: f32,
+    pass: Pass,
+) -> Vec<Vec<Vec<[f64; 3]>>> {
     let never = std::sync::atomic::AtomicBool::new(false);
     lines_cancel(tones, depth, spacing, along_x, tol, pass, &never).unwrap_or_default()
 }
 
 /// Cancellable variant of [`lines`]; returns `None` when `cancel` is set.
-pub(crate) fn lines_cancel(tones: &Tones, depth: f64, spacing: f64, along_x: bool, tol: f32, pass: Pass, cancel: &std::sync::atomic::AtomicBool) -> Option<Vec<Vec<Vec<[f64; 3]>>>> {
+pub(crate) fn lines_cancel(
+    tones: &Tones,
+    depth: f64,
+    spacing: f64,
+    along_x: bool,
+    tol: f32,
+    pass: Pass,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<Vec<Vec<Vec<[f64; 3]>>>> {
     use std::sync::atomic::Ordering;
     let (w, h) = tones.size();
     let (across, along) = if along_x { (h, w) } else { (w, h) };
@@ -80,52 +121,87 @@ pub(crate) fn lines_cancel(tones: &Tones, depth: f64, spacing: f64, along_x: boo
     let step = across / n as f64;
     let ds = (spacing / 4.0).clamp(0.05, 0.3);
     let m = ((along / ds).ceil() as usize).max(1);
-    let (o_across, o_along) = if along_x { (tones.y0, tones.x0) } else { (tones.x0, tones.y0) };
+    let (o_across, o_along) = if along_x {
+        (tones.y0, tones.x0)
+    } else {
+        (tones.x0, tones.y0)
+    };
     let mut out = Vec::with_capacity(n);
     for li in 0..n {
-        if li % 16 == 0 && cancel.load(Ordering::Relaxed) { return None; }
+        if li % 16 == 0 && cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         let c = o_across + (li as f64 + 0.5) * step;
         // the depth along the line, from the tone averaged across the strip the line stands for
-        let prof: Vec<f64> = (0..=m).map(|k| {
-            let s = o_along + (k as f64 / m as f64) * along;
-            let mut dark = 0.0;
-            for q in [-0.4, -0.2, 0.0, 0.2, 0.4] {
-                let a = c + q * step;
-                let t = if along_x { tones.at(s, a) } else { tones.at(a, s) };
-                dark += 1.0 - t as f64;
-            }
-            depth * coverage(dark / 5.0, pass)
-        }).collect();
+        let prof: Vec<f64> = (0..=m)
+            .map(|k| {
+                let s = o_along + (k as f64 / m as f64) * along;
+                let mut dark = 0.0;
+                for q in [-0.4, -0.2, 0.0, 0.2, 0.4] {
+                    let a = c + q * step;
+                    let t = if along_x {
+                        tones.at(s, a)
+                    } else {
+                        tones.at(a, s)
+                    };
+                    dark += 1.0 - t as f64;
+                }
+                depth * coverage(dark / 5.0, pass)
+            })
+            .collect();
         let at = |k: usize, d: f64| -> [f64; 3] {
             let s = o_along + (k as f64 / m as f64) * along;
-            if along_x { [s, c, -d] } else { [c, s, -d] }
+            if along_x {
+                [s, c, -d]
+            } else {
+                [c, s, -d]
+            }
         };
         let mut runs: Vec<Vec<[f64; 3]>> = Vec::new();
         let join = ((JOIN_GAP / ds).floor() as usize).max(1);
         let speck = (SPECK_LEN / ds).ceil() as usize;
         let mut k = 0;
         while k <= m {
-            if prof[k] < MIN_DEPTH { k += 1; continue; }
+            if prof[k] < MIN_DEPTH {
+                k += 1;
+                continue;
+            }
             let a = k;
             // a run goes on over a short light gap: the next groove starts within `join` samples
             let mut end = k;
             while k <= m {
-                if prof[k] >= MIN_DEPTH { end = k; k += 1; continue; }
+                if prof[k] >= MIN_DEPTH {
+                    end = k;
+                    k += 1;
+                    continue;
+                }
                 let next = (k..=m.min(k + join)).find(|&q| prof[q] >= MIN_DEPTH);
-                match next { Some(q) => k = q, None => break }
+                match next {
+                    Some(q) => k = q,
+                    None => break,
+                }
             }
             let k_end = end + 1;
             k = k_end;
             // a short, shallow groove is a speck
             let top = prof[a..k_end].iter().cloned().fold(0.0, f64::max);
-            if k_end - a < speck && top < 0.25 * depth { continue; }
+            if k_end - a < speck && top < 0.25 * depth {
+                continue;
+            }
             let seg: Vec<(f64, f32)> = (a..k).map(|q| (q as f64 * ds, prof[q] as f32)).collect();
             let keep = crate::relief::simplify(&seg, tol);
             let run: Vec<[f64; 3]> = keep.iter().map(|&q| at(a + q, prof[a + q])).collect();
-            if run.len() >= 2 { runs.push(run); }
+            if run.len() >= 2 {
+                runs.push(run);
+            }
         }
         // a zigzag: every other line is cut the other way
-        if li % 2 == 1 { runs.reverse(); for r in runs.iter_mut() { r.reverse(); } }
+        if li % 2 == 1 {
+            runs.reverse();
+            for r in runs.iter_mut() {
+                r.reverse();
+            }
+        }
         out.push(runs);
     }
     Some(out)
@@ -134,10 +210,24 @@ pub(crate) fn lines_cancel(tones: &Tones, depth: f64, spacing: f64, along_x: boo
 /// What the etching looks like from above: for every pixel of a picture drawn at `ppm` pixels per mm, how much of it the grooves cover (0 wood .. 1 groove),
 /// row 0 at the top. `groove_r(depth)` is the radius of the groove at a depth (a V-bit: depth times the tangent of half its angle); `both` crosses the
 /// darker parts with lines in the other direction. The picture is as large as the relief; its lower-left corner is the corner of the image.
-pub fn etch_coverage(rel: &Relief, depth: f64, spacing: f64, groove_r: &dyn Fn(f64) -> f64, both: bool, ppm: f64) -> (usize, usize, Vec<f32>) {
-    let tones = Tones::new(&Relief { x: 0.0, y: 0.0, ..rel.clone() });
+pub fn etch_coverage(
+    rel: &Relief,
+    depth: f64,
+    spacing: f64,
+    groove_r: &dyn Fn(f64) -> f64,
+    both: bool,
+    ppm: f64,
+) -> (usize, usize, Vec<f32>) {
+    let tones = Tones::new(&Relief {
+        x: 0.0,
+        y: 0.0,
+        ..rel.clone()
+    });
     let (w, h) = tones.size();
-    let (nx, ny) = (((w * ppm).ceil() as usize).max(1), ((h * ppm).ceil() as usize).max(1));
+    let (nx, ny) = (
+        ((w * ppm).ceil() as usize).max(1),
+        ((h * ppm).ceil() as usize).max(1),
+    );
     let mut ink = vec![0f32; nx * ny];
     let mut paint = |along_x: bool, pass: Pass| {
         for line in lines(&tones, depth, spacing, along_x, 0.01, pass) {
@@ -145,22 +235,37 @@ pub fn etch_coverage(rel: &Relief, depth: f64, spacing: f64, groove_r: &dyn Fn(f
                 for seg in run.windows(2) {
                     let (a, b) = (seg[0], seg[1]);
                     // along the line one pixel column (or row) at a time, the groove as wide as it is at that depth
-                    let (u0, u1, c0, c1) = if along_x { (a[0], b[0], a[1], b[1]) } else { (a[1], b[1], a[0], b[0]) };
+                    let (u0, u1, c0, c1) = if along_x {
+                        (a[0], b[0], a[1], b[1])
+                    } else {
+                        (a[1], b[1], a[0], b[0])
+                    };
                     let n = (((u1 - u0).abs() * ppm).ceil() as usize).max(1);
                     for q in 0..=n {
                         let f = q as f64 / n as f64;
-                        let (u, c, z) = (u0 + (u1 - u0) * f, c0 + (c1 - c0) * f, a[2] + (b[2] - a[2]) * f);
+                        let (u, c, z) = (
+                            u0 + (u1 - u0) * f,
+                            c0 + (c1 - c0) * f,
+                            a[2] + (b[2] - a[2]) * f,
+                        );
                         let r = groove_r(-z);
                         let (lo, hi) = ((c - r) * ppm, (c + r) * ppm);
                         let up = (u * ppm).floor() as i64;
                         let span = if along_x { ny } else { nx } as i64;
                         let lim = if along_x { nx } else { ny } as i64;
-                        if up < 0 || up >= lim { continue; }
+                        if up < 0 || up >= lim {
+                            continue;
+                        }
                         let mut v = lo.floor().max(0.0) as i64;
                         while (v as f64) < hi && v < span {
-                            let cov = ((v as f64 + 1.0).min(hi) - (v as f64).max(lo)).clamp(0.0, 1.0) as f32;
+                            let cov = ((v as f64 + 1.0).min(hi) - (v as f64).max(lo))
+                                .clamp(0.0, 1.0) as f32;
                             // pixel row 0 is the top of the picture (the largest Y)
-                            let (px, py) = if along_x { (up as usize, ny - 1 - v as usize) } else { (v as usize, ny - 1 - up as usize) };
+                            let (px, py) = if along_x {
+                                (up as usize, ny - 1 - v as usize)
+                            } else {
+                                (v as usize, ny - 1 - up as usize)
+                            };
                             let k = py * nx + px;
                             ink[k] = (ink[k] + cov * (1.0 - ink[k])).min(1.0);
                             v += 1;
@@ -170,7 +275,12 @@ pub fn etch_coverage(rel: &Relief, depth: f64, spacing: f64, groove_r: &dyn Fn(f
             }
         }
     };
-    if both { paint(true, Pass::First); paint(false, Pass::Second); } else { paint(true, Pass::Single); }
+    if both {
+        paint(true, Pass::First);
+        paint(false, Pass::Second);
+    } else {
+        paint(true, Pass::Single);
+    }
     (nx, ny, ink)
 }
 
@@ -178,11 +288,21 @@ pub fn etch_coverage(rel: &Relief, depth: f64, spacing: f64, groove_r: &dyn Fn(f
 pub fn reduce(nx: usize, ny: usize, ink: &[f32], dw: usize, dh: usize) -> Vec<f32> {
     let mut out = vec![0f32; dw * dh];
     for y in 0..dh {
-        let (y0, y1) = (y * ny / dh, (((y + 1) * ny).div_ceil(dh)).min(ny).max(y * ny / dh + 1));
+        let (y0, y1) = (
+            y * ny / dh,
+            (((y + 1) * ny).div_ceil(dh)).min(ny).max(y * ny / dh + 1),
+        );
         for x in 0..dw {
-            let (x0, x1) = (x * nx / dw, (((x + 1) * nx).div_ceil(dw)).min(nx).max(x * nx / dw + 1));
+            let (x0, x1) = (
+                x * nx / dw,
+                (((x + 1) * nx).div_ceil(dw)).min(nx).max(x * nx / dw + 1),
+            );
             let mut sum = 0.0;
-            for yy in y0..y1 { for xx in x0..x1 { sum += ink[yy * nx + xx]; } }
+            for yy in y0..y1 {
+                for xx in x0..x1 {
+                    sum += ink[yy * nx + xx];
+                }
+            }
             out[y * dw + x] = sum / ((y1 - y0) * (x1 - x0)) as f32;
         }
     }
@@ -197,8 +317,23 @@ mod tests {
     fn half_and_half() -> Relief {
         let (nx, ny) = (40usize, 20usize);
         let mut b = Vec::new();
-        for _ in 0..ny { for i in 0..nx { b.extend((if i < nx / 2 { 65535u16 } else { 0u16 }).to_le_bytes()); } }
-        Relief { name: "t".into(), nx, ny, res: 0.5, zmax: 3.0, hm: crate::relief::b64_encode(&b).into(), x: 10.0, y: 5.0, scale: 1.0, edge: false }
+        for _ in 0..ny {
+            for i in 0..nx {
+                b.extend((if i < nx / 2 { 65535u16 } else { 0u16 }).to_le_bytes());
+            }
+        }
+        Relief {
+            name: "t".into(),
+            nx,
+            ny,
+            res: 0.5,
+            zmax: 3.0,
+            hm: crate::relief::b64_encode(&b).into(),
+            x: 10.0,
+            y: 5.0,
+            scale: 1.0,
+            edge: false,
+        }
     }
 
     #[test]
@@ -211,9 +346,15 @@ mod tests {
             assert_eq!(runs.len(), 1, "one groove: the white half is not cut");
             let run = &runs[0];
             let xs: Vec<f64> = run.iter().map(|p| p[0]).collect();
-            let (lo, hi) = (xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max));
+            let (lo, hi) = (
+                xs.iter().cloned().fold(f64::MAX, f64::min),
+                xs.iter().cloned().fold(f64::MIN, f64::max),
+            );
             assert!(lo > 19.5 && hi <= 20.0 + 10.0 + 1e-6, "{lo} {hi}");
-            assert!(run.iter().all(|p| (p[2] + 1.2).abs() < 0.1 || p[2] > -1.2), "depth up to 1.2");
+            assert!(
+                run.iter().all(|p| (p[2] + 1.2).abs() < 0.1 || p[2] > -1.2),
+                "depth up to 1.2"
+            );
             let deepest = run.iter().map(|p| p[2]).fold(0.0, f64::min);
             assert!((deepest + 1.2).abs() < 1e-6, "{deepest}");
         }
@@ -236,7 +377,11 @@ mod tests {
     fn a_grey_gets_half_the_depth() {
         let mut r = half_and_half();
         let mut b = Vec::new();
-        for _ in 0..r.ny { for _ in 0..r.nx { b.extend(32768u16.to_le_bytes()); } }
+        for _ in 0..r.ny {
+            for _ in 0..r.nx {
+                b.extend(32768u16.to_le_bytes());
+            }
+        }
         r.hm = crate::relief::b64_encode(&b).into();
         let t = Tones::new(&r);
         let ls = lines(&t, 2.0, 1.0, true, 0.01, Pass::Single);
@@ -256,14 +401,29 @@ mod tests {
                 b.extend((if dark { dark_tone } else { 65535u16 }).to_le_bytes());
             }
         }
-        Relief { name: "t".into(), nx, ny, res: 0.2, zmax: 1.0, hm: crate::relief::b64_encode(&b).into(), x: 0.0, y: 0.0, scale: 1.0, edge: false }
+        Relief {
+            name: "t".into(),
+            nx,
+            ny,
+            res: 0.2,
+            zmax: 1.0,
+            hm: crate::relief::b64_encode(&b).into(),
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            edge: false,
+        }
     }
 
     #[test]
     fn a_short_light_gap_is_crossed_and_a_long_one_lifts() {
         let t = Tones::new(&stripes(0.5, 3.0, 0));
         let ls = lines(&t, 1.0, 0.4, true, 0.01, Pass::Single);
-        assert!(ls.iter().all(|l| l.len() == 1), "gaps of 0.5 mm: one groove, got {:?}", ls.iter().map(|l| l.len()).collect::<Vec<_>>());
+        assert!(
+            ls.iter().all(|l| l.len() == 1),
+            "gaps of 0.5 mm: one groove, got {:?}",
+            ls.iter().map(|l| l.len()).collect::<Vec<_>>()
+        );
         let t = Tones::new(&stripes(2.0, 3.0, 0));
         let ls = lines(&t, 1.0, 0.4, true, 0.01, Pass::Single);
         assert!(ls.iter().all(|l| l.len() >= 3), "gaps of 2 mm lift the bit");
@@ -274,7 +434,10 @@ mod tests {
         // 0.2 mm dark dots in a light picture
         let t = Tones::new(&stripes(8.0, 0.2, 52000));
         let ls = lines(&t, 1.0, 0.4, true, 0.01, Pass::Single);
-        assert!(ls.iter().all(|l| l.is_empty()), "short and shallow: not cut");
+        assert!(
+            ls.iter().all(|l| l.is_empty()),
+            "short and shallow: not cut"
+        );
         // a short but black one is
         let t = Tones::new(&stripes(8.0, 0.4, 0));
         let ls = lines(&t, 1.0, 0.4, true, 0.01, Pass::Single);
@@ -289,7 +452,11 @@ mod tests {
             let union = 1.0 - (1.0 - c1) * (1.0 - c2);
             assert!((union - d).abs() < 1e-9, "{d}: {union}");
         }
-        assert_eq!(coverage(0.5, Pass::Second), 0.0, "a mid grey is cut in one direction only");
+        assert_eq!(
+            coverage(0.5, Pass::Second),
+            0.0,
+            "a mid grey is cut in one direction only"
+        );
         assert!((coverage(1.0, Pass::Single) - 1.0).abs() < 1e-12);
     }
 
@@ -298,9 +465,23 @@ mod tests {
         let r = half_and_half();
         let (nx, ny, ink) = etch_coverage(&r, 1.0, 0.5, &|d| d * 0.2679, false, 8.0);
         assert_eq!((nx, ny), (160, 80));
-        let mean = |x0: usize, x1: usize| { let mut s = 0.0; let mut n = 0.0; for y in 0..ny { for x in x0..x1 { s += ink[y * nx + x] as f64; n += 1.0; } } s / n };
+        let mean = |x0: usize, x1: usize| {
+            let mut s = 0.0;
+            let mut n = 0.0;
+            for y in 0..ny {
+                for x in x0..x1 {
+                    s += ink[y * nx + x] as f64;
+                    n += 1.0;
+                }
+            }
+            s / n
+        };
         assert!(mean(0, 70) < 0.01, "the white half is wood");
-        assert!(mean(90, 160) > 0.9, "the black half is groove next to groove: {}", mean(90, 160));
+        assert!(
+            mean(90, 160) > 0.9,
+            "the black half is groove next to groove: {}",
+            mean(90, 160)
+        );
     }
 
     #[test]

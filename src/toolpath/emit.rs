@@ -1,19 +1,38 @@
 //! The emitter (`Em`), tool selection (`select_tool`, `select_pen`), operator pauses and work-zero formatting.
+use super::{num, to_fixed, tool_label, Move};
 use crate::model::*;
 use crate::program::{CommentKind, DwellWhy, Event, NumberFrom, ToolRef, Xyz};
-use super::{num, to_fixed, tool_label, Move};
 
 /// The emitter: walks the toolpath and pushes events (`program.rs`). It decides which axes a move writes, when the feed is written,
 /// and keeps the move list and the time estimate; the post writes the text afterwards. What it emits depends on the post's
 /// capabilities (`crate::post::Caps`), never on which controller it is.
 pub(super) struct Em {
-    pub(super) ev: Vec<Event>, pub(super) cur: [f64; 3], pub(super) lf: Option<f64>, pub(super) time: f64, pub(super) tc: f64, pub(super) pn: usize, pub(super) oi: usize, pub(super) lap: bool, pub(super) pw: Option<(usize, usize, bool)>,
+    pub(super) ev: Vec<Event>,
+    pub(super) cur: [f64; 3],
+    pub(super) lf: Option<f64>,
+    pub(super) time: f64,
+    pub(super) tc: f64,
+    pub(super) pn: usize,
+    pub(super) oi: usize,
+    pub(super) lap: bool,
+    pub(super) pw: Option<(usize, usize, bool)>,
     pub(super) moves: Vec<Move>,
     /// Event ranges of trochoidal loops (fitted as arcs when the machine does no arcs otherwise).
     pub(super) troch: Vec<(usize, usize)>,
     /// The number of events up to and including the last move: what comes after it is scanned for a halt.
     pub(super) last_ev: usize,
-    pub(super) alt: bool, pub(super) det: bool, pub(super) ox: f64, pub(super) oy: f64, pub(super) zt: f64, pub(super) ku: f64, pub(super) imp: bool, pub(super) rap: f64, pub(super) tsc: f64, pub(super) spin: f64, pub(super) rates: crate::motion::Rates, pub(super) capped: usize,
+    pub(super) alt: bool,
+    pub(super) det: bool,
+    pub(super) ox: f64,
+    pub(super) oy: f64,
+    pub(super) zt: f64,
+    pub(super) ku: f64,
+    pub(super) imp: bool,
+    pub(super) rap: f64,
+    pub(super) tsc: f64,
+    pub(super) spin: f64,
+    pub(super) rates: crate::motion::Rates,
+    pub(super) capped: usize,
     /// `caps.spindle = manual`: the operator starts and stops the spindle when the program stops and asks.
     pub(super) manual_spindle: bool,
     /// `caps.tool_change = atc`: the controller changes the tool itself (no stop for the operator), and the machine stands still there.
@@ -36,9 +55,19 @@ pub(super) struct Em {
 }
 
 impl Em {
-    pub(super) fn dec(&self) -> usize { if self.imp { 4 } else { 3 } }
-    pub(super) fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>) { self.go(false, x, y, z, 0.0); }
-    pub(super) fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) { self.go(true, x, y, z, fd); }
+    pub(super) fn dec(&self) -> usize {
+        if self.imp {
+            4
+        } else {
+            3
+        }
+    }
+    pub(super) fn rapid(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>) {
+        self.go(false, x, y, z, 0.0);
+    }
+    pub(super) fn feed(&mut self, x: Option<f64>, y: Option<f64>, z: Option<f64>, fd: f64) {
+        self.go(true, x, y, z, fd);
+    }
     /// A move to (x, y, z) (an axis left out stays where it is): a cut at `fd` mm/min, or a rapid. Only the axes that change are
     /// written, and the feed only when it changed; a move that writes nothing is no move.
     ///
@@ -53,98 +82,222 @@ impl Em {
         let z = z.unwrap_or(self.cur[2]);
         // in work coordinates: the renderer converts to the output units and rounds
         let mut to = Xyz::NONE;
-        if x != self.cur[0] || (gx && !self.known[0]) { to.put(0, x - self.ox); }
-        if y != self.cur[1] || (gy && !self.known[1]) { to.put(1, y - self.oy); }
-        if z != self.cur[2] { to.put(2, z + self.zt); }
+        if x != self.cur[0] || (gx && !self.known[0]) {
+            to.put(0, x - self.ox);
+        }
+        if y != self.cur[1] || (gy && !self.known[1]) {
+            to.put(1, y - self.oy);
+        }
+        if z != self.cur[2] {
+            to.put(2, z + self.zt);
+        }
         let write_feed = is_cut && Some(fd) != self.lf;
-        if to.is_empty() && !write_feed { return; }
+        if to.is_empty() && !write_feed {
+            return;
+        }
         if self.rearm {
             self.rearm = false;
             let [ax, ay, az] = if is_cut { self.cur } else { [x, y, z] };
-            self.put(false, Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None), [ax, ay, self.cur[2]], 0.0, false);
-            self.put(false, Xyz::new(None, None, Some(az + self.zt)), [ax, ay, az], 0.0, false);
-            if !is_cut { return; }
+            self.put(
+                false,
+                Xyz::new(Some(ax - self.ox), Some(ay - self.oy), None),
+                [ax, ay, self.cur[2]],
+                0.0,
+                false,
+            );
+            self.put(
+                false,
+                Xyz::new(None, None, Some(az + self.zt)),
+                [ax, ay, az],
+                0.0,
+                false,
+            );
+            if !is_cut {
+                return;
+            }
         }
-        if write_feed { self.lf = Some(fd); }
+        if write_feed {
+            self.lf = Some(fd);
+        }
         self.put(is_cut, to, [x, y, z], fd, write_feed);
     }
     /// One move event to `[x, y, z]` (`to`: the axes it gives, in work coordinates), with its `Move`, time and pass comment.
     fn put(&mut self, is_cut: bool, to: Xyz, [x, y, z]: [f64; 3], fd: f64, write_feed: bool) {
         // the text says which pass a move belongs to, so what reads the text (the 3D replay) can label it
         // (a rapid ends the pass for the reader, so the next cut says its pass again)
-        if !is_cut { self.pw = None; }
+        if !is_cut {
+            self.pw = None;
+        }
         if is_cut && self.pn > 0 && self.pw != Some((self.oi, self.pn, self.lap)) {
-            self.comment(CommentKind::Pass, format!("Pass {}{}", self.pn, if self.lap { ", levelling lap" } else { "" }));
+            self.comment(
+                CommentKind::Pass,
+                format!(
+                    "Pass {}{}",
+                    self.pn,
+                    if self.lap { ", levelling lap" } else { "" }
+                ),
+            );
             self.pw = Some((self.oi, self.pn, self.lap));
         }
         // the machine stops where, since the last move, the spindle starts or stops, it waits, pauses, or changes the tool itself
-        let stop = self.ev[self.last_ev.min(self.ev.len())..].iter().any(|e| e.halts(self.atc));
-        if to.get(0).is_some() { self.known[0] = true; }
-        if to.get(1).is_some() { self.known[1] = true; }
-        self.ev.push(if is_cut { Event::Feed { to, feed: fd, write_feed } } else { Event::Rapid { to } });
+        let stop = self.ev[self.last_ev.min(self.ev.len())..]
+            .iter()
+            .any(|e| e.halts(self.atc));
+        if to.get(0).is_some() {
+            self.known[0] = true;
+        }
+        if to.get(1).is_some() {
+            self.known[1] = true;
+        }
+        self.ev.push(if is_cut {
+            Event::Feed {
+                to,
+                feed: fd,
+                write_feed,
+            }
+        } else {
+            Event::Rapid { to }
+        });
         self.last_ev = self.ev.len();
-        let dist = ((x - self.cur[0]).powi(2) + (y - self.cur[1]).powi(2) + (z - self.cur[2]).powi(2)).sqrt();
+        let dist =
+            ((x - self.cur[0]).powi(2) + (y - self.cur[1]).powi(2) + (z - self.cur[2]).powi(2))
+                .sqrt();
         let asked = if is_cut { fd } else { self.rap };
         let feed = crate::motion::cap_speed(&self.rates, asked, self.cur, [x, y, z]);
-        if is_cut && feed < asked - 1e-6 { self.capped += 1; }
+        if is_cut && feed < asked - 1e-6 {
+            self.capped += 1;
+        }
         let dt = dist / feed * self.tsc;
-        self.moves.push(Move { from: self.cur, to: [x, y, z], cut: is_cut, dt, feed, stop, pass: self.pn, op: self.oi, alt: self.alt, det: self.det, lap: self.lap });
+        self.moves.push(Move {
+            from: self.cur,
+            to: [x, y, z],
+            cut: is_cut,
+            dt,
+            feed,
+            stop,
+            pass: self.pn,
+            op: self.oi,
+            alt: self.alt,
+            det: self.det,
+            lap: self.lap,
+        });
         self.time += dt;
-        if is_cut { self.tc += dt; }
+        if is_cut {
+            self.tc += dt;
+        }
         self.cur = [x, y, z];
     }
     /// A comment line (`text` without its brackets).
-    pub(super) fn comment(&mut self, kind: CommentKind, text: String) { self.ev.push(Event::Comment { text, kind }); }
+    pub(super) fn comment(&mut self, kind: CommentKind, text: String) {
+        self.ev.push(Event::Comment { text, kind });
+    }
     /// A stop for the operator, with a message (the post writes it in its own form).
-    pub(super) fn stop(&mut self, msg: &str) { self.ev.push(Event::Stop { message: msg.to_string(), optional: false }); }
+    pub(super) fn stop(&mut self, msg: &str) {
+        self.ev.push(Event::Stop {
+            message: msg.to_string(),
+            optional: false,
+        });
+    }
     /// The spindle starts at `rpm`, or, when the operator runs the spindle (`caps.spindle = manual`), a stop that asks them to.
     pub(super) fn spindle_on(&mut self, rpm: f64) {
-        if self.manual_spindle { self.stop(&format!("Start the spindle at {} rpm, then resume", num(rpm))); } else { self.ev.push(Event::SpindleOn { rpm }); }
+        if self.manual_spindle {
+            self.stop(&format!(
+                "Start the spindle at {} rpm, then resume",
+                num(rpm)
+            ));
+        } else {
+            self.ev.push(Event::SpindleOn { rpm });
+        }
     }
     /// The spindle stops, or nothing here when the operator runs it (the stop that follows says it).
-    pub(super) fn spindle_off(&mut self) { if !self.manual_spindle { self.ev.push(Event::SpindleOff); } }
+    pub(super) fn spindle_off(&mut self) {
+        if !self.manual_spindle {
+            self.ev.push(Event::SpindleOff);
+        }
+    }
     /// Wait for the spindle to come up to speed (nothing when the wait is 0: a machine set to 0 s, an operator who runs the spindle, a
     /// controller that cannot dwell). Counted in the time estimate.
     pub(super) fn spin_wait(&mut self) {
         if self.spin > 0.0 {
-            self.ev.push(Event::Dwell { seconds: self.spin, why: DwellWhy::SpinUp });
+            self.ev.push(Event::Dwell {
+                seconds: self.spin,
+                why: DwellWhy::SpinUp,
+            });
             self.time += self.spin / 60.0;
         }
     }
     /// Closes the open operation: an `OperationEnd` after what it wrote, or, when it wrote nothing (no shapes, nothing to cut), no
     /// operation at all (its `OperationStart` is taken back; nothing was pushed after it).
     pub(super) fn end_op(&mut self) {
-        let Some(i) = self.ev.iter().rposition(|e| matches!(e, Event::OperationStart { .. } | Event::OperationEnd { .. })) else { return };
-        let Event::OperationStart { index, .. } = self.ev[i] else { return };
-        if i + 1 == self.ev.len() { self.ev.pop(); } else { self.ev.push(Event::OperationEnd { index }); }
+        let Some(i) = self
+            .ev
+            .iter()
+            .rposition(|e| matches!(e, Event::OperationStart { .. } | Event::OperationEnd { .. }))
+        else {
+            return;
+        };
+        let Event::OperationStart { index, .. } = self.ev[i] else {
+            return;
+        };
+        if i + 1 == self.ev.len() {
+            self.ev.pop();
+        } else {
+            self.ev.push(Event::OperationEnd { index });
+        }
     }
     /// This tool is in the spindle from here on. Its number is the order of first use for now; `generate` resolves the numbers of all
     /// the tools once the program is complete (first-use numbers skip the numbers of tools used later). `sz`: the operation's safe height.
     pub(super) fn tool_change(&mut self, tool: &Tool, number: usize, sz: f64) {
-        if !self.used.iter().any(|t| t.id == tool.id) { self.used.push(tool.clone()); }
-        self.ev.push(Event::ToolChange { tool: Box::new(ToolRef { id: tool.id.clone(), name: tool.name.clone(), number: number.min(u16::MAX as usize) as u16, length_offset: None,
-                                                                  from: NumberFrom::FirstUse, dia: tool.dia, shape: tool.shape.clone() }) });
+        if !self.used.iter().any(|t| t.id == tool.id) {
+            self.used.push(tool.clone());
+        }
+        self.ev.push(Event::ToolChange {
+            tool: Box::new(ToolRef {
+                id: tool.id.clone(),
+                name: tool.name.clone(),
+                number: number.min(u16::MAX as usize) as u16,
+                length_offset: None,
+                from: NumberFrom::FirstUse,
+                dia: tool.dia,
+                shape: tool.shape.clone(),
+            }),
+        });
         // with length offsets the changer leaves the tool at its own height: the next move goes across first, then down (`go`) to the
         // operation's safe height, which is where the program has the tool from here (not a park height it went up to before the change)
-        if self.length_offset { self.rearm = true; self.cur[2] = sz; }
+        if self.length_offset {
+            self.rearm = true;
+            self.cur[2] = sz;
+        }
     }
     /// The spindle stop before a tool change. A post with the `stop_spindle_before_tool_change` property decides it for a change the
     /// controller makes: one stop when the property is on and the spindle runs (`running`), none when it is off (the controller's
     /// macro stops it). Otherwise (a manual change, a post without the property) it is written as it always was (`ran`).
     fn stop_for_change(&mut self, running: bool, ran: bool) {
-        let stop = match (self.atc, self.stop_prop) { (true, Some(on)) => on && running, _ => ran };
-        if stop { self.spindle_off(); }
+        let stop = match (self.atc, self.stop_prop) {
+            (true, Some(on)) => on && running,
+            _ => ran,
+        };
+        if stop {
+            self.spindle_off();
+        }
     }
     /// Before a tool change the controller makes, up from the safe height `sz` to the park height (`change_z`, never lower), and the
     /// spindle stop (`stop_for_change`). With length offsets the tool comes back down to the safe height after the change (`go`).
     pub(super) fn leave_for_change(&mut self, sz: f64, running: bool, ran: bool) {
         self.rapid(None, None, Some(sz));
-        if let Some(pz) = self.change_z { self.rapid(None, None, Some(pz.max(sz))); }
+        if let Some(pz) = self.change_z {
+            self.rapid(None, None, Some(pz.max(sz)));
+        }
         self.stop_for_change(running, ran);
     }
     /// Emits one operation's `OpPath` into events and moves, applying every modal rule, tool change,
     /// trochoidal loop range (`MoveKind::Loop`) and operator stop.
-    pub(super) fn emit_op(&mut self, ts: &mut ToolSt, path: &super::oppath::OpPath, tools: &[Option<(Tool, Option<usize>)>; 3]) {
+    pub(super) fn emit_op(
+        &mut self,
+        ts: &mut ToolSt,
+        path: &super::oppath::OpPath,
+        tools: &[Option<(Tool, Option<usize>)>; 3],
+    ) {
         use super::oppath::{Item, MoveKind};
         self.ev.reserve(path.items.len());
         self.moves.reserve(path.items.len());
@@ -161,7 +314,9 @@ impl Em {
                 let (mut from, mut n) = (self.ev.len(), 0);
                 while from > floor && n < 8 {
                     from -= 1;
-                    if !self.ev[from].is_marker() { n += 1; }
+                    if !self.ev[from].is_marker() {
+                        n += 1;
+                    }
                 }
                 loop_start = Some(from);
             } else if !is_loop {
@@ -197,14 +352,23 @@ impl Em {
                 Item::Stop { message } => {
                     self.alt = false;
                     self.det = false;
-                    if ts.spun { self.spindle_off(); }
-                    let msg = if self.manual_spindle && ts.spun { format!("Stop the spindle. {message}") } else { message.clone() };
+                    if ts.spun {
+                        self.spindle_off();
+                    }
+                    let msg = if self.manual_spindle && ts.spun {
+                        format!("Stop the spindle. {message}")
+                    } else {
+                        message.clone()
+                    };
                     self.stop(&msg);
                     ts.r = None;
                     self.lf = None;
                 }
                 Item::Dwell { seconds } => {
-                    self.ev.push(Event::Dwell { seconds: *seconds, why: DwellWhy::Requested });
+                    self.ev.push(Event::Dwell {
+                        seconds: *seconds,
+                        why: DwellWhy::Requested,
+                    });
                 }
             }
         }
@@ -219,7 +383,13 @@ pub(crate) fn zero_offsets(st: &Stock) -> (f64, f64) {
     st.work_zero_xy()
 }
 fn zero_label(zr: &str) -> &'static str {
-    match zr { "lr" => "lower-right corner", "ul" => "upper-left corner", "ur" => "upper-right corner", "c" => "center", _ => "lower-left corner" }
+    match zr {
+        "lr" => "lower-right corner",
+        "ul" => "upper-left corner",
+        "ur" => "upper-right corner",
+        "c" => "center",
+        _ => "lower-left corner",
+    }
 }
 
 /// Where the job's zero is, as the stock comment says it after "; " ("XY0 = lower-left corner of stock, Z0 = top surface"), in `units`.
@@ -227,57 +397,107 @@ fn zero_label(zr: &str) -> &'static str {
 pub(crate) fn zero_text(st: &Stock, units: Units) -> String {
     let (ku, imp) = (units.factor(), units == Units::Imperial);
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    format!("XY0 = {} of stock, Z0 = {}", zero_label(&st.zr), if st.zm == "top" { "top surface".to_string() } else { format!("stock bottom + {} {}", num(fl(st.zh)), units.name()) })
+    format!(
+        "XY0 = {} of stock, Z0 = {}",
+        zero_label(&st.zr),
+        if st.zm == "top" {
+            "top surface".to_string()
+        } else {
+            format!("stock bottom + {} {}", num(fl(st.zh)), units.name())
+        }
+    )
 }
 
 /// Which tool is in the spindle, and the tool numbers (in order of first use).
 #[derive(Default)]
 /// `r` is the spindle speed that is running; `None` while the spindle is stopped (the next tool selection starts it again).
-pub(super) struct ToolSt { pub(super) d: Option<f64>, pub(super) r: Option<f64>, pub(super) t: Option<String>, pub(super) ids: Vec<String>, pub(super) spun: bool }
+pub(super) struct ToolSt {
+    pub(super) d: Option<f64>,
+    pub(super) r: Option<f64>,
+    pub(super) t: Option<String>,
+    pub(super) ids: Vec<String>,
+    pub(super) spun: bool,
+}
 
 /// Emit what it takes to start cutting with `tool`: spindle start, or a tool change when another tool was in.
-pub(super) fn select_tool(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64, dia_txt: &str, un: &str) {
-    if !st.ids.contains(&tool.id) { st.ids.push(tool.id.clone()); }
+pub(super) fn select_tool(
+    e: &mut Em,
+    st: &mut ToolSt,
+    tool: &Tool,
+    sz: f64,
+    dia_txt: &str,
+    un: &str,
+) {
+    if !st.ids.contains(&tool.id) {
+        st.ids.push(tool.id.clone());
+    }
     let tno = st.ids.iter().position(|i| *i == tool.id).unwrap_or(0) + 1;
     let rpm = tool.rpm;
     st.spun = true;
     match st.d {
         None => {
             e.tool_change(tool, tno, sz);
-            e.spindle_on(rpm); e.spin_wait();
+            e.spindle_on(rpm);
+            e.spin_wait();
         }
         Some(_) if st.t.as_deref() != Some(tool.id.as_str()) => {
             e.leave_for_change(sz, st.r.is_some(), true);
             // a controller with a tool changer changes the tool itself (caps.tool_change = atc); else the program stops for the operator
             if !e.atc {
-                let m = if e.manual_spindle { format!("Stop the spindle and change tool to {} {}, then touch off Z0 and resume", dia_txt, un) } else { format!("Change tool to {} {}, then touch off Z0 and resume", dia_txt, un) };
+                let m = if e.manual_spindle {
+                    format!(
+                        "Stop the spindle and change tool to {} {}, then touch off Z0 and resume",
+                        dia_txt, un
+                    )
+                } else {
+                    format!(
+                        "Change tool to {} {}, then touch off Z0 and resume",
+                        dia_txt, un
+                    )
+                };
                 e.stop(&m);
             }
             e.tool_change(tool, tno, sz);
             e.spindle_on(rpm);
             e.spin_wait();
         }
-        Some(_) if st.r != Some(rpm) => { e.spindle_on(rpm); e.spin_wait(); }
+        Some(_) if st.r != Some(rpm) => {
+            e.spindle_on(rpm);
+            e.spin_wait();
+        }
         _ => {}
     }
-    st.d = Some(tool.dia); st.r = Some(rpm); st.t = Some(tool.id.clone()); e.lf = None;
+    st.d = Some(tool.dia);
+    st.r = Some(rpm);
+    st.t = Some(tool.id.clone());
+    e.lf = None;
 }
 
 /// Emit what it takes to start drawing with a pen: no spindle, ever. A tool change when another tool was in (the spindle stops first
 /// if it ever ran), and a marker line the checker reads so that it does not call the moves "cutting with the spindle off".
 pub(super) fn select_pen(e: &mut Em, st: &mut ToolSt, tool: &Tool, sz: f64) {
-    if !st.ids.contains(&tool.id) { st.ids.push(tool.id.clone()); }
+    if !st.ids.contains(&tool.id) {
+        st.ids.push(tool.id.clone());
+    }
     let tno = st.ids.iter().position(|i| *i == tool.id).unwrap_or(0) + 1;
     let tname = tool_label(&tool.name);
     match &st.t {
         None => e.tool_change(tool, tno, sz),
         Some(t) if *t != tool.id => {
             e.leave_for_change(sz, st.r.is_some(), st.spun);
-            if !e.atc { e.stop(&format!("Change tool to the pen {}, then touch off Z0 on the paper and resume", tname)); }
+            if !e.atc {
+                e.stop(&format!(
+                    "Change tool to the pen {}, then touch off Z0 on the paper and resume",
+                    tname
+                ));
+            }
             e.tool_change(tool, tno, sz);
         }
         _ => {}
     }
     e.comment(CommentKind::Info, "Pen: the spindle stays off".into());
-    st.d = Some(tool.dia); st.r = None; st.t = Some(tool.id.clone()); e.lf = None;
+    st.d = Some(tool.dia);
+    st.r = None;
+    st.t = Some(tool.id.clone());
+    e.lf = None;
 }

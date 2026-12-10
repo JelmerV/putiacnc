@@ -29,7 +29,9 @@ pub struct SelKey {
 }
 
 impl PartialEq<(u64, &BTreeSet<u64>)> for SelKey {
-    fn eq(&self, other: &(u64, &BTreeSet<u64>)) -> bool { self.edit_ver == other.0 && &self.sel == other.1 }
+    fn eq(&self, other: &(u64, &BTreeSet<u64>)) -> bool {
+        self.edit_ver == other.0 && &self.sel == other.1
+    }
 }
 
 /// The memos themselves.
@@ -42,24 +44,48 @@ pub struct DocMemos {
 }
 
 fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
-    if sel.is_empty() { return SelInfo::default(); }
+    if sel.is_empty() {
+        return SelInfo::default();
+    }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
     // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
-    let insts: Vec<&putiacnc_core::model::PartInstance> = data.instances.iter().filter(|i| sel.contains(&i.id)).collect();
+    let insts: Vec<&putiacnc_core::model::PartInstance> = data
+        .instances
+        .iter()
+        .filter(|i| sel.contains(&i.id))
+        .collect();
     // the features of Parts (picked in Operations): selected, but they have no box of their own, and are not moved here
-    let features = data.parts.iter().flat_map(|p| p.loops.iter()).filter(|l| sel.contains(&l.id)).count();
+    let features = data
+        .parts
+        .iter()
+        .flat_map(|p| p.loops.iter())
+        .filter(|l| sel.contains(&l.id))
+        .count();
     let valid_sel_count = picked.len() + insts.len() + features;
     let bbox = putiacnc_core::parts::selection_bbox(data, sel);
     let locked = picked.iter().any(|l| loop_locked_ref_in(data, l)) || insts.iter().any(|i| i.lock);
     let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
-    let hidden: Vec<u64> = picked.iter().filter(|l| data.shape_hidden(l)).map(|l| l.id).chain(insts.iter().filter(|i| i.hide).map(|i| i.id)).collect();
+    let hidden: Vec<u64> = picked
+        .iter()
+        .filter(|l| data.shape_hidden(l))
+        .map(|l| l.id)
+        .chain(insts.iter().filter(|i| i.hide).map(|i| i.id))
+        .collect();
     let obj_count = data.unit_count_of(picked.iter().copied()) + insts.len() + features;
     let single_unit = if obj_count == 1 {
         let sel_vec: Vec<u64> = sel.iter().copied().collect();
         let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
         if unit.len() == sel.len() && putiacnc_core::selection::unit_count(data, sel) == 1 {
-            let row = putiacnc_core::objects::rows(data).into_iter().find(|r| r.shapes == unit);
-            let fallback = row.as_ref().map_or_else(String::new, |r| if r.named { String::new() } else { r.label.clone() });
+            let row = putiacnc_core::objects::rows(data)
+                .into_iter()
+                .find(|r| r.shapes == unit);
+            let fallback = row.as_ref().map_or_else(String::new, |r| {
+                if r.named {
+                    String::new()
+                } else {
+                    r.label.clone()
+                }
+            });
             Some((unit, fallback))
         } else {
             None
@@ -67,7 +93,15 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     } else {
         None
     };
-    SelInfo { bbox, handles_apply, locked, hidden, obj_count, valid_sel_count, single_unit }
+    SelInfo {
+        bbox,
+        handles_apply,
+        locked,
+        hidden,
+        obj_count,
+        valid_sel_count,
+        single_unit,
+    }
 }
 
 impl App {
@@ -75,19 +109,30 @@ impl App {
     pub fn sel_info(&mut self) -> Arc<SelInfo> {
         let (doc, memos) = (&self.doc, &mut self.memos);
         let key = (doc.edit_ver(), doc.selection());
-        Arc::clone(memos.sel_memo.get_by(&key, |(v, s)| SelKey { edit_ver: *v, sel: (*s).clone() }, || Arc::new(sel_info_of(doc.data(), doc.selection()))))
+        Arc::clone(memos.sel_memo.get_by(
+            &key,
+            |(v, s)| SelKey {
+                edit_ver: *v,
+                sel: (*s).clone(),
+            },
+            || Arc::new(sel_info_of(doc.data(), doc.selection())),
+        ))
     }
 
     /// Cached total number of objects in the drawing, keyed by `edit_ver`.
     pub fn total_object_count(&mut self) -> usize {
         let (doc, memos) = (&self.doc, &mut self.memos);
-        *memos.obj_count_memo.get(doc.edit_ver(), || doc.data().unit_count_of(&doc.data().loops) + doc.data().instances.len())
+        *memos.obj_count_memo.get(doc.edit_ver(), || {
+            doc.data().unit_count_of(&doc.data().loops) + doc.data().instances.len()
+        })
     }
 
     /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.
     pub fn drawing_findings(&mut self) -> Arc<Vec<putiacnc_core::checks::Finding>> {
         let (doc, memos) = (&self.doc, &mut self.memos);
-        Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || Arc::new(putiacnc_core::checks::drawing(doc.data()))))
+        Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || {
+            Arc::new(putiacnc_core::checks::drawing(doc.data()))
+        }))
     }
 }
 
@@ -99,25 +144,40 @@ mod tests {
     #[test]
     fn sel_info_reuses_its_cache_and_recomputes_after_an_edit() {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         let first_id = a.doc.data().loops[0].id;
         a.doc.set_selection([first_id].into_iter().collect());
 
         let first = a.sel_info();
         let again = a.sel_info();
-        assert!(std::sync::Arc::ptr_eq(&first, &again), "an unchanged key must reuse the memoized Arc");
+        assert!(
+            std::sync::Arc::ptr_eq(&first, &again),
+            "an unchanged key must reuse the memoized Arc"
+        );
 
         a.edit(None, |d| d.stock.w += 1.0);
         let after = a.sel_info();
-        assert!(!std::sync::Arc::ptr_eq(&first, &after), "a new edit_ver must recompute");
-        assert_eq!(after.obj_count, first.obj_count, "the same selection, so the same answer");
+        assert!(
+            !std::sync::Arc::ptr_eq(&first, &after),
+            "a new edit_ver must recompute"
+        );
+        assert_eq!(
+            after.obj_count, first.obj_count,
+            "the same selection, so the same answer"
+        );
     }
 
     /// The object count is keyed on `edit_ver` alone, like `sel_info`.
     #[test]
     fn the_object_count_is_memoized_per_edit_version() {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/two_ops_toolchange.project.json", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/two_ops_toolchange.project.json",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         let n = a.total_object_count();
         assert_eq!(a.total_object_count(), n);
         a.edit(None, |d| d.loops.clear());

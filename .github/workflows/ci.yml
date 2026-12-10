@@ -45,6 +45,19 @@ jobs:
           printf 'docs_only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
           printf 'Markdown-only PR: %s\n' "$docs_only" >> "$GITHUB_STEP_SUMMARY"
 
+  fmt:
+    name: Rust formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
   linux:
     # Three runners side by side: the core's tests, the GUI's tests (each built once and run with nextest), and Clippy.
     name: Linux ${{ matrix.suite }}
@@ -151,8 +164,8 @@ jobs:
           retention-days: 1
 
   test:
-    # Preserve the existing check name and require all three Linux jobs.
-    needs: linux
+    # Preserve the existing check name and require formatting and all three Linux jobs.
+    needs: [fmt, linux]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -188,12 +201,17 @@ jobs:
           path: ${{ runner.temp }}/workspace-diagnostics/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Require all Linux checks
+      - name: Require formatting and Linux checks
         if: ${{ !cancelled() }}
         env:
           LINUX_RESULT: ${{ needs.linux.result }}
+          FMT_RESULT: ${{ needs.fmt.result }}
           SCRIPTS_OUTCOME: ${{ steps.scripts.outcome }}
         run: |
+          if [[ $FMT_RESULT != success ]]; then
+            echo "::error::Rust formatting check concluded with $FMT_RESULT. See the Rust formatting job for details."
+            exit 1
+          fi
           # `needs.linux.result` is success only when every matrix job succeeded; failure, cancelled and skipped all fail here.
           if [[ $LINUX_RESULT != success ]]; then
             echo "::error::Linux core, GUI or Clippy checks concluded with $LINUX_RESULT. See the Linux jobs for details."

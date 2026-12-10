@@ -22,9 +22,9 @@ mod manifest;
 pub mod props;
 mod script;
 mod template;
-pub mod text;
 #[cfg(test)]
 mod tests;
+pub mod text;
 
 pub use builtin::{builtin, Dialect};
 pub use machine::{for_machine, package_hash, MachinePost};
@@ -49,7 +49,13 @@ pub struct ArcCandidate<'a> {
 /// to linear segments.
 #[doc(hidden)]
 pub trait ArcGuard {
-    fn observe_linear(&mut self, op: Option<usize>, tool_id: &str, from_work: [f64; 3], to_work: [f64; 3]);
+    fn observe_linear(
+        &mut self,
+        op: Option<usize>,
+        tool_id: &str,
+        from_work: [f64; 3],
+        to_work: [f64; 3],
+    );
     fn accept_arc(&mut self, cand: &ArcCandidate<'_>) -> bool;
 }
 
@@ -62,7 +68,12 @@ pub trait Post: Send + Sync {
     fn properties(&self) -> &[PropDef];
     fn render(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError>;
     #[doc(hidden)]
-    fn render_guarded(&self, prog: &Program, ctx: &PostCtx, _guard: &mut dyn ArcGuard) -> Result<Rendered, PostError> {
+    fn render_guarded(
+        &self,
+        prog: &Program,
+        ctx: &PostCtx,
+        _guard: &mut dyn ArcGuard,
+    ) -> Result<Rendered, PostError> {
         self.render(prog, ctx)
     }
     /// How the post writes its text, for `verify` to read it back in these units: plain data, so that the read-back shares no code
@@ -70,7 +81,9 @@ pub trait Post: Send + Sync {
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack;
     /// The post may write an inch program (`G20`): the built-ins only. A user post is mm only (the spec's non-goal), so its formats
     /// need not convert; `toolpath::generate_with` refuses inches for it with a message instead of writing mm numbers under `G20`.
-    fn writes_inches(&self) -> bool { false }
+    fn writes_inches(&self) -> bool {
+        false
+    }
 }
 
 /// The message for an inch program asked of a post that writes millimetres only.
@@ -100,11 +113,21 @@ pub const ARCS: &str = "arcs";
 pub const START_CODE: &str = "start_code";
 pub const END_CODE: &str = "end_code";
 /// The properties whose name the engine or the export reads, with the type they must have.
-pub const WELL_KNOWN: [(&str, PropKind); 6] = [(STOP_SPINDLE_BEFORE_TOOL_CHANGE, PropKind::Bool), (LINE_NUMBERS, PropKind::Bool), (ARCS, PropKind::Bool),
-                                              (START_CODE, PropKind::Text), (END_CODE, PropKind::Text), (PARK_Z, PropKind::Number)];
+pub const WELL_KNOWN: [(&str, PropKind); 6] = [
+    (STOP_SPINDLE_BEFORE_TOOL_CHANGE, PropKind::Bool),
+    (LINE_NUMBERS, PropKind::Bool),
+    (ARCS, PropKind::Bool),
+    (START_CODE, PropKind::Text),
+    (END_CODE, PropKind::Text),
+    (PARK_Z, PropKind::Number),
+];
 
 /// The value of a property: the machine's (`PostCtx.props`), else the post's default; `None` when the post has no such property.
-fn prop<'a>(post: &'a dyn Post, props: &'a BTreeMap<String, PropValue>, key: &str) -> Option<&'a PropValue> {
+fn prop<'a>(
+    post: &'a dyn Post,
+    props: &'a BTreeMap<String, PropValue>,
+    key: &str,
+) -> Option<&'a PropValue> {
     let def = post.properties().iter().find(|p| p.key == key)?;
     Some(props.get(key).unwrap_or(&def.default))
 }
@@ -112,17 +135,33 @@ fn prop<'a>(post: &'a dyn Post, props: &'a BTreeMap<String, PropValue>, key: &st
 /// The value of a bool property: the machine's (`PostCtx.props`), else the post's default; false when the post has no such property
 /// (or it is not a bool).
 pub fn bool_prop(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> bool {
-    match props.get(key).or_else(|| post.properties().iter().find(|p| p.key == key).map(|p| &p.default)) { Some(PropValue::Bool(b)) => *b, _ => false }
+    match props.get(key).or_else(|| {
+        post.properties()
+            .iter()
+            .find(|p| p.key == key)
+            .map(|p| &p.default)
+    }) {
+        Some(PropValue::Bool(b)) => *b,
+        _ => false,
+    }
 }
 
 /// A bool property's value when the post has it (`None`: the post has no such property), the machine's value or else the default.
-pub fn bool_prop_of(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> Option<bool> {
+pub fn bool_prop_of(
+    post: &dyn Post,
+    props: &BTreeMap<String, PropValue>,
+    key: &str,
+) -> Option<bool> {
     prop(post, props, key).map(|v| matches!(v, PropValue::Bool(true)))
 }
 
 /// A number property's value when the post has it (a whole number counts), the machine's value or else the default.
 pub fn number_prop(post: &dyn Post, props: &BTreeMap<String, PropValue>, key: &str) -> Option<f64> {
-    match prop(post, props, key)? { PropValue::Number(n) => Some(*n), PropValue::Int(i) => Some(*i as f64), _ => None }
+    match prop(post, props, key)? {
+        PropValue::Number(n) => Some(*n),
+        PropValue::Int(i) => Some(*i as f64),
+        _ => None,
+    }
 }
 
 /// What the controller can do. The generator reads it before it generates (which events it emits); the post reads it while it
@@ -148,8 +187,18 @@ pub struct Caps {
 
 impl Default for Caps {
     fn default() -> Caps {
-        Caps { arcs: ArcSupport::Xy, max_arc_sweep: 180.0, tool_change: ToolChangeMode::Manual, tool_numbers: ToolNumbers::FirstUse, length_offset: false, spindle: SpindleCtl::Controlled,
-               dwell: DwellUnit::Seconds, comments: CommentStyle::Paren, wcs_count: 6, max_line_len: None }
+        Caps {
+            arcs: ArcSupport::Xy,
+            max_arc_sweep: 180.0,
+            tool_change: ToolChangeMode::Manual,
+            tool_numbers: ToolNumbers::FirstUse,
+            length_offset: false,
+            spindle: SpindleCtl::Controlled,
+            dwell: DwellUnit::Seconds,
+            comments: CommentStyle::Paren,
+            wcs_count: 6,
+            max_line_len: None,
+        }
     }
 }
 
@@ -158,10 +207,16 @@ impl Caps {
     /// `Job::wcs_name` did for each dialect).
     pub fn wcs_name(&self, wcs: u8) -> &'static str {
         let i = wcs as usize;
-        if i < self.wcs_count as usize && i < crate::model::WCS.len() { crate::model::WCS[i] } else { crate::model::WCS[0] }
+        if i < self.wcs_count as usize && i < crate::model::WCS.len() {
+            crate::model::WCS[i]
+        } else {
+            crate::model::WCS[0]
+        }
     }
     /// The machine stands still at a tool change (the controller changes the tool itself, `T# M6`), so the next move starts from rest.
-    pub fn tool_change_halts(&self) -> bool { self.tool_change == ToolChangeMode::Atc }
+    pub fn tool_change_halts(&self) -> bool {
+        self.tool_change == ToolChangeMode::Atc
+    }
 }
 
 /// Arcs the controller runs.
@@ -222,24 +277,49 @@ pub enum DwellUnit {
 /// `; text` or nothing; an inline `(text)` at the end of a command line becomes ` (text)`, ` ; text` or nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum CommentStyle { Paren, Semicolon, None }
+pub enum CommentStyle {
+    Paren,
+    Semicolon,
+    None,
+}
 
 /// One user option of a post.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PropDef { pub key: String, pub title: String, pub kind: PropKind, pub default: PropValue }
+pub struct PropDef {
+    pub key: String,
+    pub title: String,
+    pub kind: PropKind,
+    pub default: PropValue,
+}
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum PropKind { Bool, Int, Number, Text, Enum(Vec<String>) }
+pub enum PropKind {
+    Bool,
+    Int,
+    Number,
+    Text,
+    Enum(Vec<String>),
+}
 
 /// A property value (an `Enum` property holds `Text`). In JSON (`Machine.post_props`) it is a plain value: `true`, `5`, `2.5`, `"text"`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
-pub enum PropValue { Bool(bool), Int(i64), Number(f64), Text(String) }
+pub enum PropValue {
+    Bool(bool),
+    Int(i64),
+    Number(f64),
+    Text(String),
+}
 
 impl PropValue {
     /// What kind of value it is, for messages ("true or false", "a whole number", ...).
     pub fn kind_name(&self) -> &'static str {
-        match self { PropValue::Bool(_) => "true or false", PropValue::Int(_) => "a whole number", PropValue::Number(_) => "a number", PropValue::Text(_) => "a text" }
+        match self {
+            PropValue::Bool(_) => "true or false",
+            PropValue::Int(_) => "a whole number",
+            PropValue::Number(_) => "a number",
+            PropValue::Text(_) => "a text",
+        }
     }
 }
 
@@ -251,7 +331,13 @@ impl PropKind {
             PropKind::Int => "a whole number".into(),
             PropKind::Number => "a number".into(),
             PropKind::Text => "a text in quotes".into(),
-            PropKind::Enum(o) => format!("one of {}", o.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(", ")),
+            PropKind::Enum(o) => format!(
+                "one of {}",
+                o.iter()
+                    .map(|x| format!("\"{x}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
 }
@@ -278,10 +364,19 @@ pub struct PostCtx<'a> {
 /// The line ending of a post's files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum LineEnding { #[default] Lf, Crlf }
+pub enum LineEnding {
+    #[default]
+    Lf,
+    Crlf,
+}
 
 impl LineEnding {
-    pub fn as_str(self) -> &'static str { match self { LineEnding::Lf => "\n", LineEnding::Crlf => "\r\n" } }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LineEnding::Lf => "\n",
+            LineEnding::Crlf => "\r\n",
+        }
+    }
 }
 
 /// A program written by a post.
@@ -319,7 +414,10 @@ pub struct PostError {
 
 impl std::fmt::Display for PostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.line { Some(l) => write!(f, "{}:{}: {}", self.file, l, self.message), None => write!(f, "{}: {}", self.file, self.message) }
+        match self.line {
+            Some(l) => write!(f, "{}:{}: {}", self.file, l, self.message),
+            None => write!(f, "{}: {}", self.file, self.message),
+        }
     }
 }
 
@@ -328,15 +426,23 @@ impl std::error::Error for PostError {}
 /// Prefix every line with a line number: N10, N20, ... (the engine numbers a program last, after everything else; `summary` numbers
 /// again after it adds its header).
 pub fn number_lines(lines: Vec<String>) -> Vec<String> {
-    lines.into_iter().enumerate().map(|(i, l)| format!("N{} {}", (i + 1) * 10, l)).collect()
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| format!("N{} {}", (i + 1) * 10, l))
+        .collect()
 }
 
 /// The message of a stop line written by a built-in post (`M0 ; message` on the GRBL family, `M0 (message)` on Mach3 / LinuxCNC,
 /// `M0 message` on Marlin), when the line is one.
 pub fn stop_message(line: &str) -> Option<&str> {
     let line = line.trim_end();
-    if let Some(m) = line.strip_prefix("M0 ; ") { return Some(m); }
-    if let Some(m) = line.strip_prefix("M0 (") { return Some(m.strip_suffix(')').unwrap_or(m)); }
+    if let Some(m) = line.strip_prefix("M0 ; ") {
+        return Some(m);
+    }
+    if let Some(m) = line.strip_prefix("M0 (") {
+        return Some(m.strip_suffix(')').unwrap_or(m));
+    }
     line.strip_prefix("M0 ").filter(|m| !m.is_empty())
 }
 
@@ -348,45 +454,185 @@ pub fn test_program(caps: &Caps) -> Program {
     use crate::program::{ArcTo, CommentKind, DwellWhy, Event, Meta, NumberFrom, ToolRef, Xyz};
     let manual_spindle = caps.spindle == SpindleCtl::Manual;
     let wait = !manual_spindle && caps.dwell != DwellUnit::None;
-    let tool = |n: u16, name: &str, dia: f64| Event::ToolChange { tool: Box::new(ToolRef { id: format!("t{n}"), name: name.into(), number: n, length_offset: None, from: NumberFrom::Tool, dia, shape: "flat".into() }) };
-    let c = |text: &str, kind| Event::Comment { text: text.into(), kind };
-    let mut ev = vec![c("PutiaCNC - test program", CommentKind::Info), c("Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface", CommentKind::Info), Event::Setup];
+    let tool = |n: u16, name: &str, dia: f64| Event::ToolChange {
+        tool: Box::new(ToolRef {
+            id: format!("t{n}"),
+            name: name.into(),
+            number: n,
+            length_offset: None,
+            from: NumberFrom::Tool,
+            dia,
+            shape: "flat".into(),
+        }),
+    };
+    let c = |text: &str, kind| Event::Comment {
+        text: text.into(),
+        kind,
+    };
+    let mut ev = vec![
+        c("PutiaCNC - test program", CommentKind::Info),
+        c(
+            "Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface",
+            CommentKind::Info,
+        ),
+        Event::Setup,
+    ];
     let start_at = ev.len();
     // with length offsets a work Z means nothing before the first G43, and after a tool change the tool comes down on Z alone
     let lo = caps.length_offset;
-    if !lo { ev.push(Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }); }
-    let approach = |ev: &mut Vec<Event>| if lo { ev.push(Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }); };
-    let spin = |ev: &mut Vec<Event>, rpm: f64| {
-        if manual_spindle { ev.push(Event::Stop { message: format!("Start the spindle at {} rpm, then resume", crate::toolpath::num(rpm)), optional: false }); }
-        else { ev.push(Event::SpindleOn { rpm }); }
-        if wait { ev.push(Event::Dwell { seconds: 2.0, why: DwellWhy::SpinUp }); }
+    if !lo {
+        ev.push(Event::Rapid {
+            to: Xyz::new(None, None, Some(5.0)),
+        });
+    }
+    let approach = |ev: &mut Vec<Event>| {
+        if lo {
+            ev.push(Event::Rapid {
+                to: Xyz::new(None, None, Some(5.0)),
+            });
+        }
     };
-    ev.push(Event::OperationStart { index: 0, name: "outside".into() });
+    let spin = |ev: &mut Vec<Event>, rpm: f64| {
+        if manual_spindle {
+            ev.push(Event::Stop {
+                message: format!(
+                    "Start the spindle at {} rpm, then resume",
+                    crate::toolpath::num(rpm)
+                ),
+                optional: false,
+            });
+        } else {
+            ev.push(Event::SpindleOn { rpm });
+        }
+        if wait {
+            ev.push(Event::Dwell {
+                seconds: 2.0,
+                why: DwellWhy::SpinUp,
+            });
+        }
+    };
+    ev.push(Event::OperationStart {
+        index: 0,
+        name: "outside".into(),
+    });
     ev.push(tool(1, "1/8\u{2033} flat (end) mill", 3.175));
     spin(&mut ev, 18000.0);
-    ev.extend([c("Operation 1: outside, tool 3.175 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(10.0), Some(-2.5), None) }]);
+    ev.extend([
+        c(
+            "Operation 1: outside, tool 3.175 mm",
+            CommentKind::Operation,
+        ),
+        Event::Rapid {
+            to: Xyz::new(Some(10.0), Some(-2.5), None),
+        },
+    ]);
     approach(&mut ev);
-    ev.extend([Event::Rapid { to: Xyz::new(None, None, Some(0.5)) }, Event::Feed { to: Xyz::new(None, None, Some(-1.0)), feed: 250.0, write_feed: true },
-               c("Pass 1", CommentKind::Pass), Event::Feed { to: Xyz::new(Some(20.0), None, None), feed: 800.0, write_feed: true },
-               Event::Feed { to: Xyz::new(Some(30.0), Some(10.0), None), feed: 800.0, write_feed: false },
-               Event::Arc(Box::new(ArcTo { to: Xyz::new(Some(20.0), Some(20.0), None), center: [20.0, 10.0], cw: false, feed: 800.0, write_feed: false })),
-               Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }, Event::OperationEnd { index: 0 }]);
-    ev.push(Event::OperationStart { index: 1, name: "draw".into() });
-    if !manual_spindle { ev.push(Event::SpindleOff); }
+    ev.extend([
+        Event::Rapid {
+            to: Xyz::new(None, None, Some(0.5)),
+        },
+        Event::Feed {
+            to: Xyz::new(None, None, Some(-1.0)),
+            feed: 250.0,
+            write_feed: true,
+        },
+        c("Pass 1", CommentKind::Pass),
+        Event::Feed {
+            to: Xyz::new(Some(20.0), None, None),
+            feed: 800.0,
+            write_feed: true,
+        },
+        Event::Feed {
+            to: Xyz::new(Some(30.0), Some(10.0), None),
+            feed: 800.0,
+            write_feed: false,
+        },
+        Event::Arc(Box::new(ArcTo {
+            to: Xyz::new(Some(20.0), Some(20.0), None),
+            center: [20.0, 10.0],
+            cw: false,
+            feed: 800.0,
+            write_feed: false,
+        })),
+        Event::Rapid {
+            to: Xyz::new(None, None, Some(5.0)),
+        },
+        Event::OperationEnd { index: 0 },
+    ]);
+    ev.push(Event::OperationStart {
+        index: 1,
+        name: "draw".into(),
+    });
+    if !manual_spindle {
+        ev.push(Event::SpindleOff);
+    }
     if caps.tool_change == ToolChangeMode::Manual {
-        let pre = if manual_spindle { "Stop the spindle and change" } else { "Change" };
-        ev.push(Event::Stop { message: format!("{pre} tool to 6 mm, then touch off Z0 and resume"), optional: false });
+        let pre = if manual_spindle {
+            "Stop the spindle and change"
+        } else {
+            "Change"
+        };
+        ev.push(Event::Stop {
+            message: format!("{pre} tool to 6 mm, then touch off Z0 and resume"),
+            optional: false,
+        });
     }
     ev.push(tool(2, "6 mm", 6.0));
     spin(&mut ev, 12000.0);
-    ev.extend([c("Operation 2: pocket, tool 6 mm", CommentKind::Operation), Event::Rapid { to: Xyz::new(Some(40.0), Some(20.0), None) }]);
+    ev.extend([
+        c("Operation 2: pocket, tool 6 mm", CommentKind::Operation),
+        Event::Rapid {
+            to: Xyz::new(Some(40.0), Some(20.0), None),
+        },
+    ]);
     approach(&mut ev);
-    ev.extend([Event::Feed { to: Xyz::new(None, None, Some(-0.5)), feed: 300.0, write_feed: true }, Event::Dwell { seconds: 0.13, why: DwellWhy::Requested },
-               Event::Feed { to: Xyz::new(Some(50.0), Some(20.0), None), feed: 1000.0, write_feed: true }, Event::Rapid { to: Xyz::new(None, None, Some(5.0)) }]);
-    if !manual_spindle { ev.push(Event::SpindleOff); }
-    ev.push(Event::Stop { message: if manual_spindle { "Stop the spindle. Operation 2 done: resume when ready".into() } else { "Operation 2 done: resume when ready".into() }, optional: false });
+    ev.extend([
+        Event::Feed {
+            to: Xyz::new(None, None, Some(-0.5)),
+            feed: 300.0,
+            write_feed: true,
+        },
+        Event::Dwell {
+            seconds: 0.13,
+            why: DwellWhy::Requested,
+        },
+        Event::Feed {
+            to: Xyz::new(Some(50.0), Some(20.0), None),
+            feed: 1000.0,
+            write_feed: true,
+        },
+        Event::Rapid {
+            to: Xyz::new(None, None, Some(5.0)),
+        },
+    ]);
+    if !manual_spindle {
+        ev.push(Event::SpindleOff);
+    }
+    ev.push(Event::Stop {
+        message: if manual_spindle {
+            "Stop the spindle. Operation 2 done: resume when ready".into()
+        } else {
+            "Operation 2 done: resume when ready".into()
+        },
+        optional: false,
+    });
     ev.push(Event::OperationEnd { index: 1 });
-    ev.push(if manual_spindle { Event::Stop { message: "Stop the spindle, then resume".into(), optional: false } } else { Event::SpindleOff });
-    ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), None)) });
-    Program { meta: Meta { start_at, ..Meta::default() }, events: ev }
+    ev.push(if manual_spindle {
+        Event::Stop {
+            message: "Stop the spindle, then resume".into(),
+            optional: false,
+        }
+    } else {
+        Event::SpindleOff
+    });
+    ev.push(Event::ProgramEnd {
+        park: Some(Xyz::new(Some(0.0), Some(0.0), None)),
+    });
+    Program {
+        meta: Meta {
+            start_at,
+            ..Meta::default()
+        },
+        events: ev,
+    }
 }

@@ -1,9 +1,9 @@
 //! The dialog of a Photo V-carve picture: the picture is read as a tone map (light = not cut, dark = cut deep) and shown as the 3D model dialog
 //! does; it has the few settings that decide how the tones are read. Importing places the picture and adds a Photo V-carve operation.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::imagechoice::Picture;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::model::{Relief, Tool};
 use putiacnc_core::relief::{shrink_picture, PicParams};
 
@@ -35,50 +35,104 @@ impl PicRelief {
     /// `stock` is the width, height and thickness of the stock, for the first size and height offered.
     pub fn load(&mut self, picture: &Picture, stock: (f64, f64, f64)) -> Result<(), String> {
         let bytes = shrink_picture(&picture.bytes, 1500)?;
-        let probe = Relief::from_picture(&bytes, "", &PicParams { width_mm: 100.0, ..Default::default() }, 400)?;
+        let probe = Relief::from_picture(
+            &bytes,
+            "",
+            &PicParams {
+                width_mm: 100.0,
+                ..Default::default()
+            },
+            400,
+        )?;
         self.aspect = probe.ny as f64 / probe.nx as f64;
         self.name.clone_from(&picture.name);
         self.bytes = bytes;
-        if !self.used { self.p = PicParams { smooth_mm: 0.15, zmax: 1.0, ..PicParams::default() }; }
+        if !self.used {
+            self.p = PicParams {
+                smooth_mm: 0.15,
+                zmax: 1.0,
+                ..PicParams::default()
+            };
+        }
         // as large as the stock allows with 5 mm all round, so the finishing cutter, which runs past the edge of the relief, stays on the stock
-        self.p.width_mm = (((stock.0 - 10.0).min((stock.1 - 10.0) / self.aspect).max(1.0)) * 10.0).floor() / 10.0;
+        self.p.width_mm = (((stock.0 - 10.0)
+            .min((stock.1 - 10.0) / self.aspect)
+            .max(1.0))
+            * 10.0)
+            .floor()
+            / 10.0;
         self.tex = None;
         self.err = None;
         self.dirty = true;
         self.open = true;
         Ok(())
     }
-    fn close(&mut self) { self.open = false; self.bytes = Vec::new(); self.tex = None; }
+    fn close(&mut self) {
+        self.open = false;
+        self.bytes = Vec::new();
+        self.tex = None;
+    }
 }
 
 pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<Action> {
-    if !t.open { return None; }
+    if !t.open {
+        return None;
+    }
     let (mut place, mut cancel) = (false, false);
-    let tool_name = putiacnc_core::shapes::photo_tool(tools).map(|t| t.name.clone()).unwrap_or_else(|| tr("a 30° V-bit").to_string());
+    let tool_name = putiacnc_core::shapes::photo_tool(tools)
+        .map(|t| t.name.clone())
+        .unwrap_or_else(|| tr("a 30° V-bit").to_string());
     if t.dirty {
         t.dirty = false;
         match Relief::from_picture(&t.bytes, &t.name, &t.p, 600) {
             Ok(r) => {
                 // the etching as it will look, with the bit a new Photo V-carve starts with and its default depth and spacing
-                let geo = putiacnc_core::shapes::photo_tool(tools).map(putiacnc_core::toolpath::ToolGeo::new);
-                let groove = move |d: f64| match geo { Some(g) => g.r_at(d), None => d * (15.0f64).to_radians().tan() };
+                let geo = putiacnc_core::shapes::photo_tool(tools)
+                    .map(putiacnc_core::toolpath::ToolGeo::new);
+                let groove = move |d: f64| match geo {
+                    Some(g) => g.r_at(d),
+                    None => d * (15.0f64).to_radians().tan(),
+                };
                 let depth = 1.5;
                 let spacing = 2.0 * groove(depth);
                 let (mw, mh) = r.size();
                 let ppp = ctx.pixels_per_point() as f64;
                 // drawn three times finer than shown and then reduced, so the lines blend into tones as they do on the wood
-                let shown = (t.view.x as f64 * ppp / mw).min(t.view.y as f64 * ppp / mh).max(0.5);
+                let shown = (t.view.x as f64 * ppp / mw)
+                    .min(t.view.y as f64 * ppp / mh)
+                    .max(0.5);
                 let ppm = (shown * 3.0).min((1.5e6 / (mw * mh)).sqrt());
-                let (nx, ny, ink) = putiacnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
-                let (dw, dh) = (((mw * shown).round() as u32).max(1), ((mh * shown).round() as u32).max(1));
+                let (nx, ny, ink) =
+                    putiacnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
+                let (dw, dh) = (
+                    ((mw * shown).round() as u32).max(1),
+                    ((mh * shown).round() as u32).max(1),
+                );
                 let small = putiacnc_core::photo::reduce(nx, ny, &ink, dw as usize, dh as usize);
                 let (wood, dark) = ([222.0f32, 184.0, 135.0], [70.0f32, 42.0, 24.0]);
-                let px: Vec<Color32> = small.iter().map(|&k| { let k = k.clamp(0.0, 1.0); let c = |i: usize| (wood[i] + (dark[i] - wood[i]) * k) as u8; Color32::from_rgb(c(0), c(1), c(2)) }).collect();
-                t.tex = Some(ctx.load_texture("picrelief_preview", egui::ColorImage { size: [dw as usize, dh as usize], pixels: px }, egui::TextureOptions::LINEAR));
+                let px: Vec<Color32> = small
+                    .iter()
+                    .map(|&k| {
+                        let k = k.clamp(0.0, 1.0);
+                        let c = |i: usize| (wood[i] + (dark[i] - wood[i]) * k) as u8;
+                        Color32::from_rgb(c(0), c(1), c(2))
+                    })
+                    .collect();
+                t.tex = Some(ctx.load_texture(
+                    "picrelief_preview",
+                    egui::ColorImage {
+                        size: [dw as usize, dh as usize],
+                        pixels: px,
+                    },
+                    egui::TextureOptions::LINEAR,
+                ));
                 t.info = Some((tool_name.clone(), spacing, depth));
                 t.err = None;
             }
-            Err(e) => { t.tex = None; t.err = Some(e); }
+            Err(e) => {
+                t.tex = None;
+                t.err = Some(e);
+            }
         }
     }
     egui::Window::new("V-carve picture as photo").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -161,9 +215,14 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         t.close();
         return match rel {
             Ok(r) => Some(Action::Place(r)),
-            Err(e) => Some(Action::Error(tr_f("Could not import the picture: {e}", &[("e", &e)]))),
+            Err(e) => Some(Action::Error(tr_f(
+                "Could not import the picture: {e}",
+                &[("e", &e)],
+            ))),
         };
     }
-    if cancel { t.close(); }
+    if cancel {
+        t.close();
+    }
     None
 }

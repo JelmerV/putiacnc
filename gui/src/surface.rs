@@ -1,8 +1,8 @@
 //! Surface dialog: flatten the top of the stock, or the spoilboard, with a wide cutter.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::surface::{self, SurfaceSpec};
 
 pub struct SurfaceTool {
@@ -15,7 +15,14 @@ pub struct SurfaceTool {
 }
 
 impl Default for SurfaceTool {
-    fn default() -> Self { SurfaceTool { open: false, spoil: false, spec: None, fill_area: true } }
+    fn default() -> Self {
+        SurfaceTool {
+            open: false,
+            spoil: false,
+            spec: None,
+            fill_area: true,
+        }
+    }
 }
 
 impl App {
@@ -23,27 +30,55 @@ impl App {
     pub fn add_surface(&mut self, spec: &SurfaceSpec, fill_area: bool) -> Option<String> {
         let mut d = self.doc.data().clone();
         if fill_area {
-            if let Some(m) = d.machine.clone() { d.stock.w = m.x; d.stock.h = m.y; }
+            if let Some(m) = d.machine.clone() {
+                d.stock.w = m.x;
+                d.stock.h = m.y;
+            }
         }
         match surface::add_surfacing(&mut d, spec) {
             Ok(_) => {
-                self.edit(Some(putiacnc_core::i18n::tr("Surface the stock")), |p| *p = d);
-                Some(if spec.first { tr("Surfacing added: it runs first.").into() } else { tr("Surfacing added: it runs last.").into() })
+                self.edit(Some(putiacnc_core::i18n::tr("Surface the stock")), |p| {
+                    *p = d
+                });
+                Some(if spec.first {
+                    tr("Surfacing added: it runs first.").into()
+                } else {
+                    tr("Surfacing added: it runs last.").into()
+                })
             }
             Err(e) => Some(e),
         }
     }
 }
 
-pub fn dialog(ctx: &egui::Context, tools: &mut crate::app::ToolWindows, doc: &crate::app::Document, tools_open: &mut bool, anchor: egui::Pos2) -> Option<(SurfaceSpec, bool)> {
-    if !tools.surface.open { tools.clear_note("surface"); return None; }
+pub fn dialog(
+    ctx: &egui::Context,
+    tools: &mut crate::app::ToolWindows,
+    doc: &crate::app::Document,
+    tools_open: &mut bool,
+    anchor: egui::Pos2,
+) -> Option<(SurfaceSpec, bool)> {
+    if !tools.surface.open {
+        tools.clear_note("surface");
+        return None;
+    }
     if tools.surface.spec.is_none() {
         let tool = surface::suggest_tool(&doc.data().tools).cloned();
         tools.surface.spec = tool.map(|t| surface::defaults(&t, false));
     }
     let tool_list = doc.data().tools.clone();
     // the tools in the machine's tool rack (with their slot): offered first in the cutter picker
-    let rack: Vec<(String, u16)> = doc.data().machine.as_ref().map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)).collect()).unwrap_or_default();
+    let rack: Vec<(String, u16)> = doc
+        .data()
+        .machine
+        .as_ref()
+        .map(|m| {
+            m.tool_table
+                .iter()
+                .map(|s| (s.tool_id.clone(), s.number))
+                .collect()
+        })
+        .unwrap_or_default();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Surface").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Surface", anchor)).show(ctx, crate::csd::trapped(|ui| {
@@ -101,11 +136,18 @@ pub fn dialog(ctx: &egui::Context, tools: &mut crate::app::ToolWindows, doc: &cr
         });
     }));
     let out = if apply {
-        tools.surface.spec.clone().map(|spec| (spec, tools.surface.spoil && tools.surface.fill_area))
+        tools
+            .surface
+            .spec
+            .clone()
+            .map(|spec| (spec, tools.surface.spoil && tools.surface.fill_area))
     } else {
         None
     };
-    if close { tools.surface.open = false; tools.surface.spec = None; }
+    if close {
+        tools.surface.open = false;
+        tools.surface.spec = None;
+    }
     out
 }
 
@@ -116,12 +158,20 @@ mod tests {
     #[test]
     fn surfacing_is_added_and_undone() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice { surfacing: true, ..Default::default() }); });
+        a.edit(None, |d| {
+            d.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice {
+                surfacing: true,
+                ..Default::default()
+            });
+        });
         let t = surface::suggest_tool(&a.doc.data().tools).unwrap().clone();
         let spec = surface::defaults(&t, false);
         let (n, o) = (a.doc.data().loops.len(), a.doc.data().ops.len());
         assert!(a.run_tool("surface", |a| a.add_surface(&spec, false)));
-        assert_eq!((a.doc.data().loops.len(), a.doc.data().ops.len()), (n + 1, o + 1));
+        assert_eq!(
+            (a.doc.data().loops.len(), a.doc.data().ops.len()),
+            (n + 1, o + 1)
+        );
         a.do_undo();
         assert_eq!((a.doc.data().loops.len(), a.doc.data().ops.len()), (n, o));
     }
@@ -129,7 +179,14 @@ mod tests {
     #[test]
     fn a_missing_cutter_changes_nothing() {
         let mut a = App::new(None);
-        let spec = SurfaceSpec { tool: "nope".into(), depth: 0.5, pass: 0.5, stepover: 60.0, first: true, air: false };
+        let spec = SurfaceSpec {
+            tool: "nope".into(),
+            depth: 0.5,
+            pass: 0.5,
+            stepover: 60.0,
+            first: true,
+            air: false,
+        };
         let n = a.doc.data().loops.len();
         assert!(!a.run_tool("surface", |a| a.add_surface(&spec, false)));
         assert_eq!(a.doc.data().loops.len(), n);

@@ -39,7 +39,9 @@ pub struct Expanded<'a> {
 }
 
 impl AsRef<ProjectData> for Expanded<'_> {
-    fn as_ref(&self) -> &ProjectData { self.data.as_ref() }
+    fn as_ref(&self) -> &ProjectData {
+        self.data.as_ref()
+    }
 }
 
 /// The synthetic shapes the canvas draws besides the drawing's own: array copies and the shapes of placed instances, with where
@@ -56,47 +58,76 @@ pub struct DisplayExpanded {
 pub fn expanded_id(inst: u64, arr: i64, col: u32, row: u32, src: u64) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for part in [inst, arr as u64, col as u64, row as u64, src] {
-        for b in part.to_le_bytes() { h ^= b as u64; h = h.wrapping_mul(0x0000_0100_0000_01b3); }
+        for b in part.to_le_bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
     }
     EXPANDED_ID | (h & (EXPANDED_ID - 1))
 }
 
 /// An id not handed out yet in this expansion (a hash collision moves to the next value).
 fn unique(seen: &mut HashSet<u64>, mut id: u64) -> u64 {
-    while !seen.insert(id) { id = EXPANDED_ID | ((id + 1) & (EXPANDED_ID - 1)); }
+    while !seen.insert(id) {
+        id = EXPANDED_ID | ((id + 1) & (EXPANDED_ID - 1));
+    }
     id
 }
 
 /// Nothing to expand: no live array, no instance, no Part.
 fn plain(d: &ProjectData) -> bool {
-    d.arrays.is_empty() && d.instances.is_empty() && d.parts.is_empty() && !d.loops.iter().any(|l| l.arr.is_some()) && !by_layer(d)
+    d.arrays.is_empty()
+        && d.instances.is_empty()
+        && d.parts.is_empty()
+        && !d.loops.iter().any(|l| l.arr.is_some())
+        && !by_layer(d)
 }
 
 /// Whether an operation cuts by layer (`OpParams.layers`).
-fn by_layer(d: &ProjectData) -> bool { d.ops.iter().any(|o| !o.p.layers.is_empty()) }
+fn by_layer(d: &ProjectData) -> bool {
+    d.ops.iter().any(|o| !o.p.layers.is_empty())
+}
 
 /// The joint bounding box of a live array's originals on the stock: its shapes and its instances. The pitch and the mirror centre
 /// of the cells come from it.
 pub fn originals_bbox(d: &ProjectData, g: &GridArray) -> Option<[f64; 4]> {
     let shapes = shapes::bbox_many(d.loops.iter().filter(|l| l.arr == Some(g.id)));
-    let insts = d.instances.iter().filter(|i| i.arr == Some(g.id)).filter_map(|i| parts::part_bbox(d, i));
-    shapes.into_iter().chain(insts).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+    let insts = d
+        .instances
+        .iter()
+        .filter(|i| i.arr == Some(g.id))
+        .filter_map(|i| parts::part_bbox(d, i));
+    shapes.into_iter().chain(insts).reduce(|a, b| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    })
 }
 
 /// The copies of every live array's top-level originals, cell by cell, laid out about the joint box of all its originals.
 pub fn shape_copies(d: &ProjectData) -> Vec<arrays::Copy> {
-    d.arrays.iter().flat_map(|g| match originals_bbox(d, g) {
-        Some(b) => arrays::place_at(&d.loops, &arrays::originals(d, g.id), g, b),
-        None => vec![],
-    }).collect()
+    d.arrays
+        .iter()
+        .flat_map(|g| match originals_bbox(d, g) {
+            Some(b) => arrays::place_at(&d.loops, &arrays::originals(d, g.id), g, b),
+            None => vec![],
+        })
+        .collect()
 }
 
 /// An instance as cell `cell` of a live array whose originals' box centre is `c` places it: the cell's flips composed with the
 /// instance's own placement (kept in one encoding), then the cell's move.
 pub fn place_in_cell(inst: &PartInstance, cell: &Cell, c: [f64; 2]) -> PartInstance {
     let mut v = inst.clone();
-    if cell.flip_x { parts::mirror_placement(&mut v, true, c[0]); }
-    if cell.flip_y { parts::mirror_placement(&mut v, false, c[1]); }
+    if cell.flip_x {
+        parts::mirror_placement(&mut v, true, c[0]);
+    }
+    if cell.flip_y {
+        parts::mirror_placement(&mut v, false, c[1]);
+    }
     v.x += cell.dx;
     v.y += cell.dy;
     v.arr = None;
@@ -111,59 +142,120 @@ pub type CellId = (i64, u32, u32);
 pub fn placements(d: &ProjectData) -> Vec<(PartInstance, Option<CellId>)> {
     let mut out: Vec<_> = d.instances.iter().map(|i| (i.clone(), None)).collect();
     for g in &d.arrays {
-        let origs: Vec<&PartInstance> = d.instances.iter().filter(|i| i.arr == Some(g.id)).collect();
-        if origs.is_empty() { continue; }
-        let Some(b) = originals_bbox(d, g) else { continue };
+        let origs: Vec<&PartInstance> =
+            d.instances.iter().filter(|i| i.arr == Some(g.id)).collect();
+        if origs.is_empty() {
+            continue;
+        }
+        let Some(b) = originals_bbox(d, g) else {
+            continue;
+        };
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
         for cell in arrays::cells(g, b) {
-            for i in &origs { out.push((place_in_cell(i, &cell, c), Some((g.id, cell.col, cell.row)))); }
+            for i in &origs {
+                out.push((place_in_cell(i, &cell, c), Some((g.id, cell.col, cell.row))));
+            }
         }
     }
     out
 }
 
 /// The shapes of one placement of an instance, with expanded ids, no groups and no live array.
-fn instance_shapes(d: &ProjectData, inst: &PartInstance, cell: Option<CellId>, seen: &mut HashSet<u64>) -> Vec<(LoopData, ShapeRef)> {
-    let Some(part) = parts::part_of(d, inst) else { return vec![] };
+fn instance_shapes(
+    d: &ProjectData,
+    inst: &PartInstance,
+    cell: Option<CellId>,
+    seen: &mut HashSet<u64>,
+) -> Vec<(LoopData, ShapeRef)> {
+    let Some(part) = parts::part_of(d, inst) else {
+        return vec![];
+    };
     let (arr, col, row) = cell.unwrap_or((0, 0, 0));
-    part.loops.iter().map(|pl| {
-        let mut l = parts::shape_world(inst, pl);
-        l.id = unique(seen, expanded_id(inst.id, arr, col, row, pl.id));
-        l.hide |= inst.hide;
-        l.grp = None;
-        l.ug = None;
-        l.arr = None;
-        (l, ShapeRef { shape: pl.id, instance: Some(inst.id), cell, skipped: inst.skip })
-    }).collect()
+    part.loops
+        .iter()
+        .map(|pl| {
+            let mut l = parts::shape_world(inst, pl);
+            l.id = unique(seen, expanded_id(inst.id, arr, col, row, pl.id));
+            l.hide |= inst.hide;
+            l.grp = None;
+            l.ug = None;
+            l.arr = None;
+            (
+                l,
+                ShapeRef {
+                    shape: pl.id,
+                    instance: Some(inst.id),
+                    cell,
+                    skipped: inst.skip,
+                },
+            )
+        })
+        .collect()
 }
 
 fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef>) {
-    let own = |d: &ProjectData| if provenance { d.loops.iter().map(|l| ShapeRef { shape: l.id, instance: None, cell: None, skipped: false }).collect() } else { vec![] };
-    if plain(d) { return (Cow::Borrowed(d), own(d)); }
+    let own = |d: &ProjectData| {
+        if provenance {
+            d.loops
+                .iter()
+                .map(|l| ShapeRef {
+                    shape: l.id,
+                    instance: None,
+                    cell: None,
+                    skipped: false,
+                })
+                .collect()
+        } else {
+            vec![]
+        }
+    };
+    if plain(d) {
+        return (Cow::Borrowed(d), own(d));
+    }
     let mut e = d.clone();
     let mut prov = own(d);
     let mut seen: HashSet<u64> = HashSet::new();
     for cp in shape_copies(d) {
-        let r = ShapeRef { shape: cp.src, instance: None, cell: Some((cp.array, cp.cell.col, cp.cell.row)), skipped: false };
-        let id = unique(&mut seen, expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src));
+        let r = ShapeRef {
+            shape: cp.src,
+            instance: None,
+            cell: Some((cp.array, cp.cell.col, cp.cell.row)),
+            skipped: false,
+        };
+        let id = unique(
+            &mut seen,
+            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src),
+        );
         arrays::add_copy(&mut e, cp, id);
-        if provenance { prov.push(r); }
+        if provenance {
+            prov.push(r);
+        }
     }
     for (inst, cell) in placements(d) {
         // made before the skip test, so the ids handed out follow the same order as in `for_display`
         let made = instance_shapes(d, &inst, cell, &mut seen);
-        if inst.skip { continue; }
-        let Some(part) = parts::part_of(d, &inst) else { continue };
+        if inst.skip {
+            continue;
+        }
+        let Some(part) = parts::part_of(d, &inst) else {
+            continue;
+        };
         // the Part's manual tabs, for the operations placing tabs by hand only: an operation with evenly spaced tabs stays so
         for o in e.ops.iter_mut().filter(|o| o.p.tabs) {
-            let Some(v) = o.p.tab_pts.as_mut() else { continue };
+            let Some(v) = o.p.tab_pts.as_mut() else {
+                continue;
+            };
             for t in part.tabs.iter().filter(|t| t.op == o.id) {
-                if let Some((l, _)) = made.iter().find(|(_, r)| r.shape == t.s) { v.extend(parts::tab_on(&inst, t, l)); }
+                if let Some((l, _)) = made.iter().find(|(_, r)| r.shape == t.s) {
+                    v.extend(parts::tab_on(&inst, t, l));
+                }
             }
         }
         for (l, r) in made {
             e.loops.push(l);
-            if provenance { prov.push(r); }
+            if provenance {
+                prov.push(r);
+            }
         }
     }
     // operations by layer: each shape on an operation's layers (array copies and Part shapes included, hidden layers too) is cut by
@@ -171,11 +263,17 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
     if by_layer(d) {
         for l in e.loops.iter_mut() {
             let layer = d.layer_of(l);
-            for o in d.ops.iter().filter(|o| o.p.layers.contains(&layer)) { l.add_operation(o.id); }
+            for o in d.ops.iter().filter(|o| o.p.layers.contains(&layer)) {
+                l.add_operation(o.id);
+            }
         }
-        for o in e.ops.iter_mut() { o.p.layers.clear(); }
+        for o in e.ops.iter_mut() {
+            o.p.layers.clear();
+        }
     }
-    for l in e.loops.iter_mut() { l.arr = None; }
+    for l in e.loops.iter_mut() {
+        l.arr = None;
+    }
     e.arrays.clear();
     e.parts.clear();
     e.instances.clear();
@@ -189,27 +287,45 @@ pub fn for_cutting(d: &ProjectData) -> Expanded<'_> {
 }
 
 /// The project as it is cut, without provenance: what the generator and the cache keys read.
-pub fn cutting(d: &ProjectData) -> Cow<'_, ProjectData> { cut(d, false).0 }
+pub fn cutting(d: &ProjectData) -> Cow<'_, ProjectData> {
+    cut(d, false).0
+}
 
 /// The synthetic shapes the canvas draws (see the module notes): array copies of visible shapes, and the visible shapes of every
 /// instance that is not hidden, skipped ones marked.
 pub fn for_display(d: &ProjectData) -> DisplayExpanded {
     let mut out = DisplayExpanded::default();
-    if plain(d) { return out; }
+    if plain(d) {
+        return out;
+    }
     let mut seen: HashSet<u64> = HashSet::new();
     for cp in shape_copies(d) {
-        let id = unique(&mut seen, expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src));
-        if d.shape_hidden(&cp.shape) { continue; }
+        let id = unique(
+            &mut seen,
+            expanded_id(0, cp.array, cp.cell.col, cp.cell.row, cp.src),
+        );
+        if d.shape_hidden(&cp.shape) {
+            continue;
+        }
         let mut l = cp.shape;
         l.id = id;
-        out.refs.push(ShapeRef { shape: cp.src, instance: None, cell: Some((cp.array, cp.cell.col, cp.cell.row)), skipped: false });
+        out.refs.push(ShapeRef {
+            shape: cp.src,
+            instance: None,
+            cell: Some((cp.array, cp.cell.col, cp.cell.row)),
+            skipped: false,
+        });
         out.shapes.push(l);
     }
     for (inst, cell) in placements(d) {
         let made = instance_shapes(d, &inst, cell, &mut seen);
-        if inst.hide { continue; }
+        if inst.hide {
+            continue;
+        }
         for (l, r) in made {
-            if d.shape_hidden(&l) { continue; }
+            if d.shape_hidden(&l) {
+                continue;
+            }
             out.shapes.push(l);
             out.refs.push(r);
         }
@@ -241,7 +357,23 @@ mod tests {
         let pocket = d.oid;
         let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
         o.p.tabs = true;
-        o.p.tab_pts = Some(vec![TabPt { s: a, u: 0.5, v: 0.0 }, TabPt { s: a, u: 1.0, v: 0.5 }, TabPt { s: c, u: 0.0, v: 0.5 }]);
+        o.p.tab_pts = Some(vec![
+            TabPt {
+                s: a,
+                u: 0.5,
+                v: 0.0,
+            },
+            TabPt {
+                s: a,
+                u: 1.0,
+                v: 0.5,
+            },
+            TabPt {
+                s: c,
+                u: 0.0,
+                v: 0.5,
+            },
+        ]);
         let i0 = parts::make_part(&mut d, &BTreeSet::from([a, b]), "Panel").unwrap();
         let i1 = parts::duplicate_instance(&mut d, i0, 70.0, 0.0).unwrap();
         d.instances.iter_mut().find(|i| i.id == i1).unwrap().rot_deg = 90.0;
@@ -256,23 +388,56 @@ mod tests {
         let e = for_cutting(&d);
         let x = e.as_ref();
         assert!(x.parts.is_empty() && x.instances.is_empty() && x.arrays.is_empty());
-        assert_eq!(x.loops.len(), 1 + 3 * 2, "the circle and two shapes per instance");
+        assert_eq!(
+            x.loops.len(),
+            1 + 3 * 2,
+            "the circle and two shapes per instance"
+        );
         assert_eq!(e.provenance.len(), x.loops.len());
-        assert!(x.loops[1..].iter().all(|l| l.id >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
+        assert!(x.loops[1..]
+            .iter()
+            .all(|l| l.id >= EXPANDED_ID && l.grp.is_none() && l.ug.is_none()));
         assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), 4);
-        assert_eq!(x.loops.iter().filter(|l| l.uses_operation(pocket)).count(), 3);
+        assert_eq!(
+            x.loops.iter().filter(|l| l.uses_operation(pocket)).count(),
+            3
+        );
         // the circle's own tab and two per instance
-        let tabs = x.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.clone().unwrap();
+        let tabs = x
+            .ops
+            .iter()
+            .find(|o| o.id == prof)
+            .unwrap()
+            .p
+            .tab_pts
+            .clone()
+            .unwrap();
         assert_eq!(tabs.len(), 1 + 3 * 2);
-        for t in &tabs { assert!(x.loops.iter().any(|l| l.id == t.s), "every tab is on a shape"); }
+        for t in &tabs {
+            assert!(
+                x.loops.iter().any(|l| l.id == t.s),
+                "every tab is on a shape"
+            );
+        }
         // the turned instance's outer rectangle stands upright
         let turned = &x.loops[3];
         let b = shapes::bbox(turned).unwrap();
-        assert!(((b[2] - b[0]) - 20.0).abs() < 1e-6 && ((b[3] - b[1]) - 40.0).abs() < 1e-6, "{b:?}");
+        assert!(
+            ((b[2] - b[0]) - 20.0).abs() < 1e-6 && ((b[3] - b[1]) - 40.0).abs() < 1e-6,
+            "{b:?}"
+        );
         // an expanded id never reaches a saved file
-        let saved = crate::save_project(&crate::model::ProjectFile { app: "putia-cnc".into(), v: 1, name: String::new(), data: x.clone() }).unwrap();
+        let saved = crate::save_project(&crate::model::ProjectFile {
+            app: "putia-cnc".into(),
+            v: 1,
+            name: String::new(),
+            data: x.clone(),
+        })
+        .unwrap();
         let back = crate::load_project(&saved).unwrap();
-        assert!(crate::ids::all_ids(&back.data).iter().all(|&id| id < EXPANDED_ID));
+        assert!(crate::ids::all_ids(&back.data)
+            .iter()
+            .all(|&id| id < EXPANDED_ID));
         assert!(back.data.loops.iter().all(|l| l.id < EXPANDED_ID));
     }
 
@@ -285,7 +450,10 @@ mod tests {
         assert!(matches!(cutting(&plain), Cow::Borrowed(_)));
         assert!(for_display(&plain).shapes.is_empty());
         // the same project expands to the same ids
-        assert_eq!(cutting(&d).loops.iter().map(|l| l.id).collect::<Vec<_>>(), once.loops.iter().map(|l| l.id).collect::<Vec<_>>());
+        assert_eq!(
+            cutting(&d).loops.iter().map(|l| l.id).collect::<Vec<_>>(),
+            once.loops.iter().map(|l| l.id).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -296,25 +464,59 @@ mod tests {
         d.instances[1].hide = true;
         let e = for_cutting(&d);
         let x = e.as_ref();
-        assert_eq!(x.loops.len(), 1 + 2 * 2, "the skipped instance makes no shape");
+        assert_eq!(
+            x.loops.len(),
+            1 + 2 * 2,
+            "the skipped instance makes no shape"
+        );
         assert!(!e.provenance.iter().any(|r| r.instance == Some(i0)));
-        assert!(e.provenance.iter().any(|r| r.instance == Some(i1)), "the hidden instance is cut");
-        assert_eq!(x.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.as_ref().unwrap().len(), 1 + 2 * 2, "and has no tabs");
+        assert!(
+            e.provenance.iter().any(|r| r.instance == Some(i1)),
+            "the hidden instance is cut"
+        );
+        assert_eq!(
+            x.ops
+                .iter()
+                .find(|o| o.id == prof)
+                .unwrap()
+                .p
+                .tab_pts
+                .as_ref()
+                .unwrap()
+                .len(),
+            1 + 2 * 2,
+            "and has no tabs"
+        );
         let s = for_display(&d);
         assert_eq!(s.shapes.len(), 2 * 2, "the hidden instance is not drawn");
-        assert!(s.refs.iter().filter(|r| r.instance == Some(i0)).all(|r| r.skipped) && s.refs.iter().any(|r| r.instance == Some(i0)));
+        assert!(
+            s.refs
+                .iter()
+                .filter(|r| r.instance == Some(i0))
+                .all(|r| r.skipped)
+                && s.refs.iter().any(|r| r.instance == Some(i0))
+        );
         assert!(!s.refs.iter().any(|r| r.instance == Some(i1)));
         // the shapes both make are the same, point for point, start for start
         for (l, r) in s.shapes.iter().zip(&s.refs).filter(|(_, r)| !r.skipped) {
             let k = e.provenance.iter().position(|q| q == r).unwrap();
-            assert_eq!((&x.loops[k].pts, x.loops[k].start, x.loops[k].id), (&l.pts, l.start, l.id));
+            assert_eq!(
+                (&x.loops[k].pts, x.loops[k].start, x.loops[k].id),
+                (&l.pts, l.start, l.id)
+            );
         }
     }
 
     #[test]
     fn an_operation_cuts_every_shape_on_its_layers_once_hidden_layers_and_part_shapes_included() {
         let (mut d, prof, pocket) = project();
-        d.layers.push(crate::model::Layer { id: 7, name: "Cut out".into(), color: String::new(), hidden: true, locked: false });
+        d.layers.push(crate::model::Layer {
+            id: 7,
+            name: "Cut out".into(),
+            color: String::new(),
+            hidden: true,
+            locked: false,
+        });
         // a new shape on the layer, linked to nothing; the circle on it and linked to the profile; the Part's inner rectangle on it
         let mut extra = new_rect([250.0, 10.0], [280.0, 40.0], 0.0, 0);
         extra.id = d.sid + 1;
@@ -323,16 +525,36 @@ mod tests {
         d.loops.push(extra);
         let circle = 0; // the Part took the rectangles: the circle is the only top-level shape left
         d.loops[circle].lay = Some(7);
-        let inner = d.parts[0].loops.iter().position(|l| l.uses_operation(pocket)).unwrap();
+        let inner = d.parts[0]
+            .loops
+            .iter()
+            .position(|l| l.uses_operation(pocket))
+            .unwrap();
         d.parts[0].loops[inner].lay = Some(7);
-        let before = cutting(&d).loops.iter().filter(|l| l.uses_operation(prof)).count();
+        let before = cutting(&d)
+            .loops
+            .iter()
+            .filter(|l| l.uses_operation(prof))
+            .count();
         d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.layers = vec![7];
         let x = cutting(&d);
         // the profile now also cuts the new shape and the three placed inner rectangles; the circle stays one shape, linked once
-        assert_eq!(x.loops.iter().filter(|l| l.uses_operation(prof)).count(), before + 1 + 3);
-        assert!(x.loops.iter().all(|l| l.ops.iter().filter(|&&o| o == prof).count() <= 1));
-        assert!(x.ops.iter().all(|o| o.p.layers.is_empty()), "the expansion holds links only");
-        assert!(matches!(cutting(&x), Cow::Borrowed(_)), "expanding twice is expanding once");
+        assert_eq!(
+            x.loops.iter().filter(|l| l.uses_operation(prof)).count(),
+            before + 1 + 3
+        );
+        assert!(x
+            .loops
+            .iter()
+            .all(|l| l.ops.iter().filter(|&&o| o == prof).count() <= 1));
+        assert!(
+            x.ops.iter().all(|o| o.p.layers.is_empty()),
+            "the expansion holds links only"
+        );
+        assert!(
+            matches!(cutting(&x), Cow::Borrowed(_)),
+            "expanding twice is expanding once"
+        );
         // the project itself is not changed, and says who cuts what
         assert!(!d.loops.last().unwrap().uses_operation(prof));
         assert_eq!(d.cut_by(d.loops.last().unwrap()), vec![prof]);
@@ -342,7 +564,10 @@ mod tests {
         // deleting the layer moves its shapes to the first layer and the profile stops cutting it
         let mut gone = d.clone();
         assert!(gone.remove_layer(7) && !gone.remove_layer(0));
-        assert!(gone.ops.iter().all(|o| o.p.layers.is_empty()) && gone.parts[0].loops[inner].lay.is_none());
+        assert!(
+            gone.ops.iter().all(|o| o.p.layers.is_empty())
+                && gone.parts[0].loops[inner].lay.is_none()
+        );
         assert!(gone.cut_by(gone.loops.last().unwrap()).is_empty());
         // a plain project with an operation by layer is expanded too (nothing else would add the links)
         let mut p = blank_project().data;
@@ -350,7 +575,10 @@ mod tests {
         crate::ids::normalize(&mut p);
         add_operation(&mut p, &BTreeSet::new(), OpKind::Outside);
         p.ops[0].p.layers = vec![0];
-        assert!(cutting(&p).loops[0].uses_operation(p.ops[0].id), "layer 0 is the first layer");
+        assert!(
+            cutting(&p).loops[0].uses_operation(p.ops[0].id),
+            "layer 0 is the first layer"
+        );
     }
 
     #[test]
@@ -358,11 +586,31 @@ mod tests {
         let (mut d, prof, _) = project();
         d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.tab_pts = None;
         let x = cutting(&d);
-        assert!(x.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.is_none(), "auto tab mode stays");
+        assert!(
+            x.ops
+                .iter()
+                .find(|o| o.id == prof)
+                .unwrap()
+                .p
+                .tab_pts
+                .is_none(),
+            "auto tab mode stays"
+        );
         d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.tabs = false;
         d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.tab_pts = Some(vec![]);
         let x = cutting(&d);
-        assert!(x.ops.iter().find(|o| o.id == prof).unwrap().p.tab_pts.as_ref().unwrap().is_empty(), "tabs off: none added");
+        assert!(
+            x.ops
+                .iter()
+                .find(|o| o.id == prof)
+                .unwrap()
+                .p
+                .tab_pts
+                .as_ref()
+                .unwrap()
+                .is_empty(),
+            "tabs off: none added"
+        );
     }
 
     #[test]
@@ -371,7 +619,15 @@ mod tests {
         d.instances.truncate(1);
         let i0 = d.instances[0].id;
         d.instances[0].arr = Some(1);
-        d.arrays.push(GridArray { id: 1, cols: 2, rows: 1, sx: 10.0, sy: 0.0, mir_col_x: true, ..GridArray::default() });
+        d.arrays.push(GridArray {
+            id: 1,
+            cols: 2,
+            rows: 1,
+            sx: 10.0,
+            sy: 0.0,
+            mir_col_x: true,
+            ..GridArray::default()
+        });
         let by_grid = cutting(&d).into_owned();
         // the same by hand: one copy 40 + 10 mm along, mirrored about the centre of the original first
         let mut e = d.clone();
@@ -386,28 +642,52 @@ mod tests {
         e.instances.push(copy);
         crate::ids::normalize(&mut e);
         let by_hand = cutting(&e).into_owned();
-        let pts = |x: &ProjectData| x.loops.iter().map(|l| (l.pts.clone(), l.start)).collect::<Vec<_>>();
+        let pts = |x: &ProjectData| {
+            x.loops
+                .iter()
+                .map(|l| (l.pts.clone(), l.start))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(pts(&by_grid), pts(&by_hand));
         assert!(d.instances.iter().any(|i| i.id == i0));
         // a mixed grid of a shape and an instance lays both out about their joint box
         let mut m = d.clone();
         m.loops[0].arr = Some(1);
         let x = cutting(&m);
-        assert_eq!(x.loops.len(), 2 + 2 * 2, "the circle and its copy, the instance and its copy");
+        assert_eq!(
+            x.loops.len(),
+            2 + 2 * 2,
+            "the circle and its copy, the instance and its copy"
+        );
         let jb = originals_bbox(&m, &m.arrays[0]).unwrap();
         let ib = parts::part_bbox(&m, &m.instances[0]).unwrap();
-        assert!(jb[0] <= ib[0] && jb[2] >= 205.0 - 1e-9, "the joint box spans the instance and the circle: {jb:?}");
+        assert!(
+            jb[0] <= ib[0] && jb[2] >= 205.0 - 1e-9,
+            "the joint box spans the instance and the circle: {jb:?}"
+        );
     }
 
     #[test]
     fn ids_of_other_shapes_stay_when_an_instance_is_added_or_skipped() {
         let (mut d, _, _) = project();
-        let ids = |d: &ProjectData| for_cutting(d).as_ref().loops.iter().zip(for_cutting(d).provenance).map(|(l, r)| (r, l.id)).collect::<Vec<_>>();
+        let ids = |d: &ProjectData| {
+            for_cutting(d)
+                .as_ref()
+                .loops
+                .iter()
+                .zip(for_cutting(d).provenance)
+                .map(|(l, r)| (r, l.id))
+                .collect::<Vec<_>>()
+        };
         let before = ids(&d);
         let i0 = d.instances[0].id;
         parts::duplicate_instance(&mut d, i0, 0.0, 60.0);
         d.instances[1].skip = true;
         let after = ids(&d);
-        for (r, id) in &after { if let Some((_, was)) = before.iter().find(|(q, _)| q == r) { assert_eq!(id, was); } }
+        for (r, id) in &after {
+            if let Some((_, was)) = before.iter().find(|(q, _)| q == r) {
+                assert_eq!(id, was);
+            }
+        }
     }
 }

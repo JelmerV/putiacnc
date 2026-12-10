@@ -22,7 +22,12 @@ impl<K: PartialEq, V> Memo<K, V> {
     }
 
     /// Like [`Memo::get`], but borrows the key first and clones it only on a cache miss.
-    pub fn get_by<Q>(&mut self, key: &Q, to_owned: impl FnOnce(&Q) -> K, build: impl FnOnce() -> V) -> &V
+    pub fn get_by<Q>(
+        &mut self,
+        key: &Q,
+        to_owned: impl FnOnce(&Q) -> K,
+        build: impl FnOnce() -> V,
+    ) -> &V
     where
         K: PartialEq<Q>,
     {
@@ -41,10 +46,28 @@ mod tests {
     fn memo_recomputes_only_when_key_changes() {
         let mut m: Memo<u64, usize> = Memo::default();
         let mut builds = 0;
-        assert_eq!(*m.get(1, || { builds += 1; 10 }), 10);
-        assert_eq!(*m.get(1, || { builds += 1; 20 }), 10);
+        assert_eq!(
+            *m.get(1, || {
+                builds += 1;
+                10
+            }),
+            10
+        );
+        assert_eq!(
+            *m.get(1, || {
+                builds += 1;
+                20
+            }),
+            10
+        );
         assert_eq!(builds, 1);
-        assert_eq!(*m.get(2, || { builds += 1; 30 }), 30);
+        assert_eq!(
+            *m.get(2, || {
+                builds += 1;
+                30
+            }),
+            30
+        );
         assert_eq!(builds, 2);
     }
 }

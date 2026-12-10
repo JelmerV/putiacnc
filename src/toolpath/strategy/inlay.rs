@@ -1,13 +1,13 @@
 //! Inlay pocket and inlay plug operations: V-bit sloped walls paired with a flat end mill clearing / cutout pass.
-use crate::opkind::OpKind;
-use crate::clip::Path;
-use crate::i18n::tr_f;
-use crate::model::*;
 use super::super::geom::{clean_paths, off, off_raw, path_f, S};
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{cut, mk_jobs_cancel, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ToolGeo};
 use super::{jobs_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use crate::clip::Path;
+use crate::i18n::tr_f;
+use crate::model::*;
+use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Inlay;
 
@@ -32,21 +32,39 @@ enum InlayPrep {
 
 /// Trace closed rings with a V-bit, each at its own depth (the tip's Z).
 #[allow(clippy::too_many_arguments)] // Ring emitter taking depth and feed parameters for V-bit inlay
-fn emit_rings(b: &mut PathBuilder, rings: &[(Path, f64)], rev: bool, z0: f64, sz: f64, hop: f64, plunge: f64, feed: f64) {
+fn emit_rings(
+    b: &mut PathBuilder,
+    rings: &[(Path, f64)],
+    rev: bool,
+    z0: f64,
+    sz: f64,
+    hop: f64,
+    plunge: f64,
+    feed: f64,
+) {
     for (idx, (p, z)) in rings.iter().enumerate() {
         let pts = path_f(p, rev, true);
         let a = pts[0];
         b.pn = (idx + 1) as u32;
-        b.rapid(None, None, Some(if idx > 0 { z0 + hop } else { sz }), MoveKind::Retract);
+        b.rapid(
+            None,
+            None,
+            Some(if idx > 0 { z0 + hop } else { sz }),
+            MoveKind::Retract,
+        );
         b.rapid(Some(a[0]), Some(a[1]), None, MoveKind::Approach);
         b.feed(None, None, Some(z0 + z), plunge, MoveKind::Plunge);
-        for q in pts { b.feed(Some(q[0]), Some(q[1]), Some(z0 + z), feed, MoveKind::Cut); }
+        for q in pts {
+            b.feed(Some(q[0]), Some(q[1]), Some(z0 + z), feed, MoveKind::Cut);
+        }
     }
     b.rapid(None, None, Some(sz), MoveKind::Retract);
 }
 
 impl Strategy for Inlay {
-    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Inlay, OpKind::Plug] }
+    fn kinds(&self) -> &'static [OpKind] {
+        &[OpKind::Inlay, OpKind::Plug]
+    }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (env, o, k) = (&input.env, &input.params, input.k);
@@ -67,7 +85,6 @@ impl Strategy for Inlay {
         let (depth, z0, sz) = (setup.depth, setup.z0, setup.sz);
         let (dia, so) = (tool.dia, tool.so);
 
-
         if !geo.cone {
             return Err(tr_f("Operation {n}: an inlay needs a V-bit, engraving or tapered tool; choose one in Manage…", &[("n", &(k + 1))]).into());
         }
@@ -75,23 +92,38 @@ impl Strategy for Inlay {
             return Err(tr_f("Operation {n}: choose the flat end mill that clears the pocket and cuts the plug out", &[("n", &(k + 1))]).into());
         };
         if ToolGeo::new(ft).cone {
-            return Err(tr_f("Operation {n}: the clearing tool of an inlay must be a flat end mill", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: the clearing tool of an inlay must be a flat end mill",
+                &[("n", &(k + 1))],
+            )
+            .into());
         }
         let ft = match &o.custom2 {
             Some(cf) => custom_tool(cf, ft, &env.limits, &mut notes, &pre, "flat end mill"),
             None => ft.clone(),
         };
         if !(ft.dia > 0.0 && ft.pd > 0.0 && ft.so > 0.0 && ft.feed > 0.0 && ft.plunge > 0.0) {
-            return Err(tr_f("Operation {n}: check the clearing tool's values", &[("n", &(k + 1))]).into());
+            return Err(tr_f(
+                "Operation {n}: check the clearing tool's values",
+                &[("n", &(k + 1))],
+            )
+            .into());
         }
         if region.is_empty() {
             notes.push(tr_f("{pre}no closed shapes to cut.", &[("pre", &pre)]));
             return Ok(Prepared::new(notes, InlayPrep::Empty, 0));
         }
-        if geo.rt > 1e-9 { notes.push(tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)])); }
+        if geo.rt > 1e-9 {
+            notes.push(tr_f("{pre}the inlay assumes a sharp V-bit tip; with a tip radius the plug will not fit exactly.", &[("pre", &pre)]));
+        }
         let tn = geo.tn;
         let pdepth = depth.min(geo.z_full);
-        if depth > geo.z_full + 1e-6 { notes.push(tr_f("{pre}depth limited to {v} {un} (the V-bit diameter is reached).", &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)])); }
+        if depth > geo.z_full + 1e-6 {
+            notes.push(tr_f(
+                "{pre}depth limited to {v} {un} (the V-bit diameter is reached).",
+                &[("pre", &pre), ("v", &num(fl(pdepth))), ("un", &un)],
+            ));
+        }
         // how far the walls slope sideways over the whole depth
         let total = pdepth * tn;
         let fit = o.fit.unwrap_or(0.05).max(0.0);
@@ -100,10 +132,31 @@ impl Strategy for Inlay {
         let sv = (dia * so / 100.0 * 0.25).min(0.3).max(0.05);
         let fpd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(ft.pd);
         let conv = o.dir == "conv";
-        let mkzs = |d: f64| -> Vec<f64> { let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize; (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect() };
+        let mkzs = |d: f64| -> Vec<f64> {
+            let n = ((d / fpd) - 1e-9).ceil().max(1.0) as usize;
+            (0..n).map(|i| -(d / n as f64) * (i as f64 + 1.0)).collect()
+        };
         let fctx = |kind: OpKind, zs: Vec<f64>, rev: bool| OpCtx {
-            kind, dia: ft.dia, so: ft.so, plunge: ft.plunge, feed: ft.feed, ramp: o.ramp, rev, helix: None, adapt: false, z0, sz, zs,
-            tabs_on: false, ztab: 0.0, tab_w: 0.0, tab_n: 0.0, lead: 0.0, slow: 0.0, troch: None, corners: None,
+            kind,
+            dia: ft.dia,
+            so: ft.so,
+            plunge: ft.plunge,
+            feed: ft.feed,
+            ramp: o.ramp,
+            rev,
+            helix: None,
+            adapt: false,
+            z0,
+            sz,
+            zs,
+            tabs_on: false,
+            ztab: 0.0,
+            tab_w: 0.0,
+            tab_n: 0.0,
+            lead: 0.0,
+            slow: 0.0,
+            troch: None,
+            corners: None,
         };
         let ring_rev = !conv;
 
@@ -114,38 +167,67 @@ impl Strategy for Inlay {
             let mut cur = region.to_vec();
             let mut d = 0.0;
             loop {
-                if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+                if cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
                 let next = (d + sv).min(total);
-                if next - d < 1e-9 { break; }
+                if next - d < 1e-9 {
+                    break;
+                }
                 cur = off_raw(&cur, -(next - d) * S);
                 d = next;
                 let q = clean_paths(&cur);
-                if q.is_empty() { break; }
+                if q.is_empty() {
+                    break;
+                }
                 let z = (d / tn).min(pdepth);
-                for p in q { rings.push((p, -z)); }
-                if d >= total - 1e-9 { break; }
+                for p in q {
+                    rings.push((p, -z));
+                }
+                if d >= total - 1e-9 {
+                    break;
+                }
             }
         } else {
             // plug: the V-bit runs along the wall of the boss, deepest at the base of the boss
-            let base = if fit > 0.0 { off(region, -fit * S) } else { region.to_vec() };
+            let base = if fit > 0.0 {
+                off(region, -fit * S)
+            } else {
+                region.to_vec()
+            };
             let mut cur = base;
             let mut d = 0.0;
             loop {
-                if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+                if cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
                 let z = pdepth - d / tn;
-                if z < 0.02 || cur.is_empty() { break; }
+                if z < 0.02 || cur.is_empty() {
+                    break;
+                }
                 let q = clean_paths(&cur);
-                if q.is_empty() { break; }
-                for p in q { rings.push((p, -z)); }
+                if q.is_empty() {
+                    break;
+                }
+                for p in q {
+                    rings.push((p, -z));
+                }
                 let step = sv.min(total - d);
-                if step < 1e-6 { break; }
+                if step < 1e-6 {
+                    break;
+                }
                 cur = off_raw(&cur, -step * S);
                 d += step;
             }
             // shallow rings first
             rings.reverse();
         }
-        if rings.is_empty() { notes.push(tr_f("{pre}no V-bit toolpath: the shapes are too thin for this depth.", &[("pre", &pre)])); }
+        if rings.is_empty() {
+            notes.push(tr_f(
+                "{pre}no V-bit toolpath: the shapes are too thin for this depth.",
+                &[("pre", &pre)],
+            ));
+        }
 
         let (flat_ctx, flat_zs, flat_jobs) = if female {
             let floor = off(region, -total * S);
@@ -153,11 +235,18 @@ impl Strategy for Inlay {
             let c = fctx(OpKind::Pocket, zsf.clone(), !conv);
             let jobs = mk_jobs_cancel(&c, &floor, &[], &[], rf, cancel)?;
             if jobs.is_empty() {
-                notes.push(tr_f("{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.", &[("pre", &pre)]));
+                notes.push(tr_f(
+                    "{pre}the floor is too narrow for the flat end mill; the V-bit cuts all of it.",
+                    &[("pre", &pre)],
+                ));
             }
             (c, zsf, jobs)
         } else {
-            let base = if fit > 0.0 { off(region, -fit * S) } else { region.to_vec() };
+            let base = if fit > 0.0 {
+                off(region, -fit * S)
+            } else {
+                region.to_vec()
+            };
             let zso = mkzs(env.stock_t);
             let c = fctx(OpKind::Outside, zso.clone(), conv);
             let jobs = mk_jobs_cancel(&c, &base, &[], &[], rf, cancel)?;
@@ -169,7 +258,10 @@ impl Strategy for Inlay {
             (c, zso, jobs)
         };
 
-        let ring_bytes: usize = rings.iter().map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>()).sum();
+        let ring_bytes: usize = rings
+            .iter()
+            .map(|(p, _)| 32 + p.len() * std::mem::size_of::<[i64; 2]>())
+            .sum();
         let bytes = ring_bytes + jobs_bytes(&flat_jobs);
         Ok(Prepared::new(
             notes,
@@ -190,9 +282,17 @@ impl Strategy for Inlay {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
+    fn plan(
+        &self,
+        prep: &Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        _cancel: &Cancel,
+    ) -> Result<Planned, GenError> {
         let Some(ip) = prep.inner.downcast_ref::<InlayPrep>() else {
-            return Err(GenError::Failed("internal: wrong prepared state for Inlay".into()));
+            return Err(GenError::Failed(
+                "internal: wrong prepared state for Inlay".into(),
+            ));
         };
         let InlayPrep::Ready(ready) = ip else {
             return Ok(Planned::empty(from));
@@ -202,9 +302,22 @@ impl Strategy for Inlay {
         let un = input.units.name();
         let imp = input.units == Units::Imperial;
         let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-        let label = if ready.female { "inlay pocket" } else { "inlay plug" };
+        let label = if ready.female {
+            "inlay pocket"
+        } else {
+            "inlay plug"
+        };
         let fdia = num(fl(ready.ftool.dia));
-        let vtxt = format!("{} deg V-bit {} {}", num(if ready.vtool.angle != 0.0 { ready.vtool.angle } else { 60.0 }), num(fl(ready.vtool.dia)), un);
+        let vtxt = format!(
+            "{} deg V-bit {} {}",
+            num(if ready.vtool.angle != 0.0 {
+                ready.vtool.angle
+            } else {
+                60.0
+            }),
+            num(fl(ready.vtool.dia)),
+            un
+        );
         let ftxt = format!("flat {} {}", fdia, un);
 
         let mut b = PathBuilder::new(k, from);
@@ -213,33 +326,83 @@ impl Strategy for Inlay {
             if !ready.flat_jobs.is_empty() {
                 let mut jobs = ready.flat_jobs.clone();
                 b.tool(1, ready.sz);
-                b.op_comment(format!("Operation {}: {}, clear the floor, {}", k + 1, label, ftxt));
+                b.op_comment(format!(
+                    "Operation {}: {}, clear the floor, {}",
+                    k + 1,
+                    label,
+                    ftxt
+                ));
                 for &z in &ready.flat_zs {
-                    for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &[z], &[], &[]); }
+                    for j in jobs.iter_mut() {
+                        cut(&mut b, &ready.flat_ctx, j, &[z], &[], &[]);
+                    }
                 }
             }
             // 2. V-bit cuts the sloped walls
             b.tool(0, ready.sz);
-            b.op_comment(format!("Operation {}: {}, sloped walls, {}", k + 1, label, vtxt));
-            emit_rings(&mut b, &ready.rings, ready.ring_rev, ready.z0, ready.sz, ready.hop, ready.vtool.plunge, ready.vtool.feed);
+            b.op_comment(format!(
+                "Operation {}: {}, sloped walls, {}",
+                k + 1,
+                label,
+                vtxt
+            ));
+            emit_rings(
+                &mut b,
+                &ready.rings,
+                ready.ring_rev,
+                ready.z0,
+                ready.sz,
+                ready.hop,
+                ready.vtool.plunge,
+                ready.vtool.feed,
+            );
         } else {
             // 1. V-bit carves the sloped sides of the plug
             b.tool(0, ready.sz);
-            b.op_comment(format!("Operation {}: {}, sloped sides, {}", k + 1, label, vtxt));
-            emit_rings(&mut b, &ready.rings, ready.ring_rev, ready.z0, ready.sz, ready.hop, ready.vtool.plunge, ready.vtool.feed);
+            b.op_comment(format!(
+                "Operation {}: {}, sloped sides, {}",
+                k + 1,
+                label,
+                vtxt
+            ));
+            emit_rings(
+                &mut b,
+                &ready.rings,
+                ready.ring_rev,
+                ready.z0,
+                ready.sz,
+                ready.hop,
+                ready.vtool.plunge,
+                ready.vtool.feed,
+            );
             // 2. flat end mill cuts the plug out, through the stock
             if !ready.flat_jobs.is_empty() {
                 let mut jobs = ready.flat_jobs.clone();
                 b.tool(1, ready.sz);
-                b.op_comment(format!("Operation {}: {}, cut out through the stock, {}", k + 1, label, ftxt));
-                let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
-                for j in jobs.iter_mut() { cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard, &[]); }
+                b.op_comment(format!(
+                    "Operation {}: {}, cut out through the stock, {}",
+                    k + 1,
+                    label,
+                    ftxt
+                ));
+                let guard: Vec<Path> = jobs
+                    .iter()
+                    .filter(|j| j.is_guard())
+                    .map(|j| j.p.clone())
+                    .collect();
+                for j in jobs.iter_mut() {
+                    cut(&mut b, &ready.flat_ctx, j, &ready.flat_zs, &guard, &[]);
+                }
             }
         }
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         Ok(Planned {
             path,
-            tools: [Some((ready.vtool.clone(), None)), Some((ready.ftool.clone(), None)), None],
+            tools: [
+                Some((ready.vtool.clone(), None)),
+                Some((ready.ftool.clone(), None)),
+                None,
+            ],
             notes: vec![],
             marks,
             lead_skipped,

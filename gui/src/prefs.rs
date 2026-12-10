@@ -1,8 +1,8 @@
 //! What the app remembers between runs (settings.json in the config folder): window size and place,
 //! which panels are open, view options, the folders last used and the recent files.
+use putiacnc_core::i18n::tr_f;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use putiacnc_core::i18n::tr_f;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
@@ -67,7 +67,8 @@ pub struct Settings {
     /// Decimals of a typical length field in inches (2 to 5) and the smallest fraction of an inch (16, 32, 64 or 128).
     pub inch_decimals: Option<usize>,
     /// Decimals shown by a typical length field in millimetres (0 to 2; 2 when not set).
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub mm_decimals: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mm_decimals: Option<usize>,
     pub fraction_denom: Option<u32>,
     /// Speed unit of the tool library window when the lengths are shown in mm.
     pub tool_speed_idx: Option<usize>,
@@ -79,7 +80,8 @@ pub struct Settings {
     pub dir_svg: Option<String>,
     pub dir_gcode: Option<String>,
     /// The folder machine files (`.putiamachine`) were last exported to or imported from.
-    #[serde(default, skip_serializing_if = "Option::is_none")] pub dir_machine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir_machine: Option<String>,
     /// The last settings of the bitmap trace dialog (the width is not kept: it depends on the picture and the stock).
     pub trace: Option<putiacnc_core::bitmap::Opts>,
     /// Which way is up when importing a 3D model, per file type.
@@ -94,15 +96,21 @@ pub struct Settings {
 
 pub const MAX_RECENT: usize = 10;
 
-fn path() -> Option<PathBuf> { crate::toolmgr::config_dir().map(|d| d.join("settings.json")) }
+fn path() -> Option<PathBuf> {
+    crate::toolmgr::config_dir().map(|d| d.join("settings.json"))
+}
 
 /// True when a settings file exists, i.e. the app has run before.
-pub fn exists() -> bool { path().is_some_and(|p| p.is_file()) }
+pub fn exists() -> bool {
+    path().is_some_and(|p| p.is_file())
+}
 
 /// The stored settings, or the defaults when there are none. A settings file that cannot be read is set aside, never overwritten
 /// (`persist::read_config`), and a note says where it went ([`take_notes`]).
 pub fn load() -> Settings {
-    let Some(p) = path() else { return Settings::default() };
+    let Some(p) = path() else {
+        return Settings::default();
+    };
     read_config(&p, |s| serde_json::from_str(s).map_err(|e| e.to_string())).unwrap_or_default()
 }
 
@@ -110,7 +118,10 @@ pub fn load() -> Settings {
 static NOTES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// Reads a config file with `persist::read_config`: `None` when it is missing or unreadable, and in the second case a note.
-pub fn read_config<T>(p: &std::path::Path, parse: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+pub fn read_config<T>(
+    p: &std::path::Path,
+    parse: impl FnOnce(&str) -> Result<T, String>,
+) -> Option<T> {
     match putiacnc_core::persist::read_config(p, parse) {
         Ok(v) => v,
         Err(e) => {
@@ -119,19 +130,30 @@ pub fn read_config<T>(p: &std::path::Path, parse: impl FnOnce(&str) -> Result<T,
                 Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PutiaCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
                 None => tr_f("{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.", &[("file", &file), ("e", &e.error)]),
             };
-            if let Ok(mut n) = NOTES.lock() { n.push(msg); }
+            if let Ok(mut n) = NOTES.lock() {
+                n.push(msg);
+            }
             None
         }
     }
 }
 
 /// The notes [`read_config`] made since the last call.
-pub fn take_notes() -> Vec<String> { NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default() }
+pub fn take_notes() -> Vec<String> {
+    NOTES
+        .lock()
+        .map(|mut n| std::mem::take(&mut *n))
+        .unwrap_or_default()
+}
 
 pub fn save(s: &Settings) {
     if let Some(p) = path() {
-        if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-        if let Ok(j) = serde_json::to_string_pretty(s) { let _ = putiacnc_core::persist::write_atomic(&p, j.as_bytes()); }
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Ok(j) = serde_json::to_string_pretty(s) {
+            let _ = putiacnc_core::persist::write_atomic(&p, j.as_bytes());
+        }
     }
 }
 
@@ -144,7 +166,9 @@ pub fn modify(f: impl FnOnce(&mut Settings)) {
 
 /// The folder of a file path, if it still exists.
 pub fn dir_of(p: &std::path::Path) -> Option<String> {
-    p.parent().filter(|d| d.is_dir()).map(|d| d.display().to_string())
+    p.parent()
+        .filter(|d| d.is_dir())
+        .map(|d| d.display().to_string())
 }
 
 /// A remembered folder, only if it still exists.
@@ -154,7 +178,9 @@ pub fn existing_dir(d: &Option<String>) -> Option<PathBuf> {
 
 /// Puts `path` first in the recent list (no duplicates, at most `MAX_RECENT`).
 pub fn push_recent(list: &mut Vec<String>, path: &str) {
-    let abs = std::fs::canonicalize(path).map(|p| p.display().to_string()).unwrap_or_else(|_| path.to_string());
+    let abs = std::fs::canonicalize(path)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| path.to_string());
     list.retain(|p| *p != abs);
     list.insert(0, abs);
     list.truncate(MAX_RECENT);
@@ -168,19 +194,33 @@ mod tests {
     fn old_and_partial_files_still_load() {
         let s: Settings = serde_json::from_str(r#"{"update_check": true}"#).unwrap();
         assert!(s.update_check && s.window.is_none() && s.recent.is_empty());
-        let s: Settings = serde_json::from_str(r#"{"window":{"w":1200.0,"h":700.0},"future_key":1}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"window":{"w":1200.0,"h":700.0},"future_key":1}"#).unwrap();
         assert_eq!(s.window.unwrap().w, 1200.0);
         assert!(serde_json::from_str::<Settings>("not json").is_err());
     }
 
     #[test]
     fn round_trip_and_recent_list() {
-        let mut s = Settings { snap_mm: Some(0.5), show_left: Some(false), export_tab: Some("gcode".into()), ..Default::default() };
-        s.window = Some(Win { w: 1000.0, h: 600.0, x: Some(10.0), y: None, maximized: true });
+        let mut s = Settings {
+            snap_mm: Some(0.5),
+            show_left: Some(false),
+            export_tab: Some("gcode".into()),
+            ..Default::default()
+        };
+        s.window = Some(Win {
+            w: 1000.0,
+            h: 600.0,
+            x: Some(10.0),
+            y: None,
+            maximized: true,
+        });
         let t: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(s, t);
         let mut r = vec![];
-        for i in 0..14 { push_recent(&mut r, &format!("/nonexistent/p{i}.json")); }
+        for i in 0..14 {
+            push_recent(&mut r, &format!("/nonexistent/p{i}.json"));
+        }
         assert_eq!(r.len(), MAX_RECENT);
         assert_eq!(r[0], "/nonexistent/p13.json");
         push_recent(&mut r, "/nonexistent/p10.json");

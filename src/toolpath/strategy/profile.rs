@@ -1,14 +1,19 @@
 //! Profile (outside, inside, on line) and shared wall-finishing job construction and emission.
-use crate::opkind::OpKind;
-use crate::clip::Path;
-use crate::i18n::tr_f;
-use crate::model::*;
 use super::super::dressup::{corner_relief, corner_slow, Role};
 use super::super::geom::{off, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
-use super::super::plan::{apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason, run_jobs, start_points, Job, OpCtx};
+use super::super::plan::{
+    apply_starts, assign_manual_tabs, finish_pass, mk_jobs, mk_jobs_cancel, no_toolpath_reason,
+    run_jobs, start_points, Job, OpCtx,
+};
 use super::super::{num, to_fixed, ShapeKind, ToolGeo};
-use super::{jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy};
+use super::{
+    jobs_bytes, op_header_comment, paths_bytes, prepare_cut, OpInput, Planned, Prepared, Strategy,
+};
+use crate::clip::Path;
+use crate::i18n::tr_f;
+use crate::model::*;
+use crate::opkind::OpKind;
 
 pub(in crate::toolpath) struct Profile;
 
@@ -42,30 +47,70 @@ enum ProfilePrep {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_jobs(
-    o: &OpParams, kind: OpKind, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
-    region: &[Path], closed: &[Path], open: &[Path],
-    rr: f64, depth: f64, fz_limited: bool, ku: f64, un: &str, imp: bool, pre: &str, notes: &mut Vec<String>,
+    o: &OpParams,
+    kind: OpKind,
+    tool: &Tool,
+    geo: &ToolGeo,
+    ctx: &OpCtx,
+    region: &[Path],
+    closed: &[Path],
+    open: &[Path],
+    rr: f64,
+    depth: f64,
+    fz_limited: bool,
+    ku: f64,
+    un: &str,
+    imp: bool,
+    pre: &str,
+    notes: &mut Vec<String>,
     cancel: &Cancel,
 ) -> Result<(Vec<Job>, Vec<Job>), GenError> {
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full { geo.r_at(depth) } else { rr };
-    if rm < rr - 1e-6 && kind != OpKind::Online { notes.push(tr_f("{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).", &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)])); }
+    let rm = if matches!(geo.shape, ShapeKind::Ball | ShapeKind::Arc) && depth < geo.z_full {
+        geo.r_at(depth)
+    } else {
+        rr
+    };
+    if rm < rr - 1e-6 && kind != OpKind::Online {
+        notes.push(tr_f(
+            "{pre}depth is below the ball radius, so the cut is narrower than the tool ({v} {un}).",
+            &[("pre", &pre), ("v", &num(fl(rm * 2.0))), ("un", &un)],
+        ));
+    }
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
-    if let Some(wl) = o.w_leave.filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket)).map(|v| v.min(2.0)) {
+    if let Some(wl) = o
+        .w_leave
+        .filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket))
+        .map(|v| v.min(2.0))
+    {
         let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
-            notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
+            notes.push(tr_f(
+                "{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.",
+                &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)],
+            ));
         } else {
             fin = if kind == OpKind::Pocket {
-                off(region, -rm * S).into_iter().map(|p| Job { p, closed: true, role: Role::Finish, iv: None, relief_r: 0.0 }).collect()
+                off(region, -rm * S)
+                    .into_iter()
+                    .map(|p| Job {
+                        p,
+                        closed: true,
+                        role: Role::Finish,
+                        iv: None,
+                        relief_r: 0.0,
+                    })
+                    .collect()
             } else {
                 std::mem::take(&mut jobs)
             };
             jobs = rough;
             notes.push(tr_f("{pre}the walls are cut {v} {un} oversize in the depth passes, then to size in a finishing pass.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
-            if fz_limited { notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)])); }
+            if fz_limited {
+                notes.push(tr_f("{pre}the finishing pass goes down in steps of at most {v} {un}: the tool's cut length.", &[("pre", &pre), ("v", &num(fl(tool.flute))), ("un", &un)]));
+            }
         }
     }
     if ctx.corners.is_some() {
@@ -80,7 +125,15 @@ pub(super) fn prepare_jobs(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, region: &[Path], closed: &[Path], open: &[Path], zs: &[f64]) {
+pub(super) fn emit_by_pass(
+    b: &mut PathBuilder,
+    ctx: &OpCtx,
+    geo: &ToolGeo,
+    region: &[Path],
+    closed: &[Path],
+    open: &[Path],
+    zs: &[f64],
+) {
     for &z in zs {
         let r = geo.r_at(-z);
         let mut jb = mk_jobs(ctx, region, closed, open, r);
@@ -91,13 +144,19 @@ pub(super) fn emit_by_pass(b: &mut PathBuilder, ctx: &OpCtx, geo: &ToolGeo, regi
                 }
             }
         }
-        let guard: Vec<Path> = jb.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
+        let guard: Vec<Path> = jb
+            .iter()
+            .filter(|j| j.is_guard())
+            .map(|j| j.p.clone())
+            .collect();
         run_jobs(b, ctx, &mut jb, region, &[z], &guard);
     }
 }
 
 impl Strategy for Profile {
-    fn kinds(&self) -> &'static [OpKind] { &[OpKind::Outside, OpKind::Inside, OpKind::Online] }
+    fn kinds(&self) -> &'static [OpKind] {
+        &[OpKind::Outside, OpKind::Inside, OpKind::Online]
+    }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
         let (o, k) = (&input.params, input.k);
@@ -110,15 +169,41 @@ impl Strategy for Profile {
         let Some(setup) = prepare_cut(input, kind, "", &mut notes)? else {
             return Ok(Prepared::new(notes, ProfilePrep::Empty, 0));
         };
-        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
+        if cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
 
         let mut by_pass = false;
         let (mut jobs, mut fin) = if setup.geo.cone && kind != OpKind::Online {
             by_pass = true;
-            notes.push(tr_f("{pre}{label}: walls are sloped, with the top edge on the line.", &[("pre", &pre), ("label", &crate::i18n::tr_dyn(setup.geo.shape.label()))]));
+            notes.push(tr_f(
+                "{pre}{label}: walls are sloped, with the top edge on the line.",
+                &[
+                    ("pre", &pre),
+                    ("label", &crate::i18n::tr_dyn(setup.geo.shape.label())),
+                ],
+            ));
             (Vec::new(), Vec::new())
         } else {
-            prepare_jobs(o, kind, &setup.tool, &setup.geo, &setup.ctx, &setup.region, &setup.closed, &setup.open, setup.rr, setup.depth, setup.fz_limited, ku, un, imp, &pre, &mut notes, cancel)?
+            prepare_jobs(
+                o,
+                kind,
+                &setup.tool,
+                &setup.geo,
+                &setup.ctx,
+                &setup.region,
+                &setup.closed,
+                &setup.open,
+                setup.rr,
+                setup.depth,
+                setup.fz_limited,
+                ku,
+                un,
+                imp,
+                &pre,
+                &mut notes,
+                cancel,
+            )?
         };
 
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
@@ -129,16 +214,23 @@ impl Strategy for Profile {
 
         if !by_pass && jobs.is_empty() {
             let bytes = paths_bytes(&setup.region) + paths_bytes(&setup.closed);
-            return Ok(Prepared::new(notes, ProfilePrep::NoToolpath(Box::new(NoToolpathInfo {
-                kind,
-                tool: setup.tool,
-                region: setup.region,
-                closed: setup.closed,
-            })), bytes));
+            return Ok(Prepared::new(
+                notes,
+                ProfilePrep::NoToolpath(Box::new(NoToolpathInfo {
+                    kind,
+                    tool: setup.tool,
+                    region: setup.region,
+                    closed: setup.closed,
+                })),
+                bytes,
+            ));
         }
 
         if setup.tabs_req && !setup.tabs_on {
-            notes.push(tr_f("{pre}tabs skipped: the tab height must be smaller than the cut depth.", &[("pre", &pre)]));
+            notes.push(tr_f(
+                "{pre}tabs skipped: the tab height must be smaller than the cut depth.",
+                &[("pre", &pre)],
+            ));
         }
         if setup.tabs_on {
             if let Some(pts) = &input.manual_tabs {
@@ -147,8 +239,11 @@ impl Strategy for Profile {
             }
         }
 
-        let bytes = jobs_bytes(&jobs) + jobs_bytes(&fin)
-            + paths_bytes(&setup.region) + paths_bytes(&setup.closed) + paths_bytes(&setup.open);
+        let bytes = jobs_bytes(&jobs)
+            + jobs_bytes(&fin)
+            + paths_bytes(&setup.region)
+            + paths_bytes(&setup.closed)
+            + paths_bytes(&setup.open);
         Ok(Prepared::new(
             notes,
             ProfilePrep::Ready(Box::new(ProfileReady {
@@ -169,9 +264,17 @@ impl Strategy for Profile {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
+    fn plan(
+        &self,
+        prep: &Prepared,
+        input: &OpInput,
+        from: [f64; 3],
+        _cancel: &Cancel,
+    ) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
-            return Err(GenError::Failed("internal: wrong prepared state for Profile".into()));
+            return Err(GenError::Failed(
+                "internal: wrong prepared state for Profile".into(),
+            ));
         };
         let (o, k) = (&input.params, input.k);
         let ready = match pp {
@@ -180,8 +283,19 @@ impl Strategy for Profile {
                 let pre = format!("Op {}: ", k + 1);
                 let mut planned = Planned::empty(from);
                 planned.notes.push(
-                    no_toolpath_reason(&input.alternatives, k, info.kind, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
-                        .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
+                    no_toolpath_reason(
+                        &input.alternatives,
+                        k,
+                        info.kind,
+                        &info.tool,
+                        &info.region,
+                        &info.closed,
+                        input.units.factor(),
+                        input.units.name(),
+                    )
+                    .unwrap_or_else(|| {
+                        tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])
+                    }),
                 );
                 return Ok(planned);
             }
@@ -189,15 +303,48 @@ impl Strategy for Profile {
         };
         let mut b = PathBuilder::new(k, from);
         b.tool(0, ready.ctx.sz);
-        b.op_comment(op_header_comment(k, ready.kind, &ready.tool, &ready.geo, input.units));
+        b.op_comment(op_header_comment(
+            k,
+            ready.kind,
+            &ready.tool,
+            &ready.geo,
+            input.units,
+        ));
         if ready.by_pass {
-            emit_by_pass(&mut b, &ready.ctx, &ready.geo, &ready.region, &ready.closed, &ready.open, &ready.zs);
+            emit_by_pass(
+                &mut b,
+                &ready.ctx,
+                &ready.geo,
+                &ready.region,
+                &ready.closed,
+                &ready.open,
+                &ready.zs,
+            );
         } else {
             let mut jobs = ready.jobs.clone();
             let mut fin = ready.fin.clone();
-            let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
-            run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &guard);
-            finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.f_pass.is_some(), k);
+            let guard: Vec<Path> = jobs
+                .iter()
+                .filter(|j| j.is_guard())
+                .map(|j| j.p.clone())
+                .collect();
+            run_jobs(
+                &mut b,
+                &ready.ctx,
+                &mut jobs,
+                &ready.region,
+                &ready.zs,
+                &guard,
+            );
+            finish_pass(
+                &mut b,
+                &ready.ctx,
+                &mut fin,
+                &ready.region,
+                &ready.fz,
+                o.f_pass.is_some(),
+                k,
+            );
         }
         b.pause(o, k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();

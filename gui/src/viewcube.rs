@@ -6,13 +6,28 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2
 use std::f32::consts::{FRAC_PI_2, PI};
 
 type V3 = [f32; 3];
-fn dot(a: V3, b: V3) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
-fn cross(a: V3, b: V3) -> V3 { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] }
-fn norm(a: V3) -> V3 { let l = dot(a, a).sqrt().max(1e-9); [a[0] / l, a[1] / l, a[2] / l] }
+fn dot(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn norm(a: V3) -> V3 {
+    let l = dot(a, a).sqrt().max(1e-9);
+    [a[0] / l, a[1] / l, a[2] / l]
+}
 
 /// The camera's right, up and forward vectors for a yaw and pitch.
 fn basis(yaw: f32, pitch: f32) -> (V3, V3, V3, V3) {
-    let e = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+    let e = [
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        pitch.sin(),
+    ];
     let f = [-e[0], -e[1], -e[2]];
     let r = norm(cross(f, [0.0, 0.0, 1.0]));
     let u = cross(r, f);
@@ -21,7 +36,11 @@ fn basis(yaw: f32, pitch: f32) -> (V3, V3, V3, V3) {
 
 /// A glide of the camera from one view to another.
 #[derive(Clone, Debug)]
-pub struct Anim { pub from: (f32, f32, f32, V3), pub to: (f32, f32, f32, V3), pub t: f32 }
+pub struct Anim {
+    pub from: (f32, f32, f32, V3),
+    pub to: (f32, f32, f32, V3),
+    pub t: f32,
+}
 
 /// Yaw, pitch for looking at the work from the direction `d` (the way the eye sits, in the drawing's axes:
 /// +X right, +Y up the page, +Z up from the stock).
@@ -30,27 +49,45 @@ pub fn angles_for(d: [i32; 3]) -> (f32, f32) {
     let l = dot(v, v).sqrt().max(1e-9);
     let pitch = (v[2] / l).asin().clamp(0.0, 1.57);
     // straight down: keep the drawing's top at the top of the screen
-    let yaw = if d[0] == 0 && d[1] == 0 { -FRAC_PI_2 } else { v[1].atan2(v[0]) };
+    let yaw = if d[0] == 0 && d[1] == 0 {
+        -FRAC_PI_2
+    } else {
+        v[1].atan2(v[0])
+    };
     (yaw, pitch)
 }
 
 /// How far the camera has to sit for the stock to fill about 72% of the view from this angle.
-pub fn fit_dist(yaw: f32, pitch: f32, stock: &putiacnc_core::model::Stock, aspect: f32, ortho: bool) -> f32 {
+pub fn fit_dist(
+    yaw: f32,
+    pitch: f32,
+    stock: &putiacnc_core::model::Stock,
+    aspect: f32,
+    ortho: bool,
+) -> f32 {
     let (r, u, f, _) = basis(yaw, pitch);
     let (w, h, t) = (stock.w as f32, stock.h as f32, stock.t as f32);
     let c = [w / 2.0, h / 2.0, -t / 2.0];
     let (mut hx, mut hy, mut hz) = (0.0_f32, 0.0_f32, 0.0_f32);
-    for &x in &[0.0, w] { for &y in &[0.0, h] { for &z in &[-t, 0.0] {
-        let d = [x - c[0], y - c[1], z - c[2]];
-        hx = hx.max(dot(d, r).abs()); hy = hy.max(dot(d, u).abs()); hz = hz.max(dot(d, f).abs());
-    } } }
+    for &x in &[0.0, w] {
+        for &y in &[0.0, h] {
+            for &z in &[-t, 0.0] {
+                let d = [x - c[0], y - c[1], z - c[2]];
+                hx = hx.max(dot(d, r).abs());
+                hy = hy.max(dot(d, u).abs());
+                hz = hz.max(dot(d, f).abs());
+            }
+        }
+    }
     let k = 2.0 * (35.0_f32.to_radians() * 0.5).tan() * 0.72;
     let need = (2.0 * hy).max(2.0 * hx / aspect.max(0.2));
     // in perspective the near face is closer than the middle of the stock, so it looks bigger: step back by half the depth
     (need / k + if ortho { 0.0 } else { hz }).clamp(5.0, 20000.0)
 }
 
-fn wrap(a: f32) -> f32 { (a + PI).rem_euclid(2.0 * PI) - PI }
+fn wrap(a: f32) -> f32 {
+    (a + PI).rem_euclid(2.0 * PI) - PI
+}
 
 /// Moves the glide along; call once per frame before the camera is built.
 pub fn step(st: &mut crate::view3d::State, ctx: &egui::Context) {
@@ -61,16 +98,39 @@ pub fn step(st: &mut crate::view3d::State, ctx: &egui::Context) {
     st.yaw = a.from.0 + wrap(a.to.0 - a.from.0) * e;
     st.pitch = a.from.1 + (a.to.1 - a.from.1) * e;
     st.dist = (a.from.2.ln() + (a.to.2.ln() - a.from.2.ln()) * e).exp();
-    for i in 0..3 { st.target[i] = a.from.3[i] + (a.to.3[i] - a.from.3[i]) * e; }
-    if a.t >= 1.0 { st.yaw = a.to.0; st.pitch = a.to.1; st.dist = a.to.2; st.target = a.to.3; st.anim = None; } else { ctx.request_repaint(); }
+    for i in 0..3 {
+        st.target[i] = a.from.3[i] + (a.to.3[i] - a.from.3[i]) * e;
+    }
+    if a.t >= 1.0 {
+        st.yaw = a.to.0;
+        st.pitch = a.to.1;
+        st.dist = a.to.2;
+        st.target = a.to.3;
+        st.anim = None;
+    } else {
+        ctx.request_repaint();
+    }
 }
 
 const SIZE: f32 = 108.0;
 // the cell borders along a face: edge, middle, edge
 const CUT: [f32; 4] = [-1.0, -0.42, 0.42, 1.0];
-const FACES: [(usize, f32, &str); 6] = [(2, 1.0, putiacnc_core::i18n::n_("TOP")), (1, -1.0, putiacnc_core::i18n::n_("FRONT")), (0, 1.0, putiacnc_core::i18n::n_("RIGHT")), (1, 1.0, putiacnc_core::i18n::n_("BACK")), (0, -1.0, putiacnc_core::i18n::n_("LEFT")), (2, -1.0, putiacnc_core::i18n::n_("BOTTOM"))];
+const FACES: [(usize, f32, &str); 6] = [
+    (2, 1.0, putiacnc_core::i18n::n_("TOP")),
+    (1, -1.0, putiacnc_core::i18n::n_("FRONT")),
+    (0, 1.0, putiacnc_core::i18n::n_("RIGHT")),
+    (1, 1.0, putiacnc_core::i18n::n_("BACK")),
+    (0, -1.0, putiacnc_core::i18n::n_("LEFT")),
+    (2, -1.0, putiacnc_core::i18n::n_("BOTTOM")),
+];
 
-struct Cell { quad: [Pos2; 4], dir: [i32; 3], face: usize, centre: bool, shade: f32 }
+struct Cell {
+    quad: [Pos2; 4],
+    dir: [i32; 3],
+    face: usize,
+    centre: bool,
+    shade: f32,
+}
 
 /// The cells of the faces that point at the eye, with their corners on the screen.
 fn cells(centre: Pos2, scale: f32, yaw: f32, pitch: f32) -> Vec<Cell> {
@@ -78,19 +138,42 @@ fn cells(centre: Pos2, scale: f32, yaw: f32, pitch: f32) -> Vec<Cell> {
     let proj = |p: V3| Pos2::new(centre.x + dot(p, r) * scale, centre.y - dot(p, u) * scale);
     let mut out = Vec::new();
     for (fi, (axis, sign, _)) in FACES.iter().enumerate() {
-        let mut n = [0.0_f32; 3]; n[*axis] = *sign;
+        let mut n = [0.0_f32; 3];
+        n[*axis] = *sign;
         let facing = dot(n, e);
-        if facing <= 0.02 { continue; }
+        if facing <= 0.02 {
+            continue;
+        }
         let (a1, a2) = ((axis + 1) % 3, (axis + 2) % 3);
         let light = norm([0.35, -0.5, 0.8]);
         let shade = 0.80 + 0.20 * dot(n, light).max(0.0);
-        for i in 0..3 { for j in 0..3 {
-            let pt = |a: f32, b: f32| { let mut p = n; p[a1] = a; p[a2] = b; proj(p) };
-            let quad = [pt(CUT[i], CUT[j]), pt(CUT[i + 1], CUT[j]), pt(CUT[i + 1], CUT[j + 1]), pt(CUT[i], CUT[j + 1])];
-            let mut dir = [0_i32; 3];
-            dir[*axis] = *sign as i32; dir[a1] = i as i32 - 1; dir[a2] = j as i32 - 1;
-            out.push(Cell { quad, dir, face: fi, centre: i == 1 && j == 1, shade });
-        } }
+        for i in 0..3 {
+            for j in 0..3 {
+                let pt = |a: f32, b: f32| {
+                    let mut p = n;
+                    p[a1] = a;
+                    p[a2] = b;
+                    proj(p)
+                };
+                let quad = [
+                    pt(CUT[i], CUT[j]),
+                    pt(CUT[i + 1], CUT[j]),
+                    pt(CUT[i + 1], CUT[j + 1]),
+                    pt(CUT[i], CUT[j + 1]),
+                ];
+                let mut dir = [0_i32; 3];
+                dir[*axis] = *sign as i32;
+                dir[a1] = i as i32 - 1;
+                dir[a2] = j as i32 - 1;
+                out.push(Cell {
+                    quad,
+                    dir,
+                    face: fi,
+                    centre: i == 1 && j == 1,
+                    shade,
+                });
+            }
+        }
     }
     out
 }
@@ -100,7 +183,12 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
     for k in 0..4 {
         let (a, b) = (q[k], q[(k + 1) % 4]);
         let c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-        if c != 0.0 { if sign != 0.0 && c.signum() != sign { return false; } sign = c.signum(); }
+        if c != 0.0 {
+            if sign != 0.0 && c.signum() != sign {
+                return false;
+            }
+            sign = c.signum();
+        }
     }
     true
 }
@@ -175,24 +263,64 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
         });
     });
     let mine = !app.ui.split_3d() || app.pointer_in_3d(ctx);
-    let key_fit = mine && ctx.input(|i| i.key_pressed(egui::Key::F) && !i.modifiers.command && !i.modifiers.alt) && !ctx.wants_keyboard_input();
-    let act = zact.or_else(|| fit_click.then_some(crate::zoomcard::Act::Fit)).or_else(|| if mine { crate::zoomcard::keys(ctx) } else { None }).or_else(|| (std::mem::take(&mut app.canvas.fit3d_pending) || key_fit).then_some(crate::zoomcard::Act::Fit));
+    let key_fit = mine
+        && ctx.input(|i| i.key_pressed(egui::Key::F) && !i.modifiers.command && !i.modifiers.alt)
+        && !ctx.wants_keyboard_input();
+    let act = zact
+        .or_else(|| fit_click.then_some(crate::zoomcard::Act::Fit))
+        .or_else(|| {
+            if mine {
+                crate::zoomcard::keys(ctx)
+            } else {
+                None
+            }
+        })
+        .or_else(|| {
+            (std::mem::take(&mut app.canvas.fit3d_pending) || key_fit)
+                .then_some(crate::zoomcard::Act::Fit)
+        });
     match act {
-        Some(crate::zoomcard::Act::By(f)) => { app.ui.v3.anim = None; app.ui.v3.dist = (app.ui.v3.dist / f).clamp(5.0, 20000.0); }
-        Some(crate::zoomcard::Act::To(t)) => { app.ui.v3.anim = None; app.ui.v3.dist = (fit / t.max(1e-3)).clamp(5.0, 20000.0); }
+        Some(crate::zoomcard::Act::By(f)) => {
+            app.ui.v3.anim = None;
+            app.ui.v3.dist = (app.ui.v3.dist / f).clamp(5.0, 20000.0);
+        }
+        Some(crate::zoomcard::Act::To(t)) => {
+            app.ui.v3.anim = None;
+            app.ui.v3.dist = (fit / t.max(1e-3)).clamp(5.0, 20000.0);
+        }
         Some(crate::zoomcard::Act::Fit) => {
-            let tgt = [stk.w as f32 / 2.0, stk.h as f32 / 2.0, -(stk.t as f32) / 2.0];
-            app.ui.v3.anim = Some(Anim { from: (app.ui.v3.yaw, app.ui.v3.pitch, app.ui.v3.dist, app.ui.v3.target), to: (app.ui.v3.yaw, app.ui.v3.pitch, fit, tgt), t: 0.0 });
+            let tgt = [
+                stk.w as f32 / 2.0,
+                stk.h as f32 / 2.0,
+                -(stk.t as f32) / 2.0,
+            ];
+            app.ui.v3.anim = Some(Anim {
+                from: (
+                    app.ui.v3.yaw,
+                    app.ui.v3.pitch,
+                    app.ui.v3.dist,
+                    app.ui.v3.target,
+                ),
+                to: (app.ui.v3.yaw, app.ui.v3.pitch, fit, tgt),
+                t: 0.0,
+            });
         }
         None => {}
     }
     if let Some(t) = tip {
-        egui::Area::new(egui::Id::new("viewcube_tip")).order(egui::Order::Tooltip).pivot(egui::Align2::RIGHT_TOP).fixed_pos(shown.response.rect.left_top() + Vec2::new(-8.0, 0.0)).interactable(false).show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(10.0, 7.0)).show(ui, |ui| {
-                ui.set_max_width(210.0);
-                ui.label(t);
+        egui::Area::new(egui::Id::new("viewcube_tip"))
+            .order(egui::Order::Tooltip)
+            .pivot(egui::Align2::RIGHT_TOP)
+            .fixed_pos(shown.response.rect.left_top() + Vec2::new(-8.0, 0.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style())
+                    .inner_margin(egui::Margin::symmetric(10.0, 7.0))
+                    .show(ui, |ui| {
+                        ui.set_max_width(210.0);
+                        ui.label(t);
+                    });
             });
-        });
     }
 }
 
@@ -202,10 +330,14 @@ mod tests {
 
     #[test]
     fn directions_give_the_classic_views() {
-        let (y, p) = angles_for([0, 0, 1]); assert!((y + FRAC_PI_2).abs() < 1e-6 && (p - 1.57).abs() < 1e-6);
-        let (y, p) = angles_for([0, -1, 0]); assert!((y + FRAC_PI_2).abs() < 1e-6 && p.abs() < 1e-6);
-        let (y, p) = angles_for([1, 0, 0]); assert!(y.abs() < 1e-6 && p.abs() < 1e-6);
-        let (y, p) = angles_for([1, -1, 1]); assert!((y + PI / 4.0).abs() < 1e-6 && (p - 0.6155).abs() < 1e-3);
+        let (y, p) = angles_for([0, 0, 1]);
+        assert!((y + FRAC_PI_2).abs() < 1e-6 && (p - 1.57).abs() < 1e-6);
+        let (y, p) = angles_for([0, -1, 0]);
+        assert!((y + FRAC_PI_2).abs() < 1e-6 && p.abs() < 1e-6);
+        let (y, p) = angles_for([1, 0, 0]);
+        assert!(y.abs() < 1e-6 && p.abs() < 1e-6);
+        let (y, p) = angles_for([1, -1, 1]);
+        assert!((y + PI / 4.0).abs() < 1e-6 && (p - 0.6155).abs() < 1e-3);
         // below the work is not reachable: it stays level
         assert_eq!(angles_for([0, -1, -1]).1, 0.0);
     }
@@ -219,18 +351,43 @@ mod tests {
     #[test]
     fn a_face_towards_the_eye_has_nine_cells_and_the_back_ones_are_hidden() {
         let c = cells(Pos2::new(0.0, 0.0), 30.0, -FRAC_PI_2, 1.57);
-        assert_eq!(c.iter().filter(|c| c.centre).count(), 1, "only the top face looks at the eye");
-        let c = cells(Pos2::new(0.0, 0.0), 30.0, -std::f32::consts::FRAC_PI_4, 0.6155);
-        assert_eq!(c.iter().filter(|c| c.centre).count(), 3, "top, front and right in the isometric view");
+        assert_eq!(
+            c.iter().filter(|c| c.centre).count(),
+            1,
+            "only the top face looks at the eye"
+        );
+        let c = cells(
+            Pos2::new(0.0, 0.0),
+            30.0,
+            -std::f32::consts::FRAC_PI_4,
+            0.6155,
+        );
+        assert_eq!(
+            c.iter().filter(|c| c.centre).count(),
+            3,
+            "top, front and right in the isometric view"
+        );
         assert_eq!(c.len(), 27);
     }
 
     #[test]
     fn fitting_matches_the_old_top_view_rule() {
-        let stk = putiacnc_core::model::Stock { w: 200.0, h: 150.0, t: 12.0, mat: String::new(), cut: String::new(), zr: "ll".into(), zm: "top".into(), zh: 0.0 };
+        let stk = putiacnc_core::model::Stock {
+            w: 200.0,
+            h: 150.0,
+            t: 12.0,
+            mat: String::new(),
+            cut: String::new(),
+            zr: "ll".into(),
+            zm: "top".into(),
+            zh: 0.0,
+        };
         let k = 2.0 * (35.0_f32.to_radians() * 0.5).tan() * 0.72;
         let d = fit_dist(-FRAC_PI_2, 1.57, &stk, 1.5, true);
-        assert!((d - (200.0_f32 / 1.5).max(150.0) / k).abs() / d < 0.01, "{d}");
+        assert!(
+            (d - (200.0_f32 / 1.5).max(150.0) / k).abs() / d < 0.01,
+            "{d}"
+        );
         // perspective steps back by half the depth
         assert!(fit_dist(0.0, 0.0, &stk, 1.5, false) > fit_dist(0.0, 0.0, &stk, 1.5, true) + 90.0);
     }

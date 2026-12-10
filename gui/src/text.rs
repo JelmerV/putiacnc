@@ -1,12 +1,12 @@
 //! Text tool: click where the text starts, type it, pick a font and place it as cuttable outlines.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use crate::app::{App, Mode};
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
-use crate::app::{App, Mode};
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use putiacnc_core::linetext::line_text_loops;
 use putiacnc_core::model::LoopData;
 use putiacnc_core::shapes;
-use putiacnc_core::linetext::line_text_loops;
 use putiacnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
 use std::sync::Arc;
 
@@ -21,7 +21,14 @@ pub struct FontEntry {
 
 /// The single-line fonts, first in the list.
 fn line_entries() -> Vec<FontEntry> {
-    putiacnc_core::linetext::fonts().into_iter().map(|(id, label)| FontEntry { label: label.into(), id: None, line: Some(id) }).collect()
+    putiacnc_core::linetext::fonts()
+        .into_iter()
+        .map(|(id, label)| FontEntry {
+            label: label.into(),
+            id: None,
+            line: Some(id),
+        })
+        .collect()
 }
 
 pub struct TextTool {
@@ -84,17 +91,68 @@ pub struct TextTool {
 const NAME_W: f64 = 280.0;
 
 fn builtin(name: &str) -> Option<Vec<u8>> {
-    egui::FontDefinitions::default().font_data.get(name).map(|d| d.font.to_vec())
+    egui::FontDefinitions::default()
+        .font_data
+        .get(name)
+        .map(|d| d.font.to_vec())
 }
 
 impl Default for TextTool {
     fn default() -> Self {
         let mut fonts = line_entries();
         let first_outline = fonts.len();
-        fonts.extend([FontEntry { label: "Hack".into(), id: None, line: None }, FontEntry { label: "Ubuntu Light".into(), id: None, line: None }]);
+        fonts.extend([
+            FontEntry {
+                label: "Hack".into(),
+                id: None,
+                line: None,
+            },
+            FontEntry {
+                label: "Ubuntu Light".into(),
+                id: None,
+                line: None,
+            },
+        ]);
         TextTool {
-            open: false, focus: false, pos: None, content: String::new(), size: 10.0, letter_pct: 0.0, word_pct: 0.0, kerning: true, align: Align::Left, flow: Flow::Straight, radius: 60.0, arc_deg: 90.0, arc_in: false, path: vec![], gap: 6.0, outside: false, fit_on: false, fit_w: 100.0, fit_key: String::new(), shadow: [0.0, 0.0], sections: Default::default(), angle: 0.0, rest: [1.0, 0.0, 0.0, 1.0], edit: None, edit_req: None,
-            fonts, sel: first_outline, picked: false, filter: String::new(), found: None, preview: vec![], err: None, db: None, job: None, loading: false, key: String::new(), bytes_for: None, bytes: None, previews: Default::default(),
+            open: false,
+            focus: false,
+            pos: None,
+            content: String::new(),
+            size: 10.0,
+            letter_pct: 0.0,
+            word_pct: 0.0,
+            kerning: true,
+            align: Align::Left,
+            flow: Flow::Straight,
+            radius: 60.0,
+            arc_deg: 90.0,
+            arc_in: false,
+            path: vec![],
+            gap: 6.0,
+            outside: false,
+            fit_on: false,
+            fit_w: 100.0,
+            fit_key: String::new(),
+            shadow: [0.0, 0.0],
+            sections: Default::default(),
+            angle: 0.0,
+            rest: [1.0, 0.0, 0.0, 1.0],
+            edit: None,
+            edit_req: None,
+            fonts,
+            sel: first_outline,
+            picked: false,
+            filter: String::new(),
+            found: None,
+            preview: vec![],
+            err: None,
+            db: None,
+            job: None,
+            loading: false,
+            key: String::new(),
+            bytes_for: None,
+            bytes: None,
+            previews: Default::default(),
         }
     }
 }
@@ -102,26 +160,39 @@ impl Default for TextTool {
 impl TextTool {
     /// Starts listing the fonts installed on the computer (on a thread; it takes a moment).
     fn load(&mut self, ctx: &egui::Context) {
-        if self.loading { return; }
+        if self.loading {
+            return;
+        }
         self.loading = true;
         self.job = Some(crate::jobs::Job::spawn(ctx, "font-scan", || {
             let mut db = fontdb::Database::new();
             db.load_system_fonts();
-            let mut v: Vec<FontEntry> = db.faces().filter_map(|f| {
-                let fam = f.families.first()?.0.clone();
-                let mut label = fam;
-                match f.weight.0 {
-                    0..=299 => label += " Light",
-                    500..=599 => label += " Medium",
-                    600..=699 => label += " SemiBold",
-                    700..=799 => label += " Bold",
-                    800..=u16::MAX => label += " Black",
-                    _ => {}
-                }
-                if f.stretch != fontdb::Stretch::Normal { label += " Condensed"; }
-                if f.style != fontdb::Style::Normal { label += " Italic"; }
-                Some(FontEntry { label, id: Some(f.id), line: None })
-            }).collect();
+            let mut v: Vec<FontEntry> = db
+                .faces()
+                .filter_map(|f| {
+                    let fam = f.families.first()?.0.clone();
+                    let mut label = fam;
+                    match f.weight.0 {
+                        0..=299 => label += " Light",
+                        500..=599 => label += " Medium",
+                        600..=699 => label += " SemiBold",
+                        700..=799 => label += " Bold",
+                        800..=u16::MAX => label += " Black",
+                        _ => {}
+                    }
+                    if f.stretch != fontdb::Stretch::Normal {
+                        label += " Condensed";
+                    }
+                    if f.style != fontdb::Style::Normal {
+                        label += " Italic";
+                    }
+                    Some(FontEntry {
+                        label,
+                        id: Some(f.id),
+                        line: None,
+                    })
+                })
+                .collect();
             v.sort_by_key(|a| a.label.to_lowercase());
             v.dedup_by(|a, b| a.label == b.label);
             (Arc::new(db), v)
@@ -136,7 +207,13 @@ impl TextTool {
                 let first_time = !self.picked;
                 self.found = Some(list.len());
                 let mut all = list;
-                for b in ["Ubuntu Light", "Hack"] { all.push(FontEntry { label: b.into(), id: None, line: None }); }
+                for b in ["Ubuntu Light", "Hack"] {
+                    all.push(FontEntry {
+                        label: b.into(),
+                        id: None,
+                        line: None,
+                    });
+                }
                 all.sort_by_key(|a| a.label.to_lowercase());
                 let mut fonts = line_entries();
                 let first_outline = fonts.len();
@@ -145,36 +222,85 @@ impl TextTool {
                 self.db = Some(db);
                 self.job = None;
                 // keep the chosen font; a fresh tool starts on a plain, sturdy sans if there is one
-                let want = if first_time { ["DejaVu Sans", "Liberation Sans", "Arial", "Noto Sans", "Cantarell"].iter().find(|w| self.fonts.iter().any(|f| f.label == **w)).map(|s| s.to_string()).or(current) } else { current };
-                self.sel = want.and_then(|w| self.fonts.iter().position(|f| f.label == w)).unwrap_or(first_outline);
+                let want = if first_time {
+                    [
+                        "DejaVu Sans",
+                        "Liberation Sans",
+                        "Arial",
+                        "Noto Sans",
+                        "Cantarell",
+                    ]
+                    .iter()
+                    .find(|w| self.fonts.iter().any(|f| f.label == **w))
+                    .map(|s| s.to_string())
+                    .or(current)
+                } else {
+                    current
+                };
+                self.sel = want
+                    .and_then(|w| self.fonts.iter().position(|f| f.label == w))
+                    .unwrap_or(first_outline);
                 self.key.clear();
                 self.bytes_for = None;
                 self.previews.clear();
             }
-            crate::jobs::Poll::Lost => { self.job = None; }
+            crate::jobs::Poll::Lost => {
+                self.job = None;
+            }
             crate::jobs::Poll::Running => {}
         }
     }
 
     /// The font's name in its own letters as a white-on-clear texture, made once per font.
     fn name_preview(&mut self, ctx: &egui::Context, i: usize) -> Option<egui::TextureHandle> {
-        if let Some(p) = self.previews.get(&i) { return p.clone(); }
+        if let Some(p) = self.previews.get(&i) {
+            return p.clone();
+        }
         let e = self.fonts.get(i)?.clone();
         // the stroke fonts have no outlines to draw their names with
-        if e.line.is_some() { return None; }
+        if e.line.is_some() {
+            return None;
+        }
         let ppp = ctx.pixels_per_point() as f64;
-        let draw = |data: &[u8], idx: u32| putiacnc_core::text::name_bitmap(data, idx, &e.label, 17.0 * ppp, 11.0 * ppp, (NAME_W * ppp) as usize, (30.0 * ppp) as usize);
+        let draw = |data: &[u8], idx: u32| {
+            putiacnc_core::text::name_bitmap(
+                data,
+                idx,
+                &e.label,
+                17.0 * ppp,
+                11.0 * ppp,
+                (NAME_W * ppp) as usize,
+                (30.0 * ppp) as usize,
+            )
+        };
         let bmp = match e.id {
-            Some(id) => self.db.as_ref().and_then(|d| d.with_face_data(id, |data, idx| draw(data, idx)).flatten()),
-            None => builtin(if e.label == "Hack" { "Hack" } else { "Ubuntu-Light" }).and_then(|b| draw(&b, 0)),
+            Some(id) => self
+                .db
+                .as_ref()
+                .and_then(|d| d.with_face_data(id, |data, idx| draw(data, idx)).flatten()),
+            None => builtin(if e.label == "Hack" {
+                "Hack"
+            } else {
+                "Ubuntu-Light"
+            })
+            .and_then(|b| draw(&b, 0)),
         };
         let tex = bmp.map(|(w, h, a)| {
             // egui blends in gamma space, which makes thin strokes look heavy; thin the coverage a little to compensate
-            let rgba: Vec<u8> = a.iter().flat_map(|&v| [255, 255, 255, (255.0 * (v as f32 / 255.0).powf(1.5)) as u8]).collect();
-            ctx.load_texture(format!("font_name_{i}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba), egui::TextureOptions::LINEAR)
+            let rgba: Vec<u8> = a
+                .iter()
+                .flat_map(|&v| [255, 255, 255, (255.0 * (v as f32 / 255.0).powf(1.5)) as u8])
+                .collect();
+            ctx.load_texture(
+                format!("font_name_{i}"),
+                egui::ColorImage::from_rgba_unmultiplied([w, h], &rgba),
+                egui::TextureOptions::LINEAR,
+            )
         });
         // fonts still loading must not be remembered as failures
-        if self.db.is_some() { self.previews.insert(i, tex.clone()); }
+        if self.db.is_some() {
+            self.previews.insert(i, tex.clone());
+        }
         tex
     }
 
@@ -182,92 +308,226 @@ impl TextTool {
     fn loops(&mut self, text: &str, style: TextStyle) -> Option<Result<Vec<LoopData>, String>> {
         // along a shape: the text is set straight, then bent along the inside of the shape's edge
         if style.flow == Flow::Shape {
-            let flat = TextStyle { flow: Flow::Straight, shadow: [0.0, 0.0], ..style };
-            let r = if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) { line_text_loops(id, text, flat, [0.0, 0.0], 0) } else {
+            let flat = TextStyle {
+                flow: Flow::Straight,
+                shadow: [0.0, 0.0],
+                ..style
+            };
+            let r = if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) {
+                line_text_loops(id, text, flat, [0.0, 0.0], 0)
+            } else {
                 let (data, idx) = self.font_bytes()?;
                 text_loops(&data, idx, text, flat, [0.0, 0.0], 0)
             };
             return Some(r.and_then(|l| {
-                let mut out = putiacnc_core::text::along_shape(&l, &self.path, style.size_mm, style.radius_mm, style.arc_deg, style.arc_in, self.outside)?;
+                let mut out = putiacnc_core::text::along_shape(
+                    &l,
+                    &self.path,
+                    style.size_mm,
+                    style.radius_mm,
+                    style.arc_deg,
+                    style.arc_in,
+                    self.outside,
+                )?;
                 if style.shadow != [0.0, 0.0] {
-                    let (dx, dy) = ((style.shadow[0] * shapes::S).round() as i64, (style.shadow[1] * shapes::S).round() as i64);
-                    let mut sh: Vec<LoopData> = out.iter().map(|l| LoopData { pts: l.pts.chunks(2).flat_map(|p| [p[0] + dx, p[1] + dy]).collect(), ..l.clone() }).collect();
+                    let (dx, dy) = (
+                        (style.shadow[0] * shapes::S).round() as i64,
+                        (style.shadow[1] * shapes::S).round() as i64,
+                    );
+                    let mut sh: Vec<LoopData> = out
+                        .iter()
+                        .map(|l| LoopData {
+                            pts: l
+                                .pts
+                                .chunks(2)
+                                .flat_map(|p| [p[0] + dx, p[1] + dy])
+                                .collect(),
+                            ..l.clone()
+                        })
+                        .collect();
                     sh.extend(out);
                     out = sh;
                 }
                 Ok(out)
             }));
         }
-        if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) { return Some(line_text_loops(id, text, style, [0.0, 0.0], 0)); }
+        if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) {
+            return Some(line_text_loops(id, text, style, [0.0, 0.0], 0));
+        }
         let (data, idx) = self.font_bytes()?;
         Some(text_loops(&data, idx, text, style, [0.0, 0.0], 0))
     }
 
     /// Chooses the font with this label, if the list has it.
     pub fn select_font(&mut self, label: &str) -> bool {
-        let Some(i) = self.fonts.iter().position(|f| f.label == label) else { return false };
+        let Some(i) = self.fonts.iter().position(|f| f.label == label) else {
+            return false;
+        };
         self.sel = i;
         self.picked = true;
         true
     }
 
     /// Whether the chosen font draws single strokes (for a pen) rather than outlines.
-    pub fn is_line_font(&self) -> bool { self.fonts.get(self.sel).is_some_and(|f| f.line.is_some()) }
+    pub fn is_line_font(&self) -> bool {
+        self.fonts.get(self.sel).is_some_and(|f| f.line.is_some())
+    }
 
     fn font_bytes(&mut self) -> Option<(Vec<u8>, u32)> {
         if self.bytes_for != Some(self.sel) {
             let e = self.fonts.get(self.sel)?.clone();
             self.bytes = match e.id {
-                Some(id) => self.db.as_ref().and_then(|d| d.with_face_data(id, |data, idx| (data.to_vec(), idx))),
-                None => builtin(if e.label == "Hack" { "Hack" } else { "Ubuntu-Light" }).map(|b| (b, 0)),
+                Some(id) => self
+                    .db
+                    .as_ref()
+                    .and_then(|d| d.with_face_data(id, |data, idx| (data.to_vec(), idx))),
+                None => builtin(if e.label == "Hack" {
+                    "Hack"
+                } else {
+                    "Ubuntu-Light"
+                })
+                .map(|b| (b, 0)),
             };
             self.bytes_for = Some(self.sel);
         }
         self.bytes.clone()
     }
 
-    fn style(&self) -> TextStyle { TextStyle { size_mm: self.size, spacing_mm: self.size * self.letter_pct / 100.0, word_spacing_mm: self.size * self.word_pct / 100.0, kerning: self.kerning, align: self.align, flow: self.flow, radius_mm: if self.flow == Flow::Shape { self.gap } else { self.radius }, arc_deg: self.arc_deg, arc_in: self.arc_in, shadow: self.shadow } }
+    fn style(&self) -> TextStyle {
+        TextStyle {
+            size_mm: self.size,
+            spacing_mm: self.size * self.letter_pct / 100.0,
+            word_spacing_mm: self.size * self.word_pct / 100.0,
+            kerning: self.kerning,
+            align: self.align,
+            flow: self.flow,
+            radius_mm: if self.flow == Flow::Shape {
+                self.gap
+            } else {
+                self.radius
+            },
+            arc_deg: self.arc_deg,
+            arc_in: self.arc_in,
+            shadow: self.shadow,
+        }
+    }
 
     /// With fit to width on, sets the height so the widest line is as wide as asked (width grows in step with the height).
     fn fit(&mut self) {
-        if !self.fit_on || self.flow != Flow::Straight || self.content.trim().is_empty() { return; }
-        let key = format!("{}|{}|{}|{}|{}|{}|{:?}", self.content, self.sel, self.letter_pct, self.word_pct, self.kerning, self.fit_w, self.align);
-        if key == self.fit_key { return; }
+        if !self.fit_on || self.flow != Flow::Straight || self.content.trim().is_empty() {
+            return;
+        }
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{:?}",
+            self.content,
+            self.sel,
+            self.letter_pct,
+            self.word_pct,
+            self.kerning,
+            self.fit_w,
+            self.align
+        );
+        if key == self.fit_key {
+            return;
+        }
         self.fit_key = key;
-        let probe = TextStyle { size_mm: 10.0, spacing_mm: 10.0 * self.letter_pct / 100.0, word_spacing_mm: 10.0 * self.word_pct / 100.0, flow: Flow::Straight, align: Align::Left, shadow: [0.0, 0.0], ..self.style() };
+        let probe = TextStyle {
+            size_mm: 10.0,
+            spacing_mm: 10.0 * self.letter_pct / 100.0,
+            word_spacing_mm: 10.0 * self.word_pct / 100.0,
+            flow: Flow::Straight,
+            align: Align::Left,
+            shadow: [0.0, 0.0],
+            ..self.style()
+        };
         let content = self.content.clone();
-        if let Some(b) = self.loops(&content, probe).and_then(|r| r.ok()).and_then(|l| shapes::bbox_many(l.iter())) {
+        if let Some(b) = self
+            .loops(&content, probe)
+            .and_then(|r| r.ok())
+            .and_then(|l| shapes::bbox_many(l.iter()))
+        {
             let w = b[2] - b[0];
-            if w > 1e-6 && self.fit_w > 0.0 { self.size = (self.fit_w * 10.0 / w).clamp(0.5, 500.0); }
+            if w > 1e-6 && self.fit_w > 0.0 {
+                self.size = (self.fit_w * 10.0 / w).clamp(0.5, 500.0);
+            }
         }
     }
 
     fn refresh(&mut self) {
         self.fit();
-        let key = format!("{}|{}|{}|{}|{}|{}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}", self.content, self.sel, self.size, self.letter_pct, self.word_pct, self.kerning, self.align, self.pos, self.angle, self.rest, self.flow, self.radius, self.shadow, self.arc_deg, self.arc_in, self.fit_on, self.gap, self.path.len(), self.path.first().zip(self.path.get(self.path.len() / 2)), self.outside);
-        if key == self.key { return; }
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{}|{}|{}|{:?}|{:?}|{}",
+            self.content,
+            self.sel,
+            self.size,
+            self.letter_pct,
+            self.word_pct,
+            self.kerning,
+            self.align,
+            self.pos,
+            self.angle,
+            self.rest,
+            self.flow,
+            self.radius,
+            self.shadow,
+            self.arc_deg,
+            self.arc_in,
+            self.fit_on,
+            self.gap,
+            self.path.len(),
+            self.path.first().zip(self.path.get(self.path.len() / 2)),
+            self.outside
+        );
+        if key == self.key {
+            return;
+        }
         self.key = key;
         self.preview.clear();
         self.err = None;
         // along a shape the place comes from the shape, so no click is needed
-        let Some(pos) = self.pos.or((self.flow == Flow::Shape).then_some([0.0, 0.0])) else { return };
-        if self.content.trim().is_empty() { return; }
+        let Some(pos) = self
+            .pos
+            .or((self.flow == Flow::Shape).then_some([0.0, 0.0]))
+        else {
+            return;
+        };
+        if self.content.trim().is_empty() {
+            return;
+        }
         let (content, style) = (self.content.clone(), self.style());
         match self.loops(&content, style) {
             None => self.err = Some(tr("This font could not be loaded.").into()),
             Some(r) => match r {
                 Ok(mut l) => {
-                    if l.is_empty() { self.err = Some(tr("This font has none of those letters.").into()); }
+                    if l.is_empty() {
+                        self.err = Some(tr("This font has none of those letters.").into());
+                    }
                     // set at the origin, then turned and moved: the same steps the editor takes back later
                     // (along a shape the letters are already where they belong: no move or turn)
-                    if self.flow != Flow::Shape { apply_affine(&mut l, &Affine::compose(self.angle.to_radians(), self.rest, pos)); }
+                    if self.flow != Flow::Shape {
+                        apply_affine(
+                            &mut l,
+                            &Affine::compose(self.angle.to_radians(), self.rest, pos),
+                        );
+                    }
                     self.preview = l;
                     // text longer than the circle would run into its own start
                     if self.flow == Flow::Arc && self.err.is_none() {
-                        let flat = TextStyle { flow: Flow::Straight, align: Align::Left, shadow: [0.0, 0.0], ..self.style() };
-                        if let Some(b) = self.loops(&content, flat).and_then(|r| r.ok()).and_then(|f| shapes::bbox_many(f.iter())) {
+                        let flat = TextStyle {
+                            flow: Flow::Straight,
+                            align: Align::Left,
+                            shadow: [0.0, 0.0],
+                            ..self.style()
+                        };
+                        if let Some(b) = self
+                            .loops(&content, flat)
+                            .and_then(|r| r.ok())
+                            .and_then(|f| shapes::bbox_many(f.iter()))
+                        {
                             let circle = std::f64::consts::TAU * self.radius.max(self.size);
-                            if b[2] - b[0] > circle { self.err = Some(tr_f("The text is {len} mm long but the circle is only {round} mm round: the letters will overlap. Use a bigger radius or less text.", &[("len", &format!("{:.0}", b[2] - b[0])), ("round", &format!("{:.0}", circle))])); }
+                            if b[2] - b[0] > circle {
+                                self.err = Some(tr_f("The text is {len} mm long but the circle is only {round} mm round: the letters will overlap. Use a bigger radius or less text.", &[("len", &format!("{:.0}", b[2] - b[0])), ("round", &format!("{:.0}", circle))]));
+                            }
                         }
                     }
                 }
@@ -281,8 +541,19 @@ impl TextTool {
 pub fn shape_path(d: &putiacnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
     let id = id.try_into().ok()?;
     let l = d.loops.iter().find(|l| l.id == id)?;
-    if !l.closed() || shapes::is_point(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some())) { return None; }
-    Some(l.pts.chunks_exact(2).map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S]).collect())
+    if !l.closed()
+        || shapes::is_point(l)
+        || l.grp
+            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
+    {
+        return None;
+    }
+    Some(
+        l.pts
+            .chunks_exact(2)
+            .map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S])
+            .collect(),
+    )
 }
 
 /// Adds the previewed text to the drawing, in no operation, and selects it. The shapes form a group that
@@ -291,49 +562,129 @@ pub fn place(app: &mut App) {
     app.tools.text.key.clear();
     app.tools.text.refresh();
     let mut loops = std::mem::take(&mut app.tools.text.preview);
-    if loops.is_empty() { return; }
+    if loops.is_empty() {
+        return;
+    }
     let t = &app.tools.text;
     let spec = putiacnc_core::model::TextSpec {
-        content: t.content.clone(), font: t.fonts.get(t.sel).map(|f| f.label.clone()).unwrap_or_default(), size: t.size, spacing: t.size * t.letter_pct / 100.0, word_spacing: t.size * t.word_pct / 100.0, kerning: t.kerning, align: t.align, flow: t.flow, radius: if t.flow == Flow::Shape { t.gap } else { t.radius }, arc_deg: t.arc_deg, arc_in: t.arc_in, fit_width: if t.fit_on && t.flow == Flow::Straight { t.fit_w } else { 0.0 }, shadow: t.shadow, path: if t.flow == Flow::Shape { t.path.clone() } else { vec![] }, outside: t.flow == Flow::Shape && t.outside,
+        content: t.content.clone(),
+        font: t
+            .fonts
+            .get(t.sel)
+            .map(|f| f.label.clone())
+            .unwrap_or_default(),
+        size: t.size,
+        spacing: t.size * t.letter_pct / 100.0,
+        word_spacing: t.size * t.word_pct / 100.0,
+        kerning: t.kerning,
+        align: t.align,
+        flow: t.flow,
+        radius: if t.flow == Flow::Shape {
+            t.gap
+        } else {
+            t.radius
+        },
+        arc_deg: t.arc_deg,
+        arc_in: t.arc_in,
+        fit_width: if t.fit_on && t.flow == Flow::Straight {
+            t.fit_w
+        } else {
+            0.0
+        },
+        shadow: t.shadow,
+        path: if t.flow == Flow::Shape {
+            t.path.clone()
+        } else {
+            vec![]
+        },
+        outside: t.flow == Flow::Shape && t.outside,
     };
-    let first = t.content.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().chars().take(24).collect::<String>();
+    let first = t
+        .content
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(24)
+        .collect::<String>();
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
     let layer = app.new_shape_layer();
-    let new_sel: std::collections::BTreeSet<u64> = app.edit(Some(putiacnc_core::i18n::tr("Place text")), |d| {
-        if let Some(gid) = edit_gid {
-            let old: Vec<usize> = d.loops.iter().enumerate().filter(|(_, l)| l.grp == Some(gid)).map(|(i, _)| i).collect();
-            let first_ops = old.first().map(|&i| d.loops[i].ops.clone()).unwrap_or_default();
-            let same = old.len() == loops.len();
-            for (k, l) in loops.iter_mut().enumerate() {
-                l.grp = Some(gid);
-                l.ops = if same {d.loops[old[k]].ops.clone()} else {first_ops.clone()};
-            }
-            let sel = if same {
-                // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-                for (k, mut l) in loops.into_iter().enumerate() { l.id = d.loops[old[k]].id; d.loops[old[k]] = l; }
-                putiacnc_core::ids::normalize(d);
-                old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect()
+    let new_sel: std::collections::BTreeSet<u64> =
+        app.edit(Some(putiacnc_core::i18n::tr("Place text")), |d| {
+            if let Some(gid) = edit_gid {
+                let old: Vec<usize> = d
+                    .loops
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.grp == Some(gid))
+                    .map(|(i, _)| i)
+                    .collect();
+                let first_ops = old
+                    .first()
+                    .map(|&i| d.loops[i].ops.clone())
+                    .unwrap_or_default();
+                let same = old.len() == loops.len();
+                for (k, l) in loops.iter_mut().enumerate() {
+                    l.grp = Some(gid);
+                    l.ops = if same {
+                        d.loops[old[k]].ops.clone()
+                    } else {
+                        first_ops.clone()
+                    };
+                }
+                let sel = if same {
+                    // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
+                    for (k, mut l) in loops.into_iter().enumerate() {
+                        l.id = d.loops[old[k]].id;
+                        d.loops[old[k]] = l;
+                    }
+                    putiacnc_core::ids::normalize(d);
+                    old.iter()
+                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .collect()
+                } else {
+                    let gone: Vec<u64> = old
+                        .iter()
+                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                        .collect();
+                    shapes::tabs_drop(&mut d.ops, &gone);
+                    for &i in old.iter().rev() {
+                        d.loops.remove(i);
+                    }
+                    let start = d.loops.len();
+                    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
+                    (start..d.loops.len())
+                        .filter_map(|i| d.loops.get(i).map(|l| l.id))
+                        .collect()
+                };
+                if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
+                    g.text = Some(spec);
+                    g.name = name;
+                }
+                sel
             } else {
-                let gone: Vec<u64> = old.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
-                shapes::tabs_drop(&mut d.ops, &gone);
-                for &i in old.iter().rev() { d.loops.remove(i); }
+                let op = 0;
+                let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+                d.groups.push(putiacnc_core::model::ShapeGroup {
+                    id: gid,
+                    name,
+                    locked: false,
+                    text: Some(spec),
+                });
+                for l in &mut loops {
+                    l.set_operation(op);
+                    l.grp = Some(gid);
+                    l.lay = layer;
+                }
                 let start = d.loops.len();
                 shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect()
-            };
-            if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) { g.text = Some(spec); g.name = name; }
-            sel
-        } else {
-            let op = 0;
-            let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-            d.groups.push(putiacnc_core::model::ShapeGroup { id: gid, name, locked: false, text: Some(spec) });
-            for l in &mut loops { l.set_operation(op); l.grp = Some(gid); l.lay = layer; }
-            let start = d.loops.len();
-            shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-            (start..d.loops.len()).filter_map(|i| d.loops.get(i).map(|l| l.id)).collect()
-        }
-    });
+                (start..d.loops.len())
+                    .filter_map(|i| d.loops.get(i).map(|l| l.id))
+                    .collect()
+            }
+        });
     app.doc.set_selection(new_sel);
     app.tools.text.open = false;
     app.tools.text.content.clear();
@@ -348,7 +699,15 @@ impl App {
     /// Opens the Text window on a placed text, to change its words, font, size or place. The window fills in
     /// once the fonts are listed.
     pub fn edit_text(&mut self, gid: i64) {
-        if self.doc.data().groups.iter().all(|g| g.id != gid || g.text.is_none()) { return; }
+        if self
+            .doc
+            .data()
+            .groups
+            .iter()
+            .all(|g| g.id != gid || g.text.is_none())
+        {
+            return;
+        }
         self.canvas.mode = Mode::Text;
         self.tools.text.open = true;
         self.tools.text.edit_req = Some(gid);
@@ -360,8 +719,14 @@ impl App {
     /// Whether shape `i` is drawn faded because a preview stands in for it: a tool's ghost replaces it, or it is a letter of the text being edited
     /// while the preview of the new settings shows.
     pub fn dimmed_by_preview(&self, i: usize) -> bool {
-        if self.canvas.ghost.hide.contains(&i) { return true; }
-        match (self.tools.text.open, self.tools.text.edit, self.doc.data().loops.get(i)) {
+        if self.canvas.ghost.hide.contains(&i) {
+            return true;
+        }
+        match (
+            self.tools.text.open,
+            self.tools.text.edit,
+            self.doc.data().loops.get(i),
+        ) {
             (true, Some(gid), Some(l)) => l.grp == Some(gid) && !self.tools.text.preview.is_empty(),
             _ => false,
         }
@@ -369,42 +734,66 @@ impl App {
 
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
-        self.edit(Some(putiacnc_core::i18n::tr("Convert text to outlines")), |d| {
-            for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) { l.grp = None; }
-            d.groups.retain(|g| g.id != gid);
-        });
+        self.edit(
+            Some(putiacnc_core::i18n::tr("Convert text to outlines")),
+            |d| {
+                for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
+                    l.grp = None;
+                }
+                d.groups.retain(|g| g.id != gid);
+            },
+        );
     }
 
     /// Everything that is selected together with the shape with id `i`: all the letters of a placed text, and all the shapes of a group
     /// made with Edit > Group (and so on, when a text is part of a group or a group holds a text). Just `i` for any other shape.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> { self.doc.text_siblings(id) }
+    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+        self.doc.text_siblings(id)
+    }
 
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
     /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
     pub fn group_selection(&mut self) {
-        if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) { return; }
+        if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
+            return;
+        }
         let sel = self.doc.selection().clone();
         let layers = putiacnc_core::selection::group_layers(self.doc.data(), &sel);
         if layers.len() > 1 {
             let active = self.doc.data().active_layer;
-            let target = if layers.contains(&active) { active } else { layers.first().copied().unwrap_or(0) };
-            self.ui.group_ask = Some(crate::groupask::GroupAsk { shapes: sel, target });
+            let target = if layers.contains(&active) {
+                active
+            } else {
+                layers.first().copied().unwrap_or(0)
+            };
+            self.ui.group_ask = Some(crate::groupask::GroupAsk {
+                shapes: sel,
+                target,
+            });
             return;
         }
-        if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) { self.doc.set_selection(sel); }
+        if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) {
+            self.doc.set_selection(sel);
+        }
     }
 
     /// Edit > Ungroup: the groups in the selection fall apart; the shapes stay selected.
     pub fn ungroup_selection(&mut self) {
-        if !self.sel_in_group() { return; }
+        if !self.sel_in_group() {
+            return;
+        }
         let sel = self.doc.selection().clone();
         self.edit(None, |d| putiacnc_core::selection::ungroup(d, &sel));
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.
-    pub fn group_is_whole_selection(&self) -> bool { putiacnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection()) }
+    pub fn group_is_whole_selection(&self) -> bool {
+        putiacnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
+    }
 
-    pub fn sel_in_group(&self) -> bool { putiacnc_core::selection::in_group(self.doc.data(), self.doc.selection()) }
+    pub fn sel_in_group(&self) -> bool {
+        putiacnc_core::selection::in_group(self.doc.data(), self.doc.selection())
+    }
 
     pub fn expand_text_selection(&mut self) {
         let seed: Vec<u64> = self.doc.selection().iter().copied().collect();
@@ -414,30 +803,61 @@ impl App {
 
     /// The group of the letters when the selection is one placed text (or part of it).
     pub fn selected_text(&self) -> Option<i64> {
-        if self.doc.selection().is_empty() { return None; }
+        if self.doc.selection().is_empty() {
+            return None;
+        }
         let d = self.doc.data();
         let mut gid = None;
         let mut matched = 0usize;
         for l in &d.loops {
-            if !self.doc.selection().contains(&l.id) { continue; }
+            if !self.doc.selection().contains(&l.id) {
+                continue;
+            }
             matched += 1;
             let g = l.grp?;
-            if *gid.get_or_insert(g) != g { return None; }
+            if *gid.get_or_insert(g) != g {
+                return None;
+            }
         }
-        if matched != self.doc.selection().len() { return None; }
+        if matched != self.doc.selection().len() {
+            return None;
+        }
         let g = gid?;
-        d.groups.iter().find(|x| x.id == g).and_then(|x| x.text.as_ref()).map(|_| g)
+        d.groups
+            .iter()
+            .find(|x| x.id == g)
+            .and_then(|x| x.text.as_ref())
+            .map(|_| g)
     }
 }
 
 /// Fills the window from a placed text: its settings, with the move, turn and size it has had since.
 /// `false` while the fonts are still being listed.
 fn begin_edit(app: &mut App, gid: i64) -> bool {
-    let Some(spec) = app.doc.data().groups.iter().find(|g| g.id == gid).and_then(|g| g.text.clone()) else { return true };
-    let Some(idx) = app.tools.text.fonts.iter().position(|f| f.label == spec.font) else {
-        if app.tools.text.found.is_none() { return false; }
+    let Some(spec) = app
+        .doc
+        .data()
+        .groups
+        .iter()
+        .find(|g| g.id == gid)
+        .and_then(|g| g.text.clone())
+    else {
+        return true;
+    };
+    let Some(idx) = app
+        .tools
+        .text
+        .fonts
+        .iter()
+        .position(|f| f.label == spec.font)
+    else {
+        if app.tools.text.found.is_none() {
+            return false;
+        }
         let msg = tr_f("The font \"{font}\" is not on this computer, so this text cannot be edited here. You can still convert it to outlines.", &[("font", &spec.font)]);
-        app.ui.notes.push((crate::app::NoteUntil::NotText(gid), msg.clone()));
+        app.ui
+            .notes
+            .push((crate::app::NoteUntil::NotText(gid), msg.clone()));
         app.say(crate::app::Level::Warning, msg);
         app.tools.text.open = false;
         app.canvas.mode = Mode::Select;
@@ -448,9 +868,31 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
     app.tools.text.bytes_for = None;
     app.tools.text.path = spec.path.clone();
     app.tools.text.outside = spec.outside;
-    let style = TextStyle { size_mm: spec.size, spacing_mm: spec.spacing, word_spacing_mm: spec.word_spacing, kerning: spec.kerning, align: spec.align, flow: spec.flow, radius_mm: spec.radius, arc_deg: spec.arc_deg, arc_in: spec.arc_in, shadow: spec.shadow };
-    let g0 = app.tools.text.loops(&spec.content, style).and_then(|r| r.ok()).unwrap_or_default();
-    let now: Vec<&LoopData> = app.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).collect();
+    let style = TextStyle {
+        size_mm: spec.size,
+        spacing_mm: spec.spacing,
+        word_spacing_mm: spec.word_spacing,
+        kerning: spec.kerning,
+        align: spec.align,
+        flow: spec.flow,
+        radius_mm: spec.radius,
+        arc_deg: spec.arc_deg,
+        arc_in: spec.arc_in,
+        shadow: spec.shadow,
+    };
+    let g0 = app
+        .tools
+        .text
+        .loops(&spec.content, style)
+        .and_then(|r| r.ok())
+        .unwrap_or_default();
+    let now: Vec<&LoopData> = app
+        .doc
+        .data()
+        .loops
+        .iter()
+        .filter(|l| l.grp == Some(gid))
+        .collect();
     let fit = fit_affine(&g0, &now).filter(|(_, res)| *res < 0.02);
     let Some((af, _)) = fit else {
         // the letters were edited point by point (or the font draws them differently now): they stay as outlines
@@ -464,15 +906,33 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
     let t = &mut app.tools.text;
     t.content = spec.content;
     t.size = spec.size * s;
-    t.letter_pct = if spec.size > 0.0 { spec.spacing / spec.size * 100.0 } else { 0.0 };
-    t.word_pct = if spec.size > 0.0 { spec.word_spacing / spec.size * 100.0 } else { 0.0 };
+    t.letter_pct = if spec.size > 0.0 {
+        spec.spacing / spec.size * 100.0
+    } else {
+        0.0
+    };
+    t.word_pct = if spec.size > 0.0 {
+        spec.word_spacing / spec.size * 100.0
+    } else {
+        0.0
+    };
     t.kerning = spec.kerning;
     t.align = spec.align;
     // the two old circle choices are just arcs at the top and at the bottom
-    (t.flow, t.arc_deg, t.arc_in) = match spec.flow { Flow::ArcTop => (Flow::Arc, 90.0, false), Flow::ArcBottom => (Flow::Arc, 270.0, true), f => (f, spec.arc_deg, spec.arc_in) };
-    if spec.flow == Flow::Shape { t.gap = spec.radius * s; } else { t.radius = spec.radius * s; }
+    (t.flow, t.arc_deg, t.arc_in) = match spec.flow {
+        Flow::ArcTop => (Flow::Arc, 90.0, false),
+        Flow::ArcBottom => (Flow::Arc, 270.0, true),
+        f => (f, spec.arc_deg, spec.arc_in),
+    };
+    if spec.flow == Flow::Shape {
+        t.gap = spec.radius * s;
+    } else {
+        t.radius = spec.radius * s;
+    }
     t.fit_on = spec.fit_width > 0.0 && spec.flow == Flow::Straight;
-    if t.fit_on { t.fit_w = spec.fit_width * s; }
+    if t.fit_on {
+        t.fit_w = spec.fit_width * s;
+    }
     t.fit_key.clear();
     t.shadow = [spec.shadow[0] * s, spec.shadow[1] * s];
     t.angle = turn.to_degrees();
@@ -485,54 +945,132 @@ fn begin_edit(app: &mut App, gid: i64) -> bool {
 
 /// A folding section: a header with a chevron, the title and, in grey at the right, what it is set to. `open` holds the names of the
 /// sections left open (kept between sessions in the settings).
-fn section(ui: &mut egui::Ui, open: &mut std::collections::BTreeSet<String>, key: &str, title: &str, summary: &str, body: impl FnOnce(&mut egui::Ui)) {
+fn section(
+    ui: &mut egui::Ui,
+    open: &mut std::collections::BTreeSet<String>,
+    key: &str,
+    title: &str,
+    summary: &str,
+    body: impl FnOnce(&mut egui::Ui),
+) {
     ui.add_space(2.0);
     ui.separator();
     let is_open = open.contains(key);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    if resp.hovered() { ui.painter().rect_filled(rect.shrink2(egui::vec2(0.0, 2.0)), 5.0, ui.visuals().widgets.hovered.bg_fill.gamma_multiply(0.5)); }
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            rect.shrink2(egui::vec2(0.0, 2.0)),
+            5.0,
+            ui.visuals().widgets.hovered.bg_fill.gamma_multiply(0.5),
+        );
+    }
     let ink = ui.visuals().text_color();
-    crate::icons::paint_icon(ui.painter(), if is_open { crate::icons::Icon::ChevD } else { crate::icons::Icon::ChevR }, egui::pos2(rect.min.x + 12.0, rect.center().y), ink, 0.55);
-    let g = ui.painter().layout_no_wrap(title.to_string(), egui::TextStyle::Body.resolve(ui.style()), ink);
+    crate::icons::paint_icon(
+        ui.painter(),
+        if is_open {
+            crate::icons::Icon::ChevD
+        } else {
+            crate::icons::Icon::ChevR
+        },
+        egui::pos2(rect.min.x + 12.0, rect.center().y),
+        ink,
+        0.55,
+    );
+    let g = ui.painter().layout_no_wrap(
+        title.to_string(),
+        egui::TextStyle::Body.resolve(ui.style()),
+        ink,
+    );
     let tw = g.size().x;
-    ui.painter().galley(egui::pos2(rect.min.x + 26.0, rect.center().y - g.size().y / 2.0), g, ink);
+    ui.painter().galley(
+        egui::pos2(rect.min.x + 26.0, rect.center().y - g.size().y / 2.0),
+        g,
+        ink,
+    );
     // the summary is shown only if there is room beside the title
     let room = rect.width() - 26.0 - tw - 16.0;
-    let gs = ui.painter().layout_no_wrap(summary.to_string(), egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
-    if gs.size().x <= room { ui.painter().galley(egui::pos2(rect.max.x - 8.0 - gs.size().x, rect.center().y - gs.size().y / 2.0), gs, ui.visuals().weak_text_color()); }
-    if resp.clicked() { if is_open { open.remove(key); } else { open.insert(key.to_string()); } }
-    if is_open { ui.add_space(4.0); body(ui); ui.add_space(4.0); }
+    let gs = ui.painter().layout_no_wrap(
+        summary.to_string(),
+        egui::TextStyle::Small.resolve(ui.style()),
+        ui.visuals().weak_text_color(),
+    );
+    if gs.size().x <= room {
+        ui.painter().galley(
+            egui::pos2(
+                rect.max.x - 8.0 - gs.size().x,
+                rect.center().y - gs.size().y / 2.0,
+            ),
+            gs,
+            ui.visuals().weak_text_color(),
+        );
+    }
+    if resp.clicked() {
+        if is_open {
+            open.remove(key);
+        } else {
+            open.insert(key.to_string());
+        }
+    }
+    if is_open {
+        ui.add_space(4.0);
+        body(ui);
+        ui.add_space(4.0);
+    }
 }
 
 /// What the "?" in the header says: what the tool does, and which fonts it found.
 fn help_text(ui: &mut egui::Ui, editing: bool, found: Option<usize>) {
     if editing {
-        ui.label(tr("The letters are set again from these settings, where the text is now."));
+        ui.label(tr(
+            "The letters are set again from these settings, where the text is now.",
+        ));
     } else {
         ui.label(tr("Letters become outlines (holes in A, O, B… are cut out). The text stays editable: double-click it later."));
         ui.add_space(4.0);
-        ui.label(tr("Click the drawing, or open Position and type X and Y, to move it."));
+        ui.label(tr(
+            "Click the drawing, or open Position and type X and Y, to move it.",
+        ));
     }
     ui.add_space(4.0);
     ui.weak(match found {
         None => tr("Looking for the fonts installed on this computer…").to_string(),
-        Some(n) => tr_n(n as u64, "{n} font found on this computer, plus Hack and Ubuntu Light.", "{n} fonts found on this computer, plus Hack and Ubuntu Light."),
+        Some(n) => tr_n(
+            n as u64,
+            "{n} font found on this computer, plus Hack and Ubuntu Light.",
+            "{n} fonts found on this computer, plus Hack and Ubuntu Light.",
+        ),
     });
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if app.canvas.mode != Mode::Text { app.tools.text.open = false; }
-    if !app.tools.text.open { return; }
+    if app.canvas.mode != Mode::Text {
+        app.tools.text.open = false;
+    }
+    if !app.tools.text.open {
+        return;
+    }
     app.tools.text.poll();
-    if app.tools.text.db.is_none() { app.tools.text.load(ctx); }
+    if app.tools.text.db.is_none() {
+        app.tools.text.load(ctx);
+    }
     if let Some(gid) = app.tools.text.edit_req {
         if begin_edit(app, gid) {
             app.tools.text.edit_req = None;
             // PUTIACNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
-            if let Some(h) = std::env::var("PUTIACNC_EDIT_SIZE").ok().and_then(|v| v.parse::<f64>().ok()) { app.tools.text.size = h; }
-        } else { return; }
-        if !app.tools.text.open { return; }
+            if let Some(h) = std::env::var("PUTIACNC_EDIT_SIZE")
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+            {
+                app.tools.text.size = h;
+            }
+        } else {
+            return;
+        }
+        if !app.tools.text.open {
+            return;
+        }
     }
     // text starts at the XY zero until a position is clicked or typed
     if app.tools.text.pos.is_none() {
@@ -546,7 +1084,16 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     // along a shape: the shape selected in the drawing (one closed outline that is not a letter) can be taken as the one to follow
     let pick_shape: Option<Vec<[f64; 2]>> = {
         let mut it = app.doc.selection().iter();
-        match (it.next(), it.next()) { (Some(&id), None) => app.doc.data().loops.iter().position(|l| l.id == id).and_then(|i| shape_path(app.doc.data(), i)), _ => None }
+        match (it.next(), it.next()) {
+            (Some(&id), None) => app
+                .doc
+                .data()
+                .loops
+                .iter()
+                .position(|l| l.id == id)
+                .and_then(|i| shape_path(app.doc.data(), i)),
+            _ => None,
+        }
     };
     egui::Window::new("Text").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Text", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -763,8 +1310,16 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
         });
     }));
-    if do_place { place(app); }
-    if cancel { app.tools.text.open = false; app.tools.text.edit = None; app.tools.text.angle = 0.0; app.tools.text.rest = [1.0, 0.0, 0.0, 1.0]; app.canvas.mode = Mode::Select; }
+    if do_place {
+        place(app);
+    }
+    if cancel {
+        app.tools.text.open = false;
+        app.tools.text.edit = None;
+        app.tools.text.angle = 0.0;
+        app.tools.text.rest = [1.0, 0.0, 0.0, 1.0];
+        app.canvas.mode = Mode::Select;
+    }
 }
 
 #[cfg(test)]
@@ -774,22 +1329,34 @@ mod tests {
     fn placed(content: &str) -> App {
         let mut a = App::new(None);
         a.tools.text.content = content.into();
-        a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap();
+        a.tools.text.sel = a
+            .tools
+            .text
+            .fonts
+            .iter()
+            .position(|f| f.label == "Hack")
+            .unwrap();
         a.tools.text.pos = Some([10.0, 20.0]);
         a.tools.text.size = 12.0;
         place(&mut a);
         a
     }
 
-    fn bbox(a: &App, gid: i64) -> [f64; 4] { shapes::bbox_many(a.doc.data().loops.iter().filter(|l| l.grp == Some(gid))).unwrap() }
+    fn bbox(a: &App, gid: i64) -> [f64; 4] {
+        shapes::bbox_many(a.doc.data().loops.iter().filter(|l| l.grp == Some(gid))).unwrap()
+    }
 
     #[test]
     fn the_text_being_edited_is_faded_while_its_preview_shows() {
         let mut a = placed("Hi");
-        a.edit(None, |d| { d.loops.push(shapes::new_circle([100.0, 100.0], 5.0, 0)); });
+        a.edit(None, |d| {
+            d.loops.push(shapes::new_circle([100.0, 100.0], 5.0, 0));
+        });
         let gid = a.doc.data().groups[0].id;
         let n = a.doc.data().loops.len();
-        let letters: Vec<usize> = (0..n).filter(|&i| a.doc.data().loops[i].grp == Some(gid)).collect();
+        let letters: Vec<usize> = (0..n)
+            .filter(|&i| a.doc.data().loops[i].grp == Some(gid))
+            .collect();
         let other = n - 1;
         assert!(!letters.is_empty() && !letters.contains(&other));
         // nothing is faded while the text is just selected
@@ -807,7 +1374,10 @@ mod tests {
         a.tools.text.preview = keep;
         // another text placed fresh is not the one being edited
         a.tools.text.edit = None;
-        assert!(letters.iter().all(|&i| !a.dimmed_by_preview(i)), "a new text has no original to fade");
+        assert!(
+            letters.iter().all(|&i| !a.dimmed_by_preview(i)),
+            "a new text has no original to fade"
+        );
         // closed again (Update or Cancel): back to normal
         a.tools.text.edit = Some(gid);
         a.tools.text.open = false;
@@ -823,7 +1393,10 @@ mod tests {
         let g = &a.doc.data().groups[0];
         assert_eq!(g.text.as_ref().unwrap().content, "Hi");
         assert_eq!(g.name, "Text: Hi");
-        assert!(!a.doc.data().loops.is_empty() && a.doc.data().loops.iter().all(|l| l.grp == Some(g.id)));
+        assert!(
+            !a.doc.data().loops.is_empty()
+                && a.doc.data().loops.iter().all(|l| l.grp == Some(g.id))
+        );
         assert_eq!(a.selected_text(), Some(g.id));
     }
 
@@ -835,29 +1408,62 @@ mod tests {
         // scale to twice the size, keeping the shape, then turn by 30 degrees about the centre, then move
         a.edit(None, |d| {
             let mut refs: Vec<&mut LoopData> = d.loops.iter_mut().collect();
-            shapes::fit_to_bbox(&mut refs, b, [b[0] + 5.0, b[1] + 5.0, b[0] + 5.0 + (b[2] - b[0]) * 2.0, b[1] + 5.0 + (b[3] - b[1]) * 2.0]);
+            shapes::fit_to_bbox(
+                &mut refs,
+                b,
+                [
+                    b[0] + 5.0,
+                    b[1] + 5.0,
+                    b[0] + 5.0 + (b[2] - b[0]) * 2.0,
+                    b[1] + 5.0 + (b[3] - b[1]) * 2.0,
+                ],
+            );
         });
         let b2 = bbox(&a, gid);
         let (cx, cy) = ((b2[0] + b2[2]) / 2.0, (b2[1] + b2[3]) / 2.0);
-        a.edit(None, |d| { for l in d.loops.iter_mut() { shapes::rotate_about(l, cx, cy, 30.0); shapes::translate(l, 7.0, -3.0); } });
+        a.edit(None, |d| {
+            for l in d.loops.iter_mut() {
+                shapes::rotate_about(l, cx, cy, 30.0);
+                shapes::translate(l, 7.0, -3.0);
+            }
+        });
         let before = bbox(&a, gid);
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert_eq!(a.tools.text.edit, Some(gid));
-        assert!((a.tools.text.size - 24.0).abs() < 0.05, "size {}", a.tools.text.size);
-        assert!((a.tools.text.angle - 30.0).abs() < 0.05, "angle {}", a.tools.text.angle);
+        assert!(
+            (a.tools.text.size - 24.0).abs() < 0.05,
+            "size {}",
+            a.tools.text.size
+        );
+        assert!(
+            (a.tools.text.angle - 30.0).abs() < 0.05,
+            "angle {}",
+            a.tools.text.angle
+        );
         // setting the same text again lands on the same place
         a.tools.text.refresh();
         let again = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
-        for i in 0..4 { assert!((again[i] - before[i]).abs() < 0.3, "{again:?} vs {before:?}"); }
+        for i in 0..4 {
+            assert!(
+                (again[i] - before[i]).abs() < 0.3,
+                "{again:?} vs {before:?}"
+            );
+        }
         // change the words and update: the group keeps its id and the new letters keep the size and the turn
         a.tools.text.content = "Hello".into();
         place(&mut a);
         assert_eq!(a.doc.data().groups.len(), 1);
-        assert_eq!(a.doc.data().groups[0].text.as_ref().unwrap().content, "Hello");
+        assert_eq!(
+            a.doc.data().groups[0].text.as_ref().unwrap().content,
+            "Hello"
+        );
         assert!((a.doc.data().groups[0].text.as_ref().unwrap().size - 24.0).abs() < 0.05);
         let after = bbox(&a, gid);
-        assert!(after[2] - after[0] > before[2] - before[0], "Hello is wider than Hi");
+        assert!(
+            after[2] - after[0] > before[2] - before[0],
+            "Hello is wider than Hi"
+        );
         // and it can be edited again
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
@@ -890,10 +1496,23 @@ mod tests {
     fn clicking_a_letter_selects_the_whole_text() {
         let a = placed("Hi");
         let gid = a.doc.data().groups[0].id;
-        let letters: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect();
+        let letters: std::collections::BTreeSet<u64> = a
+            .doc
+            .data()
+            .loops
+            .iter()
+            .filter(|l| l.grp == Some(gid))
+            .map(|l| l.id)
+            .collect();
         assert_eq!(letters.len(), a.doc.data().loops.len());
         for l in &a.doc.data().loops {
-            assert_eq!(a.text_siblings(l.id).into_iter().collect::<std::collections::BTreeSet<u64>>(), letters, "every letter brings the whole text");
+            assert_eq!(
+                a.text_siblings(l.id)
+                    .into_iter()
+                    .collect::<std::collections::BTreeSet<u64>>(),
+                letters,
+                "every letter brings the whole text"
+            );
         }
     }
 
@@ -901,7 +1520,15 @@ mod tests {
     fn undo_and_redo_of_a_text_edit_keep_the_whole_text_selected() {
         let mut a = placed("Hi");
         let gid = a.doc.data().groups[0].id;
-        let letters = |a: &App| a.doc.data().loops.iter().filter(|l| l.grp == Some(gid)).map(|l| l.id).collect::<std::collections::BTreeSet<u64>>();
+        let letters = |a: &App| {
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .filter(|l| l.grp == Some(gid))
+                .map(|l| l.id)
+                .collect::<std::collections::BTreeSet<u64>>()
+        };
         let short = letters(&a);
         // edit it to a longer text
         assert!(begin_edit(&mut a, gid));
@@ -912,7 +1539,11 @@ mod tests {
         assert_eq!(*a.doc.selection(), long);
         a.do_undo();
         assert_eq!(letters(&a), short);
-        assert_eq!(*a.doc.selection(), short, "the short text is selected as a whole");
+        assert_eq!(
+            *a.doc.selection(),
+            short,
+            "the short text is selected as a whole"
+        );
         a.do_redo();
         assert_eq!(letters(&a), long);
         assert_eq!(*a.doc.selection(), long, "and so is the long one again");
@@ -951,7 +1582,15 @@ mod tests {
         a.tools.text.flow = Flow::Arc;
         a.tools.text.radius = 10.0;
         a.tools.text.refresh();
-        assert!(a.tools.text.err.as_deref().is_some_and(|e| e.contains("overlap")), "{:?}", a.tools.text.err);
+        assert!(
+            a.tools
+                .text
+                .err
+                .as_deref()
+                .is_some_and(|e| e.contains("overlap")),
+            "{:?}",
+            a.tools.text.err
+        );
         a.tools.text.radius = 80.0;
         a.tools.text.refresh();
         assert!(a.tools.text.err.is_none());
@@ -960,36 +1599,64 @@ mod tests {
         a.tools.text.arc_in = true;
         a.tools.text.refresh();
         let bottom = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
-        assert!(top != bottom, "moving the text round the circle changes the preview");
+        assert!(
+            top != bottom,
+            "moving the text round the circle changes the preview"
+        );
     }
 
     #[test]
     fn single_line_fonts_are_listed_first_and_make_open_strokes_that_stay_editable() {
         let mut a = App::new(None);
-        assert!(!a.tools.text.is_line_font(), "a fresh tool starts on an outline font");
+        assert!(
+            !a.tools.text.is_line_font(),
+            "a fresh tool starts on an outline font"
+        );
         assert!(a.tools.text.fonts[0].label.starts_with("Single line"));
-        a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Single line · Roman").unwrap();
+        a.tools.text.sel = a
+            .tools
+            .text
+            .fonts
+            .iter()
+            .position(|f| f.label == "Single line · Roman")
+            .unwrap();
         assert!(a.tools.text.is_line_font());
         a.tools.text.content = "Ciao è".into();
         a.tools.text.pos = Some([10.0, 20.0]);
         a.tools.text.size = 10.0;
         place(&mut a);
         let ls: Vec<&LoopData> = a.doc.data().loops.iter().collect();
-        assert!(!ls.is_empty() && ls.iter().any(|l| l.c == 0), "open strokes");
-        assert_eq!(a.doc.data().groups[0].text.as_ref().unwrap().font, "Single line · Roman");
+        assert!(
+            !ls.is_empty() && ls.iter().any(|l| l.c == 0),
+            "open strokes"
+        );
+        assert_eq!(
+            a.doc.data().groups[0].text.as_ref().unwrap().font,
+            "Single line · Roman"
+        );
         let gid = a.doc.data().groups[0].id;
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert_eq!(a.tools.text.edit, Some(gid), "still text, not outlines");
         assert!(a.tools.text.is_line_font());
-        assert!(a.tools.text.name_preview(&egui::Context::default(), a.tools.text.sel).is_none());
+        assert!(a
+            .tools
+            .text
+            .name_preview(&egui::Context::default(), a.tools.text.sel)
+            .is_none());
     }
 
     #[test]
     fn kerning_and_spacing_are_remembered_and_the_text_stays_editable() {
         let mut a = App::new(None);
         a.tools.text.content = "AV To".into();
-        a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Ubuntu Light").unwrap();
+        a.tools.text.sel = a
+            .tools
+            .text
+            .fonts
+            .iter()
+            .position(|f| f.label == "Ubuntu Light")
+            .unwrap();
         a.tools.text.pos = Some([10.0, 20.0]);
         a.tools.text.size = 12.0;
         a.tools.text.kerning = true;
@@ -997,34 +1664,65 @@ mod tests {
         a.tools.text.word_pct = 40.0;
         place(&mut a);
         let spec = a.doc.data().groups[0].text.clone().unwrap();
-        assert!(spec.kerning && (spec.spacing - 0.6).abs() < 1e-9 && (spec.word_spacing - 4.8).abs() < 1e-9);
+        assert!(
+            spec.kerning
+                && (spec.spacing - 0.6).abs() < 1e-9
+                && (spec.word_spacing - 4.8).abs() < 1e-9
+        );
         let gid = a.doc.data().groups[0].id;
         a.edit_text(gid);
         assert!(begin_edit(&mut a, gid));
         assert_eq!(a.tools.text.edit, Some(gid), "still text, not outlines");
-        assert!(a.tools.text.kerning && (a.tools.text.letter_pct - 5.0).abs() < 1e-6 && (a.tools.text.word_pct - 40.0).abs() < 1e-6);
+        assert!(
+            a.tools.text.kerning
+                && (a.tools.text.letter_pct - 5.0).abs() < 1e-6
+                && (a.tools.text.word_pct - 40.0).abs() < 1e-6
+        );
         // the same text without kerning is wider (AV and To are pulled together with it)
-        let w_on = { a.tools.text.refresh(); let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap(); b[2] - b[0] };
+        let w_on = {
+            a.tools.text.refresh();
+            let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
+            b[2] - b[0]
+        };
         a.tools.text.kerning = false;
         a.tools.text.refresh();
-        let w_off = { let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap(); b[2] - b[0] };
+        let w_off = {
+            let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
+            b[2] - b[0]
+        };
         assert!(w_on < w_off, "kerning tightens the text: {w_on} vs {w_off}");
     }
 
     /// An app with an oval (200 x 120 mm) on a 220 x 140 stock, selected, and the text tool along a shape.
     fn oval_app() -> App {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 220.0; });
-        a.edit(None, |d| { d.stock.h = 140.0; });
-        a.edit(None, |d| { d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], 0)]; });
+        a.edit(None, |d| {
+            d.stock.w = 220.0;
+        });
+        a.edit(None, |d| {
+            d.stock.h = 140.0;
+        });
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], 0)];
+        });
         let first = a.doc.data().loops[0].id;
         a.doc.set_selection([first].into_iter().collect());
-        a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap();
+        a.tools.text.sel = a
+            .tools
+            .text
+            .fonts
+            .iter()
+            .position(|f| f.label == "Hack")
+            .unwrap();
         a.tools.text.content = "OVAL SIGN".into();
         a.tools.text.size = 12.0;
         a.tools.text.flow = Flow::Shape;
         a.tools.text.gap = 8.0;
-        a.tools.text.path = a.doc.data().loops[0].pts.chunks_exact(2).map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S]).collect();
+        a.tools.text.path = a.doc.data().loops[0]
+            .pts
+            .chunks_exact(2)
+            .map(|p| [p[0] as f64 / shapes::S, p[1] as f64 / shapes::S])
+            .collect();
         a
     }
 
@@ -1037,7 +1735,10 @@ mod tests {
         let g = a.doc.data().groups[0].clone();
         let spec = g.text.as_ref().unwrap();
         assert_eq!(spec.flow, Flow::Shape);
-        assert!((spec.radius - 8.0).abs() < 1e-9, "the distance from the edge is saved");
+        assert!(
+            (spec.radius - 8.0).abs() < 1e-9,
+            "the distance from the edge is saved"
+        );
         assert!(spec.path.len() > 50, "and the outline of the shape");
         // at the top of the oval, centred, and clear of the edge
         let b = bbox(&a, g.id);
@@ -1053,7 +1754,9 @@ mod tests {
         assert!(a.tools.text.path.len() > 50);
         place(&mut a);
         let after = bbox(&a, g.id);
-        for k in 0..4 { assert!((before[k] - after[k]).abs() < 0.05, "{before:?} {after:?}"); }
+        for k in 0..4 {
+            assert!((before[k] - after[k]).abs() < 0.05, "{before:?} {after:?}");
+        }
     }
 
     #[test]
@@ -1069,10 +1772,15 @@ mod tests {
         a.tools.text.outside = false;
         a.edit_text(g.id);
         assert!(begin_edit(&mut a, g.id));
-        assert!(a.tools.text.outside, "and comes back when the text is edited");
+        assert!(
+            a.tools.text.outside,
+            "and comes back when the text is edited"
+        );
         place(&mut a);
         let after = bbox(&a, g.id);
-        for k in 0..4 { assert!((before[k] - after[k]).abs() < 0.05, "{before:?} {after:?}"); }
+        for k in 0..4 {
+            assert!((before[k] - after[k]).abs() < 0.05, "{before:?} {after:?}");
+        }
     }
 
     #[test]
@@ -1084,7 +1792,15 @@ mod tests {
         let mut a = oval_app();
         a.tools.text.content = "A VERY LONG LINE OF TEXT THAT CANNOT POSSIBLY GO ROUND THIS OVAL AT THIS SIZE, NOT EVEN ONCE OVER".into();
         a.tools.text.refresh();
-        assert!(a.tools.text.err.as_deref().is_some_and(|e| e.contains("long")), "{:?}", a.tools.text.err);
+        assert!(
+            a.tools
+                .text
+                .err
+                .as_deref()
+                .is_some_and(|e| e.contains("long")),
+            "{:?}",
+            a.tools.text.err
+        );
     }
 
     #[test]
@@ -1094,7 +1810,10 @@ mod tests {
         a.tools.text.arc_in = true;
         a.tools.text.refresh();
         let b = shapes::bbox_many(a.tools.text.preview.iter()).unwrap();
-        assert!(b[3] < 60.0 && ((b[0] + b[2]) / 2.0 - 110.0).abs() < 2.0, "{b:?}");
+        assert!(
+            b[3] < 60.0 && ((b[0] + b[2]) / 2.0 - 110.0).abs() < 2.0,
+            "{b:?}"
+        );
     }
 
     #[test]
@@ -1103,9 +1822,16 @@ mod tests {
         let oval = a.doc.data().loops[0].id;
         assert!(shape_path(a.doc.data(), oval).is_some_and(|p| p.len() > 50));
         assert!(shape_path(a.doc.data(), oval + 5).is_none());
-        let mut ln = a.doc.data().loops[0].clone(); ln.id = 0; ln.c = 0; ln.pts = vec![0, 0, 10000, 10000]; a.edit(None, |d| d.loops.push(ln));
+        let mut ln = a.doc.data().loops[0].clone();
+        ln.id = 0;
+        ln.c = 0;
+        ln.pts = vec![0, 0, 10000, 10000];
+        a.edit(None, |d| d.loops.push(ln));
         let line = a.doc.data().loops[1].id;
-        assert!(shape_path(a.doc.data(), line).is_none(), "an open line has no inside");
+        assert!(
+            shape_path(a.doc.data(), line).is_none(),
+            "an open line has no inside"
+        );
     }
 
     /// Tab and Shift+Tab, pressed over and over in the open Text window, never leave it.
@@ -1121,24 +1847,60 @@ mod tests {
             let mut t = 0.0;
             let mut run = |a: &mut App, shift: bool, tab: bool| {
                 t += 0.1;
-                let mods = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
-                let events = if tab { vec![egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: mods }] } else { vec![] };
-                let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(t), events, modifiers: mods, ..Default::default() };
+                let mods = if shift {
+                    egui::Modifiers::SHIFT
+                } else {
+                    egui::Modifiers::NONE
+                };
+                let events = if tab {
+                    vec![egui::Event::Key {
+                        key: egui::Key::Tab,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: mods,
+                    }]
+                } else {
+                    vec![]
+                };
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1500.0, 900.0),
+                    )),
+                    time: Some(t),
+                    events,
+                    modifiers: mods,
+                    ..Default::default()
+                };
                 crate::csd::tab_hook(&ctx, &mut input);
                 let _ = ctx.run(input, |ctx| a.ui_frame(ctx));
             };
-            for _ in 0..3 { run(&mut a, false, false); }
+            for _ in 0..3 {
+                run(&mut a, false, false);
+            }
             // a click on the drawing leaves nothing focused: Tab must then go into the window, not to the panels behind it
-            if let Some(id) = ctx.memory(|m| m.focused()) { ctx.memory_mut(|m| m.surrender_focus(id)); }
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(id));
+            }
             run(&mut a, false, false);
             assert!(ctx.memory(|m| m.focused()).is_none());
-            let layer = |ctx: &egui::Context| ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|r| r.layer_id);
+            let layer = |ctx: &egui::Context| {
+                ctx.memory(|m| m.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .map(|r| r.layer_id)
+            };
             let text_layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new("Text"));
             for shift in [false, true] {
                 for n in 0..80 {
                     run(&mut a, shift, true);
                     run(&mut a, shift, false);
-                    if let Some(l) = layer(&ctx) { assert_eq!(l.order, text_layer.order, "{flow:?} shift={shift} step {n}: focus left the window for {l:?}"); }
+                    if let Some(l) = layer(&ctx) {
+                        assert_eq!(
+                            l.order, text_layer.order,
+                            "{flow:?} shift={shift} step {n}: focus left the window for {l:?}"
+                        );
+                    }
                 }
             }
         }
@@ -1154,28 +1916,77 @@ mod tests {
         let mut t = 0.0;
         let mut run = |a: &mut App, tab: bool, shift: bool, extra: Vec<egui::Event>| {
             t += 0.1;
-            let mods = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+            let mods = if shift {
+                egui::Modifiers::SHIFT
+            } else {
+                egui::Modifiers::NONE
+            };
             let mut events = extra;
-            if tab { events.push(egui::Event::Key { key: egui::Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers: mods }); }
-            let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500.0, 900.0))), time: Some(t), events, modifiers: mods, ..Default::default() };
+            if tab {
+                events.push(egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods,
+                });
+            }
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1500.0, 900.0),
+                )),
+                time: Some(t),
+                events,
+                modifiers: mods,
+                ..Default::default()
+            };
             crate::csd::tab_hook(&ctx, &mut input);
             ctx.run(input, |ctx| a.ui_frame(ctx)).shapes
         };
-        for _ in 0..4 { run(&mut a, false, false, vec![]); }
+        for _ in 0..4 {
+            run(&mut a, false, false, vec![]);
+        }
         // nothing focused: Tab does nothing
-        for _ in 0..6 { run(&mut a, true, false, vec![]); run(&mut a, false, false, vec![]); }
-        assert!(ctx.memory(|m| m.focused()).is_none(), "Tab with nothing focused must not take the focus anywhere");
+        for _ in 0..6 {
+            run(&mut a, true, false, vec![]);
+            run(&mut a, false, false, vec![]);
+        }
+        assert!(
+            ctx.memory(|m| m.focused()).is_none(),
+            "Tab with nothing focused must not take the focus anywhere"
+        );
         // Start in the Stock width field, then check every Tab stop is in a side panel.
-        let at = run(&mut a, false, false, vec![]).iter().find_map(|clipped| {
-            let egui::Shape::Text(text) = &clipped.shape else { return None };
-            (text.pos.x < 390.0 && text.galley.text() == "200")
-                .then(|| text.pos + text.galley.size() / 2.0)
-        }).expect("the stock width field is visible");
-        let click = |down: bool| vec![egui::Event::PointerMoved(at), egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: down, modifiers: egui::Modifiers::NONE }];
-        for down in [true, false] { run(&mut a, false, false, click(down)); }
+        let at = run(&mut a, false, false, vec![])
+            .iter()
+            .find_map(|clipped| {
+                let egui::Shape::Text(text) = &clipped.shape else {
+                    return None;
+                };
+                (text.pos.x < 390.0 && text.galley.text() == "200")
+                    .then(|| text.pos + text.galley.size() / 2.0)
+            })
+            .expect("the stock width field is visible");
+        let click = |down: bool| {
+            vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed: down,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        for down in [true, false] {
+            run(&mut a, false, false, click(down));
+        }
         run(&mut a, false, false, vec![]);
         let start = ctx.memory(|m| m.focused());
-        assert!(start.is_some(), "the click should have put focus in the stock width field");
+        assert!(
+            start.is_some(),
+            "the click should have put focus in the stock width field"
+        );
         let mut seen = std::collections::HashSet::new();
         for shift in [false, true] {
             for n in 0..60 {
@@ -1185,16 +1996,31 @@ mod tests {
                 for _ in 0..200 {
                     run(&mut a, false, false, vec![]);
                     let now = ctx.memory(|m| m.focused());
-                    if now == last { still += 1; if still >= 4 { break; } } else { still = 0; last = now; }
+                    if now == last {
+                        still += 1;
+                        if still >= 4 {
+                            break;
+                        }
+                    } else {
+                        still = 0;
+                        last = now;
+                    }
                 }
-                if let Some(r) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)) {
+                if let Some(r) = ctx
+                    .memory(|m| m.focused())
+                    .and_then(|id| ctx.read_response(id))
+                {
                     let x = r.interact_rect.center().x;
                     assert!(!(398.0..=1500.0 - 444.0).contains(&x), "shift={shift} step {n}: Tab reached something outside the side panels at {:?} {:?}", r.interact_rect, r.layer_id);
                     seen.insert(r.id);
                 }
             }
         }
-        assert!(seen.len() > 10, "Tab should visit the fields of the panels: {}", seen.len());
+        assert!(
+            seen.len() > 10,
+            "Tab should visit the fields of the panels: {}",
+            seen.len()
+        );
     }
 
     /// Writes the V-carve flat floor sample project (run it by hand: `cargo test --release make_vcarve_flat_sample -- --ignored`).
@@ -1209,25 +2035,47 @@ mod tests {
         let outlines = a.doc.data().loops.len();
         assert!(outlines >= 7, "W, two O and a D make {outlines} outlines");
         let lay = a.doc.data().layer_of(&a.doc.data().loops[0]);
-        assert_eq!(crate::layers::count(a.doc.data(), lay), 1, "the layer holds one line of text");
+        assert_eq!(
+            crate::layers::count(a.doc.data(), lay),
+            1,
+            "the layer holds one line of text"
+        );
         assert_eq!(ProjectData::object_count(&a.doc.data().loops), 1);
         // a plain shape next to it counts as one more, and so does a group the person makes
         let mut r = putiacnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
         r.lay = None;
-        a.edit(None, |d| { d.loops.push(r); });
+        a.edit(None, |d| {
+            d.loops.push(r);
+        });
         assert_eq!(ProjectData::object_count(&a.doc.data().loops), 2);
         let sel: std::collections::BTreeSet<usize> = (0..outlines).collect();
-        assert_eq!(ProjectData::object_count(sel.iter().filter_map(|&i| a.doc.data().loops.get(i))), 1, "selecting the text is one thing selected");
+        assert_eq!(
+            ProjectData::object_count(sel.iter().filter_map(|&i| a.doc.data().loops.get(i))),
+            1,
+            "selecting the text is one thing selected"
+        );
     }
 
     #[test]
     #[ignore]
     fn make_vcarve_flat_sample() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 200.0; });
-        a.edit(None, |d| { d.stock.h = 90.0; });
-        a.edit(None, |d| { d.stock.t = 18.0; });
-        a.tools.text.sel = a.tools.text.fonts.iter().position(|f| f.label == "Hack").unwrap();
+        a.edit(None, |d| {
+            d.stock.w = 200.0;
+        });
+        a.edit(None, |d| {
+            d.stock.h = 90.0;
+        });
+        a.edit(None, |d| {
+            d.stock.t = 18.0;
+        });
+        a.tools.text.sel = a
+            .tools
+            .text
+            .fonts
+            .iter()
+            .position(|f| f.label == "Hack")
+            .unwrap();
         a.tools.text.content = "WOOD".into();
         a.tools.text.size = 45.0;
         a.tools.text.flow = Flow::Straight;
@@ -1235,17 +2083,48 @@ mod tests {
         a.tools.text.refresh();
         place(&mut a);
         let d = a.edit(None, |d| {
-        let v = d.tools.iter().find(|t| t.shape == "vbit" && t.angle == 90.0).unwrap().id.clone();
-        let flat = d.tools.iter().find(|t| t.shape == "flat" && (t.dia - 1.0).abs() < 0.01).unwrap().id.clone();
-        let mut p = putiacnc_core::shapes::default_op_params(&v);
-        p.kind = putiacnc_core::opkind::OpKind::VCarve; p.depth = 3.0; p.flat = Some(1.0); p.tool2 = Some(flat);
-        d.ops.clear();
-        d.ops.push(putiacnc_core::model::Operation { name: String::new(), id: 1, p });
-        d.oid = 2; d.act = 1;
-        for l in d.loops.iter_mut() { l.set_operation(1); }
-        d.clone()
+            let v = d
+                .tools
+                .iter()
+                .find(|t| t.shape == "vbit" && t.angle == 90.0)
+                .unwrap()
+                .id
+                .clone();
+            let flat = d
+                .tools
+                .iter()
+                .find(|t| t.shape == "flat" && (t.dia - 1.0).abs() < 0.01)
+                .unwrap()
+                .id
+                .clone();
+            let mut p = putiacnc_core::shapes::default_op_params(&v);
+            p.kind = putiacnc_core::opkind::OpKind::VCarve;
+            p.depth = 3.0;
+            p.flat = Some(1.0);
+            p.tool2 = Some(flat);
+            d.ops.clear();
+            d.ops.push(putiacnc_core::model::Operation {
+                name: String::new(),
+                id: 1,
+                p,
+            });
+            d.oid = 2;
+            d.act = 1;
+            for l in d.loops.iter_mut() {
+                l.set_operation(1);
+            }
+            d.clone()
         });
-        let f = putiacnc_core::ProjectFile { app: "putia-cnc".into(), v: 2, name: "V-carve flat floor".into(), data: d };
-        std::fs::write("/mnt/user-data/outputs/vcarve-flat-floor.project.json", serde_json::to_string(&f).unwrap()).unwrap();
+        let f = putiacnc_core::ProjectFile {
+            app: "putia-cnc".into(),
+            v: 2,
+            name: "V-carve flat floor".into(),
+            data: d,
+        };
+        std::fs::write(
+            "/mnt/user-data/outputs/vcarve-flat-floor.project.json",
+            serde_json::to_string(&f).unwrap(),
+        )
+        .unwrap();
     }
 }

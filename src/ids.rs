@@ -38,9 +38,16 @@ fn id_slots(d: &mut ProjectData) -> Vec<&mut u64> {
 /// Every valid id in use: shapes, Parts, Part shapes and instances.
 pub fn all_ids(d: &ProjectData) -> HashSet<u64> {
     let shapes = d.loops.iter().map(|l| l.id);
-    let parts = d.parts.iter().flat_map(|p| std::iter::once(p.id).chain(p.loops.iter().map(|l| l.id)));
+    let parts = d
+        .parts
+        .iter()
+        .flat_map(|p| std::iter::once(p.id).chain(p.loops.iter().map(|l| l.id)));
     let insts = d.instances.iter().map(|i| i.id);
-    shapes.chain(parts).chain(insts).filter(|&id| id != 0 && id < EXPANDED_ID).collect()
+    shapes
+        .chain(parts)
+        .chain(insts)
+        .filter(|&id| id != 0 && id < EXPANDED_ID)
+        .collect()
 }
 
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
@@ -72,7 +79,10 @@ pub fn normalize(d: &mut ProjectData) {
 
 /// The ids of every Part and of its shapes, in Part order, before [`normalize`] hands out new ones.
 fn part_ids(d: &ProjectData) -> Vec<(u64, Vec<u64>)> {
-    d.parts.iter().map(|p| (p.id, p.loops.iter().map(|l| l.id).collect())).collect()
+    d.parts
+        .iter()
+        .map(|p| (p.id, p.loops.iter().map(|l| l.id).collect()))
+        .collect()
 }
 
 /// Points the references to a Part, or to a Part shape, at the id [`normalize`] gave it: an instance follows its Part and a Part's
@@ -80,15 +90,21 @@ fn part_ids(d: &ProjectData) -> Vec<(u64, Vec<u64>)> {
 /// stays with the one that kept it; of two renumbered ones that shared it, the first takes it.
 fn follow_renumbered_parts(d: &mut ProjectData, before: &[(u64, Vec<u64>)]) {
     for (k, (old, old_loops)) in before.iter().enumerate() {
-        let Some(new) = d.parts.get(k).map(|p| p.id) else { continue };
+        let Some(new) = d.parts.get(k).map(|p| p.id) else {
+            continue;
+        };
         if *old != new && !d.parts.iter().any(|p| p.id == *old) {
             for i in d.instances.iter_mut().filter(|i| i.part == *old) {
                 i.part = new;
             }
         }
-        let Some(p) = d.parts.get_mut(k) else { continue };
+        let Some(p) = d.parts.get_mut(k) else {
+            continue;
+        };
         for (j, old_s) in old_loops.iter().enumerate() {
-            let Some(new_s) = p.loops.get(j).map(|l| l.id) else { continue };
+            let Some(new_s) = p.loops.get(j).map(|l| l.id) else {
+                continue;
+            };
             if *old_s != new_s && !p.loops.iter().any(|l| l.id == *old_s) {
                 for t in p.tabs.iter_mut().filter(|t| t.s == *old_s) {
                     t.s = new_s;
@@ -227,11 +243,23 @@ mod tests {
         use crate::model::{PartDef, PartInstance, PartTabPt};
         let part = |id: u64, shape: u64| PartDef {
             id,
-            loops: vec![LoopData { id: shape, ..Default::default() }],
-            tabs: vec![PartTabPt { op: 1, s: shape, x: 0.0, y: 0.0 }],
+            loops: vec![LoopData {
+                id: shape,
+                ..Default::default()
+            }],
+            tabs: vec![PartTabPt {
+                op: 1,
+                s: shape,
+                x: 0.0,
+                y: 0.0,
+            }],
             ..PartDef::default()
         };
-        let inst = |id: u64, part: u64| PartInstance { id, part, ..PartInstance::default() };
+        let inst = |id: u64, part: u64| PartInstance {
+            id,
+            part,
+            ..PartInstance::default()
+        };
         // two Parts with one id: the first keeps it and its instances, the second is renumbered without taking them
         let mut d = loops(&[1]);
         d.parts = vec![part(5, 6), part(5, 7)];

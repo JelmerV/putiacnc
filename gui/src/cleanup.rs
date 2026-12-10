@@ -1,73 +1,182 @@
 //! Clean up drawing: join the pieces of broken outlines, remove duplicates and specks, and show the open ends.
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use crate::widgets::Tip;
 use crate::app::App;
+use crate::widgets::Tip;
 use eframe::egui;
 use putiacnc_core::cleanup::{self, Options};
+use putiacnc_core::i18n::{tr, tr_f, tr_n};
 use putiacnc_core::shapes;
 
 #[derive(Clone)]
-pub struct CleanTool { pub open: bool, pub join: bool, pub dups: bool, pub tiny: bool, pub tol: f64, pub simplify: bool, pub simp_tol: f64, pub msg: String }
+pub struct CleanTool {
+    pub open: bool,
+    pub join: bool,
+    pub dups: bool,
+    pub tiny: bool,
+    pub tol: f64,
+    pub simplify: bool,
+    pub simp_tol: f64,
+    pub msg: String,
+}
 
-impl Default for CleanTool { fn default() -> Self { CleanTool { open: false, join: true, dups: true, tiny: true, tol: 0.05, simplify: false, simp_tol: 0.02, msg: String::new() } } }
+impl Default for CleanTool {
+    fn default() -> Self {
+        CleanTool {
+            open: false,
+            join: true,
+            dups: true,
+            tiny: true,
+            tol: 0.05,
+            simplify: false,
+            simp_tol: 0.02,
+            msg: String::new(),
+        }
+    }
+}
 
 impl App {
     /// The shapes cleaning works on: the selection, or the whole drawing when nothing is selected, without the shapes of a locked layer
     /// or locked drawing and without those on a hidden layer (what cannot be seen is not tidied).
     pub fn clean_scope(&self) -> std::collections::BTreeSet<usize> {
         let d = self.doc.data();
-        let all: Vec<usize> = if self.doc.selection().is_empty() { (0..d.loops.len()).collect() } else { putiacnc_core::ids::positions(d, self.doc.selection()) };
-        all.into_iter().filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i])).collect()
+        let all: Vec<usize> = if self.doc.selection().is_empty() {
+            (0..d.loops.len()).collect()
+        } else {
+            putiacnc_core::ids::positions(d, self.doc.selection())
+        };
+        all.into_iter()
+            .filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i]))
+            .collect()
     }
 
     /// The shapes Simplify may change: the cleaning scope without the letters of placed text (they stay as the font draws them).
     pub fn simplify_scope(&self) -> std::collections::BTreeSet<usize> {
         let d = self.doc.data();
-        self.clean_scope().into_iter().filter(|&i| !d.loops[i].grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))).collect()
+        self.clean_scope()
+            .into_iter()
+            .filter(|&i| {
+                !d.loops[i]
+                    .grp
+                    .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.text.is_some()))
+            })
+            .collect()
     }
 
     /// Cleans the selection (or the whole drawing when nothing is selected).
     pub fn clean_drawing(&mut self) -> String {
         let t = self.tools.clean.clone();
-        let o = Options { join: t.join, duplicates: t.dups, tiny: t.tiny, tol: t.tol.max(1e-4) };
+        let o = Options {
+            join: t.join,
+            duplicates: t.dups,
+            tiny: t.tiny,
+            tol: t.tol.max(1e-4),
+        };
         let scope = self.clean_scope();
-        if scope.is_empty() { return tr("Nothing to clean up: the shapes are locked or hidden.").into(); }
+        if scope.is_empty() {
+            return tr("Nothing to clean up: the shapes are locked or hidden.").into();
+        }
         // simplify first, while the shapes still have their numbers; joining then works on the simplified outlines
         let mut base = self.doc.data().loops.clone();
-        let simplified = if t.simplify { cleanup::simplify(&mut base, &self.simplify_scope(), t.simp_tol.max(1e-4)) } else { 0 };
+        let simplified = if t.simplify {
+            cleanup::simplify(&mut base, &self.simplify_scope(), t.simp_tol.max(1e-4))
+        } else {
+            0
+        };
         let (res, removed, rep) = cleanup::clean(&base, Some(&scope), o);
-        let changed = simplified > 0 || !removed.is_empty() || res.len() != self.doc.data().loops.len() || rep.closed > 0 || rep.joined > 0
-            || res.iter().zip(&self.doc.data().loops).any(|(a, b)| a.pts != b.pts || a.c != b.c);
-        if !changed { return tr("Nothing to clean up.").into(); }
+        let changed = simplified > 0
+            || !removed.is_empty()
+            || res.len() != self.doc.data().loops.len()
+            || rep.closed > 0
+            || rep.joined > 0
+            || res
+                .iter()
+                .zip(&self.doc.data().loops)
+                .any(|(a, b)| a.pts != b.pts || a.c != b.c);
+        if !changed {
+            return tr("Nothing to clean up.").into();
+        }
         // the shapes that went take their tabs and their place in the selection with them
-        let gone: Vec<u64> = removed.iter().filter_map(|&i| self.doc.data().loops.get(i).map(|l| l.id)).collect();
-        for id in &gone { self.doc.sel_mut().remove(id); }
+        let gone: Vec<u64> = removed
+            .iter()
+            .filter_map(|&i| self.doc.data().loops.get(i).map(|l| l.id))
+            .collect();
+        for id in &gone {
+            self.doc.sel_mut().remove(id);
+        }
         self.edit(Some(putiacnc_core::i18n::tr("Clean up drawing")), |d| {
             shapes::tabs_drop(&mut d.ops, &gone);
             d.loops = res;
         });
         let mut parts: Vec<String> = Vec::new();
-        if rep.joined > 0 { parts.push(tr_n(rep.joined as u64, "joined {n} piece", "joined {n} pieces")); }
-        if rep.closed > 0 { parts.push(tr_n(rep.closed as u64, "closed {n} outline", "closed {n} outlines")); }
-        if rep.duplicates > 0 { parts.push(tr_n(rep.duplicates as u64, "removed {n} duplicate", "removed {n} duplicates")); }
-        if rep.tiny > 0 { parts.push(tr_n(rep.tiny as u64, "removed {n} empty shape", "removed {n} empty shapes")); }
-        if simplified > 0 { parts.push(tr_n(simplified as u64, "simplified outlines ({n} point removed)", "simplified outlines ({n} points removed)")); }
+        if rep.joined > 0 {
+            parts.push(tr_n(
+                rep.joined as u64,
+                "joined {n} piece",
+                "joined {n} pieces",
+            ));
+        }
+        if rep.closed > 0 {
+            parts.push(tr_n(
+                rep.closed as u64,
+                "closed {n} outline",
+                "closed {n} outlines",
+            ));
+        }
+        if rep.duplicates > 0 {
+            parts.push(tr_n(
+                rep.duplicates as u64,
+                "removed {n} duplicate",
+                "removed {n} duplicates",
+            ));
+        }
+        if rep.tiny > 0 {
+            parts.push(tr_n(
+                rep.tiny as u64,
+                "removed {n} empty shape",
+                "removed {n} empty shapes",
+            ));
+        }
+        if simplified > 0 {
+            parts.push(tr_n(
+                simplified as u64,
+                "simplified outlines ({n} point removed)",
+                "simplified outlines ({n} points removed)",
+            ));
+        }
         let mut m = parts.join(", ");
-        if let Some(c) = m.chars().next() { m = c.to_uppercase().collect::<String>() + &m[c.len_utf8()..]; }
+        if let Some(c) = m.chars().next() {
+            m = c.to_uppercase().collect::<String>() + &m[c.len_utf8()..];
+        }
         m.push('.');
-        if rep.open_left > 0 { m.push(' '); m.push_str(&tr_n(rep.open_left as u64, "{n} open contour left.", "{n} open contours left.")); }
+        if rep.open_left > 0 {
+            m.push(' ');
+            m.push_str(&tr_n(
+                rep.open_left as u64,
+                "{n} open contour left.",
+                "{n} open contours left.",
+            ));
+        }
         m
     }
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.clean.open { return; }
-    let scope: Vec<&putiacnc_core::model::LoopData> = app.clean_scope().into_iter().filter_map(|i| app.doc.data().loops.get(i)).collect();
+    if !app.tools.clean.open {
+        return;
+    }
+    let scope: Vec<&putiacnc_core::model::LoopData> = app
+        .clean_scope()
+        .into_iter()
+        .filter_map(|i| app.doc.data().loops.get(i))
+        .collect();
     let owned: Vec<putiacnc_core::model::LoopData> = scope.into_iter().cloned().collect();
     let open = cleanup::open_count(&owned);
     let ends = cleanup::loose_ends(&owned, app.tools.clean.tol);
     let joinable = ends.iter().filter(|e| e.3).count();
-    let n = if app.doc.selection().is_empty() { None } else { Some(app.doc.selection().len()) };
+    let n = if app.doc.selection().is_empty() {
+        None
+    } else {
+        Some(app.doc.selection().len())
+    };
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Clean up drawing").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Clean up drawing", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
@@ -114,6 +223,10 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if !app.tools.clean.msg.is_empty() { ui.add_space(2.0); ui.weak(crate::widgets::localize(ui, app.tools.clean.msg.as_str())); }
         });
     }));
-    if apply { app.tools.clean.msg = app.clean_drawing(); }
-    if close { app.tools.clean.open = false; }
+    if apply {
+        app.tools.clean.msg = app.clean_drawing();
+    }
+    if close {
+        app.tools.clean.open = false;
+    }
 }

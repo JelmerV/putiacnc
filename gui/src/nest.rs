@@ -1,7 +1,7 @@
 //! Nest dialog: packs the selected shapes onto the stock in rows (see `putiacnc_core::nest`), a group or a placed text as one part.
-use putiacnc_core::i18n::{tr, tr_n};
 use crate::app::App;
 use eframe::egui;
+use putiacnc_core::i18n::{tr, tr_n};
 use putiacnc_core::shapes;
 
 pub struct NestTool {
@@ -21,81 +21,206 @@ pub struct NestTool {
 }
 
 impl Default for NestTool {
-    fn default() -> Self { NestTool { open: false, gap: 6.0, margin: 3.0, turn: true, shape: true, step: 90.0, holes: true } }
+    fn default() -> Self {
+        NestTool {
+            open: false,
+            gap: 6.0,
+            margin: 3.0,
+            turn: true,
+            shape: true,
+            step: 90.0,
+            holes: true,
+        }
+    }
 }
 
 impl App {
     /// Moves (and, where it helps, turns by 90 degrees) the selected parts so they sit in rows on the stock.
     /// Parts keep the gap's distance from the clamps. Parts that do not fit stay where they are. Returns a message when something is worth saying.
     pub fn nest_selection(&mut self) -> Option<String> {
-        if self.doc.selection().is_empty() { return Some(tr("Select the shapes to nest first.").into()); }
-        if self.sel_locked() { return Some(tr("This drawing is locked.").into()); }
+        if self.doc.selection().is_empty() {
+            return Some(tr("Select the shapes to nest first.").into());
+        }
+        if self.sel_locked() {
+            return Some(tr("This drawing is locked.").into());
+        }
         let units = crate::align::units(self);
         // a placed Part instance is one rigid unit: it moves and turns as a whole, its Part stays as it is
-        let boxes: Vec<[f64; 4]> = units.iter().filter_map(|u| putiacnc_core::parts::selection_bbox(self.doc.data(), &u.iter().copied().collect())).collect();
-        if boxes.len() != units.len() { return Some(tr("Nothing to nest.").into()); }
+        let boxes: Vec<[f64; 4]> = units
+            .iter()
+            .filter_map(|u| {
+                putiacnc_core::parts::selection_bbox(self.doc.data(), &u.iter().copied().collect())
+            })
+            .collect();
+        if boxes.len() != units.len() {
+            return Some(tr("Nothing to nest.").into());
+        }
         let (sw, sh) = (self.doc.data().stock.w, self.doc.data().stock.h);
         let m = self.tools.nest.margin.max(0.0);
         let sheet = [m, m, sw - m, sh - m];
-        if sheet[2] <= sheet[0] || sheet[3] <= sheet[1] { return Some(tr("The margin leaves no room on the stock.").into()); }
+        if sheet[2] <= sheet[0] || sheet[3] <= sheet[1] {
+            return Some(tr("The margin leaves no room on the stock.").into());
+        }
         let dims: Vec<(f64, f64)> = boxes.iter().map(|b| (b[2] - b[0], b[3] - b[1])).collect();
         let left_out: Vec<usize>;
-        let clamps: Vec<[f64; 4]> = self.doc.data().clamps.iter().map(|c| [c.x, c.y, c.x + c.w, c.y + c.h]).collect();
+        let clamps: Vec<[f64; 4]> = self
+            .doc
+            .data()
+            .clamps
+            .iter()
+            .map(|c| [c.x, c.y, c.x + c.w, c.y + c.h])
+            .collect();
         // each part is turned (if it turns) and put so the lower left corner of its box lands on (x, y)
         let moves: Vec<(usize, f64, f64, f64)> = if self.tools.nest.shape {
             let d = self.doc.data();
-            let parts: Vec<putiacnc_core::nest::Part> = units.iter().map(|u| {
-                let placed: Vec<putiacnc_core::model::LoopData> = d.instances.iter().filter(|i| u.contains(&i.id))
-                    .flat_map(|i| putiacnc_core::parts::part_of(d, i).map(|p| p.loops.iter().map(|l| putiacnc_core::parts::shape_world(i, l)).collect::<Vec<_>>()).unwrap_or_default()).collect();
-                let ls: Vec<&putiacnc_core::model::LoopData> = d.loops.iter().filter(|l| u.contains(&l.id)).chain(placed.iter()).collect();
-                let closed: Vec<usize> = (0..ls.len()).filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6).collect();
-                let mut part = putiacnc_core::nest::Part::default();
-                for (k, l) in ls.iter().enumerate() {
-                    if !closed.contains(&k) {
-                        let b = shapes::bbox(l).unwrap_or([0.0; 4]);
-                        part.outline.push(vec![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]);
-                        continue;
+            let parts: Vec<putiacnc_core::nest::Part> = units
+                .iter()
+                .map(|u| {
+                    let placed: Vec<putiacnc_core::model::LoopData> = d
+                        .instances
+                        .iter()
+                        .filter(|i| u.contains(&i.id))
+                        .flat_map(|i| {
+                            putiacnc_core::parts::part_of(d, i)
+                                .map(|p| {
+                                    p.loops
+                                        .iter()
+                                        .map(|l| putiacnc_core::parts::shape_world(i, l))
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default()
+                        })
+                        .collect();
+                    let ls: Vec<&putiacnc_core::model::LoopData> = d
+                        .loops
+                        .iter()
+                        .filter(|l| u.contains(&l.id))
+                        .chain(placed.iter())
+                        .collect();
+                    let closed: Vec<usize> = (0..ls.len())
+                        .filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6)
+                        .collect();
+                    let mut part = putiacnc_core::nest::Part::default();
+                    for (k, l) in ls.iter().enumerate() {
+                        if !closed.contains(&k) {
+                            let b = shapes::bbox(l).unwrap_or([0.0; 4]);
+                            part.outline.push(vec![
+                                [b[0], b[1]],
+                                [b[2], b[1]],
+                                [b[2], b[3]],
+                                [b[0], b[3]],
+                            ]);
+                            continue;
+                        }
+                        // how many other closed shapes of the part contain this one: even = an outline, odd = a hole (or what stands in one)
+                        let p0 = shapes::points(l)[0];
+                        let depth = closed
+                            .iter()
+                            .filter(|&&j| j != k && shapes::point_in_loop(ls[j], p0))
+                            .count();
+                        let poly = shapes::points(l);
+                        if depth == 0 {
+                            part.outline.push(poly);
+                        } else if depth % 2 == 1 {
+                            // only a hole cut right through is room for another part: an inside profile as deep as the stock is thick
+                            let through = self.tools.nest.holes
+                                && d.ops.iter().any(|o| {
+                                    l.uses_operation(o.id)
+                                        && o.p.kind == putiacnc_core::opkind::OpKind::Inside
+                                        && o.p.depth >= d.stock.t - 1e-6
+                                });
+                            if through {
+                                part.holes.push(poly);
+                            }
+                        } else if self.tools.nest.holes {
+                            part.islands.push(poly);
+                        }
                     }
-                    // how many other closed shapes of the part contain this one: even = an outline, odd = a hole (or what stands in one)
-                    let p0 = shapes::points(l)[0];
-                    let depth = closed.iter().filter(|&&j| j != k && shapes::point_in_loop(ls[j], p0)).count();
-                    let poly = shapes::points(l);
-                    if depth == 0 { part.outline.push(poly); }
-                    else if depth % 2 == 1 {
-                        // only a hole cut right through is room for another part: an inside profile as deep as the stock is thick
-                        let through = self.tools.nest.holes && d.ops.iter().any(|o| l.uses_operation(o.id) && o.p.kind == putiacnc_core::opkind::OpKind::Inside && o.p.depth >= d.stock.t - 1e-6);
-                        if through { part.holes.push(poly); }
-                    } else if self.tools.nest.holes { part.islands.push(poly); }
-                }
-                part
-            }).collect();
+                    part
+                })
+                .collect();
             let step = self.tools.nest.step.clamp(5.0, 180.0);
-            let angles: Vec<f64> = if self.tools.nest.turn { (0..(360.0 / step).floor() as usize).map(|k| k as f64 * step).collect() } else { vec![0.0] };
+            let angles: Vec<f64> = if self.tools.nest.turn {
+                (0..(360.0 / step).floor() as usize)
+                    .map(|k| k as f64 * step)
+                    .collect()
+            } else {
+                vec![0.0]
+            };
             // the parts are turned about the middle of their box, so turn them there for the fit as well
-            let centred: Vec<putiacnc_core::nest::Part> = parts.iter().zip(&boxes).map(|(pt, b)| {
-                let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-                let mv = |ps: &Vec<putiacnc_core::nest::Poly>| -> Vec<putiacnc_core::nest::Poly> { ps.iter().map(|p| p.iter().map(|q| [q[0] - c[0], q[1] - c[1]]).collect()).collect() };
-                putiacnc_core::nest::Part { outline: mv(&pt.outline), holes: mv(&pt.holes), islands: mv(&pt.islands) }
-            }).collect();
-            let r = putiacnc_core::nest::nest_shapes(&centred, sheet, self.tools.nest.gap, &angles, &clamps);
+            let centred: Vec<putiacnc_core::nest::Part> = parts
+                .iter()
+                .zip(&boxes)
+                .map(|(pt, b)| {
+                    let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+                    let mv =
+                        |ps: &Vec<putiacnc_core::nest::Poly>| -> Vec<putiacnc_core::nest::Poly> {
+                            ps.iter()
+                                .map(|p| p.iter().map(|q| [q[0] - c[0], q[1] - c[1]]).collect())
+                                .collect()
+                        };
+                    putiacnc_core::nest::Part {
+                        outline: mv(&pt.outline),
+                        holes: mv(&pt.holes),
+                        islands: mv(&pt.islands),
+                    }
+                })
+                .collect();
+            let r = putiacnc_core::nest::nest_shapes(
+                &centred,
+                sheet,
+                self.tools.nest.gap,
+                &angles,
+                &clamps,
+            );
             left_out = r.left_out;
-            r.placed.iter().map(|p| (p.item, p.angle, p.x, p.y)).collect()
+            r.placed
+                .iter()
+                .map(|p| (p.item, p.angle, p.x, p.y))
+                .collect()
         } else {
-            let r = putiacnc_core::nest::nest(&dims, sheet, self.tools.nest.gap, self.tools.nest.turn, &clamps);
+            let r = putiacnc_core::nest::nest(
+                &dims,
+                sheet,
+                self.tools.nest.gap,
+                self.tools.nest.turn,
+                &clamps,
+            );
             left_out = r.left_out;
-            r.placed.iter().map(|p| (p.item, if p.turned { 90.0 } else { 0.0 }, p.x, p.y)).collect()
+            r.placed
+                .iter()
+                .map(|p| (p.item, if p.turned { 90.0 } else { 0.0 }, p.x, p.y))
+                .collect()
         };
-        if moves.is_empty() { return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into()); }
-        self.edit(Some(putiacnc_core::i18n::tr("Nest shapes")), |d| for &(item, angle, x, y) in &moves {
-            let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
-            let b = boxes[item];
-            if angle != 0.0 {
-                let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
-                shapes::rotate_selection(&mut d.loops, &mut d.ops, &unit, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], angle, &tabs0);
-                putiacnc_core::parts::rotate_instances(d, &unit, [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], angle);
+        if moves.is_empty() {
+            return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into());
+        }
+        self.edit(Some(putiacnc_core::i18n::tr("Nest shapes")), |d| {
+            for &(item, angle, x, y) in &moves {
+                let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
+                let b = boxes[item];
+                if angle != 0.0 {
+                    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &unit);
+                    shapes::rotate_selection(
+                        &mut d.loops,
+                        &mut d.ops,
+                        &unit,
+                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
+                        angle,
+                        &tabs0,
+                    );
+                    putiacnc_core::parts::rotate_instances(
+                        d,
+                        &unit,
+                        [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
+                        angle,
+                    );
+                }
+                let Some(nb) = putiacnc_core::parts::selection_bbox(d, &unit) else {
+                    continue;
+                };
+                putiacnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
             }
-            let Some(nb) = putiacnc_core::parts::selection_bbox(d, &unit) else { continue };
-            putiacnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
         });
         let k = left_out.len();
         (k > 0).then(|| tr_n(k as u64, "{n} shape did not fit and was left where it was: allow turning, or use a smaller gap or margin.", "{n} shapes did not fit and were left where they were: allow turning, or use a smaller gap or margin."))
@@ -103,14 +228,32 @@ impl App {
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.nest.open { app.canvas.ghost.clear_if("nest"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "nest") { app.tools.note = None; } return; }
+    if !app.tools.nest.open {
+        app.canvas.ghost.clear_if("nest");
+        if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "nest") {
+            app.tools.note = None;
+        }
+        return;
+    }
     {
         let t = &app.tools.nest;
-        let params = [t.gap.to_bits(), t.margin.to_bits(), t.turn as u64, t.shape as u64, t.holes as u64, t.step.to_bits()];
+        let params = [
+            t.gap.to_bits(),
+            t.margin.to_bits(),
+            t.turn as u64,
+            t.shape as u64,
+            t.holes as u64,
+            t.step.to_bits(),
+        ];
         app.preview("nest", &params, |x| x.nest_selection());
     }
     // the window already says what to select; the preview's own message would repeat it
-    let pnote = app.canvas.ghost.note_of("nest").filter(|_| !app.doc.selection().is_empty()).map(String::from);
+    let pnote = app
+        .canvas
+        .ghost
+        .note_of("nest")
+        .filter(|_| !app.doc.selection().is_empty())
+        .map(String::from);
     let n = crate::align::units(app).len();
     let (mut apply, mut close) = (false, false);
     egui::Window::new("Nest on the stock").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -156,8 +299,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         });
         });
     }));
-    if apply { app.canvas.ghost.clear(); app.run_tool("nest", |a| a.nest_selection()); }
-    if close { app.tools.nest.open = false; }
+    if apply {
+        app.canvas.ghost.clear();
+        app.run_tool("nest", |a| a.nest_selection());
+    }
+    if close {
+        app.tools.nest.open = false;
+    }
 }
 
 #[cfg(test)]
@@ -166,32 +314,61 @@ mod tests {
 
     fn app_with_parts() -> App {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 100.0; });
-        a.edit(None, |d| { d.stock.h = 60.0; });
-        a.edit(None, |d| d.loops = vec![
-            shapes::new_rect([70.0, 40.0], [90.0, 55.0], 0.0, 0),
-            shapes::new_rect([10.0, 10.0], [40.0, 20.0], 0.0, 0),
-            shapes::new_rect([50.0, 5.0], [60.0, 50.0], 0.0, 0),
-        ]);
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.edit(None, |d| {
+            d.stock.w = 100.0;
+        });
+        a.edit(None, |d| {
+            d.stock.h = 60.0;
+        });
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([70.0, 40.0], [90.0, 55.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [40.0, 20.0], 0.0, 0),
+                shapes::new_rect([50.0, 5.0], [60.0, 50.0], 0.0, 0),
+            ]
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a
     }
 
-    fn boxes(a: &App) -> Vec<[f64; 4]> { a.doc.data().loops.iter().map(|l| shapes::bbox(l).unwrap()).collect() }
+    fn boxes(a: &App) -> Vec<[f64; 4]> {
+        a.doc
+            .data()
+            .loops
+            .iter()
+            .map(|l| shapes::bbox(l).unwrap())
+            .collect()
+    }
 
     #[test]
     fn nested_parts_sit_inside_the_margin_apart_by_the_gap() {
         let mut a = app_with_parts();
-        a.tools.nest.gap = 4.0; a.tools.nest.margin = 2.0; a.tools.nest.turn = false;
+        a.tools.nest.gap = 4.0;
+        a.tools.nest.margin = 2.0;
+        a.tools.nest.turn = false;
         assert!(a.nest_selection().is_none());
         let b = boxes(&a);
-        assert!(b.iter().all(|r| r[0] >= 2.0 - 1e-6 && r[1] >= 2.0 - 1e-6 && r[2] <= 98.0 + 1e-6 && r[3] <= 58.0 + 1e-6), "{b:?}");
-        for i in 0..3 { for j in i + 1..3 {
-            let (p, q) = (b[i], b[j]);
-            let apart = p[2] + 4.0 <= q[0] + 1e-6 || q[2] + 4.0 <= p[0] + 1e-6 || p[3] + 4.0 <= q[1] + 1e-6 || q[3] + 4.0 <= p[1] + 1e-6;
-            assert!(apart, "{i} and {j}: {p:?} {q:?}");
-        } }
+        assert!(
+            b.iter().all(|r| r[0] >= 2.0 - 1e-6
+                && r[1] >= 2.0 - 1e-6
+                && r[2] <= 98.0 + 1e-6
+                && r[3] <= 58.0 + 1e-6),
+            "{b:?}"
+        );
+        for i in 0..3 {
+            for j in i + 1..3 {
+                let (p, q) = (b[i], b[j]);
+                let apart = p[2] + 4.0 <= q[0] + 1e-6
+                    || q[2] + 4.0 <= p[0] + 1e-6
+                    || p[3] + 4.0 <= q[1] + 1e-6
+                    || q[3] + 4.0 <= p[1] + 1e-6;
+                assert!(apart, "{i} and {j}: {p:?} {q:?}");
+            }
+        }
         // and undo puts them back
         a.do_undo();
         assert_eq!(boxes(&a)[0], [70.0, 40.0, 90.0, 55.0]);
@@ -200,9 +377,15 @@ mod tests {
     #[test]
     fn a_part_too_big_for_the_stock_stays_put_and_is_reported() {
         let mut a = app_with_parts();
-        a.edit(None, |d| { d.loops.push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0)); });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.edit(None, |d| {
+            d.loops
+                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0));
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         a.tools.nest.turn = false;
         let msg = a.nest_selection().expect("a note");
         assert!(msg.contains("did not fit"), "{msg}");
@@ -212,24 +395,49 @@ mod tests {
     #[test]
     fn turning_lets_a_tall_part_lie_down() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 100.0; });
-        a.edit(None, |d| { d.stock.h = 30.0; });
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, 0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-        a.tools.nest.margin = 0.0; a.tools.nest.turn = true;
+        a.edit(None, |d| {
+            d.stock.w = 100.0;
+        });
+        a.edit(None, |d| {
+            d.stock.h = 30.0;
+        });
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, 0)];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.tools.nest.margin = 0.0;
+        a.tools.nest.turn = true;
         assert!(a.nest_selection().is_none());
         let b = boxes(&a)[0];
-        assert!(((b[2] - b[0]) - 80.0).abs() < 1e-6 && ((b[3] - b[1]) - 10.0).abs() < 1e-6, "{b:?}");
+        assert!(
+            ((b[2] - b[0]) - 80.0).abs() < 1e-6 && ((b[3] - b[1]) - 10.0).abs() < 1e-6,
+            "{b:?}"
+        );
         assert!(b[0] >= -1e-6 && b[1] >= -1e-6 && b[2] <= 100.0 + 1e-6);
     }
 
     #[test]
     fn nested_parts_keep_the_gap_from_a_clamp() {
         let mut a = app_with_parts();
-        a.tools.nest.gap = 4.0; a.tools.nest.margin = 2.0; a.tools.nest.turn = false;
-        a.edit(None, |d| { d.stock.h = 100.0; });
-        a.edit(None, |d| { d.clamps = vec![putiacnc_core::model::Clamp { x: 0.0, y: 0.0, w: 40.0, h: 25.0, height: 20.0 }]; });
+        a.tools.nest.gap = 4.0;
+        a.tools.nest.margin = 2.0;
+        a.tools.nest.turn = false;
+        a.edit(None, |d| {
+            d.stock.h = 100.0;
+        });
+        a.edit(None, |d| {
+            d.clamps = vec![putiacnc_core::model::Clamp {
+                x: 0.0,
+                y: 0.0,
+                w: 40.0,
+                h: 25.0,
+                height: 20.0,
+            }];
+        });
         assert!(a.nest_selection().is_none(), "all three still fit");
         for b in boxes(&a) {
             let on = b[0] < 44.0 - 1e-6 && b[2] > -4.0 && b[1] < 29.0 - 1e-6 && b[3] > -4.0;
@@ -240,7 +448,10 @@ mod tests {
     #[test]
     fn rows_mode_still_packs_boxes() {
         let mut a = app_with_parts();
-        a.tools.nest.shape = false; a.tools.nest.gap = 4.0; a.tools.nest.margin = 2.0; a.tools.nest.turn = false;
+        a.tools.nest.shape = false;
+        a.tools.nest.gap = 4.0;
+        a.tools.nest.margin = 2.0;
+        a.tools.nest.turn = false;
         assert!(a.nest_selection().is_none());
         let b = boxes(&a);
         // tallest first in the lower left corner of the margin
@@ -250,41 +461,119 @@ mod tests {
     #[test]
     fn by_outline_two_l_shapes_interlock_and_keep_the_gap() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 100.0; });
-        a.edit(None, |d| { d.stock.h = 100.0; });
-        let ell = |ox: f64| shapes::new_poly(&[[ox, 0.0], [ox + 60.0, 0.0], [ox + 60.0, 20.0], [ox + 20.0, 20.0], [ox + 20.0, 60.0], [ox, 60.0]], true, 0).unwrap();
-        a.edit(None, |d| { d.loops = vec![ell(200.0), ell(300.0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-        a.tools.nest.gap = 4.0; a.tools.nest.margin = 0.0; a.tools.nest.turn = true; a.tools.nest.step = 90.0;
+        a.edit(None, |d| {
+            d.stock.w = 100.0;
+        });
+        a.edit(None, |d| {
+            d.stock.h = 100.0;
+        });
+        let ell = |ox: f64| {
+            shapes::new_poly(
+                &[
+                    [ox, 0.0],
+                    [ox + 60.0, 0.0],
+                    [ox + 60.0, 20.0],
+                    [ox + 20.0, 20.0],
+                    [ox + 20.0, 60.0],
+                    [ox, 60.0],
+                ],
+                true,
+                0,
+            )
+            .unwrap()
+        };
+        a.edit(None, |d| {
+            d.loops = vec![ell(200.0), ell(300.0)];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.tools.nest.gap = 4.0;
+        a.tools.nest.margin = 0.0;
+        a.tools.nest.turn = true;
+        a.tools.nest.step = 90.0;
         assert!(a.nest_selection().is_none(), "both fit");
-        let to = |l: &putiacnc_core::model::LoopData| -> Vec<[i64; 2]> { let mut v = l.path(); if putiacnc_core::clip::area(&v) < 0.0 { v.reverse(); } v };
+        let to = |l: &putiacnc_core::model::LoopData| -> Vec<[i64; 2]> {
+            let mut v = l.path();
+            if putiacnc_core::clip::area(&v) < 0.0 {
+                v.reverse();
+            }
+            v
+        };
         let (p, q) = (to(&a.doc.data().loops[0]), to(&a.doc.data().loops[1]));
         let wide = putiacnc_core::clip::offset(std::slice::from_ref(&p), 3900.0, 50.0);
-        assert!(putiacnc_core::clip::boolean(putiacnc_core::clip::BoolKind::Intersect, &wide, &[q]).is_empty(), "closer than the gap");
-        for b in boxes(&a) { assert!(b[0] >= -1e-6 && b[1] >= -1e-6 && b[2] <= 100.0 + 1e-6 && b[3] <= 100.0 + 1e-6, "{b:?}"); }
+        assert!(
+            putiacnc_core::clip::boolean(putiacnc_core::clip::BoolKind::Intersect, &wide, &[q])
+                .is_empty(),
+            "closer than the gap"
+        );
+        for b in boxes(&a) {
+            assert!(
+                b[0] >= -1e-6 && b[1] >= -1e-6 && b[2] <= 100.0 + 1e-6 && b[3] <= 100.0 + 1e-6,
+                "{b:?}"
+            );
+        }
     }
 
     #[test]
     fn a_part_goes_into_a_hole_cut_right_through_another() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.w = 100.0; d.stock.h = 100.0; d.stock.t = 6.0; });
+        a.edit(None, |d| {
+            d.stock.w = 100.0;
+            d.stock.h = 100.0;
+            d.stock.t = 6.0;
+        });
         // a plate with a hole (grouped as one part), and a small square far away
-        a.edit(None, |d| d.loops = vec![
-            shapes::new_rect([200.0, 200.0], [290.0, 290.0], 0.0, 0),
-            shapes::new_rect([220.0, 220.0], [270.0, 270.0], 0.0, 0),
-            shapes::new_rect([400.0, 400.0], [430.0, 430.0], 0.0, 0),
-        ]);
-        a.edit(None, |d| { for l in d.loops.iter_mut().take(2) { l.ug = Some(1); } });
-        a.edit(None, |d| { shapes::add_operation(d, &[1].into_iter().collect(), putiacnc_core::opkind::OpKind::Inside); });
-        let id = a.edit(None, |d| { let op = d.ops.last_mut().expect("an operation"); op.p.kind = putiacnc_core::opkind::OpKind::Inside; op.p.depth = 6.0; op.id });
-        a.edit(None, |d| { d.loops[1].set_operation(id); });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
-        a.tools.nest.gap = 4.0; a.tools.nest.margin = 0.0; a.tools.nest.turn = false;
-        assert!(a.nest_selection().is_none(), "all fit: the square goes into the hole");
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([200.0, 200.0], [290.0, 290.0], 0.0, 0),
+                shapes::new_rect([220.0, 220.0], [270.0, 270.0], 0.0, 0),
+                shapes::new_rect([400.0, 400.0], [430.0, 430.0], 0.0, 0),
+            ]
+        });
+        a.edit(None, |d| {
+            for l in d.loops.iter_mut().take(2) {
+                l.ug = Some(1);
+            }
+        });
+        a.edit(None, |d| {
+            shapes::add_operation(
+                d,
+                &[1].into_iter().collect(),
+                putiacnc_core::opkind::OpKind::Inside,
+            );
+        });
+        let id = a.edit(None, |d| {
+            let op = d.ops.last_mut().expect("an operation");
+            op.p.kind = putiacnc_core::opkind::OpKind::Inside;
+            op.p.depth = 6.0;
+            op.id
+        });
+        a.edit(None, |d| {
+            d.loops[1].set_operation(id);
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.tools.nest.gap = 4.0;
+        a.tools.nest.margin = 0.0;
+        a.tools.nest.turn = false;
+        assert!(
+            a.nest_selection().is_none(),
+            "all fit: the square goes into the hole"
+        );
         let b = boxes(&a);
-        assert!(b[2][0] >= b[1][0] + 4.0 - 1e-6 && b[2][2] <= b[1][2] - 4.0 + 1e-6 && b[2][1] >= b[1][1] + 4.0 - 1e-6 && b[2][3] <= b[1][3] - 4.0 + 1e-6, "{b:?}");
+        assert!(
+            b[2][0] >= b[1][0] + 4.0 - 1e-6
+                && b[2][2] <= b[1][2] - 4.0 + 1e-6
+                && b[2][1] >= b[1][1] + 4.0 - 1e-6
+                && b[2][3] <= b[1][3] - 4.0 + 1e-6,
+            "{b:?}"
+        );
         // with the tick off, or a hole that is not cut through, it does not fit
         a.do_undo();
         a.tools.nest.holes = false;
@@ -302,18 +591,39 @@ mod tests {
     #[test]
     fn the_preview_shows_the_nesting_and_leaves_the_drawing_alone() {
         let mut a = app_with_parts();
-        a.edit(None, |d| d.loops.push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0)));
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.edit(None, |d| {
+            d.loops
+                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0))
+        });
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let (before, undo) = (a.doc.data().clone(), a.doc.history().undo.len());
         a.preview("nest", &[1], |x| x.nest_selection());
         assert!(*a.doc.data() == before, "the drawing is untouched");
         assert_eq!(a.doc.history().undo.len(), undo);
-        assert!(!a.canvas.ghost.loops.is_empty(), "the moved parts are shown");
-        assert!(a.canvas.ghost.note_of("nest").is_some_and(|m| m.contains("did not fit")), "the preview says what will not fit");
+        assert!(
+            !a.canvas.ghost.loops.is_empty(),
+            "the moved parts are shown"
+        );
+        assert!(
+            a.canvas
+                .ghost
+                .note_of("nest")
+                .is_some_and(|m| m.contains("did not fit")),
+            "the preview says what will not fit"
+        );
         // the preview shows what apply then does
-        let shown: Vec<_> = a.canvas.ghost.loops.iter().map(|l| shapes::bbox(l).unwrap()).collect();
+        let shown: Vec<_> = a
+            .canvas
+            .ghost
+            .loops
+            .iter()
+            .map(|l| shapes::bbox(l).unwrap())
+            .collect();
         a.canvas.ghost.clear();
         a.nest_selection();
-        for r in shown { assert!(boxes(&a).contains(&r), "{r:?}"); }
+        for r in shown {
+            assert!(boxes(&a).contains(&r), "{r:?}");
+        }
     }
 }

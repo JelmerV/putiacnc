@@ -17,6 +17,7 @@ Usage: python3 -I scripts/modgraph.py <repo root> [edges.json]
 import os, re, sys, glob, collections
 
 root = sys.argv[1]
+GROUP_DELIMITERS = re.compile(r"[{},;]")
 
 def strip(text):
     out = []; i = 0; n = len(text)
@@ -67,27 +68,41 @@ def top(rel):
     if len(parts) == 1: return parts[0][:-3]
     return parts[0]
 
-def crate_refs(text, under_root):
-    """yield (module, line) for crate::X tokens incl. use-groups."""
-    for m in re.finditer(r"\bcrate::(\{[^}]*\}|\w+)", text):
+def group_names(text, start):
+    """Yield the first component of each entry, skipping nested subpaths."""
+    depth = 0
+    entry = start
+    for token in GROUP_DELIMITERS.finditer(text, start):
+        ch = token.group()
+        if ch == ";":
+            break
+        if depth == 0 and ch in ",}":
+            end = token.start()
+            name = re.match(r"\s*(\w+)", text[entry:end])
+            if name and name.group(1) != "self":
+                yield name.group(1)
+            if ch == "}":
+                break
+            entry = end + 1
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+
+def path_refs(text, prefix):
+    """Yield (module, line) for qualified paths and top-level use entries."""
+    for m in re.finditer(rf"\b{re.escape(prefix)}\s*::\s*(\{{|\w+)", text):
         line = text.count("\n", 0, m.start()) + 1
-        g = m.group(1)
-        if g.startswith("{"):
-            # top-level names in the group: split at depth-0 commas
-            depth = 0; cur = ""; names = []
-            for ch in g[1:-1] + ",":
-                if ch in "{": depth += 1
-                if ch in "}": depth -= 1
-                if ch == "," and depth == 0: names.append(cur.strip()); cur = ""; continue
-                cur += ch
-            for nm in names:
-                nm = re.match(r"\w+", nm)
-                if nm: yield nm.group(0), line
+        if m.group(1) == "{":
+            for name in group_names(text, m.end()):
+                yield name, line
         else:
-            yield g, line
+            yield m.group(1), line
+
+def crate_refs(text, under_root):
+    yield from path_refs(text, "crate")
     if under_root:
-        for m in re.finditer(r"\bsuper::(\w+)", text):
-            yield m.group(1), text.count("\n", 0, m.start()) + 1
+        yield from path_refs(text, "super")
 
 files = [f for f in glob.glob(os.path.join(root, "src/**/*.rs"), recursive=True) if "/src/bin/" not in f]
 mods = sorted({top(os.path.relpath(f, os.path.join(root, "src"))) for f in files})
@@ -180,11 +195,8 @@ gfiles = glob.glob(os.path.join(root, "gui/src/**/*.rs"), recursive=True)
 gc = collections.Counter(); gf = collections.defaultdict(set)
 for f in gfiles:
     t = drop_tests(strip(open(f, encoding="utf-8").read()))
-    for m in re.finditer(r"\bputiacnc_core::(\{[^}]*\}|\w+)", t):
-        g = m.group(1)
-        names = re.findall(r"(?:^|[{,]\s*)(\w+)", g) if g.startswith("{") else [g]
-        for nm in names:
-            gc[nm] += 1; gf[nm].add(os.path.relpath(f, root))
+    for nm, _ in path_refs(t, "putiacnc_core"):
+        gc[nm] += 1; gf[nm].add(os.path.relpath(f, root))
 print("## GUI -> core (production): module, token count, files")
 for nm, n in gc.most_common():
     print(f"  {nm}\t{n}\t{len(gf[nm])}")

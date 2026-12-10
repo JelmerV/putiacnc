@@ -26,8 +26,20 @@ pub enum Split {
 }
 
 impl Split {
-    pub fn id(self) -> &'static str { match self { Split::One => "one", Split::PerTool => "tool", Split::PerOperation => "operation" } }
-    pub fn from_id(s: &str) -> Split { match s { "tool" => Split::PerTool, "operation" => Split::PerOperation, _ => Split::One } }
+    pub fn id(self) -> &'static str {
+        match self {
+            Split::One => "one",
+            Split::PerTool => "tool",
+            Split::PerOperation => "operation",
+        }
+    }
+    pub fn from_id(s: &str) -> Split {
+        match s {
+            "tool" => Split::PerTool,
+            "operation" => Split::PerOperation,
+            _ => Split::One,
+        }
+    }
 }
 
 /// One file of a split program.
@@ -44,25 +56,45 @@ pub struct SplitFile {
 
 /// An operation that takes two tools in one go (an inlay clears with a flat mill and cuts with a V-bit, a relief roughs and finishes, a V-carve with a flat depth clears the floor with a flat mill):
 /// it cannot be cut in two, so it stands as a file of its own whatever the split.
-fn two_tools(o: &crate::model::Operation) -> bool { (o.p.tool2.is_some() && matches!(o.p.kind, OpKind::Inlay | OpKind::Plug | OpKind::Relief)) || o.p.flat_mill().is_some() }
+fn two_tools(o: &crate::model::Operation) -> bool {
+    (o.p.tool2.is_some() && matches!(o.p.kind, OpKind::Inlay | OpKind::Plug | OpKind::Relief))
+        || o.p.flat_mill().is_some()
+}
 
 /// The operations (positions in the project's list) that go in each file, in order. Only operations that cut something count: those with
 /// shapes (or a relief), without the plugs that have a piece of their own. `Split::One` is one group.
 pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
     let (main, _) = pieces::split(data);
-    let active: Vec<usize> = (0..main.ops.len()).filter(|&k| {
-        let o = &main.ops[k];
-        !pieces::is_piece_op(o) && (if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { main.relief.is_some() } else { main.loops.iter().any(|l| l.uses_operation(o.id)) })
-    }).collect();
+    let active: Vec<usize> = (0..main.ops.len())
+        .filter(|&k| {
+            let o = &main.ops[k];
+            !pieces::is_piece_op(o)
+                && (if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) {
+                    main.relief.is_some()
+                } else {
+                    main.loops.iter().any(|l| l.uses_operation(o.id))
+                })
+        })
+        .collect();
     match mode {
-        Split::One => if active.is_empty() { vec![] } else { vec![active] },
+        Split::One => {
+            if active.is_empty() {
+                vec![]
+            } else {
+                vec![active]
+            }
+        }
         Split::PerOperation => active.into_iter().map(|k| vec![k]).collect(),
         Split::PerTool => {
             let mut out: Vec<Vec<usize>> = vec![];
             let mut last: Option<String> = None;
             for k in active {
                 let o = &main.ops[k];
-                if two_tools(o) { out.push(vec![k]); last = None; continue; }
+                if two_tools(o) {
+                    out.push(vec![k]);
+                    last = None;
+                    continue;
+                }
                 match (&last, out.last_mut()) {
                     (Some(t), Some(g)) if *t == o.p.tool => g.push(k),
                     _ => out.push(vec![k]),
@@ -77,32 +109,73 @@ pub fn groups(data: &ProjectData, mode: Split) -> Vec<Vec<usize>> {
 fn slug(s: &str) -> String {
     let mut out = String::new();
     for c in tool_label(s).chars() {
-        if c.is_ascii_alphanumeric() { out.push(c.to_ascii_lowercase()); } else if !out.ends_with('-') { out.push('-'); }
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
     }
     out.trim_matches('-').to_string()
 }
 
 /// A text safe inside a G-code comment: no brackets, plain ASCII.
-fn comment_text(s: &str) -> String { tool_label(&s.replace(['(', ')'], "")) }
+fn comment_text(s: &str) -> String {
+    tool_label(&s.replace(['(', ')'], ""))
+}
 
 fn tool_name(data: &ProjectData, id: &str) -> String {
-    data.tools.iter().find(|t| t.id == id).map(|t| t.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "the tool".into())
+    data.tools
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.name.clone())
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "the tool".into())
 }
 
 /// Makes the files of the program for `mode`. For `Split::One` that is the whole main job as one file.
 /// The label and the file name ending ("-2-pocket") of group `gi` of `n`.
-fn name(main: &ProjectData, g: &[usize], gi: usize, n: usize, mode: Split, starting_tool: Option<&str>) -> (String, String) {
+fn name(
+    main: &ProjectData,
+    g: &[usize],
+    gi: usize,
+    n: usize,
+    mode: Split,
+    starting_tool: Option<&str>,
+) -> (String, String) {
     let width = main.ops.len().to_string().len();
     let first = &main.ops[g[0]];
     // Keep filenames stable between the pre-generation preview and export,
     // including when a secondary tool turns out not to fit the geometry.
     let configured_tool = tool_name(main, &first.p.tool);
-    let tool_first = starting_tool.map(|id| tool_name(main, id)).unwrap_or_else(|| configured_tool.clone());
+    let tool_first = starting_tool
+        .map(|id| tool_name(main, id))
+        .unwrap_or_else(|| configured_tool.clone());
     match mode {
-        Split::PerOperation => (format!("Operation {}: {}", g[0] + 1, first.p.kind), format!("-{:0w$}-{}", g[0] + 1, slug(first.p.kind.as_str()), w = width)),
+        Split::PerOperation => (
+            format!("Operation {}: {}", g[0] + 1, first.p.kind),
+            format!(
+                "-{:0w$}-{}",
+                g[0] + 1,
+                slug(first.p.kind.as_str()),
+                w = width
+            ),
+        ),
         Split::PerTool => {
             let ops: Vec<String> = g.iter().map(|k| (k + 1).to_string()).collect();
-            (format!("{} (operation{} {})", tool_first, if g.len() == 1 { "" } else { "s" }, ops.join(", ")), format!("-{:0w$}-{}", gi + 1, slug(&configured_tool), w = n.to_string().len()))
+            (
+                format!(
+                    "{} (operation{} {})",
+                    tool_first,
+                    if g.len() == 1 { "" } else { "s" },
+                    ops.join(", ")
+                ),
+                format!(
+                    "-{:0w$}-{}",
+                    gi + 1,
+                    slug(&configured_tool),
+                    w = n.to_string().len()
+                ),
+            )
         }
         Split::One => ("Everything".to_string(), String::new()),
     }
@@ -113,10 +186,20 @@ pub fn plan(data: &ProjectData, mode: Split) -> Vec<(Vec<usize>, String, String)
     let (main, _) = pieces::split(data);
     let gs = groups(data, mode);
     let n = gs.len();
-    gs.into_iter().enumerate().map(|(i, g)| { let (l, s) = name(&main, &g, i, n, mode, None); (g, s, l) }).collect()
+    gs.into_iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let (l, s) = name(&main, &g, i, n, mode, None);
+            (g, s, l)
+        })
+        .collect()
 }
 
-pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<Vec<SplitFile>, String> {
+pub fn generate_files(
+    data: &ProjectData,
+    units: Units,
+    mode: Split,
+) -> Result<Vec<SplitFile>, String> {
     let (main, _) = pieces::split(data);
     let gs = groups(data, mode);
     let n = gs.len();
@@ -125,50 +208,112 @@ pub fn generate_files(data: &ProjectData, units: Units, mode: Split) -> Result<V
     for (gi, g) in gs.iter().enumerate() {
         let keep: BTreeSet<i64> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
-        if std::env::var("DBG_SPLIT").is_ok() { eprintln!("DBG keep={keep:?} loops={:?} g={g:?} ops={:?}", main.loops.iter().map(|l| (&l.id, &l.ops)).collect::<Vec<_>>(), main.ops.iter().map(|o| (&o.id,&o.p.kind)).collect::<Vec<_>>()); }
+        if std::env::var("DBG_SPLIT").is_ok() {
+            eprintln!(
+                "DBG keep={keep:?} loops={:?} g={g:?} ops={:?}",
+                main.loops
+                    .iter()
+                    .map(|l| (&l.id, &l.ops))
+                    .collect::<Vec<_>>(),
+                main.ops
+                    .iter()
+                    .map(|o| (&o.id, &o.p.kind))
+                    .collect::<Vec<_>>()
+            );
+        }
         // the shapes of the other operations are left out, and so is what they would do (an operation without shapes writes nothing)
-        crate::shapes::retain_operation_geometry(&mut d,&keep.iter().copied().collect::<Vec<_>>(),false);
-        for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) { o.p.kind = OpKind::Online; o.p.pause = None; }
+        crate::shapes::retain_operation_geometry(
+            &mut d,
+            &keep.iter().copied().collect::<Vec<_>>(),
+            false,
+        );
+        for o in d.ops.iter_mut().filter(|o| !keep.contains(&o.id)) {
+            o.p.kind = OpKind::Online;
+            o.p.pause = None;
+        }
         // a pause after the last operation is the end of the file. `groups` never yields an empty group (each one is
         // built from at least one operation), so there is nothing to generate for one that somehow is.
         let Some(&last) = g.last() else { continue };
-        let after = d.ops[last].p.pause.take().map(|m| if m.trim().is_empty() { format!("Operation {} done: resume when ready", last + 1) } else { m });
+        let after = d.ops[last].p.pause.take().map(|m| {
+            if m.trim().is_empty() {
+                format!("Operation {} done: resume when ready", last + 1)
+            } else {
+                m
+            }
+        });
         let mut out = generate(&d, units)?;
-        out.notes.retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
+        out.notes
+            .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
 
         let first = &main.ops[g[0]];
-        let starting_tool = out.program.events.iter().find_map(|event| match event {
-            crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
-            _ => None,
-        }).unwrap_or_else(|| first.p.tool.clone());
+        let starting_tool = out
+            .program
+            .events
+            .iter()
+            .find_map(|event| match event {
+                crate::program::Event::ToolChange { tool } => Some(tool.id.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| first.p.tool.clone());
         let tool_first = tool_name(&main, &starting_tool);
         let (label, suffix) = name(&main, g, gi, n, mode, Some(&starting_tool));
 
         // what to do before this file, and what comes after it
         let mut top: Vec<String> = vec![];
         if n > 1 {
-            top.push(format!("(File {} of {}: {})", gi + 1, n, comment_text(&label)));
+            top.push(format!(
+                "(File {} of {}: {})",
+                gi + 1,
+                n,
+                comment_text(&label)
+            ));
             if gi > 0 {
-                let same = prev_tool.as_deref() == Some(starting_tool.as_str()) && !two_tools(first);
-                if same { top.push("(Before you start: the same tool as the previous file; keep the same zero.)".into()); }
-                else { top.push(format!("(Before you start: change to {} and touch off Z0 again.)", comment_text(&tool_first))); }
+                let same =
+                    prev_tool.as_deref() == Some(starting_tool.as_str()) && !two_tools(first);
+                if same {
+                    top.push("(Before you start: the same tool as the previous file; keep the same zero.)".into());
+                } else {
+                    top.push(format!(
+                        "(Before you start: change to {} and touch off Z0 again.)",
+                        comment_text(&tool_first)
+                    ));
+                }
             }
         }
         // lines added here have no event: `insert_lines` keeps the source map in step
-        let top: Vec<String> = top.into_iter().filter_map(|l| crate::post::text::machine_line(out.comments, &l)).collect();
+        let top: Vec<String> = top
+            .into_iter()
+            .filter_map(|l| crate::post::text::machine_line(out.comments, &l))
+            .collect();
         out.insert_lines(0, top);
         if let Some(m) = after {
             // before the lift and the stop at the end, so the program still ends with its own last line
             if gi + 1 < n {
-                let at = out.lines.iter().rposition(|x| x.trim_end().ends_with("M5")).unwrap_or(out.lines.len());
-                if let Some(l) = crate::post::text::comment_line(out.comments, &format!("After this file: {}", comment_text(&m))) {
+                let at = out
+                    .lines
+                    .iter()
+                    .rposition(|x| x.trim_end().ends_with("M5"))
+                    .unwrap_or(out.lines.len());
+                if let Some(l) = crate::post::text::comment_line(
+                    out.comments,
+                    &format!("After this file: {}", comment_text(&m)),
+                ) {
                     out.insert_lines(at, vec![l]);
                 }
             }
         }
         crate::summary::add_header(&mut out, &d, units, false);
-        prev_tool = if two_tools(&main.ops[last]) { None } else { Some(main.ops[last].p.tool.clone()) };
-        files.push(SplitFile { ops: g.clone(), suffix, label, out });
+        prev_tool = if two_tools(&main.ops[last]) {
+            None
+        } else {
+            Some(main.ops[last].p.tool.clone())
+        };
+        files.push(SplitFile {
+            ops: g.clone(),
+            suffix,
+            label,
+            out,
+        });
     }
     Ok(files)
 }
@@ -178,15 +323,21 @@ mod tests {
     use super::*;
 
     fn project() -> ProjectData {
-        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/hardware_m0_aircut.project.json");
-        crate::load_project(&std::fs::read_to_string(p).unwrap()).unwrap().data
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data/hardware_m0_aircut.project.json");
+        crate::load_project(&std::fs::read_to_string(p).unwrap())
+            .unwrap()
+            .data
     }
 
     #[test]
     fn the_groups_follow_the_mode() {
         let d = project();
         assert_eq!(groups(&d, Split::One), vec![vec![0, 1, 2]]);
-        assert_eq!(groups(&d, Split::PerOperation), vec![vec![0], vec![1], vec![2]]);
+        assert_eq!(
+            groups(&d, Split::PerOperation),
+            vec![vec![0], vec![1], vec![2]]
+        );
         // operations 1 and 2 use the same tool, 3 another one
         assert_eq!(groups(&d, Split::PerTool), vec![vec![0, 1], vec![2]]);
     }
@@ -213,10 +364,20 @@ mod tests {
     fn unnumbered_ids() -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
         let (tool0, tool1) = (d.tools[0].id.clone(), d.tools[1].id.clone());
-        d.loops.push(crate::shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0));
-        d.loops.push(crate::shapes::new_rect([40.0, 0.0], [60.0, 20.0], 0.0, 0));
-        d.ops.push(crate::model::Operation { name: String::new(), id: 1, p: crate::shapes::default_op_params(&tool0) });
-        d.ops.push(crate::model::Operation { name: String::new(), id: 2, p: crate::shapes::default_op_params(&tool1) });
+        d.loops
+            .push(crate::shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0));
+        d.loops
+            .push(crate::shapes::new_rect([40.0, 0.0], [60.0, 20.0], 0.0, 0));
+        d.ops.push(crate::model::Operation {
+            name: String::new(),
+            id: 1,
+            p: crate::shapes::default_op_params(&tool0),
+        });
+        d.ops.push(crate::model::Operation {
+            name: String::new(),
+            id: 2,
+            p: crate::shapes::default_op_params(&tool1),
+        });
         d.loops[0].set_operation(1);
         d.loops[1].set_operation(2);
         d.act = 1;
@@ -231,8 +392,20 @@ mod tests {
         let files = generate_files(&d, Units::Metric, Split::PerTool).unwrap();
         assert_eq!(files.len(), 2, "one file per tool");
         for (i, f) in files.iter().enumerate() {
-            assert!(f.out.notes.iter().all(|n| n.code != crate::toolpath::NoteCode::NoShapes), "file {} kept its shape: {:?}", i + 1, f.out.notes);
-            assert!(f.out.moves.iter().any(|m| m.cut), "file {} cuts something", i + 1);
+            assert!(
+                f.out
+                    .notes
+                    .iter()
+                    .all(|n| n.code != crate::toolpath::NoteCode::NoShapes),
+                "file {} kept its shape: {:?}",
+                i + 1,
+                f.out.notes
+            );
+            assert!(
+                f.out.moves.iter().any(|m| m.cut),
+                "file {} cuts something",
+                i + 1
+            );
         }
     }
 
@@ -241,8 +414,14 @@ mod tests {
         assert_eq!(slug("1/8\u{2033} flat end mill"), "1-8in-flat-end-mill");
         assert_eq!(slug("  6 mm   flat end mill "), "6-mm-flat-end-mill");
         let f = generate_files(&project(), Units::Metric, Split::PerOperation).unwrap();
-        assert_eq!(f.iter().map(|x| x.suffix.as_str()).collect::<Vec<_>>(), ["-1-outside", "-2-pocket", "-3-outside"]);
+        assert_eq!(
+            f.iter().map(|x| x.suffix.as_str()).collect::<Vec<_>>(),
+            ["-1-outside", "-2-pocket", "-3-outside"]
+        );
         let t = generate_files(&project(), Units::Metric, Split::PerTool).unwrap();
-        assert_eq!(t.iter().map(|x| x.suffix.as_str()).collect::<Vec<_>>(), ["-1-1-8in-flat-end-mill", "-2-6-mm-flat-end-mill"]);
+        assert_eq!(
+            t.iter().map(|x| x.suffix.as_str()).collect::<Vec<_>>(),
+            ["-1-1-8in-flat-end-mill", "-2-6-mm-flat-end-mill"]
+        );
     }
 }

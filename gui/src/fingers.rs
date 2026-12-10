@@ -1,8 +1,8 @@
 //! Finger joint dialog: cut tabs or slots into the edges of a selected rectangle, for plates that slot together.
-use putiacnc_core::i18n::{n_, tr, tr_f, tr_n};
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
+use putiacnc_core::i18n::{n_, tr, tr_f, tr_n};
 use putiacnc_core::joints::{self, Edge};
 use putiacnc_core::shapes;
 
@@ -20,7 +20,18 @@ pub struct FingerTool {
 }
 
 impl Default for FingerTool {
-    fn default() -> Self { FingerTool { open: false, edges: [Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], width: 10.0, clearance: 0.05, dogbone: false, dia: 3.175, auto: true, undercut: 0.0 } }
+    fn default() -> Self {
+        FingerTool {
+            open: false,
+            edges: [Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat],
+            width: 10.0,
+            clearance: 0.05,
+            dogbone: false,
+            dia: 3.175,
+            auto: true,
+            undercut: 0.0,
+        }
+    }
 }
 
 const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
@@ -28,51 +39,109 @@ const NAMES: [&str; 4] = [n_("Bottom"), n_("Right"), n_("Top"), n_("Left")];
 impl App {
     /// True when the selection holds a rectangle the fingers can be cut into.
     pub fn selection_has_rect(&self) -> bool {
-        self.doc.data().loops.iter().any(|l| self.doc.selection().contains(&l.id) && l.rc.is_some() && l.closed())
+        self.doc
+            .data()
+            .loops
+            .iter()
+            .any(|l| self.doc.selection().contains(&l.id) && l.rc.is_some() && l.closed())
     }
 
     /// Cuts fingers into the edges of every selected rectangle. The thickness of the material is the stock's.
     #[cfg(test)]
-    pub fn finger_selection(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>) -> Option<String> {
+    pub fn finger_selection(
+        &mut self,
+        edges: [Edge; 4],
+        width: f64,
+        clearance: f64,
+        dogbone: Option<f64>,
+    ) -> Option<String> {
         self.finger_selection_with(edges, width, clearance, dogbone, 0.0)
     }
 
     /// [`Self::finger_selection`] with the dogbones stopping `undercut` mm short of the slot corners, for a press fit.
-    pub fn finger_selection_with(&mut self, edges: [Edge; 4], width: f64, clearance: f64, dogbone: Option<f64>, undercut: f64) -> Option<String> {
+    pub fn finger_selection_with(
+        &mut self,
+        edges: [Edge; 4],
+        width: f64,
+        clearance: f64,
+        dogbone: Option<f64>,
+        undercut: f64,
+    ) -> Option<String> {
         let depth = self.doc.data().stock.t;
-        let idx: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection()).into_iter()
-            .filter(|&i| { let l = &self.doc.data().loops[i]; l.rc.is_some() && l.closed() }).collect();
-        if idx.is_empty() { return Some(tr("Select a rectangle first.").into()); }
-        if edges.iter().all(|e| *e == Edge::Flat) { return Some(tr("Choose Tabs or Slots for at least one edge.").into()); }
-        let mut next_id = self.doc.data().loops.iter().filter_map(|l| l.fj.as_ref().map(|s| s.id)).max().unwrap_or(0);
+        let idx: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection())
+            .into_iter()
+            .filter(|&i| {
+                let l = &self.doc.data().loops[i];
+                l.rc.is_some() && l.closed()
+            })
+            .collect();
+        if idx.is_empty() {
+            return Some(tr("Select a rectangle first.").into());
+        }
+        if edges.iter().all(|e| *e == Edge::Flat) {
+            return Some(tr("Choose Tabs or Slots for at least one edge.").into());
+        }
+        let mut next_id = self
+            .doc
+            .data()
+            .loops
+            .iter()
+            .filter_map(|l| l.fj.as_ref().map(|s| s.id))
+            .max()
+            .unwrap_or(0);
         let mut made: Vec<(usize, Vec<putiacnc_core::model::LoopData>)> = Vec::new();
         let mut dogs = 0;
         for &i in &idx {
             let l = &self.doc.data().loops[i];
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
-            let spec = putiacnc_core::model::FingerSpec { id: next_id, edges: edges.map(Edge::code), width, clearance, depth, dog: dogbone, undercut: (dogbone.is_some() && undercut > 0.0).then_some(undercut) };
+            let spec = putiacnc_core::model::FingerSpec {
+                id: next_id,
+                edges: edges.map(Edge::code),
+                width,
+                clearance,
+                depth,
+                dog: dogbone,
+                undercut: (dogbone.is_some() && undercut > 0.0).then_some(undercut),
+            };
             let Some((mut ls, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
                 return Some(tr_f("The fingers do not fit: the rectangle must be more than twice the material thickness ({depth} mm) in both directions.", &[("depth", &depth)]));
             };
-            for shape in &mut ls {shape.ops=l.ops.clone();}
+            for shape in &mut ls {
+                shape.ops = l.ops.clone();
+            }
             dogs += n;
             made.push((i, ls));
         }
-        if made.is_empty() { return None; }
+        if made.is_empty() {
+            return None;
+        }
         let new_sel = self.edit(Some(putiacnc_core::i18n::tr("Finger joints")), |d| {
-        let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
-        let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
-        let gone: Vec<u64> = removed.iter().filter_map(|&i| d.loops.get(i).map(|l| l.id)).collect();
-        for &i in removed.iter().rev() { d.loops.remove(i); }
-        shapes::tabs_drop(&mut d.ops, &gone);
-        let start = d.loops.len();
-        d.loops.extend(new);
-        putiacnc_core::ids::normalize(d);
-        d.loops[start..].iter().map(|l| l.id).collect()
+            let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
+            let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
+            let gone: Vec<u64> = removed
+                .iter()
+                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
+                .collect();
+            for &i in removed.iter().rev() {
+                d.loops.remove(i);
+            }
+            shapes::tabs_drop(&mut d.ops, &gone);
+            let start = d.loops.len();
+            d.loops.extend(new);
+            putiacnc_core::ids::normalize(d);
+            d.loops[start..].iter().map(|l| l.id).collect()
         });
         self.doc.set_selection(new_sel);
-        Some(if dogs > 0 { tr_n(dogs as u64, "Fingers cut, with {n} dogbone.", "Fingers cut, with {n} dogbones.") } else { tr("Fingers cut.").into() })
+        Some(if dogs > 0 {
+            tr_n(
+                dogs as u64,
+                "Fingers cut, with {n} dogbone.",
+                "Fingers cut, with {n} dogbones.",
+            )
+        } else {
+            tr("Fingers cut.").into()
+        })
     }
 }
 
@@ -82,17 +151,30 @@ impl App {
     pub fn refit_fingers(&mut self) {
         let t = self.doc.data().stock.t;
         let d = self.doc.data();
-        let mut ids: Vec<i64> = d.loops.iter().filter_map(|l| l.fj.as_ref().filter(|s| (s.depth - t).abs() > 1e-9).map(|s| s.id)).collect();
+        let mut ids: Vec<i64> = d
+            .loops
+            .iter()
+            .filter_map(|l| {
+                l.fj.as_ref()
+                    .filter(|s| (s.depth - t).abs() > 1e-9)
+                    .map(|s| s.id)
+            })
+            .collect();
         ids.sort_unstable();
         ids.dedup();
-        if ids.is_empty() { return; }
+        if ids.is_empty() {
+            return;
+        }
         // an automatic follow-up of a thickness change: it joins the step of that change when it is still open (typing the
         // thickness), otherwise it is a step of its own
         let refit = |d: &mut putiacnc_core::model::ProjectData| {
             let mut msg = None;
             for id in ids {
-                let idx: Vec<usize> = (0..d.loops.len()).filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id)).collect();
-                let group: Vec<&putiacnc_core::model::LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
+                let idx: Vec<usize> = (0..d.loops.len())
+                    .filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id))
+                    .collect();
+                let group: Vec<&putiacnc_core::model::LoopData> =
+                    idx.iter().map(|&i| &d.loops[i]).collect();
                 match joints::refit(&group, t) {
                     joints::Refit::Done(ls) if ls.len() == idx.len() => {
                         for (&i, l) in idx.iter().zip(ls) {
@@ -100,25 +182,72 @@ impl App {
                             d.loops[i] = putiacnc_core::model::LoopData { id: sid, ops, ..l };
                         }
                     }
-                    joints::Refit::Done(_) | joints::Refit::Stale => { for &i in &idx { d.loops[i].fj = None; } }
-                    joints::Refit::Unfit => { msg = Some(tr_f("The fingers do not fit a material {t} mm thick: they stay as they were.", &[("t", &t)])); }
+                    joints::Refit::Done(_) | joints::Refit::Stale => {
+                        for &i in &idx {
+                            d.loops[i].fj = None;
+                        }
+                    }
+                    joints::Refit::Unfit => {
+                        msg = Some(tr_f("The fingers do not fit a material {t} mm thick: they stay as they were.", &[("t", &t)]));
+                    }
                 }
             }
             msg
         };
-        let msg = if self.doc.in_continuous() { self.edit_continuous(None, refit) } else { self.edit(None, refit) };
-        if let Some(m) = msg { if self.ui.error.is_none() { self.say(crate::app::Level::Warning, m); } }
+        let msg = if self.doc.in_continuous() {
+            self.edit_continuous(None, refit)
+        } else {
+            self.edit(None, refit)
+        };
+        if let Some(m) = msg {
+            if self.ui.error.is_none() {
+                self.say(crate::app::Level::Warning, m);
+            }
+        }
     }
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.fingers.open { app.canvas.ghost.clear_if("fingers"); if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "fingers") { app.tools.note = None; } return; }
+    if !app.tools.fingers.open {
+        app.canvas.ghost.clear_if("fingers");
+        if app
+            .tools
+            .note
+            .as_ref()
+            .is_some_and(|(k, _)| *k == "fingers")
+        {
+            app.tools.note = None;
+        }
+        return;
+    }
     let ft = &app.tools.fingers;
     let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
-    let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
-    let key: Vec<u64> = edges.iter().map(|e| *e as u64).chain([crate::preview::bits(width), crate::preview::bits(clearance), crate::preview::bits(dog.unwrap_or(0.0)), crate::preview::bits(under)]).collect();
-    app.preview("fingers", &key, move |a| a.finger_selection_with(edges, width, clearance, dog, under));
-    let pnote = app.canvas.ghost.note_of("fingers").filter(|_| !app.doc.selection().is_empty()).map(String::from);
+    let (edges, width, clearance, dog, under) = (
+        ft.edges,
+        ft.width,
+        ft.clearance,
+        ft.dogbone.then_some(dia),
+        ft.undercut,
+    );
+    let key: Vec<u64> = edges
+        .iter()
+        .map(|e| *e as u64)
+        .chain([
+            crate::preview::bits(width),
+            crate::preview::bits(clearance),
+            crate::preview::bits(dog.unwrap_or(0.0)),
+            crate::preview::bits(under),
+        ])
+        .collect();
+    app.preview("fingers", &key, move |a| {
+        a.finger_selection_with(edges, width, clearance, dog, under)
+    });
+    let pnote = app
+        .canvas
+        .ghost
+        .note_of("fingers")
+        .filter(|_| !app.doc.selection().is_empty())
+        .map(String::from);
     let has = app.selection_has_rect();
     let thick = app.doc.data().stock.t;
     let (mut apply, mut close) = (false, false);
@@ -173,11 +302,23 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if apply {
         let ft = &app.tools.fingers;
         let dia = crate::corners::cutter_dia(ft.auto, app.sel_cutter_dia(), ft.dia);
-        let (edges, width, clearance, dog, under) = (ft.edges, ft.width, ft.clearance, ft.dogbone.then_some(dia), ft.undercut);
+        let (edges, width, clearance, dog, under) = (
+            ft.edges,
+            ft.width,
+            ft.clearance,
+            ft.dogbone.then_some(dia),
+            ft.undercut,
+        );
         app.canvas.ghost.clear();
-        if app.run_tool("fingers", |a| a.finger_selection_with(edges, width, clearance, dog, under)) { app.tools.fingers.open = false; }
+        if app.run_tool("fingers", |a| {
+            a.finger_selection_with(edges, width, clearance, dog, under)
+        }) {
+            app.tools.fingers.open = false;
+        }
     }
-    if close { app.tools.fingers.open = false; }
+    if close {
+        app.tools.fingers.open = false;
+    }
 }
 
 #[cfg(test)]
@@ -190,14 +331,25 @@ mod tests {
         a.set_up(|d| {
             d.stock.t = 3.0;
             d.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
-            d.ops = vec![putiacnc_core::model::Operation { name: String::new(), id: 1, p: shapes::default_op_params("") }];
+            d.ops = vec![putiacnc_core::model::Operation {
+                name: String::new(),
+                id: 1,
+                p: shapes::default_op_params(""),
+            }];
             d.oid = 1;
         });
         let id = a.doc.data().loops[0].id;
         a.doc.set_selection([id].into_iter().collect());
         assert!(a.selection_has_rect());
         let n0 = a.doc.data().loops[0].pts.len();
-        let msg = a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.05, None).unwrap();
+        let msg = a
+            .finger_selection(
+                [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
+                10.0,
+                0.05,
+                None,
+            )
+            .unwrap();
         assert!(msg.contains("Fingers cut"), "{msg}");
         assert!(a.doc.data().loops[0].pts.len() > n0);
         assert_eq!(a.doc.data().loops[0].first_operation(), 1);
@@ -206,23 +358,53 @@ mod tests {
         assert_eq!(a.doc.data().loops[0].id, id);
         // slots with dogbones add reliefs
         a.doc.set_selection([id].into_iter().collect());
-        let msg = a.finger_selection([Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.05, Some(3.0)).unwrap();
+        let msg = a
+            .finger_selection(
+                [Edge::Slots, Edge::Flat, Edge::Flat, Edge::Flat],
+                10.0,
+                0.05,
+                Some(3.0),
+            )
+            .unwrap();
         assert!(msg.contains("dogbone"), "{msg}");
     }
 
     #[test]
     fn nothing_to_cut_or_no_room_says_so() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.t = 3.0; });
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0), shapes::new_circle([5.0, 5.0], 3.0, 0)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.stock.t = 3.0;
+        });
+        a.edit(None, |d| {
+            d.loops = vec![
+                shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0),
+                shapes::new_circle([5.0, 5.0], 3.0, 0),
+            ];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let (r_id, c_id) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
         a.doc.set_selection([c_id].into_iter().collect());
         assert!(!a.selection_has_rect());
-        assert!(a.finger_selection([Edge::Tabs; 4], 10.0, 0.0, None).unwrap().contains("Select a rectangle"));
+        assert!(a
+            .finger_selection([Edge::Tabs; 4], 10.0, 0.0, None)
+            .unwrap()
+            .contains("Select a rectangle"));
         a.doc.set_selection([r_id].into_iter().collect());
-        assert!(a.finger_selection([Edge::Flat; 4], 10.0, 0.0, None).unwrap().contains("at least one edge"));
-        assert!(a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat], 10.0, 0.0, None).unwrap().contains("do not fit"));
+        assert!(a
+            .finger_selection([Edge::Flat; 4], 10.0, 0.0, None)
+            .unwrap()
+            .contains("at least one edge"));
+        assert!(a
+            .finger_selection(
+                [Edge::Tabs, Edge::Flat, Edge::Flat, Edge::Flat],
+                10.0,
+                0.0,
+                None
+            )
+            .unwrap()
+            .contains("do not fit"));
     }
 
     fn depth_of(a: &App) -> f64 {
@@ -234,38 +416,91 @@ mod tests {
     #[test]
     fn changing_the_stock_thickness_cuts_the_fingers_again() {
         let mut a = App::new(None);
-        a.edit(None, |d| { d.stock.t = 3.0; });
-        a.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)]; });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        a.doc.set_selection([a.doc.data().loops[0].id].into_iter().collect());
-        a.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
+        a.edit(None, |d| {
+            d.stock.t = 3.0;
+        });
+        a.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        a.doc
+            .set_selection([a.doc.data().loops[0].id].into_iter().collect());
+        a.finger_selection(
+            [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
+            10.0,
+            0.0,
+            Some(3.0),
+        );
         let finger_id = a.doc.data().loops[0].id;
         assert!((depth_of(&a) - 3.0).abs() < 1e-6);
-        a.edit(None, |d| { d.stock.t = 6.0; });
+        a.edit(None, |d| {
+            d.stock.t = 6.0;
+        });
         a.refit_fingers();
         assert_eq!(a.doc.data().loops[0].id, finger_id, "refit keeps shape id");
         assert!((depth_of(&a) - 6.0).abs() < 1e-6, "{}", depth_of(&a));
         // the same as cutting them for 6 mm in the first place
         let mut b = App::new(None);
-        b.edit(None, |d| { d.stock.t = 6.0; });
-        b.edit(None, |d| { d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)]; });
-        b.edit(None, |d| { putiacnc_core::ids::normalize(d); });
-        b.doc.set_selection([b.doc.data().loops[0].id].into_iter().collect());
-        b.finger_selection([Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat], 10.0, 0.0, Some(3.0));
-        let pts = |a: &App| a.doc.data().loops.iter().map(|l| l.pts.clone()).collect::<Vec<_>>();
+        b.edit(None, |d| {
+            d.stock.t = 6.0;
+        });
+        b.edit(None, |d| {
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+        });
+        b.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
+        b.doc
+            .set_selection([b.doc.data().loops[0].id].into_iter().collect());
+        b.finger_selection(
+            [Edge::Tabs, Edge::Flat, Edge::Slots, Edge::Flat],
+            10.0,
+            0.0,
+            Some(3.0),
+        );
+        let pts = |a: &App| {
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .map(|l| l.pts.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(pts(&a), pts(&b));
         // a shape that was moved follows too; one that was resized is left alone
         a.edit(None, |d| {
-            for l in d.loops.iter_mut() { for c in l.pts.chunks_exact_mut(2) { c[0] += 5000; } }
+            for l in d.loops.iter_mut() {
+                for c in l.pts.chunks_exact_mut(2) {
+                    c[0] += 5000;
+                }
+            }
             d.stock.t = 4.0;
         });
         a.refit_fingers();
         assert!((depth_of(&a) - 4.0).abs() < 1e-6);
-        a.edit(None, |d| for l in d.loops.iter_mut() { for c in l.pts.chunks_exact_mut(2) { c[0] = c[0] * 11 / 10; } });
+        a.edit(None, |d| {
+            for l in d.loops.iter_mut() {
+                for c in l.pts.chunks_exact_mut(2) {
+                    c[0] = c[0] * 11 / 10;
+                }
+            }
+        });
         let before = a.doc.data().loops.clone();
-        a.edit(None, |d| { d.stock.t = 5.0; });
+        a.edit(None, |d| {
+            d.stock.t = 5.0;
+        });
         a.refit_fingers();
-        assert_eq!(a.doc.data().loops.iter().map(|l| &l.pts).collect::<Vec<_>>(), before.iter().map(|l| &l.pts).collect::<Vec<_>>());
+        assert_eq!(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .map(|l| &l.pts)
+                .collect::<Vec<_>>(),
+            before.iter().map(|l| &l.pts).collect::<Vec<_>>()
+        );
         assert!(a.doc.data().loops.iter().all(|l| l.fj.is_none()));
     }
 }

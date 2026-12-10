@@ -10,23 +10,47 @@ use putiacnc_core::shapes;
 
 const SCREEN: egui::Vec2 = egui::vec2(1500.0, 1700.0);
 
-struct Rig { ctx: egui::Context, t: f64, pointer: Option<Pos2> }
+struct Rig {
+    ctx: egui::Context,
+    t: f64,
+    pointer: Option<Pos2>,
+}
 
 impl Rig {
-    fn new() -> Self { Rig { ctx: egui::Context::default(), t: 0.0, pointer: None } }
+    fn new() -> Self {
+        Rig {
+            ctx: egui::Context::default(),
+            t: 0.0,
+            pointer: None,
+        }
+    }
 
     /// One frame; the pointer is where `pointer` says. Returns the texts drawn.
     fn frame(&mut self, a: &mut App, dt: f64) -> Vec<String> {
         self.t += dt;
-        let events = vec![match self.pointer { Some(p) => egui::Event::PointerMoved(p), None => egui::Event::PointerGone }];
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(self.t), events, ..Default::default() };
+        let events = vec![match self.pointer {
+            Some(p) => egui::Event::PointerMoved(p),
+            None => egui::Event::PointerGone,
+        }];
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            time: Some(self.t),
+            events,
+            ..Default::default()
+        };
         let out = self.ctx.run(input, |ctx| a.ui_frame(ctx));
         let mut texts = vec![];
-        for c in &out.shapes { text_of(&c.shape, &mut texts); }
+        for c in &out.shapes {
+            text_of(&c.shape, &mut texts);
+        }
         texts
     }
 
-    fn settle(&mut self, a: &mut App) { for _ in 0..8 { self.frame(a, 0.1); } }
+    fn settle(&mut self, a: &mut App) {
+        for _ in 0..8 {
+            self.frame(a, 0.1);
+        }
+    }
 
     /// The log of one frame.
     fn log(&mut self, a: &mut App) -> tiplog::Log {
@@ -39,18 +63,32 @@ impl Rig {
     fn hover(&mut self, a: &mut App, p: Pos2) -> Vec<String> {
         self.pointer = Some(p);
         let mut last = vec![];
-        for _ in 0..5 { last = self.frame(a, 0.2); }
+        for _ in 0..5 {
+            last = self.frame(a, 0.2);
+        }
         last
     }
 
-    fn away(&mut self, a: &mut App) { self.pointer = None; for _ in 0..3 { self.frame(a, 0.2); } }
+    fn away(&mut self, a: &mut App) {
+        self.pointer = None;
+        for _ in 0..3 {
+            self.frame(a, 0.2);
+        }
+    }
 }
 
 /// Where each text was drawn (the middle of it), for finding words that no widget logs.
 fn spots(s: &egui::Shape, out: &mut Vec<(Pos2, String)>) {
     match s {
-        egui::Shape::Text(t) => out.push((t.pos + t.galley.rect.center().to_vec2(), t.galley.text().to_string())),
-        egui::Shape::Vec(v) => for x in v { spots(x, out); },
+        egui::Shape::Text(t) => out.push((
+            t.pos + t.galley.rect.center().to_vec2(),
+            t.galley.text().to_string(),
+        )),
+        egui::Shape::Vec(v) => {
+            for x in v {
+                spots(x, out);
+            }
+        }
         _ => {}
     }
 }
@@ -58,7 +96,11 @@ fn spots(s: &egui::Shape, out: &mut Vec<(Pos2, String)>) {
 fn text_of(s: &egui::Shape, out: &mut Vec<String>) {
     match s {
         egui::Shape::Text(t) => out.push(t.galley.text().to_string()),
-        egui::Shape::Vec(v) => for x in v { text_of(x, out); },
+        egui::Shape::Vec(v) => {
+            for x in v {
+                text_of(x, out);
+            }
+        }
         _ => {}
     }
 }
@@ -66,10 +108,18 @@ fn text_of(s: &egui::Shape, out: &mut Vec<String>) {
 fn project() -> App {
     let mut a = App::new(None);
     a.ui.step = crate::app::Step::Operations;
-    a.edit(None, |d| { d.loops.clear(); });
-    a.edit(None, |d| { d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1)); });
-    a.edit(None, |d| { d.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1)); });
-    a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+    a.edit(None, |d| {
+        d.loops.clear();
+    });
+    a.edit(None, |d| {
+        d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+    });
+    a.edit(None, |d| {
+        d.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
+    });
+    a.edit(None, |d| {
+        putiacnc_core::ids::normalize(d);
+    });
     a
 }
 
@@ -77,9 +127,26 @@ fn project() -> App {
 fn open_last_op(a: &mut App) {
     a.after_doc_edit();
     if let Some(id) = a.doc.data().ops.last().map(|o| o.id) {
-        a.edit(None, |d| { d.act = id; });
-        a.doc.set_selection(a.doc.data().loops.iter().filter(|l| l.uses_operation(id)).map(|l| l.id).collect());
-        a.ui.collapsed = a.doc.data().ops.iter().map(|o| o.id).filter(|&o| o != id).collect();
+        a.edit(None, |d| {
+            d.act = id;
+        });
+        a.doc.set_selection(
+            a.doc
+                .data()
+                .loops
+                .iter()
+                .filter(|l| l.uses_operation(id))
+                .map(|l| l.id)
+                .collect(),
+        );
+        a.ui.collapsed = a
+            .doc
+            .data()
+            .ops
+            .iter()
+            .map(|o| o.id)
+            .filter(|&o| o != id)
+            .collect();
     }
 }
 
@@ -89,7 +156,9 @@ fn show(texts: &[String], tip: &str) -> bool {
 }
 
 /// A tip may be wrapped over lines; this is its first words.
-fn short(tip: &str) -> String { tip.chars().take(60).collect() }
+fn short(tip: &str) -> String {
+    tip.chars().take(60).collect()
+}
 
 /// Checks one scene. Returns (pairs checked, labels without help, controls with help that no label was paired with).
 fn check_scene(name: &str, a: &mut App, strict: bool) -> (usize, Vec<String>, Vec<String>) {
@@ -98,8 +167,17 @@ fn check_scene(name: &str, a: &mut App, strict: bool) -> (usize, Vec<String>, Ve
     let log = rig.log(a);
     let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
     if std::env::var_os("TIPS_DUMP").is_some() {
-        for (f, l, t) in &log.fields { eprintln!("  field {:?} label {:?} \"{}\"", f.center(), l.map(|l| l.center()), short(t)); }
-        for (l, t) in &log.labels { eprintln!("  label {:?} {t}", l.center()); }
+        for (f, l, t) in &log.fields {
+            eprintln!(
+                "  field {:?} label {:?} \"{}\"",
+                f.center(),
+                l.map(|l| l.center()),
+                short(t)
+            );
+        }
+        for (l, t) in &log.labels {
+            eprintln!("  label {:?} {t}", l.center());
+        }
     }
     let mut problems: Vec<String> = vec![];
     let mut checked = 0;
@@ -107,26 +185,56 @@ fn check_scene(name: &str, a: &mut App, strict: bool) -> (usize, Vec<String>, Ve
     let mut paired_labels: Vec<Rect> = vec![];
 
     for (field, label, tip) in &log.fields {
-        if !screen.contains_rect(*field) { continue; }
+        if !screen.contains_rect(*field) {
+            continue;
+        }
         // a field the pointer cannot reach (clipped by a scroll area, hidden under another window) has nothing to check
         rig.away(a);
         let on_field = rig.hover(a, field.center());
         if !show(&on_field, tip) {
             // a control scrolled out of a window's view cannot be reached by the pointer: then its label cannot either, and that is all right
-            let label_shows = label.is_some_and(|l| { rig.away(a); let t = rig.hover(a, l.center()); show(&t, tip) });
-            if label_shows { problems.push(format!("[{name}] the label shows \"{}\" and the control at {:?} does not", short(tip), field.center())); }
-            else if label.is_none() { problems.push(format!("[{name}] hovering the control at {:?} did not show \"{}\"", field.center(), short(tip))); }
-            else { hidden += 1; }
+            let label_shows = label.is_some_and(|l| {
+                rig.away(a);
+                let t = rig.hover(a, l.center());
+                show(&t, tip)
+            });
+            if label_shows {
+                problems.push(format!(
+                    "[{name}] the label shows \"{}\" and the control at {:?} does not",
+                    short(tip),
+                    field.center()
+                ));
+            } else if label.is_none() {
+                problems.push(format!(
+                    "[{name}] hovering the control at {:?} did not show \"{}\"",
+                    field.center(),
+                    short(tip)
+                ));
+            } else {
+                hidden += 1;
+            }
             continue;
         }
         if let Some(l) = label {
             paired_labels.push(*l);
             rig.away(a);
             let on_label = rig.hover(a, l.center());
-            if !show(&on_label, tip) { problems.push(format!("[{name}] hovering the label at {:?} did not show \"{}\"", l.center(), short(tip))); }
+            if !show(&on_label, tip) {
+                problems.push(format!(
+                    "[{name}] hovering the label at {:?} did not show \"{}\"",
+                    l.center(),
+                    short(tip)
+                ));
+            }
             // the label must show its own help and not that of its neighbours
             for (_, _, other) in log.fields.iter().filter(|(_, ol, _)| *ol != Some(*l)) {
-                if other != tip && show(&on_label, other) { problems.push(format!("[{name}] the label at {:?} shows another control's help: \"{}\"", l.center(), short(other))); }
+                if other != tip && show(&on_label, other) {
+                    problems.push(format!(
+                        "[{name}] the label at {:?} shows another control's help: \"{}\"",
+                        l.center(),
+                        short(other)
+                    ));
+                }
             }
             checked += 1;
         }
@@ -134,27 +242,57 @@ fn check_scene(name: &str, a: &mut App, strict: bool) -> (usize, Vec<String>, Ve
     for (r, text) in &log.painted {
         rig.away(a);
         let t = rig.hover(a, r.center());
-        if !log.fields.iter().any(|(_, _, tip)| show(&t, tip)) { problems.push(format!("[{name}] the painted text \"{text}\" shows no help")); }
+        if !log.fields.iter().any(|(_, _, tip)| show(&t, tip)) {
+            problems.push(format!(
+                "[{name}] the painted text \"{text}\" shows no help"
+            ));
+        }
         checked += 1;
     }
     rig.away(a);
     let nothing = rig.hover(a, Pos2::new(3.0, 3.0));
-    for (_, _, tip) in &log.fields { if show(&nothing, tip) { problems.push(format!("[{name}] help shows with the pointer in a corner: \"{}\"", short(tip))); } }
+    for (_, _, tip) in &log.fields {
+        if show(&nothing, tip) {
+            problems.push(format!(
+                "[{name}] help shows with the pointer in a corner: \"{}\"",
+                short(tip)
+            ));
+        }
+    }
 
     // controls with help that sit right after a label which did not get it: the pairing missed a row
     let mut unpaired_fields = vec![];
     for (field, label, tip) in &log.fields {
-        if label.is_some() { continue; }
-        let near = log.labels.iter().find(|(l, _)| !paired_labels.contains(l) && l.right() <= field.left() + 1.0 && field.left() - l.right() <= 60.0 && l.center().y >= field.top() - 3.0 && l.center().y <= field.bottom() + 3.0);
+        if label.is_some() {
+            continue;
+        }
+        let near = log.labels.iter().find(|(l, _)| {
+            !paired_labels.contains(l)
+                && l.right() <= field.left() + 1.0
+                && field.left() - l.right() <= 60.0
+                && l.center().y >= field.top() - 3.0
+                && l.center().y <= field.bottom() + 3.0
+        });
         if let Some((l, text)) = near {
             let m = format!("[{name}] the control with \"{}\" has the label \"{text}\" at {:?} beside it, and the label did not get the help", short(tip), l.center());
-            if strict { problems.push(m); } else { unpaired_fields.push(m); }
+            if strict {
+                problems.push(m);
+            } else {
+                unpaired_fields.push(m);
+            }
         }
     }
-    let without: Vec<String> = log.labels.iter().filter(|(l, _)| !paired_labels.contains(l) && screen.contains_rect(*l)).map(|(_, t)| format!("[{name}] {t}")).collect();
+    let without: Vec<String> = log
+        .labels
+        .iter()
+        .filter(|(l, _)| !paired_labels.contains(l) && screen.contains_rect(*l))
+        .map(|(_, t)| format!("[{name}] {t}"))
+        .collect();
     if std::env::var_os("TIPS_REPORT").is_some() {
         eprintln!("{name}: {} labels, {} controls with help, {} pairs checked, {} out of reach (scrolled away)", log.labels.len(), log.fields.len(), checked, hidden);
-        for w in &without { eprintln!("   no help: {w}"); }
+        for w in &without {
+            eprintln!("   no help: {w}");
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     (checked, without, unpaired_fields)
@@ -173,36 +311,69 @@ fn a_label_takes_the_help_of_the_field_right_after_it() {
     let mut rects: Vec<Rect> = vec![];
     let mut run = |pos: Option<Pos2>, t: &mut f64, rects: &mut Vec<Rect>| -> Vec<String> {
         *t += 0.2;
-        let ev = vec![match pos { Some(p) => egui::Event::PointerMoved(p), None => egui::Event::PointerGone }];
-        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0))), time: Some(*t), events: ev, ..Default::default() };
+        let ev = vec![match pos {
+            Some(p) => egui::Event::PointerMoved(p),
+            None => egui::Event::PointerGone,
+        }];
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 400.0))),
+            time: Some(*t),
+            events: ev,
+            ..Default::default()
+        };
         let out = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 egui::Grid::new("g").num_columns(2).show(ui, |ui| {
-                    let l = label_cell(ui, 100.0, "One"); rects.clear(); rects.push(l.rect);
-                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("help one"); ui.end_row();
-                    let l = label_cell(ui, 100.0, "Two"); rects.push(l.rect);
-                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, ""); ui.end_row();
-                    let l = label_cell(ui, 100.0, "Three"); rects.push(l.rect);
+                    let l = label_cell(ui, 100.0, "One");
+                    rects.clear();
+                    rects.push(l.rect);
+                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                        .tip("help one");
+                    ui.end_row();
+                    let l = label_cell(ui, 100.0, "Two");
+                    rects.push(l.rect);
+                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "");
+                    ui.end_row();
+                    let l = label_cell(ui, 100.0, "Three");
+                    rects.push(l.rect);
                     ui.add_space(0.0);
-                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("help three"); ui.end_row();
+                    crate::widgets::num(ui, [60.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                        .tip("help three");
+                    ui.end_row();
                 });
             });
         });
         let mut texts = vec![];
-        for c in &out.shapes { text_of(&c.shape, &mut texts); }
+        for c in &out.shapes {
+            text_of(&c.shape, &mut texts);
+        }
         texts
     };
-    for _ in 0..3 { run(None, &mut t, &mut rects); }
+    for _ in 0..3 {
+        run(None, &mut t, &mut rects);
+    }
     let (one, two, three) = (rects[0], rects[1], rects[2]);
     pos = Some(one.center());
-    for _ in 0..4 { seen = run(pos, &mut t, &mut rects); }
+    for _ in 0..4 {
+        seen = run(pos, &mut t, &mut rects);
+    }
     assert!(seen.iter().any(|s| s == "help one"), "label One: {seen:?}");
     pos = Some(two.center());
-    for _ in 0..4 { seen = run(pos, &mut t, &mut rects); }
-    assert!(!seen.iter().any(|s| s.starts_with("help")), "label Two has a field without help, so none: {seen:?}");
+    for _ in 0..4 {
+        seen = run(pos, &mut t, &mut rects);
+    }
+    assert!(
+        !seen.iter().any(|s| s.starts_with("help")),
+        "label Two has a field without help, so none: {seen:?}"
+    );
     pos = Some(three.center());
-    for _ in 0..4 { seen = run(pos, &mut t, &mut rects); }
-    assert!(seen.iter().any(|s| s == "help three") && !seen.iter().any(|s| s == "help one"), "label Three: {seen:?}");
+    for _ in 0..4 {
+        seen = run(pos, &mut t, &mut rects);
+    }
+    assert!(
+        seen.iter().any(|s| s == "help three") && !seen.iter().any(|s| s == "help one"),
+        "label Three: {seen:?}"
+    );
     let _ = pos;
 }
 
@@ -214,31 +385,69 @@ fn two_pairs_on_one_row_keep_their_own_help() {
     let mut t = 0.0;
     let mut labels: Vec<Rect> = vec![];
     let mut fields: Vec<Rect> = vec![];
-    let mut go = |p: Option<Pos2>, t: &mut f64, labels: &mut Vec<Rect>, fields: &mut Vec<Rect>| -> Vec<String> {
+    let mut go = |p: Option<Pos2>,
+                  t: &mut f64,
+                  labels: &mut Vec<Rect>,
+                  fields: &mut Vec<Rect>|
+     -> Vec<String> {
         *t += 0.2;
-        let ev = vec![match p { Some(p) => egui::Event::PointerMoved(p), None => egui::Event::PointerGone }];
-        let out = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 300.0))), time: Some(*t), events: ev, ..Default::default() }, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    labels.clear(); fields.clear();
-                    labels.push(label_cell(ui, 80.0, "Columns").rect);
-                    fields.push(crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("columns help").rect);
-                    labels.push(label_cell(ui, 80.0, "Rows").rect);
-                    fields.push(crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("rows help").rect);
+        let ev = vec![match p {
+            Some(p) => egui::Event::PointerMoved(p),
+            None => egui::Event::PointerGone,
+        }];
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 300.0))),
+                time: Some(*t),
+                events: ev,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        labels.clear();
+                        fields.clear();
+                        labels.push(label_cell(ui, 80.0, "Columns").rect);
+                        fields.push(
+                            crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                                .tip("columns help")
+                                .rect,
+                        );
+                        labels.push(label_cell(ui, 80.0, "Rows").rect);
+                        fields.push(
+                            crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                                .tip("rows help")
+                                .rect,
+                        );
+                    });
                 });
-            });
-        });
+            },
+        );
         let mut texts = vec![];
-        for c in &out.shapes { text_of(&c.shape, &mut texts); }
+        for c in &out.shapes {
+            text_of(&c.shape, &mut texts);
+        }
         texts
     };
-    for _ in 0..3 { go(None, &mut t, &mut labels, &mut fields); }
+    for _ in 0..3 {
+        go(None, &mut t, &mut labels, &mut fields);
+    }
     let (l0, l1) = (labels[0], labels[1]);
     let mut seen = vec![];
-    for _ in 0..4 { seen = go(Some(l1.center()), &mut t, &mut labels, &mut fields); }
-    assert!(seen.iter().any(|s| s == "rows help") && !seen.iter().any(|s| s == "columns help"), "{seen:?}");
-    for _ in 0..4 { seen = go(Some(l0.center()), &mut t, &mut labels, &mut fields); }
-    assert!(seen.iter().any(|s| s == "columns help") && !seen.iter().any(|s| s == "rows help"), "{seen:?}");
+    for _ in 0..4 {
+        seen = go(Some(l1.center()), &mut t, &mut labels, &mut fields);
+    }
+    assert!(
+        seen.iter().any(|s| s == "rows help") && !seen.iter().any(|s| s == "columns help"),
+        "{seen:?}"
+    );
+    for _ in 0..4 {
+        seen = go(Some(l0.center()), &mut t, &mut labels, &mut fields);
+    }
+    assert!(
+        seen.iter().any(|s| s == "columns help") && !seen.iter().any(|s| s == "rows help"),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -248,26 +457,54 @@ fn a_label_in_an_earlier_frame_or_on_another_row_is_never_paired() {
     let mut v = 1.0_f64;
     // the label is drawn in one frame, the control in the next: no pair
     let mut lrect = Rect::NOTHING;
-    let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(0.1), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| { lrect = label_cell(ui, 80.0, "Alone").rect; });
-    });
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
+            time: Some(0.1),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                lrect = label_cell(ui, 80.0, "Alone").rect;
+            });
+        },
+    );
     tiplog::take(&ctx);
-    let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(0.2), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| { ui.add_space(lrect.width() + 4.0); crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("stray help"); });
-        });
-    });
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
+            time: Some(0.2),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(lrect.width() + 4.0);
+                    crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                        .tip("stray help");
+                });
+            });
+        },
+    );
     let log = tiplog::take(&ctx);
     assert!(log.fields.iter().all(|(_, l, _)| l.is_none()), "{log:?}");
     // a label on one row and a control on the next row
-    let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))), time: Some(0.3), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            label_cell(ui, 80.0, "Row one");
-            ui.end_row();
-            ui.add_space(60.0);
-            crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "").tip("row two help");
-        });
-    });
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0))),
+            time: Some(0.3),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                label_cell(ui, 80.0, "Row one");
+                ui.end_row();
+                ui.add_space(60.0);
+                crate::widgets::num(ui, [50.0, 22.0], &mut v, 0.0, 10.0, 0.1, 1, "")
+                    .tip("row two help");
+            });
+        },
+    );
     let log = tiplog::take(&ctx);
     assert!(log.fields.iter().all(|(_, l, _)| l.is_none()), "{log:?}");
 }
@@ -288,15 +525,38 @@ fn the_machines_window_shows_help_on_labels_and_fields() {
 fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
     let mut a = project();
     a.ui.win.machines = true;
-    let id = a.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
-    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
-    a.edit(None, |d| if let Some(m) = d.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); });
+    let id = a
+        .doc
+        .data()
+        .machine
+        .as_ref()
+        .map(|m| m.id.clone())
+        .unwrap_or_else(|| a.libs.machines.def.clone());
+    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) {
+        m.holder_on = true;
+        m.holder = Some(30.0);
+    }
+    a.edit(None, |d| {
+        if let Some(m) = d.machine.as_mut() {
+            m.holder_on = true;
+            m.holder = Some(30.0);
+        }
+    });
     let mut rig = Rig::new();
     rig.settle(&mut a);
     rig.pointer = None;
-    let out = rig.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(9.0), ..Default::default() }, |ctx| a.ui_frame(ctx));
+    let out = rig.ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            time: Some(9.0),
+            ..Default::default()
+        },
+        |ctx| a.ui_frame(ctx),
+    );
     let mut at = vec![];
-    for c in &out.shapes { spots(&c.shape, &mut at); }
+    for c in &out.shapes {
+        spots(&c.shape, &mut at);
+    }
     for (word, tip) in [
         ("Time correction ×", "Multiplies the estimated time to account for acceleration and corners"),
         ("Acceleration (mm/s²)", "How fast the machine speeds up and slows down (Grbl's $120 to $122). With a value here the time estimate and the playback account for the ramps and the corners; leave 0 to use the plain length / feed times the correction."),
@@ -316,9 +576,23 @@ fn the_texts_next_to_the_machines_checkboxes_show_their_help() {
 fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
     let mut a = project();
     a.ui.win.machines = true;
-    let id = a.doc.data().machine.as_ref().map(|m| m.id.clone()).unwrap_or_else(|| a.libs.machines.def.clone());
-    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) { m.holder_on = true; m.holder = Some(30.0); }
-    a.edit(None, |d| if let Some(m) = d.machine.as_mut() { m.holder_on = true; m.holder = Some(30.0); });
+    let id = a
+        .doc
+        .data()
+        .machine
+        .as_ref()
+        .map(|m| m.id.clone())
+        .unwrap_or_else(|| a.libs.machines.def.clone());
+    if let Some(m) = a.libs.machines.list.iter_mut().find(|m| m.id == id) {
+        m.holder_on = true;
+        m.holder = Some(30.0);
+    }
+    a.edit(None, |d| {
+        if let Some(m) = d.machine.as_mut() {
+            m.holder_on = true;
+            m.holder = Some(30.0);
+        }
+    });
     let r = check_scene("machines-holder", &mut a, true);
     assert!(r.0 >= 6, "only {} pairs found", r.0);
 }
@@ -350,28 +624,48 @@ fn the_tool_rack_tab_and_the_slot_row_show_their_help() {
     let mut a = project();
     crate::audit::tx35_project(&mut a);
     // (the project's operation cards would sit under the windows, where the pointer cannot reach them)
-    a.ui.show_left = false; a.ui.show_right = false;
+    a.ui.show_left = false;
+    a.ui.show_right = false;
     a.libs.mach_sel = "tx35".into();
     a.ui.win.machines = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Rack;
     check_scene("tool-rack", &mut a, true);
     let mut a = project();
     crate::audit::tx35_project(&mut a);
-    a.ui.show_left = false; a.ui.show_right = false;
+    a.ui.show_left = false;
+    a.ui.show_right = false;
     a.ui.win.tools = true;
-    a.libs.tool_sel = a.libs.machines.get("tx35").unwrap().tool_table[0].tool_id.clone();
+    a.libs.tool_sel = a.libs.machines.get("tx35").unwrap().tool_table[0]
+        .tool_id
+        .clone();
     let r = check_scene("tools-slot", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     // the slot row's label shows the help of the slot beside it
     let mut rig = Rig::new();
     rig.settle(&mut a);
-    let out = rig.ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), time: Some(9.0), ..Default::default() }, |ctx| a.ui_frame(ctx));
+    let out = rig.ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
+            time: Some(9.0),
+            ..Default::default()
+        },
+        |ctx| a.ui_frame(ctx),
+    );
     let mut at = vec![];
-    for c in &out.shapes { spots(&c.shape, &mut at); }
-    let p = at.iter().find(|(_, t)| t == "Rack slot").expect("the slot row").0;
+    for c in &out.shapes {
+        spots(&c.shape, &mut at);
+    }
+    let p = at
+        .iter()
+        .find(|(_, t)| t == "Rack slot")
+        .expect("the slot row")
+        .0;
     let shown = rig.hover(&mut a, p);
     assert!(show(&shown, "The slot this tool sits in on the project's machine (T#) and its length offset (H#). Set it on the machine's Tool rack tab."));
-    assert!(at.iter().any(|(_, t)| t.starts_with("T11, H11 on")), "the slot is shown");
+    assert!(
+        at.iter().any(|(_, t)| t.starts_with("T11, H11 on")),
+        "the slot is shown"
+    );
 }
 
 #[test]
@@ -392,7 +686,13 @@ fn the_tool_window_shows_help_on_labels_and_fields() {
 
 #[test]
 fn every_tool_shape_in_the_tool_window() {
-    let ids: Vec<String> = project().doc.data().tools.iter().map(|t| t.id.clone()).collect();
+    let ids: Vec<String> = project()
+        .doc
+        .data()
+        .tools
+        .iter()
+        .map(|t| t.id.clone())
+        .collect();
     assert!(!ids.is_empty());
     for (i, id) in ids.iter().enumerate() {
         let mut a = project();
@@ -405,10 +705,27 @@ fn every_tool_shape_in_the_tool_window() {
 #[test]
 fn the_small_dialogs_show_help_on_labels_and_fields() {
     for (name, setup) in [
-        ("array", (|a: &mut App| { a.tools.array.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }) as fn(&mut App)),
-        ("corners", |a: &mut App| { a.tools.corners.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }),
-        ("clean", |a: &mut App| { a.tools.clean.open = true; }),
-        ("offset", |a: &mut App| { a.tools.offset.open = true; a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect()); }),
+        (
+            "array",
+            (|a: &mut App| {
+                a.tools.array.open = true;
+                a.doc
+                    .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+            }) as fn(&mut App),
+        ),
+        ("corners", |a: &mut App| {
+            a.tools.corners.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }),
+        ("clean", |a: &mut App| {
+            a.tools.clean.open = true;
+        }),
+        ("offset", |a: &mut App| {
+            a.tools.offset.open = true;
+            a.doc
+                .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }),
     ] {
         let mut a = project();
         setup(&mut a);
@@ -418,9 +735,20 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
 
 #[test]
 fn every_operation_card_shows_help_on_labels_and_fields() {
-    for kind in [putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Inside, putiacnc_core::opkind::OpKind::Online, putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::VCarve, putiacnc_core::opkind::OpKind::Drill, putiacnc_core::opkind::OpKind::Inlay, putiacnc_core::opkind::OpKind::Plug, putiacnc_core::opkind::OpKind::Draw] {
+    for kind in [
+        putiacnc_core::opkind::OpKind::Outside,
+        putiacnc_core::opkind::OpKind::Inside,
+        putiacnc_core::opkind::OpKind::Online,
+        putiacnc_core::opkind::OpKind::Pocket,
+        putiacnc_core::opkind::OpKind::VCarve,
+        putiacnc_core::opkind::OpKind::Drill,
+        putiacnc_core::opkind::OpKind::Inlay,
+        putiacnc_core::opkind::OpKind::Plug,
+        putiacnc_core::opkind::OpKind::Draw,
+    ] {
         let mut a = project();
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
         let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
         open_last_op(&mut a);
@@ -430,16 +758,23 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
 
 #[test]
 fn the_operation_card_with_its_options_open() {
-    for kind in [putiacnc_core::opkind::OpKind::Pocket, putiacnc_core::opkind::OpKind::Outside, putiacnc_core::opkind::OpKind::Plug] {
+    for kind in [
+        putiacnc_core::opkind::OpKind::Pocket,
+        putiacnc_core::opkind::OpKind::Outside,
+        putiacnc_core::opkind::OpKind::Plug,
+    ] {
         let mut a = project();
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
         let sel = a.doc.selection().clone();
         let _ = a.edit(None, |d| shapes::add_operation(d, &sel, kind));
-        a.edit(None, |d| if let Some(o) = d.ops.last_mut() {
-            o.p.pause = Some("1".into());
-            o.p.air = true;
-            o.p.lead = Some(2.0);
-            o.p.tabs = true;
+        a.edit(None, |d| {
+            if let Some(o) = d.ops.last_mut() {
+                o.p.pause = Some("1".into());
+                o.p.air = true;
+                o.p.lead = Some(2.0);
+                o.p.tabs = true;
+            }
         });
         open_last_op(&mut a);
         check_scene(&format!("op-open-{kind}"), &mut a, true);
@@ -494,19 +829,45 @@ fn the_pass_depth_has_help_on_its_label_and_its_field() {
 #[test]
 fn a_long_name_is_cut_to_fit_its_row() {
     let ctx = egui::Context::default();
-    let _ = ctx.run(egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 300.0))), ..Default::default() }, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let font = egui::TextStyle::Button.resolve(ui.style());
-            let width = |s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), egui::Color32::WHITE).size().x);
-            for name in ["Noto Sans Tamil Condensed Medium Condensed", "Noto Sans Tamil ExtraCondensed SemiBold Condensed", "A", "", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"] {
-                for max in [60.0_f32, 150.0, 260.0] {
-                    let cut = crate::widgets::elide_text(ui, name, max);
-                    assert!(width(&cut) <= max + 0.01, "\"{cut}\" is {} wide, room for {max}", width(&cut));
-                    if width(name) <= max { assert_eq!(cut, name); } else { assert!(cut.ends_with('…') && cut.len() > 1 || cut == "…", "{cut:?}"); }
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(600.0, 300.0))),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let width = |s: &str| {
+                    ui.fonts(|f| {
+                        f.layout_no_wrap(s.to_string(), font.clone(), egui::Color32::WHITE)
+                            .size()
+                            .x
+                    })
+                };
+                for name in [
+                    "Noto Sans Tamil Condensed Medium Condensed",
+                    "Noto Sans Tamil ExtraCondensed SemiBold Condensed",
+                    "A",
+                    "",
+                    "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+                ] {
+                    for max in [60.0_f32, 150.0, 260.0] {
+                        let cut = crate::widgets::elide_text(ui, name, max);
+                        assert!(
+                            width(&cut) <= max + 0.01,
+                            "\"{cut}\" is {} wide, room for {max}",
+                            width(&cut)
+                        );
+                        if width(name) <= max {
+                            assert_eq!(cut, name);
+                        } else {
+                            assert!(cut.ends_with('…') && cut.len() > 1 || cut == "…", "{cut:?}");
+                        }
+                    }
                 }
-            }
-        });
-    });
+            });
+        },
+    );
 }
 
 /// The options most jobs do not need are behind the Advanced toggle of the operation card: hidden at first, shown for every card with it,
@@ -514,27 +875,56 @@ fn a_long_name_is_cut_to_fit_its_row() {
 #[test]
 fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
     let mut a = project();
-    a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+    a.doc
+        .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let sel = a.doc.selection().clone();
-    let _ = a.edit(None, |d| shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket));
+    let _ = a.edit(None, |d| {
+        shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket)
+    });
     open_last_op(&mut a);
     let mut rig = Rig::new();
     let has = |t: &[String], s: &str| t.iter().any(|x| x == s);
     rig.settle(&mut a);
     let t = rig.frame(&mut a, 0.1);
     assert!(has(&t, "Advanced options"), "the toggle is there");
-    for s in ["Air cut (run without cutting)", "Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(!has(&t, s), "{s} is hidden at first"); }
-    assert!(has(&t, "Holding tabs") || has(&t, "Finishing pass"), "the everyday options stay");
+    for s in [
+        "Air cut (run without cutting)",
+        "Pause afterwards",
+        "Custom feeds and speeds",
+        "Helical entry",
+        "Slow down in tight corners",
+    ] {
+        assert!(!has(&t, s), "{s} is hidden at first");
+    }
+    assert!(
+        has(&t, "Holding tabs") || has(&t, "Finishing pass"),
+        "the everyday options stay"
+    );
     // an option that is on shows while the others stay hidden, and the toggle counts it
-    a.edit(None, |d| { d.ops.last_mut().unwrap().p.air = true; });
+    a.edit(None, |d| {
+        d.ops.last_mut().unwrap().p.air = true;
+    });
     rig.settle(&mut a);
     let t = rig.frame(&mut a, 0.1);
     assert!(has(&t, "Air cut (run without cutting)") && !has(&t, "Pause afterwards"));
-    assert!(has(&t, "Advanced options (1 on)"), "{:?}", t.iter().filter(|x| x.starts_with("Advanced")).collect::<Vec<_>>());
+    assert!(
+        has(&t, "Advanced options (1 on)"),
+        "{:?}",
+        t.iter()
+            .filter(|x| x.starts_with("Advanced"))
+            .collect::<Vec<_>>()
+    );
     // the toggle shows them all, and the app keeps the choice
     a.ui.show_op_advanced = true;
     rig.settle(&mut a);
     let t = rig.frame(&mut a, 0.1);
-    for s in ["Pause afterwards", "Custom feeds and speeds", "Helical entry", "Slow down in tight corners"] { assert!(has(&t, s), "{s} shows with the toggle"); }
+    for s in [
+        "Pause afterwards",
+        "Custom feeds and speeds",
+        "Helical entry",
+        "Slow down in tight corners",
+    ] {
+        assert!(has(&t, s), "{s} shows with the toggle");
+    }
     assert!(a.ui.show_op_advanced);
 }

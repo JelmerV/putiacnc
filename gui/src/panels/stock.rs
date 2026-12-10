@@ -1,21 +1,29 @@
 //! The Stock and Clamps cards of the project panel.
-use putiacnc_core::i18n::{tr, tr_f};
-use crate::widgets::Tip;
 use super::*;
+use crate::widgets::Tip;
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::model::ProjectData;
 
 /// The Stock card. Returns the width it was laid out in and the width of its frame, which the Clamps card matches.
 pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -> (f32, f32) {
-        // ---- stock -------------------------------------------------------------------
-        ui.separator();
-        let stock_w = ui.available_width();
-        if !crate::widgets::sidebar_header(ui, "stock", tr("Stock")) { return (stock_w, stock_w - 12.0); }
-        let sp = ui.spacing().item_spacing.x;
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let text_w = |ui: &Ui, s: &str| ui.fonts(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
-        let stock_w = ui.available_width();
-        let _ = (&text_w, sp);
-        let stock_frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+    // ---- stock -------------------------------------------------------------------
+    ui.separator();
+    let stock_w = ui.available_width();
+    if !crate::widgets::sidebar_header(ui, "stock", tr("Stock")) {
+        return (stock_w, stock_w - 12.0);
+    }
+    let sp = ui.spacing().item_spacing.x;
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text_w = |ui: &Ui, s: &str| {
+        ui.fonts(|f| {
+            f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+        })
+    };
+    let stock_w = ui.available_width();
+    let _ = (&text_w, sp);
+    let stock_frame = egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);
             let l1 = tw(ui, tr("Thickness")).max(tw(ui, tr("XY zero"))).max(tw(ui, tr("Appearance"))).max(tw(ui, tr("Material")));
             let l3 = tw(ui, tr("Height")).max(tw(ui, tr("Z zero")));
@@ -106,11 +114,18 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
 }
 
 /// The Clamps card: keep-out zones on the table. `stock_w` and `frame_w` come from `stock_card`, so both cards line up.
-pub(super) fn clamps_card(ui: &mut Ui, d: &mut ProjectData, show_clamps: &mut bool, stock_w: f32, frame_w: f32, changed: &mut bool) {
-        // ---- clamps ------------------------------------------------------------------
-        ui.add_space(6.0);
-        let mut open = true;
-        ui.horizontal(|ui| {
+pub(super) fn clamps_card(
+    ui: &mut Ui,
+    d: &mut ProjectData,
+    show_clamps: &mut bool,
+    stock_w: f32,
+    frame_w: f32,
+    changed: &mut bool,
+) {
+    // ---- clamps ------------------------------------------------------------------
+    ui.add_space(6.0);
+    let mut open = true;
+    ui.horizontal(|ui| {
             // the small text sits on the heading's baseline instead of floating at its middle
             let hg = ui.fonts(|f| f.row_height(&egui::TextStyle::Heading.resolve(ui.style())));
             open = crate::widgets::sidebar_header(ui, "clamps", tr("Clamps"));
@@ -123,9 +138,11 @@ pub(super) fn clamps_card(ui: &mut Ui, d: &mut ProjectData, show_clamps: &mut bo
                 if small_icon_button(ui, if *show_clamps { Icon::Eye } else { Icon::EyeOff }, true, tip).clicked() { *show_clamps = !*show_clamps; }
             });
         });
-        if !open { return; }
-        let clamp_inner_w = frame_w - 22.0;
-        egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+    if !open {
+        return;
+    }
+    let clamp_inner_w = frame_w - 22.0;
+    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
             ui.set_max_width(stock_w - 34.0);
             ui.set_min_width(clamp_inner_w);
             let mut del = None;
@@ -180,7 +197,6 @@ pub(super) fn clamps_card(ui: &mut Ui, d: &mut ProjectData, show_clamps: &mut bo
                 }
             });
         });
-
 }
 
 #[cfg(test)]
@@ -190,14 +206,34 @@ mod tests {
     #[test]
     fn every_material_has_a_look_in_the_appearance_list_and_the_list_has_no_repeats() {
         for m in putiacnc_core::feeds::MATERIALS.iter() {
-            assert!(MATERIALS.iter().any(|(k, _)| *k == m.look), "{} has look {:?}", m.id, m.look);
+            assert!(
+                MATERIALS.iter().any(|(k, _)| *k == m.look),
+                "{} has look {:?}",
+                m.id,
+                m.look
+            );
         }
-        for (i, (k, _)) in MATERIALS.iter().enumerate() { assert!(MATERIALS.iter().skip(i + 1).all(|(o, _)| o != k), "{k} twice"); }
+        for (i, (k, _)) in MATERIALS.iter().enumerate() {
+            assert!(
+                MATERIALS.iter().skip(i + 1).all(|(o, _)| o != k),
+                "{k} twice"
+            );
+        }
         // each look has colours of its own in both themes (an unknown name would read as light wood)
         for dark in [false, true] {
-            let th = crate::theme::Theme { dark, accent: eframe::egui::Color32::BLUE, size: 14.0 };
+            let th = crate::theme::Theme {
+                dark,
+                accent: eframe::egui::Color32::BLUE,
+                size: 14.0,
+            };
             let wood = th.material("wood").top;
-            for (k, _) in MATERIALS.iter().filter(|(k, _)| *k != "wood") { assert_ne!(th.material(k).top, wood, "{k} looks like light wood (dark: {dark})"); }
+            for (k, _) in MATERIALS.iter().filter(|(k, _)| *k != "wood") {
+                assert_ne!(
+                    th.material(k).top,
+                    wood,
+                    "{k} looks like light wood (dark: {dark})"
+                );
+            }
         }
     }
 }

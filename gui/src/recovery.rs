@@ -1,149 +1,338 @@
 //! Separate, atomic recovery copies. Active windows hold OS locks; a later process only offers abandoned copies.
-use crate::app::{Action,App};
+use crate::app::{Action, App};
 use crate::jobs::{Job, Poll};
 use eframe::egui;
-use putiacnc_core::{model::ProjectFile, load_project, save_project};
-use putiacnc_core::i18n::{tr,tr_f};
-use serde::{Deserialize,Serialize};
-use std::{fs::{self,File,OpenOptions},path::{Path,PathBuf},sync::{Arc,Mutex},time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
+use putiacnc_core::i18n::{tr, tr_f};
+use putiacnc_core::{load_project, model::ProjectFile, save_project};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
-#[derive(Serialize,Deserialize)]
-struct Snapshot { format:String, saved:u64, original:String, project:ProjectFile }
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    format: String,
+    saved: u64,
+    original: String,
+    project: ProjectFile,
+}
 #[derive(Clone)]
-pub struct Candidate { pub file:PathBuf, pub original:String, pub saved:u64 }
+pub struct Candidate {
+    pub file: PathBuf,
+    pub original: String,
+    pub saved: u64,
+}
 pub struct State {
-    saved_at:Option<SystemTime>, failed:bool,
-    dir:Option<PathBuf>, own:PathBuf, _owner:Option<File>, generation:Arc<Mutex<u64>>,
-    job:Option<Job<Result<u64,String>>>, scan:Option<Job<Vec<Candidate>>>, hash:Option<u64>, next:Instant, armed:bool,
-    adopted:Option<(PathBuf,File)>, pub candidates:Vec<Candidate>, pub open:bool, pub error:Option<String>,
+    saved_at: Option<SystemTime>,
+    failed: bool,
+    dir: Option<PathBuf>,
+    own: PathBuf,
+    _owner: Option<File>,
+    generation: Arc<Mutex<u64>>,
+    job: Option<Job<Result<u64, String>>>,
+    scan: Option<Job<Vec<Candidate>>>,
+    hash: Option<u64>,
+    next: Instant,
+    armed: bool,
+    adopted: Option<(PathBuf, File)>,
+    pub candidates: Vec<Candidate>,
+    pub open: bool,
+    pub pending_error: Option<String>,
 }
 impl Default for State {
-    fn default()->Self { Self {saved_at:None,failed:false,dir:None,own:PathBuf::new(),_owner:None,generation:Arc::new(Mutex::new(0)),job:None,scan:None,hash:None,next:Instant::now()+Duration::from_secs(30),armed:false,adopted:None,candidates:Vec::new(),open:false,error:None} }
+    fn default() -> Self {
+        Self {
+            saved_at: None,
+            failed: false,
+            dir: None,
+            own: PathBuf::new(),
+            _owner: None,
+            generation: Arc::new(Mutex::new(0)),
+            job: None,
+            scan: None,
+            hash: None,
+            next: Instant::now() + Duration::from_secs(30),
+            armed: false,
+            adopted: None,
+            candidates: Vec::new(),
+            open: false,
+            pending_error: None,
+        }
+    }
 }
-fn now()->u64 {SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
-fn lock_path(path:&Path)->PathBuf {path.with_extension("lock")}
-fn lock(path:&Path)->std::io::Result<File> {
-    let f=OpenOptions::new().read(true).write(true).create(true).truncate(false).open(lock_path(path))?;
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn lock_path(path: &Path) -> PathBuf {
+    path.with_extension("lock")
+}
+fn lock(path: &Path) -> std::io::Result<File> {
+    let f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path(path))?;
     f.try_lock().map_err(std::io::Error::other)?;
     Ok(f)
 }
-fn read(path:&Path)->Result<Snapshot,String> {
-    let mut s:Snapshot=serde_json::from_slice(&fs::read(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-    if s.format!="putia-recovery-v1" {return Err("Unknown recovery format".into());}
-    s.project=load_project(&save_project(&s.project)? )?;
+fn read(path: &Path) -> Result<Snapshot, String> {
+    let mut s: Snapshot = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    if s.format != "putia-recovery-v1" {
+        return Err("Unknown recovery format".into());
+    }
+    s.project = load_project(&save_project(&s.project)?)?;
     Ok(s)
 }
-fn scan(dir:&Path)->Vec<Candidate> {
-    let mut entries=Vec::new();
-    if let Ok(files)=fs::read_dir(dir) {
+fn scan(dir: &Path) -> Vec<Candidate> {
+    let mut entries = Vec::new();
+    if let Ok(files) = fs::read_dir(dir) {
         for entry in files.flatten() {
-            let file=entry.path();
-            if file.extension().is_none_or(|e|e!="putia-recovery") {continue;}
-            let Ok(_guard)=lock(&file) else {continue}; // active windows stay private
-            if let Ok(s)=read(&file) {entries.push(Candidate {file,original:s.original,saved:s.saved});}
+            let file = entry.path();
+            if file.extension().is_none_or(|e| e != "putia-recovery") {
+                continue;
+            }
+            let Ok(_guard) = lock(&file) else { continue }; // active windows stay private
+            if let Ok(s) = read(&file) {
+                entries.push(Candidate {
+                    file,
+                    original: s.original,
+                    saved: s.saved,
+                });
+            }
         }
     }
-    entries.sort_by_key(|a|std::cmp::Reverse(a.saved));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.saved));
     entries
 }
 impl State {
-    pub fn start(dir:Option<PathBuf>, ctx:&egui::Context)->Self {
-        let mut s=Self::default();
-        let Some(dir)=dir else {s.error=Some(tr("Recovery copies are unavailable: no configuration folder.").into());return s};
-        let directory=dir.join("recovery");
-        let unique=SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        s.own=directory.join(format!("{}-{unique}.putia-recovery",std::process::id()));
-        match fs::create_dir_all(&directory).and_then(|_|lock(&s.own)) {
-            Ok(owner)=>{s._owner=Some(owner);s.dir=Some(directory.clone());}
-            Err(e)=>{s.error=Some(tr_f("Cannot create recovery copies: {error}",&[("error",&e)]));return s;}
+    pub fn start(dir: Option<PathBuf>, ctx: &egui::Context) -> Self {
+        let mut s = Self::default();
+        let Some(dir) = dir else {
+            s.pending_error =
+                Some(tr("Recovery copies are unavailable: no configuration folder.").into());
+            return s;
+        };
+        let directory = dir.join("recovery");
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        s.own = directory.join(format!("{}-{unique}.putia-recovery", std::process::id()));
+        match fs::create_dir_all(&directory).and_then(|_| lock(&s.own)) {
+            Ok(owner) => {
+                s._owner = Some(owner);
+                s.dir = Some(directory.clone());
+            }
+            Err(e) => {
+                s.pending_error = Some(tr_f(
+                    "Cannot create recovery copies: {error}",
+                    &[("error", &e)],
+                ));
+                return s;
+            }
         }
-        s.scan=Some(Job::spawn(ctx, "recovery-scan", move|| scan(&directory)));
+        s.scan = Some(Job::spawn(ctx, "recovery-scan", move || scan(&directory)));
         s
     }
     pub fn poll(&mut self) {
-        if let Some(scan)=&self.scan {
+        if let Some(scan) = &self.scan {
             match scan.poll() {
-                Poll::Ready(candidates)=>{self.candidates=candidates;self.open = !self.candidates.is_empty();self.scan=None;}
-                Poll::Lost=>{self.scan=None;}
-                Poll::Running=>{}
+                Poll::Ready(candidates) => {
+                    self.candidates = candidates;
+                    self.open = !self.candidates.is_empty();
+                    self.scan = None;
+                }
+                Poll::Lost => {
+                    self.scan = None;
+                }
+                Poll::Running => {}
             }
         }
-        if let Some(job)=&self.job {
+        if let Some(job) = &self.job {
             match job.poll() {
-                Poll::Ready(Ok(hash))=>{self.hash=Some(hash);self.saved_at=fs::metadata(&self.own).and_then(|m|m.modified()).ok();self.failed=false;self.job=None;}
-                Poll::Ready(Err(e))=>{self.failed=true;self.error=Some(tr_f("Recovery copy could not be saved: {error}",&[("error",&e)]));self.job=None;}
-                Poll::Lost=>{self.failed=true;self.error=Some(tr("The recovery writer stopped unexpectedly.").into());self.job=None;}
-                Poll::Running=>{}
+                Poll::Ready(Ok(hash)) => {
+                    self.hash = Some(hash);
+                    self.saved_at = fs::metadata(&self.own).and_then(|m| m.modified()).ok();
+                    self.failed = false;
+                    self.job = None;
+                }
+                Poll::Ready(Err(e)) => {
+                    self.failed = true;
+                    self.pending_error = Some(tr_f(
+                        "Recovery copy could not be saved: {error}",
+                        &[("error", &e)],
+                    ));
+                    self.job = None;
+                }
+                Poll::Lost => {
+                    self.failed = true;
+                    self.pending_error =
+                        Some(tr("The recovery writer stopped unexpectedly.").into());
+                    self.job = None;
+                }
+                Poll::Running => {}
             }
         }
     }
     pub fn clear(&mut self) {
-        if self.dir.is_none(){return;}
-        let mut generation=self.generation.lock().unwrap_or_else(|e|e.into_inner());
-        *generation+=1; // invalidates any in-flight snapshot before it can commit
-        self.saved_at=None;self.failed=false;self.job=None;self.hash=None;self.armed=false;
-        let _=fs::remove_file(&self.own);
-        if let Some((file,guard))=self.adopted.take() {let _=fs::remove_file(&file);drop(guard);let _=fs::remove_file(lock_path(&file));}
-        self.next=Instant::now()+Duration::from_secs(30);
+        if self.dir.is_none() {
+            return;
+        }
+        let mut generation = self.generation.lock().unwrap_or_else(|e| e.into_inner());
+        *generation += 1; // invalidates any in-flight snapshot before it can commit
+        self.saved_at = None;
+        self.failed = false;
+        self.job = None;
+        self.hash = None;
+        self.armed = false;
+        let _ = fs::remove_file(&self.own);
+        if let Some((file, guard)) = self.adopted.take() {
+            let _ = fs::remove_file(&file);
+            drop(guard);
+            let _ = fs::remove_file(lock_path(&file));
+        }
+        self.next = Instant::now() + Duration::from_secs(30);
     }
     #[allow(clippy::too_many_arguments)] // Periodic recovery tick taking project state and user preferences
-    pub fn tick(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str,modified:bool,enabled:bool,seconds:u64,busy:bool) {
+    pub fn tick(
+        &mut self,
+        ctx: &egui::Context,
+        project: &ProjectFile,
+        path: &str,
+        modified: bool,
+        enabled: bool,
+        seconds: u64,
+        busy: bool,
+    ) {
         self.poll();
-        if !modified {if self.armed || self.adopted.is_some(){self.clear();}return;}
-        if enabled && self.dir.is_some() && !busy && self.job.is_none() && Instant::now()>=self.next {
-            self.queue(ctx,project,path);
-            self.next=Instant::now()+Duration::from_secs(seconds.clamp(10,600));
+        if !modified {
+            if self.armed || self.adopted.is_some() {
+                self.clear();
+            }
+            return;
+        }
+        if enabled
+            && self.dir.is_some()
+            && !busy
+            && self.job.is_none()
+            && Instant::now() >= self.next
+        {
+            self.queue(ctx, project, path);
+            self.next = Instant::now() + Duration::from_secs(seconds.clamp(10, 600));
         }
     }
-    fn queue(&mut self,ctx:&egui::Context,project:&ProjectFile,path:&str) {
-        if self.dir.is_none(){return;}
-        let project=project.clone();
-        let snapshot=Snapshot {format:"putia-recovery-v1".into(),saved:now(),original:path.into(),project};
-        let destination=self.own.clone();let guard=self.generation.clone();let previous=self.hash;
-        let token={let mut g=guard.lock().unwrap_or_else(|e|e.into_inner());*g+=1;*g};
-        self.armed=true;
-        self.job=Some(Job::spawn(ctx, "recovery-write", move|| -> Result<u64,String> {
-            use std::hash::{Hash,Hasher};
-            let mut hasher=std::collections::hash_map::DefaultHasher::new();
-            // The timestamp must not cause unchanged projects to be rewritten.
-            let body=serde_json::to_vec(&(&snapshot.project,&snapshot.original)).map_err(|e|e.to_string())?;
-            body.hash(&mut hasher);let hash=hasher.finish();
-            if previous==Some(hash){return Ok(hash);}
-            let bytes=serde_json::to_vec(&snapshot).map_err(|e|e.to_string())?;
-            serde_json::from_slice::<Snapshot>(&bytes).map_err(|e|e.to_string())?;
-            putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
-                *guard.lock().unwrap_or_else(|e|e.into_inner()) == token
-            }).map_err(|e|e.to_string())?;
-            Ok(hash)
-        }));
+    fn queue(&mut self, ctx: &egui::Context, project: &ProjectFile, path: &str) {
+        if self.dir.is_none() {
+            return;
+        }
+        let project = project.clone();
+        let snapshot = Snapshot {
+            format: "putia-recovery-v1".into(),
+            saved: now(),
+            original: path.into(),
+            project,
+        };
+        let destination = self.own.clone();
+        let guard = self.generation.clone();
+        let previous = self.hash;
+        let token = {
+            let mut g = guard.lock().unwrap_or_else(|e| e.into_inner());
+            *g += 1;
+            *g
+        };
+        self.armed = true;
+        self.job = Some(Job::spawn(
+            ctx,
+            "recovery-write",
+            move || -> Result<u64, String> {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                // The timestamp must not cause unchanged projects to be rewritten.
+                let body = serde_json::to_vec(&(&snapshot.project, &snapshot.original))
+                    .map_err(|e| e.to_string())?;
+                body.hash(&mut hasher);
+                let hash = hasher.finish();
+                if previous == Some(hash) {
+                    return Ok(hash);
+                }
+                let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
+                serde_json::from_slice::<Snapshot>(&bytes).map_err(|e| e.to_string())?;
+                putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
+                    *guard.lock().unwrap_or_else(|e| e.into_inner()) == token
+                })
+                .map_err(|e| e.to_string())?;
+                Ok(hash)
+            },
+        ));
     }
-    pub fn restore(&mut self,path:&Path)->Result<ProjectFile,String> {
-        let guard=lock(path).map_err(|_|tr("This recovery copy is already open in another window.").to_string())?;
-        let snapshot=read(path)?;
+    pub fn restore(&mut self, path: &Path) -> Result<ProjectFile, String> {
+        let guard = lock(path)
+            .map_err(|_| tr("This recovery copy is already open in another window.").to_string())?;
+        let snapshot = read(path)?;
         self.clear();
-        self.adopted=Some((path.to_path_buf(),guard));
-        self.candidates.retain(|c|c.file!=path);self.open=false;
-        self.next=Instant::now();
+        self.adopted = Some((path.to_path_buf(), guard));
+        self.candidates.retain(|c| c.file != path);
+        self.open = false;
+        self.next = Instant::now();
         Ok(snapshot.project)
     }
-    pub fn status(&self,modified:bool,path:&str,enabled:bool)->String {
-        if !modified{return tr(if path.is_empty(){"New project"}else{"Saved"}).into();}
-        let detail=if !enabled {tr("Recovery off").to_string()}else if self.failed {tr("Recovery failed").into()}else if self.dir.is_none(){tr("Recovery unavailable").into()}else if self.job.is_some(){tr("Saving recovery copy…").into()}else if let Some(saved)=self.saved_at{
-            tr_f("Recovery copy {seconds}s ago",&[("seconds",&saved.elapsed().unwrap_or_default().as_secs())])
-        }else{tr("Recovery pending").into()};
-        format!("{} · {detail}",tr("Unsaved changes"))
+    pub fn status(&self, modified: bool, path: &str, enabled: bool) -> String {
+        if !modified {
+            return tr(if path.is_empty() {
+                "New project"
+            } else {
+                "Saved"
+            })
+            .into();
+        }
+        let detail = if !enabled {
+            tr("Recovery off").to_string()
+        } else if self.failed {
+            tr("Recovery failed").into()
+        } else if self.dir.is_none() {
+            tr("Recovery unavailable").into()
+        } else if self.job.is_some() {
+            tr("Saving recovery copy…").into()
+        } else if let Some(saved) = self.saved_at {
+            tr_f(
+                "Recovery copy {seconds}s ago",
+                &[("seconds", &saved.elapsed().unwrap_or_default().as_secs())],
+            )
+        } else {
+            tr("Recovery pending").into()
+        };
+        format!("{} · {detail}", tr("Unsaved changes"))
     }
-    pub fn prompt(&self)->bool {self.open && !self.candidates.is_empty()}
+    pub fn prompt(&self) -> bool {
+        self.open && !self.candidates.is_empty()
+    }
 }
 
-pub fn dialog(ctx:&egui::Context,app:&mut App) {
-    if !app.ui.recovery.prompt(){return;}
-    let mut restore=None;let mut later=false;
-    egui::Area::new(egui::Id::new("recovery_shield")).movable(false).order(egui::Order::Foreground).fixed_pos(ctx.screen_rect().min).show(ctx,|ui| {
-        let (r,_)=ui.allocate_exact_size(ctx.screen_rect().size(),egui::Sense::click_and_drag());
-        ui.painter().rect_filled(r,0.0,egui::Color32::from_black_alpha(90));
-    });
-    let dialog_id=egui::Id::new("recovery_dialog");
+pub fn dialog(ctx: &egui::Context, app: &mut App) {
+    if !app.ui.recovery.prompt() {
+        return;
+    }
+    let mut restore = None;
+    let mut later = false;
+    egui::Area::new(egui::Id::new("recovery_shield"))
+        .movable(false)
+        .order(egui::Order::Foreground)
+        .fixed_pos(ctx.screen_rect().min)
+        .show(ctx, |ui| {
+            let (r, _) =
+                ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(r, 0.0, egui::Color32::from_black_alpha(90));
+        });
+    let dialog_id = egui::Id::new("recovery_dialog");
     egui::Area::new(dialog_id).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui| {
       egui::Frame::popup(ui.style()).show(ui,crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
@@ -165,59 +354,135 @@ pub fn dialog(ctx:&egui::Context,app:&mut App) {
         if ui.button(tr("Later")).clicked(){later=true;}
       }));
     });
-    ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground,dialog_id));
-    if ctx.input(|i|i.key_pressed(egui::Key::Escape)){later=true;}
-    if later{app.ui.recovery.open=false;}
-    if let Some(path)=restore{app.ui.recovery.open=false;app.request(Action::Recover(path));}
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, dialog_id));
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        later = true;
+    }
+    if later {
+        app.ui.recovery.open = false;
+    }
+    if let Some(path) = restore {
+        app.ui.recovery.open = false;
+        app.request(Action::Recover(path));
+    }
 }
 
-#[cfg(test)] mod tests {
+#[cfg(test)]
+mod tests {
     use super::*;
-    fn temp()->PathBuf {let p=std::env::temp_dir().join(format!("putia-recovery-test-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));fs::create_dir_all(&p).unwrap();p}
-    fn finish(s:&mut State){for _ in 0..300 {s.poll();if s.job.is_none() && s.scan.is_none(){return;}std::thread::sleep(Duration::from_millis(5));}panic!("writer did not finish");}
-    #[test] fn recovery_survives_a_crash_and_skips_active_windows() {
-        let ctx=egui::Context::default();
-        let directory=temp();let original=directory.join("job.putia");fs::write(&original,"saved original").unwrap();
-        let mut a=State::start(Some(directory.clone()),&ctx);let mut project=putiacnc_core::shapes::blank_project();project.name="Unsaved design".into();
-        a.queue(&ctx,&project,original.to_str().unwrap());finish(&mut a);
-        assert!(scan(&directory.join("recovery")).is_empty(),"active windows are not offered");
-        let snapshot=a.own.clone();drop(a); // OS releases its lock after a crash
-        let mut b=State::start(Some(directory.clone()),&ctx);finish(&mut b);
-        assert_eq!(b.candidates.len(),1);assert!(b.prompt());
-        let restored=b.restore(&snapshot).unwrap();assert_eq!(restored.name,project.name);
-        assert_eq!(fs::read_to_string(&original).unwrap(),"saved original");
-        b.clear();assert!(!snapshot.exists());drop(b);fs::remove_dir_all(directory).unwrap();
+    fn temp() -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "putia-recovery-test-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
     }
-    #[test] fn status_reports_only_successfully_written_recovery(){
-        let ctx=egui::Context::default();
-        let directory=temp();let mut s=State::start(Some(directory.clone()),&ctx);
-        assert_eq!(s.status(false,"example.putia",true),"Saved");assert!(s.status(true,"",true).contains("pending"));
-        s.queue(&ctx,&putiacnc_core::shapes::blank_project(),"");finish(&mut s);assert!(s.status(true,"",true).contains("Recovery copy"));
-        assert!(s.status(true,"",false).contains("off"));s.clear();assert!(s.saved_at.is_none());drop(s);fs::remove_dir_all(directory).unwrap();
+    fn finish(s: &mut State) {
+        for _ in 0..300 {
+            s.poll();
+            if s.job.is_none() && s.scan.is_none() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("writer did not finish");
     }
-    #[test] fn restoring_is_guarded_and_keeps_the_copy_until_a_deliberate_save() {
-        let ctx=egui::Context::default();
-        let directory=temp();let mut source=State::start(Some(directory.clone()),&ctx);
-        let mut project=putiacnc_core::shapes::blank_project();project.name="Recovered copy".into();
-        source.queue(&ctx,&project,"/never-overwrite.putia");finish(&mut source);
-        let snapshot=source.own.clone();drop(source);
-        let mut app=App::new(None);app.ui.recovery=State::start(Some(directory.clone()),&ctx);finish(&mut app.ui.recovery);
-        app.doc.mark_dirty();app.request(Action::Recover(snapshot.clone()));
-        assert!(app.ui.pending.is_some());assert_ne!(app.doc.file().name,project.name);
-        let action=app.ui.pending.take().unwrap();app.perform(action);
-        assert_eq!(app.doc.file().name,project.name);assert!(app.doc.path().is_empty());assert!(app.doc.dirty());assert!(snapshot.exists());
-        assert_eq!(app.canvas.mode,crate::app::Mode::Select);
-        app.ui.recovery.clear();assert!(!snapshot.exists());drop(app);fs::remove_dir_all(directory).unwrap();
+    #[test]
+    fn recovery_survives_a_crash_and_skips_active_windows() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let original = directory.join("job.putia");
+        fs::write(&original, "saved original").unwrap();
+        let mut a = State::start(Some(directory.clone()), &ctx);
+        let mut project = putiacnc_core::shapes::blank_project();
+        project.name = "Unsaved design".into();
+        a.queue(&ctx, &project, original.to_str().unwrap());
+        finish(&mut a);
+        assert!(
+            scan(&directory.join("recovery")).is_empty(),
+            "active windows are not offered"
+        );
+        let snapshot = a.own.clone();
+        drop(a); // OS releases its lock after a crash
+        let mut b = State::start(Some(directory.clone()), &ctx);
+        finish(&mut b);
+        assert_eq!(b.candidates.len(), 1);
+        assert!(b.prompt());
+        let restored = b.restore(&snapshot).unwrap();
+        assert_eq!(restored.name, project.name);
+        assert_eq!(fs::read_to_string(&original).unwrap(), "saved original");
+        b.clear();
+        assert!(!snapshot.exists());
+        drop(b);
+        fs::remove_dir_all(directory).unwrap();
     }
-    #[test] fn save_or_new_project_invalidates_a_pending_writer() {
-        let ctx=egui::Context::default();
-        let directory=temp();let mut s=State::start(Some(directory.clone()),&ctx);
-        s.queue(&ctx,&putiacnc_core::shapes::blank_project(),"");s.clear();
+    #[test]
+    fn status_reports_only_successfully_written_recovery() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut s = State::start(Some(directory.clone()), &ctx);
+        assert_eq!(s.status(false, "example.putia", true), "Saved");
+        assert!(s.status(true, "", true).contains("pending"));
+        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        finish(&mut s);
+        assert!(s.status(true, "", true).contains("Recovery copy"));
+        assert!(s.status(true, "", false).contains("off"));
+        s.clear();
+        assert!(s.saved_at.is_none());
+        drop(s);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    #[test]
+    fn restoring_is_guarded_and_keeps_the_copy_until_a_deliberate_save() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut source = State::start(Some(directory.clone()), &ctx);
+        let mut project = putiacnc_core::shapes::blank_project();
+        project.name = "Recovered copy".into();
+        source.queue(&ctx, &project, "/never-overwrite.putia");
+        finish(&mut source);
+        let snapshot = source.own.clone();
+        drop(source);
+        let mut app = App::new(None);
+        app.ui.recovery = State::start(Some(directory.clone()), &ctx);
+        finish(&mut app.ui.recovery);
+        app.doc.mark_dirty();
+        app.request(Action::Recover(snapshot.clone()));
+        assert!(app.ui.pending.is_some());
+        assert_ne!(app.doc.file().name, project.name);
+        let action = app.ui.pending.take().unwrap();
+        app.perform(action);
+        assert_eq!(app.doc.file().name, project.name);
+        assert!(app.doc.path().is_empty());
+        assert!(app.doc.dirty());
+        assert!(snapshot.exists());
+        assert_eq!(app.canvas.mode, crate::app::Mode::Select);
+        app.ui.recovery.clear();
+        assert!(!snapshot.exists());
+        drop(app);
+        fs::remove_dir_all(directory).unwrap();
+    }
+    #[test]
+    fn save_or_new_project_invalidates_a_pending_writer() {
+        let ctx = egui::Context::default();
+        let directory = temp();
+        let mut s = State::start(Some(directory.clone()), &ctx);
+        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        s.clear();
         std::thread::sleep(Duration::from_millis(100));
-        assert!(!s.own.exists(),"a late worker must not resurrect a recovery file after Save");
+        assert!(
+            !s.own.exists(),
+            "a late worker must not resurrect a recovery file after Save"
+        );
         // Incomplete temporary files and malformed files never become offered projects.
-        fs::write(directory.join("recovery/broken.putia-recovery"),"broken").unwrap();
-        fs::write(directory.join("recovery/unfinished.pending-1"),"broken").unwrap();
-        assert!(scan(&directory.join("recovery")).is_empty());drop(s);fs::remove_dir_all(directory).unwrap();
+        fs::write(directory.join("recovery/broken.putia-recovery"), "broken").unwrap();
+        fs::write(directory.join("recovery/unfinished.pending-1"), "broken").unwrap();
+        assert!(scan(&directory.join("recovery")).is_empty());
+        drop(s);
+        fs::remove_dir_all(directory).unwrap();
     }
 }

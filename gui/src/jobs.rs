@@ -36,7 +36,11 @@ impl<T: Send + 'static> Job<T> {
     /// The name is truncated by Linux at 15 bytes (`PR_SET_NAME`), so callers must keep it short and static;
     /// a debug build asserts that it fits, so a dynamic `format!("gen-{}", …)` name fails loudly in development.
     pub fn spawn(ctx: &egui::Context, name: &str, f: impl FnOnce() -> T + Send + 'static) -> Self {
-        debug_assert!(name.len() <= THREAD_NAME_MAX, "job thread name {name:?} is {} bytes; the kernel keeps 15", name.len());
+        debug_assert!(
+            name.len() <= THREAD_NAME_MAX,
+            "job thread name {name:?} is {} bytes; the kernel keeps 15",
+            name.len()
+        );
         let (tx, rx) = mpsc::channel();
         let wake = WakeOnDrop(ctx.clone());
         let body = move || {
@@ -46,7 +50,10 @@ impl<T: Send + 'static> Job<T> {
         };
         // If the OS refuses the thread the receiver would only report `Poll::Lost`, exactly like a worker panic,
         // and nothing would say which of the two it was. Report it through the crash-report channel instead.
-        if let Err(e) = std::thread::Builder::new().name(name.to_string()).spawn(body) {
+        if let Err(e) = std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(body)
+        {
             crate::crash::record_worker_start_failure(name, &e);
         }
         Self { rx }
@@ -122,7 +129,10 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        assert!(woke.load(Ordering::SeqCst), "worker must wake the egui context");
+        assert!(
+            woke.load(Ordering::SeqCst),
+            "worker must wake the egui context"
+        );
     }
 
     #[test]
@@ -141,12 +151,19 @@ mod spawn_failure_tests {
         let dir = std::env::temp_dir().join(format!("putia-spawn-fail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let err = std::io::Error::other("Resource temporarily unavailable (os error 11)");
-        let report = crate::crash::record_worker_start_failure_in(&dir, "toolpath", &err).expect("a report is written");
+        let report = crate::crash::record_worker_start_failure_in(&dir, "toolpath", &err)
+            .expect("a report is written");
         let text = std::fs::read_to_string(&report).unwrap();
         assert!(text.contains("toolpath"), "{text}");
-        assert!(text.contains("could not start the \"toolpath\" worker thread"), "{text}");
+        assert!(
+            text.contains("could not start the \"toolpath\" worker thread"),
+            "{text}"
+        );
         assert!(text.contains("Resource temporarily unavailable"), "{text}");
-        assert!(!dir.join("last-crash.txt").exists(), "a refused worker must not show the crash banner on the next start");
+        assert!(
+            !dir.join("last-crash.txt").exists(),
+            "a refused worker must not show the crash banner on the next start"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -23,7 +23,11 @@ pub struct WinRestore {
 
 /// What the restore wants done this frame.
 #[derive(Debug, PartialEq)]
-pub enum RestoreStep { Wait, Ask(Vec<ViewportCommand>), Done }
+pub enum RestoreStep {
+    Wait,
+    Ask(Vec<ViewportCommand>),
+    Done,
+}
 
 impl WinRestore {
     /// Seconds after the first frame before asking again (the window manager may still be at it).
@@ -31,25 +35,50 @@ impl WinRestore {
     /// Seconds after the first frame when it gives up and saves whatever the window is.
     const GIVE_UP: f64 = 1.5;
 
-    pub fn new(want: crate::prefs::Win) -> Self { Self { want, start: None, asked: false } }
+    pub fn new(want: crate::prefs::Win) -> Self {
+        Self {
+            want,
+            start: None,
+            asked: false,
+        }
+    }
 
     /// One frame: `now` in seconds, whether the window is maximized and where its outer corner is.
     pub fn step(&mut self, now: f64, maximized: bool, outer: Option<egui::Pos2>) -> RestoreStep {
         let start = *self.start.get_or_insert(now);
         let pos = restore_pos(&self.want);
-        let placed = |o: egui::Pos2, p: [f32; 2]| (o.x - p[0]).abs() <= 2.0 && (o.y - p[1]).abs() <= 2.0;
-        let right = if self.want.maximized { maximized } else {
-            match (pos, outer) { (Some(p), Some(o)) => placed(o, p), (None, _) => true, (_, None) => false }
+        let placed =
+            |o: egui::Pos2, p: [f32; 2]| (o.x - p[0]).abs() <= 2.0 && (o.y - p[1]).abs() <= 2.0;
+        let right = if self.want.maximized {
+            maximized
+        } else {
+            match (pos, outer) {
+                (Some(p), Some(o)) => placed(o, p),
+                (None, _) => true,
+                (_, None) => false,
+            }
         };
         // the first frames can come before the window manager has placed the window, so it is only
         // judged once the manager has had a moment
-        if now - start < Self::ASK_AFTER { return RestoreStep::Wait; }
-        if right || now - start > Self::GIVE_UP { return RestoreStep::Done; }
-        if self.asked { return RestoreStep::Wait; }
+        if now - start < Self::ASK_AFTER {
+            return RestoreStep::Wait;
+        }
+        if right || now - start > Self::GIVE_UP {
+            return RestoreStep::Done;
+        }
+        if self.asked {
+            return RestoreStep::Wait;
+        }
         self.asked = true;
         let mut cmds = vec![];
-        if let Some(p) = pos { if !maximized { cmds.push(ViewportCommand::OuterPosition(p.into())); } }
-        if self.want.maximized { cmds.push(ViewportCommand::Maximized(true)); }
+        if let Some(p) = pos {
+            if !maximized {
+                cmds.push(ViewportCommand::OuterPosition(p.into()));
+            }
+        }
+        if self.want.maximized {
+            cmds.push(ViewportCommand::Maximized(true));
+        }
         RestoreStep::Ask(cmds)
     }
 }
@@ -75,13 +104,20 @@ impl App {
                 let path = self.doc.path().to_string();
                 self.doc.replace(f, path);
                 // the 3D finished preview beside the Notes that explain the sample
-                self.ui.show_export_tab(if self.scenes.tab_gcode { ExportTab::Gcode } else { ExportTab::Notes });
+                self.ui.show_export_tab(if self.scenes.tab_gcode {
+                    ExportTab::Gcode
+                } else {
+                    ExportTab::Notes
+                });
                 self.doc.sel_mut().clear();
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
                 self.doc.mark_dirty();
             }
-            Err(e) => { self.new_project(); self.libs.mach_msg = e; }
+            Err(e) => {
+                self.new_project();
+                self.libs.mach_msg = e;
+            }
         }
     }
 
@@ -89,20 +125,26 @@ impl App {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.recovery.clear();
         self.doc.sel_mut().clear();
-        self.canvas.pick_cycle = None; self.canvas.solo_op = None;
+        self.canvas.pick_cycle = None;
+        self.canvas.solo_op = None;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.doc.clear_dirty();
         self.canvas.fit_pending = true;
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
-        self.ui.win.compare = false; self.ui.check_sel = None;
+        self.ui.win.compare = false;
+        self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;
         let n = self.sync_tools();
         self.sync_machine();
         // operations that moved to another cutter are a change to save; a library or machine copy brought up to date is not
-        if n > 0 { self.doc.mark_dirty(); } else { self.doc.clear_dirty(); }
+        if n > 0 {
+            self.doc.mark_dirty();
+        } else {
+            self.doc.clear_dirty();
+        }
     }
 
     /// Takes the remembered settings from disk (called once at start).
@@ -112,41 +154,106 @@ impl App {
 
     pub(crate) fn apply_settings(&mut self, p: crate::prefs::Settings) {
         self.ui.updater.auto = p.update_check;
-        putiacnc_core::i18n::set_language(self.scenes.lang.as_deref().or(p.language.as_deref()).unwrap_or("auto"));
-        if let Some(m) = p.theme.as_deref().filter(|m| matches!(*m, "system" | "light" | "dark")) { self.ui.theme_mode = m.to_string(); self.ui.theme = crate::theme::for_mode(m, &self.ui.desktop); }
+        putiacnc_core::i18n::set_language(
+            self.scenes
+                .lang
+                .as_deref()
+                .or(p.language.as_deref())
+                .unwrap_or("auto"),
+        );
+        if let Some(m) = p
+            .theme
+            .as_deref()
+            .filter(|m| matches!(*m, "system" | "light" | "dark"))
+        {
+            self.ui.theme_mode = m.to_string();
+            self.ui.theme = crate::theme::for_mode(m, &self.ui.desktop);
+        }
         self.canvas.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
-        if let Some(v) = p.show_left { self.ui.show_left = v; }
-        if let Some(v) = p.show_right { self.ui.show_right = v; }
-        if let Some(t) = p.export_tab.as_deref() { self.ui.export_tab = ExportTab::parse(t); }
-        if let Some(v) = p.grid_on { self.canvas.snap.grid_on = v; }
-        if let Some(v) = p.snap_on { self.canvas.snap.snap_on = v; }
-        if let Some(v) = p.osnap_on { self.canvas.snap.osnap_on = v; }
-        if let Some(v) = p.snap_mm.filter(|v| *v > 0.0 && *v <= 1000.0) { self.canvas.snap.snap_mm = v; }
-        if let Some(v) = p.show_toolpath { self.canvas.overlays.toolpath = v; }
-        if let Some(v) = p.show_rapids { self.canvas.overlays.rapids = v; }
-        if let Some(v) = p.show_machine_area { self.canvas.overlays.machine_area = v; }
-        if let Some(v) = p.show_rulers { self.canvas.overlays.rulers = v; }
-        if let Some(v) = p.show_axes { self.canvas.overlays.axes = v; }
-        if let Some(v) = p.show_badges { self.canvas.overlays.badges = v; }
-        if let Some(v) = p.show_clamps { self.canvas.overlays.clamps = v; }
-        if let Some(v) = &p.text_sections { self.tools.text.sections = v.iter().cloned().collect(); }
-        if let Some(v) = p.display_in { self.ui.disp_in = v; }
-        if let Some(v) = p.fractions_in { self.ui.frac_in = v; }
-        if let Some(v) = p.inch_decimals { self.ui.inch_dec = v.clamp(2, 5); }
-        if let Some(v) = p.mm_decimals { self.ui.mm_dec = v.min(2); }
+        if let Some(v) = p.show_left {
+            self.ui.show_left = v;
+        }
+        if let Some(v) = p.show_right {
+            self.ui.show_right = v;
+        }
+        if let Some(t) = p.export_tab.as_deref() {
+            self.ui.export_tab = ExportTab::parse(t);
+        }
+        if let Some(v) = p.grid_on {
+            self.canvas.snap.grid_on = v;
+        }
+        if let Some(v) = p.snap_on {
+            self.canvas.snap.snap_on = v;
+        }
+        if let Some(v) = p.osnap_on {
+            self.canvas.snap.osnap_on = v;
+        }
+        if let Some(v) = p.snap_mm.filter(|v| *v > 0.0 && *v <= 1000.0) {
+            self.canvas.snap.snap_mm = v;
+        }
+        if let Some(v) = p.show_toolpath {
+            self.canvas.overlays.toolpath = v;
+        }
+        if let Some(v) = p.show_rapids {
+            self.canvas.overlays.rapids = v;
+        }
+        if let Some(v) = p.show_machine_area {
+            self.canvas.overlays.machine_area = v;
+        }
+        if let Some(v) = p.show_rulers {
+            self.canvas.overlays.rulers = v;
+        }
+        if let Some(v) = p.show_axes {
+            self.canvas.overlays.axes = v;
+        }
+        if let Some(v) = p.show_badges {
+            self.canvas.overlays.badges = v;
+        }
+        if let Some(v) = p.show_clamps {
+            self.canvas.overlays.clamps = v;
+        }
+        if let Some(v) = &p.text_sections {
+            self.tools.text.sections = v.iter().cloned().collect();
+        }
+        if let Some(v) = p.display_in {
+            self.ui.disp_in = v;
+        }
+        if let Some(v) = p.fractions_in {
+            self.ui.frac_in = v;
+        }
+        if let Some(v) = p.inch_decimals {
+            self.ui.inch_dec = v.clamp(2, 5);
+        }
+        if let Some(v) = p.mm_decimals {
+            self.ui.mm_dec = v.min(2);
+        }
         self.ui.show_hints = !p.hide_hints;
         self.ui.show_card_notes = !p.hide_card_notes;
         self.ui.show_op_advanced = p.op_advanced;
-        if let Some(v) = p.fraction_denom { if crate::widgets::FRACTION_DENOMS.contains(&v) { self.ui.frac_den = v; } }
-        if let Some(v) = self.scenes.fractions { self.ui.frac_in = v; }
-        if let Some(v) = self.scenes.units { self.ui.disp_in = v; }
-        if let Some(v) = p.tool_speed_idx.filter(|v| *v < 3) { self.ui.tool_speed_mm = v; }
-        if let Some(v) = p.tool_speed_idx_in { self.ui.tool_speed_in = v; }
+        if let Some(v) = p.fraction_denom {
+            if crate::widgets::FRACTION_DENOMS.contains(&v) {
+                self.ui.frac_den = v;
+            }
+        }
+        if let Some(v) = self.scenes.fractions {
+            self.ui.frac_in = v;
+        }
+        if let Some(v) = self.scenes.units {
+            self.ui.disp_in = v;
+        }
+        if let Some(v) = p.tool_speed_idx.filter(|v| *v < 3) {
+            self.ui.tool_speed_mm = v;
+        }
+        if let Some(v) = p.tool_speed_idx_in {
+            self.ui.tool_speed_in = v;
+        }
         if let Some(i) = self.scenes.speed_unit {
             self.ui.disp_in = i >= 3;
             *self.tool_speed_slot() = i;
         }
-        if let Some(v) = &p.export_split { self.ui.export_split = putiacnc_core::split::Split::from_id(v); }
+        if let Some(v) = &p.export_split {
+            self.ui.export_split = putiacnc_core::split::Split::from_id(v);
+        }
         crate::colorpick::set_custom(&p.custom_colors);
         self.ui.prefs_saved = p.clone();
         self.ui.prefs = p;
@@ -174,26 +281,38 @@ impl App {
                 }
                 crate::jobs::Poll::Running => {}
                 // the theme is cosmetic: a worker that dies just leaves the previous theme in place, silently
-                crate::jobs::Poll::Lost => { self.ui.theme_job = None; }
+                crate::jobs::Poll::Lost => {
+                    self.ui.theme_job = None;
+                }
             }
         }
         if self.ui.theme_checked.elapsed().as_secs() >= 3 && self.ui.theme_job.is_none() {
             self.ui.theme_checked = std::time::Instant::now();
-            self.ui.theme_job = Some(crate::jobs::Job::spawn(ctx, "theme", crate::theme::read_desktop));
+            self.ui.theme_job = Some(crate::jobs::Job::spawn(
+                ctx,
+                "theme",
+                crate::theme::read_desktop,
+            ));
         }
         let busy = ctx.input(|i| i.pointer.any_down());
-        if !busy { self.remember_workspace(false); }
-        if let Some(error) = self.ui.recovery.error.take() { self.say(Level::Warning, error); }
+        if !busy {
+            self.remember_workspace(false);
+        }
+        if let Some(error) = self.ui.recovery.pending_error.take() {
+            self.say(Level::Warning, error);
+        }
         // while the Part editor is open the document is the Part alone: the recovery copy waits for the whole project
-        if !self.part_editing() { self.ui.recovery.tick(
-            ctx,
-            self.doc.file(),
-            self.doc.path(),
-            self.doc.dirty(),
-            self.ui.prefs.autosave_enabled.unwrap_or(true),
-            self.ui.prefs.autosave_seconds.unwrap_or(30),
-            busy,
-        ); }
+        if !self.part_editing() {
+            self.ui.recovery.tick(
+                ctx,
+                self.doc.file(),
+                self.doc.path(),
+                self.doc.dirty(),
+                self.ui.prefs.autosave_enabled.unwrap_or(true),
+                self.ui.prefs.autosave_seconds.unwrap_or(30),
+                busy,
+            );
+        }
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
@@ -232,25 +351,41 @@ impl App {
         s.tool_speed_idx_in = Some(self.ui.tool_speed_in);
         s.export_split = Some(self.ui.export_split.id().to_string());
         s.custom_colors = crate::colorpick::custom_hex();
-        if let Some(o) = self.tools.trace.remember.clone() { s.trace = Some(o); }
-        if let Some(o) = self.tools.model3d.remember_obj { s.model_orient_obj = Some(o); }
-        if let Some(o) = self.tools.model3d.remember_stl { s.model_orient_stl = Some(o); }
+        if let Some(o) = self.tools.trace.remember.clone() {
+            s.trace = Some(o);
+        }
+        if let Some(o) = self.tools.model3d.remember_obj {
+            s.model_orient_obj = Some(o);
+        }
+        if let Some(o) = self.tools.model3d.remember_stl {
+            s.model_orient_stl = Some(o);
+        }
         s
     }
 
     /// Writes changed settings when the pointer is up.
     pub fn sync_prefs(&mut self, ctx: &eframe::egui::Context) {
         let mut s = self.current_settings(ctx);
-        let (inner, outer, maximized) = ctx.input(|i| { let v = i.viewport(); (v.inner_rect, v.outer_rect, v.maximized.unwrap_or(false)) });
+        let (inner, outer, maximized) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.inner_rect, v.outer_rect, v.maximized.unwrap_or(false))
+        });
         let mut settling = false;
         if let Some(r) = &mut self.ui.win_restore {
             match r.step(ctx.input(|i| i.time), maximized, outer.map(|o| o.min)) {
                 RestoreStep::Done => self.ui.win_restore = None,
                 RestoreStep::Wait => settling = true,
-                RestoreStep::Ask(cmds) => { settling = true; for c in cmds { ctx.send_viewport_cmd(c); } }
+                RestoreStep::Ask(cmds) => {
+                    settling = true;
+                    for c in cmds {
+                        ctx.send_viewport_cmd(c);
+                    }
+                }
             }
             // Start-up window-placement timer: re-check until the window manager settles (stops after 1.5 s).
-            if settling { ctx.request_repaint_after(std::time::Duration::from_millis(50)); }
+            if settling {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
         }
         if let (Some(r), false) = (inner, settling) {
             let mut w = s.window.clone().unwrap_or_default();
@@ -259,9 +394,14 @@ impl App {
             if !maximized && r.width() > 100.0 && r.height() > 100.0 {
                 w.w = r.width();
                 w.h = r.height();
-                if let Some(o) = outer { w.x = Some(o.min.x); w.y = Some(o.min.y); }
+                if let Some(o) = outer {
+                    w.x = Some(o.min.x);
+                    w.y = Some(o.min.y);
+                }
             }
-            if w.w > 0.0 { s.window = Some(w); }
+            if w.w > 0.0 {
+                s.window = Some(w);
+            }
         }
         if s != self.ui.prefs_saved && !ctx.input(|i| i.pointer.any_down()) {
             crate::prefs::save(&s);
@@ -272,53 +412,107 @@ impl App {
 
     pub(super) fn remember_dir(&mut self, kind: DlgKind, p: &std::path::Path) {
         let d = crate::prefs::dir_of(p);
-        if d.is_none() { return; }
+        if d.is_none() {
+            return;
+        }
         match kind {
             DlgKind::Open | DlgKind::SaveAs => self.ui.prefs.dir_project = d,
-            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap | DlgKind::ExportDrawing => self.ui.prefs.dir_svg = d,
+            DlgKind::Import | DlgKind::Model | DlgKind::Bitmap | DlgKind::ExportDrawing => {
+                self.ui.prefs.dir_svg = d
+            }
             DlgKind::ExportGcode => self.ui.prefs.dir_gcode = d,
-            DlgKind::MachExport | DlgKind::MachImport | DlgKind::SetupExport | DlgKind::SetupImport => self.ui.prefs.dir_machine = d,
+            DlgKind::MachExport
+            | DlgKind::MachImport
+            | DlgKind::SetupExport
+            | DlgKind::SetupImport => self.ui.prefs.dir_machine = d,
             _ => {}
         }
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::prefs::Win;
-    fn win(x: f32, y: f32, maximized: bool) -> Win { Win { w: 1000.0, h: 600.0, x: Some(x), y: Some(y), maximized } }
+    fn win(x: f32, y: f32, maximized: bool) -> Win {
+        Win {
+            w: 1000.0,
+            h: 600.0,
+            x: Some(x),
+            y: Some(y),
+            maximized,
+        }
+    }
 
     #[test]
     fn a_maximized_window_that_came_up_normal_is_maximized_again() {
         let mut r = WinRestore::new(win(7.0, 8.0, true));
-        assert_eq!(r.step(0.0, false, Some(egui::pos2(25.0, 25.0))), RestoreStep::Wait);
-        assert_eq!(r.step(0.3, false, Some(egui::pos2(25.0, 25.0))),
-            RestoreStep::Ask(vec![ViewportCommand::OuterPosition(egui::pos2(7.0, 8.0)), ViewportCommand::Maximized(true)]));
-        assert_eq!(r.step(0.4, false, None), RestoreStep::Wait, "asked only once");
+        assert_eq!(
+            r.step(0.0, false, Some(egui::pos2(25.0, 25.0))),
+            RestoreStep::Wait
+        );
+        assert_eq!(
+            r.step(0.3, false, Some(egui::pos2(25.0, 25.0))),
+            RestoreStep::Ask(vec![
+                ViewportCommand::OuterPosition(egui::pos2(7.0, 8.0)),
+                ViewportCommand::Maximized(true)
+            ])
+        );
+        assert_eq!(
+            r.step(0.4, false, None),
+            RestoreStep::Wait,
+            "asked only once"
+        );
         assert_eq!(r.step(0.5, true, None), RestoreStep::Done);
     }
 
     #[test]
     fn a_window_the_manager_placed_elsewhere_is_moved_back() {
         let mut r = WinRestore::new(win(6.9, 7.7, false));
-        assert_eq!(r.step(10.0, false, Some(egui::pos2(24.6, 24.6))), RestoreStep::Wait);
-        assert_eq!(r.step(10.3, false, Some(egui::pos2(24.6, 24.6))), RestoreStep::Ask(vec![ViewportCommand::OuterPosition(egui::pos2(6.9, 7.7))]));
-        assert_eq!(r.step(10.4, false, Some(egui::pos2(6.9, 7.7))), RestoreStep::Done);
+        assert_eq!(
+            r.step(10.0, false, Some(egui::pos2(24.6, 24.6))),
+            RestoreStep::Wait
+        );
+        assert_eq!(
+            r.step(10.3, false, Some(egui::pos2(24.6, 24.6))),
+            RestoreStep::Ask(vec![ViewportCommand::OuterPosition(egui::pos2(6.9, 7.7))])
+        );
+        assert_eq!(
+            r.step(10.4, false, Some(egui::pos2(6.9, 7.7))),
+            RestoreStep::Done
+        );
         // moved by the manager after a first frame that was still in the right place
         let mut r = WinRestore::new(win(6.9, 7.7, false));
-        assert_eq!(r.step(0.0, false, Some(egui::pos2(6.9, 7.7))), RestoreStep::Wait);
-        assert_eq!(r.step(0.3, false, Some(egui::pos2(24.6, 24.6))), RestoreStep::Ask(vec![ViewportCommand::OuterPosition(egui::pos2(6.9, 7.7))]));
+        assert_eq!(
+            r.step(0.0, false, Some(egui::pos2(6.9, 7.7))),
+            RestoreStep::Wait
+        );
+        assert_eq!(
+            r.step(0.3, false, Some(egui::pos2(24.6, 24.6))),
+            RestoreStep::Ask(vec![ViewportCommand::OuterPosition(egui::pos2(6.9, 7.7))])
+        );
     }
 
     #[test]
     fn a_window_already_in_place_is_left_alone_and_it_gives_up_in_the_end() {
-        let settled = |w: Win, max: bool, at: egui::Pos2| { let mut r = WinRestore::new(w); r.step(0.0, max, Some(at)); r.step(0.3, max, Some(at)) };
-        assert_eq!(settled(win(100.0, 50.0, false), false, egui::pos2(100.5, 50.0)), RestoreStep::Done);
-        assert_eq!(settled(win(100.0, 50.0, true), true, egui::pos2(0.0, 0.0)), RestoreStep::Done);
+        let settled = |w: Win, max: bool, at: egui::Pos2| {
+            let mut r = WinRestore::new(w);
+            r.step(0.0, max, Some(at));
+            r.step(0.3, max, Some(at))
+        };
+        assert_eq!(
+            settled(win(100.0, 50.0, false), false, egui::pos2(100.5, 50.0)),
+            RestoreStep::Done
+        );
+        assert_eq!(
+            settled(win(100.0, 50.0, true), true, egui::pos2(0.0, 0.0)),
+            RestoreStep::Done
+        );
         // off every screen: the place is not restored, nothing to wait for
-        assert_eq!(settled(win(-5000.0, 50.0, false), false, egui::pos2(30.0, 30.0)), RestoreStep::Done);
+        assert_eq!(
+            settled(win(-5000.0, 50.0, false), false, egui::pos2(30.0, 30.0)),
+            RestoreStep::Done
+        );
         let mut r = WinRestore::new(win(100.0, 50.0, true));
         r.step(0.0, false, None);
         r.step(0.3, false, None);

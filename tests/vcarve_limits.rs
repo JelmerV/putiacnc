@@ -15,16 +15,31 @@ fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
     p.kind = putiacnc_core::opkind::OpKind::VCarve;
     p.depth = 2.0;
     p.flat = Some(2.0);
-    d.ops.push(Operation { name: String::new(), id: 1, p });
-    d.loops.push(shapes::new_rect([10.0, 10.0], [210.0, 210.0], 0.0, 1));
+    d.ops.push(Operation {
+        name: String::new(),
+        id: 1,
+        p,
+    });
+    d.loops
+        .push(shapes::new_rect([10.0, 10.0], [210.0, 210.0], 0.0, 1));
 
     let error = generate(&d, Units::Metric).unwrap_err();
-    assert!(error.contains("Operation 1:") && error.contains("clearing rings"), "{error}");
-    assert!(error.contains("flat clearing tool"), "the error explains how to finish the floor: {error}");
+    assert!(
+        error.contains("Operation 1:") && error.contains("clearing rings"),
+        "{error}"
+    );
+    assert!(
+        error.contains("flat clearing tool"),
+        "the error explains how to finish the floor: {error}"
+    );
 
     // Following the suggested fix must yield a complete floor, including the
     // interior patch that the old truncated ring list left untouched.
-    let mill = d.tools.iter().find(|t| t.shape == "flat" && t.dia < 3.5).unwrap();
+    let mill = d
+        .tools
+        .iter()
+        .find(|t| t.shape == "flat" && t.dia < 3.5)
+        .unwrap();
     d.ops[0].p.tool2 = Some(mill.id.clone());
     let out = generate(&d, Units::Metric).unwrap();
     let moves = replay(&out.lines, &d).moves;
@@ -32,7 +47,10 @@ fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
     let mut sim = Sim::new(&d, 200_000);
     sim.advance(&moves, moves.len());
     for (x, y) in [(110.0, 115.0), (105.0, 110.0), (115.0, 105.0)] {
-        let z = sim.at((x / sim.cell).round() as usize, (y / sim.cell).round() as usize);
+        let z = sim.at(
+            (x / sim.cell).round() as usize,
+            (y / sim.cell).round() as usize,
+        );
         assert!((z + 2.0).abs() < 0.05, "floor at ({x}, {y}): {z}");
     }
 }

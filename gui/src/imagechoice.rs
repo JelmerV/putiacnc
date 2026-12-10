@@ -14,7 +14,11 @@ pub struct ImageChoice {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Pick { Trace, Backdrop, Photo }
+pub enum Pick {
+    Trace,
+    Backdrop,
+    Photo,
+}
 
 pub struct Picture {
     pub name: String,
@@ -23,24 +27,38 @@ pub struct Picture {
 
 impl Picture {
     pub fn from_file(path: &str) -> std::io::Result<Self> {
-        let name = std::path::Path::new(path).file_stem()
-            .map_or_else(|| "picture".into(), |stem| stem.to_string_lossy().into_owned());
-        Ok(Self { name, bytes: std::fs::read(path)? })
+        let name = std::path::Path::new(path).file_stem().map_or_else(
+            || "picture".into(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        Ok(Self {
+            name,
+            bytes: std::fs::read(path)?,
+        })
     }
 }
 
 impl ImageChoice {
-    pub fn is_open(&self) -> bool { self.picture.is_some() }
+    pub fn is_open(&self) -> bool {
+        self.picture.is_some()
+    }
 
     pub fn load(&mut self, picture: Picture) -> Result<(), String> {
         let (w, h, pixels) = Backdrop::preview(&picture.bytes, 640)?;
-        *self = Self { picture: Some(picture), size: (w, h), pixels: Some(pixels), tex: None };
+        *self = Self {
+            picture: Some(picture),
+            size: (w, h),
+            pixels: Some(pixels),
+            tex: None,
+        };
         Ok(())
     }
 }
 
 pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Picture)> {
-    if !pic.is_open() { return None; }
+    if !pic.is_open() {
+        return None;
+    }
     if pic.tex.is_none() {
         if let Some(px) = &pic.pixels {
             let (w, h) = pic.size;

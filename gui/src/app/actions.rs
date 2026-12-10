@@ -12,33 +12,128 @@ use putiacnc_core::workflow::{self, StepOf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActionId {
     // File
-    New, Open, ImportVectors, ImportBitmap, ImportModel, Save, SaveAs, Compare,
-    ExportDrawingSvg, ExportDrawingDxf, ExportSelectionSvg, ExportSelectionDxf,
-    Export, SetupSheet, ToolLibrary, Machines, Recover,
-    ImportMachine, ExportMachine, ImportSetup, ExportSetup, Preferences, Quit,
+    New,
+    Open,
+    ImportVectors,
+    ImportBitmap,
+    ImportModel,
+    Save,
+    SaveAs,
+    Compare,
+    ExportDrawingSvg,
+    ExportDrawingDxf,
+    ExportSelectionSvg,
+    ExportSelectionDxf,
+    Export,
+    SetupSheet,
+    ToolLibrary,
+    Machines,
+    Recover,
+    ImportMachine,
+    ExportMachine,
+    ImportSetup,
+    ExportSetup,
+    Preferences,
+    Quit,
     // Edit
-    Undo, Redo, History, SelectAll, Duplicate, PasteArtwork, Delete, Rename, Group, Ungroup,
-    MakePart, EditPart, MakeUnique, BreakShapes, SkipCut,
+    Undo,
+    Redo,
+    History,
+    SelectAll,
+    Duplicate,
+    PasteArtwork,
+    Delete,
+    Rename,
+    Group,
+    Ungroup,
+    MakePart,
+    EditPart,
+    MakeUnique,
+    BreakShapes,
+    SkipCut,
     // Draw
-    ToolSelect, ToolNode, ToolLine, ToolRect, ToolEllipse, ToolPolygon, ToolPoint, ToolText, ToolTrim, ToolMeasure,
+    ToolSelect,
+    ToolNode,
+    ToolLine,
+    ToolRect,
+    ToolEllipse,
+    ToolPolygon,
+    ToolPoint,
+    ToolText,
+    ToolTrim,
+    ToolMeasure,
     // Modify
-    MirrorX, MirrorY, MirrorCopyX, MirrorCopyY, RotateCcw, RotateCw, RotateAny, Align, Array, Nest, Offset, Corners, Combine, Fingers, Clean,
+    MirrorX,
+    MirrorY,
+    MirrorCopyX,
+    MirrorCopyY,
+    RotateCcw,
+    RotateCw,
+    RotateAny,
+    Align,
+    Array,
+    Nest,
+    Offset,
+    Corners,
+    Combine,
+    Fingers,
+    Clean,
     // Generate
-    GenBox, GenRelief, Surface, SampleNamePlate, SampleBox, SampleRelief, SampleShapedRelief, SampleOval,
+    GenBox,
+    GenRelief,
+    Surface,
+    SampleNamePlate,
+    SampleBox,
+    SampleRelief,
+    SampleShapedRelief,
+    SampleOval,
     // Operations
-    AddPocket, AddProfile, Generate,
+    AddPocket,
+    AddProfile,
+    Generate,
     // View
-    Fit, ShowToolpaths, ShowRapids, ShowBadges, ShowGuides, ShowCutCues, ShowMachineArea, ShowClamps, ShowGrid, ShowRulers, ShowAxes,
-    ShowOpenEnds, ShowLeft, ShowRight, Arrange, Stock,
+    Fit,
+    ShowToolpaths,
+    ShowRapids,
+    ShowBadges,
+    ShowGuides,
+    ShowCutCues,
+    ShowMachineArea,
+    ShowClamps,
+    ShowGrid,
+    ShowRulers,
+    ShowAxes,
+    ShowOpenEnds,
+    ShowLeft,
+    ShowRight,
+    Arrange,
+    Stock,
     // Steps
-    StepDesign, StepOperations, StepExport,
+    StepDesign,
+    StepOperations,
+    StepExport,
     // Help
-    Palette, Tour, SetupAssistant, Shortcuts, Updates, About,
+    Palette,
+    Tour,
+    SetupAssistant,
+    Shortcuts,
+    Updates,
+    About,
 }
 
 /// The menu an action is listed under; the shortcut window groups its keys the same way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group { File, Edit, Draw, Modify, Generate, Operations, View, Steps, Help }
+pub enum Group {
+    File,
+    Edit,
+    Draw,
+    Modify,
+    Generate,
+    Operations,
+    View,
+    Steps,
+    Help,
+}
 
 impl Group {
     /// The heading of the group's keys in the shortcut window.
@@ -59,18 +154,46 @@ impl Group {
 
 /// A key combination (`Ctrl` is `Cmd` on a Mac, as everywhere in the app).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shortcut { pub mods: Modifiers, pub key: Key }
+pub struct Shortcut {
+    pub mods: Modifiers,
+    pub key: Key,
+}
 
-const fn plain(key: Key) -> Shortcut { Shortcut { mods: Modifiers::NONE, key } }
-const fn cmd(key: Key) -> Shortcut { Shortcut { mods: Modifiers::COMMAND, key } }
-const fn cmd_shift(key: Key) -> Shortcut { Shortcut { mods: Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: true }, key } }
+const fn plain(key: Key) -> Shortcut {
+    Shortcut {
+        mods: Modifiers::NONE,
+        key,
+    }
+}
+const fn cmd(key: Key) -> Shortcut {
+    Shortcut {
+        mods: Modifiers::COMMAND,
+        key,
+    }
+}
+const fn cmd_shift(key: Key) -> Shortcut {
+    Shortcut {
+        mods: Modifiers {
+            alt: false,
+            ctrl: false,
+            shift: true,
+            mac_cmd: false,
+            command: true,
+        },
+        key,
+    }
+}
 
 impl Shortcut {
     /// As the menus and the shortcut window write it: "Ctrl+Shift+Z", "Del", "F1".
     pub fn text(self) -> String {
         let mut s = String::new();
-        if self.mods.command { s.push_str("Ctrl+"); }
-        if self.mods.shift { s.push_str("Shift+"); }
+        if self.mods.command {
+            s.push_str("Ctrl+");
+        }
+        if self.mods.shift {
+            s.push_str("Shift+");
+        }
         s.push_str(match self.key {
             Key::Delete => "Del",
             Key::Backspace => "Backspace",
@@ -82,7 +205,9 @@ impl Shortcut {
         s
     }
     /// A plain letter or Delete: off while tabs are placed or points edited (those modes have keys of their own).
-    fn is_plain(self) -> bool { !self.mods.command && !self.mods.alt && !matches!(self.key, Key::F1 | Key::F2) }
+    fn is_plain(self) -> bool {
+        !self.mods.command && !self.mods.alt && !matches!(self.key, Key::F1 | Key::F2)
+    }
 }
 
 /// One user action.
@@ -107,42 +232,82 @@ pub struct Action {
     pub checked: Option<fn(&App) -> bool>,
 }
 
-fn ok(_: &App) -> Option<String> { None }
-fn some(r: Option<&'static str>) -> Option<String> { r.map(|k| tr(k).to_string()) }
+fn ok(_: &App) -> Option<String> {
+    None
+}
+fn some(r: Option<&'static str>) -> Option<String> {
+    r.map(|k| tr(k).to_string())
+}
 fn sel_why(a: &App) -> Option<String> {
     // a placed Part instance counts as something selected too
     let d = a.doc.data();
-    if d.instances.iter().any(|i| a.doc.selection().contains(&i.id)) { return None; }
+    if d.instances
+        .iter()
+        .any(|i| a.doc.selection().contains(&i.id))
+    {
+        return None;
+    }
     some(putiacnc_core::why::selection(d, a.doc.selection()))
 }
-fn inst_why(a: &App) -> Option<String> { some(putiacnc_core::why::instances(a.doc.data(), a.doc.selection())) }
+fn inst_why(a: &App) -> Option<String> {
+    some(putiacnc_core::why::instances(
+        a.doc.data(),
+        a.doc.selection(),
+    ))
+}
 fn free_why(a: &App) -> Option<String> {
-    if a.doc.selection().is_empty() { return Some(tr("Select a shape first").into()); }
+    if a.doc.selection().is_empty() {
+        return Some(tr("Select a shape first").into());
+    }
     a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
 }
-fn editable_why(a: &App) -> Option<String> { some(putiacnc_core::why::editable(a.doc.data(), a.doc.selection())) }
+fn editable_why(a: &App) -> Option<String> {
+    some(putiacnc_core::why::editable(
+        a.doc.data(),
+        a.doc.selection(),
+    ))
+}
 fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
-    some(putiacnc_core::why::toolpath(can, false, a.tp.state.gen_error.as_deref()))
+    some(putiacnc_core::why::toolpath(
+        can,
+        false,
+        a.tp.state.gen_error.as_deref(),
+    ))
 }
 fn drawing_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), None)).then(|| tr("There are no visible contours to export").into())
+    (!drawing_export::can_export(a.doc.data(), None))
+        .then(|| tr("There are no visible contours to export").into())
 }
 fn selection_export_why(a: &App) -> Option<String> {
-    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection()))).then(|| tr("Select a shape first").into())
+    (!drawing_export::can_export(a.doc.data(), Some(a.doc.selection())))
+        .then(|| tr("Select a shape first").into())
 }
 fn sheet_why(a: &App) -> Option<String> {
-    if a.setup_sheet_pending() { return Some(tr("Preparing setup sheet…").into()); }
+    if a.setup_sheet_pending() {
+        return Some(tr("Preparing setup sheet…").into());
+    }
     // The click can start generation before the idle delay in Design.
-    if a.gen_deferred() && !a.doc.data().ops.is_empty() { return None; }
-    some(putiacnc_core::why::toolpath(a.tp.state.output.is_some(), a.gen_stale(), a.tp.state.gen_error.as_deref()))
+    if a.gen_deferred() && !a.doc.data().ops.is_empty() {
+        return None;
+    }
+    some(putiacnc_core::why::toolpath(
+        a.tp.state.output.is_some(),
+        a.gen_stale(),
+        a.tp.state.gen_error.as_deref(),
+    ))
 }
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
     fn add_operation_for_selection(&mut self, kind: putiacnc_core::opkind::OpKind) {
-        if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) { self.ui.note = Some(why.to_string()); return; }
+        if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) {
+            self.ui.note = Some(why.to_string());
+            return;
+        }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| { putiacnc_core::shapes::add_operation(d, &sel, kind); });
+        self.edit(None, |d| {
+            putiacnc_core::shapes::add_operation(d, &sel, kind);
+        });
         self.ui.show_operations();
     }
 }
@@ -263,19 +428,68 @@ pub static ACTIONS: &[Action] = &[
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
     act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
-    toggle!(ShowToolpaths, n_("Toolpaths"), "show hide view toggle", |a| a.canvas.overlays.toolpath),
-    toggle!(ShowRapids, n_("Rapid moves"), "show hide view toggle", |a| a.canvas.overlays.rapids),
-    toggle!(ShowBadges, n_("Operation badges on shapes"), "show hide view toggle", |a| a.canvas.overlays.badges),
+    toggle!(
+        ShowToolpaths,
+        n_("Toolpaths"),
+        "show hide view toggle",
+        |a| a.canvas.overlays.toolpath
+    ),
+    toggle!(
+        ShowRapids,
+        n_("Rapid moves"),
+        "show hide view toggle",
+        |a| a.canvas.overlays.rapids
+    ),
+    toggle!(
+        ShowBadges,
+        n_("Operation badges on shapes"),
+        "show hide view toggle",
+        |a| a.canvas.overlays.badges
+    ),
     act!(ShowGuides, n_("Alignment guides and spacing"), View, Any, keys: [], palette: Some("show hide view toggle snap"), why: ok, run: |a, _| a.ui.prefs.alignment_guides = Some(!a.ui.prefs.alignment_guides.unwrap_or(true)), checked: |a| a.ui.prefs.alignment_guides.unwrap_or(true)),
     act!(ShowCutCues, n_("Cut direction and start markers"), View, Any, keys: [], palette: Some("show hide view toggle arrows"), why: ok, run: |a, _| a.ui.prefs.show_cut_cues = Some(!a.ui.prefs.show_cut_cues.unwrap_or(true)), checked: |a| a.ui.prefs.show_cut_cues.unwrap_or(true)),
-    toggle!(ShowMachineArea, n_("Machine work area"), "show hide view toggle bed", |a| a.canvas.overlays.machine_area),
-    toggle!(ShowClamps, n_("Clamps"), "show hide view toggle hold-down", |a| a.canvas.overlays.clamps),
-    toggle!(ShowGrid, n_("Grid"), "show hide view toggle", |a| a.canvas.snap.grid_on),
-    toggle!(ShowRulers, n_("Rulers"), "show hide view toggle", |a| a.canvas.overlays.rulers),
-    toggle!(ShowAxes, n_("Axes"), "show hide view toggle", |a| a.canvas.overlays.axes),
-    toggle!(ShowOpenEnds, n_("Loose ends of open contours"), "show hide view toggle", |a| a.canvas.overlays.open_ends),
-    toggle!(ShowLeft, n_("Project panel"), "show hide side panel left", |a| a.ui.show_left),
-    toggle!(ShowRight, n_("Operations / Export panel"), "show hide side panel right", |a| a.ui.show_right),
+    toggle!(
+        ShowMachineArea,
+        n_("Machine work area"),
+        "show hide view toggle bed",
+        |a| a.canvas.overlays.machine_area
+    ),
+    toggle!(
+        ShowClamps,
+        n_("Clamps"),
+        "show hide view toggle hold-down",
+        |a| a.canvas.overlays.clamps
+    ),
+    toggle!(ShowGrid, n_("Grid"), "show hide view toggle", |a| a
+        .canvas
+        .snap
+        .grid_on),
+    toggle!(ShowRulers, n_("Rulers"), "show hide view toggle", |a| a
+        .canvas
+        .overlays
+        .rulers),
+    toggle!(ShowAxes, n_("Axes"), "show hide view toggle", |a| a
+        .canvas
+        .overlays
+        .axes),
+    toggle!(
+        ShowOpenEnds,
+        n_("Loose ends of open contours"),
+        "show hide view toggle",
+        |a| a.canvas.overlays.open_ends
+    ),
+    toggle!(
+        ShowLeft,
+        n_("Project panel"),
+        "show hide side panel left",
+        |a| a.ui.show_left
+    ),
+    toggle!(
+        ShowRight,
+        n_("Operations / Export panel"),
+        "show hide side panel right",
+        |a| a.ui.show_right
+    ),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
     act!(Stock, n_("Change stock"), View, Design, keys: [], palette: Some("material size zero thickness project"), why: ok, run: |a, ctx| {
@@ -305,23 +519,39 @@ pub fn action(id: ActionId) -> &'static Action {
 
 /// The label of `a` as the menus and the palette show it, translated: Undo and Redo name the step they take back.
 pub fn label(app: &App, a: &Action) -> String {
-    let step = |undo| app.doc.history().next_label(app.doc.data(), Scope::All, undo);
+    let step = |undo| {
+        app.doc
+            .history()
+            .next_label(app.doc.data(), Scope::All, undo)
+    };
     match a.id {
-        ActionId::Undo => step(true).map_or_else(|| tr("Undo").to_string(), |l| tr_f("Undo {step}", &[("step", &l)])),
-        ActionId::Redo => step(false).map_or_else(|| tr("Redo").to_string(), |l| tr_f("Redo {step}", &[("step", &l)])),
+        ActionId::Undo => step(true).map_or_else(
+            || tr("Undo").to_string(),
+            |l| tr_f("Undo {step}", &[("step", &l)]),
+        ),
+        ActionId::Redo => step(false).map_or_else(
+            || tr("Redo").to_string(),
+            |l| tr_f("Redo {step}", &[("step", &l)]),
+        ),
         _ => tr(a.label).to_string(),
     }
 }
 
 /// The first key of `a`, as the menus show it ("" when it has none).
-pub fn key_text(a: &Action) -> String { a.keys.first().map(|k| k.text()).unwrap_or_default() }
+pub fn key_text(a: &Action) -> String {
+    a.keys.first().map(|k| k.text()).unwrap_or_default()
+}
 
 impl App {
     /// Runs `id`: nothing when it cannot run now; otherwise it switches to the action's step first (`workflow::step_for`).
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         let a = action(id);
-        if (a.why)(self).is_some() { return; }
-        if let Some(step) = workflow::step_for(a.step, self.ui.step) { self.ui.step = step; }
+        if (a.why)(self).is_some() {
+            return;
+        }
+        if let Some(step) = workflow::step_for(a.step, self.ui.step) {
+            self.ui.step = step;
+        }
         (a.run)(self, ctx);
     }
 
@@ -330,16 +560,40 @@ impl App {
     /// Combinations with more modifiers are tried first, since egui's `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
-        if palette.keys.iter().any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key))) { self.run_action(ctx, ActionId::Palette); }
-        if self.ui.commands.open || self.ui.delete_ask.is_some() || self.ui.group_ask.is_some() || self.ui.layer_ask.is_some() || ctx.wants_keyboard_input() || crate::widgets::numeric_escape(ctx) { return; }
+        if palette
+            .keys
+            .iter()
+            .any(|k| ctx.input_mut(|i| i.consume_key(k.mods, k.key)))
+        {
+            self.run_action(ctx, ActionId::Palette);
+        }
+        if self.ui.commands.open
+            || self.ui.delete_ask.is_some()
+            || self.ui.group_ask.is_some()
+            || self.ui.layer_ask.is_some()
+            || ctx.wants_keyboard_input()
+            || crate::widgets::numeric_escape(ctx)
+        {
+            return;
+        }
         let modal = self.canvas.tab_edit.is_some() || self.canvas.node_edit.is_some();
-        let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS.iter().filter(|a| a.id != ActionId::Palette).flat_map(|a| a.keys.iter().map(move |k| (*k, a.id))).collect();
-        keys.sort_by_key(|(k, _)| std::cmp::Reverse(k.mods.command as u8 + k.mods.shift as u8 + k.mods.alt as u8));
+        let mut keys: Vec<(Shortcut, ActionId)> = ACTIONS
+            .iter()
+            .filter(|a| a.id != ActionId::Palette)
+            .flat_map(|a| a.keys.iter().map(move |k| (*k, a.id)))
+            .collect();
+        keys.sort_by_key(|(k, _)| {
+            std::cmp::Reverse(k.mods.command as u8 + k.mods.shift as u8 + k.mods.alt as u8)
+        });
         for (k, id) in keys {
-            if modal && k.is_plain() { continue; }
+            if modal && k.is_plain() {
+                continue;
+            }
             let hit = ctx.input_mut(|i| {
                 // a plain key with Ctrl or Alt held is another shortcut (or none)
-                if k.mods.is_none() && (i.modifiers.command || i.modifiers.alt) { return false; }
+                if k.mods.is_none() && (i.modifiers.command || i.modifiers.alt) {
+                    return false;
+                }
                 i.consume_key(k.mods, k.key)
             });
             if hit {
@@ -353,22 +607,39 @@ impl App {
 impl App {
     /// A menu row for `id`: its label, first key, hover text, and why it is greyed out (a toggle is a check box). True when it
     /// was clicked (the menu is closed and the action run).
-    pub fn menu_item(&mut self, ui: &mut Ui, id: ActionId) -> bool { self.menu_row(ui, id, false) }
+    pub fn menu_item(&mut self, ui: &mut Ui, id: ActionId) -> bool {
+        self.menu_row(ui, id, false)
+    }
 
     /// Like [`App::menu_item`], with the action's short label (inside a submenu that names it).
-    pub fn menu_item_short(&mut self, ui: &mut Ui, id: ActionId) -> bool { self.menu_row(ui, id, true) }
+    pub fn menu_item_short(&mut self, ui: &mut Ui, id: ActionId) -> bool {
+        self.menu_row(ui, id, true)
+    }
 
     fn menu_row(&mut self, ui: &mut Ui, id: ActionId, short: bool) -> bool {
         let a = action(id);
-        let text = match (short, a.short) { (true, Some(s)) => tr(s).to_string(), _ => label(self, a) };
+        let text = match (short, a.short) {
+            (true, Some(s)) => tr(s).to_string(),
+            _ => label(self, a),
+        };
         if let Some(checked) = a.checked {
             let mut on = checked(self);
-            if crate::widgets::check(ui, &mut on, &text).changed() { (a.run)(self, ui.ctx()); }
+            if crate::widgets::check(ui, &mut on, &text).changed() {
+                (a.run)(self, ui.ctx());
+            }
             return false;
         }
         let why = (a.why)(self);
-        let r = ui.add_enabled(why.is_none(), egui::Button::new(text).shortcut_text(key_text(a))).on_disabled_hover_text(why.unwrap_or_default());
-        let r = match a.tip { Some(t) => r.on_hover_text(tr(t)), None => r };
+        let r = ui
+            .add_enabled(
+                why.is_none(),
+                egui::Button::new(text).shortcut_text(key_text(a)),
+            )
+            .on_disabled_hover_text(why.unwrap_or_default());
+        let r = match a.tip {
+            Some(t) => r.on_hover_text(tr(t)),
+            None => r,
+        };
         if r.clicked() {
             ui.close_menu();
             let ctx = ui.ctx().clone();
@@ -385,20 +656,44 @@ impl App {
         let why = (a.why)(self);
         let k = key_text(a);
         let what = a.tip.map_or_else(|| label(self, a), |t| tr(t).to_string());
-        let tip = if k.is_empty() { what } else { format!("{what} ({k})") };
-        let r = ui.add_enabled(why.is_none(), button).on_disabled_hover_text(why.unwrap_or_default()).on_hover_text(tip);
-        if r.clicked() { let ctx = ui.ctx().clone(); self.run_action(&ctx, id); return true; }
+        let tip = if k.is_empty() {
+            what
+        } else {
+            format!("{what} ({k})")
+        };
+        let r = ui
+            .add_enabled(why.is_none(), button)
+            .on_disabled_hover_text(why.unwrap_or_default())
+            .on_hover_text(tip);
+        if r.clicked() {
+            let ctx = ui.ctx().clone();
+            self.run_action(&ctx, id);
+            return true;
+        }
         false
     }
 
     /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)").
-    pub fn action_icon_button(&mut self, ui: &mut Ui, id: ActionId, icon: crate::icons::Icon) -> bool {
+    pub fn action_icon_button(
+        &mut self,
+        ui: &mut Ui,
+        id: ActionId,
+        icon: crate::icons::Icon,
+    ) -> bool {
         let a = action(id);
         let why = (a.why)(self);
         let k = key_text(a);
-        let tip = if k.is_empty() { label(self, a) } else { format!("{} ({k})", label(self, a)) };
+        let tip = if k.is_empty() {
+            label(self, a)
+        } else {
+            format!("{} ({k})", label(self, a))
+        };
         let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
-        if r.clicked() && why.is_none() { let ctx = ui.ctx().clone(); self.run_action(&ctx, id); return true; }
+        if r.clicked() && why.is_none() {
+            let ctx = ui.ctx().clone();
+            self.run_action(&ctx, id);
+            return true;
+        }
         false
     }
 }
@@ -409,7 +704,9 @@ mod tests {
 
     #[test]
     fn the_list_is_in_the_order_of_its_ids() {
-        for (i, a) in ACTIONS.iter().enumerate() { assert_eq!(a.id as usize, i, "{:?} is out of place", a.id); }
+        for (i, a) in ACTIONS.iter().enumerate() {
+            assert_eq!(a.id as usize, i, "{:?} is out of place", a.id);
+        }
         assert_eq!(ACTIONS.last().map(|a| a.id), Some(ActionId::About));
     }
 
@@ -418,7 +715,9 @@ mod tests {
         let mut seen: std::collections::BTreeMap<String, ActionId> = Default::default();
         for a in ACTIONS {
             for k in a.keys {
-                if let Some(other) = seen.insert(k.text(), a.id) { panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id); }
+                if let Some(other) = seen.insert(k.text(), a.id) {
+                    panic!("{} is the key of both {other:?} and {:?}", k.text(), a.id);
+                }
             }
         }
         // the steps are on Ctrl+1/2/3, Make Part on Ctrl+Shift+P
@@ -430,9 +729,19 @@ mod tests {
     #[test]
     fn every_label_and_tip_is_a_translation_key() {
         let src = include_str!("actions.rs");
-        let keys: std::collections::BTreeSet<String> = putiacnc_core::i18n_tools::scan_source(src, "actions.rs").into_iter().map(|f| f.key).collect();
+        let keys: std::collections::BTreeSet<String> =
+            putiacnc_core::i18n_tools::scan_source(src, "actions.rs")
+                .into_iter()
+                .map(|f| f.key)
+                .collect();
         for a in ACTIONS {
-            for t in [Some(a.label), a.short, a.tip].into_iter().flatten() { assert!(keys.contains(t), "{t:?} of {:?} is not marked with n_()", a.id); }
+            for t in [Some(a.label), a.short, a.tip].into_iter().flatten() {
+                assert!(
+                    keys.contains(t),
+                    "{t:?} of {:?} is not marked with n_()",
+                    a.id
+                );
+            }
         }
     }
 
@@ -445,7 +754,11 @@ mod tests {
         assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
         a.ui.step = Step::Export;
         a.run_action(&ctx, ActionId::MirrorX); // nothing selected
-        assert_eq!(a.ui.step, Step::Export, "a disabled action does not switch step");
+        assert_eq!(
+            a.ui.step,
+            Step::Export,
+            "a disabled action does not switch step"
+        );
         a.run_action(&ctx, ActionId::Fit);
         assert_eq!(a.ui.step, Step::Export, "Any does not switch");
         a.run_action(&ctx, ActionId::StepOperations);
@@ -457,7 +770,17 @@ mod tests {
         let ctx = egui::Context::default();
         let mut a = App::new(None);
         let press = |a: &mut App, key: Key, mods: Modifiers| {
-            let input = egui::RawInput { events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods }], modifiers: mods, ..Default::default() };
+            let input = egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: mods,
+                }],
+                modifiers: mods,
+                ..Default::default()
+            };
             let _ = ctx.run(input, |ctx| a.action_keyboard(ctx));
         };
         press(&mut a, Key::Num3, Modifiers::COMMAND);
@@ -466,7 +789,11 @@ mod tests {
         assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
         a.canvas.tab_edit = Some(1);
         press(&mut a, Key::E, Modifiers::NONE);
-        assert_eq!(a.canvas.mode, Mode::Rect, "letters are off while tabs are placed");
+        assert_eq!(
+            a.canvas.mode,
+            Mode::Rect,
+            "letters are off while tabs are placed"
+        );
         press(&mut a, Key::Num2, Modifiers::COMMAND);
         assert_eq!(a.ui.step, Step::Operations, "Ctrl keys still work");
         a.canvas.tab_edit = None;

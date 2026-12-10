@@ -8,11 +8,18 @@
 //! from `moves`, which is checked here too, so that neutral module stays free of both.
 
 /// The files that read the text on their own, and the neutral module they build on.
-const READERS: [&str; 4] = ["src/verify.rs", "src/replay.rs", "src/crosscheck.rs", "src/moves.rs"];
+const READERS: [&str; 4] = [
+    "src/verify.rs",
+    "src/replay.rs",
+    "src/crosscheck.rs",
+    "src/moves.rs",
+];
 /// The modules they must not reach.
 const FORBIDDEN: [&str; 2] = ["toolpath", "post"];
 
-fn ident(c: char) -> bool { c.is_alphanumeric() || c == '_' }
+fn ident(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
 
 /// `src` with its comments and the insides of its string and character literals turned into spaces, line breaks kept (so lines keep
 /// their numbers), so that a path written in prose or in a message is not taken for code.
@@ -24,30 +31,54 @@ fn code_only(src: &str) -> String {
     while i < c.len() {
         let next = c.get(i + 1).copied();
         if c[i] == '/' && next == Some('/') {
-            while i < c.len() && c[i] != '\n' { blank(&mut out, c[i]); i += 1; }
+            while i < c.len() && c[i] != '\n' {
+                blank(&mut out, c[i]);
+                i += 1;
+            }
             continue;
         }
         if c[i] == '/' && next == Some('*') {
             let mut depth = 0;
             while i < c.len() {
                 let two = (c[i], c.get(i + 1).copied());
-                if two == ('/', Some('*')) { depth += 1; out.push_str("  "); i += 2; continue; }
-                if two == ('*', Some('/')) { depth -= 1; out.push_str("  "); i += 2; if depth == 0 { break; } continue; }
+                if two == ('/', Some('*')) {
+                    depth += 1;
+                    out.push_str("  ");
+                    i += 2;
+                    continue;
+                }
+                if two == ('*', Some('/')) {
+                    depth -= 1;
+                    out.push_str("  ");
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                    continue;
+                }
                 blank(&mut out, c[i]);
                 i += 1;
             }
             continue;
         }
         // a raw string: r"…", r#"…"#, br"…"
-        let starts_word = i == 0 || !ident(c[i - 1]) || (c[i - 1] == 'b' && (i < 2 || !ident(c[i - 2])));
+        let starts_word =
+            i == 0 || !ident(c[i - 1]) || (c[i - 1] == 'b' && (i < 2 || !ident(c[i - 2])));
         if c[i] == 'r' && starts_word {
             let mut j = i + 1;
-            while c.get(j) == Some(&'#') { j += 1; }
+            while c.get(j) == Some(&'#') {
+                j += 1;
+            }
             if c.get(j) == Some(&'"') {
                 let hashes = j - i - 1;
                 out.extend(&c[i..=j]);
                 j += 1;
-                while j < c.len() && !(c[j] == '"' && (1..=hashes).all(|k| c.get(j + k) == Some(&'#'))) { blank(&mut out, c[j]); j += 1; }
+                while j < c.len()
+                    && !(c[j] == '"' && (1..=hashes).all(|k| c.get(j + k) == Some(&'#')))
+                {
+                    blank(&mut out, c[j]);
+                    j += 1;
+                }
                 out.extend(c.iter().skip(j).take(1 + hashes));
                 i = j + 1 + hashes;
                 continue;
@@ -57,18 +88,33 @@ fn code_only(src: &str) -> String {
             out.push('"');
             i += 1;
             while i < c.len() && c[i] != '"' {
-                if c[i] == '\\' { blank(&mut out, c[i]); i += 1; }
-                if i < c.len() { blank(&mut out, c[i]); i += 1; }
+                if c[i] == '\\' {
+                    blank(&mut out, c[i]);
+                    i += 1;
+                }
+                if i < c.len() {
+                    blank(&mut out, c[i]);
+                    i += 1;
+                }
             }
-            if i < c.len() { out.push('"'); i += 1; }
+            if i < c.len() {
+                out.push('"');
+                i += 1;
+            }
             continue;
         }
         if c[i] == '\'' {
             // a character literal ('x', '"', '\n', '\'', '\u{2033}'); a lifetime ('a) has no closing quote after its first character
-            let end = if next == Some('\\') { (i + 3..c.len()).find(|&j| c[j] == '\'') } else { Some(i + 2).filter(|&j| c.get(j) == Some(&'\'')) };
+            let end = if next == Some('\\') {
+                (i + 3..c.len()).find(|&j| c[j] == '\'')
+            } else {
+                Some(i + 2).filter(|&j| c.get(j) == Some(&'\''))
+            };
             if let Some(end) = end {
                 out.push('\'');
-                for &ch in &c[i + 1..end] { blank(&mut out, ch); }
+                for &ch in &c[i + 1..end] {
+                    blank(&mut out, ch);
+                }
                 out.push('\'');
                 i = end + 1;
                 continue;
@@ -88,13 +134,24 @@ fn group_items(code: &str, open: usize) -> Vec<(usize, String)> {
         let s = &code[from..to];
         let lead = s.len() - s.trim_start().len();
         let name: String = s.trim_start().chars().take_while(|&c| ident(c)).collect();
-        if !name.is_empty() { items.push((from + lead, name)); }
+        if !name.is_empty() {
+            items.push((from + lead, name));
+        }
     };
     for (k, &ch) in b.iter().enumerate().skip(open) {
         match ch {
             b'{' => depth += 1,
-            b'}' => { depth -= 1; if depth == 0 { first(start, k, &mut items); break; } }
-            b',' if depth == 1 => { first(start, k, &mut items); start = k + 1; }
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    first(start, k, &mut items);
+                    break;
+                }
+            }
+            b',' if depth == 1 => {
+                first(start, k, &mut items);
+                start = k + 1;
+            }
             _ => {}
         }
     }
@@ -109,17 +166,29 @@ fn crate_paths(code: &str, names: &[String]) -> Vec<(usize, String)> {
     while let Some(k) = code[from..].find("crate") {
         let pos = from + k;
         from = pos + 5;
-        if code[..pos].chars().next_back().is_some_and(ident) || code[pos + 5..].chars().next().is_some_and(ident) { continue; }
+        if code[..pos].chars().next_back().is_some_and(ident)
+            || code[pos + 5..].chars().next().is_some_and(ident)
+        {
+            continue;
+        }
         let rest = &code[pos + 5..];
         let after = rest.trim_start();
-        let Some(after) = after.strip_prefix("::") else { continue };
+        let Some(after) = after.strip_prefix("::") else {
+            continue;
+        };
         let lead = after.len() - after.trim_start().len();
         let at = code.len() - after.len() + lead;
         if code[at..].starts_with('{') {
-            out.extend(group_items(code, at).into_iter().filter(|(_, n)| names.contains(n)));
+            out.extend(
+                group_items(code, at)
+                    .into_iter()
+                    .filter(|(_, n)| names.contains(n)),
+            );
         } else {
             let name: String = code[at..].chars().take_while(|&c| ident(c)).collect();
-            if names.contains(&name) { out.push((at, name)); }
+            if names.contains(&name) {
+                out.push((at, name));
+            }
         }
     }
     out
@@ -140,14 +209,35 @@ fn root_reexports(lib_rs: &str) -> Vec<String> {
                     for item in code[at + 1..end].split(',') {
                         // `a::b as c` is reached as `c`, `a::b` as `b`
                         let item = item.trim();
-                        let name = item.rsplit(" as ").next().unwrap_or(item).rsplit("::").next().unwrap_or("").trim();
-                        if !name.is_empty() && name != "self" && name != "*" { names.push(name.to_string()); }
+                        let name = item
+                            .rsplit(" as ")
+                            .next()
+                            .unwrap_or(item)
+                            .rsplit("::")
+                            .next()
+                            .unwrap_or("")
+                            .trim();
+                        if !name.is_empty() && name != "self" && name != "*" {
+                            names.push(name.to_string());
+                        }
                     }
                 } else {
-                    let item: String = code[at..].chars().take_while(|&c| ident(c) || c == ':' || c == ' ').collect();
+                    let item: String = code[at..]
+                        .chars()
+                        .take_while(|&c| ident(c) || c == ':' || c == ' ')
+                        .collect();
                     let item = item.split(';').next().unwrap_or("").trim();
-                    let name = item.rsplit(" as ").next().unwrap_or(item).rsplit("::").next().unwrap_or("").trim();
-                    if !name.is_empty() { names.push(name.to_string()); }
+                    let name = item
+                        .rsplit(" as ")
+                        .next()
+                        .unwrap_or(item)
+                        .rsplit("::")
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    if !name.is_empty() {
+                        names.push(name.to_string());
+                    }
                 }
             }
         }
@@ -158,26 +248,44 @@ fn root_reexports(lib_rs: &str) -> Vec<String> {
 /// Every place in `src` that reaches one of `FORBIDDEN` (or one of `reexports`): (line number, the line as written).
 fn violations(src: &str, reexports: &[String]) -> Vec<(usize, String)> {
     let code = code_only(src);
-    let names: Vec<String> = FORBIDDEN.iter().map(|s| s.to_string()).chain(reexports.iter().cloned()).collect();
+    let names: Vec<String> = FORBIDDEN
+        .iter()
+        .map(|s| s.to_string())
+        .chain(reexports.iter().cloned())
+        .collect();
     let lines: Vec<&str> = src.lines().collect();
-    let mut out: Vec<(usize, String)> = crate_paths(&code, &names).into_iter().map(|(pos, _)| {
-        let n = code[..pos].matches('\n').count();
-        (n + 1, lines.get(n).map_or(String::new(), |l| l.trim().to_string()))
-    }).collect();
+    let mut out: Vec<(usize, String)> = crate_paths(&code, &names)
+        .into_iter()
+        .map(|(pos, _)| {
+            let n = code[..pos].matches('\n').count();
+            (
+                n + 1,
+                lines.get(n).map_or(String::new(), |l| l.trim().to_string()),
+            )
+        })
+        .collect();
     out.dedup();
     out
 }
 
-fn root() -> std::path::PathBuf { std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")) }
+fn root() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
 
 #[test]
 fn the_readers_reach_neither_the_generator_nor_the_posts() {
     let reexports = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
     let mut bad = Vec::new();
     for file in READERS {
-        let src = std::fs::read_to_string(root().join(file)).unwrap_or_else(|e| panic!("{file}: {e} (renamed? update READERS)"));
-        assert!(src.contains("fn ") || src.contains("struct "), "{file} holds no code: is READERS out of date?");
-        for (line, text) in violations(&src, &reexports) { bad.push(format!("{file}:{line}: {text}")); }
+        let src = std::fs::read_to_string(root().join(file))
+            .unwrap_or_else(|e| panic!("{file}: {e} (renamed? update READERS)"));
+        assert!(
+            src.contains("fn ") || src.contains("struct "),
+            "{file} holds no code: is READERS out of date?"
+        );
+        for (line, text) in violations(&src, &reexports) {
+            bad.push(format!("{file}:{line}: {text}"));
+        }
     }
     assert!(bad.is_empty(),
         "these read the G-code text on their own and must share no code with `toolpath` or the posts (ARCHITECTURE.md, the independence \
@@ -187,18 +295,42 @@ fn the_readers_reach_neither_the_generator_nor_the_posts() {
 #[test]
 fn the_lint_finds_a_path_into_the_generator_or_a_post() {
     let none: Vec<String> = Vec::new();
-    let lines = |src: &str| violations(src, &none).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+    let lines = |src: &str| {
+        violations(src, &none)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
+    };
     // the import this test was written for
     assert_eq!(violations("use crate::model::ProjectData;\nuse crate::toolpath::{stop_message, tool_label, zero_offsets, Move};\n", &none),
         vec![(2, "use crate::toolpath::{stop_message, tool_label, zero_offsets, Move};".to_string())]);
     assert_eq!(lines("use crate::post::text::comment_text;"), [1]);
     assert_eq!(lines("use crate::toolpath as tp;"), [1]);
     assert_eq!(lines("use crate::toolpath;"), [1]);
-    assert_eq!(lines("fn f() {\n    let n = crate::toolpath::num(1.0);\n}"), [2], "a path written out in the code");
-    assert_eq!(lines("fn f() { let c = crate :: post :: caps(); }"), [1], "spaces around ::");
-    assert_eq!(lines("use crate::{model::Stock, toolpath::Move};"), [1], "an item of a group");
-    assert_eq!(lines("use crate::{\n    model::{Machine, Stock},\n    post,\n};"), [3], "the line of the item in a group over several lines");
-    assert_eq!(lines("use crate::toolpath::Move;\nfn f() { crate::post::x(); }"), [1, 2]);
+    assert_eq!(
+        lines("fn f() {\n    let n = crate::toolpath::num(1.0);\n}"),
+        [2],
+        "a path written out in the code"
+    );
+    assert_eq!(
+        lines("fn f() { let c = crate :: post :: caps(); }"),
+        [1],
+        "spaces around ::"
+    );
+    assert_eq!(
+        lines("use crate::{model::Stock, toolpath::Move};"),
+        [1],
+        "an item of a group"
+    );
+    assert_eq!(
+        lines("use crate::{\n    model::{Machine, Stock},\n    post,\n};"),
+        [3],
+        "the line of the item in a group over several lines"
+    );
+    assert_eq!(
+        lines("use crate::toolpath::Move;\nfn f() { crate::post::x(); }"),
+        [1, 2]
+    );
 }
 
 #[test]
@@ -220,7 +352,14 @@ fn the_lint_passes_what_is_not_a_path_into_them() {
         assert!(violations(ok, &names).is_empty(), "{ok:?}: {:?}", violations(ok, &names));
     }
     // a string's quote inside a character literal does not hide the code after it
-    assert_eq!(violations("fn f(c: char) -> bool { c == '\"' }\nuse crate::post::A;", &names).len(), 1);
+    assert_eq!(
+        violations(
+            "fn f(c: char) -> bool { c == '\"' }\nuse crate::post::A;",
+            &names
+        )
+        .len(),
+        1
+    );
 }
 
 #[test]
@@ -231,16 +370,25 @@ fn the_names_the_root_re_exports_from_them_count_as_paths_into_them() {
     assert_eq!(violations("use crate::Output;\nfn f() { crate::generate(&d, u); }\nuse crate::{Units, Dialect};\nuse crate::Units;", &names).len(), 3);
     // and the real crate root re-exports the generator's entry points
     let real = root_reexports(&std::fs::read_to_string(root().join("src/lib.rs")).unwrap());
-    assert!(real.iter().any(|n| n == "generate") && real.iter().any(|n| n == "Output"), "{real:?}");
+    assert!(
+        real.iter().any(|n| n == "generate") && real.iter().any(|n| n == "Output"),
+        "{real:?}"
+    );
 }
 
 /// The source files below `dir` (a file or a folder), recursively.
 fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    if dir.is_file() { return vec![dir.to_path_buf()]; }
+    if dir.is_file() {
+        return vec![dir.to_path_buf()];
+    }
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let p = e.unwrap().path();
-        if p.is_dir() { out.extend(rust_files(&p)); } else if p.extension().is_some_and(|x| x == "rs") { out.push(p); }
+        if p.is_dir() {
+            out.extend(rust_files(&p));
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
     }
     out
 }
@@ -249,10 +397,21 @@ fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// see plain shapes and never the Part, instance or array records, so a Part cuts exactly as its shapes would.
 #[test]
 fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
-    let names: Vec<String> = ["parts", "arrays", "expand"].iter().map(|s| s.to_string()).collect();
+    let names: Vec<String> = ["parts", "arrays", "expand"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     let mut bad = Vec::new();
     let mut n = 0;
-    for dir in ["src/toolpath/strategy", "src/toolpath/dressup", "src/post", "src/verify.rs", "src/replay.rs", "src/crosscheck.rs", "src/moves.rs"] {
+    for dir in [
+        "src/toolpath/strategy",
+        "src/toolpath/dressup",
+        "src/post",
+        "src/verify.rs",
+        "src/replay.rs",
+        "src/crosscheck.rs",
+        "src/moves.rs",
+    ] {
         for f in rust_files(&root().join(dir)) {
             n += 1;
             let src = std::fs::read_to_string(&f).unwrap();
@@ -260,11 +419,23 @@ fn the_strategies_posts_and_readers_never_see_parts_or_arrays() {
             let lines: Vec<&str> = src.lines().collect();
             for (pos, _) in crate_paths(&code, &names) {
                 let k = code[..pos].matches('\n').count();
-                bad.push(format!("{}:{}: {}", f.strip_prefix(root()).unwrap().display(), k + 1, lines.get(k).map_or("", |l| l.trim())));
+                bad.push(format!(
+                    "{}:{}: {}",
+                    f.strip_prefix(root()).unwrap().display(),
+                    k + 1,
+                    lines.get(k).map_or("", |l| l.trim())
+                ));
             }
         }
     }
     assert!(n > 10, "only {n} files read: are the folders renamed?");
     assert!(bad.is_empty(), "these must work on the expanded project and never read parts, arrays or the expansion:\n{}", bad.join("\n"));
-    assert_eq!(crate_paths(&code_only("use crate::{model::Loop, expand};\nfn f() { crate::parts::to_world(); }"), &names).len(), 2);
+    assert_eq!(
+        crate_paths(
+            &code_only("use crate::{model::Loop, expand};\nfn f() { crate::parts::to_world(); }"),
+            &names
+        )
+        .len(),
+        2
+    );
 }

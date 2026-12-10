@@ -1,7 +1,7 @@
 //! The export window: how to split the program into files, and the files that will be written, with their times.
-use putiacnc_core::i18n::{n_, tr, tr_f};
 use crate::app::{fmt_time, App};
 use eframe::egui;
+use putiacnc_core::i18n::{n_, tr, tr_f};
 use putiacnc_core::split::{self, Split};
 
 const OPTIONS: [(Split, &str, &str); 3] = [
@@ -12,15 +12,31 @@ const OPTIONS: [(Split, &str, &str); 3] = [
 
 /// The file extension of the project's post ("nc" for the built-ins).
 pub fn post_extension(app: &App) -> String {
-    putiacnc_core::post::for_machine(&app.doc.data().machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into())
+    putiacnc_core::post::for_machine(&app.doc.data().machine_or_default())
+        .map(|p| p.extension().to_string())
+        .unwrap_or_else(|_| "nc".into())
 }
 
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output and split.
-pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
+pub fn post_info(
+    ctx: &egui::Context,
+    app: &App,
+    split: bool,
+) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
     let stale = app.gen_stale();
-    let key = egui::Id::new(("export_post_info", app.tp.state.out_ver, split, stale, app.doc.data().machine.as_ref().map(|m| m.post_props.len())));
-    if let Some(v) = ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key)) { return v; }
+    let key = egui::Id::new((
+        "export_post_info",
+        app.tp.state.out_ver,
+        split,
+        stale,
+        app.doc.data().machine.as_ref().map(|m| m.post_props.len()),
+    ));
+    if let Some(v) =
+        ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key))
+    {
+        return v;
+    }
     let mut outs = Vec::new();
     if !stale {
         outs.extend(app.tp.state.output.as_deref());
@@ -32,20 +48,48 @@ pub fn post_info(ctx: &egui::Context, app: &App, split: bool) -> Result<putiacnc
 }
 
 /// The names and times of the files a split would write for `name` (the project name), without generating anything.
-pub fn file_list(doc: &crate::app::Document, tp: &mut crate::app::Toolpaths, mode: Split, name: &str) -> Vec<(String, f64)> {
-    let ext = putiacnc_core::post::for_machine(&doc.data().machine_or_default()).map(|p| p.extension().to_string()).unwrap_or_else(|_| "nc".into());
+pub fn file_list(
+    doc: &crate::app::Document,
+    tp: &mut crate::app::Toolpaths,
+    mode: Split,
+    name: &str,
+) -> Vec<(String, f64)> {
+    let ext = putiacnc_core::post::for_machine(&doc.data().machine_or_default())
+        .map(|p| p.extension().to_string())
+        .unwrap_or_else(|_| "nc".into());
     let times = crate::timeui::total_timing(tp, doc);
-    let t = |ops: &[usize]| times.as_ref().map_or(0.0, |t| ops.iter().filter_map(|&i| t.ops.get(i)).map(|o| o.total()).sum());
+    let t = |ops: &[usize]| {
+        times.as_ref().map_or(0.0, |t| {
+            ops.iter()
+                .filter_map(|&i| t.ops.get(i))
+                .map(|o| o.total())
+                .sum()
+        })
+    };
     let mut v: Vec<(String, f64)> = vec![];
     if mode == Split::One {
-        v.push((format!("{name}.{ext}"), times.as_ref().map_or(0.0, |t| t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits)));
+        v.push((
+            format!("{name}.{ext}"),
+            times.as_ref().map_or(0.0, |t| {
+                t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits
+            }),
+        ));
     } else {
-        for (ops, suffix, _) in split::plan(doc.data(), mode) { v.push((format!("{name}{suffix}.{ext}"), t(&ops))); }
+        for (ops, suffix, _) in split::plan(doc.data(), mode) {
+            v.push((format!("{name}{suffix}.{ext}"), t(&ops)));
+        }
     }
     for pp in &tp.state.pieces {
         let own = pp.output.timing(doc.data().ops.len());
-        let suffix = if tp.state.pieces.len() == 1 { "-plug".to_string() } else { format!("-plug-{}", pp.job.op_index + 1) };
-        v.push((format!("{name}{suffix}.{ext}"), own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits));
+        let suffix = if tp.state.pieces.len() == 1 {
+            "-plug".to_string()
+        } else {
+            format!("-plug-{}", pp.job.op_index + 1)
+        };
+        v.push((
+            format!("{name}{suffix}.{ext}"),
+            own.ops.iter().map(|o| o.total()).sum::<f64>() + own.waits,
+        ));
     }
     v
 }
@@ -55,15 +99,27 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
     const TIP: &str = n_("The work coordinate system the program runs in: the one where you set the zero on the machine (G54 is the first, G55 the second, and so on). The G-code starts with it, so a job whose zero is in G55 cannot run in G54 by mistake. PutiaCNC does not set the zero: do that on the machine or in your sender (for G55, `G10 L20 P2 X0 Y0 Z0` at the point the stock's zero corner sits).");
     // a controller with one fixed system (Marlin) has nothing to choose
     let (n, cur) = (doc.data().wcs_count(), doc.data().wcs_name());
-    if n <= 1 { return false; }
+    if n <= 1 {
+        return false;
+    }
     let mut pick: Option<usize> = None;
     ui.horizontal(|ui| {
         let label = ui.add(egui::Label::new(tr("Work coordinates")).sense(egui::Sense::hover()));
         crate::widgets::wait_for_field(ui.ctx(), &label, tr("Work coordinates"));
-        let r = egui::ComboBox::from_id_source("wcs_pick").width(70.0).selected_text(cur).show_ui(ui, |ui| {
-            for (i, name) in putiacnc_core::model::WCS.iter().enumerate().take(n) { if ui.selectable_label(*name == cur, *name).clicked() { pick = Some(i); } }
-        });
-        { use crate::widgets::Tip; r.response.tip(tr(TIP)); }
+        let r = egui::ComboBox::from_id_source("wcs_pick")
+            .width(70.0)
+            .selected_text(cur)
+            .show_ui(ui, |ui| {
+                for (i, name) in putiacnc_core::model::WCS.iter().enumerate().take(n) {
+                    if ui.selectable_label(*name == cur, *name).clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
+        {
+            use crate::widgets::Tip;
+            r.response.tip(tr(TIP));
+        }
     });
     if let Some(i) = pick.filter(|&i| i != doc.data().job.wcs as usize) {
         return doc.edit(None, |d| d.job.wcs = i as u8).1.any();
@@ -72,8 +128,8 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
 }
 
 /// Review the current project and generated result without changing export acknowledgements.
-fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpaths)->bool{
-    let mut fix=false;
+fn review(ui: &mut egui::Ui, doc: &crate::app::Document, tp: &mut crate::app::Toolpaths) -> bool {
+    let mut fix = false;
     egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
         egui::ScrollArea::vertical().id_source("export_review").max_height(220.0).show(ui,|ui|{
             let d=doc.data();let s=&d.stock;
@@ -94,13 +150,18 @@ fn review(ui:&mut egui::Ui,doc:&crate::app::Document,tp:&mut crate::app::Toolpat
             else if tp.state.checks.is_empty(){ui.weak(tr("No unresolved toolpath warnings"));}
             else{ui.label(tr_f("Unresolved warnings: {n}",&[("n",&tp.state.checks.len())]));for f in tp.state.checks.findings(){ui.label(&f.msg);}if ui.button(tr("Review warnings…")).clicked(){fix=true;}}
         });
-    });fix
+    });
+    fix
 }
 
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written
-    if app.tp.export.export_job.is_some() { app.poll_export(); }
-    if !app.ui.win.export { return; }
+    if app.tp.export.export_job.is_some() {
+        app.poll_export();
+    }
+    if !app.ui.win.export {
+        return;
+    }
     let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
     egui::Window::new("Export G-code").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -190,8 +251,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         app.tp.export.export_snap = app.capture_export_snapshot();
         app.ui.win.export = false;
         app.choose_export_file();
+    } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.ui.win.export = false;
     }
-    else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { app.ui.win.export = false; }
 }
 
 #[cfg(test)]
@@ -200,7 +262,10 @@ mod tests {
 
     fn app(file: &str) -> App {
         let mut a = App::new(None);
-        a.open(&format!("{}/../tests/data/{file}", env!("CARGO_MANIFEST_DIR")));
+        a.open(&format!(
+            "{}/../tests/data/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        ));
         a.start_generation();
         a.finish_generation();
         assert!(a.tp.state.output.is_some(), "{:?}", a.ui.error);
@@ -210,9 +275,15 @@ mod tests {
     #[test]
     fn every_project_opens_the_review_before_choosing_a_file() {
         let mut a = app("outside_holes.project.json");
-        a.tp.state.checks.clear();a.tp.state.checks_ver=a.tp.state.out_ver;a.export_gcode_dialog();assert!(a.ui.win.export);
+        a.tp.state.checks.clear();
+        a.tp.state.checks_ver = a.tp.state.out_ver;
+        a.export_gcode_dialog();
+        assert!(a.ui.win.export);
         let n = a.doc.data().ops.len();
-        if n == 1 { assert!(!a.can_split()); a.ui.win.export = false; }
+        if n == 1 {
+            assert!(!a.can_split());
+            a.ui.win.export = false;
+        }
         // two operations on the same tool: still two files in the per-operation mode
         let a2 = app("two_ops_toolchange.project.json");
         assert!(a2.can_split());
@@ -226,9 +297,16 @@ mod tests {
         assert_eq!(one[0].0, "job.nc");
         let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "job");
         assert_eq!(per.len(), 3, "{per:?}");
-        assert!(per[0].0.starts_with("job-1-") && per[0].0.ends_with(".nc"), "{per:?}");
+        assert!(
+            per[0].0.starts_with("job-1-") && per[0].0.ends_with(".nc"),
+            "{per:?}"
+        );
         let sum: f64 = per.iter().map(|f| f.1).sum();
-        assert!((sum - one[0].1).abs() < 0.05 * one[0].1.max(1.0), "{sum} vs {}", one[0].1);
+        assert!(
+            (sum - one[0].1).abs() < 0.05 * one[0].1.max(1.0),
+            "{sum} vs {}",
+            one[0].1
+        );
         assert!(per.iter().all(|f| f.1 > 0.0));
     }
 
@@ -237,9 +315,20 @@ mod tests {
         let mut a = app("hardware_m0_aircut.project.json");
         for mode in [Split::PerTool, Split::PerOperation] {
             let listed = file_list(&a.doc, &mut a.tp, mode, "job");
-            let made = split::generate_files(a.doc.data(), putiacnc_core::Units::Metric, mode).unwrap();
-            let written: Vec<String> = made.iter().map(|f| App::split_path(std::path::Path::new("job.nc"), &f.suffix).display().to_string()).collect();
-            assert_eq!(listed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(), written);
+            let made =
+                split::generate_files(a.doc.data(), putiacnc_core::Units::Metric, mode).unwrap();
+            let written: Vec<String> = made
+                .iter()
+                .map(|f| {
+                    App::split_path(std::path::Path::new("job.nc"), &f.suffix)
+                        .display()
+                        .to_string()
+                })
+                .collect();
+            assert_eq!(
+                listed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(),
+                written
+            );
         }
     }
 
@@ -250,22 +339,41 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("putia-split-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
-        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
-        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        for _ in 0..200 {
+            if !a.poll_export() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         names.sort();
         assert_eq!(names.len(), 3, "{names:?} {:?}", a.ui.error);
         for n in &names {
             let t = std::fs::read_to_string(dir.join(n)).unwrap();
             assert!(t.contains("M3"), "{n} starts the spindle");
-            assert!(!t.lines().any(|l| l.trim_start().starts_with("M0")), "{n} has no pause inside");
-            assert!(t.trim_end().ends_with("M2") || t.trim_end().ends_with("M30"), "{n} ends the program");
+            assert!(
+                !t.lines().any(|l| l.trim_start().starts_with("M0")),
+                "{n} has no pause inside"
+            );
+            assert!(
+                t.trim_end().ends_with("M2") || t.trim_end().ends_with("M30"),
+                "{n} ends the program"
+            );
         }
         // one file again: a single file with the chosen name
         let dir2 = dir.join("one");
         std::fs::create_dir_all(&dir2).unwrap();
         a.ui.export_split = Split::One;
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir2.join("all.nc"));
-        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        for _ in 0..200 {
+            if !a.poll_export() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert!(dir2.join("all.nc").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -275,16 +383,33 @@ mod tests {
         let mut a = app("hardware_pen_test.project.json");
         assert!(a.can_split());
         let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "plot");
-        assert_eq!(per.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["plot-1-draw.nc", "plot-2-draw.nc"]);
-        assert_eq!(file_list(&a.doc, &mut a.tp, Split::PerTool, "plot").len(), 1, "one pen, one file");
+        assert_eq!(
+            per.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+            ["plot-1-draw.nc", "plot-2-draw.nc"]
+        );
+        assert_eq!(
+            file_list(&a.doc, &mut a.tp, Split::PerTool, "plot").len(),
+            1,
+            "one pen, one file"
+        );
         a.ui.export_split = Split::PerOperation;
         let dir = std::env::temp_dir().join(format!("putia-pen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("plot.nc"));
-        for _ in 0..200 { if !a.poll_export() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); }
+        for _ in 0..200 {
+            if !a.poll_export() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         for n in ["plot-1-draw.nc", "plot-2-draw.nc"] {
-            let t = std::fs::read_to_string(dir.join(n)).unwrap_or_else(|e| panic!("{n}: {e} {:?}", a.ui.error));
-            assert!(!t.lines().any(|l| l.starts_with("M3") || l.starts_with("M5") || l.starts_with("G4")), "{n}");
+            let t = std::fs::read_to_string(dir.join(n))
+                .unwrap_or_else(|e| panic!("{n}: {e} {:?}", a.ui.error));
+            assert!(
+                !t.lines()
+                    .any(|l| l.starts_with("M3") || l.starts_with("M5") || l.starts_with("G4")),
+                "{n}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -295,15 +420,36 @@ mod tests {
         assert!(a.doc.data().tools.iter().any(|t| t.shape == "pen"));
         let mut cutter = putiacnc_core::shapes::blank_project().data.tools[0].clone();
         cutter.id = "tcutter".into();
-        a.edit(None, |d| { d.tools.push(cutter); });
-        a.edit(None, |d| { d.loops.push(putiacnc_core::shapes::new_rect([5.0, 5.0], [9.0, 9.0], 0.0, 0)); });
-        a.edit(None, |d| { putiacnc_core::ids::normalize(d); });
+        a.edit(None, |d| {
+            d.tools.push(cutter);
+        });
+        a.edit(None, |d| {
+            d.loops.push(putiacnc_core::shapes::new_rect(
+                [5.0, 5.0],
+                [9.0, 9.0],
+                0.0,
+                0,
+            ));
+        });
+        a.edit(None, |d| {
+            putiacnc_core::ids::normalize(d);
+        });
         let n = a.doc.data().loops.len();
-        let sel: std::collections::BTreeSet<u64> = [a.doc.data().loops[n - 1].id].into_iter().collect();
-        let _ = a.edit(None, |d| putiacnc_core::shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket));
+        let sel: std::collections::BTreeSet<u64> =
+            [a.doc.data().loops[n - 1].id].into_iter().collect();
+        let _ = a.edit(None, |d| {
+            putiacnc_core::shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket)
+        });
         let o = a.doc.data().ops.last().unwrap();
         assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Pocket);
-        assert!(a.doc.data().tools.iter().any(|t| t.id == o.p.tool && t.shape != "pen"), "a cutter, not the pen");
+        assert!(
+            a.doc
+                .data()
+                .tools
+                .iter()
+                .any(|t| t.id == o.p.tool && t.shape != "pen"),
+            "a cutter, not the pen"
+        );
     }
 
     #[test]
@@ -314,7 +460,10 @@ mod tests {
         p.export_split = Some(a.ui.export_split.id().to_string());
         let j = serde_json::to_string(&p).unwrap();
         let back: crate::prefs::Settings = serde_json::from_str(&j).unwrap();
-        assert_eq!(Split::from_id(back.export_split.as_deref().unwrap()), Split::PerTool);
+        assert_eq!(
+            Split::from_id(back.export_split.as_deref().unwrap()),
+            Split::PerTool
+        );
         // an old settings file without the choice keeps "one file"
         let old: crate::prefs::Settings = serde_json::from_str("{}").unwrap();
         assert!(old.export_split.is_none());
@@ -324,10 +473,16 @@ mod tests {
     fn the_work_coordinate_choice_reaches_the_gcode() {
         let mut a = app("outside_holes.project.json");
         assert!(a.tp.state.output.as_ref().unwrap().gcode().contains("G54"));
-        a.edit(None, |d| { d.job.wcs = 1; });
+        a.edit(None, |d| {
+            d.job.wcs = 1;
+        });
         a.start_generation();
         a.finish_generation();
         let g = a.tp.state.output.as_ref().unwrap().gcode();
-        assert!(g.contains("G55") && !g.contains("G54"), "{}", g.lines().take(8).collect::<Vec<_>>().join(" | "));
+        assert!(
+            g.contains("G55") && !g.contains("G54"),
+            "{}",
+            g.lines().take(8).collect::<Vec<_>>().join(" | ")
+        );
     }
 }

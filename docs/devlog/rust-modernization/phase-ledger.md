@@ -30,7 +30,7 @@ Reconciled against `main` at `0cf87c4de446164f61d2f6f02dd9469cc87f752c` on 2026-
 | **R0.0** Reconcile & inventory | **Done** (`1789645`) | `main` @ `0cf87c4` | None | Complete; see `rust-engineering-foundation/phase-0-reconcile.md` |
 | **R0.1** Engineering standards | **Done** (`1789645`) | R0.0 | None | Complete; `docs/engineering/*` + `AGENTS.md` updated |
 | **R0.2** Baseline benchmarks | **Done** (`c73f8ff`) | R0.0 | None | Complete; `examples/bench_baseline.rs` + `baseline-metrics.json` committed |
-| **R0.3** Formatting boundary | **Blocked (dated 2026-12-08)** | Active PR coordination | 6,678 `rustfmt` hunks workspace-wide; the V-carve PR (#95) has landed, the #87 integration PR is still open over `src/toolpath/*` | Run the global `cargo fmt --all` commit after the #87 integration PR merges; all newly touched/split files formatted with `rustfmt` |
+| **R0.3** Formatting boundary | **Done** | #95 and #98 merged | No open overlapping PRs at the formatting boundary | Workspace-wide `rustfmt` with required CI enforcement. See [R0.3 phase record](../rust-engineering-foundation/phase-3-formatting.md). |
 | **R0.4** Verification policy & closeout | **Done** (`c73f8ff`) | R0.0–R0.3 | None | Complete; `.github/ci/README.md` updated + deliberate lint failure detection verified |
 | **R1.0** Contract freeze & characterization | **Done** (`df42a84`) | R0.0–R0.2 | Zero overlap with `vcarve-opt` | Complete; `audit.rs` `OpKind::ALL`, recursive `opkind_cards`, canvas drag/cancel tests |
 | **R1.1** Project panel split (Lane A) | **Done** (`a329dea`) | R1.0 | Zero overlap with `vcarve-opt` | Complete; `gui/src/panels/project/{mod,placement,imports,operations,cards/*}.rs` |

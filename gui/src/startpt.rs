@@ -17,7 +17,11 @@ pub fn instance_of(app: &App, id: u64) -> Option<u64> {
     let d = app.doc.data();
     let part = parts::part_of_shape(d, id)?.id;
     let shown = |i: &&putiacnc_core::model::PartInstance| i.part == part && !i.hide;
-    app.canvas.feature_inst.and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k)).or_else(|| d.instances.iter().find(shown)).map(|i| i.id)
+    app.canvas
+        .feature_inst
+        .and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k))
+        .or_else(|| d.instances.iter().find(shown))
+        .map(|i| i.id)
 }
 
 /// The shape `id` as it lies on the stock: a top-level shape, or a Part's shape as the instance [`instance_of`] gives places it.
@@ -32,29 +36,69 @@ fn placed(app: &App, id: u64) -> Option<LoopData> {
 /// The shape whose start marker is shown: the one selected shape, closed, unlocked, cut by a profile. A selected feature of a placed
 /// Part has one too (on one instance; the start is the Part's, so every instance starts there).
 pub fn target(app: &App) -> Option<u64> {
-    if app.canvas.mode != Mode::Select || app.doc.selection().len() != 1 || app.canvas.node_edit.is_some() || app.canvas.tab_edit.is_some() { return None; }
+    if app.canvas.mode != Mode::Select
+        || app.doc.selection().len() != 1
+        || app.canvas.node_edit.is_some()
+        || app.canvas.tab_edit.is_some()
+    {
+        return None;
+    }
     let id = *app.doc.selection().iter().next()?;
     let d = app.doc.data();
     let l = match d.loops.iter().find(|l| l.id == id) {
-        Some(l) => { if app.loop_locked(id) || d.shape_hidden(l) { return None; } l.clone() }
+        Some(l) => {
+            if app.loop_locked(id) || d.shape_hidden(l) {
+                return None;
+            }
+            l.clone()
+        }
         None => placed(app, id)?,
     };
-    if !l.closed() || l.pt.is_some() { return None; }
-    d.ops.iter().any(|o| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).then_some(id)
+    if !l.closed() || l.pt.is_some() {
+        return None;
+    }
+    d.ops
+        .iter()
+        .any(|o| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str()))
+        .then_some(id)
 }
 
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
 pub fn position(app: &App, id: u64) -> Option<[f64; 2]> {
     let d = app.doc.data();
     let l = placed(app, id)?;
-    if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(&l, f)) { return Some(p); }
-    let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
+    if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(&l, f)) {
+        return Some(p);
+    }
+    let ops: Vec<usize> = d
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str()))
+        .map(|(k, _)| k)
+        .collect();
     let plunge = app.tp.state.output.as_ref().and_then(|out| {
-        out.moves.iter().filter(|m| ops.contains(&m.op) && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6)
-            .map(|m| ([m.to[0], m.to[1]], shapes::dist_to_loop(&l, [m.to[0], m.to[1]])))
-            .min_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| p)
+        out.moves
+            .iter()
+            .filter(|m| {
+                ops.contains(&m.op)
+                    && m.cut
+                    && m.from[2] > m.to[2] + 1e-6
+                    && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6
+            })
+            .map(|m| {
+                (
+                    [m.to[0], m.to[1]],
+                    shapes::dist_to_loop(&l, [m.to[0], m.to[1]]),
+                )
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(p, _)| p)
     });
-    match plunge { Some(p) => shapes::fraction_at(&l, p).map(|(_, q)| q), None => shapes::point_at_fraction(&l, 0.0) }
+    match plunge {
+        Some(p) => shapes::fraction_at(&l, p).map(|(_, q)| q),
+        None => shapes::point_at_fraction(&l, 0.0),
+    }
 }
 
 /// The start marker under screen point `p`, if there is one there.
@@ -68,20 +112,49 @@ pub fn hit(app: &App, view: &View, p: Pos2) -> Option<u64> {
 pub fn drag_to(doc: &mut crate::app::Document, id: u64, inst: Option<u64>, w: [f64; 2]) -> bool {
     let Some(i) = doc.data().loops.iter().position(|l| l.id == id) else {
         let Some(inst) = inst else { return false };
-        return doc.edit_continuous(None, |d| { parts::set_feature_start(d, id, inst, w); }).1.any();
+        return doc
+            .edit_continuous(None, |d| {
+                parts::set_feature_start(d, id, inst, w);
+            })
+            .1
+            .any();
     };
-    let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else { return false };
-    if doc.data().loops[i].start.is_some_and(|s| (s - f).abs() < 1e-6) { return false; }
-    doc.edit_continuous(None, |d| d.loops[i].start = Some(f)).1.any()
+    let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else {
+        return false;
+    };
+    if doc.data().loops[i]
+        .start
+        .is_some_and(|s| (s - f).abs() < 1e-6)
+    {
+        return false;
+    }
+    doc.edit_continuous(None, |d| d.loops[i].start = Some(f))
+        .1
+        .any()
 }
 
 /// Puts the start of shape `id` (top-level or a Part's) back to automatic. Returns `true` when changed.
 pub fn reset(doc: &mut crate::app::Document, id: u64) -> bool {
     match doc.data().loops.iter().position(|l| l.id == id) {
-        Some(i) => { if doc.data().loops[i].start.is_none() { return false; } doc.edit(None, |d| d.loops[i].start = None).1.any() }
+        Some(i) => {
+            if doc.data().loops[i].start.is_none() {
+                return false;
+            }
+            doc.edit(None, |d| d.loops[i].start = None).1.any()
+        }
         None => {
-            let set = doc.data().parts.iter().flat_map(|p| p.loops.iter()).any(|l| l.id == id && l.start.is_some());
-            set && doc.edit(None, |d| { parts::reset_feature_start(d, id); }).1.any()
+            let set = doc
+                .data()
+                .parts
+                .iter()
+                .flat_map(|p| p.loops.iter())
+                .any(|l| l.id == id && l.start.is_some());
+            set && doc
+                .edit(None, |d| {
+                    parts::reset_feature_start(d, id);
+                })
+                .1
+                .any()
         }
     }
 }
@@ -93,15 +166,27 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
     let s = view.w2s(p);
     let dragging = matches!(app.canvas.drag, crate::app::Drag::Start { .. });
     let hot = dragging || hover.is_some_and(|h| h.distance(s) <= 10.0);
-    if hot { entry_preview(painter, view, app, id, p, accent); }
+    if hot {
+        entry_preview(painter, view, app, id, p, accent);
+    }
     let started = placed(app, id).is_some_and(|l| l.start.is_some());
     let fill = if started { accent } else { Color32::WHITE };
     let ink = if started { Color32::WHITE } else { accent };
     painter.circle_filled(s, if hot { 9.0 } else { 7.5 }, fill);
     painter.circle_stroke(s, if hot { 9.0 } else { 7.5 }, Stroke::new(1.5_f32, accent));
-    painter.text(s, egui::Align2::CENTER_CENTER, "S", egui::FontId::proportional(10.0), ink);
+    painter.text(
+        s,
+        egui::Align2::CENTER_CENTER,
+        "S",
+        egui::FontId::proportional(10.0),
+        ink,
+    );
     if hot && !dragging {
-        let tip = if started { tr("Start point: drag along the outline to move it, double-click for automatic") } else { tr("Automatic start: drag along the outline to choose where the cut begins") };
+        let tip = if started {
+            tr("Start point: drag along the outline to move it, double-click for automatic")
+        } else {
+            tr("Automatic start: drag along the outline to choose where the cut begins")
+        };
         let g = painter.layout_no_wrap(tip.to_string(), egui::FontId::proportional(11.0), accent);
         let r = egui::Rect::from_min_size(s + egui::vec2(12.0, 10.0), g.size()).expand(3.0);
         painter.rect_filled(r, 3.0, painter.ctx().style().visuals.window_fill);
@@ -110,35 +195,84 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
 }
 
 /// The rapid into the plunge nearest to the start, and the first cutting moves after it, from the toolpath worked out last.
-fn entry_preview(painter: &egui::Painter, view: &View, app: &App, id: u64, p: [f64; 2], accent: Color32) {
-    let Some(out) = app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) else { return };
+fn entry_preview(
+    painter: &egui::Painter,
+    view: &View,
+    app: &App,
+    id: u64,
+    p: [f64; 2],
+    accent: Color32,
+) {
+    let Some(out) = app.tp.state.output.as_ref().filter(|_| !app.gen_stale()) else {
+        return;
+    };
     let d = app.doc.data();
     let Some(l) = placed(app, id) else { return };
-    let ops: Vec<usize> = d.ops.iter().enumerate().filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str())).map(|(k, _)| k).collect();
-    let Some(k) = out.moves.iter().enumerate()
-        .filter(|(_, m)| ops.contains(&m.op) && m.cut && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6)
-        .min_by(|a, b| (a.1.to[0] - p[0]).hypot(a.1.to[1] - p[1]).total_cmp(&(b.1.to[0] - p[0]).hypot(b.1.to[1] - p[1]))).map(|(k, _)| k) else { return };
+    let ops: Vec<usize> = d
+        .ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| l.uses_operation(o.id) && PROFILES.contains(&o.p.kind.as_str()))
+        .map(|(k, _)| k)
+        .collect();
+    let Some(k) = out
+        .moves
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| {
+            ops.contains(&m.op)
+                && m.cut
+                && m.from[2] > m.to[2] + 1e-6
+                && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6
+        })
+        .min_by(|a, b| {
+            (a.1.to[0] - p[0])
+                .hypot(a.1.to[1] - p[1])
+                .total_cmp(&(b.1.to[0] - p[0]).hypot(b.1.to[1] - p[1]))
+        })
+        .map(|(k, _)| k)
+    else {
+        return;
+    };
     let w2s = |q: [f64; 3]| view.w2s([q[0], q[1]]);
     // the travel: the rapids just before the plunge
     let mut j = k;
     let mut travel = Vec::new();
-    while j > 0 && !out.moves[j - 1].cut { j -= 1; travel.push(&out.moves[j]); }
-    for m in travel { painter.extend(egui::Shape::dashed_line(&[w2s(m.from), w2s(m.to)], Stroke::new(2.0_f32, accent.gamma_multiply(0.8)), 6.0, 4.0)); }
+    while j > 0 && !out.moves[j - 1].cut {
+        j -= 1;
+        travel.push(&out.moves[j]);
+    }
+    for m in travel {
+        painter.extend(egui::Shape::dashed_line(
+            &[w2s(m.from), w2s(m.to)],
+            Stroke::new(2.0_f32, accent.gamma_multiply(0.8)),
+            6.0,
+            4.0,
+        ));
+    }
     // the first 25 mm of cutting at that depth, thick, ending in an arrow
     let mut left = 25.0;
     let mut last = None;
     for m in out.moves[k + 1..].iter().take_while(|m| m.cut) {
         let len = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
-        if len < 1e-9 { continue; }
+        if len < 1e-9 {
+            continue;
+        }
         painter.line_segment([w2s(m.from), w2s(m.to)], Stroke::new(4.0_f32, accent));
         last = Some((w2s(m.from), w2s(m.to)));
         left -= len;
-        if left <= 0.0 { break; }
+        if left <= 0.0 {
+            break;
+        }
     }
     if let Some((a, b)) = last {
         let dir = (b - a).normalized();
         let n = egui::vec2(-dir.y, dir.x);
-        painter.add(egui::Shape::convex_polygon(vec![b + dir * 8.0, b + n * 5.0, b - n * 5.0], accent, Stroke::NONE));
+        painter.add(egui::Shape::convex_polygon(
+            vec![b + dir * 8.0, b + n * 5.0, b - n * 5.0],
+            accent,
+            Stroke::NONE,
+        ));
     }
 }
 
@@ -148,8 +282,15 @@ mod tests {
 
     fn app() -> App {
         let mut a = App::new(None);
-        a.doc.replace(putiacnc_core::load_project(include_str!("../../tests/data/outside_holes.project.json")).unwrap(), String::new());
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).take(1).collect());
+        a.doc.replace(
+            putiacnc_core::load_project(include_str!(
+                "../../tests/data/outside_holes.project.json"
+            ))
+            .unwrap(),
+            String::new(),
+        );
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).take(1).collect());
         a
     }
 
@@ -158,32 +299,58 @@ mod tests {
         let mut a = app();
         let id = a.doc.data().loops[0].id;
         assert_eq!(target(&a), Some(id));
-        a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).take(2).collect());
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).take(2).collect());
         assert_eq!(target(&a), None, "two shapes: no marker");
         a.doc.set_selection([id].into_iter().collect());
         let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
         // drag to a point beside the middle of the bottom edge: the start lands on the edge
         let n = a.doc.history().undo.len();
         drag_to(&mut a.doc, id, None, [(b[0] + b[2]) / 2.0, b[1] - 5.0]);
-        drag_to(&mut a.doc, id, None, [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0]);
+        drag_to(
+            &mut a.doc,
+            id,
+            None,
+            [(b[0] + b[2]) / 2.0 + 1.0, b[1] - 5.0],
+        );
         let p = position(&a, id).unwrap();
-        assert!((p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6, "{p:?}");
-        assert_eq!(a.doc.history().undo.len(), n + 1, "one drag is one undo step");
+        assert!(
+            (p[1] - b[1]).abs() < 1e-6 && (p[0] - ((b[0] + b[2]) / 2.0 + 1.0)).abs() < 1e-6,
+            "{p:?}"
+        );
+        assert_eq!(
+            a.doc.history().undo.len(),
+            n + 1,
+            "one drag is one undo step"
+        );
         a.doc.end_continuous();
-        assert!(a.doc.history().undo_label(n, a.doc.data()).starts_with("Move start point of"));
+        assert!(a
+            .doc
+            .history()
+            .undo_label(n, a.doc.data())
+            .starts_with("Move start point of"));
         reset(&mut a.doc, id);
         assert!(a.doc.data().loops[0].start.is_none());
         a.do_undo();
-        assert!(a.doc.data().loops[0].start.is_some(), "undo brings the start back");
+        assert!(
+            a.doc.data().loops[0].start.is_some(),
+            "undo brings the start back"
+        );
     }
 
     #[test]
     fn a_locked_shape_or_a_pocket_has_no_marker() {
         let mut a = app();
-        a.edit(None, |d| { d.loops[0].lock = true; });
+        a.edit(None, |d| {
+            d.loops[0].lock = true;
+        });
         assert_eq!(target(&a), None);
-        a.edit(None, |d| { d.loops[0].lock = false; });
-        a.edit(None, |d| { d.ops[0].p.kind = putiacnc_core::opkind::OpKind::Pocket; });
+        a.edit(None, |d| {
+            d.loops[0].lock = false;
+        });
+        a.edit(None, |d| {
+            d.ops[0].p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        });
         assert_eq!(target(&a), None);
     }
 }

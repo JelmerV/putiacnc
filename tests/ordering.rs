@@ -3,12 +3,21 @@ use putiacnc_core::{generate, load_project, Units};
 use std::path::PathBuf;
 
 fn load(name: &str) -> putiacnc_core::model::ProjectFile {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("data").join(name);
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("data")
+        .join(name);
     load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
 fn lengths(o: &putiacnc_core::Output) -> (f64, f64) {
-    let len = |cut: bool| o.moves.iter().filter(|m| m.cut == cut).map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1])).sum::<f64>();
+    let len = |cut: bool| {
+        o.moves
+            .iter()
+            .filter(|m| m.cut == cut)
+            .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+            .sum::<f64>()
+    };
     (len(true), len(false))
 }
 
@@ -20,9 +29,19 @@ fn the_order_does_not_depend_on_the_drawing_order() {
         let mut q = p.clone();
         q.data.loops.reverse();
         let b = lengths(&generate(&q.data, Units::Metric).unwrap());
-        assert!((a.0 - b.0).abs() < 0.5, "{name}: cutting length {} vs {}", a.0, b.0);
+        assert!(
+            (a.0 - b.0).abs() < 0.5,
+            "{name}: cutting length {} vs {}",
+            a.0,
+            b.0
+        );
         // nearest first: the travel is about the same whichever shape was drawn first
-        assert!((a.1 - b.1).abs() < 0.1 * a.1.max(10.0), "{name}: rapids {} vs {}", a.1, b.1);
+        assert!(
+            (a.1 - b.1).abs() < 0.1 * a.1.max(10.0),
+            "{name}: rapids {} vs {}",
+            a.1,
+            b.1
+        );
     }
 }
 

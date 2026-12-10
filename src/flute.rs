@@ -14,9 +14,15 @@ use crate::i18n::n_;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 
-fn d_true() -> bool { true }
-fn is_false(b: &bool) -> bool { !*b }
-fn is_zero(v: &f64) -> bool { *v == 0.0 }
+fn d_true() -> bool {
+    true
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
 
 /// The settings of a Flute operation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,7 +48,16 @@ pub struct Flute {
 }
 
 impl Default for Flute {
-    fn default() -> Self { Flute { profile: Profile::default(), rise: None, side: None, fit: true, fade: None, alt: false } }
+    fn default() -> Self {
+        Flute {
+            profile: Profile::default(),
+            rise: None,
+            side: None,
+            fit: true,
+            fade: None,
+            alt: false,
+        }
+    }
 }
 
 /// How deep the tool is along the path.
@@ -70,7 +85,13 @@ pub enum Profile {
 }
 
 impl Default for Profile {
-    fn default() -> Self { Profile::Taper { inl: 20.0, out: 20.0, curve: Curve::Smooth } }
+    fn default() -> Self {
+        Profile::Taper {
+            inl: 20.0,
+            out: 20.0,
+            curve: Curve::Smooth,
+        }
+    }
 }
 
 impl Profile {
@@ -85,12 +106,26 @@ impl Profile {
 
     /// The profile of `mode` with its own defaults, keeping the curve of `self` where both have one.
     pub fn with_mode(&self, mode: &str) -> Profile {
-        let curve = match self { Profile::Ramp { curve, .. } | Profile::Taper { curve, .. } => *curve, Profile::Constant => Curve::Smooth };
+        let curve = match self {
+            Profile::Ramp { curve, .. } | Profile::Taper { curve, .. } => *curve,
+            Profile::Constant => Curve::Smooth,
+        };
         match mode {
             "constant" => Profile::Constant,
             // a ramp has no round end: it is one slope
-            "ramp" => Profile::Ramp { start: 0.0, curve: if curve == Curve::Round { Curve::Smooth } else { curve } },
-            _ => Profile::Taper { inl: 20.0, out: 20.0, curve },
+            "ramp" => Profile::Ramp {
+                start: 0.0,
+                curve: if curve == Curve::Round {
+                    Curve::Smooth
+                } else {
+                    curve
+                },
+            },
+            _ => Profile::Taper {
+                inl: 20.0,
+                out: 20.0,
+                curve,
+            },
         }
     }
 }
@@ -113,7 +148,11 @@ impl Curve {
 
     /// The untranslated name (a key for `tr`).
     pub const fn name_key(self) -> &'static str {
-        match self { Curve::Linear => n_("Straight"), Curve::Smooth => n_("Smooth"), Curve::Round => n_("Round end") }
+        match self {
+            Curve::Linear => n_("Straight"),
+            Curve::Smooth => n_("Smooth"),
+            Curve::Round => n_("Round end"),
+        }
     }
 
     /// `u` (0..1 of the way along the slope) to the fraction of the depth reached there.
@@ -146,7 +185,12 @@ impl Shape {
 
     /// The untranslated name (a key for `tr`).
     pub const fn name_key(self) -> &'static str {
-        match self { Shape::Sine => n_("Wave"), Shape::Triangle => n_("Zigzag"), Shape::Square => n_("Square"), Shape::Saw => n_("Saw") }
+        match self {
+            Shape::Sine => n_("Wave"),
+            Shape::Triangle => n_("Zigzag"),
+            Shape::Square => n_("Square"),
+            Shape::Saw => n_("Saw"),
+        }
     }
 
     /// Side to side, -1..1, at `x` waves along (starting on the centre line, going up).
@@ -155,9 +199,21 @@ impl Shape {
         match self {
             Shape::Sine => (TAU * x).sin(),
             Shape::Triangle => {
-                if f < 0.25 { 4.0 * f } else if f < 0.75 { 2.0 - 4.0 * f } else { 4.0 * f - 4.0 }
+                if f < 0.25 {
+                    4.0 * f
+                } else if f < 0.75 {
+                    2.0 - 4.0 * f
+                } else {
+                    4.0 * f - 4.0
+                }
             }
-            Shape::Square => if f < 0.5 { 1.0 } else { -1.0 },
+            Shape::Square => {
+                if f < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
             Shape::Saw => {
                 let g = f + 0.5;
                 2.0 * (g - g.floor()) - 1.0
@@ -171,13 +227,21 @@ impl Shape {
         match self {
             Shape::Sine => 0.5 - 0.5 * (TAU * x).cos(),
             Shape::Triangle => 1.0 - (1.0 - 2.0 * f).abs(),
-            Shape::Square => if (0.25..0.75).contains(&f) { 1.0 } else { 0.0 },
+            Shape::Square => {
+                if (0.25..0.75).contains(&f) {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             Shape::Saw => f,
         }
     }
 
     /// Whether the wave jumps (the sampler puts the jump on a point of its own).
-    pub const fn jumps(self) -> bool { matches!(self, Shape::Square | Shape::Saw) }
+    pub const fn jumps(self) -> bool {
+        matches!(self, Shape::Square | Shape::Saw)
+    }
 }
 
 /// A repeating wave along the path.
@@ -195,7 +259,9 @@ pub struct Wave {
 }
 
 impl Wave {
-    fn ok(&self) -> bool { self.amp.is_finite() && self.amp > 0.0 && self.len.is_finite() && self.len > 0.0 }
+    fn ok(&self) -> bool {
+        self.amp.is_finite() && self.amp > 0.0 && self.len.is_finite() && self.len > 0.0
+    }
 }
 
 /// Ready-made patterns for the card: each sets both waves, which can then be changed.
@@ -214,7 +280,13 @@ pub enum Pattern {
 }
 
 impl Pattern {
-    pub const ALL: [Pattern; 5] = [Pattern::None, Pattern::Beads, Pattern::Zigzag, Pattern::Dashes, Pattern::Stitch];
+    pub const ALL: [Pattern; 5] = [
+        Pattern::None,
+        Pattern::Beads,
+        Pattern::Zigzag,
+        Pattern::Dashes,
+        Pattern::Stitch,
+    ];
 
     /// The untranslated name (a key for `tr`).
     pub const fn name_key(self) -> &'static str {
@@ -233,21 +305,59 @@ impl Pattern {
         let w = dia.max(0.5);
         match self {
             Pattern::None => (None, None),
-            Pattern::Beads => (Some(Wave { shape: Shape::Sine, amp: d * 0.5, len: (w * 3.0).max(4.0), phase: 0.0 }), None),
-            Pattern::Zigzag => (None, Some(Wave { shape: Shape::Triangle, amp: w, len: (w * 4.0).max(4.0), phase: 0.0 })),
-            Pattern::Dashes => (Some(Wave { shape: Shape::Square, amp: d + 1.0, len: (w * 4.0).max(5.0), phase: 0.0 }), None),
+            Pattern::Beads => (
+                Some(Wave {
+                    shape: Shape::Sine,
+                    amp: d * 0.5,
+                    len: (w * 3.0).max(4.0),
+                    phase: 0.0,
+                }),
+                None,
+            ),
+            Pattern::Zigzag => (
+                None,
+                Some(Wave {
+                    shape: Shape::Triangle,
+                    amp: w,
+                    len: (w * 4.0).max(4.0),
+                    phase: 0.0,
+                }),
+            ),
+            Pattern::Dashes => (
+                Some(Wave {
+                    shape: Shape::Square,
+                    amp: d + 1.0,
+                    len: (w * 4.0).max(5.0),
+                    phase: 0.0,
+                }),
+                None,
+            ),
             Pattern::Stitch => {
                 let len = (w * 4.0).max(5.0);
                 // lifted (rise at its top) where the zigzag crosses the line, at full depth at its far points
-                (Some(Wave { shape: Shape::Sine, amp: d + 1.0, len: len / 2.0, phase: 180.0 }),
-                 Some(Wave { shape: Shape::Triangle, amp: w * 1.5, len, phase: 0.0 }))
+                (
+                    Some(Wave {
+                        shape: Shape::Sine,
+                        amp: d + 1.0,
+                        len: len / 2.0,
+                        phase: 180.0,
+                    }),
+                    Some(Wave {
+                        shape: Shape::Triangle,
+                        amp: w * 1.5,
+                        len,
+                        phase: 0.0,
+                    }),
+                )
             }
         }
     }
 
     /// The pattern the waves are, if they are one of these as made (`None` = changed by hand: "Custom").
     pub fn of(f: &Flute, depth: f64, dia: f64) -> Option<Pattern> {
-        Pattern::ALL.into_iter().find(|p| p.waves(depth, dia) == (f.rise, f.side))
+        Pattern::ALL
+            .into_iter()
+            .find(|p| p.waves(depth, dia) == (f.rise, f.side))
     }
 }
 
@@ -259,8 +369,12 @@ pub fn at(f: &Flute, s: f64, len: f64, depth: f64, scale: f64) -> (f64, f64) {
         Some(fl) => Curve::Smooth.at(s.min(len - s).max(0.0) / fl),
         None => 1.0,
     };
-    let rise = f.rise.filter(Wave::ok).map_or(0.0, |w| w.amp * w.shape.lift(s / (w.len * scale) + w.phase / 360.0) * fade);
-    let side = f.side.filter(Wave::ok).map_or(0.0, |w| w.amp * w.shape.swing(s / (w.len * scale) + w.phase / 360.0) * fade);
+    let rise = f.rise.filter(Wave::ok).map_or(0.0, |w| {
+        w.amp * w.shape.lift(s / (w.len * scale) + w.phase / 360.0) * fade
+    });
+    let side = f.side.filter(Wave::ok).map_or(0.0, |w| {
+        w.amp * w.shape.swing(s / (w.len * scale) + w.phase / 360.0) * fade
+    });
     (base - rise, side)
 }
 
@@ -275,8 +389,12 @@ pub fn base_depth(p: &Profile, s: f64, len: f64, depth: f64) -> f64 {
         Profile::Taper { inl, out, curve } => {
             let (a, b) = taper_lengths(inl, out, len);
             let mut d = depth;
-            if a > 0.0 && s < a { d = d.min(depth * curve.at(s / a)); }
-            if b > 0.0 && len - s < b { d = d.min(depth * curve.at((len - s) / b)); }
+            if a > 0.0 && s < a {
+                d = d.min(depth * curve.at(s / a));
+            }
+            if b > 0.0 && len - s < b {
+                d = d.min(depth * curve.at((len - s) / b));
+            }
             d
         }
     }
@@ -285,15 +403,28 @@ pub fn base_depth(p: &Profile, s: f64, len: f64, depth: f64) -> f64 {
 /// The taper lengths as used on a path `len` long: shrunk in proportion when they do not both fit.
 fn taper_lengths(inl: f64, out: f64, len: f64) -> (f64, f64) {
     let (a, b) = (inl.max(0.0), out.max(0.0));
-    if a + b > len && a + b > 0.0 { (a * len / (a + b), b * len / (a + b)) } else { (a, b) }
+    if a + b > len && a + b > 0.0 {
+        (a * len / (a + b), b * len / (a + b))
+    } else {
+        (a, b)
+    }
 }
 
 /// How much the waves are stretched on a path `len` long so a whole number of the longest one fits (1 when `fit` is off or there is
 /// no wave). The other wave keeps its ratio to it.
 pub fn fit_scale(f: &Flute, len: f64) -> f64 {
-    if !f.fit || len <= 0.0 { return 1.0; }
-    let longest = [f.rise, f.side].into_iter().flatten().filter(Wave::ok).map(|w| w.len).fold(0.0, f64::max);
-    if longest <= 0.0 { return 1.0; }
+    if !f.fit || len <= 0.0 {
+        return 1.0;
+    }
+    let longest = [f.rise, f.side]
+        .into_iter()
+        .flatten()
+        .filter(Wave::ok)
+        .map(|w| w.len)
+        .fold(0.0, f64::max);
+    if longest <= 0.0 {
+        return 1.0;
+    }
     let n = (len / longest).round().max(1.0);
     len / (n * longest)
 }
@@ -320,22 +451,47 @@ pub const MAX_POINTS: usize = 2_000_000;
 /// of the path are kept; between them, points are put in every `step` mm where the depth or the offset bends (a wave, a curved
 /// slope), never more than 1/48 of the shortest wave apart, and on the jumps of a square or saw wave. A closed path's first point is
 /// repeated at the end.
-pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) -> Result<Vec<[f64; 3]>, SampleError> {
+pub fn sample(
+    pts: &[[f64; 2]],
+    closed: bool,
+    f: &Flute,
+    depth: f64,
+    step: f64,
+) -> Result<Vec<[f64; 3]>, SampleError> {
     let mut v: Vec<[f64; 2]> = pts.to_vec();
     v.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9);
-    if closed && v.len() > 1 && v.first() != v.last() { v.push(v[0]); }
-    if v.len() < 2 { return Ok(Vec::new()); }
+    if closed && v.len() > 1 && v.first() != v.last() {
+        v.push(v[0]);
+    }
+    if v.len() < 2 {
+        return Ok(Vec::new());
+    }
     // distance along the path at each corner
     let mut cum = vec![0.0];
-    for w in v.windows(2) { cum.push(cum[cum.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])); }
+    for w in v.windows(2) {
+        cum.push(cum[cum.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
     let len = cum[cum.len() - 1];
-    if len <= 0.0 { return Ok(Vec::new()); }
+    if len <= 0.0 {
+        return Ok(Vec::new());
+    }
     let scale = fit_scale(f, len);
-    let waves: Vec<Wave> = [f.rise, f.side].into_iter().flatten().filter(Wave::ok).collect();
+    let waves: Vec<Wave> = [f.rise, f.side]
+        .into_iter()
+        .flatten()
+        .filter(Wave::ok)
+        .collect();
     let curved = matches!(f.profile, Profile::Ramp { curve, .. } | Profile::Taper { curve, .. } if curve != Curve::Linear);
     let dense = curved || !waves.is_empty() || f.fade.is_some_and(|v| v > 0.0);
-    let shortest = waves.iter().map(|w| w.len * scale).fold(f64::INFINITY, f64::min);
-    let step = if dense { step.max(0.01).min(shortest / 48.0) } else { f64::INFINITY };
+    let shortest = waves
+        .iter()
+        .map(|w| w.len * scale)
+        .fold(f64::INFINITY, f64::min);
+    let step = if dense {
+        step.max(0.01).min(shortest / 48.0)
+    } else {
+        f64::INFINITY
+    };
     // the distances where something starts or stops: the ends of a taper, the fades, the jumps of the waves
     let mut breaks: Vec<f64> = Vec::new();
     if let Profile::Taper { inl, out, .. } = f.profile {
@@ -343,25 +499,44 @@ pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) 
         breaks.push(a);
         breaks.push(len - b);
     }
-    if let Some(fl) = f.fade.filter(|v| *v > 0.0) { breaks.push(fl.min(len / 2.0)); breaks.push(len - fl.min(len / 2.0)); }
+    if let Some(fl) = f.fade.filter(|v| *v > 0.0) {
+        breaks.push(fl.min(len / 2.0));
+        breaks.push(len - fl.min(len / 2.0));
+    }
     for w in &waves {
-        if !w.shape.jumps() { continue; }
+        if !w.shape.jumps() {
+            continue;
+        }
         let wl = w.len * scale;
-        let jumps_per: &[f64] = if w.shape == Shape::Square { &[0.0, 0.25, 0.5, 0.75] } else { &[0.0, 0.5] };
+        let jumps_per: &[f64] = if w.shape == Shape::Square {
+            &[0.0, 0.25, 0.5, 0.75]
+        } else {
+            &[0.0, 0.5]
+        };
         let n = (len / wl).ceil() as usize + 1;
-        if n.saturating_mul(jumps_per.len()) > MAX_POINTS { return Err(SampleError::TooMany(n * jumps_per.len())); }
+        if n.saturating_mul(jumps_per.len()) > MAX_POINTS {
+            return Err(SampleError::TooMany(n * jumps_per.len()));
+        }
         for i in 0..=n {
             for j in jumps_per {
                 // the jump falls where the wave's own position `s/wl + phase` crosses a whole number plus `j`
                 let s = (i as f64 + j - w.phase / 360.0) * wl;
-                if s > 1e-9 && s < len - 1e-9 { breaks.push(s); }
+                if s > 1e-9 && s < len - 1e-9 {
+                    breaks.push(s);
+                }
             }
         }
     }
     breaks.retain(|s| *s > 1e-9 && *s < len - 1e-9);
     breaks.sort_by(f64::total_cmp);
-    let estimate = if step.is_finite() { (len / step) as usize + v.len() + breaks.len() * 2 } else { v.len() + breaks.len() };
-    if estimate > MAX_POINTS { return Err(SampleError::TooMany(estimate)); }
+    let estimate = if step.is_finite() {
+        (len / step) as usize + v.len() + breaks.len() * 2
+    } else {
+        v.len() + breaks.len()
+    };
+    if estimate > MAX_POINTS {
+        return Err(SampleError::TooMany(estimate));
+    }
 
     // the distances to put points at, with the segment each lies on, in order along the path
     let mut stations: Vec<(f64, usize)> = Vec::with_capacity(estimate + 2);
@@ -371,11 +546,19 @@ pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) 
         stations.push((s0, i));
         let mut next = s0;
         loop {
-            let even = if step.is_finite() { next + step } else { f64::INFINITY };
-            while bi < breaks.len() && breaks[bi] <= next + 1e-9 { bi += 1; }
+            let even = if step.is_finite() {
+                next + step
+            } else {
+                f64::INFINITY
+            };
+            while bi < breaks.len() && breaks[bi] <= next + 1e-9 {
+                bi += 1;
+            }
             let br = breaks.get(bi).copied().unwrap_or(f64::INFINITY);
             let t = even.min(br);
-            if t >= s1 - 1e-9 { break; }
+            if t >= s1 - 1e-9 {
+                break;
+            }
             stations.push((t, i));
             next = t;
         }
@@ -386,12 +569,20 @@ pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) 
     for (k, &(s, seg)) in stations.iter().enumerate() {
         let (a, b) = (v[seg], v[seg + 1]);
         let sl = cum[seg + 1] - cum[seg];
-        let u = if sl > 0.0 { ((s - cum[seg]) / sl).clamp(0.0, 1.0) } else { 0.0 };
+        let u = if sl > 0.0 {
+            ((s - cum[seg]) / sl).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let p = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
-        let jump = breaks.binary_search_by(|x| x.total_cmp(&s)).is_ok() && waves.iter().any(|w| w.shape.jumps());
+        let jump = breaks.binary_search_by(|x| x.total_cmp(&s)).is_ok()
+            && waves.iter().any(|w| w.shape.jumps());
         // at a jump: the point just before it, then the point after it, at the same place
         let values: Vec<(f64, f64)> = if jump {
-            vec![at(f, s - 1e-7, len, depth, scale), at(f, s + 1e-7, len, depth, scale)]
+            vec![
+                at(f, s - 1e-7, len, depth, scale),
+                at(f, s + 1e-7, len, depth, scale),
+            ]
         } else {
             vec![at(f, s, len, depth, scale)]
         };
@@ -399,7 +590,13 @@ pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) 
         for (d, o) in values {
             let q = [p[0] + n[0] * o, p[1] + n[1] * o, d];
             // a jump that is not one for these waves (a break of the other) gives the same point twice
-            if out.last().is_some_and(|l: &[f64; 3]| (l[0] - q[0]).abs() < 1e-9 && (l[1] - q[1]).abs() < 1e-9 && (l[2] - q[2]).abs() < 1e-9) { continue; }
+            if out.last().is_some_and(|l: &[f64; 3]| {
+                (l[0] - q[0]).abs() < 1e-9
+                    && (l[1] - q[1]).abs() < 1e-9
+                    && (l[2] - q[2]).abs() < 1e-9
+            }) {
+                continue;
+            }
             out.push(q);
         }
     }
@@ -408,7 +605,14 @@ pub fn sample(pts: &[[f64; 2]], closed: bool, f: &Flute, depth: f64, step: f64) 
 
 /// The unit normal (left of the direction of travel) at `s` on segment `seg`: the segment's own, or at a corner the bisector of the
 /// two segments that meet there (a closed path's first and last points are a corner too).
-fn side_normal(v: &[[f64; 2]], cum: &[f64], seg: usize, s: f64, closed: bool, end: bool) -> [f64; 2] {
+fn side_normal(
+    v: &[[f64; 2]],
+    cum: &[f64],
+    seg: usize,
+    s: f64,
+    closed: bool,
+    end: bool,
+) -> [f64; 2] {
     let nrm = |i: usize| {
         let (a, b) = (v[i], v[i + 1]);
         let l = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-12);
@@ -417,15 +621,33 @@ fn side_normal(v: &[[f64; 2]], cum: &[f64], seg: usize, s: f64, closed: bool, en
     let last = v.len() - 2;
     let here = nrm(seg);
     let other = if (s - cum[seg]).abs() < 1e-9 {
-        if seg > 0 { Some(nrm(seg - 1)) } else if closed && end { Some(nrm(last)) } else { None }
+        if seg > 0 {
+            Some(nrm(seg - 1))
+        } else if closed && end {
+            Some(nrm(last))
+        } else {
+            None
+        }
     } else if (cum[seg + 1] - s).abs() < 1e-9 {
-        if seg < last { Some(nrm(seg + 1)) } else if closed && end { Some(nrm(0)) } else { None }
-    } else { None };
+        if seg < last {
+            Some(nrm(seg + 1))
+        } else if closed && end {
+            Some(nrm(0))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     match other {
         Some(o) => {
             let m = [here[0] + o[0], here[1] + o[1]];
             let l = m[0].hypot(m[1]);
-            if l < 1e-9 { here } else { [m[0] / l, m[1] / l] }
+            if l < 1e-9 {
+                here
+            } else {
+                [m[0] / l, m[1] / l]
+            }
         }
         None => here,
     }
@@ -435,28 +657,52 @@ fn side_normal(v: &[[f64; 2]], cum: &[f64], seg: usize, s: f64, closed: bool, en
 pub fn preview(f: &Flute, len: f64, depth: f64, n: usize) -> Vec<[f64; 3]> {
     let n = n.max(2);
     let scale = fit_scale(f, len);
-    (0..n).map(|i| {
-        let s = len * i as f64 / (n - 1) as f64;
-        let (d, o) = at(f, s, len, depth, scale);
-        [s, d, o]
-    }).collect()
+    (0..n)
+        .map(|i| {
+            let s = len * i as f64 / (n - 1) as f64;
+            let (d, o) = at(f, s, len, depth, scale);
+            [s, d, o]
+        })
+        .collect()
 }
 
 /// The length of the longest path of operation `op` (mm), for the card's preview; 100 mm when it has none.
 pub fn longest_path(d: &crate::model::ProjectData, op: i64) -> f64 {
-    let len = d.loops.iter().filter(|l| l.uses_operation(op) && l.pts.len() >= 4).map(|l| {
-        let v: Vec<[f64; 2]> = l.path().iter().map(|q| [q[0] as f64 / 1000.0, q[1] as f64 / 1000.0]).collect();
-        let mut n: f64 = v.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-        if l.closed() && v.len() > 2 { n += (v[0][0] - v[v.len() - 1][0]).hypot(v[0][1] - v[v.len() - 1][1]); }
-        n
-    }).fold(0.0, f64::max);
-    if len > 0.0 { len } else { 100.0 }
+    let len = d
+        .loops
+        .iter()
+        .filter(|l| l.uses_operation(op) && l.pts.len() >= 4)
+        .map(|l| {
+            let v: Vec<[f64; 2]> = l
+                .path()
+                .iter()
+                .map(|q| [q[0] as f64 / 1000.0, q[1] as f64 / 1000.0])
+                .collect();
+            let mut n: f64 = v
+                .windows(2)
+                .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+                .sum();
+            if l.closed() && v.len() > 2 {
+                n += (v[0][0] - v[v.len() - 1][0]).hypot(v[0][1] - v[v.len() - 1][1]);
+            }
+            n
+        })
+        .fold(0.0, f64::max);
+    if len > 0.0 {
+        len
+    } else {
+        100.0
+    }
 }
 
 /// How wide (radius, mm) the cut of `tool` is at the surface when its tip is `d` mm deep: the tool's own radius for a flat end mill,
 /// less for a V-bit or a ball nose that is not in to its full width; 0 above the surface.
 pub fn cut_radius(tool: &crate::model::Tool, d: f64) -> f64 {
-    if d <= 0.0 { 0.0 } else { crate::toolpath::ToolGeo::new(tool).r_at(d) }
+    if d <= 0.0 {
+        0.0
+    } else {
+        crate::toolpath::ToolGeo::new(tool).r_at(d)
+    }
 }
 
 /// The values the card's fields may take: lengths along the path (taper, wave length, fade), sizes of a wave, depths, a phase.
@@ -470,7 +716,12 @@ pub const PHASE: (f64, f64) = (-360.0, 360.0);
 mod tests {
     use super::*;
 
-    fn flute(profile: Profile) -> Flute { Flute { profile, ..Flute::default() } }
+    fn flute(profile: Profile) -> Flute {
+        Flute {
+            profile,
+            ..Flute::default()
+        }
+    }
 
     #[test]
     fn curves_start_at_zero_and_end_at_one() {
@@ -495,32 +746,54 @@ mod tests {
             }
             assert!(s.lift(0.0).abs() < 1e-12, "{s:?} starts at the bottom");
         }
-        assert!(Shape::Sine.swing(0.0).abs() < 1e-12 && Shape::Triangle.swing(0.0).abs() < 1e-12 && Shape::Saw.swing(0.0).abs() < 1e-12);
-        assert!((Shape::Triangle.swing(0.25) - 1.0).abs() < 1e-12 && (Shape::Triangle.swing(0.75) + 1.0).abs() < 1e-12);
-        assert!((Shape::Sine.lift(0.5) - 1.0).abs() < 1e-12 && (Shape::Triangle.lift(0.5) - 1.0).abs() < 1e-12);
+        assert!(
+            Shape::Sine.swing(0.0).abs() < 1e-12
+                && Shape::Triangle.swing(0.0).abs() < 1e-12
+                && Shape::Saw.swing(0.0).abs() < 1e-12
+        );
+        assert!(
+            (Shape::Triangle.swing(0.25) - 1.0).abs() < 1e-12
+                && (Shape::Triangle.swing(0.75) + 1.0).abs() < 1e-12
+        );
+        assert!(
+            (Shape::Sine.lift(0.5) - 1.0).abs() < 1e-12
+                && (Shape::Triangle.lift(0.5) - 1.0).abs() < 1e-12
+        );
     }
 
     #[test]
     fn a_constant_profile_keeps_the_depth() {
         let f = flute(Profile::Constant);
-        for s in [0.0, 10.0, 50.0, 100.0] { assert_eq!(at(&f, s, 100.0, 3.0, 1.0), (3.0, 0.0)); }
+        for s in [0.0, 10.0, 50.0, 100.0] {
+            assert_eq!(at(&f, s, 100.0, 3.0, 1.0), (3.0, 0.0));
+        }
     }
 
     #[test]
     fn a_ramp_goes_from_its_start_to_the_depth() {
-        let f = flute(Profile::Ramp { start: 1.0, curve: Curve::Linear });
+        let f = flute(Profile::Ramp {
+            start: 1.0,
+            curve: Curve::Linear,
+        });
         assert!((at(&f, 0.0, 100.0, 5.0, 1.0).0 - 1.0).abs() < 1e-12);
         assert!((at(&f, 50.0, 100.0, 5.0, 1.0).0 - 3.0).abs() < 1e-12);
         assert!((at(&f, 100.0, 100.0, 5.0, 1.0).0 - 5.0).abs() < 1e-12);
         // a ramp upwards: the start is the deepest point
-        let up = flute(Profile::Ramp { start: 6.0, curve: Curve::Linear });
+        let up = flute(Profile::Ramp {
+            start: 6.0,
+            curve: Curve::Linear,
+        });
         assert!((at(&up, 100.0, 100.0, 2.0, 1.0).0 - 2.0).abs() < 1e-12);
         assert_eq!(max_depth(&up, 2.0), 6.0);
     }
 
     #[test]
     fn a_taper_comes_in_and_goes_out() {
-        let f = flute(Profile::Taper { inl: 20.0, out: 10.0, curve: Curve::Linear });
+        let f = flute(Profile::Taper {
+            inl: 20.0,
+            out: 10.0,
+            curve: Curve::Linear,
+        });
         let d = |s| at(&f, s, 100.0, 4.0, 1.0).0;
         assert!(d(0.0).abs() < 1e-12);
         assert!((d(10.0) - 2.0).abs() < 1e-12);
@@ -538,22 +811,52 @@ mod tests {
     fn a_rise_lifts_from_the_profile_and_a_side_wave_swings_both_ways() {
         let f = Flute {
             profile: Profile::Constant,
-            rise: Some(Wave { shape: Shape::Sine, amp: 1.0, len: 10.0, phase: 0.0 }),
-            side: Some(Wave { shape: Shape::Triangle, amp: 2.0, len: 20.0, phase: 0.0 }),
+            rise: Some(Wave {
+                shape: Shape::Sine,
+                amp: 1.0,
+                len: 10.0,
+                phase: 0.0,
+            }),
+            side: Some(Wave {
+                shape: Shape::Triangle,
+                amp: 2.0,
+                len: 20.0,
+                phase: 0.0,
+            }),
             fit: false,
             ..Flute::default()
         };
         let (d0, o0) = at(&f, 0.0, 100.0, 3.0, 1.0);
         assert!((d0 - 3.0).abs() < 1e-12 && o0.abs() < 1e-12);
         let (d5, o5) = at(&f, 5.0, 100.0, 3.0, 1.0);
-        assert!((d5 - 2.0).abs() < 1e-12, "lifted by the full rise halfway through the wave: {d5}");
-        assert!((o5 - 2.0).abs() < 1e-12, "a quarter of the zigzag: full left: {o5}");
-        assert!((at(&f, 15.0, 100.0, 3.0, 1.0).1 + 2.0).abs() < 1e-12, "full right three quarters along");
+        assert!(
+            (d5 - 2.0).abs() < 1e-12,
+            "lifted by the full rise halfway through the wave: {d5}"
+        );
+        assert!(
+            (o5 - 2.0).abs() < 1e-12,
+            "a quarter of the zigzag: full left: {o5}"
+        );
+        assert!(
+            (at(&f, 15.0, 100.0, 3.0, 1.0).1 + 2.0).abs() < 1e-12,
+            "full right three quarters along"
+        );
     }
 
     #[test]
     fn fading_grows_the_waves_from_the_ends() {
-        let f = Flute { profile: Profile::Constant, side: Some(Wave { shape: Shape::Square, amp: 2.0, len: 10.0, phase: 0.0 }), fade: Some(20.0), fit: false, ..Flute::default() };
+        let f = Flute {
+            profile: Profile::Constant,
+            side: Some(Wave {
+                shape: Shape::Square,
+                amp: 2.0,
+                len: 10.0,
+                phase: 0.0,
+            }),
+            fade: Some(20.0),
+            fit: false,
+            ..Flute::default()
+        };
         assert!(at(&f, 1.0, 100.0, 3.0, 1.0).1.abs() < 0.1);
         assert!((at(&f, 50.0 + 1.0, 100.0, 3.0, 1.0).1 - 2.0).abs() < 1e-12);
         assert!(at(&f, 99.0, 100.0, 3.0, 1.0).1.abs() < 0.1);
@@ -561,30 +864,103 @@ mod tests {
 
     #[test]
     fn fitting_makes_a_whole_number_of_the_longest_wave() {
-        let f = Flute { side: Some(Wave { shape: Shape::Sine, amp: 1.0, len: 30.0, phase: 0.0 }), rise: Some(Wave { shape: Shape::Sine, amp: 1.0, len: 15.0, phase: 0.0 }), ..Flute::default() };
+        let f = Flute {
+            side: Some(Wave {
+                shape: Shape::Sine,
+                amp: 1.0,
+                len: 30.0,
+                phase: 0.0,
+            }),
+            rise: Some(Wave {
+                shape: Shape::Sine,
+                amp: 1.0,
+                len: 15.0,
+                phase: 0.0,
+            }),
+            ..Flute::default()
+        };
         let k = fit_scale(&f, 100.0);
-        assert!((100.0 / (30.0 * k) - 3.0).abs() < 1e-12, "three waves of 33.3 mm");
-        assert!((100.0 / (15.0 * k) - 6.0).abs() < 1e-12, "the rise keeps its ratio");
-        assert_eq!(fit_scale(&Flute { fit: false, ..f.clone() }, 100.0), 1.0);
-        assert_eq!(fit_scale(&Flute::default(), 100.0), 1.0, "no wave: nothing to fit");
+        assert!(
+            (100.0 / (30.0 * k) - 3.0).abs() < 1e-12,
+            "three waves of 33.3 mm"
+        );
+        assert!(
+            (100.0 / (15.0 * k) - 6.0).abs() < 1e-12,
+            "the rise keeps its ratio"
+        );
+        assert_eq!(
+            fit_scale(
+                &Flute {
+                    fit: false,
+                    ..f.clone()
+                },
+                100.0
+            ),
+            1.0
+        );
+        assert_eq!(
+            fit_scale(&Flute::default(), 100.0),
+            1.0,
+            "no wave: nothing to fit"
+        );
         // shorter than one wave: one whole wave, squeezed
         assert!((fit_scale(&f, 10.0) * 30.0 - 10.0).abs() < 1e-12);
     }
 
     #[test]
     fn a_straight_constant_line_stays_two_points() {
-        let pts = sample(&[[0.0, 0.0], [100.0, 0.0]], false, &flute(Profile::Constant), 2.0, 0.5).unwrap();
+        let pts = sample(
+            &[[0.0, 0.0], [100.0, 0.0]],
+            false,
+            &flute(Profile::Constant),
+            2.0,
+            0.5,
+        )
+        .unwrap();
         assert_eq!(pts, vec![[0.0, 0.0, 2.0], [100.0, 0.0, 2.0]]);
         // a linear taper only needs its corners
-        let t = sample(&[[0.0, 0.0], [100.0, 0.0]], false, &flute(Profile::Taper { inl: 20.0, out: 30.0, curve: Curve::Linear }), 2.0, 0.5).unwrap();
-        assert_eq!(t, vec![[0.0, 0.0, 0.0], [20.0, 0.0, 2.0], [70.0, 0.0, 2.0], [100.0, 0.0, 0.0]]);
+        let t = sample(
+            &[[0.0, 0.0], [100.0, 0.0]],
+            false,
+            &flute(Profile::Taper {
+                inl: 20.0,
+                out: 30.0,
+                curve: Curve::Linear,
+            }),
+            2.0,
+            0.5,
+        )
+        .unwrap();
+        assert_eq!(
+            t,
+            vec![
+                [0.0, 0.0, 0.0],
+                [20.0, 0.0, 2.0],
+                [70.0, 0.0, 2.0],
+                [100.0, 0.0, 0.0]
+            ]
+        );
     }
 
     #[test]
     fn a_smooth_taper_is_sampled_at_the_step_and_keeps_the_corners() {
-        let f = flute(Profile::Taper { inl: 10.0, out: 10.0, curve: Curve::Smooth });
-        let pts = sample(&[[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]], false, &f, 3.0, 0.5).unwrap();
-        assert!(pts.iter().any(|p| p[0] == 50.0 && p[1] == 0.0), "the corner is a point");
+        let f = flute(Profile::Taper {
+            inl: 10.0,
+            out: 10.0,
+            curve: Curve::Smooth,
+        });
+        let pts = sample(
+            &[[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]],
+            false,
+            &f,
+            3.0,
+            0.5,
+        )
+        .unwrap();
+        assert!(
+            pts.iter().any(|p| p[0] == 50.0 && p[1] == 0.0),
+            "the corner is a point"
+        );
         for w in pts.windows(2) {
             let l = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
             assert!(l <= 0.5 + 1e-9, "{l}");
@@ -594,7 +970,17 @@ mod tests {
 
     #[test]
     fn a_zigzag_moves_left_of_the_direction_of_travel_first() {
-        let f = Flute { profile: Profile::Constant, side: Some(Wave { shape: Shape::Triangle, amp: 1.0, len: 10.0, phase: 0.0 }), fit: true, ..Flute::default() };
+        let f = Flute {
+            profile: Profile::Constant,
+            side: Some(Wave {
+                shape: Shape::Triangle,
+                amp: 1.0,
+                len: 10.0,
+                phase: 0.0,
+            }),
+            fit: true,
+            ..Flute::default()
+        };
         let pts = sample(&[[0.0, 0.0], [40.0, 0.0]], false, &f, 1.0, 0.5).unwrap();
         let at_x = |x: f64| pts.iter().find(|p| (p[0] - x).abs() < 1e-6).unwrap()[1];
         assert!((at_x(2.5) - 1.0).abs() < 1e-9, "left of +X is +Y");
@@ -604,79 +990,164 @@ mod tests {
 
     #[test]
     fn a_square_wave_jumps_on_a_point_of_its_own() {
-        let f = Flute { profile: Profile::Constant, rise: Some(Wave { shape: Shape::Square, amp: 3.0, len: 10.0, phase: 0.0 }), ..Flute::default() };
+        let f = Flute {
+            profile: Profile::Constant,
+            rise: Some(Wave {
+                shape: Shape::Square,
+                amp: 3.0,
+                len: 10.0,
+                phase: 0.0,
+            }),
+            ..Flute::default()
+        };
         let pts = sample(&[[0.0, 0.0], [20.0, 0.0]], false, &f, 2.0, 0.5).unwrap();
         // up at 2.5 mm: two points there, at depth then lifted out of the stock
-        let at25: Vec<f64> = pts.iter().filter(|p| (p[0] - 2.5).abs() < 1e-6).map(|p| p[2]).collect();
+        let at25: Vec<f64> = pts
+            .iter()
+            .filter(|p| (p[0] - 2.5).abs() < 1e-6)
+            .map(|p| p[2])
+            .collect();
         assert_eq!(at25.len(), 2, "{at25:?}");
-        assert!((at25[0] - 2.0).abs() < 1e-9 && (at25[1] + 1.0).abs() < 1e-9, "{at25:?}");
+        assert!(
+            (at25[0] - 2.0).abs() < 1e-9 && (at25[1] + 1.0).abs() < 1e-9,
+            "{at25:?}"
+        );
     }
 
     #[test]
     fn a_closed_path_ends_where_it_starts() {
         let sq = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
-        let f = Flute { profile: Profile::Constant, side: Some(Wave { shape: Shape::Sine, amp: 1.0, len: 7.0, phase: 0.0 }), ..Flute::default() };
+        let f = Flute {
+            profile: Profile::Constant,
+            side: Some(Wave {
+                shape: Shape::Sine,
+                amp: 1.0,
+                len: 7.0,
+                phase: 0.0,
+            }),
+            ..Flute::default()
+        };
         let pts = sample(&sq, true, &f, 1.0, 0.5).unwrap();
         let (a, b) = (pts[0], pts[pts.len() - 1]);
-        assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() < 1e-9);
+        assert!(
+            (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9 && (a[2] - b[2]).abs() < 1e-9
+        );
     }
 
     #[test]
     fn too_many_points_is_refused() {
-        let f = Flute { profile: Profile::Constant, side: Some(Wave { shape: Shape::Sine, amp: 1.0, len: 0.001, phase: 0.0 }), fit: false, ..Flute::default() };
-        assert!(matches!(sample(&[[0.0, 0.0], [1000.0, 0.0]], false, &f, 1.0, 0.5), Err(SampleError::TooMany(_))));
+        let f = Flute {
+            profile: Profile::Constant,
+            side: Some(Wave {
+                shape: Shape::Sine,
+                amp: 1.0,
+                len: 0.001,
+                phase: 0.0,
+            }),
+            fit: false,
+            ..Flute::default()
+        };
+        assert!(matches!(
+            sample(&[[0.0, 0.0], [1000.0, 0.0]], false, &f, 1.0, 0.5),
+            Err(SampleError::TooMany(_))
+        ));
     }
 
     #[test]
     fn patterns_are_recognised_until_changed() {
         for p in Pattern::ALL {
             let (rise, side) = p.waves(3.0, 6.0);
-            let mut f = Flute { rise, side, ..Flute::default() };
+            let mut f = Flute {
+                rise,
+                side,
+                ..Flute::default()
+            };
             assert_eq!(Pattern::of(&f, 3.0, 6.0), Some(p));
             if let Some(w) = f.side.as_mut().or(f.rise.as_mut()) {
                 w.amp += 0.5;
-                assert_eq!(Pattern::of(&f, 3.0, 6.0), None, "{p:?} changed by hand is custom");
+                assert_eq!(
+                    Pattern::of(&f, 3.0, 6.0),
+                    None,
+                    "{p:?} changed by hand is custom"
+                );
             }
         }
         // the stitch is lifted out of the stock where it crosses the line and at full depth at its far points
         let (rise, side) = Pattern::Stitch.waves(3.0, 6.0);
-        let f = Flute { profile: Profile::Constant, rise, side, fit: false, ..Flute::default() };
+        let f = Flute {
+            profile: Profile::Constant,
+            rise,
+            side,
+            fit: false,
+            ..Flute::default()
+        };
         let (d0, o0) = at(&f, 0.0, 1000.0, 3.0, 1.0);
         assert!(d0 < 0.0 && o0.abs() < 1e-9, "{d0} {o0}");
         let q = side.unwrap().len / 4.0;
         let (dq, oq) = at(&f, q, 1000.0, 3.0, 1.0);
-        assert!((dq - 3.0).abs() < 1e-9 && (oq - side.unwrap().amp).abs() < 1e-9, "{dq} {oq}");
+        assert!(
+            (dq - 3.0).abs() < 1e-9 && (oq - side.unwrap().amp).abs() < 1e-9,
+            "{dq} {oq}"
+        );
     }
 
     #[test]
     fn the_preview_length_is_the_longest_path_of_the_operation() {
         let mut d = crate::shapes::blank_project().data;
         assert_eq!(longest_path(&d, 1), 100.0, "no shapes: 100 mm");
-        let line = |x1: i64, ops: Vec<i64>, c: u8| crate::model::LoopData { pts: vec![0, 0, x1, 0], ops, c, ..serde_json::from_str("{\"pts\":[]}").unwrap() };
+        let line = |x1: i64, ops: Vec<i64>, c: u8| crate::model::LoopData {
+            pts: vec![0, 0, x1, 0],
+            ops,
+            c,
+            ..serde_json::from_str("{\"pts\":[]}").unwrap()
+        };
         d.loops.push(line(30_000, vec![1], 0));
         d.loops.push(line(80_000, vec![2], 0));
         assert!((longest_path(&d, 1) - 30.0).abs() < 1e-9);
         let mut sq = line(10_000, vec![1], 1);
         sq.pts = vec![0, 0, 40_000, 0, 40_000, 40_000, 0, 40_000];
         d.loops.push(sq);
-        assert!((longest_path(&d, 1) - 160.0).abs() < 1e-9, "a closed path counts its closing edge");
+        assert!(
+            (longest_path(&d, 1) - 160.0).abs() < 1e-9,
+            "a closed path counts its closing edge"
+        );
     }
 
     #[test]
     fn settings_round_trip_with_short_keys() {
         let f = Flute {
-            profile: Profile::Taper { inl: 15.0, out: 25.0, curve: Curve::Round },
-            rise: Some(Wave { shape: Shape::Square, amp: 2.0, len: 8.0, phase: 90.0 }),
+            profile: Profile::Taper {
+                inl: 15.0,
+                out: 25.0,
+                curve: Curve::Round,
+            },
+            rise: Some(Wave {
+                shape: Shape::Square,
+                amp: 2.0,
+                len: 8.0,
+                phase: 90.0,
+            }),
             side: None,
             fit: false,
             fade: Some(5.0),
             alt: true,
         };
         let json = serde_json::to_string(&f).unwrap();
-        assert!(json.contains("\"mode\":\"taper\"") && json.contains("\"in\":15.0") && json.contains("\"curve\":\"round\""), "{json}");
+        assert!(
+            json.contains("\"mode\":\"taper\"")
+                && json.contains("\"in\":15.0")
+                && json.contains("\"curve\":\"round\""),
+            "{json}"
+        );
         assert_eq!(serde_json::from_str::<Flute>(&json).unwrap(), f);
         // everything left out is the default
-        assert_eq!(serde_json::from_str::<Flute>("{}").unwrap(), Flute::default());
-        assert!(serde_json::from_str::<Flute>(r#"{"profile":{"mode":"spiral"}}"#).is_err(), "an unknown mode is refused");
+        assert_eq!(
+            serde_json::from_str::<Flute>("{}").unwrap(),
+            Flute::default()
+        );
+        assert!(
+            serde_json::from_str::<Flute>(r#"{"profile":{"mode":"spiral"}}"#).is_err(),
+            "an unknown mode is refused"
+        );
     }
 }

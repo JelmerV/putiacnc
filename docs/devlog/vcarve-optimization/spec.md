@@ -449,7 +449,7 @@ Minimum commands (adapt to current CI and actual fixture names). Run focused che
 
 ```sh
 cargo test --locked --test vcarve_flat
-cargo test --locked --test vcarve_optimization
+cargo test --locked --test integration vcarve_optimization::
 cargo test --locked --test golden
 cargo test --locked --workspace --lib --bins --no-fail-fast
 cargo test --locked --workspace --test '*' --no-fail-fast
@@ -530,7 +530,7 @@ Use the exact commands in the spec and current CI; adapt test target names to th
 Typical focused loop (once the optimization target exists):
 
 ```sh
-cargo test --locked --test vcarve_optimization
+cargo test --locked --test integration vcarve_optimization::
 cargo test --locked --test vcarve_flat
 cargo test --locked --test golden
 ```

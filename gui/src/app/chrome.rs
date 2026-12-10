@@ -175,7 +175,8 @@ impl Chrome {
             op_sel: BTreeSet::new(),
 
             error: None,
-            crash_report: crate::toolmgr::config_dir().and_then(|d| crate::crash::pending_report(&d)),
+            crash_report: crate::toolmgr::config_dir()
+                .and_then(|d| crate::crash::pending_report(&d)),
             banner_level: None,
             note: None,
             notes: Vec::new(),
@@ -235,35 +236,62 @@ impl Chrome {
 
     /// The speed unit shown for tools: the one chosen for the current view of the lengths (name, mm/min per unit).
     pub fn tool_speed(&self) -> (&'static str, f64) {
-        let i = if self.disp_in { self.tool_speed_in } else { self.tool_speed_mm };
+        let i = if self.disp_in {
+            self.tool_speed_in
+        } else {
+            self.tool_speed_mm
+        };
         putiacnc_core::toollib::SPEED_UNITS[i.min(putiacnc_core::toollib::SPEED_UNITS.len() - 1)]
     }
 
     /// The setting `tool_speed` reads, for the "Speeds in" box to change.
     pub fn tool_speed_slot(&mut self) -> &mut usize {
-        if self.disp_in { &mut self.tool_speed_in } else { &mut self.tool_speed_mm }
+        if self.disp_in {
+            &mut self.tool_speed_in
+        } else {
+            &mut self.tool_speed_mm
+        }
     }
 }
 
 impl Chrome {
     /// True when the 3D preview is on screen: `Export`, or `Operations` with the split.
     /// What the canvas may do in this step (`workflow::canvas_policy`).
-    pub fn canvas_policy(&self) -> putiacnc_core::workflow::CanvasPolicy { putiacnc_core::workflow::canvas_policy(self.step, self.arrange) }
+    pub fn canvas_policy(&self) -> putiacnc_core::workflow::CanvasPolicy {
+        putiacnc_core::workflow::canvas_policy(self.step, self.arrange)
+    }
 
-    pub fn shows_3d(&self) -> bool { self.step == Step::Export || self.split_3d() }
+    pub fn shows_3d(&self) -> bool {
+        self.step == Step::Export || self.split_3d()
+    }
     /// True when the 3D preview shares the window with the drawing (`Operations` with the split).
-    pub fn split_3d(&self) -> bool { self.step == Step::Operations && self.ops_split }
+    pub fn split_3d(&self) -> bool {
+        self.step == Step::Operations && self.ops_split
+    }
     /// True when the 3D preview fills the window (`Export`).
-    pub fn only_3d(&self) -> bool { self.step == Step::Export }
+    pub fn only_3d(&self) -> bool {
+        self.step == Step::Export
+    }
     /// The side panels on screen: the step's panels the user has not hidden.
     pub fn panels(&self) -> (bool, bool) {
         let (l, r) = putiacnc_core::workflow::panels(self.step);
         (l && self.show_left, r && self.show_right)
     }
     /// Shows the operation cards: switches to `Operations` with its panel open.
-    pub fn show_operations(&mut self) { self.step = Step::Operations; self.show_right = true; }
+    pub fn show_operations(&mut self) {
+        self.step = Step::Operations;
+        self.show_right = true;
+    }
     /// Shows a tab of `Export`'s panel: switches to `Export` with its panel open.
-    pub fn show_export_tab(&mut self, tab: ExportTab) { self.step = Step::Export; self.show_right = true; self.export_tab = tab; }
+    pub fn show_export_tab(&mut self, tab: ExportTab) {
+        self.step = Step::Export;
+        self.show_right = true;
+        self.export_tab = tab;
+    }
     /// Shows the 3D preview, staying in place when it is already on screen.
-    pub fn show_in_3d(&mut self) { if !self.shows_3d() { self.step = Step::Export; } }
+    pub fn show_in_3d(&mut self) {
+        if !self.shows_3d() {
+            self.step = Step::Export;
+        }
+    }
 }

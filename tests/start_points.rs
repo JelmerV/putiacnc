@@ -14,19 +14,34 @@ fn entry_near(out: &putiacnc_core::Output, near: [f64; 2], reach: f64) -> [f64; 
     let mut best = ([f64::NAN; 2], f64::INFINITY);
     for m in &out.moves {
         // a plunge: straight down into the work, cutting
-        let plunge = m.cut && m.to[2] < -1e-6 && m.from[2] > m.to[2] + 1e-6 && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6;
-        if !plunge { continue; }
+        let plunge = m.cut
+            && m.to[2] < -1e-6
+            && m.from[2] > m.to[2] + 1e-6
+            && (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) < 1e-6;
+        if !plunge {
+            continue;
+        }
         let d = (m.to[0] - near[0]).hypot(m.to[1] - near[1]);
-        if d < best.1 { best = ([m.to[0], m.to[1]], d); }
+        if d < best.1 {
+            best = ([m.to[0], m.to[1]], d);
+        }
     }
-    assert!(best.1 <= reach, "no entry within {reach} mm of {near:?}: nearest {best:?}");
+    assert!(
+        best.1 <= reach,
+        "no entry within {reach} mm of {near:?}: nearest {best:?}"
+    );
     best.0
 }
 
 #[test]
 fn a_profile_starts_beside_its_start_point_in_both_directions() {
     let plain = generate(&project().data, Units::Metric).unwrap();
-    let outline = project().data.loops.iter().position(|l| l.rc.is_some()).expect("the rectangle");
+    let outline = project()
+        .data
+        .loops
+        .iter()
+        .position(|l| l.rc.is_some())
+        .expect("the rectangle");
     for dir in ["climb", "conv"] {
         let mut p = project();
         p.data.ops[0].p.dir = dir.into();
@@ -34,20 +49,54 @@ fn a_profile_starts_beside_its_start_point_in_both_directions() {
         // a third of the way round the rectangle
         l.start = Some(0.3);
         let want = shapes::point_at_fraction(l, 0.3).unwrap();
-        let tool = p.data.tools.iter().find(|t| t.id == p.data.ops[0].p.tool).unwrap().dia;
+        let tool = p
+            .data
+            .tools
+            .iter()
+            .find(|t| t.id == p.data.ops[0].p.tool)
+            .unwrap()
+            .dia;
         let out = generate(&p.data, Units::Metric).unwrap();
         let got = entry_near(&out, want, tool);
         // the ring is the outline offset by the tool radius: the entry is that far from the start point, no farther
         let d = (got[0] - want[0]).hypot(got[1] - want[1]);
-        assert!(d <= tool / 2.0 + 0.01, "{dir}: entry {got:?} is {d} mm from the start point {want:?}");
+        assert!(
+            d <= tool / 2.0 + 0.01,
+            "{dir}: entry {got:?} is {d} mm from the start point {want:?}"
+        );
         assert_ne!(out.gcode(), plain.gcode(), "{dir}: the program changed");
         // the independent reader of the G-code finds nothing wrong, and the same cutting as the generator says
         let t = putiacnc_core::verify::trace(&out.lines);
         assert!(t.hazards.is_empty(), "{dir}: {:?}", t.hazards);
-        assert!((t.cut_len_mm - out.cut_len_mm).abs() < 0.5, "{dir}: read back {} mm, generated {} mm", t.cut_len_mm, out.cut_len_mm);
+        assert!(
+            (t.cut_len_mm - out.cut_len_mm).abs() < 0.5,
+            "{dir}: read back {} mm, generated {} mm",
+            t.cut_len_mm,
+            out.cut_len_mm
+        );
         // the same cutting length: only where the ring begins moved
-        let cut = |o: &putiacnc_core::Output| o.moves.iter().filter(|m| m.cut).map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1])).sum::<f64>();
-        assert!((cut(&out) - cut(&generate(&{ let mut q = project(); q.data.ops[0].p.dir = dir.into(); q }.data, Units::Metric).unwrap())).abs() < 0.5);
+        let cut = |o: &putiacnc_core::Output| {
+            o.moves
+                .iter()
+                .filter(|m| m.cut)
+                .map(|m| (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]))
+                .sum::<f64>()
+        };
+        assert!(
+            (cut(&out)
+                - cut(&generate(
+                    &{
+                        let mut q = project();
+                        q.data.ops[0].p.dir = dir.into();
+                        q
+                    }
+                    .data,
+                    Units::Metric
+                )
+                .unwrap()))
+            .abs()
+                < 0.5
+        );
     }
 }
 

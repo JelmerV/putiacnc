@@ -22,8 +22,8 @@ cargo clippy --locked --all-targets -- -D warnings
 Run every check below on the final candidate SHA before opening/updating a PR. Do not claim a green result after modifying code.
 
 ```bash
-# Formatting (required on all touched/new files now; workspace-wide after R0.3 unblocks)
-rustfmt --check <touched-files...>
+# Workspace formatting
+cargo fmt --all -- --check
 
 # Lint gate (warnings are errors)
 cargo clippy --locked --workspace --all-targets -- -D warnings

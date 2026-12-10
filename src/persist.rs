@@ -39,7 +39,10 @@ fn create_temp(dir: &Path, file_name: &str) -> io::Result<(PathBuf, File)> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "could not create a unique temporary file"))
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not create a unique temporary file",
+    ))
 }
 
 /// Atomically replaces `to` with `from`. On Windows retries three times, 50 ms apart, in case
@@ -105,8 +108,14 @@ where
     E: From<io::Error>,
 {
     let target = resolve_target(path)?;
-    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
     let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
     let (tmp, mut file) = create_temp(dir, &name)?;
     let res = (|| -> Result<T, E> {
@@ -129,10 +138,20 @@ where
 /// Like `write_atomic`, but checks `should_commit()` right before renaming so a stale background
 /// writer (such as recovery autosave after a manual Save) can abort without touching `path`.
 /// Returns `Ok(true)` if committed, `Ok(false)` if aborted.
-pub fn write_atomic_checked(path: &Path, bytes: &[u8], should_commit: impl FnOnce() -> bool) -> io::Result<bool> {
+pub fn write_atomic_checked(
+    path: &Path,
+    bytes: &[u8],
+    should_commit: impl FnOnce() -> bool,
+) -> io::Result<bool> {
     let target = resolve_target(path)?;
-    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".into());
     let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
     let (tmp, mut file) = create_temp(dir, &name)?;
     let res = (|| -> io::Result<bool> {
@@ -205,17 +224,31 @@ pub fn read_config<T>(
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => e.to_string(),
     };
-    Err(SetAside { file: path.to_path_buf(), kept: set_aside(path), error })
+    Err(SetAside {
+        file: path.to_path_buf(),
+        kept: set_aside(path),
+        error,
+    })
 }
 
 /// Moves `path` to the first free `<name>.unreadable[-n]` next to it (copies it when it cannot be moved).
 fn set_aside(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     let to = (1..1000)
-        .map(|n| if n == 1 { format!("{name}.unreadable") } else { format!("{name}.unreadable-{n}") })
+        .map(|n| {
+            if n == 1 {
+                format!("{name}.unreadable")
+            } else {
+                format!("{name}.unreadable-{n}")
+            }
+        })
         .map(|f| path.with_file_name(f))
         .find(|p| fs::symlink_metadata(p).is_err())?;
-    if fs::rename(path, &to).is_ok() || fs::copy(path, &to).is_ok() { Some(to) } else { None }
+    if fs::rename(path, &to).is_ok() || fs::copy(path, &to).is_ok() {
+        Some(to)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -224,14 +257,21 @@ mod tests {
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let d = std::env::temp_dir().join(format!("putia-persist-{tag}-{}-{n}", std::process::id()));
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let d =
+            std::env::temp_dir().join(format!("putia-persist-{tag}-{}-{n}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         d
     }
 
     fn entries(dir: &Path) -> Vec<String> {
-        let mut v: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut v: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         v.sort();
         v
     }
@@ -240,21 +280,40 @@ mod tests {
     fn an_unreadable_config_file_is_set_aside_and_never_overwritten() {
         let d = temp_dir("config");
         let p = d.join("settings.json");
-        let parse = |s: &str| serde_json::from_str::<serde_json::Value>(s).map_err(|e| e.to_string());
-        assert!(matches!(read_config(&p, parse), Ok(None)), "no file is no error");
+        let parse =
+            |s: &str| serde_json::from_str::<serde_json::Value>(s).map_err(|e| e.to_string());
+        assert!(
+            matches!(read_config(&p, parse), Ok(None)),
+            "no file is no error"
+        );
         fs::write(&p, "{\"ok\": true}").unwrap();
         assert!(matches!(read_config(&p, parse), Ok(Some(_))));
         fs::write(&p, "{ broken").unwrap();
         let e = read_config(&p, parse).unwrap_err();
-        assert_eq!(e.kept.as_deref(), Some(d.join("settings.json.unreadable").as_path()));
+        assert_eq!(
+            e.kept.as_deref(),
+            Some(d.join("settings.json.unreadable").as_path())
+        );
         assert!(!e.error.is_empty());
-        assert_eq!(fs::read_to_string(d.join("settings.json.unreadable")).unwrap(), "{ broken");
-        assert!(!p.exists(), "the next save writes a new file and the old one stays aside");
+        assert_eq!(
+            fs::read_to_string(d.join("settings.json.unreadable")).unwrap(),
+            "{ broken"
+        );
+        assert!(
+            !p.exists(),
+            "the next save writes a new file and the old one stays aside"
+        );
         // a second bad file does not replace the first one set aside
         fs::write(&p, "also broken").unwrap();
         let e = read_config(&p, parse).unwrap_err();
-        assert_eq!(e.kept.as_deref(), Some(d.join("settings.json.unreadable-2").as_path()));
-        assert_eq!(entries(&d), vec!["settings.json.unreadable", "settings.json.unreadable-2"]);
+        assert_eq!(
+            e.kept.as_deref(),
+            Some(d.join("settings.json.unreadable-2").as_path())
+        );
+        assert_eq!(
+            entries(&d),
+            vec!["settings.json.unreadable", "settings.json.unreadable-2"]
+        );
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -284,7 +343,11 @@ mod tests {
         });
         assert!(err.is_err());
         assert_eq!(fs::read(&p).unwrap(), b"precious work");
-        assert_eq!(entries(&dir), ["project.putia"], "no temporary file left behind");
+        assert_eq!(
+            entries(&dir),
+            ["project.putia"],
+            "no temporary file left behind"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -325,16 +388,31 @@ mod tests {
         symlink(&real, &link).unwrap();
 
         write_atomic(&link, b"v2").unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink(), "symlink preserved");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "symlink preserved"
+        );
         assert_eq!(fs::read(&real).unwrap(), b"v2");
-        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o640, "permissions preserved");
+        assert_eq!(
+            fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o640,
+            "permissions preserved"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn measure_fsync_write_times() {
         let dir = temp_dir("bench");
-        for (label, size) in [("settings (1 KB)", 1024), ("tool-libs (20 KB)", 20 * 1024), ("project (250 KB)", 250 * 1024), ("export (2 MB)", 2 * 1024 * 1024)] {
+        for (label, size) in [
+            ("settings (1 KB)", 1024),
+            ("tool-libs (20 KB)", 20 * 1024),
+            ("project (250 KB)", 250 * 1024),
+            ("export (2 MB)", 2 * 1024 * 1024),
+        ] {
             let p = dir.join("sample.dat");
             let data = vec![b'x'; size];
             let mut times = Vec::with_capacity(20);
@@ -358,7 +436,10 @@ mod tests {
         write_atomic(&p, b"keep").unwrap();
 
         let guard = try_lock_file(&p).unwrap();
-        assert!(matches!(try_lock_file(&p), Err(fs::TryLockError::WouldBlock)));
+        assert!(matches!(
+            try_lock_file(&p),
+            Err(fs::TryLockError::WouldBlock)
+        ));
         drop(guard);
 
         let guard2 = try_lock_file(&p).unwrap();

@@ -11,18 +11,40 @@ use crate::toolpath::Timing;
 use crate::Units;
 
 /// What the sheet needs besides the project: the program's version. The date is the browser's own, in the person's language and time zone.
-pub struct SheetInfo { pub version: String }
+pub struct SheetInfo {
+    pub version: String,
+}
 
-const COLORS: [&str; 8] = ["#2b6cd4", "#e07b1a", "#2a9d5c", "#b8438f", "#7a5cc7", "#c4a000", "#d1453b", "#168b96"];
+const COLORS: [&str; 8] = [
+    "#2b6cd4", "#e07b1a", "#2a9d5c", "#b8438f", "#7a5cc7", "#c4a000", "#d1453b", "#168b96",
+];
 
-fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;") }
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
 
-fn kind_name(k: crate::opkind::OpKind) -> &'static str { tr(k.name_key()) }
+fn kind_name(k: crate::opkind::OpKind) -> &'static str {
+    tr(k.name_key())
+}
 
-fn shape_name(s: &str) -> &str { crate::toollib::SHAPES.iter().find(|(k, _)| *k == s).map_or(s, |(_, n)| tr(n)) }
+fn shape_name(s: &str) -> &str {
+    crate::toollib::SHAPES
+        .iter()
+        .find(|(k, _)| *k == s)
+        .map_or(s, |(_, n)| tr(n))
+}
 
 fn zero_name(zr: &str) -> &'static str {
-    match zr { "lr" => tr("lower-right corner"), "ul" => tr("upper-left corner"), "ur" => tr("upper-right corner"), "c" => tr("center"), _ => tr("lower-left corner") }
+    match zr {
+        "lr" => tr("lower-right corner"),
+        "ul" => tr("upper-left corner"),
+        "ur" => tr("upper-right corner"),
+        "c" => tr("center"),
+        _ => tr("lower-left corner"),
+    }
 }
 
 /// A length in the display units: "12 mm" or "0.472 in".
@@ -35,12 +57,19 @@ fn len(mm: f64, units: Units) -> String {
 
 /// A feed in the display units: "800 mm/min" or "31.5 in/min".
 fn feed(mm_min: f64, units: Units) -> String {
-    match units { Units::Metric => format!("{} mm/min", trim(mm_min, 0)), Units::Imperial => format!("{} in/min", trim(mm_min / 25.4, 1)) }
+    match units {
+        Units::Metric => format!("{} mm/min", trim(mm_min, 0)),
+        Units::Imperial => format!("{} in/min", trim(mm_min / 25.4, 1)),
+    }
 }
 
 fn trim(v: f64, dec: usize) -> String {
     let s = format!("{:.*}", dec, v);
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    }
 }
 
 /// Combine tool usage across the main program and separate pieces, keeping first-use order.
@@ -48,8 +77,10 @@ fn merge_tools(tools: Vec<ToolUse<'_>>, show_slots: bool) -> Vec<ToolUse<'_>> {
     let mut merged: Vec<ToolUse<'_>> = Vec::new();
     for used in tools {
         if let Some(other) = merged.iter_mut().find(|other| {
-            other.tool.id == used.tool.id && (!show_slots ||
-                (other.tool.number, other.tool.offset()) == (used.tool.number, used.tool.offset()))
+            other.tool.id == used.tool.id
+                && (!show_slots
+                    || (other.tool.number, other.tool.offset())
+                        == (used.tool.number, used.tool.offset()))
         }) {
             other.ops.extend(used.ops);
             other.ops.sort_unstable();
@@ -66,14 +97,29 @@ fn diagram(data: &ProjectData) -> String {
     let st = &data.stock;
     let (w, h) = (st.w.max(1.0), st.h.max(1.0));
     let pad = w.max(h) * 0.06;
-    let mut s = format!("<svg class=\"pic\" viewBox=\"{} {} {} {}\" xmlns=\"http://www.w3.org/2000/svg\">", -pad, -pad, w + 2.0 * pad, h + 2.0 * pad);
+    let mut s = format!(
+        "<svg class=\"pic\" viewBox=\"{} {} {} {}\" xmlns=\"http://www.w3.org/2000/svg\">",
+        -pad,
+        -pad,
+        w + 2.0 * pad,
+        h + 2.0 * pad
+    );
     s += &format!("<rect x=\"0\" y=\"0\" width=\"{w}\" height=\"{h}\" fill=\"#f4ead8\" stroke=\"#8a6d3b\" stroke-width=\"{}\"/>", w.max(h) * 0.004);
     let sw = w.max(h) * 0.006;
     for l in &data.loops {
         let pts = shapes::points(l);
-        if pts.len() < 2 { continue; }
-        let color = data.ops.iter().position(|o| l.uses_operation(o.id)).map_or("#888", |i| COLORS[i % COLORS.len()]);
-        let path: Vec<String> = pts.iter().map(|p| format!("{},{}", trim(p[0], 2), trim(h - p[1], 2))).collect();
+        if pts.len() < 2 {
+            continue;
+        }
+        let color = data
+            .ops
+            .iter()
+            .position(|o| l.uses_operation(o.id))
+            .map_or("#888", |i| COLORS[i % COLORS.len()]);
+        let path: Vec<String> = pts
+            .iter()
+            .map(|p| format!("{},{}", trim(p[0], 2), trim(h - p[1], 2)))
+            .collect();
         let tag = if l.closed() { "polygon" } else { "polyline" };
         s += &format!("<{tag} points=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{sw}\" stroke-linejoin=\"round\"/>", path.join(" "));
     }
@@ -82,8 +128,16 @@ fn diagram(data: &ProjectData) -> String {
     let (cx, cy) = (zx, h - zy);
     let r = w.max(h) * 0.025;
     s += &format!("<g stroke=\"#d1453b\" stroke-width=\"{sw}\" fill=\"none\"><circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r}\"/><line x1=\"{}\" y1=\"{cy}\" x2=\"{}\" y2=\"{cy}\"/><line x1=\"{cx}\" y1=\"{}\" x2=\"{cx}\" y2=\"{}\"/></g>", cx - r * 1.6, cx + r * 1.6, cy - r * 1.6, cy + r * 1.6);
-    let (tx, anchor) = if cx > w * 0.6 { (cx - r * 2.0, "end") } else { (cx + r * 2.0, "start") };
-    let ty = if cy > h * 0.5 { cy - r * 1.4 } else { cy + r * 2.6 };
+    let (tx, anchor) = if cx > w * 0.6 {
+        (cx - r * 2.0, "end")
+    } else {
+        (cx + r * 2.0, "start")
+    };
+    let ty = if cy > h * 0.5 {
+        cy - r * 1.4
+    } else {
+        cy + r * 2.6
+    };
     s += &format!("<text x=\"{tx}\" y=\"{ty}\" text-anchor=\"{anchor}\" font-size=\"{}\" fill=\"#d1453b\" font-family=\"sans-serif\" font-weight=\"bold\">X0 Y0</text>", w.max(h) * 0.04);
     s + "</svg>"
 }
@@ -91,11 +145,24 @@ fn diagram(data: &ProjectData) -> String {
 /// Where Z0 is, in the words of the setup sheet. Decided like the G-code (`Stock::top_z`): `"top"` is the top surface and any other
 /// value, unknown ones included, is `zh` above the bottom.
 fn z_zero(st: &crate::model::Stock, units: Units) -> String {
-    if st.zm != "top" { tr_f("{h} above the bottom of the stock", &[("h", &len(st.zh, units))]) } else { tr("the top surface of the stock").into() }
+    if st.zm != "top" {
+        tr_f(
+            "{h} above the bottom of the stock",
+            &[("h", &len(st.zh, units))],
+        )
+    } else {
+        tr("the top surface of the stock").into()
+    }
 }
 
 /// The setup sheet of a job: `parts` are its programs (the main one first, then the separate plug pieces) as `generate_parts` makes them.
-pub fn html(data: &ProjectData, parts: &[PartOutput], units: Units, info: &SheetInfo, project_name: &str) -> String {
+pub fn html(
+    data: &ProjectData,
+    parts: &[PartOutput],
+    units: Units,
+    info: &SheetInfo,
+    project_name: &str,
+) -> String {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
     let main = &parts[0].out;
@@ -106,17 +173,33 @@ pub fn html(data: &ProjectData, parts: &[PartOutput], units: Units, info: &Sheet
     let mut cut_len = main.cut_len_mm;
     for p in &parts[1..] {
         let t = p.out.timing(n);
-        if t.ops.len() > timing.ops.len() { timing.ops.resize(t.ops.len(), Default::default()); }
-        for (a, b) in timing.ops.iter_mut().zip(&t.ops) { a.cut += b.cut; a.travel += b.travel; }
-        total_min += p.out.time_min; cut_min += p.out.cut_time_min; cut_len += p.out.cut_len_mm;
+        if t.ops.len() > timing.ops.len() {
+            timing.ops.resize(t.ops.len(), Default::default());
+        }
+        for (a, b) in timing.ops.iter_mut().zip(&t.ops) {
+            a.cut += b.cut;
+            a.travel += b.travel;
+        }
+        total_min += p.out.time_min;
+        cut_min += p.out.cut_time_min;
+        cut_len += p.out.cut_len_mm;
     }
     let rows = describe(data, main, units, false);
     let st = &data.stock;
     let machine = data.machine.as_ref();
-    let name = if project_name.trim().is_empty() { tr("Untitled") } else { project_name.trim() };
+    let name = if project_name.trim().is_empty() {
+        tr("Untitled")
+    } else {
+        project_name.trim()
+    };
 
     let mut h = String::new();
-    h += &format!("<!doctype html><html lang=\"{}\"><head>", crate::i18n::language()).replace("pseudo", "en"); h += "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
+    h += &format!(
+        "<!doctype html><html lang=\"{}\"><head>",
+        crate::i18n::language()
+    )
+    .replace("pseudo", "en");
+    h += "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">";
     h += &format!("<title>{} - {}</title>", esc(tr("Setup sheet")), esc(name));
     h += "<style>
 :root{color-scheme:light}
@@ -140,55 +223,144 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 
     // the job in numbers, beside the picture of the stock
     h += &format!("<h2>{}</h2><div class=\"top\"><dl>", esc(tr("The job")));
-    let mut dl = |k: &str, v: String| { h += &format!("<dt>{}</dt><dd>{}</dd>", esc(k), esc(&v)); };
-    if let Some(m) = machine { dl(tr("Machine"), m.name.clone()); }
-    dl(tr("Stock"), format!("{} \u{d7} {} \u{d7} {}", len(st.w, units), len(st.h, units), len(st.t, units)));
-    if !st.cut.is_empty() { dl(tr("Material"), crate::feeds::MATERIALS.iter().find(|m| m.id == st.cut).map_or(st.cut.clone(), |m| crate::i18n::tr_dyn(m.label))); }
+    let mut dl = |k: &str, v: String| {
+        h += &format!("<dt>{}</dt><dd>{}</dd>", esc(k), esc(&v));
+    };
+    if let Some(m) = machine {
+        dl(tr("Machine"), m.name.clone());
+    }
+    dl(
+        tr("Stock"),
+        format!(
+            "{} \u{d7} {} \u{d7} {}",
+            len(st.w, units),
+            len(st.h, units),
+            len(st.t, units)
+        ),
+    );
+    if !st.cut.is_empty() {
+        dl(
+            tr("Material"),
+            crate::feeds::MATERIALS
+                .iter()
+                .find(|m| m.id == st.cut)
+                .map_or(st.cut.clone(), |m| crate::i18n::tr_dyn(m.label)),
+        );
+    }
     dl("X0 Y0", zero_name(&st.zr).to_string());
     dl("Z0", z_zero(st, units));
     dl(tr("Estimated time"), duration(total_min));
-    dl(tr("Cutting"), tr_f("{time} of {len}", &[("time", &duration(cut_min)), ("len", &match units { Units::Metric => format!("{} mm", trim(cut_len, 0)), Units::Imperial => format!("{} in", trim(cut_len / 25.4, 1)) })]));
+    dl(
+        tr("Cutting"),
+        tr_f(
+            "{time} of {len}",
+            &[
+                ("time", &duration(cut_min)),
+                (
+                    "len",
+                    &match units {
+                        Units::Metric => format!("{} mm", trim(cut_len, 0)),
+                        Units::Imperial => format!("{} in", trim(cut_len / 25.4, 1)),
+                    },
+                ),
+            ],
+        ),
+    );
     dl(tr("Safe height"), len(data.job.safe, units));
     h += "</dl>";
     h += &diagram(data);
     h += "</div>";
 
     // the tools, in order; with a tool changer, or numbers from the rack or the tools, each tool's slot (T) and length offset (H)
-    let tools: Vec<_> = parts.iter().flat_map(|part| part.out.program.tools_used()).collect();
+    let tools: Vec<_> = parts
+        .iter()
+        .flat_map(|part| part.out.program.tools_used())
+        .collect();
     let atc = data.post_caps().tool_change == crate::post::ToolChangeMode::Atc;
-    let show_slots = atc || tools.iter().any(|used| used.tool.from != NumberFrom::FirstUse);
+    let show_slots = atc
+        || tools
+            .iter()
+            .any(|used| used.tool.from != NumberFrom::FirstUse);
     let tools = merge_tools(tools, show_slots);
     if !tools.is_empty() {
-        let slot_head = if show_slots { format!("<th class=\"n\">{}</th><th class=\"n\">H</th>", esc(tr("Slot"))) } else { String::new() };
+        let slot_head = if show_slots {
+            format!(
+                "<th class=\"n\">{}</th><th class=\"n\">H</th>",
+                esc(tr("Slot"))
+            )
+        } else {
+            String::new()
+        };
         h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th>{slot_head}<th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th></tr>", esc(tr("Tools, in the order they are used")), esc(tr("Tool")), esc(tr("Type")), esc(tr("Diameter")), esc(tr("Speed")), esc(tr("Feed")), esc(tr("Plunge")), esc(tr("Operations")));
         for (i, used) in tools.iter().enumerate() {
             let t = used.tool;
             let details = data.tools.iter().find(|tool| tool.id == t.id);
             let pen = t.shape == "pen";
-            let slot = if show_slots { format!("<td class=\"n\">T{}</td><td class=\"n\">H{}</td>", t.number, t.offset()) } else { String::new() };
-            let speed = details.filter(|_| !pen).map_or_else(|| "-".into(), |tool| format!("{} rpm", trim(tool.rpm, 0)));
-            let rate = |value: fn(&crate::model::Tool) -> f64| details.map_or_else(|| "-".into(), |tool| feed(value(tool), units));
+            let slot = if show_slots {
+                format!(
+                    "<td class=\"n\">T{}</td><td class=\"n\">H{}</td>",
+                    t.number,
+                    t.offset()
+                )
+            } else {
+                String::new()
+            };
+            let speed = details
+                .filter(|_| !pen)
+                .map_or_else(|| "-".into(), |tool| format!("{} rpm", trim(tool.rpm, 0)));
+            let rate = |value: fn(&crate::model::Tool) -> f64| {
+                details.map_or_else(|| "-".into(), |tool| feed(value(tool), units))
+            };
             h += &format!("<tr><td>{}</td><td>{}</td>{slot}<td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td></tr>",
                 i + 1, esc(&t.name), esc(shape_name(&t.shape)), match units { Units::Metric => format!("{} mm", trim(t.dia, 3)), Units::Imperial => len(t.dia, units) },
                 speed, rate(|tool| tool.feed), rate(|tool| tool.plunge),
                 used.ops.iter().map(|k| (k + 1).to_string()).collect::<Vec<_>>().join(", "));
         }
         h += "</table>";
-        if atc { h += &format!("<p class=\"sub\">{}</p>", esc(tr("The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start."))); }
-        else if tools.len() > 1 { h += &format!("<p class=\"sub\">{}</p>", esc(tr("The program stops for each tool change. Touch off Z0 again with the new tool before you resume."))); }
+        if atc {
+            h += &format!("<p class=\"sub\">{}</p>", esc(tr("The machine changes the tools itself: check that each tool is in its slot and its length offset (H) is measured before you start.")));
+        } else if tools.len() > 1 {
+            h += &format!("<p class=\"sub\">{}</p>", esc(tr("The program stops for each tool change. Touch off Z0 again with the new tool before you resume.")));
+        }
     }
 
     // the operations
     h += &format!("<h2>{}</h2><table><tr><th>#</th><th>{}</th><th>{}</th><th>{}</th><th class=\"n\">{}</th><th class=\"n\">{}</th><th>{}</th><th class=\"n\">{}</th></tr>", esc(tr("Operations")), esc(tr("Operation")), esc(tr("Shapes")), esc(tr("Tool")), esc(tr("Depth")), esc(tr("Pass")), esc(tr("Notes")), esc(tr("Time")));
     for (i, o) in data.ops.iter().enumerate() {
         let shapes_n = data.loops.iter().filter(|l| l.uses_operation(o.id)).count();
-        let tool = data.tools.iter().find(|t| t.id == o.p.tool).map_or("-".to_string(), |t| t.name.clone());
-        let pass = o.p.pass_depth.or_else(|| data.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.pd)).map_or("-".to_string(), |v| len(v, units));
+        let tool = data
+            .tools
+            .iter()
+            .find(|t| t.id == o.p.tool)
+            .map_or("-".to_string(), |t| t.name.clone());
+        let pass =
+            o.p.pass_depth
+                .or_else(|| data.tools.iter().find(|t| t.id == o.p.tool).map(|t| t.pd))
+                .map_or("-".to_string(), |v| len(v, units));
         let mut flags: Vec<String> = Vec::new();
-        if o.p.tabs { flags.push(esc(tr("holding tabs"))); }
-        if o.p.air || data.job.air { flags.push(format!("<span class=\"warn\">{}</span>", esc(tr("air cut: nothing is cut")))); }
-        if let Some(m) = &o.p.pause { flags.push(format!("{}{}", esc(tr("pause")), if m.is_empty() { String::new() } else { format!(": {}", esc(m)) })); }
-        if crate::pieces::is_piece_op(o) { flags.push(esc(tr("separate piece of stock"))); }
+        if o.p.tabs {
+            flags.push(esc(tr("holding tabs")));
+        }
+        if o.p.air || data.job.air {
+            flags.push(format!(
+                "<span class=\"warn\">{}</span>",
+                esc(tr("air cut: nothing is cut"))
+            ));
+        }
+        if let Some(m) = &o.p.pause {
+            flags.push(format!(
+                "{}{}",
+                esc(tr("pause")),
+                if m.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", esc(m))
+                }
+            ));
+        }
+        if crate::pieces::is_piece_op(o) {
+            flags.push(esc(tr("separate piece of stock")));
+        }
         let t = timing.ops.get(i).map_or(0.0, |t| t.total());
         h += &format!("<tr><td><span class=\"dot\" style=\"background:{}\"></span>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td><td>{}</td><td class=\"n\">{}</td></tr>",
             COLORS[i % COLORS.len()], i + 1, esc(kind_name(o.p.kind)), shapes_n, esc(&tool), len(o.p.depth, units), pass, flags.join(", "), duration(t));
@@ -196,32 +368,85 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     h += "</table>";
 
     // before you start
-    h += &format!("<h2>{}</h2><ul class=\"check\">", esc(tr("Before you start")));
+    h += &format!(
+        "<h2>{}</h2><ul class=\"check\">",
+        esc(tr("Before you start"))
+    );
     let corner = zero_name(&st.zr);
-    h += &format!("<li>{}</li>", esc(tr("The stock is held down and the clamps are clear of the toolpath.")));
-    h += &format!("<li>{}</li>", esc(&tr_f("X0 Y0 is set at the {corner} of the stock; Z0 is {z}.", &[("corner", &corner), ("z", &z_zero(st, units))])));
-    if !tools.is_empty() { h += &format!("<li>{}</li>", esc(&tr_f("The first tool is in the holder: {tool}.", &[("tool", &tools[0].tool.name)]))); }
+    h += &format!(
+        "<li>{}</li>",
+        esc(tr(
+            "The stock is held down and the clamps are clear of the toolpath."
+        ))
+    );
+    h += &format!(
+        "<li>{}</li>",
+        esc(&tr_f(
+            "X0 Y0 is set at the {corner} of the stock; Z0 is {z}.",
+            &[("corner", &corner), ("z", &z_zero(st, units))]
+        ))
+    );
+    if !tools.is_empty() {
+        h += &format!(
+            "<li>{}</li>",
+            esc(&tr_f(
+                "The first tool is in the holder: {tool}.",
+                &[("tool", &tools[0].tool.name)]
+            ))
+        );
+    }
     for r in &rows {
-        if [tr("Before you start"), tr("At a tool change"), tr("Pauses"), tr("Air cut")].contains(&r.label) { h += &format!("<li{}><b>{}.</b> {}</li>", if r.warn { " class=\"warn\"" } else { "" }, esc(r.label), esc(&r.text)); }
+        if [
+            tr("Before you start"),
+            tr("At a tool change"),
+            tr("Pauses"),
+            tr("Air cut"),
+        ]
+        .contains(&r.label)
+        {
+            h += &format!(
+                "<li{}><b>{}.</b> {}</li>",
+                if r.warn { " class=\"warn\"" } else { "" },
+                esc(r.label),
+                esc(&r.text)
+            );
+        }
     }
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
     // warnings
-    let warns: Vec<String> = main.notes.iter().chain(parts[1..].iter().flat_map(|p| p.out.notes.iter())).filter(|n| n.starts_with('\u{26a0}')).map(|n| n.trim_start_matches('\u{26a0}').trim().to_string()).collect();
+    let warns: Vec<String> = main
+        .notes
+        .iter()
+        .chain(parts[1..].iter().flat_map(|p| p.out.notes.iter()))
+        .filter(|n| n.starts_with('\u{26a0}'))
+        .map(|n| n.trim_start_matches('\u{26a0}').trim().to_string())
+        .collect();
     if !warns.is_empty() {
         h += &format!("<h2>{}</h2><ul>", esc(tr("Warnings")));
-        for w in &warns { h += &format!("<li class=\"warn\">{}</li>", esc(w)); }
+        for w in &warns {
+            h += &format!("<li class=\"warn\">{}</li>", esc(w));
+        }
         h += "</ul>";
     }
 
     // separate pieces of stock
     for (i, p) in parts.iter().enumerate().skip(1) {
-        let d = match &p.piece { Some(j) => &j.data, None => continue };
+        let d = match &p.piece {
+            Some(j) => &j.data,
+            None => continue,
+        };
         h += &format!("<div class=\"piece\"><h2>{}</h2><div class=\"top\"><dl><dt>{}</dt><dd>{} \u{d7} {} \u{d7} {}</dd><dt>X0 Y0</dt><dd>{}</dd><dt>Z0</dt><dd>{}</dd><dt>{}</dt><dd>{}</dd></dl>{}</div></div>",
             esc(&tr_f("Separate piece {n}", &[("n", &i)])), esc(tr("Stock")), len(d.stock.w, units), len(d.stock.h, units), len(d.stock.t, units), esc(zero_name(&d.stock.zr)), esc(&z_zero(&d.stock, units)), esc(tr("Time")), duration(p.out.time_min), diagram(d));
     }
 
-    if !data.notes.trim().is_empty() { h += &format!("<h2>{}</h2><div class=\"notes\">{}</div>", esc(tr("Project notes")), esc(data.notes.trim())); }
+    if !data.notes.trim().is_empty() {
+        h += &format!(
+            "<h2>{}</h2><div class=\"notes\">{}</div>",
+            esc(tr("Project notes")),
+            esc(data.notes.trim())
+        );
+    }
     h += &format!("<div class=\"foot\">{}</div></body></html>", esc(tr("Made by PutiaCNC. Check the toolpath on screen and run an air cut first on a new setup.")));
     h
 }
@@ -238,44 +463,100 @@ mod tests {
         for (zm, top) in [("top", true), ("h", false), ("bottom", false), ("", false)] {
             st.zm = zm.into();
             assert_eq!(st.top_z() == 0.0, top, "{zm:?}");
-            assert_eq!(z_zero(&st, Units::Metric).contains("top surface"), top, "{zm:?}: the sheet must say what the G-code does");
+            assert_eq!(
+                z_zero(&st, Units::Metric).contains("top surface"),
+                top,
+                "{zm:?}: the sheet must say what the G-code does"
+            );
         }
     }
 
     fn sheet(units: Units, inch: bool) -> String {
         let mut f = shapes::blank_project();
         f.data.machine = Some(crate::model::Machine::default());
-        f.data.tools = crate::setup::starter_tools(crate::setup::ToolChoice { inch_sizes: inch, ..Default::default() });
+        f.data.tools = crate::setup::starter_tools(crate::setup::ToolChoice {
+            inch_sizes: inch,
+            ..Default::default()
+        });
         crate::sample::fill_kind(&mut f.data, inch, crate::sample::Kind::NamePlate).unwrap();
         f.data.notes += "\nA <b>note</b> & more";
         let parts = generate_parts(&f.data, units).unwrap();
-        html(&f.data, &parts, units, &SheetInfo { version: "0.4.3".into() }, "My <job>")
+        html(
+            &f.data,
+            &parts,
+            units,
+            &SheetInfo {
+                version: "0.4.3".into(),
+            },
+            "My <job>",
+        )
     }
 
     #[test]
     fn the_sheet_has_every_section_and_escapes_text() {
         let s = sheet(Units::Metric, false);
-        for want in ["The job", "Tools, in the order they are used", "Operations", "Before you start", "Project notes", "<svg", "X0 Y0", "200 mm \u{d7} 150 mm \u{d7} 12 mm", "Profile outside", "My &lt;job&gt;", "&lt;b&gt;note&lt;/b&gt; &amp; more", "toLocaleDateString"] {
+        for want in [
+            "The job",
+            "Tools, in the order they are used",
+            "Operations",
+            "Before you start",
+            "Project notes",
+            "<svg",
+            "X0 Y0",
+            "200 mm \u{d7} 150 mm \u{d7} 12 mm",
+            "Profile outside",
+            "My &lt;job&gt;",
+            "&lt;b&gt;note&lt;/b&gt; &amp; more",
+            "toLocaleDateString",
+        ] {
             assert!(s.contains(want), "missing {want:?}");
         }
-        assert!(!s.contains("<b>note</b>") && !s.contains("My <job>"), "text is not escaped");
+        assert!(
+            !s.contains("<b>note</b>") && !s.contains("My <job>"),
+            "text is not escaped"
+        );
         assert!(s.contains("PutiaCNC 0.4.3"));
     }
 
     #[test]
     fn inch_sheet_uses_inches() {
         let s = sheet(Units::Imperial, true);
-        assert!(s.contains(" in\u{a0}") || s.contains(" in<") || s.contains(" in "), "no inches");
-        assert!(s.contains("in/min") && !s.contains("mm/min"), "feeds are not in inches");
+        assert!(
+            s.contains(" in\u{a0}") || s.contains(" in<") || s.contains(" in "),
+            "no inches"
+        );
+        assert!(
+            s.contains("in/min") && !s.contains("mm/min"),
+            "feeds are not in inches"
+        );
     }
 
     #[test]
     fn rack_slots_and_offsets_are_listed_for_a_tool_changer_or_numbered_tools() {
-        let rack = || crate::load_project(include_str!("../tests/data/rack_two_tools.project.json")).unwrap().data;
-        let sheet = |d: &ProjectData| html(d, &generate_parts(d, Units::Metric).unwrap(), Units::Metric, &SheetInfo { version: "0".into() }, "t");
+        let rack = || {
+            crate::load_project(include_str!("../tests/data/rack_two_tools.project.json"))
+                .unwrap()
+                .data
+        };
+        let sheet = |d: &ProjectData| {
+            html(
+                d,
+                &generate_parts(d, Units::Metric).unwrap(),
+                Units::Metric,
+                &SheetInfo {
+                    version: "0".into(),
+                },
+                "t",
+            )
+        };
         // Mach3 / LinuxCNC with a rack: slots 5 and 7, H the slot number
         let s = sheet(&rack());
-        assert!(s.contains("<th class=\"n\">Slot</th><th class=\"n\">H</th>") && s.contains(">T5</td><td class=\"n\">H5<") && s.contains(">T7</td><td class=\"n\">H7<"), "{s}");
+        assert!(
+            s.contains("<th class=\"n\">Slot</th><th class=\"n\">H</th>")
+                && s.contains(">T5</td><td class=\"n\">H5<")
+                && s.contains(">T7</td><td class=\"n\">H7<"),
+            "{s}"
+        );
         assert!(s.contains("in its slot") && !s.contains("The program stops for each tool change"));
         // a tool changer without a rack still lists the numbers it writes (order of first use)
         let mut d = rack();
@@ -305,7 +586,15 @@ mod tests {
         f.data.ops[0].p.air = true;
         f.data.ops[1].p.pause = Some("Vacuum the chips".into());
         let parts = generate_parts(&f.data, Units::Metric).unwrap();
-        let s = html(&f.data, &parts, Units::Metric, &SheetInfo { version: "0".into() }, "t");
+        let s = html(
+            &f.data,
+            &parts,
+            Units::Metric,
+            &SheetInfo {
+                version: "0".into(),
+            },
+            "t",
+        );
         assert!(s.contains("air cut: nothing is cut") && s.contains("Vacuum the chips"));
     }
 
@@ -327,7 +616,10 @@ mod tests {
             f.data.stock.zr = zr.into();
             let svg = diagram(&f.data);
             let want = format!("<circle cx=\"{want_cx}\" cy=\"{want_cy}\"");
-            assert!(svg.contains(&want), "normal stock mode {zr:?}: missing {want} in {svg}");
+            assert!(
+                svg.contains(&want),
+                "normal stock mode {zr:?}: missing {want} in {svg}"
+            );
         }
 
         // Small stock (< 1 mm): SVG display box clamps to (1.0, 1.0), and the origin marker tracks the clamped box

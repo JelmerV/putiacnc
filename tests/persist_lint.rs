@@ -25,7 +25,9 @@ fn root() -> PathBuf {
 }
 
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
@@ -72,10 +74,15 @@ fn strip_comments_and_strings(src: &str) -> String {
         // Raw string literal: r"...", r#"..."#
         if b[i] == b'r' && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) {
             let mut j = i + 1;
-            while j < b.len() && b[j] == b'#' { j += 1; }
+            while j < b.len() && b[j] == b'#' {
+                j += 1;
+            }
             if j < b.len() && b[j] == b'"' {
                 let hashes = j - (i + 1);
-                while i <= j { out.push(b' '); i += 1; }
+                while i <= j {
+                    out.push(b' ');
+                    i += 1;
+                }
                 while i < b.len() {
                     if b[i] == b'"' && b[i + 1..].starts_with(&vec![b'#'; hashes]) {
                         out.extend(std::iter::repeat_n(b' ', hashes + 1));
@@ -137,20 +144,32 @@ fn strip_cfg_test(clean: &str) -> String {
         // Find opening `{` or `;` of the item annotated with `#[cfg(test)]`
         let mut brace = None;
         while i < b.len() {
-            if b[i] == b'{' { brace = Some(i); break; }
-            if b[i] == b';' { i += 1; break; }
+            if b[i] == b'{' {
+                brace = Some(i);
+                break;
+            }
+            if b[i] == b';' {
+                i += 1;
+                break;
+            }
             i += 1;
         }
         if let Some(open) = brace {
             let mut depth = 1usize;
             i = open + 1;
             while i < b.len() && depth > 0 {
-                if b[i] == b'{' { depth += 1; } else if b[i] == b'}' { depth -= 1; }
+                if b[i] == b'{' {
+                    depth += 1;
+                } else if b[i] == b'}' {
+                    depth -= 1;
+                }
                 i += 1;
             }
         }
         for slot in &mut out[start..i] {
-            if *slot != b'\n' { *slot = b' '; }
+            if *slot != b'\n' {
+                *slot = b' ';
+            }
         }
         from = i;
     }
@@ -162,13 +181,22 @@ fn direct_writes_in(rel: &str, src: &str) -> Vec<(usize, &'static str)> {
     let mut hits = Vec::new();
     let line_of = |pos: usize| clean[..pos].matches('\n').count() + 1;
 
-    for (pat, label) in [("fs::write(", "fs::write"), ("File::create(", "File::create")] {
+    for (pat, label) in [
+        ("fs::write(", "fs::write"),
+        ("File::create(", "File::create"),
+    ] {
         let mut from = 0;
         while let Some(k) = clean[from..].find(pat) {
             let pos = from + k;
             from = pos + pat.len();
-            let before = if pos == 0 { b' ' } else { clean.as_bytes()[pos - 1] };
-            if before.is_ascii_alphanumeric() || before == b'_' { continue; }
+            let before = if pos == 0 {
+                b' '
+            } else {
+                clean.as_bytes()[pos - 1]
+            };
+            if before.is_ascii_alphanumeric() || before == b'_' {
+                continue;
+            }
             hits.push((line_of(pos), label));
         }
     }
@@ -179,12 +207,21 @@ fn direct_writes_in(rel: &str, src: &str) -> Vec<(usize, &'static str)> {
         from = pos + "OpenOptions::new()".len();
         let stmt_end = clean[pos..].find(';').map_or(clean.len(), |d| pos + d);
         let stmt = &clean[pos..stmt_end];
-        let writes = [".write(true)", ".create(true)", ".append(true)", ".truncate(true)"]
-            .iter()
-            .any(|m| stmt.contains(m));
-        if !writes { continue; }
+        let writes = [
+            ".write(true)",
+            ".create(true)",
+            ".append(true)",
+            ".truncate(true)",
+        ]
+        .iter()
+        .any(|m| stmt.contains(m));
+        if !writes {
+            continue;
+        }
         // Allowlist: recovery advisory lock file
-        if rel == "gui/src/recovery.rs" && stmt.contains("lock_path") { continue; }
+        if rel == "gui/src/recovery.rs" && stmt.contains("lock_path") {
+            continue;
+        }
         hits.push((line_of(pos), "OpenOptions(write)"));
     }
 
@@ -200,8 +237,15 @@ fn all_direct_writes() -> Vec<String> {
     files.sort();
     let mut found = Vec::new();
     for f in files {
-        let rel = f.strip_prefix(&r).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == "src/persist.rs" || rel == "src/bin/putia-i18n.rs" || GUI_TEST_ONLY.contains(&rel.as_str()) {
+        let rel = f
+            .strip_prefix(&r)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == "src/persist.rs"
+            || rel == "src/bin/putia-i18n.rs"
+            || GUI_TEST_ONLY.contains(&rel.as_str())
+        {
             continue;
         }
         let src = std::fs::read_to_string(&f).unwrap();

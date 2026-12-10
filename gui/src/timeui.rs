@@ -1,7 +1,7 @@
 //! The estimated time, split up: where it goes, operation by operation. Opens from the time in the status bar.
-use putiacnc_core::i18n::{tr, tr_f};
 use crate::app::{fmt_time, Document, Toolpaths};
 use eframe::egui::{self, Color32, Sense, Vec2};
+use putiacnc_core::i18n::{tr, tr_f};
 use putiacnc_core::toolpath::Timing;
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
@@ -9,9 +9,19 @@ pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {
     tp.total_timing(doc.data().ops.len())
 }
 
-pub fn window(ctx: &egui::Context, doc: &Document, tp: &mut Toolpaths, dark: bool, open: &mut bool) {
-    if !*open { return; }
-    let Some(t) = tp.total_timing(doc.data().ops.len()) else { return };
+pub fn window(
+    ctx: &egui::Context,
+    doc: &Document,
+    tp: &mut Toolpaths,
+    dark: bool,
+    open: &mut bool,
+) {
+    if !*open {
+        return;
+    }
+    let Some(t) = tp.total_timing(doc.data().ops.len()) else {
+        return;
+    };
     let mut close = false;
     egui::Window::new("Estimated time").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Estimated time", ctx.screen_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -66,5 +76,7 @@ pub fn window(ctx: &egui::Context, doc: &Document, tp: &mut Toolpaths, dark: boo
             ui.add_space(6.0);
         });
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) { *open = false; }
+    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        *open = false;
+    }
 }

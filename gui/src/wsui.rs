@@ -7,13 +7,18 @@ use crate::app::{App, ExportTab, Step};
 use putiacnc_core::workspace::{Store, Workspace};
 
 /// Where the remembered workspaces live: the settings folder.
-pub fn load() -> Store { crate::toolmgr::config_dir().map(|d| Store::load(&d)).unwrap_or_default() }
+pub fn load() -> Store {
+    crate::toolmgr::config_dir()
+        .map(|d| Store::load(&d))
+        .unwrap_or_default()
+}
 
 impl App {
     /// The window's arrangement for the open project, as it is now.
     pub fn capture_workspace(&self) -> Workspace {
         Workspace {
-            scale: self.canvas.scale, offset: [self.canvas.offset.x, self.canvas.offset.y],
+            scale: self.canvas.scale,
+            offset: [self.canvas.offset.x, self.canvas.offset.y],
             step: self.ui.step.as_str().into(),
             ops_split: self.ui.ops_split,
             split_vertical: self.ui.prefs.split_vertical,
@@ -35,7 +40,12 @@ impl App {
         self.ui.step = Step::parse(&ws.step);
         self.ui.ops_split = ws.ops_split;
         self.ui.prefs.split_vertical = ws.split_vertical;
-        self.ui.collapsed = ws.collapsed.iter().copied().filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id)).collect();
+        self.ui.collapsed = ws
+            .collapsed
+            .iter()
+            .copied()
+            .filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id))
+            .collect();
         self.canvas.overlays.set_shown(&ws.shown);
         self.ui.prefs.sidebar_collapsed = ws.sidebar_collapsed.clone();
         self.ui.export_tab = ExportTab::parse(&ws.export_tab);
@@ -44,19 +54,39 @@ impl App {
 
     /// The workspace remembered for the project at `path`, applied. True when there was one.
     pub fn restore_workspace(&mut self, path: &str) -> bool {
-        match self.ui.workspaces.recall(path).cloned() { Some(ws) => { self.apply_workspace(&ws); true } None => { self.ui.ws_written = None; false } }
+        match self.ui.workspaces.recall(path).cloned() {
+            Some(ws) => {
+                self.apply_workspace(&ws);
+                true
+            }
+            None => {
+                self.ui.ws_written = None;
+                false
+            }
+        }
     }
 
     /// Notes the open project's arrangement and writes it to the settings folder when it changed: at once with `now`, otherwise once it
     /// has stayed the same for two seconds (a pan or a zoom changes it every frame).
     pub fn remember_workspace(&mut self, now: bool) {
-        if self.doc.path().trim().is_empty() { return; }
+        if self.doc.path().trim().is_empty() {
+            return;
+        }
         let ws = self.capture_workspace();
-        if self.ui.ws_written.as_ref() == Some(&ws) { self.ui.ws_dirty = None; return; }
+        if self.ui.ws_written.as_ref() == Some(&ws) {
+            self.ui.ws_dirty = None;
+            return;
+        }
         let since = *self.ui.ws_dirty.get_or_insert_with(std::time::Instant::now);
-        if !now && since.elapsed().as_secs_f32() < 2.0 { return; }
-        self.ui.workspaces.remember(self.doc.path(), ws.clone(), putiacnc_core::workspace::now());
-        if let Some(dir) = crate::toolmgr::config_dir() { let _ = self.ui.workspaces.save(&dir); }
+        if !now && since.elapsed().as_secs_f32() < 2.0 {
+            return;
+        }
+        self.ui
+            .workspaces
+            .remember(self.doc.path(), ws.clone(), putiacnc_core::workspace::now());
+        if let Some(dir) = crate::toolmgr::config_dir() {
+            let _ = self.ui.workspaces.save(&dir);
+        }
         self.ui.ws_written = Some(ws);
         self.ui.ws_dirty = None;
     }
@@ -71,17 +101,31 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("putiacnc-wsui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sign.project.json");
-        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/data/two_ops_toolchange.project.json"
+            ),
+            &path,
+        )
+        .unwrap();
         let path = path.display().to_string();
         let mut a = App::new(None);
         a.doc.set_path(path.clone());
         a.open(&path);
-        assert!(a.canvas.fit_pending, "a project seen for the first time is fitted to the view");
+        assert!(
+            a.canvas.fit_pending,
+            "a project seen for the first time is fitted to the view"
+        );
         let first = a.doc.data().ops[0].id;
-        a.canvas.scale = 4.25; a.canvas.offset = eframe::egui::vec2(-120.0, 33.0);
-        a.ui.step = Step::Operations; a.ui.ops_split = true; a.ui.prefs.split_vertical = true;
+        a.canvas.scale = 4.25;
+        a.canvas.offset = eframe::egui::vec2(-120.0, 33.0);
+        a.ui.step = Step::Operations;
+        a.ui.ops_split = true;
+        a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
-        a.canvas.overlays.rapids = true; a.canvas.overlays.rulers = false;
+        a.canvas.overlays.rapids = true;
+        a.canvas.overlays.rulers = false;
         a.ui.prefs.sidebar_collapsed = vec!["stock".into()];
         a.ui.export_tab = ExportTab::Gcode;
         a.remember_workspace(true);
@@ -91,7 +135,10 @@ mod tests {
         b.doc.set_path(path.clone());
         b.open(&path);
         assert!(!b.canvas.fit_pending && b.canvas.view_touched);
-        assert_eq!((b.canvas.scale, b.canvas.offset), (4.25, eframe::egui::vec2(-120.0, 33.0)));
+        assert_eq!(
+            (b.canvas.scale, b.canvas.offset),
+            (4.25, eframe::egui::vec2(-120.0, 33.0))
+        );
         assert_eq!((b.ui.step, b.ui.ops_split), (Step::Operations, true));
         assert!(b.ui.prefs.split_vertical);
         assert_eq!(b.ui.collapsed, [first].into());
@@ -110,13 +157,27 @@ mod tests {
     #[test]
     fn every_overlay_maps_to_its_own_workspace_field() {
         let o = crate::app::Overlays {
-            toolpath: false, rapids: true, machine_area: false, rulers: false,
-            axes: true, badges: false, clamps: false, open_ends: true,
+            toolpath: false,
+            rapids: true,
+            machine_area: false,
+            rulers: false,
+            axes: true,
+            badges: false,
+            clamps: false,
+            open_ends: true,
         };
         let shown = o.shown();
         // the saved subset, field by field
         assert_eq!(
-            (shown.toolpath, shown.rapids, shown.machine_area, shown.rulers, shown.axes, shown.badges, shown.clamps),
+            (
+                shown.toolpath,
+                shown.rapids,
+                shown.machine_area,
+                shown.rulers,
+                shown.axes,
+                shown.badges,
+                shown.clamps
+            ),
             (false, true, false, false, true, false, false),
         );
         // and back, with `open_ends` (not part of the workspace) left alone
@@ -124,7 +185,10 @@ mod tests {
         back.open_ends = true;
         back.set_shown(&shown);
         assert_eq!(back.shown(), shown);
-        assert!(back.open_ends, "open_ends is not part of the workspace and must survive set_shown");
+        assert!(
+            back.open_ends,
+            "open_ends is not part of the workspace and must survive set_shown"
+        );
     }
 
     /// `capture_workspace` and `apply_workspace` are hand-written mirrors of `Workspace`'s fields. Adding a field to the
@@ -137,28 +201,48 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("putiacnc-wsui-fixed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fixed.project.json");
-        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/two_ops_toolchange.project.json"), &path).unwrap();
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/data/two_ops_toolchange.project.json"
+            ),
+            &path,
+        )
+        .unwrap();
         let path = path.display().to_string();
         let mut a = App::new(None);
         a.doc.set_path(path.clone());
         a.open(&path);
         // move every field off its default, so a forgotten one cannot match by coincidence
         let first = a.doc.data().ops[0].id;
-        a.canvas.scale = 3.5; a.canvas.offset = eframe::egui::vec2(-77.0, 12.5);
-        a.ui.step = Step::Export; a.ui.ops_split = true; a.ui.prefs.split_vertical = true;
+        a.canvas.scale = 3.5;
+        a.canvas.offset = eframe::egui::vec2(-77.0, 12.5);
+        a.ui.step = Step::Export;
+        a.ui.ops_split = true;
+        a.ui.prefs.split_vertical = true;
         a.ui.collapsed = [first].into();
         a.ui.export_tab = ExportTab::Notes;
         a.ui.prefs.sidebar_collapsed = vec!["stock".into(), "machine".into()];
         a.canvas.overlays = crate::app::Overlays {
-            toolpath: false, rapids: true, machine_area: true, rulers: false,
-            axes: false, badges: true, clamps: false, open_ends: false,
+            toolpath: false,
+            rapids: true,
+            machine_area: true,
+            rulers: false,
+            axes: false,
+            badges: true,
+            clamps: false,
+            open_ends: false,
         };
         let ws = a.capture_workspace();
         let mut b = App::new(None);
         b.doc.set_path(path.clone());
         b.open(&path);
         b.apply_workspace(&ws);
-        assert_eq!(b.capture_workspace(), ws, "applying a workspace and capturing it again changes nothing");
+        assert_eq!(
+            b.capture_workspace(),
+            ws,
+            "applying a workspace and capturing it again changes nothing"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

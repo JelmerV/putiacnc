@@ -23,7 +23,9 @@ pub struct Changed {
 
 impl Changed {
     /// Whether anything changed.
-    pub fn any(self) -> bool { self.drawing || self.rest }
+    pub fn any(self) -> bool {
+        self.drawing || self.rest
+    }
 }
 
 /// An open continuous gesture: its undo snapshot is the open entry on top of `hist.undo`.
@@ -54,7 +56,9 @@ pub struct Document {
 }
 
 impl Default for Document {
-    fn default() -> Self { Document::new(shapes::blank_project(), String::new()) }
+    fn default() -> Self {
+        Document::new(shapes::blank_project(), String::new())
+    }
 }
 
 impl Document {
@@ -86,13 +90,19 @@ impl Document {
         self.bump();
     }
 
-    pub fn file(&self) -> &ProjectFile { &self.file }
-    pub fn data(&self) -> &ProjectData { &self.file.data }
+    pub fn file(&self) -> &ProjectFile {
+        &self.file
+    }
+    pub fn data(&self) -> &ProjectData {
+        &self.file.data
+    }
 
     /// A shared snapshot of the data for the current edit version, cloned at most once per edit.
     pub fn edit_snapshot(&mut self) -> Arc<ProjectData> {
         if let Some((ver, snap)) = &self.edit_snap {
-            if *ver == self.edit_ver { return Arc::clone(snap); }
+            if *ver == self.edit_ver {
+                return Arc::clone(snap);
+            }
         }
         let snap = Arc::new(self.file.data.clone());
         self.edit_snap = Some((self.edit_ver, Arc::clone(&snap)));
@@ -123,19 +133,33 @@ impl Document {
         shapes::repair_refs(d);
     }
 
-    fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed { Changed { drawing: a.0 != b.0, rest: a.1 != b.1 } }
+    fn changed_between(a: (u64, u64), b: (u64, u64)) -> Changed {
+        Changed {
+            drawing: a.0 != b.0,
+            rest: a.1 != b.1,
+        }
+    }
 
     /// One discrete undo step named `label` (or, when `None`, by `changes::label`). Closes an open continuous step first.
     /// When nothing changed there is no step, the edit version stays and `Changed::default()` comes back.
-    pub fn edit<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed) {
+    pub fn edit<R>(
+        &mut self,
+        label: Option<&str>,
+        f: impl FnOnce(&mut ProjectData) -> R,
+    ) -> (R, Changed) {
         self.end_continuous();
         let before = self.file.data.clone();
         let r = f(&mut self.file.data);
         Self::fix_up(&mut self.file.data);
-        let changed = Changed { drawing: !history::drawing_eq(&before, &self.file.data), rest: !history::rest_eq(&before, &self.file.data) };
+        let changed = Changed {
+            drawing: !history::drawing_eq(&before, &self.file.data),
+            rest: !history::rest_eq(&before, &self.file.data),
+        };
         if changed.any() {
             self.hist.push(before);
-            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) { e.label = Some(l.to_string()); }
+            if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
+                e.label = Some(l.to_string());
+            }
             self.hist.classify(&self.file.data);
             self.bump();
             self.modified = true;
@@ -152,10 +176,18 @@ impl Document {
     /// frame that changes nothing costs one fingerprint (the one from before the frame is kept per edit version), takes no
     /// snapshot and opens no gesture. The snapshot of the state before the gesture is the shared [`Document::edit_snapshot`] when
     /// it is current, so it is cloned at most once per edit version.
-    pub fn edit_continuous<R>(&mut self, label: Option<&str>, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Changed) {
+    pub fn edit_continuous<R>(
+        &mut self,
+        label: Option<&str>,
+        f: impl FnOnce(&mut ProjectData) -> R,
+    ) -> (R, Changed) {
         let ver = self.edit_ver;
         // the state before this frame, kept only when this frame may open the gesture
-        let before = if self.continuous.is_none() { Some(self.take_snapshot()) } else { None };
+        let before = if self.continuous.is_none() {
+            Some(self.take_snapshot())
+        } else {
+            None
+        };
         let fp0 = self.fingerprints();
         let r = f(&mut self.file.data);
         let mut fp1 = history::part_fingerprints(&self.file.data);
@@ -166,10 +198,15 @@ impl Document {
         let changed = Self::changed_between(fp0, fp1);
         match before {
             Some(snap) if changed.any() => {
-                self.hist.push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
-                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) { e.label = Some(l.to_string()); }
+                self.hist
+                    .push(Arc::try_unwrap(snap).unwrap_or_else(|a| (*a).clone()));
+                if let (Some(l), Some(e)) = (label, self.hist.undo.last_mut()) {
+                    e.label = Some(l.to_string());
+                }
                 self.hist.open = true;
-                self.continuous = Some(ContinuousEdit { before_modified: self.modified });
+                self.continuous = Some(ContinuousEdit {
+                    before_modified: self.modified,
+                });
             }
             // nothing changed: the snapshot is still the current one
             Some(snap) => self.edit_snap = Some((ver, snap)),
@@ -192,15 +229,21 @@ impl Document {
     }
 
     /// Whether a continuous gesture is open.
-    pub fn in_continuous(&self) -> bool { self.continuous.is_some() }
+    pub fn in_continuous(&self) -> bool {
+        self.continuous.is_some()
+    }
 
     /// Closes the open continuous gesture, if any. One that ended exactly where it began leaves no undo step, keeps the redo list
     /// and puts the unsaved-changes flag back as it was; any other becomes one classified undo step.
     pub fn end_continuous(&mut self) {
-        let Some(c) = self.continuous.take() else { return };
+        let Some(c) = self.continuous.take() else {
+            return;
+        };
         self.hist.open = false;
         let same = self.hist.undo.last().is_some_and(|e| {
-            e.kind.is_none() && history::drawing_eq(&e.snap, &self.file.data) && history::rest_eq(&e.snap, &self.file.data)
+            e.kind.is_none()
+                && history::drawing_eq(&e.snap, &self.file.data)
+                && history::rest_eq(&e.snap, &self.file.data)
         });
         if same {
             self.hist.undo.pop();
@@ -213,9 +256,13 @@ impl Document {
     /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the id counters are
     /// never lowered), dangling references repaired and the selection pruned to shapes that still exist. `None` when there is
     /// nothing to undo and when the step is refused ([`Document::step_refused`]).
-    pub fn undo(&mut self, scope: Scope) -> Option<Changed> { self.step(scope, true) }
+    pub fn undo(&mut self, scope: Scope) -> Option<Changed> {
+        self.step(scope, true)
+    }
     /// One redo step of `scope`, like [`Document::undo`].
-    pub fn redo(&mut self, scope: Scope) -> Option<Changed> { self.step(scope, false) }
+    pub fn redo(&mut self, scope: Scope) -> Option<Changed> {
+        self.step(scope, false)
+    }
 
     /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: [`History::next`] refuses it, or it
     /// is a drawing step after which the reference repair would change the rest. Such a step takes away a shape that a manual tab
@@ -227,8 +274,12 @@ impl Document {
     }
 
     fn repair_touches_rest(&mut self, scope: Scope, undo: bool) -> bool {
-        if scope != Scope::Drawing { return false; }
-        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else { return false };
+        if scope != Scope::Drawing {
+            return false;
+        }
+        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else {
+            return false;
+        };
         let mut repaired = stepped.clone();
         Self::fix_up(&mut repaired);
         !history::rest_eq(&repaired, &stepped)
@@ -236,9 +287,13 @@ impl Document {
 
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
-        if self.repair_touches_rest(scope, undo) { return None; }
+        if self.repair_touches_rest(scope, undo) {
+            return None;
+        }
         let fp0 = self.fingerprints();
-        if !self.hist.step(&mut self.file.data, scope, undo) { return None; }
+        if !self.hist.step(&mut self.file.data, scope, undo) {
+            return None;
+        }
         Self::fix_up(&mut self.file.data);
         // shapes, Part shapes and instances share one id space, so a selection of any of them survives while it exists
         let live = crate::ids::all_ids(&self.file.data);
@@ -250,13 +305,21 @@ impl Document {
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
-    pub fn set_active_op(&mut self, id: i64) { self.file.data.act = id; }
+    pub fn set_active_op(&mut self, id: i64) {
+        self.file.data.act = id;
+    }
     /// The operations hidden in the 3D view. View state, like [`Document::set_active_op`].
-    pub fn set_hidden_ops(&mut self, ids: Vec<i64>) { self.file.data.hidden_ops = ids; }
+    pub fn set_hidden_ops(&mut self, ids: Vec<i64>) {
+        self.file.data.hidden_ops = ids;
+    }
     /// Hides or shows one operation in the 3D view. View state.
     pub fn toggle_hidden_op(&mut self, id: i64) {
         let h = &mut self.file.data.hidden_ops;
-        if let Some(i) = h.iter().position(|x| *x == id) { h.remove(i); } else { h.push(id); }
+        if let Some(i) = h.iter().position(|x| *x == id) {
+            h.remove(i);
+        } else {
+            h.push(id);
+        }
     }
 
     /// The automatic sync with the tool library: operations whose cutter is not in `tools` move to its first cutter
@@ -270,7 +333,9 @@ impl Document {
         d.tools = tools;
         if changed {
             self.bump();
-            if mark_dirty_if_changed { self.modified = true; }
+            if mark_dirty_if_changed {
+                self.modified = true;
+            }
         }
         n
     }
@@ -279,17 +344,25 @@ impl Document {
     /// (`machines::apply_to_project`), keeping the post of `keep_post` when given (`machines::apply_keeping_post`). Nothing else is
     /// touched and no undo step is recorded. Bumps the edit version when anything changed; marks the project dirty only when
     /// `mark_dirty_if_changed`. True when anything changed.
-    pub fn sync_machine(&mut self, machine: &Machine, keep_post: Option<&Machine>, mark_dirty_if_changed: bool) -> bool {
+    pub fn sync_machine(
+        &mut self,
+        machine: &Machine,
+        keep_post: Option<&Machine>,
+        mark_dirty_if_changed: bool,
+    ) -> bool {
         let d = &mut self.file.data;
         let before = (d.machine.clone(), d.job.safe);
         match keep_post {
             Some(k) => machines::apply_keeping_post(d, machine, k),
             None => machines::apply_to_project(d, machine),
         }
-        let changed = (d.machine.as_ref(), d.job.safe.to_bits()) != (before.0.as_ref(), before.1.to_bits());
+        let changed =
+            (d.machine.as_ref(), d.job.safe.to_bits()) != (before.0.as_ref(), before.1.to_bits());
         if changed {
             self.bump();
-            if mark_dirty_if_changed { self.modified = true; }
+            if mark_dirty_if_changed {
+                self.modified = true;
+            }
         }
         changed
     }
@@ -333,21 +406,37 @@ impl Document {
     }
 
     /// Puts back the document [`Document::take_scratch`] returned and gives the data the preview left in the scratch copy.
-    pub fn restore_scratch(&mut self, orig: Document) -> ProjectData { std::mem::replace(self, orig).file.data }
+    pub fn restore_scratch(&mut self, orig: Document) -> ProjectData {
+        std::mem::replace(self, orig).file.data
+    }
 
     /// The undo history (its labels, for the History window).
-    pub fn history(&self) -> &History { &self.hist }
+    pub fn history(&self) -> &History {
+        &self.hist
+    }
     /// The selected shapes, by id.
-    pub fn selection(&self) -> &BTreeSet<u64> { &self.sel }
-    pub fn set_selection(&mut self, sel: BTreeSet<u64>) { self.sel = sel; }
+    pub fn selection(&self) -> &BTreeSet<u64> {
+        &self.sel
+    }
+    pub fn set_selection(&mut self, sel: BTreeSet<u64>) {
+        self.sel = sel;
+    }
     /// The selection to change in place (it is not project data: no undo step).
-    pub fn sel_mut(&mut self) -> &mut BTreeSet<u64> { &mut self.sel }
+    pub fn sel_mut(&mut self) -> &mut BTreeSet<u64> {
+        &mut self.sel
+    }
     /// Counts up whenever the data changes: edits, undo/redo, open, new, syncs.
-    pub fn edit_ver(&self) -> u64 { self.edit_ver }
+    pub fn edit_ver(&self) -> u64 {
+        self.edit_ver
+    }
     /// Whether the project has unsaved changes.
-    pub fn dirty(&self) -> bool { self.modified }
+    pub fn dirty(&self) -> bool {
+        self.modified
+    }
     /// Forgets unsaved changes without pretending the data changed (after saving, or opening).
-    pub fn clear_dirty(&mut self) { self.modified = false; }
+    pub fn clear_dirty(&mut self) {
+        self.modified = false;
+    }
     /// Marks the project changed without an edit (recovery, scenes, tests): bumps the edit version and sets the flag.
     pub fn mark_dirty(&mut self) {
         self.bump();
@@ -359,79 +448,119 @@ impl Document {
         self.modified = false;
         self.capture_saved_data();
     }
-    pub fn path(&self) -> &str { &self.path }
-    pub fn set_path(&mut self, path: String) { self.path = path; }
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+    pub fn set_path(&mut self, path: String) {
+        self.path = path;
+    }
     /// The project as it was when last opened or saved.
-    pub fn saved_data(&self) -> Option<&ProjectData> { self.saved.as_ref() }
+    pub fn saved_data(&self) -> Option<&ProjectData> {
+        self.saved.as_ref()
+    }
     /// Takes the current data as the saved copy.
-    pub fn capture_saved_data(&mut self) { self.saved = Some(self.file.data.clone()); }
+    pub fn capture_saved_data(&mut self) {
+        self.saved = Some(self.file.data.clone());
+    }
 
     // ----------------------------------------------------------------------------------------------------------- queries
 
     /// True when a selected shape belongs to a locked imported drawing or is on a locked layer.
     pub fn sel_locked(&self) -> bool {
-        if self.sel.is_empty() { return false; }
+        if self.sel.is_empty() {
+            return false;
+        }
         let d = &self.file.data;
-        d.loops.iter().filter(|l| self.sel.contains(&l.id)).any(|l| loop_locked_ref_in(d, l))
-            || d.instances.iter().any(|i| self.sel.contains(&i.id) && i.lock)
+        d.loops
+            .iter()
+            .filter(|l| self.sel.contains(&l.id))
+            .any(|l| loop_locked_ref_in(d, l))
+            || d.instances
+                .iter()
+                .any(|i| self.sel.contains(&i.id) && i.lock)
     }
 
     /// True when shape `id` belongs to a locked imported drawing or is on a locked layer.
     pub fn loop_locked(&self, id: u64) -> bool {
         let d = &self.file.data;
-        d.loops.iter().find(|l| l.id == id).is_some_and(|l| loop_locked_ref_in(d, l))
+        d.loops
+            .iter()
+            .find(|l| l.id == id)
+            .is_some_and(|l| loop_locked_ref_in(d, l))
     }
 
     /// True when shape `l` belongs to a locked imported drawing or is on a locked layer.
-    pub fn loop_locked_ref(&self, l: &LoopData) -> bool { loop_locked_ref_in(&self.file.data, l) }
+    pub fn loop_locked_ref(&self, l: &LoopData) -> bool {
+        loop_locked_ref_in(&self.file.data, l)
+    }
 
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
     pub fn loop_hidden(&self, id: u64) -> bool {
         let d = &self.file.data;
-        d.loops.iter().find(|l| l.id == id).is_some_and(|l| d.shape_hidden(l))
+        d.loops
+            .iter()
+            .find(|l| l.id == id)
+            .is_some_and(|l| d.shape_hidden(l))
     }
 
     /// The layer a new shape goes on (none = the first layer).
-    pub fn new_shape_layer(&self) -> Option<i64> { new_shape_layer_in(&self.file.data) }
+    pub fn new_shape_layer(&self) -> Option<i64> {
+        new_shape_layer_in(&self.file.data)
+    }
 
     /// Puts new shapes on the layer new shapes go on.
-    pub fn stamp_layer(&self, ls: &mut [LoopData]) { stamp_layer_in(&self.file.data, ls) }
+    pub fn stamp_layer(&self, ls: &mut [LoopData]) {
+        stamp_layer_in(&self.file.data, ls)
+    }
 
     /// The shape under a point of the drawing, hidden layers left out; else the placed Part instance there.
     pub fn pick_shape(&self, p: [f64; 2], tol: f64) -> Option<u64> {
         let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
+            .and_then(|i| d.loops.get(i))
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_instance(d, p, tol))
     }
 
     /// The shape under `p` in Operations: a top-level shape, else a feature of a placed Part (its Part shape's id).
     pub fn pick_feature(&self, p: [f64; 2], tol: f64) -> Option<u64> {
         let d = &self.file.data;
-        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l)).and_then(|i| d.loops.get(i)).map(|l| l.id)
+        shapes::pick_where(&d.loops, p, tol, |l| !d.shape_hidden(l))
+            .and_then(|i| d.loops.get(i))
+            .map(|l| l.id)
             .or_else(|| crate::parts::pick_feature(d, p, tol).map(|(s, _)| s))
     }
 
     /// Shape ids belonging to the same text or user group as `seed`.
-    pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> { crate::selection::unit_of(&self.file.data, seed) }
+    pub fn unit_of(&self, seed: &[u64]) -> Vec<u64> {
+        crate::selection::unit_of(&self.file.data, seed)
+    }
 
     /// All shapes belonging to the same unit (text or group) as shape `id`.
-    pub fn text_siblings(&self, id: u64) -> Vec<u64> { self.unit_of(&[id]) }
+    pub fn text_siblings(&self, id: u64) -> Vec<u64> {
+        self.unit_of(&[id])
+    }
 }
 
 /// Whether `l` is locked, by its own flag or by its group's.
 pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
-    d.shape_locked(l) || l.grp.is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
+    d.shape_locked(l)
+        || l.grp
+            .is_some_and(|g| d.groups.iter().any(|x| x.id == g && x.locked))
 }
 
 /// The layer a new shape goes on in `d` (none = the first layer).
 pub fn new_shape_layer_in(d: &ProjectData) -> Option<i64> {
-    (d.active_layer != 0 && d.layers.iter().any(|l| l.id == d.active_layer)).then_some(d.active_layer)
+    (d.active_layer != 0 && d.layers.iter().any(|l| l.id == d.active_layer))
+        .then_some(d.active_layer)
 }
 
 /// Puts new shapes on the layer new shapes go on in `d`: for use inside an edit, where only the data is at hand.
 pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
     let lay = new_shape_layer_in(d);
-    for l in ls { l.lay = lay; }
+    for l in ls {
+        l.lay = lay;
+    }
 }
 
 #[cfg(test)]
@@ -442,33 +571,49 @@ mod tests {
     fn doc() -> Document {
         let mut f = shapes::blank_project();
         f.data.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
-        f.data.loops.push(shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, 0));
+        f.data
+            .loops
+            .push(shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, 0));
         Document::new(f, String::new())
     }
 
-    fn first_id(d: &Document) -> u64 { d.data().loops[0].id }
+    fn first_id(d: &Document) -> u64 {
+        d.data().loops[0].id
+    }
 
     #[test]
     #[ignore = "release performance gate for the phase 2 document"]
     fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
         let mut file = shapes::blank_project();
-        file.data.loops = (0..5000).map(|i| shapes::new_rect([i as f64, 0.0], [i as f64 + 0.5, 0.5], 0.0, 0)).collect();
+        file.data.loops = (0..5000)
+            .map(|i| shapes::new_rect([i as f64, 0.0], [i as f64 + 0.5, 0.5], 0.0, 0))
+            .collect();
         let mut d = Document::new(file, String::new());
         let original = d.data().clone();
         let started = std::time::Instant::now();
         let mut snapshot = std::ptr::null();
         for frame in 0..20 {
             let (_, changed) = d.edit_continuous(Some("Move"), |data| {
-                for shape in &mut data.loops { shapes::translate(shape, 1.0, 0.0); }
+                for shape in &mut data.loops {
+                    shapes::translate(shape, 1.0, 0.0);
+                }
             });
             assert!(changed.drawing && !changed.rest);
             assert_eq!(d.history().undo.len(), 1);
             let current = d.history().undo[0].snap.loops.as_ptr();
-            if frame == 0 { snapshot = current; }
-            assert_eq!(snapshot, current, "the gesture retains its original undo snapshot");
+            if frame == 0 {
+                snapshot = current;
+            }
+            assert_eq!(
+                snapshot, current,
+                "the gesture retains its original undo snapshot"
+            );
         }
         d.end_continuous();
-        eprintln!("5000 shapes, 20 continuous frames: {:.2} ms total; one retained snapshot", started.elapsed().as_secs_f64() * 1000.0);
+        eprintln!(
+            "5000 shapes, 20 continuous frames: {:.2} ms total; one retained snapshot",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
         assert_eq!(d.history().undo.len(), 1);
         d.undo(Scope::All);
         assert!(history::drawing_eq(&original, d.data()));
@@ -485,14 +630,23 @@ mod tests {
         let snap = d.edit_snapshot();
         // a panel drawn every frame: nothing typed, nothing dragged
         for _ in 0..3 {
-            let (_, c) = d.edit_continuous(None, |p| { let _ = p.loops.len(); });
+            let (_, c) = d.edit_continuous(None, |p| {
+                let _ = p.loops.len();
+            });
             assert!(!c.any());
         }
-        assert!(!d.in_continuous() && d.history().undo.is_empty() && !d.dirty() && d.edit_ver() == ver);
-        assert!(Arc::ptr_eq(&snap, &d.edit_snapshot()), "the shared snapshot survives frames that change nothing");
+        assert!(
+            !d.in_continuous() && d.history().undo.is_empty() && !d.dirty() && d.edit_ver() == ver
+        );
+        assert!(
+            Arc::ptr_eq(&snap, &d.edit_snapshot()),
+            "the shared snapshot survives frames that change nothing"
+        );
         drop(snap);
         // the first frame that changes something opens the gesture, with the state from before it as its undo step
-        let (_, c) = d.edit_continuous(Some("Move"), |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
+        let (_, c) = d.edit_continuous(Some("Move"), |p| {
+            shapes::translate(&mut p.loops[0], 5.0, 0.0)
+        });
         assert!(c.drawing && d.in_continuous());
         d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
         d.end_continuous();
@@ -508,7 +662,11 @@ mod tests {
         fn frame_sees(d: &mut Document, f: impl FnOnce(&mut ProjectData)) -> Changed {
             let before = d.data().clone();
             let (_, c) = d.edit_continuous(None, f);
-            assert_eq!(c.drawing, !history::drawing_eq(&before, d.data()), "drawing");
+            assert_eq!(
+                c.drawing,
+                !history::drawing_eq(&before, d.data()),
+                "drawing"
+            );
             assert_eq!(c.rest, !history::rest_eq(&before, d.data()), "rest");
             d.end_continuous();
             c
@@ -528,7 +686,10 @@ mod tests {
         assert!(!frame_sees(&mut d, |_| {}).any());
         d.set_active_op(7);
         d.toggle_hidden_op(3);
-        assert!(!frame_sees(&mut d, |_| {}).any(), "view state is not fingerprinted");
+        assert!(
+            !frame_sees(&mut d, |_| {}).any(),
+            "view state is not fingerprinted"
+        );
         let orig = d.take_scratch();
         assert!(frame_sees(&mut d, nudge).drawing);
         d.restore_scratch(orig);
@@ -544,7 +705,11 @@ mod tests {
     #[test]
     fn a_new_document_is_normalized_clean_and_has_no_history() {
         let d = doc();
-        assert!(d.data().loops.iter().all(|l| l.id > 0 && l.id < ids::EXPANDED_ID));
+        assert!(d
+            .data()
+            .loops
+            .iter()
+            .all(|l| l.id > 0 && l.id < ids::EXPANDED_ID));
         assert!(!d.dirty());
         assert!(!d.history().can_undo(Scope::All));
     }
@@ -559,7 +724,10 @@ mod tests {
         assert!(!d.dirty());
         assert!(d.history().undo.is_empty());
         // a change put straight back is no change either
-        let (_, c) = d.edit(None, |p| { p.stock.w += 1.0; p.stock.w -= 1.0; });
+        let (_, c) = d.edit(None, |p| {
+            p.stock.w += 1.0;
+            p.stock.w -= 1.0;
+        });
         assert!(!c.any());
         assert!(d.history().undo.is_empty());
     }
@@ -569,13 +737,29 @@ mod tests {
         let mut d = doc();
         let v = d.edit_ver();
         let (_, c) = d.edit(Some("Widen stock"), |p| p.stock.w += 10.0);
-        assert_eq!(c, Changed { drawing: false, rest: true });
+        assert_eq!(
+            c,
+            Changed {
+                drawing: false,
+                rest: true
+            }
+        );
         assert!(d.edit_ver() > v && d.dirty());
         assert_eq!(d.history().undo.len(), 1);
         assert_eq!(d.history().undo_label(0, d.data()), "Widen stock");
         let (_, c) = d.edit(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
-        assert_eq!(c, Changed { drawing: true, rest: false });
-        assert_eq!(d.history().undo_label(1, d.data()), "Move circle", "unnamed steps are named by changes::label");
+        assert_eq!(
+            c,
+            Changed {
+                drawing: true,
+                rest: false
+            }
+        );
+        assert_eq!(
+            d.history().undo_label(1, d.data()),
+            "Move circle",
+            "unnamed steps are named by changes::label"
+        );
         let w = d.data().stock.w;
         assert!(d.undo(Scope::Drawing).is_some_and(|c| c.drawing && !c.rest));
         assert_eq!(d.data().stock.w, w);
@@ -592,7 +776,10 @@ mod tests {
         });
         let ls = &d.data().loops;
         assert!(ls[2].id > 0 && ls[2].id != ls[0].id && ls[2].id != ls[1].id);
-        assert!(ls[0].ops.is_empty(), "a dangling operation reference is dropped");
+        assert!(
+            ls[0].ops.is_empty(),
+            "a dangling operation reference is dropped"
+        );
     }
 
     #[test]
@@ -621,16 +808,28 @@ mod tests {
         let mut vers = vec![d.edit_ver()];
         for dx in [3.0, 3.0, -3.0, -3.0] {
             let (_, c) = d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], dx, 0.0));
-            assert!(c.drawing, "every frame that moves the shape is a change, the way back too");
+            assert!(
+                c.drawing,
+                "every frame that moves the shape is a change, the way back too"
+            );
             vers.push(d.edit_ver());
         }
-        assert!(vers.windows(2).all(|w| w[1] > w[0]), "the version grows on every frame: {vers:?}");
+        assert!(
+            vers.windows(2).all(|w| w[1] > w[0]),
+            "the version grows on every frame: {vers:?}"
+        );
         assert!(d.dirty(), "dirty while the gesture is in flight");
         d.end_continuous();
         assert!(d.history().undo.is_empty(), "no empty step");
         assert_eq!(d.history().redo.len(), 1, "the redo list is kept");
-        assert!(!d.dirty(), "a clean project dragged away and back stays clean");
-        assert!(d.edit_ver() >= *vers.last().unwrap_or(&0), "the version never goes back");
+        assert!(
+            !d.dirty(),
+            "a clean project dragged away and back stays clean"
+        );
+        assert!(
+            d.edit_ver() >= *vers.last().unwrap_or(&0),
+            "the version never goes back"
+        );
     }
 
     #[test]
@@ -650,7 +849,11 @@ mod tests {
         d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 2.0, 0.0));
         d.edit(None, |p| p.stock.w += 1.0);
         assert!(!d.in_continuous());
-        assert_eq!(d.history().undo.len(), 2, "the drag and the stock change are two steps");
+        assert_eq!(
+            d.history().undo.len(),
+            2,
+            "the drag and the stock change are two steps"
+        );
         assert!(d.history().undo.iter().all(|e| e.kind.is_some()));
 
         let mut d = doc();
@@ -666,17 +869,27 @@ mod tests {
         let mut d = doc();
         d.edit(None, |p| {
             let o = shapes::default_op_params(&p.tools[0].id);
-            p.ops.push(Operation { id: 1, name: String::new(), p: o });
+            p.ops.push(Operation {
+                id: 1,
+                name: String::new(),
+                p: o,
+            });
             p.loops.clear();
-            p.loops.push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
-            p.loops.push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
+            p.loops
+                .push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
+            p.loops
+                .push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
         });
         d.edit(None, |p| {
             let mut tabs = vec![];
             for (i, along) in [(0usize, 0.25), (1, 0.75)] {
                 let b = shapes::bbox(&p.loops[i]).unwrap_or([0.0; 4]);
                 let id = p.loops[i].id;
-                tabs.extend(shapes::tab_anchor(&p.loops, id, [b[0] + along * (b[2] - b[0]), b[1]]));
+                tabs.extend(shapes::tab_anchor(
+                    &p.loops,
+                    id,
+                    [b[0] + along * (b[2] - b[0]), b[1]],
+                ));
             }
             p.ops[0].p.tab_pts = Some(tabs);
         });
@@ -700,7 +913,14 @@ mod tests {
             ("rotate", |p| {
                 let sel: BTreeSet<u64> = p.loops.iter().map(|l| l.id).collect();
                 let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
-                shapes::rotate_selection(&mut p.loops, &mut p.ops, &sel, [55.0, 25.0], 90.0, &tabs0);
+                shapes::rotate_selection(
+                    &mut p.loops,
+                    &mut p.ops,
+                    &sel,
+                    [55.0, 25.0],
+                    90.0,
+                    &tabs0,
+                );
             }),
         ];
         for (name, edit) in edits {
@@ -710,11 +930,22 @@ mod tests {
                 d.edit(None, edit);
                 let new = d.data().clone();
                 assert!(d.undo(scope).is_some(), "{name}/{scope:?}");
-                assert_eq!(d.data(), &old, "{name}/{scope:?}: shapes and tabs back together");
-                assert_eq!(d.history().redo.len(), 1, "{name}/{scope:?}: one whole redo entry");
+                assert_eq!(
+                    d.data(),
+                    &old,
+                    "{name}/{scope:?}: shapes and tabs back together"
+                );
+                assert_eq!(
+                    d.history().redo.len(),
+                    1,
+                    "{name}/{scope:?}: one whole redo entry"
+                );
                 assert!(d.redo(scope).is_some(), "{name}/{scope:?}");
                 assert_eq!(d.data(), &new, "{name}/{scope:?}: forward together");
-                assert!(d.history().redo.is_empty(), "{name}/{scope:?}: no split entry left");
+                assert!(
+                    d.history().redo.is_empty(),
+                    "{name}/{scope:?}: no split entry left"
+                );
             }
         }
     }
@@ -741,15 +972,24 @@ mod tests {
         assert!(d.undo(Scope::All).is_some());
         assert!(d.undo(Scope::Drawing).is_some());
         assert!(!d.data().loops.iter().any(|l| l.id == c));
-        assert!(!d.selection().contains(&c), "the selection is pruned to surviving shapes");
+        assert!(
+            !d.selection().contains(&c),
+            "the selection is pruned to surviving shapes"
+        );
         assert!(d.selection().contains(&a) && d.selection().contains(&b));
         // redo the drawing step, then the deletion: references stay valid and the view fields follow the live operations
         assert!(d.redo(Scope::Drawing).is_some());
         assert!(d.redo(Scope::All).is_some());
         let p = d.data();
         assert!(p.ops.is_empty());
-        assert!(p.loops.iter().all(|l| l.ops.is_empty()), "no shape keeps a link to the deleted operation");
-        assert!(p.hidden_ops.is_empty() && p.act == 0, "view fields name no deleted operation");
+        assert!(
+            p.loops.iter().all(|l| l.ops.is_empty()),
+            "no shape keeps a link to the deleted operation"
+        );
+        assert!(
+            p.hidden_ops.is_empty() && p.act == 0,
+            "view fields name no deleted operation"
+        );
     }
 
     #[test]
@@ -765,12 +1005,19 @@ mod tests {
     #[test]
     fn the_shape_id_counter_is_never_lowered() {
         let mut d = doc();
-        d.edit(None, |p| p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, 0)));
+        d.edit(None, |p| {
+            p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, 0))
+        });
         let sid = d.data().sid;
         d.undo(Scope::All);
         assert!(d.data().sid >= sid);
-        d.edit(None, |p| p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, 0)));
-        assert!(d.data().loops.last().is_some_and(|l| l.id > sid), "an id is never handed out twice");
+        d.edit(None, |p| {
+            p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, 0))
+        });
+        assert!(
+            d.data().loops.last().is_some_and(|l| l.id > sid),
+            "an id is never handed out twice"
+        );
     }
 
     #[test]
@@ -784,7 +1031,10 @@ mod tests {
         d.toggle_hidden_op(1);
         assert!(d.data().hidden_ops.is_empty());
         d.set_hidden_ops(vec![1]);
-        assert_eq!((d.edit_ver(), d.history().undo.len(), d.dirty()), (v, n, false));
+        assert_eq!(
+            (d.edit_ver(), d.history().undo.len(), d.dirty()),
+            (v, n, false)
+        );
     }
 
     #[test]
@@ -795,23 +1045,38 @@ mod tests {
         let v = d.edit_ver();
         let same = d.data().tools.clone();
         assert_eq!(d.sync_tools(same, true), 0);
-        assert_eq!((d.edit_ver(), d.dirty()), (v, false), "no change: nothing bumps");
+        assert_eq!(
+            (d.edit_ver(), d.dirty()),
+            (v, false),
+            "no change: nothing bumps"
+        );
 
         let mut other = d.data().tools.clone();
         other.retain(|t| t.id != d.data().ops[0].p.tool);
         let n = d.sync_tools(other.clone(), false);
         assert_eq!(n, 1, "the operation moves to the first cutter");
-        assert!(d.edit_ver() > v && !d.dirty(), "a change bumps the version; the flag only when asked");
+        assert!(
+            d.edit_ver() > v && !d.dirty(),
+            "a change bumps the version; the flag only when asked"
+        );
         assert_eq!(d.data().tools, other);
         assert_eq!(d.history().undo.len(), n0, "no undo step");
 
         let v = d.edit_ver();
-        let m = Machine { id: "m".into(), name: "M".into(), safe: Some(12.0), ..Machine::default() };
+        let m = Machine {
+            id: "m".into(),
+            name: "M".into(),
+            safe: Some(12.0),
+            ..Machine::default()
+        };
         assert!(d.sync_machine(&m, None, true));
         assert!(d.edit_ver() > v && d.dirty());
         assert_eq!(d.data().job.safe, 12.0);
         let v = d.edit_ver();
-        assert!(!d.sync_machine(&m, None, true), "the same machine again changes nothing");
+        assert!(
+            !d.sync_machine(&m, None, true),
+            "the same machine again changes nothing"
+        );
         assert_eq!(d.edit_ver(), v);
         assert_eq!(d.history().undo.len(), n0, "no undo step");
     }
@@ -821,15 +1086,35 @@ mod tests {
         let mut d = doc_with_manual_tabs();
         d.edit(None, |p| p.stock.w += 1.0);
         d.set_selection([first_id(&d)].into_iter().collect());
-        let (data, sel, v, dirty, n) = (d.data().clone(), d.selection().clone(), d.edit_ver(), d.dirty(), d.history().undo.len());
+        let (data, sel, v, dirty, n) = (
+            d.data().clone(),
+            d.selection().clone(),
+            d.edit_ver(),
+            d.dirty(),
+            d.history().undo.len(),
+        );
         let orig = d.take_scratch();
-        assert!(d.history().undo.is_empty(), "the scratch copy has no history");
+        assert!(
+            d.history().undo.is_empty(),
+            "the scratch copy has no history"
+        );
         d.edit(None, |p| p.loops.clear());
         d.set_selection(BTreeSet::new());
         let previewed = d.restore_scratch(orig);
-        assert!(previewed.loops.is_empty(), "the preview's result comes back");
+        assert!(
+            previewed.loops.is_empty(),
+            "the preview's result comes back"
+        );
         assert_eq!(d.data(), &data);
-        assert_eq!((d.selection(), d.edit_ver(), d.dirty(), d.history().undo.len()), (&sel, v, dirty, n));
+        assert_eq!(
+            (
+                d.selection(),
+                d.edit_ver(),
+                d.dirty(),
+                d.history().undo.len()
+            ),
+            (&sel, v, dirty, n)
+        );
     }
 
     #[test]
