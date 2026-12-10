@@ -3815,7 +3815,7 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
 
 /// Reproducible machine-readable benchmark suite across all core fixtures.
 /// Run with:
-/// `cargo test --locked --release --test vcarve_optimization vcarve_benchmarks -- --ignored --nocapture`
+/// `cargo test --locked --release --test integration vcarve_optimization::vcarve_benchmarks -- --ignored --nocapture`
 /// Optionally set `VCARVE_BENCH_JSON=/path/to/out.json` to save the JSON report.
 /// Negative controls for the independent oracle: every documented hazard, planted in (or judged
 /// against) a real generated program, is detected. Covers same-pass transitions, short

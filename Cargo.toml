@@ -5,9 +5,15 @@ edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
 description = "PutiaCNC core: project model, geometry and G-code generation"
+# The integration tests are one binary (tests/main.rs) instead of one per file: see [[test]] below.
+autotests = false
 
 [workspace]
 members = ["gui"]
+# Plain cargo commands in the root (`cargo test --test integration golden::`, `cargo check`) select the whole workspace, so the
+# dependencies get the same features as in `cargo test --workspace` and the app, and nothing is built twice. `-p putiacnc-core`
+# still builds the core alone, with fewer dependency features: a second build of part of the dependencies and of the core.
+default-members = [".", "gui"]
 
 [dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
@@ -32,6 +38,28 @@ path = "src/bin/putia-gcode.rs"
 [[bin]]
 name = "putia-i18n"
 path = "src/bin/putia-i18n.rs"
+
+# Every file in tests/ is a module of this one binary, except those that change state of the whole process.
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+# Own binary: i18n::set_language changes the language of the whole process, which would change the text under other tests.
+[[test]]
+name = "i18n"
+path = "tests/i18n.rs"
+
+# The build for tests and day-to-day work, the same in CI and locally (CI used to set these as environment variables).
+# opt-level 1 for the workspace crates too: the geometry, Clipper, relief and golden-matrix tests run about three times
+# faster than at 0, while a rebuild after an edit costs little more. Debug assertions and overflow checks stay on (the
+# dev profile's defaults). Line tables keep file and line in backtraces; the dependencies carry no debug info, which keeps
+# target/ and the CI cache small and the links quick. Measured in docs/devlog/build-speed/phase-2-profile.md.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3

@@ -23,10 +23,12 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
 
 /// Ask Cargo for the CLI artifact rather than deriving its path from the GUI test executable.
 /// Cargo can place test executables under build/<package>/<hash>/out as well as under deps/.
+/// `--workspace` resolves the dependencies' features as `cargo test --workspace` does, so after a workspace test build this is
+/// already up to date; `-p putiacnc-core` selects fewer features and rebuilt part of the dependencies and the core.
 fn putia_gcode() -> PathBuf {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
-        .args(["build", "-p", "putiacnc-core", "--bin", "putia-gcode", "--message-format=json"])
+        .args(["build", "--workspace", "--bin", "putia-gcode", "--message-format=json"])
         .current_dir(root()).output().unwrap();
     assert!(out.status.success(), "could not build putia-gcode: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())

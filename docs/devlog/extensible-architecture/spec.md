@@ -431,7 +431,7 @@ cargo test --locked --workspace --test '*' --no-fail-fast
 cargo test --locked --workspace --doc
 ```
 
-During development run focused tests first (`cargo test --locked -p putiacnc-core --test golden`, named unit tests, GUI crate tests), then all gates before merge. Install Linux GUI dependencies using `.github/ci/install-linux-deps.sh` and `AGENTS.md`. Do not skip GUI tests because the core passes. Use `scripts/shot.sh`/`scripts/shot-sweep.py` as documented in `docs/testing.md` and inspect screenshots; a missing screenshot is a failure, not a pass. Run representative CLI exports against `tests/data` and check exit code, diagnostics and G-code. Never regenerate golden files to hide a failure; preserve reference TX-35 fixtures. Record any separately authorized golden update with the exact behavior change.
+During development run focused tests first (`cargo test --locked --test integration golden::`, named unit tests, GUI crate tests), then all gates before merge. Install Linux GUI dependencies using `.github/ci/install-linux-deps.sh` and `AGENTS.md`. Do not skip GUI tests because the core passes. Use `scripts/shot.sh`/`scripts/shot-sweep.py` as documented in `docs/testing.md` and inspect screenshots; a missing screenshot is a failure, not a pass. Run representative CLI exports against `tests/data` and check exit code, diagnostics and G-code. Never regenerate golden files to hide a failure; preserve reference TX-35 fixtures. Record any separately authorized golden update with the exact behavior change.
 
 | ID | Acceptance test | Proposed location / method | Phase |
 |---|---|---|---|

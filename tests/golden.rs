@@ -2,7 +2,7 @@
 //!
 //! `NAME.project.json` is the input, `NAME.snapshot.nc` the reviewed G-code, `NAME.snapshot.json` holds the units and
 //! the time estimate. When the generator changes on purpose, run
-//! `UPDATE_SNAPSHOTS=1 cargo test --test golden`, look at `git diff tests/data` and commit what you accept.
+//! `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`, look at `git diff tests/data` and commit what you accept.
 //! The text is first compared byte for byte, which is fast and what normally happens. Only when that fails are
 //! coordinates compared with a tolerance, because trig functions can differ in the last digits between platforms;
 //! everything else (line count, words, feeds) must still match exactly.
@@ -317,7 +317,7 @@ mod matrix {
         }
         if !bad.is_empty() {
             let shown = bad.len().min(10);
-            panic!("{} of {} golden files differ for {slug} (showing {shown}):\n\n{}\n\nIf the change is intended, run `UPDATE_GOLDEN=1 cargo test --test golden`, \
+            panic!("{} of {} golden files differ for {slug} (showing {shown}):\n\n{}\n\nIf the change is intended, run `UPDATE_GOLDEN=1 cargo test --test integration golden::`, \
                     read `git diff tests/golden` and give the reason for every changed file in the commit message (tests/golden/README.md).",
                    bad.len(), want.len(), bad[..shown].join("\n"));
         }

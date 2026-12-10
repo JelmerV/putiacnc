@@ -167,11 +167,19 @@ mod bar_tests {
         let ctx = egui::Context::default();
         crate::theme::apply_style(&ctx, &a.ui.theme);
         let h = 640.0;
-        let mut out = None;
-        for i in 0..4 {
+        let frame = |a: &mut App, i: usize| {
             let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h))), time: Some(0.1 * i as f64), ..Default::default() };
-            out = Some(ctx.run(input, |ctx| a.ui_frame(ctx)));
-        }
+            ctx.run(input, |ctx| a.ui_frame(ctx))
+        };
+        // The first frame starts the toolpath on a worker (Operations and Export; Design waits for 0.4 s of quiet, which these
+        // frames never reach). Wait for it and for its checks explicitly, so the bars are measured with the finished toolpath
+        // and its warnings whatever the machine's load, then draw until the layout has settled.
+        frame(&mut a, 0);
+        a.finish_generation();
+        a.finish_checks();
+        let mut out = None;
+        for i in 1..4 { out = Some(frame(&mut a, i)); }
+        assert!(a.background_idle(), "{step:?} split={split} {w}px: background work started again while drawing");
         let texts: Vec<(String, egui::Rect)> = out.unwrap().shapes.into_iter().filter_map(|s| match s.shape {
             egui::Shape::Text(t) if !t.galley.text().trim().is_empty() => Some((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()).intersect(s.clip_rect))),
             _ => None,

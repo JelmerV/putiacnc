@@ -97,7 +97,7 @@ dialects' do.
 ## Regenerating
 
 ```bash
-UPDATE_GOLDEN=1 cargo test --test golden
+UPDATE_GOLDEN=1 cargo test --test integration golden::
 ```
 
 This rewrites every project directory (stale files are removed). Without it, a mismatch fails and prints the file, the

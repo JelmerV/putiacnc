@@ -548,8 +548,9 @@ mod gen_tests {
         settle(&mut a);
         assert_eq!(a.tp.state.pieces.len(), 1);
         let files = a.gcode_files(std::path::Path::new("/x/job.nc"));
-        let names: Vec<String> = files.iter().map(|(p, _)| p.display().to_string()).collect();
-        assert_eq!(names, ["/x/job.nc", "/x/job-plug.nc"]);
+        // paths, not their text: on Windows the joined name is `/x\job-plug.nc`
+        let paths: Vec<&std::path::Path> = files.iter().map(|(p, _)| p.as_path()).collect();
+        assert_eq!(paths, [std::path::Path::new("/x/job.nc"), std::path::Path::new("/x/job-plug.nc")]);
         assert!(files[1].1.contains("Plug piece"), "the piece's file says what it is");
         // and back onto the main stock: one file again
         a.edit(None, |d| { shapes::put_plug_on_piece(d, pocket, plug, None); });

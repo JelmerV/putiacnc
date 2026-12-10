@@ -315,14 +315,14 @@ Phase 1 is the only recommended immediate V-carve-specific work. Phase 2 is opti
 ### Commands (adapt after crate extraction)
 
 ```bash
-cargo test --locked --test vcarve_flat --test vcarve_limits --no-fail-fast
-cargo test --locked --test golden
-cargo test --locked --test replay --test cache --test independence
+cargo test --locked --test integration --no-fail-fast -- vcarve_flat:: vcarve_limits::
+cargo test --locked --test integration golden::
+cargo test --locked --test integration -- replay:: cache:: independence::
 cargo test --locked --workspace --lib --bins --no-fail-fast
 cargo test --locked --workspace --test '*' --no-fail-fast
 cargo test --locked --workspace --doc
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --release --test vcarve_flat mixed_width_decoration -- --nocapture
+cargo test --locked --release --test integration vcarve_flat::mixed_width_decoration -- --nocapture
 cargo run --locked --bin putia-gcode -- tests/data/vcarve_circle.project.json -o /tmp/vcarve.nc
 ```
 

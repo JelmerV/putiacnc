@@ -122,6 +122,21 @@ impl App {
         }
     }
 
+    /// Blocks until the running toolpath checks are in and applies them as `poll_checks` does (tests only).
+    #[cfg(test)]
+    pub fn finish_checks(&mut self) {
+        if let Some(job) = self.tp.jobs.checks_job.take() {
+            self.tp.jobs.checks_job = Some(job.finished());
+            self.poll_checks();
+        }
+    }
+
+    /// No background work is running or waiting to start: the toolpath and its checks match the drawing (tests only).
+    #[cfg(test)]
+    pub fn background_idle(&self) -> bool {
+        !self.tp.state.gen_pending && self.tp.jobs.gen_job.is_none() && self.tp.jobs.checks_job.is_none()
+    }
+
     /// Works out the toolpath synchronously on the calling thread (tests only).
     #[cfg(test)]
     pub fn regenerate(&mut self) {

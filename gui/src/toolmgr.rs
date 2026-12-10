@@ -15,9 +15,22 @@ pub const DEFAULT_INK: [u8; 3] = [24, 28, 48];
 #[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> { putiacnc_core::machines::config_dir() }
 
-/// Tests never touch the user's real config folder: each test process gets its own temporary one.
+/// Tests never touch the user's real config folder, and never each other's: each test gets its own temporary one.
+///
+/// `cargo test` runs all the GUI's tests as threads of one process, each on a thread named after the test, while
+/// nextest gives each test a process of its own. A folder per process let tests running side by side read the
+/// settings, machines and tool libraries another test had just written (`App::new` loads them, every frame saves the
+/// settings), which made layout and banner tests fail now and then under `cargo test` only. The folder is per process
+/// and per test thread; a thread the test starts itself gets one of its own too, so pass a path to it instead.
 #[cfg(test)]
-pub fn config_dir() -> Option<PathBuf> { Some(std::env::temp_dir().join(format!("putiacnc-gui-test-{}", std::process::id()))) }
+pub fn config_dir() -> Option<PathBuf> {
+    let thread = std::thread::current();
+    let name = match thread.name() {
+        Some(n) => n.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>(),
+        None => format!("{:?}", thread.id()).chars().filter(char::is_ascii_alphanumeric).collect(),
+    };
+    Some(std::env::temp_dir().join(format!("putiacnc-gui-test-{}", std::process::id())).join(name))
+}
 
 pub fn libs_path() -> Option<PathBuf> { config_dir().map(|d| d.join("tool-libraries.json")) }
 
@@ -669,3 +682,18 @@ fn rack_machine(app: &App) -> Option<putiacnc_core::model::Machine> {
 
 /// Label right-aligned in a column of width `w`, so it sits next to its field.
 pub fn rlabel(ui: &mut Ui, w: f32, text: impl Into<String>) -> egui::Response { crate::widgets::label_cell(ui, w, text) }
+
+#[cfg(test)]
+mod config_dir_tests {
+    /// Two tests running side by side in one process (as `cargo test` runs them) never share a config folder, and one test
+    /// keeps its folder: a folder per process let one test's saved machines and settings leak into another's `App::new`.
+    #[test]
+    fn each_test_thread_has_its_own_config_folder() {
+        let here = super::config_dir().expect("a folder");
+        assert_eq!(super::config_dir(), Some(here.clone()), "stable within a test");
+        let other = std::thread::Builder::new().name("some::other::test".into()).spawn(super::config_dir).unwrap().join().unwrap().expect("a folder");
+        assert_ne!(here, other);
+        assert_eq!(here.parent(), other.parent(), "both under this process's folder");
+        assert!(other.ends_with("some__other__test"));
+    }
+}

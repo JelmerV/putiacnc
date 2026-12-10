@@ -4,6 +4,12 @@ What was built, why, and what the next person has to know. One folder per sprint
 the phase lands, and the prompts the phase sessions ran with. It is history, not a guide. An entry describes the code as it
 was at its commit; for how things work now, read `ARCHITECTURE.md` and the guides in [`docs/`](../README.md).
 
+Test commands in entries before the [build-speed](build-speed/README.md) sprint (2026-12) name one test binary per file,
+such as `cargo test --test golden` or `cargo test --test vcarve_optimization`. Since then every file of `tests/` except
+`tests/i18n.rs` is a module of one `integration` binary: the same tests run with `cargo test --test integration golden::`
+(or `vcarve_optimization::`). `cargo test --test '*'` still selects every integration test. The current commands are in
+`AGENTS.md`.
+
 | Sprint | Work | Dates | Status | Shipped in | Spec |
 |---|---|---|---|---|---|
 | [`i18n/`](i18n/README.md) | The interface in other languages: `tr()`, `locales/`, Italian first | 2026-11-11 (dce1bf8) – 2026-11-13 (102055a) | steps 0–6 and 8 done; step 7 (review of the Italian) in progress | v0.7.0 | [`i18n/plan.md`](i18n/plan.md) |
@@ -24,6 +30,7 @@ was at its commit; for how things work now, read `ARCHITECTURE.md` and the guide
 | [`rust-engineering-foundation/`](rust-engineering-foundation/README.md) | R0: baseline reconciliation, engineering standards, reproducible benchmarks, formatting boundary audit, verification policy | 2026-12-08 | phases 0–2, 4 done; phase 3 unblocked once the V-carve integration PR (replacing #82–#85, #88, #91, #92, #94) lands | | [`spec.md`](rust-engineering-foundation/spec.md) |
 | [`rust-structural-modernization/`](rust-structural-modernization/README.md) | R1: split `panels/project.rs`, `canvas/mod.rs`, `src/shapes.rs`, `src/machines.rs`, and consolidate duplicated stock-origin helpers | 2026-12-08 | phases 0–5 done | | [`spec.md`](rust-structural-modernization/spec.md) |
 | [`vcarve-optimization/`](vcarve-optimization/README.md) | V-carve machining and toolpath optimization: independent analytical oracle and baseline, endpoint-aware routing, rough-first / complete-variable-depth-finish depth planning, and medial graph preservation and traversal, stock-aware linking, floor clearing, trajectory simplification | 2026-12-07 (`0cf87c4`) – 2026-12-09 | phases 0–6, stabilization and final pass done; merged as #95 (`4230f55`) | | [`spec.md`](vcarve-optimization/spec.md) |
+| [`build-speed/`](build-speed/README.md) | Shorter PR checks and a faster agent loop: one integration test binary, the test profile in `Cargo.toml`, nextest in CI with Clippy beside it, the slowest test split, an agent setup script | 2026-12-09 – 2026-12-10 | phases 0–8 done (phase 3 kept nothing); PR #97 | | [`spec.md`](build-speed/spec.md) |
 
 The sprint on the architecture's pluggability is [`toolpath-pipeline/`](toolpath-pipeline/README.md): the toolpath stage's
 strategies and dressups. Plugin systems that run user code (Rhai post handlers, generator scripts) build on it and on the post sprint's

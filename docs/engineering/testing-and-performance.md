@@ -6,13 +6,15 @@ Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../
 
 ### Fast iteration (during development)
 
-Run focused tests matching the subsystem you touched:
+The authoritative workflow (one-time setup, focused loop, full gate, optional benchmarks, adding a test, worktrees) is
+"The agent loop" in [`AGENTS.md`](../../AGENTS.md); this section only summarises it. Run focused tests matching the subsystem
+you touched, from the repository root (see `AGENTS.md` for why not `-p putiacnc-core`, and the expected times):
 
 ```bash
-cargo test --locked -p putiacnc-core --lib <filter>
-cargo test --locked -p putiacnc-core --test <suite>
-cargo test --locked -p putiacnc-gui --lib <filter>
-cargo clippy --locked -p putiacnc-core --all-targets -- -D warnings
+cargo test --locked --lib <filter>
+cargo test --locked --test integration <suite>::
+cargo test --locked -p putiacnc-gui <filter>
+cargo clippy --locked --all-targets -- -D warnings
 ```
 
 ### Full integration gate (on the exact candidate commit)
@@ -26,11 +28,16 @@ rustfmt --check <touched-files...>
 # Lint gate (warnings are errors)
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
-# Linux CI parity (unit + integration + doc tests)
-cargo test --locked --workspace --lib --bins --no-fail-fast
-cargo test --locked --workspace --test '*' --no-fail-fast
-cargo test --locked --workspace --doc
+# Linux CI parity: every test, each in its own process, as CI runs them (CI adds --profile ci)
+cargo nextest run --locked --workspace --no-fail-fast
+
+# The same tests sharing a process per binary, plus the doc tests (nextest does not run doc tests)
+cargo test --locked --workspace --no-fail-fast
 ```
+
+Both test commands are part of the gate: they differ in process isolation, so each can catch interference the other hides.
+A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test" in `AGENTS.md`); the
+`test_registration::` tests fail otherwise.
 
 For GUI changes, also build `putiacnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
 
@@ -91,4 +98,4 @@ Include the following in every modernization PR and phase devlog entry:
 - [ ] Golden diff check (`git diff --stat <base> -- tests/data tests/golden`).
 - [ ] CLI smoke output (for CAM/core changes) or screenshot captures inspected (for GUI changes).
 - [ ] Benchmark comparison against R0 baseline (for performance-sensitive or pipeline changes).
-- [ ] Relative link check (`cargo test --locked --test docs_links`) and updated `docs/devlog/` phase record & index.
+- [ ] Relative link check (`cargo test --locked --test integration docs_links::`) and updated `docs/devlog/` phase record & index.

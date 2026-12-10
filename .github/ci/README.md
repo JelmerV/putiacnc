@@ -5,20 +5,49 @@
 Every pull request and push to `main` runs **Tests**. GitHub cancels earlier
 runs for the same PR or branch when a new one starts.
 
-- The Linux `test` check requires both Linux jobs. Unit tests for the core
-  and GUI and warnings-as-errors Clippy run on one runner. The integration
-  and doc tests run in parallel on a second runner. Each job lists its test
-  counts and timings. Use the job logs or the **workspace-diagnostics**
-  artifact for compiler errors, test failures and Clippy output.
+- The Linux `test` check requires the three Linux jobs, which run side by
+  side. **Linux core** builds the core's library, binaries and the
+  `integration` and `i18n` test binaries once and runs them with
+  [cargo-nextest](https://nexte.st), then the doc tests with
+  `cargo test --doc` (nextest does not run them); it needs no system
+  libraries. **Linux gui** does the same for the GUI's tests. Both select
+  `--workspace` and filter the targets, so the dependencies have the features
+  they have in the app. **Linux clippy** runs warnings-as-errors Clippy.
+  nextest's profile `ci` ([`.config/nextest.toml`](../../.config/nextest.toml))
+  runs every test in its own process, all binaries at once, stops a test
+  still running after five minutes, and does not stop at the first failure.
+  Each test job's summary lists the counts per crate, the failed tests and
+  its 15 slowest tests, from nextest's JUnit file. The summary step
+  ([`summarize-tests.py`](summarize-tests.py)) also fails the job when the
+  JUnit file or the doc-test log is missing, unreadable or empty, so a run
+  whose results went missing cannot look green; nextest runs with
+  `--no-tests=fail`, so a target filter that selects nothing fails too. Use the
+  job logs or the **workspace-diagnostics** artifact (`build-*.log`,
+  `tests-*.log`, `junit-*.xml`, `doc-tests.log`, `clippy.log`, `apt-*.log`)
+  for compiler errors, test failures and Clippy output.
+- The GUI and Clippy jobs install the window libraries in the background
+  ([`linux-deps-background.sh`](linux-deps-background.sh)) while the
+  toolchain and cache are restored; the wait fails on an installer error
+  (with the end of its log) or after ten minutes, never hangs.
+- The `test` job also runs the tests of these scripts
+  ([`test_ci_scripts.py`](test_ci_scripts.py)):
+  `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
+- Every file in `tests/` must be registered in `tests/main.rs` (see "Adding a
+  test" in [AGENTS.md](../../AGENTS.md)): the core job's
+  `test_registration::every_integration_test_file_is_registered` fails and
+  names any file Cargo would otherwise skip.
 - **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
-  the CLI integration suite, and runs the headless GUI TX-35 walkthrough.
+  the CLI integration suite, and runs the headless GUI TX-35 walkthrough. Each
+  of its filtered `cargo test` steps pipes its log through
+  [`expect-tests.py`](expect-tests.py), which fails when the filter ran no
+  test (Cargo passes on "0 passed"); the Extended fuzz steps do the same.
   The walkthrough opens egui frames, exports through the GUI and compares the
   G-code byte for byte with the CLI's output. Linux covers these same tests in
   the full workspace suite. PRs limited to Markdown in `docs/`, `README.md`,
   or `TODO.md` keep the Linux checks and skip the native jobs. Pushes to
   `main` and manual dispatches always run all three platforms. For native
   window captures, use **Screenshots**.
-- Under **Committed golden-file changes**, the Linux job lists changed
+- Under **Committed golden-file changes**, the `test` job lists changed
   `tests/data/*.snapshot.nc` snapshots and `tests/golden/` G-code and notes.
   Open `golden-files.txt` and `golden.patch` in **workspace-diagnostics** for
   the full list and line-by-line diff, including the matrix files marked
@@ -28,14 +57,19 @@ runs for the same PR or branch when a new one starts.
   golden change in the commit and review its diff as described in
   [AGENTS.md](../../AGENTS.md).
 
-Rust caches are isolated by runner, toolchain and profile. Linux screenshots
-and extended fuzz share the release dependency cache. The workspace and
-native jobs disable incremental compilation and use line-table debug info to
-reduce build and cache size while retaining source locations for backtraces.
-The Linux workspace uses optimization level 1 to speed up compute-heavy
-tests while retaining debug assertions and overflow checks.
-For a focused local loop, run `cargo test --locked -p putiacnc-core`,
-`cargo test --locked -p putiacnc-gui`, or `cargo test --locked --test golden`.
+Rust caches are isolated by runner, toolchain and job. Only pushes to `main`
+save them; a PR restores `main`'s cache, so PRs do not fill GitHub's 10 GB
+limit and evict each other (the core, GUI and Clippy caches are 0.2–0.35 GB each). Linux
+screenshots and extended fuzz share the release dependency cache. The build
+profile is in [`Cargo.toml`](../../Cargo.toml) (`[profile.dev]`: opt-level 1
+for the workspace, line-table debug info, none for dependencies), the same
+locally and in CI; CI only adds `CARGO_INCREMENTAL=0`, and the Windows smoke
+job builds the workspace crates at opt-level 0 (its tests run for seconds).
+The measurements behind these choices are in
+[`docs/devlog/build-speed/`](../../docs/devlog/build-speed/README.md).
+For a focused local loop (and the expected times), see "Narrower loops" in
+[AGENTS.md](../../AGENTS.md); `cargo nextest run` uses the same
+[`.config/nextest.toml`](../../.config/nextest.toml) locally.
 For engineering standards, golden immutability rules, reproducible benchmarks, and the PR evidence checklist, see
 [`docs/engineering/rust-standards.md`](../../docs/engineering/rust-standards.md) and
 [`docs/engineering/testing-and-performance.md`](../../docs/engineering/testing-and-performance.md).
@@ -107,8 +141,8 @@ with `N` replaced by the seed. The GUI log also records the reduced action
 sequence when the test can shrink the failure.
 
 ```sh
-SEED=N cargo test --locked --release --test random_projects one_seed -- --ignored --exact --nocapture
-COUNT=1 SEED=N cargo test --locked --release --test hostile thousands_of_hostile_projects -- --ignored --exact --nocapture
+SEED=N cargo test --locked --release --test integration random_projects::one_seed -- --ignored --exact --nocapture
+COUNT=1 SEED=N cargo test --locked --release --test integration hostile::thousands_of_hostile_projects -- --ignored --exact --nocapture
 COUNT=1 SEED=N cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
 ```
 

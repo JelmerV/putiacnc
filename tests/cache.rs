@@ -450,7 +450,7 @@ fn cancellation_stops_generation_and_keeps_finished_prepares() {
 }
 
 /// Spec verification goal 5: a cancelled generation of a big V-carve returns within 100 ms of the flag.
-/// Run in release mode: `cargo test --release --test cache cancelled_big_vcarve_returns_within_100ms -- --ignored --nocapture`
+/// Run in release mode: `cargo test --release --test integration cache::cancelled_big_vcarve_returns_within_100ms -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn cancelled_big_vcarve_returns_within_100ms() {

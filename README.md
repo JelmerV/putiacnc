@@ -195,7 +195,7 @@ Each scenario in `tests/data` has `NAME.project.json` (a saved project), `NAME.s
 G-code) and `NAME.snapshot.json` (units, time estimate). The test regenerates the G-code and compares it with the
 snapshot: same lines, coordinates within 0.0011 mm.
 
-When you change the generator on purpose, run `UPDATE_SNAPSHOTS=1 cargo test --test golden`, read
+When you change the generator on purpose, run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`, read
 `git diff tests/data` and commit what you accept. The snapshots started as the output of the old browser app
 (identical apart from the lift to safe Z, and extra finishing rings in the V-carve centre); they are
 now this project's own. To add a scenario, save a project from the app into `tests/data`, add a one-line test in `golden.rs` and run the update command.

@@ -1,5 +1,5 @@
 //! The 3D preview plays the G-code text. These tests hold the replay of the text to what the generator says it wrote.
-mod common;
+use crate::common;
 use putiacnc_core::model::ProjectData;
 use putiacnc_core::replay::{replay, Kind};
 use putiacnc_core::{generate, load_project, shapes, Units};
