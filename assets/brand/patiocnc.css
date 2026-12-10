@@ -1,0 +1,20 @@
+/* PatioCNC brand tokens: the canonical palette and type of assets/brand/README.md.
+   For the website (docs/site/) and any HTML the project writes; the app's egui theme mirrors these
+   values in Rust (rebrand phase 7). Keep the two in step. */
+:root {
+  /* palette (brand guidelines sheet, canonical) */
+  --patio-deep: #163f35;    /* Deep Machine Green: logo, headers, dark surfaces */
+  --patio-petrol: #1f5a4e;  /* Petrol Green: primary buttons, secondary surfaces */
+  --patio-jade: #58b79b;    /* Jade Accent: the triangle, highlights, tagline, focus */
+  --patio-warm: #f4f2ec;    /* Warm Light: page and window background, reversed logo */
+  --patio-slate: #6e7875;   /* Slate Gray: secondary text, borders, disabled */
+
+  /* type */
+  --patio-font-brand: "Manrope", "Inter", system-ui, sans-serif;   /* headings, marketing (Semibold+) */
+  --patio-font-ui: "Inter", system-ui, sans-serif;                 /* product UI and docs */
+  --patio-font-mono: "IBM Plex Mono", ui-monospace, monospace;     /* G-code, numbers, code */
+
+  /* shape: geometric, soft routed-pocket fillets */
+  --patio-radius: 8px;
+  --patio-radius-tile: 22%;  /* app icon tile: 112 of 512 */
+}
