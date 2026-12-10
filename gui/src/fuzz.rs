@@ -250,8 +250,8 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
     while a.doc.history().can_undo(Scope::All) && n < 1000 { a.do_undo(); n += 1; }
     let mut back: serde_json::Value = serde_json::from_str(&serde_json::to_string(a.doc.data()).unwrap()).unwrap();
     let mut start: serde_json::Value = serde_json::from_str(&first).unwrap();
-    // the machine is re-read from the machine list when history moves, and view fields (`sid`, `act`, `hidden_ops`) are never restored by undo
-    for v in [&mut back, &mut start] { if let Some(o) = v.as_object_mut() { for k in ["machine", "job", "sid", "act", "hidden_ops"] { o.remove(k); } } }
+    // the machine is re-read from the machine list when history moves, and view fields (`act`, `hidden_ops`) and the id counters (`sid`, `oid`, which only grow) are never restored by undo
+    for v in [&mut back, &mut start] { if let Some(o) = v.as_object_mut() { for k in ["machine", "job", "sid", "oid", "act", "hidden_ops"] { o.remove(k); } } }
     if back != start { return Err(format!("undoing all {n} steps does not give the first project back (differs in: {})\n  after: {}", differs(&back, &start), log.join(" | "))); }
     let mut m = 0;
     // exactly as many as were undone: steps that were already waiting to be redone before are not part of this
