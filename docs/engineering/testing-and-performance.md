@@ -6,8 +6,9 @@ Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../
 
 ### Fast iteration (during development)
 
-Run focused tests matching the subsystem you touched, from the repository root (see "Narrower loops" in
-[`AGENTS.md`](../../AGENTS.md) for why not `-p putiacnc-core`, and the expected times):
+The authoritative workflow (one-time setup, focused loop, full gate, optional benchmarks, adding a test, worktrees) is
+"The agent loop" in [`AGENTS.md`](../../AGENTS.md); this section only summarises it. Run focused tests matching the subsystem
+you touched, from the repository root (see `AGENTS.md` for why not `-p putiacnc-core`, and the expected times):
 
 ```bash
 cargo test --locked --lib <filter>
@@ -27,9 +28,16 @@ rustfmt --check <touched-files...>
 # Lint gate (warnings are errors)
 cargo clippy --locked --workspace --all-targets -- -D warnings
 
-# Linux CI parity: every test, doc tests included (CI runs the same tests with cargo nextest run --profile ci, and the doc tests apart)
+# Linux CI parity: every test, each in its own process, as CI runs them (CI adds --profile ci)
+cargo nextest run --locked --workspace --no-fail-fast
+
+# The same tests sharing a process per binary, plus the doc tests (nextest does not run doc tests)
 cargo test --locked --workspace --no-fail-fast
 ```
+
+Both test commands are part of the gate: they differ in process isolation, so each can catch interference the other hides.
+A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test" in `AGENTS.md`); the
+`test_registration::` tests fail otherwise.
 
 For GUI changes, also build `putiacnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
 

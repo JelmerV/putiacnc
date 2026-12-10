@@ -232,7 +232,7 @@ paths, strings, or env vars and must stay green at every phase:
 | [`src/setupsheet.rs`](../../../src/setupsheet.rs) | HTML subtitle `PatioCNC {}` and footer `"Made by PatioCNC..."` |
 | [`src/sample.rs`](../../../src/sample.rs) | Sample name plate & oval sign engraving text `"PatioCNC"` and notes |
 | [`tests/replay.rs`](../../../tests/replay.rs), [`tests/spindle.rs`](../../../tests/spindle.rs), [`tests/cli.rs`](../../../tests/cli.rs), [`tests/post_exports.rs`](../../../tests/post_exports.rs), [`tests/tx35.rs`](../../../tests/tx35.rs), [`gui/src/machmgr.rs`](../../../gui/src/machmgr.rs) | Assertions expecting `(PatioCNC - ...)` and `(Summary, written by PatioCNC)` |
-| `tests/data/*.snapshot.nc`, `tests/golden/**/*.nc` | Regenerated via `UPDATE_SNAPSHOTS=1 cargo test --test golden`; diff audited to confirm **only** comment header lines changed |
+| `tests/data/*.snapshot.nc`, `tests/golden/**/*.nc` | Regenerated via `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`; diff audited to confirm **only** comment header lines changed |
 | [`gui/src/main.rs`](../../../gui/src/main.rs), [`gui/src/csd.rs`](../../../gui/src/csd.rs) | Window title `"PatioCNC"` and `"{name} - PatioCNC"` |
 | [`gui/src/about.rs`](../../../gui/src/about.rs) | `REPO_URL = "https://github.com/JelmerV/patiocnc"`, dialog title `"About PatioCNC"`, heading `"PatioCNC"`, system info header `"PatioCNC {v}"`, trademark disclaimer; **keep** `UPSTREAM_URL` and `FORK_LINE` crediting upstream PutiaCNC by tonyrh |
 | [`gui/src/update.rs`](../../../gui/src/update.rs) | `REPO = "JelmerV/patiocnc"`, User-Agent `"PatioCNC/{CURRENT}"`, dialog copy & test fixtures |
@@ -366,7 +366,7 @@ paths, strings, or env vars and must stay green at every phase:
 **Steps (recommended as two commits in one PR — 3a G-code headers + goldens, 3b UI strings + locales):**
 1. **Commit 3a (G-code headers & goldens):**
    - Update [`src/toolpath/mod.rs`](../../../src/toolpath/mod.rs) (`PatioCNC - {}`), [`src/summary.rs`](../../../src/summary.rs) (`(Summary, written by PatioCNC)`), [`src/post/mod.rs`](../../../src/post/mod.rs) (`PatioCNC - test program`), `src/post/builtin/*/post.toml` comments, and the matching assertions in `src/post/tests.rs`, `tests/replay.rs`, `tests/spindle.rs`, `tests/cli.rs`, `tests/post_exports.rs`, `tests/tx35.rs`, and `gui/src/machmgr.rs`.
-   - Run `UPDATE_SNAPSHOTS=1 cargo test --test golden`.
+   - Run `UPDATE_SNAPSHOTS=1 cargo test --test integration golden::`.
    - Audit the entire golden diff programmatically to prove **zero** non-comment lines changed:
      ```bash
      git diff -U0 tests/data tests/golden | rg '^[+-][^+-]' | rg -v 'PutiaCNC|PatioCNC'
@@ -412,7 +412,7 @@ paths, strings, or env vars and must stay green at every phase:
    ```
 5. Verify relative links across all `.md` and `.html` files:
    ```bash
-   cargo test --test docs_links
+   cargo test --test integration docs_links::
    ```
 
 **Gate:**
@@ -478,10 +478,10 @@ paths, strings, or env vars and must stay green at every phase:
 | Goal | Automated / repeatable check |
 |---|---|
 | G1: Zero side-by-side collision | `cargo test --workspace` (`machines::*`, `files::*`, `recovery::*`); `packaging/install.sh` + `--uninstall` into temp prefix; inspect `.desktop`, `.metainfo.xml`, `Info.plist` |
-| G2: Consistent naming | Phase 6 `rg -i "putia"` audit command; `cargo test --test cli`; `gui::scenes::tests::scenes_matches_testing_docs`; `tests/i18n.rs` |
+| G2: Consistent naming | Phase 6 `rg -i "putia"` audit command; `cargo test --test integration cli::`; `gui::scenes::tests::scenes_matches_testing_docs`; `tests/i18n.rs` |
 | G3: GPL & upstream attribution | `gui::about::tests` asserts `FORK_LINE` and `UPSTREAM_URL`; `LICENSE` untouched in `git diff`; visual check of About screenshot |
-| G4: Zero behaviour change in G-code | Phases 1 & 2: `git diff tests/golden` empty; Phase 3: `git diff -U0 tests/data tests/golden \| rg '^[+-][^+-]' \| rg -v 'PutiaCNC\|PatioCNC'` empty; `cargo test --test tx35` green |
-| G5: Architectural invariants | `cargo test --test independence --test persist_lint --test i18n --test docs_links`; `cargo test -p patiocnc-gui app_lint`; `cargo clippy --workspace --all-targets -- -D warnings` |
+| G4: Zero behaviour change in G-code | Phases 1 & 2: `git diff tests/golden` empty; Phase 3: `git diff -U0 tests/data tests/golden \| rg '^[+-][^+-]' \| rg -v 'PutiaCNC\|PatioCNC'` empty; `cargo test --test integration tx35::` green |
+| G5: Architectural invariants | `cargo test --test integration -- independence:: persist_lint:: docs_links::` and `cargo test --test i18n`; `cargo test -p patiocnc-gui app_lint`; `cargo clippy --workspace --all-targets -- -D warnings` |
 | G6: End-to-end user flow | Run `patio-gcode` on `tests/data/two_ops_toolchange.project.json` and `tests/data/tx35_two_tools.project.json --machine examples/machines/tx35`; inspect `scripts/shot.sh` screenshots of main window, About, Setup, Machines, Export |
 
 ## Roadmap

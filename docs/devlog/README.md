@@ -4,6 +4,12 @@ What was built, why, and what the next person has to know. One folder per sprint
 the phase lands, and the prompts the phase sessions ran with. It is history, not a guide. An entry describes the code as it
 was at its commit; for how things work now, read `ARCHITECTURE.md` and the guides in [`docs/`](../README.md).
 
+Test commands in entries before the [build-speed](build-speed/README.md) sprint (2026-12) name one test binary per file,
+such as `cargo test --test golden` or `cargo test --test vcarve_optimization`. Since then every file of `tests/` except
+`tests/i18n.rs` is a module of one `integration` binary: the same tests run with `cargo test --test integration golden::`
+(or `vcarve_optimization::`). `cargo test --test '*'` still selects every integration test. The current commands are in
+`AGENTS.md`.
+
 | Sprint | Work | Dates | Status | Shipped in | Spec |
 |---|---|---|---|---|---|
 | [`i18n/`](i18n/README.md) | The interface in other languages: `tr()`, `locales/`, Italian first | 2026-11-11 (dce1bf8) – 2026-11-13 (102055a) | steps 0–6 and 8 done; step 7 (review of the Italian) in progress | v0.7.0 | [`i18n/plan.md`](i18n/plan.md) |
