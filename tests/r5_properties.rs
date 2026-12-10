@@ -942,7 +942,9 @@ mod reference {
 
     pub fn points(l: &LoopData) -> Vec<[f64; 2]> {
         l.pts
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| [c[0] as f64 / S, c[1] as f64 / S])
             .collect()
     }
@@ -952,7 +954,7 @@ mod reference {
             return None;
         }
         let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
-        for c in l.pts.chunks_exact(2) {
+        for c in l.pts.as_chunks::<2>().0 {
             x0 = x0.min(c[0]);
             x1 = x1.max(c[0]);
             y0 = y0.min(c[1]);
@@ -1458,13 +1460,13 @@ fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64
 /// The pre-R5 `parts::shape_world` (per-point `to_world`, allocating reversal).
 fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
     let mut o = l.clone();
-    for c in o.pts.chunks_exact_mut(2) {
+    for c in o.pts.as_chunks_mut::<2>().0 {
         let w = parts::to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
         c[0] = (w[0] * S).round() as i64;
         c[1] = (w[1] * S).round() as i64;
     }
     if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-        let mut v: Vec<[i64; 2]> = o.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+        let mut v: Vec<[i64; 2]> = o.pts.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
         v.reverse();
         o.pts = v.into_iter().flatten().collect();
     }
