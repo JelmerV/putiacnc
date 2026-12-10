@@ -4,14 +4,14 @@
 set -e
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-cargo build --release -p putiacnc-gui --target aarch64-apple-darwin
-cargo build --release -p putiacnc-gui --target x86_64-apple-darwin
+cargo build --release -p patiocnc-gui --target aarch64-apple-darwin
+cargo build --release -p patiocnc-gui --target x86_64-apple-darwin
 
 APP=target/dmg/PutiaCNC.app
 rm -rf target/dmg && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-lipo -create -output "$APP/Contents/MacOS/putiacnc" \
-  target/aarch64-apple-darwin/release/putiacnc target/x86_64-apple-darwin/release/putiacnc
-strip "$APP/Contents/MacOS/putiacnc"
+lipo -create -output "$APP/Contents/MacOS/patiocnc" \
+  target/aarch64-apple-darwin/release/patiocnc target/x86_64-apple-darwin/release/patiocnc
+strip "$APP/Contents/MacOS/patiocnc"
 
 # icon: .icns from the PNGs in assets/icons
 IS=target/putiacnc.iconset

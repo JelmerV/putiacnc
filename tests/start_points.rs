@@ -1,8 +1,8 @@
 //! A start point placed on a shape: the profile of that shape begins cutting beside it, in either cut direction, and a project without
 //! start points cuts exactly as before.
-use putiacnc_core::{generate, load_project, shapes, Units};
+use patiocnc_core::{generate, load_project, shapes, Units};
 
-fn project() -> putiacnc_core::ProjectFile {
+fn project() -> patiocnc_core::ProjectFile {
     let mut p = load_project(include_str!("data/outside_holes.project.json")).unwrap();
     p.data.ops[0].p.ramp = false;
     p.data.ops[0].p.depth = 2.0;
@@ -10,7 +10,7 @@ fn project() -> putiacnc_core::ProjectFile {
 }
 
 /// Where the first cutting move of the outline's ring starts (the ring nearest to `near`).
-fn entry_near(out: &putiacnc_core::Output, near: [f64; 2], reach: f64) -> [f64; 2] {
+fn entry_near(out: &patiocnc_core::Output, near: [f64; 2], reach: f64) -> [f64; 2] {
     let mut best = ([f64::NAN; 2], f64::INFINITY);
     for m in &out.moves {
         // a plunge: straight down into the work, cutting
@@ -66,7 +66,7 @@ fn a_profile_starts_beside_its_start_point_in_both_directions() {
         );
         assert_ne!(out.gcode(), plain.gcode(), "{dir}: the program changed");
         // the independent reader of the G-code finds nothing wrong, and the same cutting as the generator says
-        let t = putiacnc_core::verify::trace(&out.lines);
+        let t = patiocnc_core::verify::trace(&out.lines);
         assert!(t.hazards.is_empty(), "{dir}: {:?}", t.hazards);
         assert!(
             (t.cut_len_mm - out.cut_len_mm).abs() < 0.5,
@@ -75,7 +75,7 @@ fn a_profile_starts_beside_its_start_point_in_both_directions() {
             out.cut_len_mm
         );
         // the same cutting length: only where the ring begins moved
-        let cut = |o: &putiacnc_core::Output| {
+        let cut = |o: &patiocnc_core::Output| {
             o.moves
                 .iter()
                 .filter(|m| m.cut)
@@ -103,10 +103,10 @@ fn a_profile_starts_beside_its_start_point_in_both_directions() {
 #[test]
 fn start_points_are_saved_only_when_set() {
     let p = project();
-    let json = putiacnc_core::save_project(&p).unwrap();
+    let json = patiocnc_core::save_project(&p).unwrap();
     assert!(!json.contains("\"start\""));
     let mut q = project();
     q.data.loops[0].start = Some(0.25);
-    let back = load_project(&putiacnc_core::save_project(&q).unwrap()).unwrap();
+    let back = load_project(&patiocnc_core::save_project(&q).unwrap()).unwrap();
     assert_eq!(back.data.loops[0].start, Some(0.25));
 }

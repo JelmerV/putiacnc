@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::app::Chrome;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
-use putiacnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 use std::collections::HashMap;
 
 #[derive(Default)]

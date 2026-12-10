@@ -17,11 +17,11 @@ The first machine with its own post ships with PutiaCNC: the TX-35 tool changer,
 (see "The TX-35 package" at the end). Check a package with
 
 ```bash
-putia-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
-putia-gcode --check-post path/to/machine-folder --imperial
+patio-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
+patio-gcode --check-post path/to/machine-folder --imperial
 ```
 
-(`cargo run --bin putia-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
+(`cargo run --bin patio-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
 exits with 1. A successful check prints the capabilities and properties (with the machine's values, for a machine folder) on stderr and the fixed test
 program (`post::test_program`: two tools, every kind of event, an arc and a stop) as your package writes it on stdout.
 
@@ -38,7 +38,7 @@ line_ending = "lf"
 ```
 
 `format_version` must be `1`: a manifest for another version is refused with a message, before anything else is read.
-`extension` is the file name's ending when the export or `putia-gcode -o` is given a name without one; `line_ending = "crlf"`
+`extension` is the file name's ending when the export or `patio-gcode -o` is given a name without one; `line_ending = "crlf"`
 ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PutiaCNC always did. The extension
 is a filename suffix without a leading dot: letters, digits, `_`, `-` and internal dots, beginning with a letter or digit and ending
 without a dot. Empty means no suffix. Paths and other characters are rejected with the manifest line before export.
@@ -153,7 +153,7 @@ M2
 """
 ```
 
-What it writes for the test program (`putia-gcode --check-post builtin:grbl`):
+What it writes for the test program (`patio-gcode --check-post builtin:grbl`):
 
 ```
 (PutiaCNC - test program)
@@ -369,7 +369,7 @@ Use these helpers for output.
 - `error(text)` stops export at the call's file and line.
 
 The engine handles line numbers and the source map. Arc fitting calls `on_circular` for a fitted run and treats each
-scripted non-motion event as a boundary. Test the script with `putia-gcode --check-post` using the machine folder,
+scripted non-motion event as a boundary. Test the script with `patio-gcode --check-post` using the machine folder,
 package folder or its `post.toml`. That command renders the fixed test program. A project export also reads back
 the final text and checks its motion and, for tool changers, tool changes and offsets.
 
@@ -395,15 +395,15 @@ machines/tx35/
 
 Edit the package files there, then use **Reload** in the machine manager to read them back. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
 files and their SHA-256 (`post_package`), so the project writes the same G-code on any computer and generating reads no
-file, including when a handler is scripted. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
+file, including when a handler is scripted. When the copy differs from the package in the installed folder of the same machine, `patio-gcode` says so (and uses the
 project's copy); the app asks which one to use when the project is opened ("Use the machine's current post" or "Keep the project's
 post"; until you answer, the installed one is in use). A package that
 does not load, or a machine with `"post": "local"` and no `post.toml`, stops the export with the machine, the folder, the file,
 the line and the fix: there is never a silent fall back to a built-in.
 
 ```bash
-putia-gcode job.project.json --machine ~/.config/putiacnc/machines/tx35 -o job      # job.nc (the post's extension)
-putia-gcode --check-post ~/.config/putiacnc/machines/tx35                            # with the machine's property values
+patio-gcode job.project.json --machine ~/.config/putiacnc/machines/tx35 -o job      # job.nc (the post's extension)
+patio-gcode --check-post ~/.config/putiacnc/machines/tx35                            # with the machine's property values
 ```
 
 `--machine` uses the folder's machine (its post, properties and tool rack) instead of the project's copy. A user post writes

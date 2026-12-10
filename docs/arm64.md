@@ -12,7 +12,7 @@ software, but less memory and a much slower processor, and nothing here was chec
 
 Two parts of the program could plausibly run there:
 
-- the `putiacnc_core` crate and the `putia-gcode` command-line tool: no windowing, no graphics stack, only files in and
+- the `patiocnc_core` crate and the `patio-gcode` command-line tool: no windowing, no graphics stack, only files in and
   G-code out;
 - the egui desktop app (`gui/`, binary `putiacnc`): the same core plus a window, which brings OpenGL, X11 or Wayland and
   fonts with it.
@@ -21,9 +21,9 @@ Two parts of the program could plausibly run there:
 
 | Command | Result |
 |---|---|
-| `cargo check -p putiacnc-core --target aarch64-unknown-linux-gnu` | passes: the core crate type-checks for ARM64 |
-| `cargo check -p putiacnc-gui --target aarch64-unknown-linux-gnu` | fails in the `openssl-sys` build script (openssl-sys 0.9.117): `pkg-config` finds the host's OpenSSL, and this container has no aarch64 OpenSSL headers |
-| `cargo build -p putiacnc-core --bin putia-gcode --target aarch64-unknown-linux-gnu` | fails at the link step: no `aarch64-linux-gnu` cross toolchain and no target sysroot in this container, and no root access to install one |
+| `cargo check -p patiocnc-core --target aarch64-unknown-linux-gnu` | passes: the core crate type-checks for ARM64 |
+| `cargo check -p patiocnc-gui --target aarch64-unknown-linux-gnu` | fails in the `openssl-sys` build script (openssl-sys 0.9.117): `pkg-config` finds the host's OpenSSL, and this container has no aarch64 OpenSSL headers |
+| `cargo build -p patiocnc-core --bin patio-gcode --target aarch64-unknown-linux-gnu` | fails at the link step: no `aarch64-linux-gnu` cross toolchain and no target sysroot in this container, and no root access to install one |
 
 What that means: the core crate type-checks for `aarch64-unknown-linux-gnu`, so it holds no architecture-specific code
 and a native build on a Pi should work. The GUI does not get that far: the build stops in `openssl-sys`, before any GUI
@@ -49,7 +49,7 @@ renders the toolpath in OpenGL) is the part most likely to struggle. Nothing her
 
 ### Build on a real Pi
 
-`cargo build --release -p putiacnc-gui` on a Pi with a 64-bit OS, using the Pi's own OpenSSL and Mesa packages. It needs
+`cargo build --release -p patiocnc-gui` on a Pi with a 64-bit OS, using the Pi's own OpenSSL and Mesa packages. It needs
 nothing but the Pi and the sources. It would prove that the app builds and runs there, and give the first real
 performance figures. It proves nothing about anyone else's Pi, and it does not produce an artefact for other people.
 
@@ -64,7 +64,7 @@ OpenGL and font stack are right.
 
 ### Ship the command-line side first
 
-The `putia-gcode` CLI and the core crate are the part that already type-checks for ARM64. This route needs only a Rust
+The `patio-gcode` CLI and the core crate are the part that already type-checks for ARM64. This route needs only a Rust
 toolchain, no graphics stack and no OpenSSL of its own beyond the target's, so it is the cheapest thing to get onto a Pi.
 It would prove that projects open and G-code is written on ARM64. It would not give anyone the window, the 2D/3D canvas
 or the preview.

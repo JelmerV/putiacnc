@@ -2,8 +2,8 @@
 //! backdrop, or V-carve it as a photo.
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
-use putiacnc_core::backdrop::Backdrop;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::backdrop::Backdrop;
+use patiocnc_core::i18n::tr;
 
 #[derive(Default)]
 pub struct ImageChoice {

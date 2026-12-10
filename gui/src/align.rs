@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::icons::Icon;
 use eframe::egui::{self, Vec2};
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// Aligns the selection. `each` = false: to the stock (0 left, 1 centre horizontally, 2 right, 3 top, 4 centre
 /// vertically, 5 bottom, 6 centre on both). `each` = true: to each other (0..5 the same edges), 6 and 7 distribute
@@ -40,10 +40,10 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
         return false;
     }
     let units = units_doc(doc);
-    let ubox = |d: &putiacnc_core::model::ProjectData, u: &[u64]| {
-        putiacnc_core::parts::selection_bbox(d, &u.iter().copied().collect())
+    let ubox = |d: &patiocnc_core::model::ProjectData, u: &[u64]| {
+        patiocnc_core::parts::selection_bbox(d, &u.iter().copied().collect())
     };
-    let Some(b) = putiacnc_core::parts::selection_bbox(doc.data(), doc.selection()) else {
+    let Some(b) = patiocnc_core::parts::selection_bbox(doc.data(), doc.selection()) else {
         return false;
     };
     if each && units.len() < 2 {
@@ -53,9 +53,9 @@ pub fn align_selection(doc: &mut crate::app::Document, each: bool, k: u8) -> boo
         return false;
     }
     let (sw, sh) = (doc.data().stock.w, doc.data().stock.h);
-    let (_, c) = doc.edit(Some(putiacnc_core::i18n::tr("Align")), |d| {
-        let mv = |d: &mut putiacnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
-            putiacnc_core::parts::translate_selection(d, &u.iter().copied().collect(), dx, dy);
+    let (_, c) = doc.edit(Some(patiocnc_core::i18n::tr("Align")), |d| {
+        let mv = |d: &mut patiocnc_core::model::ProjectData, u: &[u64], dx: f64, dy: f64| {
+            patiocnc_core::parts::translate_selection(d, &u.iter().copied().collect(), dx, dy);
         };
         if !each {
             let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
@@ -143,7 +143,7 @@ pub fn button(
     } else {
         tr("Align the selection to the stock or to each other, or distribute shapes evenly")
     };
-    let why = putiacnc_core::why::editable(doc.data(), doc.selection()).map(tr);
+    let why = patiocnc_core::why::editable(doc.data(), doc.selection()).map(tr);
     let r = crate::icons::icon_button_why(ui, Icon::AlignMenu, align.open, why, tip);
     align.btn = Some(r.rect);
     if r.clicked() {
@@ -365,7 +365,7 @@ pub fn popover(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     fn app3() -> App {
         let mut a = App::new(None);
@@ -383,7 +383,7 @@ mod tests {
             ]
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc.set_selection((1..=3).collect());
         a
@@ -435,8 +435,8 @@ mod tests {
 
     #[test]
     fn a_placed_text_aligns_and_distributes_as_one_thing() {
-        use putiacnc_core::model::{ShapeGroup, TextSpec};
-        use putiacnc_core::text::{Align, Flow};
+        use patiocnc_core::model::{ShapeGroup, TextSpec};
+        use patiocnc_core::text::{Align, Flow};
         let mut a = app3();
         // loops 0 and 1 are two letters of one text; loop 2 is a separate shape
         a.edit(None, |d| {
@@ -526,7 +526,7 @@ mod tests {
         assert!(a.sel_in_group() && a.group_is_whole_selection());
         // saved and read back with the group
         let json = serde_json::to_string(a.doc.data()).unwrap();
-        let back: putiacnc_core::model::ProjectData = serde_json::from_str(&json).unwrap();
+        let back: patiocnc_core::model::ProjectData = serde_json::from_str(&json).unwrap();
         assert!(back
             .loops
             .iter()

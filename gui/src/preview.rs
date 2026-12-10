@@ -1,7 +1,7 @@
 //! Previews for the tools that change the drawing: the tool is run for real on a scratch copy, what it would change is kept as a
 //! "ghost" drawn over the canvas, and everything is put back. Applying then does exactly what the ghost showed.
 use crate::app::App;
-use putiacnc_core::model::LoopData;
+use patiocnc_core::model::LoopData;
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
@@ -77,7 +77,7 @@ impl App {
             self.canvas.ghost = Ghost {
                 owner,
                 key,
-                note: Some(putiacnc_core::i18n::tr("Too many shapes for a preview.").into()),
+                note: Some(patiocnc_core::i18n::tr("Too many shapes for a preview.").into()),
                 ..Default::default()
             };
             return;
@@ -99,8 +99,8 @@ impl App {
         (self.ui.error, self.ui.banner_level) = error;
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let orig_len = self.doc.data().loops.len();
-        let before_exp = putiacnc_core::expand::cutting(self.doc.data());
-        let after_exp = putiacnc_core::expand::cutting(&after);
+        let before_exp = patiocnc_core::expand::cutting(self.doc.data());
+        let after_exp = patiocnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
         let mut hide = BTreeSet::new();
         for (i, l) in before_exp.loops.iter().enumerate() {
@@ -142,7 +142,7 @@ pub fn bits(v: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     #[test]
     fn a_preview_shows_the_result_and_leaves_the_project_alone() {

@@ -5,7 +5,7 @@ use eframe::egui::Vec2;
 use std::collections::BTreeSet;
 
 /// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
-/// as one value (`Shown` in `putiacnc_core::workspace`) instead of seven parallel `bool`s, where a transposed tuple is
+/// as one value (`Shown` in `patiocnc_core::workspace`) instead of seven parallel `bool`s, where a transposed tuple is
 /// a silent bug the compiler cannot see.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Overlays {
@@ -22,7 +22,7 @@ pub struct Overlays {
 
 impl Default for Overlays {
     fn default() -> Self {
-        // the same defaults as `putiacnc_core::workspace::Shown`, plus the open-end marks the workspace does not carry
+        // the same defaults as `patiocnc_core::workspace::Shown`, plus the open-end marks the workspace does not carry
         Self {
             toolpath: true,
             rapids: false,
@@ -38,8 +38,8 @@ impl Default for Overlays {
 
 impl Overlays {
     /// The saved subset, for the workspace round-trip.
-    pub fn shown(self) -> putiacnc_core::workspace::Shown {
-        putiacnc_core::workspace::Shown {
+    pub fn shown(self) -> patiocnc_core::workspace::Shown {
+        patiocnc_core::workspace::Shown {
             toolpath: self.toolpath,
             rapids: self.rapids,
             machine_area: self.machine_area,
@@ -51,7 +51,7 @@ impl Overlays {
     }
 
     /// Takes the saved subset back; `open_ends` is not part of it and is left alone.
-    pub fn set_shown(&mut self, s: &putiacnc_core::workspace::Shown) {
+    pub fn set_shown(&mut self, s: &patiocnc_core::workspace::Shown) {
         self.toolpath = s.toolpath;
         self.rapids = s.rapids;
         self.machine_area = s.machine_area;
@@ -78,7 +78,7 @@ pub struct SnapGrid {
     pub skip: Vec<usize>,
     /// The shapes of the visible placed Parts, in the drawing's coordinates, as further snap targets (set every frame; the instances
     /// being moved are left out).
-    pub extra: Vec<putiacnc_core::model::LoopData>,
+    pub extra: Vec<patiocnc_core::model::LoopData>,
 }
 
 impl Default for SnapGrid {

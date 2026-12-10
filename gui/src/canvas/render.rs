@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::app::{App, CanvasState, Document, Drag, DrawKind, Mode, NodeDrag, Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2};
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 use super::backdrop::bd_corner;
 use super::draw::{paint_alignment, point_centre, DrawHud};
@@ -21,9 +21,9 @@ use super::trim::{trim_hover, TrimHover};
 /// Precomputed read-only snapshots prepared before the render phase so [`paint`] needs only `&App`.
 pub(super) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
-    pub part_ghosts: Option<Arc<Vec<putiacnc_core::model::LoopData>>>,
+    pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
-    pub drawing_findings: Option<Arc<Vec<putiacnc_core::checks::Finding>>>,
+    pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.
@@ -236,7 +236,7 @@ pub(super) fn paint(
         let Some(pc) =
             o.p.piece
                 .as_ref()
-                .filter(|_| o.p.kind == putiacnc_core::opkind::OpKind::Plug)
+                .filter(|_| o.p.kind == patiocnc_core::opkind::OpKind::Plug)
                 .map(|p| p.effective(&d.stock))
         else {
             continue;
@@ -528,7 +528,7 @@ pub(super) fn paint(
     // following every change to their originals; an instance that is not cut is fainter still
     if !d.arrays.is_empty() || !d.instances.is_empty() {
         let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        let shown = putiacnc_core::expand::for_display(d);
+        let shown = patiocnc_core::expand::for_display(d);
         for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
             if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
                 continue;
@@ -808,9 +808,9 @@ pub(super) fn paint(
             if !o.p.tabs
                 || !matches!(
                     o.p.kind,
-                    putiacnc_core::opkind::OpKind::Outside
-                        | putiacnc_core::opkind::OpKind::Inside
-                        | putiacnc_core::opkind::OpKind::Online
+                    patiocnc_core::opkind::OpKind::Outside
+                        | patiocnc_core::opkind::OpKind::Inside
+                        | patiocnc_core::opkind::OpKind::Online
                 )
             {
                 continue;
@@ -830,7 +830,7 @@ pub(super) fn paint(
                         .map(|m| m.mid)
                         .collect()
                 });
-            let items = putiacnc_core::arrays::tab_spots(d, k, marks.as_deref());
+            let items = patiocnc_core::arrays::tab_spots(d, k, marks.as_deref());
             let editing = editing_tabs == Some(o.id);
             let col = op_color(k, dark);
             let half = o.p.tab_w.unwrap_or(5.0) / 2.0;
@@ -924,7 +924,7 @@ pub(super) fn paint(
                 .ops
                 .iter()
                 .map(|op| {
-                    if op.p.kind != putiacnc_core::opkind::OpKind::Draw {
+                    if op.p.kind != patiocnc_core::opkind::OpKind::Draw {
                         return None;
                     }
                     app.doc
@@ -1047,18 +1047,18 @@ pub(super) fn paint(
     }
     // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
     if app.ui.step == crate::app::Step::Design {
-        let found: &[putiacnc_core::checks::Finding] =
+        let found: &[patiocnc_core::checks::Finding] =
             prep.drawing_findings.as_deref().map_or(&[], Vec::as_slice);
         let mut placed: Vec<Pos2> = Vec::new();
         for f in found.iter().filter(|f| {
             !matches!(
                 f.kind,
-                putiacnc_core::checks::Kind::EmptyOperation
-                    | putiacnc_core::checks::Kind::StockExceedsMachine
-                    | putiacnc_core::checks::Kind::AllSkipped
+                patiocnc_core::checks::Kind::EmptyOperation
+                    | patiocnc_core::checks::Kind::StockExceedsMachine
+                    | patiocnc_core::checks::Kind::AllSkipped
             )
         }) {
-            let level = if f.kind == putiacnc_core::checks::Kind::NoOperation {
+            let level = if f.kind == patiocnc_core::checks::Kind::NoOperation {
                 crate::app::Level::Info
             } else {
                 crate::app::Level::Warning
@@ -1086,7 +1086,7 @@ pub(super) fn paint(
     if let Some(e) = &draw_eval {
         let (a, b) = (e.a, e.b);
         let faint = Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4));
-        let outline = |l: &putiacnc_core::model::LoopData| {
+        let outline = |l: &patiocnc_core::model::LoopData| {
             let mut pts: Vec<Pos2> = l
                 .pts
                 .chunks_exact(2)
@@ -1220,7 +1220,7 @@ pub(super) fn paint(
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance
     if app.canvas.overlays.open_ends || app.tools.clean.open {
-        let ends = putiacnc_core::cleanup::loose_ends(&app.doc.data().loops, app.tools.clean.tol);
+        let ends = patiocnc_core::cleanup::loose_ends(&app.doc.data().loops, app.tools.clean.tol);
         for (_, _, p, joinable) in ends.into_iter().take(4000) {
             let col = if joinable {
                 Color32::from_rgb(235, 150, 20)
@@ -1239,7 +1239,7 @@ pub(super) fn paint(
             .sum();
         if total <= 60_000 {
             let mut after = app.doc.data().loops.clone();
-            putiacnc_core::cleanup::simplify(
+            patiocnc_core::cleanup::simplify(
                 &mut after,
                 &scope,
                 app.tools.clean.simp_tol.max(1e-4),
@@ -1424,8 +1424,8 @@ pub(super) fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool 
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(title).strong());
                         if ui
-                            .button(putiacnc_core::i18n::tr("Done"))
-                            .on_hover_text(putiacnc_core::i18n::tr(
+                            .button(patiocnc_core::i18n::tr("Done"))
+                            .on_hover_text(patiocnc_core::i18n::tr(
                                 "Close the part and keep its changes (Esc)",
                             ))
                             .clicked()
@@ -1490,7 +1490,7 @@ fn draw_shapes_mesh(
     painter: &egui::Painter,
     view: &View,
     app: &App,
-    d: &putiacnc_core::model::ProjectData,
+    d: &patiocnc_core::model::ProjectData,
     th: &crate::theme::Theme,
     dark: bool,
     hover_op: Option<i64>,
@@ -1758,7 +1758,7 @@ fn draw_toolpath_runs(
     view: &View,
     out_ver: u64,
     part_idx: usize,
-    moves: &[putiacnc_core::toolpath::Move],
+    moves: &[patiocnc_core::toolpath::Move],
     shift: [f64; 2],
     show_rapids: bool,
     op_styles: &[OpStyle],
@@ -1971,15 +1971,15 @@ fn updating_badge(
     let names: Vec<String> = stale
         .iter()
         .filter_map(|&k| tp.state.out_from.as_ref().and_then(|d| d.ops.get(k)))
-        .map(putiacnc_core::objects::operation_name)
+        .map(patiocnc_core::objects::operation_name)
         .collect();
     let text = if names.len() == 1 {
-        putiacnc_core::i18n::tr_f(
+        patiocnc_core::i18n::tr_f(
             "Updating toolpath: {op} (grey until it is ready)",
             &[("op", &names[0])],
         )
     } else {
-        putiacnc_core::i18n::tr_nf(
+        patiocnc_core::i18n::tr_nf(
             names.len() as u64,
             "Updating toolpath: {n} operation (grey until it is ready)",
             "Updating toolpath: {n} operations (grey until they are ready)",

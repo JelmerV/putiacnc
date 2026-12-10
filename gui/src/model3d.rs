@@ -2,9 +2,9 @@
 //! seen from above and lets the user pick the axis that points up (and turn the model upside down).
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::Relief;
-use putiacnc_core::relief::{Mesh, Orient, Up};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::Relief;
+use patiocnc_core::relief::{Mesh, Orient, Up};
 
 pub enum Action {
     Error(String),

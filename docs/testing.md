@@ -28,7 +28,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   inches), and the TX-35 manifest as `docs/devlog/post-processors-and-machines/spec.md` shows it. The arc fitter is tested on its own (`src/arcs.rs`) and
   through the engine, which takes the fitter's position from the program's moves only, never from the text of a stop or a tool
   line (the golden case `arc-start-after-stop`); the tests read text into the fitter's items with `arcs::text`. To try a package by hand:
-  `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
+  `cargo run --bin patio-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
 - **Machines and the CLI** (`src/machines/`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
   folders, `.putiamachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
@@ -42,7 +42,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   written (CR LF), compared structurally with the VCarve files in `tests/data/tx35/vcarve/` (header, tool changes, footer line for line,
   the word style of every move, three allowed differences listed in the test; it prints both texts on any other difference); the safety
   rules after every `M06` (no work Z before the first `G43`, X/Y then Z alone, one `M5`, one spindle start, the park height); an earlier
-  program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `putia-gcode` and `--check-post` on the folder; the golden
+  program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `patio-gcode` and `--check-post` on the folder; the golden
   `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test integration
   tx35::write_the_comparison_project -- --ignored` puts the new post into the comparison project's machine copy.
 - **Independence** (`tests/independence.rs`): reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into
@@ -75,7 +75,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   `gui/src/machmgr.rs` (the question and its answers, keeping the project's post, the safe Z, the rack and the post tab reaching the project)
   and `gui/src/walkthrough.rs`: the walk-through a user would make, driving the `App` (import `examples/machines/tx35` from its
   `.putiamachine`, set the rack from the library, type `park_z`, open Test post, export `tests/data/tx35_two_tools.project.json`) and the
-  file compared byte for byte (CR LF) with what `putia-gcode --machine <the installed folder>` writes (it builds `putia-gcode` when it is
+  file compared byte for byte (CR LF) with what `patio-gcode --machine <the installed folder>` writes (it builds `patio-gcode` when it is
   not there yet). The dialog audit draws the Post tab (GRBL with settings, the TX-35, a post that does not load, Customise's question), Test
   post (TX-35 and broken), the Tool rack tab (empty, the TX-35's, a slot twice and slot 0), the installed-post question, the export window
   of the TX-35 project and the import window (new and replacing); `tips.rs` checks the Post tab of GRBL and the TX-35, the Tool rack tab
@@ -100,7 +100,7 @@ Anything that decides something should be testable without a window. See `ARCHIT
 `scripts/shot.sh` starts a virtual screen (once), opens the app in a given state in a throwaway config folder, waits,
 takes the picture and closes the app. If the app dies first, or the whole screen is one colour, it exits 1, writes
 no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, and a built `putiacnc`
-(`cargo build -p putiacnc-gui`).
+(`cargo build -p patiocnc-gui`).
 
 ```
 scripts/shot.sh -o 2d.png tests/data/outside_holes.project.json
@@ -111,7 +111,7 @@ scripts/shot.sh -h          # all the options
 
 `-c X,Y,W,H` keeps one part of the screen (the canvas starts at x = 394, below the tab strip at y = 44); `-e` sets the
 variables below, and can be repeated. The same variables work when you start the program by hand:
-`PUTIACNC_WIN=1920x985 PUTIACNC_THEME=dark cargo run -p putiacnc-gui -- project.json`.
+`PUTIACNC_WIN=1920x985 PUTIACNC_THEME=dark cargo run -p patiocnc-gui -- project.json`.
 
 | Variable | Effect |
 |---|---|

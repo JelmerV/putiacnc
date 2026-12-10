@@ -57,7 +57,7 @@ jobs:
         id: build
         run: |
           mkdir -p shots
-          cargo build --locked --release -p putiacnc-gui 2>&1 | tee shots/build.log
+          cargo build --locked --release -p patiocnc-gui 2>&1 | tee shots/build.log
       - name: Capture the 2D sign
         if: inputs.mode == 'sign' || inputs.mode == ''
         run: bash .github/ci/capture-sign.sh 2d
@@ -72,7 +72,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           PYTHONUNBUFFERED: "1"
         run: |
-          args=(--binary target/release/putiacnc)
+          args=(--binary target/release/patiocnc)
           if [[ $SWEEP_MODE == full ]]; then args+=(--full); fi
           if [[ -n $SWEEP_ONLY ]]; then args+=(--only "$SWEEP_ONLY"); fi
           /usr/bin/python3 scripts/shot-sweep.py "${args[@]}" 2>&1 | tee shots/sweep.log

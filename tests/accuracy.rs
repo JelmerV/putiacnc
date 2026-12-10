@@ -1,5 +1,5 @@
 //! The toolpath follows a smooth curve closely: no chord of an outside profile of a big ellipse cuts into the part.
-use putiacnc_core::{checks, generate, shapes, Units};
+use patiocnc_core::{checks, generate, shapes, Units};
 
 fn gap_to_polygon(poly: &[[f64; 2]], p: [f64; 2]) -> f64 {
     let mut best = f64::MAX;
@@ -21,9 +21,9 @@ fn an_outside_profile_of_a_big_ellipse_stays_one_radius_from_it_along_every_chor
     ] {
         let mut d = shapes::blank_project().data;
         d.loops.push(shapes::new_ellipse(a, b, 0));
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-        shapes::add_operation(&mut d, &sel, putiacnc_core::opkind::OpKind::Outside);
+        shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Outside);
         d.ops[0].p.depth = 3.0;
         d.ops[0].p.pass_depth = Some(2.0);
         d.ops[0].p.tool = d

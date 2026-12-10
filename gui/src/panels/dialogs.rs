@@ -1,6 +1,6 @@
 //! Dialog buttons, the unsaved-changes prompt and the status bar.
 use super::*;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 
 /// Dialog button with an icon: `fill` None = the normal button look; otherwise a tinted / solid button.
 pub fn dlg_button(
@@ -170,9 +170,9 @@ pub fn status_bar(ui: &mut Ui, app: &mut App) {
         {
             let n = app.total_object_count();
             let sel_n = app.sel_info().obj_count;
-            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
+            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} shape, {sel} selected", "{n} shapes, {sel} selected", &[("sel", &sel_n)]));
             // a Part's feature is picked on every instance at once: the bar says on how many
-            if let Some(f) = putiacnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) { ui.separator(); ui.label(f); }
+            if let Some(f) = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection()) { ui.separator(); ui.label(f); }
         }
         if let Some(msg) = app.ui.note.take() { let now = ui.input(|i| i.time); ui.ctx().data_mut(|x| x.insert_temp(egui::Id::new("status_note"), (msg, now))); }
         let note: Option<(String, f64)> = ui.ctx().data(|x| x.get_temp(egui::Id::new("status_note")));

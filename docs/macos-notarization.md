@@ -185,7 +185,7 @@ If it is done, the shape would be:
   without the paid membership and the certificate is not possible.
 - It does not sandbox the app, does not review it for malware in the sense a store does, and does not lower the minimum macOS
   (the `Info.plist` keeps `LSMinimumSystemVersion` 11.0).
-- It does not stop a user from running the app another way: starting `PutiaCNC.app/Contents/MacOS/putiacnc` from a terminal is not
+- It does not stop a user from running the app another way: starting `PutiaCNC.app/Contents/MacOS/patiocnc` from a terminal is not
   a Finder launch, and Gatekeeper's assessment is a Finder/LaunchServices check, so that route keeps working whatever the
   signature says (to be checked on a real Mac).
 - It also needs upkeep: the certificate expires and the notary service can reject a build, so a release now has an extra step that

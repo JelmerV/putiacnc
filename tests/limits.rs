@@ -1,4 +1,4 @@
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
 fn sample() -> String {
     std::fs::read_to_string(concat!(

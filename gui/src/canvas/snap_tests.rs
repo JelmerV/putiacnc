@@ -688,7 +688,7 @@ mod cases {
             .edit(None, |d| d.loops = vec![shapes::new_point([5.3, 4.2], 0)]);
         let sel = r.app.doc.data().loops.iter().map(|l| l.id).collect();
         r.app.edit(None, |d| {
-            putiacnc_core::parts::make_part(d, &sel, "P");
+            patiocnc_core::parts::make_part(d, &sel, "P");
         });
         let inst = r
             .app
@@ -706,9 +706,9 @@ mod cases {
         let want = {
             let d = r.app.doc.data();
             let i = &d.instances[0];
-            let l = putiacnc_core::parts::shape_world(
+            let l = patiocnc_core::parts::shape_world(
                 i,
-                &putiacnc_core::parts::part_of(d, i).unwrap().loops[0],
+                &patiocnc_core::parts::part_of(d, i).unwrap().loops[0],
             );
             draw::point_centre(&l).unwrap()
         };
@@ -732,7 +732,7 @@ mod cases {
     fn the_backdrop_moves_in_a_straight_line_with_shift_and_resizes_in_proportion() {
         let mut r = Rig::new();
         r.app.edit(None, |d| {
-            d.backdrop = Some(putiacnc_core::backdrop::Backdrop {
+            d.backdrop = Some(patiocnc_core::backdrop::Backdrop {
                 name: "b".into(),
                 x: 20.3,
                 y: 30.6,

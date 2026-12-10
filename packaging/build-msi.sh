@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds PutiaCNC-<version>-windows-x86_64.msi. Run on Windows (the release workflow's windows-latest runner), from the
-# repository root, after `cargo build --release -p putiacnc-gui`. Needs WiX Toolset v3 on PATH (`candle`, `light`);
+# repository root, after `cargo build --release -p patiocnc-gui`. Needs WiX Toolset v3 on PATH (`candle`, `light`);
 # the runner image already carries WiX Toolset 3.14.1.8722, and the workflow pins the Chocolatey package `wixtoolset`
 # at 3.14.1 (`choco install wixtoolset --version=3.14.1 -y`) — a no-op on that image, so the build does not depend on
 # which WiX the image happens to ship and stays reproducible.
@@ -8,8 +8,8 @@
 set -euo pipefail
 
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
-EXE=target/release/putiacnc.exe
-[ -f "$EXE" ] || { echo "error: $EXE not found; run 'cargo build --release -p putiacnc-gui' first" >&2; exit 1; }
+EXE=target/release/patiocnc.exe
+[ -f "$EXE" ] || { echo "error: $EXE not found; run 'cargo build --release -p patiocnc-gui' first" >&2; exit 1; }
 
 # WiX takes Windows paths; under Git Bash / MSYS the shell's paths are POSIX. cygpath -m gives C:/a/b, which both sides read.
 winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }

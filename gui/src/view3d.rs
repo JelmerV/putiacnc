@@ -3,11 +3,11 @@
 use crate::app::App;
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::glow::{self, HasContext};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::replay::{Kind, Replay};
-use putiacnc_core::sim::Sim;
-use putiacnc_core::toolpath::{Cancel, Move, Output};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::replay::{Kind, Replay};
+use patiocnc_core::sim::Sim;
+use patiocnc_core::toolpath::{Cancel, Move, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,7 +49,7 @@ pub struct State {
     /// A warning's move to jump to once the simulation of its part is built.
     pub goto_mv: Option<usize>,
     /// The G-code text played back as steps (what the machine will do): the preview plays this, not the generator's own list of moves.
-    pub rp: std::sync::Arc<putiacnc_core::replay::Replay>,
+    pub rp: std::sync::Arc<patiocnc_core::replay::Replay>,
     /// A line of the G-code the person clicked: the preview goes to where the machine is when it reaches that line's event
     /// (`gcodelink::step_for_line`).
     pub goto_line: Option<usize>,
@@ -129,7 +129,7 @@ impl Prepared {
         let mut sim = Sim::new(data, cells(&data.stock));
         sim.skip = hid;
         let rp = Arc::new(
-            out.map(|o| putiacnc_core::replay::replay(&o.lines, data))
+            out.map(|o| patiocnc_core::replay::replay(&o.lines, data))
                 .unwrap_or_default(),
         );
         let mut total = 0.0;
@@ -313,7 +313,7 @@ impl App {
             .cum
             .partition_point(|&c| c <= st.t + 1e-12)
             .min(st.rp.moves.len() - 1);
-        putiacnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
+        patiocnc_core::gcodelink::lines_for_step(self.gcode_source(st.part), &st.step_lines, i)
     }
 
     /// The source map of the program of a part (0 = the main stock, n = the n-th plug piece): `Output.source`, empty when there is none.
@@ -326,7 +326,7 @@ impl App {
     }
 
     /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
-    pub fn v3_data(&self) -> &putiacnc_core::ProjectData {
+    pub fn v3_data(&self) -> &patiocnc_core::ProjectData {
         match self
             .ui
             .v3
@@ -359,7 +359,7 @@ fn hidden(app: &App) -> Vec<bool> {
 }
 
 /// How many cells the simulation of `stock` gets: the height texture is at most 4096 texels wide.
-fn cells(stk: &putiacnc_core::model::Stock) -> usize {
+fn cells(stk: &patiocnc_core::model::Stock) -> usize {
     (stk.w * stk.h / (stk.w.max(stk.h) / 4000.0).powi(2)).min(MAX_CELLS as f64) as usize
 }
 
@@ -601,7 +601,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     // a line of the G-code was clicked: go to where the machine is just before it runs the event of that line (the source map)
     if st.built_part == st.part && out.is_some() {
         if let Some(line) = st.goto_line.take() {
-            let step = putiacnc_core::gcodelink::step_for_line(
+            let step = patiocnc_core::gcodelink::step_for_line(
                 out.map_or(&[][..], |o| o.source.as_slice()),
                 &st.step_lines,
                 line,
@@ -674,7 +674,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-pub(crate) fn frame(st: &mut State, stock: &putiacnc_core::model::Stock) {
+pub(crate) fn frame(st: &mut State, stock: &patiocnc_core::model::Stock) {
     st.target = [
         stock.w as f32 / 2.0,
         stock.h as f32 / 2.0,
@@ -719,7 +719,7 @@ pub fn tabs_badged<T: PartialEq + Copy>(
                 Sense::click(),
             );
             let resp = if *badge > 0 {
-                resp.on_hover_text(putiacnc_core::i18n::tr_n(
+                resp.on_hover_text(patiocnc_core::i18n::tr_n(
                     *badge as u64,
                     "{n} warning in this tab",
                     "{n} warnings in this tab",
@@ -1085,16 +1085,16 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
 
     // where the tool is now and which clamps it is in the way of (the cutter, or the holder when the machine and the tool say how big it is)
     let now = tool_now(app);
-    let contacts: Vec<(usize, putiacnc_core::checks::Part)> = match &now {
+    let contacts: Vec<(usize, patiocnc_core::checks::Part)> = match &now {
         Some(n) if app.canvas.overlays.clamps => {
             let d = app.v3_data();
-            let r = putiacnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
-            let h = putiacnc_core::checks::holder_of(d, n.op, n.which);
+            let r = patiocnc_core::checks::tool_of(d, n.op, n.which).map_or(0.0, |t| t.dia / 2.0);
+            let h = patiocnc_core::checks::holder_of(d, n.op, n.which);
             d.clamps
                 .iter()
                 .enumerate()
                 .filter_map(|(i, c)| {
-                    putiacnc_core::checks::clamp_contact(c, n.tip, r, h).map(|p| (i, p))
+                    patiocnc_core::checks::clamp_contact(c, n.tip, r, h).map(|p| (i, p))
                 })
                 .collect()
         }
@@ -1253,13 +1253,13 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 .map(|i| (m.from[i] + (m.to[i] - m.from[i]) * f) as f32)
                 .collect();
             // with the holder known the tool is drawn as long as it sticks out, and the holder above it
-            let holder = putiacnc_core::checks::holder_of(app.v3_data(), m.op, m.which());
+            let holder = patiocnc_core::checks::holder_of(app.v3_data(), m.op, m.which());
             let cutter_hit = contacts
                 .iter()
-                .any(|(_, p)| *p == putiacnc_core::checks::Part::Cutter);
+                .any(|(_, p)| *p == patiocnc_core::checks::Part::Cutter);
             let holder_hit = contacts
                 .iter()
-                .any(|(_, p)| *p == putiacnc_core::checks::Part::Holder);
+                .any(|(_, p)| *p == patiocnc_core::checks::Part::Holder);
             if let Some(hd) = holder {
                 draw_holder(
                     &painter,
@@ -1484,7 +1484,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let touch = contacts.first().map(|(ci, p)| {
             let n = ci + 1;
             (
-                if *p == putiacnc_core::checks::Part::Holder {
+                if *p == patiocnc_core::checks::Part::Holder {
                     tr_f("The tool holder runs into Clamp {n}", &[("n", &n)])
                 } else {
                     tr_f("The tool runs into Clamp {n}", &[("n", &n)])
@@ -1500,7 +1500,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
                 1u8,
             )),
             _ if touch.is_some() => touch,
-            (None, Some(putiacnc_core::replay::Kind::Wait(s))) if st.playing || st.t > 0.0 => {
+            (None, Some(patiocnc_core::replay::Kind::Wait(s))) if st.playing || st.t > 0.0 => {
                 Some((
                     tr_f("Waiting {s} s for the spindle to reach speed", &[("s", &s)]),
                     String::new(),
@@ -1565,7 +1565,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         let text = if app.canvas.solo_op.is_some() {
             tr("Exit Solo").to_string()
         } else {
-            putiacnc_core::i18n::tr_n(
+            patiocnc_core::i18n::tr_n(
                 n_hid as u64,
                 "{n} operation hidden · Show all",
                 "{n} operations hidden · Show all",
@@ -1708,7 +1708,7 @@ impl ToolpathStyle {
             .ops
             .iter()
             .map(|op| {
-                if op.p.kind != putiacnc_core::opkind::OpKind::Draw {
+                if op.p.kind != patiocnc_core::opkind::OpKind::Draw {
                     return None;
                 }
                 data.tools.iter().find(|t| t.id == op.p.tool).map(|t| {
@@ -2469,7 +2469,7 @@ mod solo_tests {
     fn solo_changes_only_the_views_and_restores_previous_visibility() {
         let mut app = App::new(None);
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),
@@ -2523,7 +2523,7 @@ mod scrub_tests {
     fn scrubbing_back_neither_rebuilds_nor_starts_from_the_uncut_stock() {
         let mut app = App::new(None);
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),
@@ -2614,7 +2614,7 @@ mod toolpath_mesh_tests {
         fn new(project: &str) -> Rig {
             let mut app = App::new(None);
             app.doc
-                .replace(putiacnc_core::load_project(project).unwrap(), String::new());
+                .replace(patiocnc_core::load_project(project).unwrap(), String::new());
             app.regenerate();
             app.ui.step = crate::app::Step::Export;
             Rig {
@@ -2626,7 +2626,7 @@ mod toolpath_mesh_tests {
         }
         /// Two inlays, each plug cut from its own piece of stock: three parts (the main stock and two plug pieces).
         fn with_pieces() -> Rig {
-            use putiacnc_core::shapes;
+            use patiocnc_core::shapes;
             let mut app = App::new(None);
             app.edit(None, |d| {
                 d.loops
@@ -2642,7 +2642,7 @@ mod toolpath_mesh_tests {
                     let o = &app.doc.data().ops;
                     (o[o.len() - 2].id, o[o.len() - 1].id)
                 };
-                let pc = putiacnc_core::pieces::default_piece(&app.doc.data().stock);
+                let pc = patiocnc_core::pieces::default_piece(&app.doc.data().stock);
                 app.edit(None, |d| {
                     shapes::put_plug_on_piece(d, pocket, plug, Some(pc))
                 });
@@ -2799,7 +2799,7 @@ mod toolpath_mesh_tests {
             "the 3D view closed with the same output keeps its mesh for when it opens again"
         );
         r.app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/outside_holes.project.json"
             ))
             .unwrap(),
@@ -2822,7 +2822,7 @@ mod toolpath_mesh_tests {
         );
         // with the 3D view open: the rebuild in `sync` frees the old mesh before the new one is made
         r.app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),
@@ -3258,17 +3258,17 @@ mod toolpath_mesh_tests {
             d.tools[0].dia = 1.0;
             d.tools[0].so = 20.0;
             d.tools[0].pd = 0.5;
-            let mut p = putiacnc_core::shapes::default_op_params(&d.tools[0].id.clone());
-            p.kind = putiacnc_core::opkind::OpKind::Pocket;
+            let mut p = patiocnc_core::shapes::default_op_params(&d.tools[0].id.clone());
+            p.kind = patiocnc_core::opkind::OpKind::Pocket;
             p.depth = 6.0;
-            d.ops.push(putiacnc_core::model::Operation {
+            d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p,
             });
             d.loops.clear();
             for i in 0..12 {
-                d.loops.push(putiacnc_core::shapes::new_circle(
+                d.loops.push(patiocnc_core::shapes::new_circle(
                     [14.0 + (i % 18) as f64 * 16.0, 14.0 + (i / 18) as f64 * 16.0],
                     7.0,
                     1,

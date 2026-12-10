@@ -5,9 +5,9 @@
 //! (`LoopData::start`, `shapes::point_at_fraction`, `toolpath::apply_starts`).
 use crate::app::{App, Mode, View};
 use eframe::egui::{self, Color32, Pos2, Stroke};
-use putiacnc_core::i18n::tr;
-use putiacnc_core::model::LoopData;
-use putiacnc_core::{parts, shapes};
+use patiocnc_core::i18n::tr;
+use patiocnc_core::model::LoopData;
+use patiocnc_core::{parts, shapes};
 
 const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 
@@ -16,7 +16,7 @@ const PROFILES: [&str; 3] = ["outside", "inside", "online"];
 pub fn instance_of(app: &App, id: u64) -> Option<u64> {
     let d = app.doc.data();
     let part = parts::part_of_shape(d, id)?.id;
-    let shown = |i: &&putiacnc_core::model::PartInstance| i.part == part && !i.hide;
+    let shown = |i: &&patiocnc_core::model::PartInstance| i.part == part && !i.hide;
     app.canvas
         .feature_inst
         .and_then(|k| d.instances.iter().filter(shown).find(|i| i.id == k))
@@ -283,7 +283,7 @@ mod tests {
     fn app() -> App {
         let mut a = App::new(None);
         a.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/outside_holes.project.json"
             ))
             .unwrap(),
@@ -349,7 +349,7 @@ mod tests {
             d.loops[0].lock = false;
         });
         a.edit(None, |d| {
-            d.ops[0].p.kind = putiacnc_core::opkind::OpKind::Pocket;
+            d.ops[0].p.kind = patiocnc_core::opkind::OpKind::Pocket;
         });
         assert_eq!(target(&a), None);
     }

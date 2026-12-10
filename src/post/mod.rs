@@ -89,7 +89,7 @@ pub trait Post: Send + Sync {
 /// The message for an inch program asked of a post that writes millimetres only.
 pub fn inch_refused(post: &dyn Post, machine: &Machine) -> String {
     format!("{}: its post \"{}\" writes millimetres only (PutiaCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
-             (putia-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
+             (patio-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
 }
 
 /// The property that asks a tool-changer post to stop the spindle (`M5`) before every `M6`. A well-known name, read by the generator and

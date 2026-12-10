@@ -4,9 +4,9 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
-use putiacnc_core::ids::EXPANDED_ID;
-use putiacnc_core::model::{Operation, ProjectFile, TabPt};
-use putiacnc_core::{expand, load_project, sample, save_project, shapes};
+use patiocnc_core::ids::EXPANDED_ID;
+use patiocnc_core::model::{Operation, ProjectFile, TabPt};
+use patiocnc_core::{expand, load_project, sample, save_project, shapes};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -469,7 +469,7 @@ fn oid_is_not_raised_to_the_largest_operation_id_on_load() {
     shapes::add_operation(
         &mut d,
         &Default::default(),
-        putiacnc_core::opkind::OpKind::Pocket,
+        patiocnc_core::opkind::OpKind::Pocket,
     );
     assert_eq!(d.ops.last().unwrap().id, 31);
     assert_eq!(d.oid, 31);
@@ -638,18 +638,18 @@ fn the_fixture_list_is_what_this_file_expects() {
 fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     let text =
         std::fs::read_to_string(root().join("tests/data/old_tab_anchors.project.json")).unwrap();
-    assert!(putiacnc_core::machines::old_tab_note(&text).is_some());
+    assert!(patiocnc_core::machines::old_tab_note(&text).is_some());
     let first = load_project(&text).unwrap();
     let op = &first.data.ops[0];
     assert!(op.p.tabs, "the operation still asks for tabs");
     // fixed (phase-0 baseline F2, decision M9): the old anchors cannot be kept, and the empty manual list `repair_refs` left
     // cut the part free; the load clears the list, so the operation falls back to evenly spaced tabs
     assert_eq!(op.p.tab_pts, None);
-    let with_tabs = putiacnc_core::generate(&first.data, putiacnc_core::Units::Metric).unwrap();
+    let with_tabs = patiocnc_core::generate(&first.data, patiocnc_core::Units::Metric).unwrap();
     let mut no_tabs = first.data.clone();
     no_tabs.ops[0].p.tabs = false;
-    let without = putiacnc_core::generate(&no_tabs, putiacnc_core::Units::Metric).unwrap();
-    let cuts = |o: &putiacnc_core::Output| {
+    let without = patiocnc_core::generate(&no_tabs, patiocnc_core::Units::Metric).unwrap();
+    let cuts = |o: &patiocnc_core::Output| {
         o.moves
             .iter()
             .map(|m| (m.to[2] * 1000.0).round() as i64)
@@ -658,7 +658,7 @@ fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     assert_ne!(cuts(&with_tabs), cuts(&without), "the part is held by tabs");
     // one save removes the old keys: the reopened project warns about nothing and keeps its evenly spaced tabs
     let saved = save_project(&first).unwrap();
-    assert!(putiacnc_core::machines::old_tab_note(&saved).is_none());
+    assert!(patiocnc_core::machines::old_tab_note(&saved).is_none());
     let again = load_project(&saved).unwrap();
     assert!(again.data.ops[0].p.tabs);
     assert_eq!(again.data.ops[0].p.tab_pts, None);

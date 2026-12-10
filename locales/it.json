@@ -1943,7 +1943,7 @@
   "The stock size is out of range (up to 100 m).": "La dimensione del materiale è fuori intervallo (fino a 100 m).",
   "The surfacing settings do not fit the stock: see the message above": "Le impostazioni di spianatura non si adattano al materiale: vedi il messaggio qui sopra",
   "The test program as this machine's post writes it: what {command} prints.": "Il programma di prova come lo scrive il post di questa macchina: quello che stampa {command}.",
-  "The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine": "Il programma di prova come lo scrive questo post, accanto al file del post: quello che putia-gcode --check-post stampa per questa macchina",
+  "The test program as this post writes it, beside the post's file: what patio-gcode --check-post prints for this machine": "Il programma di prova come lo scrive questo post, accanto al file del post: quello che patio-gcode --check-post stampa per questa macchina",
   "The text follows the inside of the shape's edge": "Il testo segue l'interno del bordo della forma",
   "The text goes round the outside of the shape": "Il testo gira intorno alla forma, all'esterno",
   "The text is locked: unlock it first": "Il testo è bloccato: sbloccalo prima",

@@ -6,7 +6,7 @@ use crate::icons::Icon;
 use crate::jobs::{Job, Poll};
 use crate::panels::dlg_button;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -238,7 +238,7 @@ fn install(url: &str, target: &std::path::Path) -> Result<(), String> {
             Self::Io(e)
         }
     }
-    putiacnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
+    patiocnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
         let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), f)
             .map_err(|e| ErrKind::Msg(tr_f("Download failed: {e}", &[("e", &e)])))?;
         if n < 1024 * 1024 {

@@ -1,7 +1,7 @@
-use putiacnc_core::model::{Operation, Relief};
-use putiacnc_core::relief::Field;
-use putiacnc_core::sim::Sim;
-use putiacnc_core::{generate, shapes, Units};
+use patiocnc_core::model::{Operation, Relief};
+use patiocnc_core::relief::Field;
+use patiocnc_core::sim::Sim;
+use patiocnc_core::{generate, shapes, Units};
 
 fn pyramid_stl() -> Vec<u8> {
     let (a, b, c, d, top) = (
@@ -33,7 +33,7 @@ fn pyramid_stl() -> Vec<u8> {
     out
 }
 
-fn project(rough: bool) -> putiacnc_core::ProjectData {
+fn project(rough: bool) -> patiocnc_core::ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.stock.w = 40.0;
@@ -58,7 +58,7 @@ fn project(rough: bool) -> putiacnc_core::ProjectData {
         .id
         .clone();
     let mut p = shapes::default_op_params(&ball);
-    p.kind = putiacnc_core::opkind::OpKind::Relief;
+    p.kind = patiocnc_core::opkind::OpKind::Relief;
     p.depth = 6.0;
     p.d_man = true;
     p.pass_depth = Some(1.5);
@@ -165,18 +165,18 @@ fn relief_depth_follows_the_model_until_typed_in() {
     d.ops[0].p.d_man = false;
     d.ops[0].p.depth = 1.0; // ignored while not typed in
     let h = d.relief.as_ref().map(|r| r.zmax * r.scale).unwrap();
-    assert!((putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p) - h).abs() < 1e-9);
+    assert!((patiocnc_core::toolpath::relief_depth(&d, &d.ops[0].p) - h).abs() < 1e-9);
     // resizing the model changes the depth
     d.relief.as_mut().unwrap().scale = 0.5;
-    assert!((putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p) - h / 2.0).abs() < 1e-9);
+    assert!((patiocnc_core::toolpath::relief_depth(&d, &d.ops[0].p) - h / 2.0).abs() < 1e-9);
     // a taller model than the stock is cut to the stock thickness
     d.relief.as_mut().unwrap().scale = 5.0;
     d.stock.t = 12.0;
-    assert_eq!(putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 12.0);
+    assert_eq!(patiocnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 12.0);
     // a typed depth wins
     d.ops[0].p.d_man = true;
     d.ops[0].p.depth = 3.0;
-    assert_eq!(putiacnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 3.0);
+    assert_eq!(patiocnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 3.0);
 }
 
 /// Timing and size on a real model: PUTIA_STL=/path/model.stl cargo test --release -- --ignored real_model
@@ -232,7 +232,7 @@ fn real_model() {
 
 #[test]
 fn relief_roughing_and_finishing_take_their_own_custom_feeds_and_speeds() {
-    use putiacnc_core::model::CustomFeeds;
+    use patiocnc_core::model::CustomFeeds;
     let plain = generate(&project(true), Units::Metric).unwrap().gcode();
     let mut d = project(true);
     // finishing is `custom`, roughing is `custom2`; a stepover given there is left to the relief's own fields
@@ -293,7 +293,7 @@ fn relief_roughing_and_finishing_take_their_own_custom_feeds_and_speeds() {
     );
 }
 
-fn with_detail(big: f64, small: f64) -> putiacnc_core::ProjectData {
+fn with_detail(big: f64, small: f64) -> patiocnc_core::ProjectData {
     let mut d = project(false);
     let mut t = d.tools.iter().find(|t| t.shape == "ball").unwrap().clone();
     t.id = "big_ball".into();
@@ -322,7 +322,7 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     // a ball reaches the convex slopes and the peak, but not the inside corner where the slopes meet the floor: the detail ball
     // works along the foot of the pyramid (9 to 10 mm from the middle) and nowhere else
     let cheb =
-        |m: &&putiacnc_core::toolpath::Move| (m.to[0] - 20.0).abs().max((m.to[1] - 20.0).abs());
+        |m: &&patiocnc_core::toolpath::Move| (m.to[0] - 20.0).abs().max((m.to[1] - 20.0).abs());
     assert!(
         det.iter().all(|m| cheb(m) > 7.5),
         "detail cuts on the open slopes"
@@ -343,13 +343,13 @@ fn a_detail_ball_finishes_only_what_the_big_one_missed() {
     let (cx, cy) = ((20.0 / s.cell) as usize, (20.0 / s.cell) as usize);
     assert!(s.at(cx, cy) <= s2.at(cx, cy) + 1e-6);
     // the replay of the written program knows the third tool as well
-    let r = putiacnc_core::replay::replay(&out.lines, &d);
+    let r = patiocnc_core::replay::replay(&out.lines, &d);
     assert!(r.moves.iter().any(|m| m.det && m.cut));
 }
 
 #[test]
 fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
-    use putiacnc_core::{pieces, post::describe::export_info, setupsheet};
+    use patiocnc_core::{pieces, post::describe::export_info, setupsheet};
 
     let mut d = with_detail(6.0, 1.5);
     let rough = d
@@ -366,7 +366,7 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
         d.tools.iter_mut().find(|t| t.id == id).unwrap().number = Some(number);
     }
     let mut profile = shapes::default_op_params("small_ball");
-    profile.kind = putiacnc_core::opkind::OpKind::Online;
+    profile.kind = patiocnc_core::opkind::OpKind::Online;
     d.ops.push(Operation {
         name: String::new(),
         id: 2,

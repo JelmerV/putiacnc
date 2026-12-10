@@ -1,8 +1,8 @@
 //! Combine dialog: union, subtract, intersect or exclude the selected shapes.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_n};
-use putiacnc_core::shapes::BoolOp;
+use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::shapes::BoolOp;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.combine.open {

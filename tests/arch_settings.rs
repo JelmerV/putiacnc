@@ -4,16 +4,16 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
-use putiacnc_core::document::Document;
-use putiacnc_core::flute::Flute;
-use putiacnc_core::history::Scope;
-use putiacnc_core::model::{
+use patiocnc_core::document::Document;
+use patiocnc_core::flute::Flute;
+use patiocnc_core::history::Scope;
+use patiocnc_core::model::{
     CustomFeeds, Hatch, OpParams, Operation, PartDef, PartInstance, PartTabPt, PlugPiece,
     ProjectData, ProjectFile, TabPt,
 };
-use putiacnc_core::op_presets::{self, Preset, Status};
-use putiacnc_core::opkind::{self, OpKind, Setting};
-use putiacnc_core::{generate, load_project, save_project, shapes, Units};
+use patiocnc_core::op_presets::{self, Preset, Status};
+use patiocnc_core::opkind::{self, OpKind, Setting};
+use patiocnc_core::{generate, load_project, save_project, shapes, Units};
 use std::collections::BTreeSet;
 
 fn fixture(name: &str) -> ProjectFile {

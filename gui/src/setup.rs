@@ -5,9 +5,9 @@ use crate::app::App;
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32};
-use putiacnc_core::i18n::{n_, tr, tr_f, tr_n};
-use putiacnc_core::post::Dialect;
-use putiacnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
+use patiocnc_core::i18n::{n_, tr, tr_f, tr_n};
+use patiocnc_core::post::Dialect;
+use patiocnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
 
 const STEPS: usize = 5;
 
@@ -580,11 +580,11 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     // the language first: everything after it is read in it (the same choice as View > Language)
     // one card per language, like the unit cards below: a flag and the language's own name. With more languages the cards get narrower
     // (up to four to a row) and wrap onto further rows.
-    let now = putiacnc_core::i18n::language();
+    let now = patiocnc_core::i18n::language();
     let mut pick: Option<&str> = None;
     ui.label(egui::RichText::new(tr("Language")).strong().size(16.0));
     ui.add_space(8.0);
-    let langs = putiacnc_core::i18n::LANGUAGES;
+    let langs = patiocnc_core::i18n::LANGUAGES;
     let cols = langs.len().clamp(1, 4);
     let tw = (ui.available_width() - 14.0 * (cols as f32 - 1.0)) / cols as f32;
     let th = if cols <= 2 { 96.0 } else { 84.0 };
@@ -618,7 +618,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     }
     if let Some(code) = pick {
         if now != code {
-            putiacnc_core::i18n::set_language(code);
+            patiocnc_core::i18n::set_language(code);
             crate::prefs::modify(|s| s.language = Some(code.to_string()));
         }
     }
@@ -927,9 +927,9 @@ fn adjust_form(ui: &mut egui::Ui, w: &mut Wizard) {
         });
         ui.end_row();
         key(ui, tr("Rigidity"));
-        let cur = putiacnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == w.machine.rigid).map_or("", |r| tr(r.1));
+        let cur = patiocnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == w.machine.rigid).map_or("", |r| tr(r.1));
         egui::ComboBox::from_id_source("setup_rigid").selected_text(cur).show_ui(ui, |ui| {
-            for (id, name) in putiacnc_core::feeds::RIGIDITY { ui.selectable_value(&mut w.machine.rigid, id.to_string(), tr(name)); }
+            for (id, name) in patiocnc_core::feeds::RIGIDITY { ui.selectable_value(&mut w.machine.rigid, id.to_string(), tr(name)); }
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
         ui.end_row();
     });
@@ -1202,7 +1202,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         }
         if sample {
             app.request(crate::app::Action::Sample(
-                putiacnc_core::sample::Kind::NamePlate,
+                patiocnc_core::sample::Kind::NamePlate,
             ));
         }
     } else if skip || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1247,7 +1247,7 @@ mod tests {
     fn a_catalogue_machine_ends_up_on_the_project() {
         let mut a = App::new(None);
         let mut w = wiz(true, false);
-        let i = putiacnc_core::setup::catalog()
+        let i = patiocnc_core::setup::catalog()
             .iter()
             .position(|c| c.maker == "NymoLabs" && c.model == "NBS-6050 PRO")
             .unwrap();

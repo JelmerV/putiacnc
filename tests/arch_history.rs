@@ -4,10 +4,10 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
-use putiacnc_core::document::{Changed, Document};
-use putiacnc_core::history::{Kind, Scope};
-use putiacnc_core::model::{LoopData, Machine, Operation, ProjectData, TabPt};
-use putiacnc_core::shapes;
+use patiocnc_core::document::{Changed, Document};
+use patiocnc_core::history::{Kind, Scope};
+use patiocnc_core::model::{LoopData, Machine, Operation, ProjectData, TabPt};
+use patiocnc_core::shapes;
 use std::collections::BTreeSet;
 
 /// A project with one closed rectangle (id 1) cut by one outside profile (id 1), saved and clean.
@@ -500,7 +500,7 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
     let sel: BTreeSet<u64> = [1].into_iter().collect();
     let new_op = |d: &Document| d.data().ops.last().map(|o| o.id);
     d.edit(Some("add"), |p| {
-        shapes::add_operation(p, &sel, putiacnc_core::opkind::OpKind::Pocket)
+        shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Pocket)
     });
     let first = new_op(&d);
     assert_eq!((first, d.data().oid), (Some(2), 2));
@@ -508,7 +508,7 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
     // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
     assert_eq!(d.data().oid, 2);
     d.edit(Some("add"), |p| {
-        shapes::add_operation(p, &sel, putiacnc_core::opkind::OpKind::Drill)
+        shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Drill)
     });
     assert_eq!(
         new_op(&d),
@@ -524,14 +524,14 @@ fn duplicate_or_missing_operation_ids_are_refused_on_load() {
     twin.name = "twin".into();
     f.data.ops.push(twin);
     // fixed (phase-0 baseline F7, decision M5): two operations with one id would both claim every shape linked to it
-    let err = putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).unwrap_err();
+    let err = patiocnc_core::load_project(&patiocnc_core::save_project(&f).unwrap()).unwrap_err();
     assert_eq!(
         err,
         "Operation 2 has the id 1, which an earlier operation has too."
     );
     f.data.ops[1].id = 0;
-    let err = putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).unwrap_err();
+    let err = patiocnc_core::load_project(&patiocnc_core::save_project(&f).unwrap()).unwrap_err();
     assert_eq!(err, "Operation 2 has no id.");
     f.data.ops[1].id = 2;
-    assert!(putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).is_ok());
+    assert!(patiocnc_core::load_project(&patiocnc_core::save_project(&f).unwrap()).is_ok());
 }

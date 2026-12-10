@@ -2,7 +2,7 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_n};
+use patiocnc_core::i18n::{tr, tr_n};
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.offset.open {

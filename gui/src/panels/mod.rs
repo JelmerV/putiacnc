@@ -4,7 +4,7 @@ use crate::csd::ShowFollowing;
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
 use eframe::egui::{self, Color32, Ui};
-use putiacnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 mod bottom;
 mod dialogs;
 mod flutecard;
@@ -18,8 +18,8 @@ pub use self::project::*;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.
-pub fn operation_name(op: &putiacnc_core::model::Operation) -> String {
-    putiacnc_core::objects::operation_name(op)
+pub fn operation_name(op: &patiocnc_core::model::Operation) -> String {
+    patiocnc_core::objects::operation_name(op)
 }
 
 /// The default font has no ″ glyph; show a plain quote instead.
@@ -52,11 +52,11 @@ pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_(
 pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
     opts.iter()
         .find(|(k, _)| *k == v)
-        .map(|(_, l)| putiacnc_core::i18n::tr_dyn(l))
+        .map(|(_, l)| patiocnc_core::i18n::tr_dyn(l))
         .unwrap_or_else(|| v.to_string())
 }
 
-pub(super) fn tool_pd_of(tools: &[putiacnc_core::model::Tool], id: &str) -> Option<f64> {
+pub(super) fn tool_pd_of(tools: &[patiocnc_core::model::Tool], id: &str) -> Option<f64> {
     tools.iter().find(|t| t.id == id).map(|t| t.pd)
 }
 
@@ -175,7 +175,7 @@ pub(super) fn combo_w2(
         .show_ui(ui, |ui| {
             for (k, l) in opts {
                 if ui
-                    .selectable_label(cur == k, putiacnc_core::i18n::tr_dyn(l))
+                    .selectable_label(cur == k, patiocnc_core::i18n::tr_dyn(l))
                     .clicked()
                     && cur != k
                 {
@@ -312,13 +312,13 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
             if app.tp.state.summary.as_ref().map(|s| s.0) != Some(key) {
                 let units = if app.ui.imperial {
-                    putiacnc_core::Units::Imperial
+                    patiocnc_core::Units::Imperial
                 } else {
-                    putiacnc_core::Units::Metric
+                    patiocnc_core::Units::Metric
                 };
                 app.tp.state.summary = Some((
                     key,
-                    putiacnc_core::summary::describe(
+                    patiocnc_core::summary::describe(
                         app.doc.data(),
                         o,
                         units,
@@ -390,7 +390,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         let infos: Vec<&str> = o
                             .notes
                             .iter()
-                            .filter(|n| n.level == putiacnc_core::toolpath::NoteLevel::Info)
+                            .filter(|n| n.level == patiocnc_core::toolpath::NoteLevel::Info)
                             .map(|n| n.text.as_str())
                             .collect();
                         if !infos.is_empty() {
@@ -427,7 +427,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             ui.spinner();
                             ui.label(tr("Preparing setup sheet…"));
                         } else {
-                            let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
+                            let no_sheet = patiocnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
                             if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
                         }
                     });
@@ -626,7 +626,7 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
         .unwrap_or("");
     resp.on_hover_text(tr_f(
         "Work origin (X0 Y0): {name}",
-        &[("name", &putiacnc_core::i18n::tr_dyn(name))],
+        &[("name", &patiocnc_core::i18n::tr_dyn(name))],
     ));
     changed
 }
@@ -797,7 +797,7 @@ impl App {
                     .unwrap_or_default();
                 (
                     o.id,
-                    format!("{}. {}", k + 1, putiacnc_core::objects::operation_name(o)),
+                    format!("{}. {}", k + 1, patiocnc_core::objects::operation_name(o)),
                     tool,
                     times.get(k).copied().unwrap_or(0.0),
                     d.hidden_ops.contains(&o.id),

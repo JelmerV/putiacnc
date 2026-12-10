@@ -1,8 +1,8 @@
 //! Builds the project for trying a pen on a real machine, safely: first everything is drawn in the air (10 mm above the paper), then
 //! a pause to put the paper under the pen, then the same drawing for real.
 //! Usage: cargo run --release --example pencheck -- tests/data/hardware_pen_test.project.json
-use putiacnc_core::model::{ProjectFile, Tool};
-use putiacnc_core::{save_project, shapes};
+use patiocnc_core::model::{ProjectFile, Tool};
+use patiocnc_core::{save_project, shapes};
 
 fn main() {
     let Some(out) = std::env::args().nth(1) else {
@@ -61,9 +61,9 @@ fn main() {
             .expect("a zigzag"),
         );
         let n = d.loops.len();
-        putiacnc_core::ids::normalize(d);
+        patiocnc_core::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = d.loops[n - 3..].iter().map(|l| l.id).collect();
-        shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Draw);
+        shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Draw);
         let o = d.ops.last_mut().unwrap();
         o.p.tool = tool.clone();
         o.p.depth = 0.0;

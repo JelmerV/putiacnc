@@ -1989,7 +1989,7 @@
   "The stock size is out of range (up to 100 m).": "",
   "The surfacing settings do not fit the stock: see the message above": "",
   "The test program as this machine's post writes it: what {command} prints.": "",
-  "The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine": "",
+  "The test program as this post writes it, beside the post's file: what patio-gcode --check-post prints for this machine": "",
   "The text follows the inside of the shape's edge": "",
   "The text goes round the outside of the shape": "",
   "The text is locked: unlock it first": "",

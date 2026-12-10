@@ -1,12 +1,12 @@
 //! File → Export app setup… and File → Import app setup…: the whole setup of the app (the settings, the tool libraries, the machines
 //! with their tool racks and their own posts, the remembered window arrangements) in one file, and back again in one click.
 //!
-//! The format and the rules that keep it safe are the core's (`putiacnc_core::backup`); this is the app's side: the file dialogs, the
+//! The format and the rules that keep it safe are the core's (`patiocnc_core::backup`); this is the app's side: the file dialogs, the
 //! window that says what a file holds before anything is written, and the restore that puts the setup back into the running app.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::backup::{self, Bundle, Manifest};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::backup::{self, Bundle, Manifest};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use std::path::{Path, PathBuf};
 
 /// A setup backup read and waiting for the person's answer.
@@ -49,7 +49,7 @@ impl Summary {
             .unwrap_or_default();
         let machines = machine_folders(bundle)
             .map(|(folder, text)| {
-                let m: Option<putiacnc_core::model::Machine> = serde_json::from_str(text).ok();
+                let m: Option<patiocnc_core::model::Machine> = serde_json::from_str(text).ok();
                 let (name, post) = match &m {
                     Some(m) => (
                         if m.name.is_empty() {
@@ -88,7 +88,7 @@ impl Summary {
 fn machine_folders(bundle: &Bundle) -> impl Iterator<Item = (&str, &str)> {
     bundle.files.iter().filter_map(|(path, text)| {
         let (folder, file) = path.strip_prefix("machines/")?.split_once('/')?;
-        (file == putiacnc_core::machines::MACHINE_JSON).then_some((folder, text.as_str()))
+        (file == patiocnc_core::machines::MACHINE_JSON).then_some((folder, text.as_str()))
     })
 }
 
@@ -101,7 +101,7 @@ fn settings(bundle: &Bundle) -> Result<Option<crate::prefs::Settings>, String> {
 
 fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(value).map_err(|e| format!("{}: {e}", path.display()))?;
-    putiacnc_core::persist::write_atomic(path, &json)
+    patiocnc_core::persist::write_atomic(path, &json)
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -210,14 +210,14 @@ impl App {
         );
         settings(&bundle)?;
         let bytes = bundle.to_zip()?;
-        putiacnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
+        patiocnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
     }
 
-    fn workspace_snapshot(&self) -> putiacnc_core::workspace::Store {
+    fn workspace_snapshot(&self) -> patiocnc_core::workspace::Store {
         let mut store = self.ui.workspaces.clone();
         let current = self.capture_workspace();
         if self.ui.ws_written.as_ref() != Some(&current) {
-            store.remember(self.doc.path(), current, putiacnc_core::workspace::now());
+            store.remember(self.doc.path(), current, patiocnc_core::workspace::now());
         }
         store
     }
@@ -273,7 +273,7 @@ impl App {
         mut bundle: Bundle,
         summary: &Summary,
     ) -> Result<(), String> {
-        use putiacnc_core::machines::Store;
+        use patiocnc_core::machines::Store;
         backup::ensure_ready(config)?;
         bundle.validate()?;
         let current = self.current_settings(&self.ctx);
@@ -580,7 +580,7 @@ mod tests {
 
     #[test]
     fn restores_custom_posts_libraries_and_layouts_without_changing_the_open_project() {
-        use putiacnc_core::{machines, toollib, workspace::Workspace};
+        use patiocnc_core::{machines, toollib, workspace::Workspace};
         let config = test_config("roundtrip");
         let mut a = App::new(None);
         a.ui.prefs = Default::default();
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(a.libs.tool_libs.to_json(), libraries.to_json());
         let restored = a.libs.machines.get("tx35").unwrap();
         assert_eq!(restored.post_package.as_ref().unwrap().files, package.files);
-        assert!(putiacnc_core::post::for_machine(restored).is_ok());
+        assert!(patiocnc_core::post::for_machine(restored).is_ok());
         assert_eq!(
             a.ui.workspaces.recall("another-project.putia"),
             Some(&layout)
@@ -729,7 +729,7 @@ mod tests {
     fn export_reports_machine_save_failure_and_preserves_existing_output() {
         let config = test_config("save-failure");
         let mut app = App::new(None);
-        app.libs.mach_store = putiacnc_core::machines::Store::load(&config).store;
+        app.libs.mach_store = patiocnc_core::machines::Store::load(&config).store;
         app.libs.machines_dirty = true;
         std::fs::create_dir_all(config.join("machines/index.json")).unwrap();
         let output = config.join("existing.putiabackup");

@@ -4,7 +4,7 @@
 use eframe::egui::{
     self, ecolor::Hsva, epaint::Mesh, Color32, Id, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
 };
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::sync::Mutex;
 
 /// The standard colours: eight to a row.

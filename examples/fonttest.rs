@@ -1,5 +1,5 @@
 //! Writes the outlines of a text as an SVG (even-odd fill, like the app) to check a font: fonttest <font> <out.svg>
-use putiacnc_core::text::{text_loops, Align, TextStyle};
+use patiocnc_core::text::{text_loops, Align, TextStyle};
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let f = std::fs::read(&a[0]).unwrap();

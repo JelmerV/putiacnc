@@ -1,7 +1,7 @@
-use putiacnc_core::model::Operation;
-use putiacnc_core::{generate, shapes, Units};
+use patiocnc_core::model::Operation;
+use patiocnc_core::{generate, shapes, Units};
 
-fn project(kind: &str, leave: Option<f64>, w: f64) -> putiacnc_core::ProjectData {
+fn project(kind: &str, leave: Option<f64>, w: f64) -> patiocnc_core::ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.stock.w = 80.0;
@@ -15,7 +15,7 @@ fn project(kind: &str, leave: Option<f64>, w: f64) -> putiacnc_core::ProjectData
         .id
         .clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+    p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
     p.depth = 6.0;
     p.d_man = true;
     p.pass_depth = Some(2.0);

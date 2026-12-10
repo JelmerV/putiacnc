@@ -22,7 +22,7 @@ case "$1" in
     ;;
 esac
 
-bin=target/release/putiacnc
+bin=target/release/patiocnc
 platform=macos
 if [[ $RUNNER_OS == Linux ]]; then platform=linux; fi
 out="shots/$platform-$1.png"

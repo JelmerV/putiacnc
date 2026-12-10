@@ -1,7 +1,7 @@
 //! Feeds and speeds by material: what the Suggest button does, end to end.
-use putiacnc_core::feeds::{self, Rigidity};
-use putiacnc_core::model::{CustomFeeds, ProjectFile};
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::feeds::{self, Rigidity};
+use patiocnc_core::model::{CustomFeeds, ProjectFile};
+use patiocnc_core::{generate, load_project, Units};
 
 fn project() -> ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -90,8 +90,8 @@ fn material_and_rigidity_are_saved_and_old_projects_have_none() {
 
 #[test]
 fn every_bundled_cutter_gets_a_suggestion_in_every_material() {
-    let mut libs = putiacnc_core::toollib::ToolLibs::default();
-    for (_, json) in putiacnc_core::toollib::BUNDLED.iter() {
+    let mut libs = patiocnc_core::toollib::ToolLibs::default();
+    for (_, json) in patiocnc_core::toollib::BUNDLED.iter() {
         let _ = libs.import(json);
     }
     let mut n = 0;

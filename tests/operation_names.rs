@@ -1,5 +1,5 @@
 //! Operation labels are optional metadata and do not change machining behavior.
-use putiacnc_core::{generate, load_project, save_project, Units};
+use patiocnc_core::{generate, load_project, save_project, Units};
 #[test]
 fn names_round_trip_and_old_files_keep_their_toolpaths() {
     let mut project = load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();

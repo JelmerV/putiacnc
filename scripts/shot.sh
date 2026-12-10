@@ -9,7 +9,7 @@
 #   -c X,Y,W,H  keep only this part of the screen (default: the whole window)
 #   -s SECONDS  how long to wait before the picture (default 10; toolpath checks need up to 60)
 #   -e VAR=VAL  an extra PUTIACNC_* setting, e.g. -e PUTIACNC_STEP=export (can be repeated; see docs/testing.md)
-#   -b BINARY   the program (default $CARGO_TARGET_DIR/debug/putiacnc, else target/debug/putiacnc)
+#   -b BINARY   the program (default $CARGO_TARGET_DIR/debug/patiocnc, else target/debug/patiocnc)
 #
 # Exits 1 and writes no picture if the program dies before the picture is taken, or if the whole screen is one colour
 # (the window never drew); the program's last output is printed.
@@ -29,8 +29,8 @@ while getopts "o:w:t:c:s:e:b:h" o; do
 done
 shift $((OPTIND - 1))
 proj=${1:-}
-[ -n "$bin" ] || bin="${CARGO_TARGET_DIR:-target}/debug/putiacnc"
-[ -x "$bin" ] || { echo "No program at $bin. Build it first: cargo build -p putiacnc-gui" >&2; exit 1; }
+[ -n "$bin" ] || bin="${CARGO_TARGET_DIR:-target}/debug/patiocnc"
+[ -x "$bin" ] || { echo "No program at $bin. Build it first: cargo build -p patiocnc-gui" >&2; exit 1; }
 command -v import >/dev/null || { echo "ImageMagick's 'import' is missing." >&2; exit 1; }
 
 # its own virtual screen (X11), started once and left running. The desktop's DISPLAY and WAYLAND_DISPLAY are ignored on

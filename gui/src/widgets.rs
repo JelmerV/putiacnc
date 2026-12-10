@@ -236,9 +236,9 @@ pub fn num_kind(
     });
     let hint_key = egui::Id::new("number_kind_hint");
     let hint = match kind {
-        NumberKind::Angle => putiacnc_core::i18n::tr("Angle in degrees"),
-        NumberKind::Rpm => putiacnc_core::i18n::tr("Spindle speed in RPM"),
-        NumberKind::Feed(_) => putiacnc_core::i18n::tr("Feed in the displayed speed unit"),
+        NumberKind::Angle => patiocnc_core::i18n::tr("Angle in degrees"),
+        NumberKind::Rpm => patiocnc_core::i18n::tr("Spindle speed in RPM"),
+        NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
     let response = num(ui, size, v, lo, hi, speed, dec, suffix);
@@ -372,7 +372,7 @@ fn parse_number_unit(text: &str) -> Option<(f64, Option<f64>)> {
         (low.as_str(), None)
     };
     parse_plain(body)
-        .or_else(|| putiacnc_core::number::evaluate(&body.replace(',', ".")))
+        .or_else(|| patiocnc_core::number::evaluate(&body.replace(',', ".")))
         .filter(|x| x.is_finite())
         .map(|x| (x, unit))
 }
@@ -466,16 +466,16 @@ pub fn num_with(
     let mut editing: Option<String> = ui.data(|d| d.get_temp(edit_id));
     let unit_hint = if let Some(k) = unit_mm {
         if k > 25.0 {
-            putiacnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()
+            patiocnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()
         } else {
-            putiacnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in")
+            patiocnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in")
                 .to_string()
         }
     } else {
         ui.data(|d| d.get_temp::<String>(egui::Id::new("number_kind_hint")))
             .unwrap_or_else(|| suffix.trim().to_string())
     };
-    let help=format!("{}\n{}",unit_hint,putiacnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
+    let help=format!("{}\n{}",unit_hint,patiocnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
     // the general help on typing (units, calculations, keys) shows while the field is typed in; hovering the field shows only the help of
     // the setting itself (given with `.tip()`), so that every field does not show the same text
     let arrow_w = 16.0;
@@ -749,7 +749,7 @@ pub fn num_with(
                 3.0,
                 egui::Stroke::new(1.0_f32, ui.visuals().error_fg_color),
             );
-            out.clone().on_hover_text(putiacnc_core::i18n::tr(
+            out.clone().on_hover_text(patiocnc_core::i18n::tr(
                 "Enter a number or calculation, for example (80-2*6)/3",
             ));
         }
@@ -2169,7 +2169,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
         }
     };
     paint(ui, rect, *anchor);
-    let response = response.on_hover_text(putiacnc_core::i18n::tr(
+    let response = response.on_hover_text(patiocnc_core::i18n::tr(
         "Reference point for X/Y and resizing",
     ));
     let popup = response.id.with("anchor_popup");
@@ -2177,7 +2177,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
         ui.memory_mut(|m| m.toggle_popup(popup));
     }
     egui::popup::popup_below_widget(ui, popup, &response, |ui| {
-        use putiacnc_core::i18n::tr;
+        use patiocnc_core::i18n::tr;
         let labels = [
             tr("Top left"),
             tr("Top centre"),

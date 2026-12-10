@@ -1,8 +1,8 @@
 //! Path ordering: the order of the cuts does not depend on the order the shapes were drawn in.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::path::PathBuf;
 
-fn load(name: &str) -> putiacnc_core::model::ProjectFile {
+fn load(name: &str) -> patiocnc_core::model::ProjectFile {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -10,7 +10,7 @@ fn load(name: &str) -> putiacnc_core::model::ProjectFile {
     load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
-fn lengths(o: &putiacnc_core::Output) -> (f64, f64) {
+fn lengths(o: &patiocnc_core::Output) -> (f64, f64) {
     let len = |cut: bool| {
         o.moves
             .iter()

@@ -2,8 +2,8 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::surface::{self, SurfaceSpec};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::surface::{self, SurfaceSpec};
 
 pub struct SurfaceTool {
     pub open: bool,
@@ -37,7 +37,7 @@ impl App {
         }
         match surface::add_surfacing(&mut d, spec) {
             Ok(_) => {
-                self.edit(Some(putiacnc_core::i18n::tr("Surface the stock")), |p| {
+                self.edit(Some(patiocnc_core::i18n::tr("Surface the stock")), |p| {
                     *p = d
                 });
                 Some(if spec.first {
@@ -159,7 +159,7 @@ mod tests {
     fn surfacing_is_added_and_undone() {
         let mut a = App::new(None);
         a.edit(None, |d| {
-            d.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice {
+            d.tools = patiocnc_core::setup::starter_tools(patiocnc_core::setup::ToolChoice {
                 surfacing: true,
                 ..Default::default()
             });

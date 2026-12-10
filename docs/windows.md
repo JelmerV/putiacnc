@@ -37,7 +37,7 @@ same programme without the Start-menu entry and the uninstaller.
 
 `packaging/windows/putiacnc.wxs` is the installer definition, in the WiX Toolset v3 dialect, and `packaging/build-msi.sh`
 builds it. The release workflow's `windows-msi` job (in `.github/workflows/release.yml`, on `windows-latest`) runs that
-script after `cargo build --release -p putiacnc-gui` and attaches the result to the same draft release as the zip.
+script after `cargo build --release -p patiocnc-gui` and attaches the result to the same draft release as the zip.
 
 - **WiX v3** (`candle.exe` and `light.exe`), not v4/v5 and not NSIS. The `windows-latest` image carries WiX Toolset
   3.14.1.8722, and the workflow pins the Chocolatey package `wixtoolset` at 3.14.1 so the build does not depend on the

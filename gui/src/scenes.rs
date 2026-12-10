@@ -6,7 +6,7 @@
 
 use crate::app::{Action, App, ExportTab, Mode, Step, ToolWin};
 use crate::machmgr::MachTab;
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 /// Start-up overrides and screenshot scenes read from `PUTIACNC_*` environment variables.
 ///
@@ -397,7 +397,7 @@ impl App {
             a.ui.win.export = true;
         }
         if let Some(v) = &s.export_split {
-            a.ui.export_split = putiacnc_core::split::Split::from_id(v);
+            a.ui.export_split = patiocnc_core::split::Split::from_id(v);
         }
         if let Some(tab) = s.mach_tab {
             a.libs.mach_tab = tab;
@@ -494,12 +494,12 @@ impl App {
             }
         }
         if s.trace_mode.as_deref() == Some("centre") {
-            a.tools.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline;
+            a.tools.trace.opts.mode = patiocnc_core::bitmap::Mode::Centerline;
         }
         if s.relief && a.doc.data().relief.is_some() {
             a.edit(None, |d| {
                 let mut p = shapes::default_op_params(&d.tools[0].id);
-                p.kind = putiacnc_core::opkind::OpKind::Relief;
+                p.kind = patiocnc_core::opkind::OpKind::Relief;
                 if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") {
                     p.tool = t.id.clone();
                 }
@@ -516,7 +516,7 @@ impl App {
                 p.pass_depth = Some(2.0);
                 d.oid += 1;
                 let id = d.oid;
-                d.ops.push(putiacnc_core::model::Operation {
+                d.ops.push(patiocnc_core::model::Operation {
                     name: String::new(),
                     id,
                     p,
@@ -529,7 +529,7 @@ impl App {
         {
             let id0 = a.doc.data().loops[0].id;
             a.edit(None, |d| {
-                putiacnc_core::objects::set_name(d, &[id0], "Outer edge")
+                patiocnc_core::objects::set_name(d, &[id0], "Outer edge")
             });
             a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
             if let Some(&op) = a.doc.data().loops[0].ops.first() {
@@ -698,9 +698,9 @@ impl App {
                 "corners" => {
                     let (kind, size) = (
                         if a.tools.corners.chamfer {
-                            putiacnc_core::shapes::CornerKind::Chamfer
+                            patiocnc_core::shapes::CornerKind::Chamfer
                         } else {
-                            putiacnc_core::shapes::CornerKind::Fillet
+                            patiocnc_core::shapes::CornerKind::Fillet
                         },
                         a.tools.corners.size,
                     );
@@ -762,7 +762,7 @@ impl App {
                 if let Some(p) = (0..a.doc.data().loops.len())
                     .find_map(|i| crate::text::shape_path(a.doc.data(), i))
                 {
-                    a.tools.text.flow = putiacnc_core::text::Flow::Shape;
+                    a.tools.text.flow = patiocnc_core::text::Flow::Shape;
                     a.tools.text.path = p;
                     a.tools.text.outside = side == "outside";
                     a.tools.text.sections.insert("layout".into());
@@ -770,7 +770,7 @@ impl App {
                         a.tools.text.arc_deg = v;
                     }
                     a.tools.text.arc_in = s.text_in;
-                    a.tools.text.align = putiacnc_core::text::Align::Center;
+                    a.tools.text.align = patiocnc_core::text::Align::Center;
                     if s.text_place {
                         crate::text::place(a);
                         a.tools.text.open = false;
@@ -825,7 +825,7 @@ impl App {
             let tabbed = a.edit(None, |d| {
                 let loops = d.loops.clone();
                 d.ops.iter_mut().find(|o| o.p.tabs).map(|o| {
-                    o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
+                    o.p.tab_pts = Some(patiocnc_core::shapes::auto_tabs(&loops, o.id, 4));
                     o.id
                 })
             });
@@ -912,11 +912,11 @@ impl App {
         }
         if let Some(kind) = &s.show_sample {
             a.load_sample(match kind.as_str() {
-                "box" => putiacnc_core::sample::Kind::Box,
-                "relief" => putiacnc_core::sample::Kind::Relief,
-                "shaped" => putiacnc_core::sample::Kind::ShapedRelief,
-                "oval" => putiacnc_core::sample::Kind::Oval,
-                _ => putiacnc_core::sample::Kind::NamePlate,
+                "box" => patiocnc_core::sample::Kind::Box,
+                "relief" => patiocnc_core::sample::Kind::Relief,
+                "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
+                "oval" => patiocnc_core::sample::Kind::Oval,
+                _ => patiocnc_core::sample::Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
             if s.air {
@@ -943,7 +943,7 @@ impl App {
                 (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill"))
             {
                 let mut p = shapes::default_op_params(&big);
-                p.kind = putiacnc_core::opkind::OpKind::Pocket;
+                p.kind = patiocnc_core::opkind::OpKind::Pocket;
                 p.depth = 4.0;
                 p.rest = Some(small);
                 let narrow = kind == "narrow";
@@ -954,7 +954,7 @@ impl App {
                     d.stock.w = 100.0;
                     d.stock.h = 80.0;
                     d.stock.t = 10.0;
-                    d.ops.push(putiacnc_core::model::Operation {
+                    d.ops.push(patiocnc_core::model::Operation {
                         name: String::new(),
                         id: 1,
                         p,
@@ -973,12 +973,12 @@ impl App {
         }
         if let Some(v) = &s.show_surface {
             if v == "add" {
-                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
+                if let Some(t) = patiocnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
                 {
                     a.edit(None, |d| {
-                        let _ = putiacnc_core::surface::add_surfacing(
+                        let _ = patiocnc_core::surface::add_surfacing(
                             d,
-                            &putiacnc_core::surface::defaults(&t, false),
+                            &patiocnc_core::surface::defaults(&t, false),
                         );
                     });
                 }

@@ -1,8 +1,8 @@
 //! Object snap: the pointer jumps to the corners, midpoints, centres and crossings of the drawing
 //! (and the corners, edge midpoints and centre of the stock) when it comes within a few pixels of one.
-use putiacnc_core::i18n::tr;
-use putiacnc_core::model::LoopData;
-use putiacnc_core::shapes::{self, S};
+use patiocnc_core::i18n::tr;
+use patiocnc_core::model::LoopData;
+use patiocnc_core::shapes::{self, S};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -259,7 +259,7 @@ pub fn find_in<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes::{new_ellipse, new_poly, new_rect};
+    use patiocnc_core::shapes::{new_ellipse, new_poly, new_rect};
 
     const ST: (f64, f64) = (200.0, 150.0);
 

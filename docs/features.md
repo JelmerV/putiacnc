@@ -129,7 +129,7 @@ The complete list of what the desktop app does. The README has the short version
   picker says what the post can do (tool changes, spindle, arcs, work offsets, comments), and the post's settings are a form made from
   its `[properties]` (a setting left at the post's default is not saved). What stops the machine from exporting (a post that does not
   load, with its file, line and fix; a setting the post refuses) is shown in red with the fix. **Test post** shows the post's fixed test
-  program beside its file, with what the check found: the same report as `putia-gcode --check-post`.
+  program beside its file, with what the check found: the same report as `patio-gcode --check-post`.
 - The tool rack (File → Machines, the **Tool rack** tab): for a machine with a tool changer, which tool is in which slot (`T`) and its
   length offset register (`H`, empty = the slot's number). A slot two rows share, a tool in two rows, slot 0 or a tool the library does
   not have are shown at the row. The program writes the rack's numbers, and the export stops when two tools of one program share a
@@ -238,11 +238,11 @@ File → Setup sheet… saves one printable page for the person at the machine a
 
 ## Command line
 
-`putia-gcode` (in the core crate; `cargo run --release --bin putia-gcode -- …`) writes a project with its machine's post, as the app's
+`patio-gcode` (in the core crate; `cargo run --release --bin patio-gcode -- …`) writes a project with its machine's post, as the app's
 export does:
 
-    putia-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]
-    putia-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
+    patio-gcode project.json [--machine <folder>] [--imperial] [-o out.nc]
+    patio-gcode --check-post <folder | post.toml | builtin:<name>> [--imperial]
 
 - The project's machine copy decides the post: the built-in it names, or the machine's own post, which the project carries.
   `--machine <folder>` uses the machine in that folder instead (`machine.json`, and `post.toml` for a post of its own), as choosing it

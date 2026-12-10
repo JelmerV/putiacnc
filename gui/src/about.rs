@@ -1,6 +1,6 @@
 //! Help → About: what the app is, its version, licence and links, and a few things that help when reporting a problem.
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 
 /// This fork's repository (there is no project page yet: the repository stands in for it).
 const REPO_URL: &str = "https://github.com/JelmerV/putiacnc";

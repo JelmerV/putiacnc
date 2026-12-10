@@ -1,7 +1,7 @@
 //! The program in several files: one per tool, or one per operation.
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::split::{generate_files, groups, Split};
-use putiacnc_core::{generate, load_project, verify, Units};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::split::{generate_files, groups, Split};
+use patiocnc_core::{generate, load_project, verify, Units};
 
 fn project() -> ProjectData {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -229,10 +229,10 @@ fn brackets_and_odd_letters_in_a_pause_message_do_not_break_the_comment() {
 #[test]
 fn line_numbers_run_on_in_every_file() {
     let mut d = project();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d.machine.get_or_insert_with(Default::default),
         "line_numbers",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     let files = generate_files(&d, Units::Metric, Split::PerOperation).unwrap();
     for f in &files {
@@ -252,8 +252,8 @@ fn line_numbers_run_on_in_every_file() {
 
 #[test]
 fn a_plug_on_its_own_piece_stays_its_own_file() {
-    use putiacnc_core::model::PlugPiece;
-    use putiacnc_core::shapes;
+    use patiocnc_core::model::PlugPiece;
+    use patiocnc_core::shapes;
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.stock.w = 120.0;
@@ -262,14 +262,14 @@ fn a_plug_on_its_own_piece_stays_its_own_file() {
     d.loops
         .push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, 0));
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
-    shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
+    shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     let piece = PlugPiece {
         t: 8.0,
         mat: "darkwood".into(),
-        ..putiacnc_core::pieces::default_piece(&d.stock)
+        ..patiocnc_core::pieces::default_piece(&d.stock)
     };
     shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
     // the main stock has the pocket only; the plug is cut from its piece
@@ -280,7 +280,7 @@ fn a_plug_on_its_own_piece_stays_its_own_file() {
 #[test]
 fn the_summary_of_a_file_names_only_its_own_tool_and_operations() {
     let files = generate_files(&project(), Units::Metric, Split::PerOperation).unwrap();
-    let text = |f: &putiacnc_core::split::SplitFile| {
+    let text = |f: &patiocnc_core::split::SplitFile| {
         f.out
             .lines
             .iter()

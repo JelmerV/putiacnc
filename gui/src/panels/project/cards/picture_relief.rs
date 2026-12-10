@@ -4,9 +4,9 @@ use crate::panels::{clean, dl_r, dl_w, dv_w, elide, tool_pd_of};
 use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::OpParams;
-use putiacnc_core::opkind::{self, Setting};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::OpParams;
+use patiocnc_core::opkind::{self, Setting};
 
 use super::super::{dflt, rec, reset_button};
 use super::advanced::{custom_accent, custom_rows};
@@ -17,8 +17,8 @@ use super::{CardCtx, CardLayout, CardOut};
 fn relief_custom(
     ui: &mut Ui,
     id: impl std::hash::Hash + Copy,
-    cf: &mut Option<putiacnc_core::model::CustomFeeds>,
-    t0: Option<&putiacnc_core::model::Tool>,
+    cf: &mut Option<patiocnc_core::model::CustomFeeds>,
+    t0: Option<&patiocnc_core::model::Tool>,
     l1: f32,
     sp: f32,
     spd: (&str, f64),
@@ -26,7 +26,7 @@ fn relief_custom(
     let mut changed = false;
     let mut on = cf.is_some();
     if crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed and feeds than the tool's for this step only. Values you leave alone keep following the tool.")).changed() {
-        *cf = if on { Some(putiacnc_core::model::CustomFeeds::default()) } else { None };
+        *cf = if on { Some(patiocnc_core::model::CustomFeeds::default()) } else { None };
         changed = true;
     }
     if let (Some(c), Some(t0)) = (cf.as_mut(), t0) {
@@ -196,7 +196,7 @@ pub(super) fn show_relief(
             }
         }
     });
-    let tools_ref: &[putiacnc_core::model::Tool] = tools;
+    let tools_ref: &[patiocnc_core::model::Tool] = tools;
     // one pick list for both steps; `flat_only` limits it to flat end mills
     let pick = |ui: &mut Ui,
                 src: (&str, i64),
@@ -228,7 +228,7 @@ pub(super) fn show_relief(
                     for t in tools_ref.iter().filter(|t| {
                         t.sys == sys && t.shape != "pen" && (!flat_only || t.shape == "flat")
                     }) {
-                        let dia = putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true);
+                        let dia = patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true);
                         if ui
                             .selectable_label(cur == t.id, format!("{}  ({})", clean(&t.name), dia))
                             .clicked()

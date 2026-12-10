@@ -31,11 +31,11 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-if [ ! -x "$TARGET/release/putiacnc" ] || [ -n "$(find gui/src src Cargo.toml gui/Cargo.toml -newer "$TARGET/release/putiacnc" -print -quit 2>/dev/null)" ]; then
-    cargo build --release -p putiacnc-gui
+if [ ! -x "$TARGET/release/patiocnc" ] || [ -n "$(find gui/src src Cargo.toml gui/Cargo.toml -newer "$TARGET/release/patiocnc" -print -quit 2>/dev/null)" ]; then
+    cargo build --release -p patiocnc-gui
 fi
 
-install -Dm755 "$TARGET/release/putiacnc" "$BIN"
+install -Dm755 "$TARGET/release/patiocnc" "$BIN"
 # the menu entry points at the installed program, so it works even when ~/.local/bin is not on PATH
 sed "s|^Exec=.*|Exec=$BIN %f|" "packaging/$ID.desktop" | install -Dm644 /dev/stdin "$APPS/$ID.desktop"
 install -Dm644 packaging/putiacnc-project.xml "$PREFIX/share/mime/packages/putiacnc-project.xml"

@@ -2,8 +2,8 @@
 //! Usage: cargo run --release --example docproject -- <font.otf> <font name as the app lists it> <out.json> [inch]
 //! With `inch` as a fourth argument every size is a round number of inches (a 10 x 6.5 x 3/4 in stock), for a screenshot in inches.
 //! The screenshots use the demo version of the E-SQUARE font (`E-SQUARE_demo.otf`, font name "E-SQUARE"). It is not part of the repository; supply your own copy.
-use putiacnc_core::model::{Operation, ShapeGroup, TextSpec};
-use putiacnc_core::{save_project, shapes, text};
+use patiocnc_core::model::{Operation, ShapeGroup, TextSpec};
+use patiocnc_core::{save_project, shapes, text};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -26,7 +26,7 @@ fn main() {
         d.stock.h = 6.5 * k;
         d.stock.t = 0.75 * k;
         // a work area of 12 x 8 x 2.5 in
-        d.machine = Some(putiacnc_core::model::Machine {
+        d.machine = Some(patiocnc_core::model::Machine {
             id: "m_inch_router".into(),
             name: "Workshop CNC".into(),
             x: 12.0 * k,
@@ -47,9 +47,9 @@ fn main() {
         .or_else(|| d.tools.iter().find(|t| t.shape == "flat"))
         .map(|t| t.id.clone())
         .unwrap();
-    let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, depth: f64| {
+    let op = |d: &mut patiocnc_core::ProjectData, id: i64, kind: &str, depth: f64| {
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+        p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
         p.depth = depth;
         if inch {
             p.pass_depth = Some(0.0625 * k);

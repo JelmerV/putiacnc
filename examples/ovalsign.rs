@@ -2,11 +2,11 @@
 #![allow(clippy::too_many_arguments)]
 //! and the oval cut out with four holding tabs.
 //! Usage: cargo run --release --example ovalsign -- <out.json> <main font file> <main font name> <small font file> <small font name>
-use putiacnc_core::model::{Operation, ShapeGroup, TextSpec};
-use putiacnc_core::{save_project, shapes, text};
+use patiocnc_core::model::{Operation, ShapeGroup, TextSpec};
+use patiocnc_core::{save_project, shapes, text};
 
 fn add_text(
-    d: &mut putiacnc_core::ProjectData,
+    d: &mut patiocnc_core::ProjectData,
     gid: i64,
     op: i64,
     font: &[u8],
@@ -65,7 +65,7 @@ fn add_text(
 /// A line that follows the inside of a closed shape: `deg` is where it sits (90 top, 270 bottom), `gap` the distance of the letters' outer edge
 /// from the shape's edge, and `face_in` is true for letters that stand towards the middle (the bottom line, which then reads left to right).
 fn add_shape_text(
-    d: &mut putiacnc_core::ProjectData,
+    d: &mut patiocnc_core::ProjectData,
     gid: i64,
     op: i64,
     font: &[u8],
@@ -140,7 +140,7 @@ fn main() {
     d.stock.w = 260.0;
     d.stock.h = 170.0;
     d.stock.t = 15.0;
-    let find = |d: &putiacnc_core::ProjectData, name: &str| {
+    let find = |d: &patiocnc_core::ProjectData, name: &str| {
         d.tools
             .iter()
             .find(|t| t.name.starts_with(name))
@@ -152,11 +152,11 @@ fn main() {
         find(d, "30° engraving"),
         find(d, "3 mm flat"),
     );
-    let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, tool: &str, depth: f64| {
+    let op = |d: &mut patiocnc_core::ProjectData, id: i64, kind: &str, tool: &str, depth: f64| {
         let mut p = shapes::default_op_params(tool);
-        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+        p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
         p.depth = depth;
-        if p.kind == putiacnc_core::opkind::OpKind::Outside {
+        if p.kind == patiocnc_core::opkind::OpKind::Outside {
             p.tabs = true;
             p.tab_n = Some(4.0);
             p.tab_w = Some(6.0);

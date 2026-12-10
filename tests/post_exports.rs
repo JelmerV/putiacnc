@@ -1,5 +1,5 @@
 //! Annotations added after the post renders must obey its comment style, numbering and line ending too.
-use putiacnc_core::{
+use patiocnc_core::{
     generate, load_project,
     model::PostPackage,
     pieces,
@@ -10,7 +10,7 @@ use putiacnc_core::{
 use std::fs;
 use std::path::Path;
 
-fn project(style: &str, numbered: bool) -> putiacnc_core::ProjectData {
+fn project(style: &str, numbered: bool) -> patiocnc_core::ProjectData {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut d = load_project(
         &fs::read_to_string(root.join("tests/data/hardware_m0_aircut.project.json")).unwrap(),
@@ -35,7 +35,7 @@ fn project(style: &str, numbered: bool) -> putiacnc_core::ProjectData {
     d
 }
 
-fn check(out: &putiacnc_core::Output, style: &str, numbered: bool) {
+fn check(out: &patiocnc_core::Output, style: &str, numbered: bool) {
     let text = out.program_text();
     assert!(
         text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']),
@@ -76,8 +76,8 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
             let whole = pieces::generate_parts(&d, Units::Metric).unwrap();
             check(&whole[0].out, style, numbered);
             // Added comments never change the moves the final text describes.
-            let before = putiacnc_core::verify::trace(&raw.lines);
-            let after = putiacnc_core::verify::trace(&whole[0].out.lines);
+            let before = patiocnc_core::verify::trace(&raw.lines);
+            let after = patiocnc_core::verify::trace(&whole[0].out.lines);
             assert_eq!(
                 (before.cut_moves, before.cut_len_mm),
                 (after.cut_moves, after.cut_len_mm)
@@ -105,25 +105,25 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
                 }
             }
             // A separate plug piece gets the same annotation rules as the main part.
-            let mut inlay = putiacnc_core::shapes::blank_project().data;
+            let mut inlay = patiocnc_core::shapes::blank_project().data;
             inlay.machine = d.machine.clone();
-            inlay.loops.push(putiacnc_core::shapes::new_rect(
+            inlay.loops.push(patiocnc_core::shapes::new_rect(
                 [30.0, 40.0],
                 [50.0, 50.0],
                 0.0,
                 0,
             ));
-            putiacnc_core::ids::normalize(&mut inlay);
+            patiocnc_core::ids::normalize(&mut inlay);
             let inlay_sel: std::collections::BTreeSet<u64> =
                 [inlay.loops[0].id].into_iter().collect();
-            putiacnc_core::shapes::add_operation(
+            patiocnc_core::shapes::add_operation(
                 &mut inlay,
                 &inlay_sel,
-                putiacnc_core::opkind::OpKind::Inlay,
+                patiocnc_core::opkind::OpKind::Inlay,
             );
             let (pocket, plug) = (inlay.ops[0].id, inlay.ops[1].id);
             let piece = pieces::default_piece(&inlay.stock);
-            putiacnc_core::shapes::put_plug_on_piece(&mut inlay, pocket, plug, Some(piece));
+            patiocnc_core::shapes::put_plug_on_piece(&mut inlay, pocket, plug, Some(piece));
             let parts = pieces::generate_parts(&inlay, Units::Metric).unwrap();
             assert_eq!(parts.len(), 2);
             for p in &parts {

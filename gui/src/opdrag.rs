@@ -11,7 +11,7 @@ pub fn handle(ui: &Ui, rect: Rect, id: i64) {
             egui::Sense::drag(),
         )
         .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(putiacnc_core::i18n::tr("Drag to reorder operation"));
+        .on_hover_text(patiocnc_core::i18n::tr("Drag to reorder operation"));
     if r.drag_started() {
         ui.data_mut(|d| d.insert_temp(key(), id));
     }

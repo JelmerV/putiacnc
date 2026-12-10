@@ -2,18 +2,18 @@
 //! holes; three instances, normal, turned 90° and mirrored; a live grid of the first) is cut exactly as its instances broken into
 //! shapes; the mirrored instance cuts the mirror image of the normal one; unrelated operations keep their cache when instances change;
 //! Make Part and Break into shapes undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
-use putiacnc_core::document::Document;
-use putiacnc_core::history::Scope;
-use putiacnc_core::ids::{self, EXPANDED_ID};
-use putiacnc_core::model::{PartInstance, ProjectData, ProjectFile, TabPt};
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::toolpath::{generate_cached, op_key, Cache, Cancel};
-use putiacnc_core::{changes, deps, expand, generate, parts, shapes, verify, Units};
+use patiocnc_core::document::Document;
+use patiocnc_core::history::Scope;
+use patiocnc_core::ids::{self, EXPANDED_ID};
+use patiocnc_core::model::{PartInstance, ProjectData, ProjectFile, TabPt};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::toolpath::{generate_cached, op_key, Cache, Cancel};
+use patiocnc_core::{changes, deps, expand, generate, parts, shapes, verify, Units};
 use std::collections::BTreeSet;
 
 fn fixture() -> ProjectFile {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/parts.project.json");
-    putiacnc_core::load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
+    patiocnc_core::load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn the_fixture_cuts_exactly_as_its_instances_broken_into_shapes() {
     );
     // flatten the grid into a real instance, then break every instance into shapes: the same cuts, line for line
     let mut b = d.clone();
-    putiacnc_core::arrays::flatten(&mut b, 1);
+    patiocnc_core::arrays::flatten(&mut b, 1);
     assert_eq!(b.instances.len(), 4);
     for id in b.instances.iter().map(|i| i.id).collect::<Vec<_>>() {
         parts::break_into_shapes(&mut b, id);
@@ -53,7 +53,7 @@ fn the_fixture_cuts_exactly_as_its_instances_broken_into_shapes() {
 }
 
 /// The cutting moves of operation `op` (0-based) below the top whose end lies inside the box `b`.
-fn cuts(out: &putiacnc_core::Output, op: usize, b: [f64; 4]) -> Vec<&putiacnc_core::moves::Move> {
+fn cuts(out: &patiocnc_core::Output, op: usize, b: [f64; 4]) -> Vec<&patiocnc_core::moves::Move> {
     out.moves
         .iter()
         .filter(|mv| mv.cut && mv.op == op && mv.to[2] < -1e-6)
@@ -62,7 +62,7 @@ fn cuts(out: &putiacnc_core::Output, op: usize, b: [f64; 4]) -> Vec<&putiacnc_co
 }
 
 /// The distance in XY from `p` to the segment of `m`, when `m` cuts level at the depth of `p` or ends at `p`.
-fn dist(p: [f64; 3], m: &putiacnc_core::moves::Move) -> f64 {
+fn dist(p: [f64; 3], m: &patiocnc_core::moves::Move) -> f64 {
     if (m.to[2] - p[2]).abs() < 1e-6 && (m.to[0] - p[0]).hypot(m.to[1] - p[1]) < 1e-6 {
         return 0.0;
     } // a plunge, such as a peck
@@ -136,7 +136,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     // first in the order: a plan is kept per start point, and the first operation starts at home whatever the others cut
     d.ops.insert(
         0,
-        putiacnc_core::model::Operation {
+        patiocnc_core::model::Operation {
             name: "B cut out".into(),
             id: op2,
             p,
@@ -150,7 +150,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     let k2 = 0;
     let machine = || {
         let mut m = d.machine_or_default().into_owned();
-        putiacnc_core::machines::normalize(&mut m);
+        patiocnc_core::machines::normalize(&mut m);
         m
     };
     let key = |d: &ProjectData| op_key(d, &machine(), k2, Units::Metric);
@@ -293,7 +293,7 @@ fn reserved_and_repeated_ids_of_parts_and_instances_load_clean() {
     d["instances"][0]["id"] = serde_json::json!(EXPANDED_ID + 5);
     d["instances"][1]["id"] = d["instances"][2]["id"].clone();
     d["sid"] = serde_json::json!(EXPANDED_ID);
-    let f = putiacnc_core::load_project(&json.to_string()).unwrap();
+    let f = patiocnc_core::load_project(&json.to_string()).unwrap();
     let d = &f.data;
     let all = ids::all_ids(d);
     let n = d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>() + d.instances.len();
@@ -321,7 +321,7 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     let inst = parts::make_part(&mut d, &BTreeSet::from([s]), "Triangle").unwrap();
     // turn the instance, so the plug must come from its placed shape, not the Part's local one
     d.instances[0].rot_deg = 90.0;
-    assert!(putiacnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_none());
+    assert!(patiocnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_none());
     shapes::add_operation(&mut d, &BTreeSet::from([s]), OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     assert!(
@@ -344,7 +344,7 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
         &mut d,
         pocket,
         plug,
-        Some(putiacnc_core::model::PlugPiece {
+        Some(patiocnc_core::model::PlugPiece {
             x: 0.0,
             y: 0.0,
             w: 100.0,
@@ -362,10 +362,10 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     assert!(((pb2[2] - pb2[0]) - w).abs() < 1e-3);
     // a second instance that is cut makes the inlay refused, for the button and for the export
     parts::duplicate_instance(&mut d, inst, 0.0, 60.0);
-    assert!(putiacnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_some());
+    assert!(patiocnc_core::why::add_operation(&d, &BTreeSet::from([s]), OpKind::Inlay).is_some());
     let e = generate(&d, Units::Metric).unwrap_err();
     assert!(e.contains("'Triangle' (2 instances)"), "{e}");
-    assert!(putiacnc_core::pieces::generate_parts(&d, Units::Metric).is_err());
+    assert!(patiocnc_core::pieces::generate_parts(&d, Units::Metric).is_err());
 }
 
 #[test]
@@ -416,7 +416,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
 fn design_counts_the_shapes_of_placed_parts_as_shapes_of_their_operations() {
     // the operations of the fixture use only Part shapes: none of them is empty, and no shape lacks an operation
     let d = fixture().data;
-    let kinds: Vec<_> = putiacnc_core::checks::drawing(&d)
+    let kinds: Vec<_> = patiocnc_core::checks::drawing(&d)
         .into_iter()
         .map(|f| f.kind)
         .collect();
@@ -424,22 +424,22 @@ fn design_counts_the_shapes_of_placed_parts_as_shapes_of_their_operations() {
     // skipping every instance leaves the operations without anything to cut
     let mut s = d.clone();
     s.instances.iter_mut().for_each(|i| i.skip = true);
-    let found = putiacnc_core::checks::drawing(&s);
+    let found = patiocnc_core::checks::drawing(&s);
     let empty = found
         .iter()
-        .filter(|f| f.kind == putiacnc_core::checks::Kind::EmptyOperation)
+        .filter(|f| f.kind == patiocnc_core::checks::Kind::EmptyOperation)
         .count();
     assert_eq!(empty, 3);
     // and says once that the Part is not cut, by name
     let skipped: Vec<_> = found
         .iter()
-        .filter(|f| f.kind == putiacnc_core::checks::Kind::AllSkipped)
+        .filter(|f| f.kind == patiocnc_core::checks::Kind::AllSkipped)
         .collect();
     assert_eq!(skipped.len(), 1);
     assert!(skipped[0].msg.contains("Bracket"), "{}", skipped[0].msg);
     // one instance cut again: no finding
     s.instances[0].skip = false;
-    assert!(putiacnc_core::checks::drawing(&s)
+    assert!(patiocnc_core::checks::drawing(&s)
         .iter()
-        .all(|f| f.kind != putiacnc_core::checks::Kind::AllSkipped));
+        .all(|f| f.kind != patiocnc_core::checks::Kind::AllSkipped));
 }

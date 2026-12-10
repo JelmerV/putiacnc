@@ -5,11 +5,11 @@ use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
 use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::machines::{self as machs, Loaded, Store};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::machines::{self as machs, Loaded, Store};
 #[cfg(test)]
-use putiacnc_core::post::{PropValue, LINE_NUMBERS};
-use putiacnc_core::toollib::SPEED_UNITS;
+use patiocnc_core::post::{PropValue, LINE_NUMBERS};
+use patiocnc_core::toollib::SPEED_UNITS;
 
 /// The user's documents folder (`%USERPROFILE%\Documents`, `$HOME/Documents`), when there is one.
 fn dirs_documents() -> Option<std::path::PathBuf> {
@@ -278,7 +278,7 @@ impl App {
             .ok_or_else(|| tr("The machine has no folder yet.").to_string())
             .and_then(|dir| machs::export_folder(&dir))
             .and_then(|bytes| {
-                putiacnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string())
+                patiocnc_core::persist::write_atomic(&p, &bytes).map_err(|e| e.to_string())
             });
         let ok = r.is_ok();
         self.libs.mach_msg = match r {
@@ -491,7 +491,7 @@ fn paste_panel(ui: &mut Ui, libs: &mut crate::app::Libraries) -> bool {
             .on_disabled_hover_text(tr("Paste the output of $$ from the machine first"))
             .clicked()
         {
-            match putiacnc_core::grblsettings::machine_from_dump(&dump) {
+            match patiocnc_core::grblsettings::machine_from_dump(&dump) {
                 Ok(m) => {
                     libs.mach_sel = libs.machines.push_unique(m);
                     libs.mach_msg = tr(
@@ -557,10 +557,10 @@ fn footer(ui: &mut Ui, app: &mut App) {
                 ui.menu_button(tr("From the catalogue"), |ui| {
                     ui.style_mut().wrap = Some(false);
                     ui.set_min_width(180.0);
-                    for maker in putiacnc_core::setup::makers() {
+                    for maker in patiocnc_core::setup::makers() {
                         ui.menu_button(maker, |ui| {
                             ui.style_mut().wrap = Some(false);
-                            for c in putiacnc_core::setup::catalog().iter().filter(|c| c.maker == maker) {
+                            for c in patiocnc_core::setup::catalog().iter().filter(|c| c.maker == maker) {
                                 if ui.button(&c.model).on_hover_text(format!("{} × {} × {} mm", c.x, c.y, c.z)).clicked() {
                                     let mut ms = c.setup();
                                     ms.inches = app.ui.imperial;
@@ -592,7 +592,7 @@ fn footer(ui: &mut Ui, app: &mut App) {
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_source("mspd").width(crate::widgets::combo_fit(ui, &putiacnc_core::toollib::SPEED_UNITS.iter().map(|(n, _)| *n).collect::<Vec<_>>()).max(90.0)).selected_text(sname).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_source("mspd").width(crate::widgets::combo_fit(ui, &patiocnc_core::toollib::SPEED_UNITS.iter().map(|(n, _)| *n).collect::<Vec<_>>()).max(90.0)).selected_text(sname).show_ui(ui, |ui| {
                 let slot = app.tool_speed_slot();
                 for (i, (n, _)) in SPEED_UNITS.iter().enumerate() { ui.selectable_value(slot, i, *n); }
             });
@@ -753,7 +753,7 @@ fn form(ui: &mut Ui, app: &mut App) {
         let (cell, _) = ui.allocate_exact_size(egui::vec2(fw, 22.0), Sense::hover());
         let mut c = ui.child_ui(flush_right(cell, 60.0 + 8.0 + lw), Layout::right_to_left(Align::Center));
         let jtip = tr("How closely the path may cut a corner off (Grbl's $11, 0.01 mm by default): the larger it is, the faster corners are taken. Used with the acceleration.");
-        let mut jd = m.junction.unwrap_or(putiacnc_core::motion::DEFAULT_JUNCTION);
+        let mut jd = m.junction.unwrap_or(patiocnc_core::motion::DEFAULT_JUNCTION);
         crate::widgets::why_ui(c.add_enabled_ui(m.accel.is_some(), |c| {
             if crate::widgets::num(c, [60.0, 22.0], &mut jd, 0.001, 10.0, 0.005, 3, "").tip(jtip).changed() { m.junction = Some(jd); changed = true; }
         }), (!m.accel.is_some()).then(|| tr("Set the acceleration first: the corner deviation is used with it")));
@@ -914,9 +914,9 @@ fn form(ui: &mut Ui, app: &mut App) {
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         rlabel(ui, lw, tr("Rigidity"));
-        let cur = putiacnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == m.rigid).map(|r| tr(r.1)).unwrap_or(tr(putiacnc_core::feeds::RIGIDITY[0].1));
+        let cur = patiocnc_core::feeds::RIGIDITY.iter().find(|r| r.0 == m.rigid).map(|r| tr(r.1)).unwrap_or(tr(patiocnc_core::feeds::RIGIDITY[0].1));
         egui::ComboBox::from_id_source("mach_rigid").selected_text(cur).show_ui(ui, |ui| {
-            for (k, l) in putiacnc_core::feeds::RIGIDITY { if ui.selectable_label(m.rigid == k || (m.rigid.is_empty() && k == "light"), tr(l)).clicked() { m.rigid = if k == "light" { String::new() } else { k.into() }; changed = true; } }
+            for (k, l) in patiocnc_core::feeds::RIGIDITY { if ui.selectable_label(m.rigid == k || (m.rigid.is_empty() && k == "light"), tr(l)).clicked() { m.rigid = if k == "light" { String::new() } else { k.into() }; changed = true; } }
         }).response.on_hover_text(tr("How stiff the machine is: the feeds and speeds suggestion takes heavier chips and deeper cuts from a stiffer one. Start with light unless you know better"));
     });
     ui.add_space(10.0);
@@ -985,17 +985,17 @@ mod tests {
     #[test]
     fn opening_a_local_project_warns_when_the_installed_machine_selected_a_builtin() {
         let mut a = App::new(None);
-        let mut copy = putiacnc_core::model::Machine {
+        let mut copy = patiocnc_core::model::Machine {
             id: "post-switch-warning".into(),
             name: "Shop".into(),
             post: Some("local".into()),
             ..Default::default()
         };
-        copy.post_package = Some(putiacnc_core::model::PostPackage::new(
+        copy.post_package = Some(patiocnc_core::model::PostPackage::new(
             "machines/shop",
             [(
                 "post.toml".to_string(),
-                putiacnc_core::post::Dialect::Grbl.source().to_string(),
+                patiocnc_core::post::Dialect::Grbl.source().to_string(),
             )]
             .into(),
         ));
@@ -1061,15 +1061,15 @@ mod tests {
     /// machine's post on the Post tab ends it.
     #[test]
     fn keeping_the_projects_post_lasts_until_the_machines_post_changes() {
-        let grbl = putiacnc_core::post::Dialect::Grbl.source();
+        let grbl = patiocnc_core::post::Dialect::Grbl.source();
         let own = |name: &str| {
-            let mut m = putiacnc_core::model::Machine {
+            let mut m = patiocnc_core::model::Machine {
                 id: "keep-post".into(),
                 name: "Shop".into(),
                 post: Some("local".into()),
                 ..Default::default()
             };
-            m.post_package = Some(putiacnc_core::model::PostPackage::new(
+            m.post_package = Some(patiocnc_core::model::PostPackage::new(
                 "machines/shop",
                 [(
                     "post.toml".to_string(),
@@ -1096,7 +1096,7 @@ mod tests {
         assert!(a.libs.post_question.is_none() && a.libs.kept_post.is_some());
         // the rack edited in the manager reaches the project, the post stays the project's; closing the manager keeps it too
         a.libs.machines.get_mut("keep-post").unwrap().tool_table =
-            vec![putiacnc_core::model::ToolSlot {
+            vec![patiocnc_core::model::ToolSlot {
                 tool_id: "t".into(),
                 number: 4,
                 length_offset: None,
@@ -1170,7 +1170,7 @@ mod tests {
         ))
         .unwrap();
         let m = a.libs.machines.get_mut(&id).unwrap();
-        m.post_package = Some(putiacnc_core::model::PostPackage::new(
+        m.post_package = Some(patiocnc_core::model::PostPackage::new(
             "machines/x",
             [("post.toml".to_string(), tx)].into(),
         ));
@@ -1210,9 +1210,9 @@ mod tests {
         );
         // the dialect picker writes the post reference, the line-number switch a property: both reach the project's copy and the G-code
         let m = a.libs.machines.get_mut(&id).unwrap();
-        m.post = Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        m.post = Some(patiocnc_core::post::Dialect::Mach.post_ref());
         machs::set_prop(m, LINE_NUMBERS, PropValue::Bool(true));
-        m.tool_table = vec![putiacnc_core::model::ToolSlot {
+        m.tool_table = vec![patiocnc_core::model::ToolSlot {
             tool_id: a.doc.data().ops[0].p.tool.clone(),
             number: 9,
             length_offset: None,
@@ -1242,11 +1242,11 @@ mod tests {
         // the machine's own post: the project carries its files; back on a built-in, it carries none
         let m = a.libs.machines.get_mut(&id).unwrap();
         m.post = Some("local".into());
-        m.post_package = Some(putiacnc_core::model::PostPackage::new(
+        m.post_package = Some(patiocnc_core::model::PostPackage::new(
             "machines/x",
             [(
                 "post.toml".to_string(),
-                putiacnc_core::post::Dialect::Grbl
+                patiocnc_core::post::Dialect::Grbl
                     .source()
                     .replace("name = \"GRBL\"", "name = \"Own\""),
             )]

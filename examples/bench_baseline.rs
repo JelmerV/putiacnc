@@ -1,4 +1,4 @@
-//! Reproducible R0.2 baseline benchmark runner for `putiacnc-core`.
+//! Reproducible R0.2 baseline benchmark runner for `patiocnc-core`.
 //!
 //! Measures cold generation, warm unchanged cache reuse, single-operation edit invalidation,
 //! expansion cost (`expand::for_cutting` / `expand::for_display`), independent readback
@@ -7,20 +7,20 @@
 //! Usage:
 //!   cargo run --locked --release --example bench_baseline -- [--runs 5] [--json path.json] [--only substr]
 
-use putiacnc_core::crosscheck;
-use putiacnc_core::expand;
-use putiacnc_core::machines;
-use putiacnc_core::model::{
+use patiocnc_core::crosscheck;
+use patiocnc_core::expand;
+use patiocnc_core::machines;
+use patiocnc_core::model::{
     GridArray, Machine, Operation, PartDef, PartInstance, ProjectData, ProjectFile, Units,
 };
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::post::{self, Post};
-use putiacnc_core::replay;
-use putiacnc_core::sample::{fill_kind, Kind as SampleKind};
-use putiacnc_core::sha256;
-use putiacnc_core::shapes;
-use putiacnc_core::toolpath::{self, Cache, Cancel, GenError};
-use putiacnc_core::verify;
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::post::{self, Post};
+use patiocnc_core::replay;
+use patiocnc_core::sample::{fill_kind, Kind as SampleKind};
+use patiocnc_core::sha256;
+use patiocnc_core::shapes;
+use patiocnc_core::toolpath::{self, Cache, Cancel, GenError};
+use patiocnc_core::verify;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -118,7 +118,7 @@ fn load_project_file(rel: &str) -> Result<ProjectFile, String> {
     let path = repo_root().join(rel);
     let raw =
         std::fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    putiacnc_core::load_project(&raw)
+    patiocnc_core::load_project(&raw)
 }
 
 fn fixture_digest(data: &ProjectData) -> String {

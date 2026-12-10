@@ -6,9 +6,9 @@
 //! The normal run covers 20 seeds (a few seconds); `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
 //! runs 5000 (or `COUNT=...`).
 use crate::common;
-use putiacnc_core::model::{CustomFeeds, LoopData, Machine, Operation, ProjectFile, Tool};
-use putiacnc_core::verify::trace;
-use putiacnc_core::{generate, shapes, Output, Units};
+use patiocnc_core::model::{CustomFeeds, LoopData, Machine, Operation, ProjectFile, Tool};
+use patiocnc_core::verify::trace;
+use patiocnc_core::{generate, shapes, Output, Units};
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -184,21 +184,21 @@ fn random_project(seed: u64) -> ProjectFile {
     let mut m = Machine::default();
     m.post = Some(
         (if r.chance(0.3) {
-            putiacnc_core::post::Dialect::Mach
+            patiocnc_core::post::Dialect::Mach
         } else {
-            putiacnc_core::post::Dialect::Grbl
+            patiocnc_core::post::Dialect::Grbl
         })
         .post_ref(),
     );
     if r.chance(0.2) {
         m.post_props.insert(
             "line_numbers".into(),
-            putiacnc_core::post::PropValue::Bool(true),
+            patiocnc_core::post::PropValue::Bool(true),
         );
     }
     if r.chance(0.3) {
         m.post_props
-            .insert("arcs".into(), putiacnc_core::post::PropValue::Bool(true));
+            .insert("arcs".into(), patiocnc_core::post::PropValue::Bool(true));
     }
     m.safe = Some(d.job.safe);
     m.spin_up = Some(*r.pick(&[0.0, 2.0, 2.0, 4.5]));
@@ -213,14 +213,14 @@ fn random_project(seed: u64) -> ProjectFile {
 
     for _ in 0..r.i(1, 3) {
         let kind = *r.pick(&[
-            putiacnc_core::opkind::OpKind::Outside,
-            putiacnc_core::opkind::OpKind::Inside,
-            putiacnc_core::opkind::OpKind::Online,
-            putiacnc_core::opkind::OpKind::Pocket,
-            putiacnc_core::opkind::OpKind::Pocket,
-            putiacnc_core::opkind::OpKind::VCarve,
-            putiacnc_core::opkind::OpKind::Drill,
-            putiacnc_core::opkind::OpKind::Inlay,
+            patiocnc_core::opkind::OpKind::Outside,
+            patiocnc_core::opkind::OpKind::Inside,
+            patiocnc_core::opkind::OpKind::Online,
+            patiocnc_core::opkind::OpKind::Pocket,
+            patiocnc_core::opkind::OpKind::Pocket,
+            patiocnc_core::opkind::OpKind::VCarve,
+            patiocnc_core::opkind::OpKind::Drill,
+            patiocnc_core::opkind::OpKind::Inlay,
         ]);
         let cone: Vec<String> = d
             .tools
@@ -238,7 +238,7 @@ fn random_project(seed: u64) -> ProjectFile {
         let id = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
         let n = r.i(1, 3);
         for _ in 0..n {
-            let l = if kind == putiacnc_core::opkind::OpKind::Drill {
+            let l = if kind == patiocnc_core::opkind::OpKind::Drill {
                 shapes::new_point([r.f(2.0, w - 2.0), r.f(2.0, h - 2.0)], id)
             } else {
                 random_shape(
@@ -246,12 +246,12 @@ fn random_project(seed: u64) -> ProjectFile {
                     w,
                     h,
                     id,
-                    kind == putiacnc_core::opkind::OpKind::Online,
+                    kind == patiocnc_core::opkind::OpKind::Online,
                     if [
-                        putiacnc_core::opkind::OpKind::Outside,
-                        putiacnc_core::opkind::OpKind::Inside,
-                        putiacnc_core::opkind::OpKind::Online,
-                        putiacnc_core::opkind::OpKind::Drill,
+                        patiocnc_core::opkind::OpKind::Outside,
+                        patiocnc_core::opkind::OpKind::Inside,
+                        patiocnc_core::opkind::OpKind::Online,
+                        patiocnc_core::opkind::OpKind::Drill,
                     ]
                     .contains(&kind)
                     {
@@ -264,9 +264,9 @@ fn random_project(seed: u64) -> ProjectFile {
             d.loops.push(l);
         }
         // sometimes a shape inside another one of the same operation: a hole or an island
-        if kind != putiacnc_core::opkind::OpKind::Drill
-            && kind != putiacnc_core::opkind::OpKind::Online
-            && kind != putiacnc_core::opkind::OpKind::Inlay
+        if kind != patiocnc_core::opkind::OpKind::Drill
+            && kind != patiocnc_core::opkind::OpKind::Online
+            && kind != patiocnc_core::opkind::OpKind::Inlay
             && r.chance(0.3)
         {
             if let Some(b) = shapes::bbox(&d.loops[first]) {
@@ -278,20 +278,20 @@ fn random_project(seed: u64) -> ProjectFile {
                 d.loops.push(shapes::new_circle([cx, cy], rad.max(0.3), id));
             }
         }
-        if kind == putiacnc_core::opkind::OpKind::Inlay {
+        if kind == patiocnc_core::opkind::OpKind::Inlay {
             let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id).collect();
             for i in &sel {
                 let k = d.loops.iter().position(|l| l.id == *i).unwrap();
                 d.loops[k].set_operation(0);
             }
-            shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
+            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
             let last = d.ops.len();
             for o in &mut d.ops[last - 2..] {
                 o.p.depth = r.f(0.5, t.min(8.0));
             }
             continue;
         }
-        let tool = if kind == putiacnc_core::opkind::OpKind::VCarve {
+        let tool = if kind == patiocnc_core::opkind::OpKind::VCarve {
             r.pick(&cone).clone()
         } else {
             r.pick(&flat).clone()
@@ -318,13 +318,13 @@ fn random_project(seed: u64) -> ProjectFile {
         } else {
             None
         };
-        if kind == putiacnc_core::opkind::OpKind::Outside
-            || kind == putiacnc_core::opkind::OpKind::Inside
+        if kind == patiocnc_core::opkind::OpKind::Outside
+            || kind == patiocnc_core::opkind::OpKind::Inside
         {
             if r.chance(0.2) {
                 p.lead = Some(r.f(1.0, 6.0));
             }
-            if kind == putiacnc_core::opkind::OpKind::Outside && r.chance(0.3) {
+            if kind == patiocnc_core::opkind::OpKind::Outside && r.chance(0.3) {
                 p.tabs = true;
                 p.tab_n = Some(r.i(2, 6) as f64);
                 p.tab_w = Some(r.f(2.0, 10.0));
@@ -421,7 +421,7 @@ fn problems(f: &ProjectFile) -> Vec<String> {
         }
         // text against generator
         let arcs = d.machine.as_ref().is_some_and(|m| {
-            m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))
+            m.post_props.get("arcs") == Some(&patiocnc_core::post::PropValue::Bool(true))
         });
         let tol = 0.05
             + o.cut_len_mm * if arcs { 0.01 } else { 0.0005 }
@@ -508,7 +508,7 @@ fn problems(f: &ProjectFile) -> Vec<String> {
         }
         if outs[0].1.lines.len() != outs[1].1.lines.len()
             && !d.machine.as_ref().is_some_and(|m| {
-                m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))
+                m.post_props.get("arcs") == Some(&patiocnc_core::post::PropValue::Bool(true))
             })
         {
             bad.push(format!(
@@ -520,12 +520,12 @@ fn problems(f: &ProjectFile) -> Vec<String> {
         // arcs on or off: the same path (a curve for a chain of short lines)
         let mut flip = d.clone();
         let on = flip.machine.as_ref().is_some_and(|m| {
-            m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))
+            m.post_props.get("arcs") == Some(&patiocnc_core::post::PropValue::Bool(true))
         });
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             flip.machine.get_or_insert_with(Default::default),
             "arcs",
-            putiacnc_core::post::PropValue::Bool(!on),
+            patiocnc_core::post::PropValue::Bool(!on),
         );
         if let Ok(o2) = generate(&flip, Units::Metric) {
             let (t1, t2) = (trace(&outs[0].1.lines), trace(&o2.lines));

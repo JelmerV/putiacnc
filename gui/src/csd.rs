@@ -5,8 +5,8 @@ use crate::app::{App, Step};
 use crate::icons::Icon;
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, ViewportCommand};
 use egui::viewport::ResizeDirection;
-use putiacnc_core::i18n::tr;
-use putiacnc_core::workflow::STEPS;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::workflow::STEPS;
 
 pub const RADIUS: f32 = 12.0;
 /// Header bar content height (a bit taller than a plain menu bar, like a GNOME header bar).
@@ -122,7 +122,7 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
 
     // window buttons and the toggles of the panels the step has
     let bw = 30.0;
-    let (has_l, has_r) = putiacnc_core::workflow::panels(app.ui.step);
+    let (has_l, has_r) = patiocnc_core::workflow::panels(app.ui.step);
     let (sq_l, sq_r) = app.ui.squeezed;
     // in a window too narrow for either panel (half a screen, tiled) the toggles could not show one, so they make room
     let toggles = !((sq_l || !app.ui.show_left || !has_l)
@@ -553,7 +553,7 @@ mod header_tests {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),
@@ -578,7 +578,7 @@ mod header_tests {
     }
 
     fn check_language(code: &str) {
-        putiacnc_core::i18n::set_language(code);
+        patiocnc_core::i18n::set_language(code);
         for w in [1440.0, 960.0, 760.0, 680.0] {
             for step in STEPS {
                 let l = layout(w, step);

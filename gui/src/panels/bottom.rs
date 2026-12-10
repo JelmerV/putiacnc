@@ -1,6 +1,6 @@
 //! The toolbar at the bottom of the window and its drop-up menus.
 use super::*;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// Modal-style prompt shown when an action would discard unsaved changes.
 /// The bar under the view: its toggles follow the step (`Export`: 3D playback; `Operations`: the `2D + 3D` split, the drawing's
@@ -332,7 +332,7 @@ mod bar_tests {
     fn the_bottom_bars_fit_in_every_step() {
         let mut bad = vec![];
         for w in [1354.0, 1920.0] {
-            for step in putiacnc_core::workflow::STEPS {
+            for step in patiocnc_core::workflow::STEPS {
                 for split in [false, true] {
                     bad.extend(overlaps(step, split, w));
                 }

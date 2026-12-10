@@ -1,7 +1,7 @@
 //! The time estimate split by operation adds up to the estimate.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
-fn sample(name: &str) -> putiacnc_core::model::ProjectData {
+fn sample(name: &str) -> patiocnc_core::model::ProjectData {
     load_project(
         &std::fs::read_to_string(format!(
             "{}/tests/data/{name}.project.json",
@@ -77,7 +77,7 @@ fn each_operation_gets_its_own_share_and_the_spindle_wait_is_what_is_left() {
 
 #[test]
 fn a_list_of_no_moves_is_empty_and_finite() {
-    let o = putiacnc_core::toolpath::Output {
+    let o = patiocnc_core::toolpath::Output {
         lines: vec![],
         source: vec![],
         program: Default::default(),
@@ -90,7 +90,7 @@ fn a_list_of_no_moves_is_empty_and_finite() {
         numbered: false,
         extension: "nc".into(),
         line_ending: Default::default(),
-        comments: putiacnc_core::post::CommentStyle::Paren,
+        comments: patiocnc_core::post::CommentStyle::Paren,
     };
     let t = o.timing(3);
     assert_eq!(t.ops.len(), 3);

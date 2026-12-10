@@ -1,12 +1,12 @@
 //! Translation helper.
-//!   putia-i18n extract          write locales/template.json: every text that goes through `tr`
-//!   putia-i18n sync <code>      bring locales/<code>.json in line with the code: keep what is translated, add new texts empty, drop old ones
-//!   putia-i18n check [<code>]   report what is missing, stale or wrong in a translation (all of them without a code); exit 1 on mistakes
-//!   putia-i18n review <code> [file.csv]   write a table to read a translation in a spreadsheet: where each text is, the English, the translation,
+//!   patio-i18n extract          write locales/template.json: every text that goes through `tr`
+//!   patio-i18n sync <code>      bring locales/<code>.json in line with the code: keep what is translated, add new texts empty, drop old ones
+//!   patio-i18n check [<code>]   report what is missing, stale or wrong in a translation (all of them without a code); exit 1 on mistakes
+//!   patio-i18n review <code> [file.csv]   write a table to read a translation in a spreadsheet: where each text is, the English, the translation,
 //!                                         and an empty Correction column (default file: <code>-review.csv)
-//!   putia-i18n apply <code> <file.csv>    put the filled Correction cells of such a table into locales/<code>.json
+//!   patio-i18n apply <code> <file.csv>    put the filled Correction cells of such a table into locales/<code>.json
 #![deny(clippy::unwrap_used, clippy::expect_used)]
-use putiacnc_core::i18n_tools::{check, scan, sync_json, template_json};
+use patiocnc_core::i18n_tools::{check, scan, sync_json, template_json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -51,7 +51,7 @@ fn main() {
         Some("check") => {
             let codes: Vec<String> = match args.get(1) {
                 Some(c) => vec![c.clone()],
-                None => putiacnc_core::i18n::LANGUAGES
+                None => patiocnc_core::i18n::LANGUAGES
                     .iter()
                     .skip(1)
                     .map(|l| l.0.to_string())
@@ -146,10 +146,10 @@ fn main() {
                 &root.join("locales").join(format!("{code}.json")),
                 sync_json(&found, &tr),
             );
-            println!("locales/{code}.json: {changed} texts changed, {unknown} skipped; run `putia-i18n check {code}` next");
+            println!("locales/{code}.json: {changed} texts changed, {unknown} skipped; run `patio-i18n check {code}` next");
         }
         _ => {
-            eprintln!("usage: putia-i18n extract | sync <code> | check [<code>] | review <code> [file.csv] | apply <code> <file.csv>");
+            eprintln!("usage: patio-i18n extract | sync <code> | check [<code>] | review <code> [file.csv] | apply <code> <file.csv>");
             std::process::exit(2);
         }
     }

@@ -1,9 +1,9 @@
 //! The work coordinate system word in the header: G54 unless the job says another.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::fs;
 use std::path::PathBuf;
 
-fn project() -> putiacnc_core::ProjectData {
+fn project() -> patiocnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -44,7 +44,7 @@ fn grbl_has_six_systems_and_mach_nine() {
         ["G54"]
     );
     d.machine.get_or_insert_with(Default::default).post =
-        Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
     assert_eq!(
         words(&generate(&d, Units::Metric).unwrap().gcode()),
         ["G59.2"]
@@ -56,7 +56,7 @@ fn the_choice_is_saved_with_the_project_and_the_default_is_not() {
     let mut d = project();
     assert!(!serde_json::to_string(&d.job).unwrap().contains("wcs"));
     d.job.wcs = 2;
-    let back: putiacnc_core::model::Job =
+    let back: patiocnc_core::model::Job =
         serde_json::from_str(&serde_json::to_string(&d.job).unwrap()).unwrap();
     assert_eq!(back.wcs, 2);
 }

@@ -2,13 +2,13 @@
 //! with the starter tools: the program's sample projects, and some more that are drawn here with the same functions the program's own
 //! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`.
 //! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id]
-use putiacnc_core::joints::{reliefs, Cut, Relief};
-use putiacnc_core::model::{
+use patiocnc_core::joints::{reliefs, Cut, Relief};
+use patiocnc_core::model::{
     LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool,
 };
-use putiacnc_core::sample::Kind;
-use putiacnc_core::text::{Align, TextStyle};
-use putiacnc_core::{generate, linetext, pieces, sample, save_project, shapes, Units};
+use patiocnc_core::sample::Kind;
+use patiocnc_core::text::{Align, TextStyle};
+use patiocnc_core::{generate, linetext, pieces, sample, save_project, shapes, Units};
 
 /// Standard base64 (the project file keeps height maps in it).
 fn b64(d: &[u8]) -> String {
@@ -43,7 +43,7 @@ fn tool<'a>(d: &'a ProjectData, name: &str) -> &'a Tool {
 
 fn op(d: &mut ProjectData, kind: &str, depth: f64, tool_id: &str, pass: f64) -> i64 {
     let mut p = shapes::default_op_params(tool_id);
-    p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+    p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
     p.depth = depth;
     if pass > 0.0 {
         p.pass_depth = Some(pass);
@@ -86,9 +86,9 @@ fn coaster(d: &mut ProjectData) {
     )
     .unwrap();
     d.loops.push(star);
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
+    shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     for o in d.ops.iter_mut() {
         o.p.depth = 4.0;
@@ -244,7 +244,7 @@ fn portrait(d: &mut ProjectData) {
     stock(d, 110.0, 155.0, 12.0);
     let vbit = tool(d, "30° engraving bit (1/8″)").id.clone();
     let hm = b64(include_bytes!("projects/portrait-photo.hm"));
-    d.relief = Some(putiacnc_core::model::Relief {
+    d.relief = Some(patiocnc_core::model::Relief {
         name: "David".into(),
         nx,
         ny,
@@ -336,7 +336,7 @@ fn main() {
     }
 }
 
-fn write(out: &str, id: &str, f: &putiacnc_core::model::ProjectFile) {
+fn write(out: &str, id: &str, f: &patiocnc_core::model::ProjectFile) {
     let path = format!("{out}/{id}.project.json");
     std::fs::write(&path, save_project(f).unwrap()).unwrap();
     println!("{path}");

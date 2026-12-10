@@ -1,7 +1,7 @@
 //! Writes the G-code of a Photo V-carve of a picture: `cargo run --release --example photo_preview -- picture.jpg out.gcode [width_mm]`
-use putiacnc_core::model::Relief;
-use putiacnc_core::relief::{shrink_picture, PicParams};
-use putiacnc_core::{generate, setup, shapes, Units};
+use patiocnc_core::model::Relief;
+use patiocnc_core::relief::{shrink_picture, PicParams};
+use patiocnc_core::{generate, setup, shapes, Units};
 fn env(k: &str, d: f64) -> f64 {
     std::env::var(k)
         .ok()
@@ -36,7 +36,7 @@ fn main() {
     rel.x = (d.stock.w - mw) / 2.0;
     rel.y = (d.stock.h - mh) / 2.0;
     d.relief = Some(rel);
-    shapes::add_operation(d, &Default::default(), putiacnc_core::opkind::OpKind::Photo).unwrap();
+    shapes::add_operation(d, &Default::default(), patiocnc_core::opkind::OpKind::Photo).unwrap();
     if std::env::var("XY").is_ok() {
         d.ops[0].p.f_dir = Some("xy".into());
     }

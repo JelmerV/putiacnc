@@ -4,8 +4,8 @@ use crate::app::App;
 use crate::widgets::Tip;
 use crate::zoomcard::{seg2, seg3};
 use eframe::egui;
-use putiacnc_core::i18n::tr;
-use putiacnc_core::toollib::SPEED_UNITS;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::toollib::SPEED_UNITS;
 
 /// A section title with a thin rule under it, the same in every section.
 fn section(ui: &mut egui::Ui, title: &str) {
@@ -38,12 +38,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Language"));
                 let saved = app.ui.prefs.language.clone().unwrap_or_else(|| "auto".into());
-                let name_of = |code: &str| if code == "auto" { tr("Automatic") } else { putiacnc_core::i18n::LANGUAGES.iter().find(|(c, _, _)| *c == code).map(|(_, n, _)| *n).unwrap_or(tr("Automatic")) };
+                let name_of = |code: &str| if code == "auto" { tr("Automatic") } else { patiocnc_core::i18n::LANGUAGES.iter().find(|(c, _, _)| *c == code).map(|(_, n, _)| *n).unwrap_or(tr("Automatic")) };
                 let w = field_w(ui).min(220.0);
                 egui::ComboBox::from_id_source("pref_lang").width(w).selected_text(name_of(&saved)).show_ui(ui, |ui| {
                     ui.horizontal(|ui| { crate::widgets::flag(ui, ""); if ui.selectable_label(saved == "auto", tr("Automatic")).clicked() { lang = Some("auto".into()); } });
-                    for (code, name, _) in putiacnc_core::i18n::LANGUAGES { ui.horizontal(|ui| { crate::widgets::flag(ui, code); if ui.selectable_label(saved == *code, *name).clicked() { lang = Some(code.to_string()); } }); }
-                    if std::env::var_os("PUTIACNC_PSEUDO").is_some() && ui.selectable_label(saved == putiacnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(putiacnc_core::i18n::PSEUDO.into()); }
+                    for (code, name, _) in patiocnc_core::i18n::LANGUAGES { ui.horizontal(|ui| { crate::widgets::flag(ui, code); if ui.selectable_label(saved == *code, *name).clicked() { lang = Some(code.to_string()); } }); }
+                    if std::env::var_os("PUTIACNC_PSEUDO").is_some() && ui.selectable_label(saved == patiocnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(patiocnc_core::i18n::PSEUDO.into()); }
                 }).response.tip(tr("The language of the menus and windows. Automatic follows the system."));
                 ui.end_row();
                 // two switches, as asked for in issue #24: on a small screen with both views open the hints take room from the drawing
@@ -64,7 +64,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             });
             ui.weak(tr("Auto detects monitor DPI. Adjust only to calibrate actual size against a ruler."));
             if let Some(dpi) = crate::display_dpi::detected(ctx) {
-                ui.weak(putiacnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
+                ui.weak(patiocnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
             } else {
                 ui.weak(tr("Monitor dimensions unavailable; using a system scaling estimate."));
             }
@@ -217,7 +217,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::theme::apply_style(ctx, &app.ui.theme);
     }
     if let Some(code) = lang {
-        putiacnc_core::i18n::set_language(&code);
+        patiocnc_core::i18n::set_language(&code);
         crate::prefs::modify(|s| s.language = Some(code.clone()));
         app.ui.prefs.language = Some(code);
     }

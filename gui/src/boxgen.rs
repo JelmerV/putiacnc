@@ -2,9 +2,9 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::joints::{self, BoxSpec, Relief};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::joints::{self, BoxSpec, Relief};
+use patiocnc_core::shapes;
 
 pub struct BoxTool {
     pub open: bool,
@@ -91,7 +91,7 @@ impl App {
                     loops.push(l);
                 }
             }
-            let refs: Vec<&putiacnc_core::model::LoopData> = loops.iter().collect();
+            let refs: Vec<&patiocnc_core::model::LoopData> = loops.iter().collect();
             match dogbone.and_then(|(dia, style)| {
                 joints::reliefs(&refs, dia, joints::Cut::Outside, 0, style)
             }) {
@@ -107,10 +107,10 @@ impl App {
         }
         self.stamp_layer(&mut made);
         let n_panels = panels.len();
-        let (new_sel, note) = self.edit(Some(putiacnc_core::i18n::tr("Add box")), |d| {
+        let (new_sel, note) = self.edit(Some(patiocnc_core::i18n::tr("Add box")), |d| {
             let start = d.loops.len();
             d.loops.extend(made);
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             let sel: std::collections::BTreeSet<u64> =
                 d.loops[start..].iter().map(|l| l.id).collect();
             let mut note = if dogs == 0 {
@@ -126,13 +126,13 @@ impl App {
                     &[("n", &n_panels), ("dogs", &dogs)],
                 )
             };
-            if cut && shapes::tool_missing(d, putiacnc_core::opkind::OpKind::Outside).is_some() {
+            if cut && shapes::tool_missing(d, patiocnc_core::opkind::OpKind::Outside).is_some() {
                 note.push_str(tr(", but no outside cut: the tool list has only pens"));
             } else if cut {
                 // one operation round the outside of every plate, as deep as the material is thick and a little more so it cuts through
-                shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside);
+                shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
                 if let Some(o) = d.ops.last_mut() {
-                    o.p.kind = putiacnc_core::opkind::OpKind::Outside;
+                    o.p.kind = patiocnc_core::opkind::OpKind::Outside;
                     o.p.depth = b.t + 0.2;
                 }
                 note.push_str(&tr_f(
@@ -407,12 +407,12 @@ mod tests {
         let d = a.doc.data();
         assert_eq!(d.ops.len(), n_ops + 1);
         let o = d.ops.last().unwrap();
-        assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Outside);
+        assert_eq!(o.p.kind, patiocnc_core::opkind::OpKind::Outside);
         assert!((o.p.depth - 3.2).abs() < 1e-9);
         assert_eq!(d.loops.len(), 6);
         assert!(d.loops.iter().all(|l| l.uses_operation(o.id)));
         // and it makes G-code
-        assert!(putiacnc_core::generate(d, putiacnc_core::Units::Metric)
+        assert!(patiocnc_core::generate(d, patiocnc_core::Units::Metric)
             .unwrap()
             .lines
             .iter()

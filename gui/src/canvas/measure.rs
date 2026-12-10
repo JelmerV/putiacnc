@@ -1,6 +1,6 @@
 //! The Measure tool: two clicks give the distance, the X and Y differences and the angle between the points. Nothing is saved.
 use super::*;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// A length in the unit the app shows.
 fn len(app: &App, v: f64) -> String {

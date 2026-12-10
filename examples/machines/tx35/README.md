@@ -14,8 +14,8 @@ before anything is imported. Or put the folder in PutiaCNC's machine folder (`~/
 `$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
 
 ```bash
-putia-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
-putia-gcode --check-post examples/machines/tx35                             # lints the post, prints its test program
+patio-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
+patio-gcode --check-post examples/machines/tx35                             # lints the post, prints its test program
 ```
 
 ## Controller
@@ -84,7 +84,7 @@ tool the library does not have is shown in red at its row. The rack is saved in 
 every project that uses the machine; the tool library window shows each tool's slot on the project's machine.
 
 The settings of the post (`post_props` below) are on the **Post** tab of the same window, with **Test post** (the test program as this post
-writes it, beside `post.toml`: what `putia-gcode --check-post` prints). After editing `post.toml` in the folder, press **Reload** there.
+writes it, beside `post.toml`: what `patio-gcode --check-post` prints). After editing `post.toml` in the folder, press **Reload** there.
 
 By hand, `machine.json` holds the rack as `"toolTable"`, with the tools' ids (from the tool library file `tool-libraries.json`, or the
 project's `"tools"`); `length_offset` only when the offset register is not the slot number:

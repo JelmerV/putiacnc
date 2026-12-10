@@ -20,8 +20,8 @@ modules:
       env:
         CARGO_HOME: /run/build/putiacnc/cargo
     build-commands:
-      - cargo build --release --locked --offline -p putiacnc-gui
-      - install -Dm755 target/release/putiacnc /app/bin/putiacnc
+      - cargo build --release --locked --offline -p patiocnc-gui
+      - install -Dm755 target/release/patiocnc /app/bin/putiacnc
       - install -Dm644 LICENSE /app/share/licenses/putiacnc/LICENSE
       - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/putiacnc/THIRD-PARTY-LICENSES.txt
       - install -Dm644 packaging/io.github.jelmerv.putiacnc.desktop

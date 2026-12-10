@@ -4,8 +4,8 @@
 //! `Store::import_replacing`); a post that does not load is imported as it is and the machine is marked in the list.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::machines::{self as machs, ImportPreview};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::machines::{self as machs, ImportPreview};
 
 /// A machine file read and waiting for the person's answer.
 #[derive(Debug, Clone)]

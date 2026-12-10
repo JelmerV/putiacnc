@@ -128,7 +128,7 @@ fn main() -> eframe::Result<()> {
     let config = toolmgr::config_dir();
     let recovered = match config
         .as_deref()
-        .map(putiacnc_core::backup::recover)
+        .map(patiocnc_core::backup::recover)
         .transpose()
     {
         Ok(recovered) => recovered.flatten(),
@@ -210,7 +210,7 @@ fn main() -> eframe::Result<()> {
             if let Some(path) = recovered {
                 app.say(
                     app::Level::Warning,
-                    putiacnc_core::i18n::tr_f(
+                    patiocnc_core::i18n::tr_f(
                         "An interrupted setup restore was rolled back. Recovery files: {folder}",
                         &[("folder", &path.display())],
                     ),
@@ -583,10 +583,10 @@ impl App {
                     self.place_relief(r);
                     let sel = Default::default();
                     self.edit(None, |d| {
-                        putiacnc_core::shapes::add_operation(
+                        patiocnc_core::shapes::add_operation(
                             d,
                             &sel,
-                            putiacnc_core::opkind::OpKind::Photo,
+                            patiocnc_core::opkind::OpKind::Photo,
                         );
                     });
                 }
@@ -744,11 +744,11 @@ mod icon_tests {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
-    use putiacnc_core::backdrop::Backdrop;
-    use putiacnc_core::model::{Clamp, Operation};
+    use patiocnc_core::backdrop::Backdrop;
+    use patiocnc_core::model::{Clamp, Operation};
 
     /// Every kind of operation, the Inlay plug included.
-    const KINDS: [putiacnc_core::opkind::OpKind; 12] = putiacnc_core::opkind::OpKind::ALL;
+    const KINDS: [patiocnc_core::opkind::OpKind; 12] = patiocnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {
@@ -778,7 +778,7 @@ mod layout_tests {
 
     fn check(ctx: &egui::Context, app: &mut App, what: &str) {
         let w = widths(ctx, app);
-        let lang = putiacnc_core::i18n::language();
+        let lang = patiocnc_core::i18n::language();
         assert!((w[0] - LEFT_W).abs() < 0.5 && w[1] <= LEFT_W + 0.5, "left panel is {:.1} wide with content {:.1} (should be {LEFT_W}): {what} [{lang}, inches {}]", w[0], w[1], app.ui.disp_in);
         assert!((w[2] - RIGHT_W).abs() < 0.5 && w[3] <= RIGHT_W + 0.5, "right panel is {:.1} wide with content {:.1} (should be {RIGHT_W}): {what} [{lang}, inches {}]", w[2], w[3], app.ui.disp_in);
     }
@@ -808,7 +808,7 @@ mod layout_tests {
             });
             let tool = d.tools[0].id.clone();
             for k in KINDS {
-                let mut p = putiacnc_core::shapes::default_op_params(&tool);
+                let mut p = patiocnc_core::shapes::default_op_params(&tool);
                 p.kind = k;
                 d.oid += 1;
                 let id = d.oid;
@@ -822,7 +822,7 @@ mod layout_tests {
     }
 
     fn run_language(code: &str) {
-        putiacnc_core::i18n::set_language(code);
+        patiocnc_core::i18n::set_language(code);
         let ctx = egui::Context::default();
         theme::apply_style(
             &ctx,
@@ -833,7 +833,7 @@ mod layout_tests {
             },
         );
         for inches in [false, true] {
-            use putiacnc_core::sample::Kind;
+            use patiocnc_core::sample::Kind;
             for kind in [
                 None,
                 Some(Kind::NamePlate),

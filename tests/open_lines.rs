@@ -1,5 +1,5 @@
-use putiacnc_core::model::Operation;
-use putiacnc_core::{generate, shapes, Units};
+use patiocnc_core::model::Operation;
+use patiocnc_core::{generate, shapes, Units};
 
 /// An open line cut in several depths is cut back and forth: no depth runs back across the work from the end of the line to its start.
 #[test]
@@ -17,7 +17,7 @@ fn an_open_line_is_cut_back_and_forth_not_retraced() {
         .id
         .clone();
     let mut p = shapes::default_op_params(&tool);
-    p.kind = putiacnc_core::opkind::OpKind::Online;
+    p.kind = patiocnc_core::opkind::OpKind::Online;
     p.depth = 3.0;
     p.pass_depth = Some(1.0);
     // an L-shaped open line: its start and end are far apart

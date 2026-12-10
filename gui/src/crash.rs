@@ -6,7 +6,7 @@
 //! with an *Open folder* button.
 use crate::app::Level;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -66,9 +66,9 @@ pub fn record_panic(
     };
     let path = dir.join(&name);
     let body = format_report(thread, main, msg, place, backtrace);
-    putiacnc_core::persist::write_atomic(&path, body.as_bytes()).ok()?;
+    patiocnc_core::persist::write_atomic(&path, body.as_bytes()).ok()?;
     if main {
-        let _ = putiacnc_core::persist::write_atomic(&dir.join(MARKER), name.as_bytes());
+        let _ = patiocnc_core::persist::write_atomic(&dir.join(MARKER), name.as_bytes());
     }
     Some(path)
 }

@@ -3,12 +3,12 @@
 # on PATH or in $APPIMAGETOOL, and zsyncmake (package zsync) for the .zsync file. Run from the repository root.
 set -e
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
-cargo build --release -p putiacnc-gui
+cargo build --release -p patiocnc-gui
 T="${CARGO_TARGET_DIR:-target}"
 A="$T/putiacnc.AppDir"
 rm -rf "$A"
 mkdir -p "$A/usr/bin" "$A/usr/share/licenses/putiacnc" "$A/usr/share/applications" "$A/usr/share/icons/hicolor/256x256/apps"
-cp "$T/release/putiacnc" "$A/usr/bin/putiacnc" && strip "$A/usr/bin/putiacnc"
+cp "$T/release/patiocnc" "$A/usr/bin/putiacnc" && strip "$A/usr/bin/putiacnc"
 cp LICENSE THIRD-PARTY-LICENSES.txt "$A/usr/share/licenses/putiacnc/"
 # appimagetool wants usr/share/metainfo/<name of the .desktop file>.appdata.xml, and appstreamcli wants the file name to be the component's id,
 # so the desktop file, the metainfo and the icon all go by the id (io.github.jelmerv.putiacnc, this fork's, so that it does not collide with

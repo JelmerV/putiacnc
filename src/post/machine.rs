@@ -79,7 +79,7 @@ pub fn invalid_post(m: &Machine) -> Option<String> {
         None => "it names no post".to_string(),
     };
     Some(format!("{}: {what} (a machine's post is \"builtin:<name>\", one of {}, or \"local\" for its own post.toml). It was made with a version \
-                  of PutiaCNC older than 0.8.0: choose the machine again in File → Machines, or give a machine folder with putia-gcode --machine.",
+                  of PutiaCNC older than 0.8.0: choose the machine again in File → Machines, or give a machine folder with patio-gcode --machine.",
                  machine_label(m), Dialect::ALL.map(|d| d.post_ref()).join(", ")))
 }
 
@@ -176,7 +176,7 @@ pub fn for_machine(m: &Machine) -> Result<MachinePost, String> {
         PostChoice::Local => {
             let Some(pkg) = &m.post_package else {
                 return Err(format!("{} uses its own post (\"post\": \"local\"), but this project carries no copy of it: choose the machine again in File → Machines \
-                                    (its folder must hold {MANIFEST}), or give its folder with putia-gcode --machine <folder>.", machine_label(m)));
+                                    (its folder must hold {MANIFEST}), or give its folder with patio-gcode --machine <folder>.", machine_label(m)));
             };
             let folder = if pkg.folder.is_empty() { String::new() } else { format!(" (folder {})", pkg.folder) };
             let hash = package_hash(&pkg.files);

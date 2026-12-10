@@ -1,9 +1,9 @@
 //! The acceleration model in the time estimate: off by default, and when a machine has an acceleration the moves take what the machine needs.
-use putiacnc_core::{generate, load_project, replay::replay, Units};
+use patiocnc_core::{generate, load_project, replay::replay, Units};
 use std::fs;
 use std::path::PathBuf;
 
-fn project(name: &str) -> putiacnc_core::ProjectData {
+fn project(name: &str) -> patiocnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -12,10 +12,10 @@ fn project(name: &str) -> putiacnc_core::ProjectData {
 }
 
 fn with_accel(
-    mut d: putiacnc_core::ProjectData,
+    mut d: patiocnc_core::ProjectData,
     accel: Option<f64>,
     tsc: f64,
-) -> putiacnc_core::ProjectData {
+) -> patiocnc_core::ProjectData {
     let mut m = d.machine.clone().unwrap_or_default();
     m.accel = accel;
     m.tsc = tsc;
@@ -67,7 +67,7 @@ fn an_acceleration_makes_a_job_of_short_moves_take_longer() {
             // V-carve routing evaluates machine acceleration/rates to choose transition order and
             // closed-loop entry points, so `slow` may pick a different safe route than `plain`.
             assert!(
-                putiacnc_core::verify::trace(&slow.lines).hazards.is_empty(),
+                patiocnc_core::verify::trace(&slow.lines).hazards.is_empty(),
                 "{name}: slow route must be hazard-free"
             );
             assert!(
@@ -76,7 +76,7 @@ fn an_acceleration_makes_a_job_of_short_moves_take_longer() {
                 plain.cut_len_mm,
                 slow.cut_len_mm
             );
-            let min_z = |o: &putiacnc_core::Output| {
+            let min_z = |o: &patiocnc_core::Output| {
                 o.moves
                     .iter()
                     .filter(|m| m.cut)

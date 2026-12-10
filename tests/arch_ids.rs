@@ -4,15 +4,15 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
-use putiacnc_core::document::Document;
-use putiacnc_core::expand::{self, ShapeRef};
-use putiacnc_core::history::Scope;
-use putiacnc_core::ids::{self, EXPANDED_ID};
-use putiacnc_core::model::{
+use patiocnc_core::document::Document;
+use patiocnc_core::expand::{self, ShapeRef};
+use patiocnc_core::history::Scope;
+use patiocnc_core::ids::{self, EXPANDED_ID};
+use patiocnc_core::model::{
     GridArray, LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ProjectFile, TabPt,
 };
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::{load_project, save_project, shapes};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::{load_project, save_project, shapes};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 fn fixture(name: &str) -> ProjectFile {
@@ -163,7 +163,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
         u: 0.5,
         v: 0.0,
     }]);
-    f.data.ops.push(putiacnc_core::model::Operation {
+    f.data.ops.push(patiocnc_core::model::Operation {
         id: 1,
         name: String::new(),
         p,
@@ -187,7 +187,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
 fn a_part_tab_follows_its_renumbered_part_shape() {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
-    f.data.ops.push(putiacnc_core::model::Operation {
+    f.data.ops.push(patiocnc_core::model::Operation {
         id: 1,
         name: String::new(),
         p: shapes::default_op_params(&tool),

@@ -4,7 +4,7 @@
 //! saving and loading a project does not change its program.
 //!   cargo test --release --test integration hostile::                 (150 cases)
 //!   COUNT=3000 SEED=7 cargo test --release --test integration hostile:: -- --ignored --nocapture
-use putiacnc_core::{checks, generate, load_project, replay::replay, save_project, summary, Units};
+use patiocnc_core::{checks, generate, load_project, replay::replay, save_project, summary, Units};
 use serde_json::Value;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -210,7 +210,7 @@ fn thousands_of_hostile_projects() {
 
 // the things the hostile runs found, each kept as a plain test
 
-fn sample(name: &str) -> putiacnc_core::model::ProjectData {
+fn sample(name: &str) -> patiocnc_core::model::ProjectData {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/data/{name}.project.json"));
     load_project(&std::fs::read_to_string(p).unwrap())
@@ -220,7 +220,7 @@ fn sample(name: &str) -> putiacnc_core::model::ProjectData {
 
 #[test]
 fn absurd_numbers_are_refused_with_a_message_not_a_crash() {
-    type Edit = fn(&mut putiacnc_core::model::ProjectData);
+    type Edit = fn(&mut patiocnc_core::model::ProjectData);
     let cases: [(&str, Edit); 4] = [
         ("a tool 1e300 mm wide", |d| d.tools[0].dia = 1e300),
         ("a stock 1e300 mm wide", |d| d.stock.w = 1e300),
@@ -255,7 +255,7 @@ fn a_machine_with_zero_speed_or_huge_factors_still_gives_a_finite_time() {
 
 #[test]
 fn absurd_holder_sizes_and_stick_outs_give_a_finite_check_and_no_panic() {
-    use putiacnc_core::checks::{clamp_contact, holder_of, Holder};
+    use patiocnc_core::checks::{clamp_contact, holder_of, Holder};
     for (holder, stick) in [
         (0.0, 10.0),
         (-5.0, 10.0),
@@ -267,7 +267,7 @@ fn absurd_holder_sizes_and_stick_outs_give_a_finite_check_and_no_panic() {
         (30.0, 1e300),
     ] {
         let mut d = sample("outside_holes");
-        d.clamps.push(putiacnc_core::model::Clamp {
+        d.clamps.push(patiocnc_core::model::Clamp {
             x: 124.0,
             y: 45.0,
             w: 14.0,
@@ -290,7 +290,7 @@ fn absurd_holder_sizes_and_stick_outs_give_a_finite_check_and_no_panic() {
         assert!(h.is_none_or(|h| h.r > 0.0 && h.stick > 0.0), "{h:?}");
     }
     // a holder or a position that is not a number never touches anything and never panics
-    let c = putiacnc_core::model::Clamp {
+    let c = patiocnc_core::model::Clamp {
         x: 0.0,
         y: 0.0,
         w: 10.0,
@@ -305,22 +305,22 @@ fn absurd_holder_sizes_and_stick_outs_give_a_finite_check_and_no_panic() {
 #[test]
 fn rounding_a_huge_number_does_not_panic() {
     for v in [1e22, 1e30, 1e300, -1e300, f64::MAX] {
-        let _ = putiacnc_core::toolpath::to_fixed(v, 3);
+        let _ = patiocnc_core::toolpath::to_fixed(v, 3);
     }
 }
 
 #[test]
 fn the_clipping_library_is_never_given_points_it_would_throw_on() {
-    let far: putiacnc_core::clip::Path =
+    let far: patiocnc_core::clip::Path =
         vec![[0, 0], [i64::MAX / 2, 0], [i64::MAX / 2, i64::MAX / 2]];
-    assert!(putiacnc_core::clip::offset(std::slice::from_ref(&far), 5e302, 10.0).is_empty());
+    assert!(patiocnc_core::clip::offset(std::slice::from_ref(&far), 5e302, 10.0).is_empty());
     assert!(
-        putiacnc_core::clip::offset(&[vec![[0, 0], [1000, 0], [1000, 1000]]], f64::NAN, 10.0)
+        patiocnc_core::clip::offset(&[vec![[0, 0], [1000, 0], [1000, 1000]]], f64::NAN, 10.0)
             .is_empty()
     );
-    assert!(putiacnc_core::clip::simplify_even_odd(std::slice::from_ref(&far)).is_empty());
+    assert!(patiocnc_core::clip::simplify_even_odd(std::slice::from_ref(&far)).is_empty());
     assert!(
-        putiacnc_core::clip::boolean(putiacnc_core::clip::BoolKind::Union, &[far], &[]).is_empty()
+        patiocnc_core::clip::boolean(patiocnc_core::clip::BoolKind::Union, &[far], &[]).is_empty()
     );
 }
 

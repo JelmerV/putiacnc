@@ -1,10 +1,10 @@
-//! Reopening a project puts the window back as it was for that project (`putiacnc_core::workspace`): the view's position and zoom, the
+//! Reopening a project puts the window back as it was for that project (`patiocnc_core::workspace`): the view's position and zoom, the
 //! step, the split of `Operations` and its orientation, the folded operation cards, what is shown, the folded side-panel sections and
 //! the tab of `Export`'s panel. The
 //! arrangement is noted while the project is open (written at most every two seconds, and at once before another project opens or the
 //! window closes) and applied when the project is opened again.
 use crate::app::{App, ExportTab, Step};
-use putiacnc_core::workspace::{Store, Workspace};
+use patiocnc_core::workspace::{Store, Workspace};
 
 /// Where the remembered workspaces live: the settings folder.
 pub fn load() -> Store {
@@ -83,7 +83,7 @@ impl App {
         }
         self.ui
             .workspaces
-            .remember(self.doc.path(), ws.clone(), putiacnc_core::workspace::now());
+            .remember(self.doc.path(), ws.clone(), patiocnc_core::workspace::now());
         if let Some(dir) = crate::toolmgr::config_dir() {
             let _ = self.ui.workspaces.save(&dir);
         }

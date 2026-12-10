@@ -6,9 +6,9 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{n_, tr, tr_dyn, tr_f};
-use putiacnc_core::machines::{self as machs, Customised};
-use putiacnc_core::post::{self, props, Dialect, Post, PropKind, PropValue};
+use patiocnc_core::i18n::{n_, tr, tr_dyn, tr_f};
+use patiocnc_core::machines::{self as machs, Customised};
+use patiocnc_core::post::{self, props, Dialect, Post, PropKind, PropValue};
 
 /// The titles of the built-in posts' and the TX-35's settings, so that they are translated (a post's own titles are shown as written).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -105,7 +105,7 @@ pub fn post_tab(ui: &mut Ui, app: &mut App) {
         ui.end_row();
     });
     ui.add_space(4.0);
-    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what putia-gcode --check-post prints for this machine")).clicked() { app.ui.win.test_post = true; }
+    if ui.button(tr("Test post…")).on_hover_text(tr("The test program as this post writes it, beside the post's file: what patio-gcode --check-post prints for this machine")).clicked() { app.ui.win.test_post = true; }
 
     // Customise found a post.toml in the folder: replace it, or use it
     if app.libs.customise_ask {
@@ -277,7 +277,7 @@ fn settings(
     ui: &mut Ui,
     disp_in: bool,
     mach_msg: &mut String,
-    m: &mut putiacnc_core::model::Machine,
+    m: &mut patiocnc_core::model::Machine,
     p: &post::machine::MachinePost,
 ) -> bool {
     let mut changed = false;
@@ -454,10 +454,10 @@ mod tests {
             "/../examples/machines/tx35/post.toml"
         ))
         .unwrap();
-        let tx = putiacnc_core::post::Package::load("tx35", &tx).unwrap();
-        let mut all: Vec<&putiacnc_core::post::Package> = putiacnc_core::post::Dialect::ALL
+        let tx = patiocnc_core::post::Package::load("tx35", &tx).unwrap();
+        let mut all: Vec<&patiocnc_core::post::Package> = patiocnc_core::post::Dialect::ALL
             .iter()
-            .map(|d| putiacnc_core::post::builtin(*d))
+            .map(|d| patiocnc_core::post::builtin(*d))
             .collect();
         all.push(&tx);
         for p in all {

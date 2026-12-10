@@ -3,11 +3,11 @@ use crate::app::{App, Mode};
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::linetext::line_text_loops;
-use putiacnc_core::model::LoopData;
-use putiacnc_core::shapes;
-use putiacnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::linetext::line_text_loops;
+use patiocnc_core::model::LoopData;
+use patiocnc_core::shapes;
+use patiocnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -15,13 +15,13 @@ pub struct FontEntry {
     pub label: String,
     /// None for the fonts built into the app (the label tells which one).
     id: Option<fontdb::ID>,
-    /// A single-line (stroke) font built into the app: its id in `putiacnc_core::linetext`.
+    /// A single-line (stroke) font built into the app: its id in `patiocnc_core::linetext`.
     line: Option<&'static str>,
 }
 
 /// The single-line fonts, first in the list.
 fn line_entries() -> Vec<FontEntry> {
-    putiacnc_core::linetext::fonts()
+    patiocnc_core::linetext::fonts()
         .into_iter()
         .map(|(id, label)| FontEntry {
             label: label.into(),
@@ -263,7 +263,7 @@ impl TextTool {
         }
         let ppp = ctx.pixels_per_point() as f64;
         let draw = |data: &[u8], idx: u32| {
-            putiacnc_core::text::name_bitmap(
+            patiocnc_core::text::name_bitmap(
                 data,
                 idx,
                 &e.label,
@@ -320,7 +320,7 @@ impl TextTool {
                 text_loops(&data, idx, text, flat, [0.0, 0.0], 0)
             };
             return Some(r.and_then(|l| {
-                let mut out = putiacnc_core::text::along_shape(
+                let mut out = patiocnc_core::text::along_shape(
                     &l,
                     &self.path,
                     style.size_mm,
@@ -538,7 +538,7 @@ impl TextTool {
 }
 
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &putiacnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
+pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
     let id = id.try_into().ok()?;
     let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed()
@@ -566,7 +566,7 @@ pub fn place(app: &mut App) {
         return;
     }
     let t = &app.tools.text;
-    let spec = putiacnc_core::model::TextSpec {
+    let spec = patiocnc_core::model::TextSpec {
         content: t.content.clone(),
         font: t
             .fonts
@@ -612,7 +612,7 @@ pub fn place(app: &mut App) {
     let edit_gid = app.tools.text.edit;
     let layer = app.new_shape_layer();
     let new_sel: std::collections::BTreeSet<u64> =
-        app.edit(Some(putiacnc_core::i18n::tr("Place text")), |d| {
+        app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
             if let Some(gid) = edit_gid {
                 let old: Vec<usize> = d
                     .loops
@@ -640,7 +640,7 @@ pub fn place(app: &mut App) {
                         l.id = d.loops[old[k]].id;
                         d.loops[old[k]] = l;
                     }
-                    putiacnc_core::ids::normalize(d);
+                    patiocnc_core::ids::normalize(d);
                     old.iter()
                         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
                         .collect()
@@ -667,7 +667,7 @@ pub fn place(app: &mut App) {
             } else {
                 let op = 0;
                 let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-                d.groups.push(putiacnc_core::model::ShapeGroup {
+                d.groups.push(patiocnc_core::model::ShapeGroup {
                     id: gid,
                     name,
                     locked: false,
@@ -735,7 +735,7 @@ impl App {
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
         self.edit(
-            Some(putiacnc_core::i18n::tr("Convert text to outlines")),
+            Some(patiocnc_core::i18n::tr("Convert text to outlines")),
             |d| {
                 for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
                     l.grp = None;
@@ -754,11 +754,11 @@ impl App {
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
     /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
     pub fn group_selection(&mut self) {
-        if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
+        if !patiocnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
             return;
         }
         let sel = self.doc.selection().clone();
-        let layers = putiacnc_core::selection::group_layers(self.doc.data(), &sel);
+        let layers = patiocnc_core::selection::group_layers(self.doc.data(), &sel);
         if layers.len() > 1 {
             let active = self.doc.data().active_layer;
             let target = if layers.contains(&active) {
@@ -772,7 +772,7 @@ impl App {
             });
             return;
         }
-        if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) {
+        if let Some(sel) = self.edit(None, |d| patiocnc_core::selection::group(d, &sel)) {
             self.doc.set_selection(sel);
         }
     }
@@ -783,16 +783,16 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| putiacnc_core::selection::ungroup(d, &sel));
+        self.edit(None, |d| patiocnc_core::selection::ungroup(d, &sel));
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.
     pub fn group_is_whole_selection(&self) -> bool {
-        putiacnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
+        patiocnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
     }
 
     pub fn sel_in_group(&self) -> bool {
-        putiacnc_core::selection::in_group(self.doc.data(), self.doc.selection())
+        patiocnc_core::selection::in_group(self.doc.data(), self.doc.selection())
     }
 
     pub fn expand_text_selection(&mut self) {
@@ -2026,7 +2026,7 @@ mod tests {
     /// Writes the V-carve flat floor sample project (run it by hand: `cargo test --release make_vcarve_flat_sample -- --ignored`).
     #[test]
     fn a_line_of_text_is_one_thing_in_the_counts_not_one_per_outline() {
-        use putiacnc_core::model::ProjectData;
+        use patiocnc_core::model::ProjectData;
         let mut a = App::new(None);
         a.tools.text.content = "WOOD".into();
         a.tools.text.flow = Flow::Straight;
@@ -2042,7 +2042,7 @@ mod tests {
         );
         assert_eq!(ProjectData::object_count(&a.doc.data().loops), 1);
         // a plain shape next to it counts as one more, and so does a group the person makes
-        let mut r = putiacnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
+        let mut r = patiocnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
         r.lay = None;
         a.edit(None, |d| {
             d.loops.push(r);
@@ -2097,13 +2097,13 @@ mod tests {
                 .unwrap()
                 .id
                 .clone();
-            let mut p = putiacnc_core::shapes::default_op_params(&v);
-            p.kind = putiacnc_core::opkind::OpKind::VCarve;
+            let mut p = patiocnc_core::shapes::default_op_params(&v);
+            p.kind = patiocnc_core::opkind::OpKind::VCarve;
             p.depth = 3.0;
             p.flat = Some(1.0);
             p.tool2 = Some(flat);
             d.ops.clear();
-            d.ops.push(putiacnc_core::model::Operation {
+            d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p,
@@ -2115,7 +2115,7 @@ mod tests {
             }
             d.clone()
         });
-        let f = putiacnc_core::ProjectFile {
+        let f = patiocnc_core::ProjectFile {
             app: "putia-cnc".into(),
             v: 2,
             name: "V-carve flat floor".into(),

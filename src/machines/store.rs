@@ -140,7 +140,7 @@ pub(super) fn read_post_files(dir: &Path) -> Result<BTreeMap<String, String>, St
 }
 
 /// Reads one machine folder: `machine.json` and the post files. `label` names the folder in messages and in the machine's
-/// `PostPackage.folder` ("machines/tx35", or the path given to `putia-gcode --machine`). Notes: the machine uses its own post but
+/// `PostPackage.folder` ("machines/tx35", or the path given to `patio-gcode --machine`). Notes: the machine uses its own post but
 /// the folder has none.
 pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), String> {
     let json = read_opt(&dir.join(MACHINE_JSON))?.ok_or_else(|| format!("{label}: no {MACHINE_JSON} (a machine folder holds {MACHINE_JSON}, and {MANIFEST} for a post of its own)"))?;
@@ -482,7 +482,7 @@ impl Store {
 }
 
 /// The installed machines under `config`, read only (nothing is moved or written): `None` while the machine list has no folders yet.
-/// For `putia-gcode`, which compares a project's copy of a machine's own post with the installed one.
+/// For `patio-gcode`, which compares a project's copy of a machine's own post with the installed one.
 pub fn installed(config: &Path) -> Option<Machines> {
     let root = config.join(MACHINES_DIR);
     if !root.join(INDEX).exists() && !has_machine_folders(&root) {
@@ -744,7 +744,7 @@ mod folder_tests {
             "{:?}",
             l.notes
         );
-        // putia-gcode --machine and an import say the same
+        // patio-gcode --machine and an import say the same
         assert!(read_folder(&dir, "old")
             .unwrap_err()
             .contains("\"grblhal\""));

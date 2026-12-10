@@ -3,8 +3,8 @@
 //! points are being edited).
 use crate::app::{App, Level, Mode};
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::shapes;
 
 impl App {
     /// Simplifies the shape whose points are being edited: points that hardly change it go. Returns what happened, to say in the window.
@@ -94,7 +94,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.label(tr("To round or bevel selected corners, open Fillet and chamfer: while points are being edited it works on the selected points."));
         }) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-            ui.label(putiacnc_core::i18n::tr_nf(n as u64, "{n} point, {k} selected.", "{n} points, {k} selected.", &[("k", &k)]));
+            ui.label(patiocnc_core::i18n::tr_nf(n as u64, "{n} point, {k} selected.", "{n} points, {k} selected.", &[("k", &k)]));
             if !plain { crate::msg::line(ui, Level::Warning, tr("Changing a point turns this rectangle or ellipse into a plain polygon.")); }
             ui.add_space(6.0);
             let lw = crate::panels::tw(ui, tr("Simplify within"));
@@ -134,7 +134,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes::{self, CornerKind};
+    use patiocnc_core::shapes::{self, CornerKind};
 
     fn polygon_app() -> App {
         let mut a = App::new(None);
@@ -144,7 +144,7 @@ mod tests {
             d.loops = vec![l];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let id = a.doc.data().loops[0].id;
         a.doc.set_selection([id].into_iter().collect());

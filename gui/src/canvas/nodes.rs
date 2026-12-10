@@ -81,7 +81,7 @@ pub(super) fn node_keys(ctx: &egui::Context, app: &mut App) {
         return;
     };
     let Some(li) =
-        putiacnc_core::ids::positions(app.doc.data(), &std::collections::BTreeSet::from([id]))
+        patiocnc_core::ids::positions(app.doc.data(), &std::collections::BTreeSet::from([id]))
             .first()
             .copied()
     else {

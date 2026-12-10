@@ -1,13 +1,13 @@
 //! "Ramp in" for pockets and for the inlay's flat end mill: the operation's own checkbox decides, and the depth reached is the same.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
-fn pocket() -> putiacnc_core::model::ProjectFile {
+fn pocket() -> patiocnc_core::model::ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/pocket_island.project.json");
     load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
 
-fn lines(p: &putiacnc_core::model::ProjectFile) -> Vec<String> {
+fn lines(p: &patiocnc_core::model::ProjectFile) -> Vec<String> {
     generate(&p.data, Units::Metric).unwrap().lines
 }
 
@@ -28,7 +28,7 @@ fn a_ramped_pocket_reaches_the_same_depth_and_ramp_in_is_the_only_switch() {
         .data
         .ops
         .iter()
-        .position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Pocket)
+        .position(|o| o.p.kind == patiocnc_core::opkind::OpKind::Pocket)
         .unwrap();
     p.data.ops[k].p.ramp = false;
     let plunge = lines(&p);
@@ -47,17 +47,17 @@ fn a_ramped_pocket_reaches_the_same_depth_and_ramp_in_is_the_only_switch() {
 
 #[test]
 fn the_inlay_pocket_ramps_its_flat_mill_with_ramp_in() {
-    use putiacnc_core::shapes::{add_operation, blank_project, new_rect};
+    use patiocnc_core::shapes::{add_operation, blank_project, new_rect};
     let mut f = blank_project();
     let d = &mut f.data;
     d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
+    assert!(add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let k = d
         .ops
         .iter()
-        .position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Inlay)
+        .position(|o| o.p.kind == patiocnc_core::opkind::OpKind::Inlay)
         .unwrap();
     d.ops[k].p.ramp = false;
     let off = generate(d, Units::Metric).unwrap().lines;
@@ -84,16 +84,16 @@ fn ramp_moves(l: &[String]) -> usize {
 
 #[test]
 fn only_the_rings_next_to_the_walls_ramp_when_the_stepover_allows_it() {
-    use putiacnc_core::model::CustomFeeds;
+    use patiocnc_core::model::CustomFeeds;
     let mut p = pocket();
     let k = p
         .data
         .ops
         .iter()
-        .position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Pocket)
+        .position(|o| o.p.kind == patiocnc_core::opkind::OpKind::Pocket)
         .unwrap();
     p.data.ops[k].p.ramp = true;
-    let with_so = |p: &mut putiacnc_core::model::ProjectFile, so: f64| {
+    let with_so = |p: &mut patiocnc_core::model::ProjectFile, so: f64| {
         p.data.ops[k].p.custom = Some(CustomFeeds {
             rpm: None,
             feed: None,

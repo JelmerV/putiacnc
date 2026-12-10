@@ -28,7 +28,7 @@ downloads, problems and the source.
   imports one, with a preview of what it holds before it is imported.
 - **Stronger export checks.** The G-code is read back independently of the generator and the post: the moves must be the program's
   (the motion cross-check), and a tool changer's program must change tools safely.
-- **The command line.** `putia-gcode` writes a project with its machine's post, with `--machine <folder>` to use another machine and
+- **The command line.** `patio-gcode` writes a project with its machine's post, with `--machine <folder>` to use another machine and
   `--check-post` to lint a post (see [Command line](#command-line)).
 - The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
 
@@ -47,9 +47,9 @@ https://github.com/user-attachments/assets/125b44a8-97f7-4a43-9ab0-32ccd8410e06
 
 The workspace has two crates:
 
-- **`putiacnc-core`** (the repository root, `src/`): project model, geometry, SVG and DXF import, the material-removal
+- **`patiocnc-core`** (the repository root, `src/`): project model, geometry, SVG and DXF import, the material-removal
   simulation and G-code generation. It has no GUI dependency and also builds a command-line tool.
-- **`putiacnc-gui`** (`gui/`): the desktop app, built with egui/eframe (OpenGL).
+- **`patiocnc-gui`** (`gui/`): the desktop app, built with egui/eframe (OpenGL).
 
 ## The desktop app
 
@@ -95,8 +95,8 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 
 PutiaCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
-    cargo run --release -p putiacnc-gui
-    cargo run --release -p putiacnc-gui -- path/to/project.putia
+    cargo run --release -p patiocnc-gui
+    cargo run --release -p patiocnc-gui -- path/to/project.putia
 
 Projects save as `.putia` files. Existing `.putiacnc` and `.json` projects still open in the GUI and command-line tool.
 
@@ -140,8 +140,8 @@ The interface is in English and Italian (File → Preferences → Language; it f
 
 ## Command line
 
-    cargo run --release --bin putia-gcode -- project.putia [--machine <folder>] [--imperial] [-o out.nc]
-    cargo run --release --bin putia-gcode -- --check-post <folder | post.toml | builtin:grbl>
+    cargo run --release --bin patio-gcode -- project.putia [--machine <folder>] [--imperial] [-o out.nc]
+    cargo run --release --bin patio-gcode -- --check-post <folder | post.toml | builtin:grbl>
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
 uses the machine in a folder (`machine.json`, and `post.toml` for a post of its own) instead; `-o` without an extension takes the
@@ -149,7 +149,7 @@ post's. `--check-post` lints a post and prints the test program it writes ([docs
 
 ---
 
-# putiacnc-core
+# patiocnc-core
 
 The calculation core of PutiaCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
@@ -172,7 +172,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
 | `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.putiamachine`; tool numbers and length offsets from the rack. |
 | `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
-| `src/bin/putia-gcode.rs` | Command line: `putia-gcode project.putia [--machine <folder>] [--imperial] [-o out.nc]`, `putia-gcode --check-post <post>` |
+| `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.putia [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
 | `tests/data/` | The test projects, eight with their reference G-code and time estimate. |
@@ -184,7 +184,7 @@ Also in the core: SVG and DXF import (`src/svg.rs`, `src/dxf.rs`), shape helpers
 Needs Rust 1.89 or newer.
 
     cargo test
-    cargo run --release --bin putia-gcode -- tests/data/tabs.project.json -o tabs.nc
+    cargo run --release --bin patio-gcode -- tests/data/tabs.project.json -o tabs.nc
 
 If `cargo` fails with "Permission denied" running a build script, your project folder is on a
 no-exec mount. Build elsewhere: `CARGO_TARGET_DIR=/tmp/putia-target cargo test`.

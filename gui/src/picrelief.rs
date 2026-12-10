@@ -3,9 +3,9 @@
 use crate::imagechoice::Picture;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::{Relief, Tool};
-use putiacnc_core::relief::{shrink_picture, PicParams};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::{Relief, Tool};
+use patiocnc_core::relief::{shrink_picture, PicParams};
 
 pub enum Action {
     Error(String),
@@ -79,7 +79,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         return None;
     }
     let (mut place, mut cancel) = (false, false);
-    let tool_name = putiacnc_core::shapes::photo_tool(tools)
+    let tool_name = patiocnc_core::shapes::photo_tool(tools)
         .map(|t| t.name.clone())
         .unwrap_or_else(|| tr("a 30° V-bit").to_string());
     if t.dirty {
@@ -87,8 +87,8 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         match Relief::from_picture(&t.bytes, &t.name, &t.p, 600) {
             Ok(r) => {
                 // the etching as it will look, with the bit a new Photo V-carve starts with and its default depth and spacing
-                let geo = putiacnc_core::shapes::photo_tool(tools)
-                    .map(putiacnc_core::toolpath::ToolGeo::new);
+                let geo = patiocnc_core::shapes::photo_tool(tools)
+                    .map(patiocnc_core::toolpath::ToolGeo::new);
                 let groove = move |d: f64| match geo {
                     Some(g) => g.r_at(d),
                     None => d * (15.0f64).to_radians().tan(),
@@ -103,12 +103,12 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
                     .max(0.5);
                 let ppm = (shown * 3.0).min((1.5e6 / (mw * mh)).sqrt());
                 let (nx, ny, ink) =
-                    putiacnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
+                    patiocnc_core::photo::etch_coverage(&r, depth, spacing, &groove, false, ppm);
                 let (dw, dh) = (
                     ((mw * shown).round() as u32).max(1),
                     ((mh * shown).round() as u32).max(1),
                 );
-                let small = putiacnc_core::photo::reduce(nx, ny, &ink, dw as usize, dh as usize);
+                let small = patiocnc_core::photo::reduce(nx, ny, &ink, dw as usize, dh as usize);
                 let (wood, dark) = ([222.0f32, 184.0, 135.0], [70.0f32, 42.0, 24.0]);
                 let px: Vec<Color32> = small
                     .iter()

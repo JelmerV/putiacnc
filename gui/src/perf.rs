@@ -8,7 +8,7 @@
 //! 10 times slower and says nothing about the real thing), and the big cases are `#[ignore]`d: `--ignored` runs them.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::{model::Operation, shapes};
+use patiocnc_core::{model::Operation, shapes};
 
 /// A pocket of `n` circles on a grid, cut with a 1 mm tool at 20 % stepover in 0.5 mm passes: a lot of short moves.
 fn busy_project(n: usize) -> App {
@@ -22,7 +22,7 @@ fn busy_project(n: usize) -> App {
         d.tools[0].pd = 0.5;
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p.kind = patiocnc_core::opkind::OpKind::Pocket;
         p.depth = 6.0;
         d.ops.push(Operation {
             name: String::new(),
@@ -279,7 +279,7 @@ fn grid_project(n: usize) -> App {
         d.stock.t = 12.0;
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::Outside;
+        p.kind = patiocnc_core::opkind::OpKind::Outside;
         p.depth = 3.0;
         d.ops.push(Operation {
             name: String::new(),
@@ -639,7 +639,7 @@ fn undo_memory_with_relief_baseline() {
     let mut d = shapes::blank_project().data;
     // 600,000-cell height map (~1.6 MB base64), the import limit described in the spec
     let hm_bytes = 600_000 * 2 * 4 / 3;
-    d.relief = Some(putiacnc_core::model::Relief {
+    d.relief = Some(patiocnc_core::model::Relief {
         name: "hill.stl".into(),
         nx: 1000,
         ny: 600,
@@ -652,7 +652,7 @@ fn undo_memory_with_relief_baseline() {
         edge: false,
     });
     d.loops = vec![shapes::new_rect([10.0, 10.0], [50.0, 50.0], 0.0, 0)];
-    let mut hist = putiacnc_core::history::History::default();
+    let mut hist = patiocnc_core::history::History::default();
     for _ in 0..60 {
         hist.record(&d);
         shapes::translate(&mut d.loops[0], 1.0, 0.0);

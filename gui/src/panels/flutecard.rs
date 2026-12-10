@@ -1,12 +1,12 @@
 //! The two parts of a Flute operation's card: *Depth along the path* (always shown) and *Pattern* (behind Advanced options). Both
 //! draw a preview from `flute::preview`, the same numbers the generator cuts. What the settings mean is decided in
-//! `putiacnc_core::flute`; this only shows and edits them.
+//! `patiocnc_core::flute`; this only shows and edits them.
 use super::{dl_w, dv_w};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui};
-use putiacnc_core::flute::{self, Curve, Flute, Pattern, Profile, Shape, Wave};
-use putiacnc_core::i18n::{tr, tr_dyn};
-use putiacnc_core::model::{OpParams, Tool};
+use patiocnc_core::flute::{self, Curve, Flute, Pattern, Profile, Shape, Wave};
+use patiocnc_core::i18n::{tr, tr_dyn};
+use patiocnc_core::model::{OpParams, Tool};
 
 /// The groove's colour in the previews, and the colour of the stock above it.
 fn colours(ui: &Ui) -> (Color32, Color32, Color32) {

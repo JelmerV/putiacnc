@@ -1,8 +1,8 @@
 //! The export window: how to split the program into files, and the files that will be written, with their times.
 use crate::app::{fmt_time, App};
 use eframe::egui;
-use putiacnc_core::i18n::{n_, tr, tr_f};
-use putiacnc_core::split::{self, Split};
+use patiocnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::split::{self, Split};
 
 const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::One, n_("One file"), n_("The whole program, as it is shown in the G-code tab.")),
@@ -12,7 +12,7 @@ const OPTIONS: [(Split, &str, &str); 3] = [
 
 /// The file extension of the project's post ("nc" for the built-ins).
 pub fn post_extension(app: &App) -> String {
-    putiacnc_core::post::for_machine(&app.doc.data().machine_or_default())
+    patiocnc_core::post::for_machine(&app.doc.data().machine_or_default())
         .map(|p| p.extension().to_string())
         .unwrap_or_else(|_| "nc".into())
 }
@@ -23,7 +23,7 @@ pub fn post_info(
     ctx: &egui::Context,
     app: &App,
     split: bool,
-) -> Result<putiacnc_core::post::describe::ExportInfo, String> {
+) -> Result<patiocnc_core::post::describe::ExportInfo, String> {
     let stale = app.gen_stale();
     let key = egui::Id::new((
         "export_post_info",
@@ -33,7 +33,7 @@ pub fn post_info(
         app.doc.data().machine.as_ref().map(|m| m.post_props.len()),
     ));
     if let Some(v) =
-        ctx.data(|d| d.get_temp::<Result<putiacnc_core::post::describe::ExportInfo, String>>(key))
+        ctx.data(|d| d.get_temp::<Result<patiocnc_core::post::describe::ExportInfo, String>>(key))
     {
         return v;
     }
@@ -42,7 +42,7 @@ pub fn post_info(
         outs.extend(app.tp.state.output.as_deref());
         outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
     }
-    let v = putiacnc_core::post::describe::export_info(app.doc.data(), &outs, split);
+    let v = patiocnc_core::post::describe::export_info(app.doc.data(), &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
     v
 }
@@ -54,7 +54,7 @@ pub fn file_list(
     mode: Split,
     name: &str,
 ) -> Vec<(String, f64)> {
-    let ext = putiacnc_core::post::for_machine(&doc.data().machine_or_default())
+    let ext = patiocnc_core::post::for_machine(&doc.data().machine_or_default())
         .map(|p| p.extension().to_string())
         .unwrap_or_else(|_| "nc".into());
     let times = crate::timeui::total_timing(tp, doc);
@@ -110,7 +110,7 @@ pub fn wcs_pick(ui: &mut egui::Ui, doc: &mut crate::app::Document) -> bool {
             .width(70.0)
             .selected_text(cur)
             .show_ui(ui, |ui| {
-                for (i, name) in putiacnc_core::model::WCS.iter().enumerate().take(n) {
+                for (i, name) in patiocnc_core::model::WCS.iter().enumerate().take(n) {
                     if ui.selectable_label(*name == cur, *name).clicked() {
                         pick = Some(i);
                     }
@@ -181,7 +181,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     ui.end_row();
                     ui.label(egui::RichText::new(tr("File type")).strong());
                     let ext = if info.extension.is_empty() { tr("no extension").to_string() } else { format!(".{}", info.extension) };
-                    ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &putiacnc_core::post::describe::line_ending_name(info.line_ending))]));
+                    ui.label(tr_f("{ext}, {ending} line endings", &[("ext", &ext), ("ending", &patiocnc_core::post::describe::line_ending_name(info.line_ending))]));
                     ui.end_row();
                 });
                 if !info.warnings.is_empty() {
@@ -316,7 +316,7 @@ mod tests {
         for mode in [Split::PerTool, Split::PerOperation] {
             let listed = file_list(&a.doc, &mut a.tp, mode, "job");
             let made =
-                split::generate_files(a.doc.data(), putiacnc_core::Units::Metric, mode).unwrap();
+                split::generate_files(a.doc.data(), patiocnc_core::Units::Metric, mode).unwrap();
             let written: Vec<String> = made
                 .iter()
                 .map(|f| {
@@ -418,13 +418,13 @@ mod tests {
     fn cutting_operations_do_not_offer_a_pen_and_a_draw_operation_takes_one() {
         let mut a = app("hardware_pen_test.project.json");
         assert!(a.doc.data().tools.iter().any(|t| t.shape == "pen"));
-        let mut cutter = putiacnc_core::shapes::blank_project().data.tools[0].clone();
+        let mut cutter = patiocnc_core::shapes::blank_project().data.tools[0].clone();
         cutter.id = "tcutter".into();
         a.edit(None, |d| {
             d.tools.push(cutter);
         });
         a.edit(None, |d| {
-            d.loops.push(putiacnc_core::shapes::new_rect(
+            d.loops.push(patiocnc_core::shapes::new_rect(
                 [5.0, 5.0],
                 [9.0, 9.0],
                 0.0,
@@ -432,16 +432,16 @@ mod tests {
             ));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let n = a.doc.data().loops.len();
         let sel: std::collections::BTreeSet<u64> =
             [a.doc.data().loops[n - 1].id].into_iter().collect();
         let _ = a.edit(None, |d| {
-            putiacnc_core::shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket)
+            patiocnc_core::shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Pocket)
         });
         let o = a.doc.data().ops.last().unwrap();
-        assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Pocket);
+        assert_eq!(o.p.kind, patiocnc_core::opkind::OpKind::Pocket);
         assert!(
             a.doc
                 .data()

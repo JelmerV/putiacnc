@@ -1,6 +1,6 @@
 //! Plotter mode: a Draw operation moves a pen along the outlines by Z alone, and nothing about it spins or cuts.
-use putiacnc_core::model::ProjectFile;
-use putiacnc_core::{checks, generate, load_project, shapes, sim::Sim, split, verify, Units};
+use patiocnc_core::model::ProjectFile;
+use patiocnc_core::{checks, generate, load_project, shapes, sim::Sim, split, verify, Units};
 
 fn pen_project() -> ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -215,7 +215,7 @@ fn a_pen_and_a_cutter_do_not_mix_in_one_operation() {
     assert!(e.contains("Operation 1") && e.contains("pen"), "{e}");
     // cut with a pen
     let mut g = pen_project();
-    g.data.ops[1].p.kind = putiacnc_core::opkind::OpKind::Outside;
+    g.data.ops[1].p.kind = patiocnc_core::opkind::OpKind::Outside;
     g.data.ops[1].p.depth = 1.0;
     let e = generate(&g.data, Units::Metric).unwrap_err();
     assert!(e.contains("Operation 2") && e.contains("Draw"), "{e}");
@@ -237,11 +237,11 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
         .loops
         .push(shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0));
     let n = f.data.loops.len();
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let o = f.data.ops.last().unwrap();
-    assert_eq!(o.p.kind, putiacnc_core::opkind::OpKind::Draw);
+    assert_eq!(o.p.kind, patiocnc_core::opkind::OpKind::Draw);
     assert_eq!(o.p.tool, pen.id, "a new Draw operation takes a pen");
     assert_eq!(o.p.depth, 0.0);
     let l = generate(&f.data, Units::Metric).unwrap().lines;
@@ -260,9 +260,9 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
         .loops
         .push(shapes::new_rect([30.0, 5.0], [40.0, 15.0], 0.0, 0));
     let n = f.data.loops.len();
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Outside);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Outside);
     let o = f.data.ops.last().unwrap();
     assert!(
         f.data
@@ -298,10 +298,10 @@ fn a_drawing_takes_nothing_off_the_stock_and_raises_no_warning() {
 #[test]
 fn imperial_and_numbered_output_work_too() {
     let mut f = pen_project();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         f.data.machine.get_or_insert_with(Default::default),
         "line_numbers",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     let l = generate(&f.data, Units::Imperial).unwrap().lines;
     assert!(l.iter().any(|x| x.contains("G20")));
@@ -317,7 +317,7 @@ fn the_pen_test_project_is_all_air_then_paper() {
         .data
         .ops
         .iter()
-        .all(|o| o.p.kind == putiacnc_core::opkind::OpKind::Draw));
+        .all(|o| o.p.kind == patiocnc_core::opkind::OpKind::Draw));
     assert!(f.data.ops[0].p.air && !f.data.ops[1].p.air);
     assert!(
         f.data.ops[0]
@@ -371,11 +371,11 @@ fn a_split_of_drawings_gives_a_file_per_operation_and_no_spindle_anywhere() {
 
 #[test]
 fn every_pen_of_the_pens_and_markers_library_draws() {
-    let (name, json) = putiacnc_core::toollib::BUNDLED
+    let (name, json) = patiocnc_core::toollib::BUNDLED
         .iter()
         .find(|(n, _)| *n == "Pens and markers")
         .expect("the library is built in");
-    let mut libs = putiacnc_core::toollib::ToolLibs::default();
+    let mut libs = patiocnc_core::toollib::ToolLibs::default();
     libs.import(json).unwrap();
     let lib = libs.libs.iter().find(|l| l.name == *name).unwrap();
     assert!(lib.tools.len() >= 16);
@@ -421,19 +421,19 @@ fn every_pen_of_the_pens_and_markers_library_draws() {
 #[test]
 fn single_line_text_is_followed_by_the_pen_stroke_by_stroke() {
     let mut f = pen_project();
-    f.data.loops = putiacnc_core::linetext::line_text_loops(
+    f.data.loops = patiocnc_core::linetext::line_text_loops(
         "futural",
         "Ciao, è così!",
-        putiacnc_core::text::TextStyle::plain(8.0, 0.0, putiacnc_core::text::Align::Left),
+        patiocnc_core::text::TextStyle::plain(8.0, 0.0, patiocnc_core::text::Align::Left),
         [10.0, 10.0],
         0,
     )
     .unwrap();
     assert!(f.data.loops.iter().all(|l| l.pts.len() >= 4));
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let l = generate(&f.data, Units::Metric).unwrap().lines;
     assert!(!l.iter().any(|x| x.starts_with("M3") || x.starts_with("M5")));
     let downs = l.iter().filter(|x| x.starts_with("G1 Z")).count();
@@ -442,15 +442,15 @@ fn single_line_text_is_followed_by_the_pen_stroke_by_stroke() {
 }
 
 fn hatch_job(
-    shapes_: Vec<putiacnc_core::model::LoopData>,
-    h: putiacnc_core::model::Hatch,
+    shapes_: Vec<patiocnc_core::model::LoopData>,
+    h: patiocnc_core::model::Hatch,
 ) -> Vec<String> {
     let mut f = pen_project();
     f.data.loops = shapes_;
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.hatch = Some(h);
     generate(&f.data, Units::Metric).unwrap().lines
 }
@@ -482,7 +482,7 @@ fn ink(l: &[String]) -> f64 {
 
 #[test]
 fn a_hatch_fills_a_rectangle_with_lines_one_pen_width_apart() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0);
     let pen = pen_project().data.tools[0].dia;
     let plain = ink(&hatch_job(
@@ -546,7 +546,7 @@ fn a_hatch_fills_a_rectangle_with_lines_one_pen_width_apart() {
 
 #[test]
 fn a_shape_inside_another_is_a_hole_in_the_fill() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0);
     let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0);
     let h = Hatch {
@@ -563,7 +563,7 @@ fn a_shape_inside_another_is_a_hole_in_the_fill() {
 
 #[test]
 fn open_lines_are_still_drawn_and_a_hatch_never_starts_the_spindle() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let line = shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap();
     let l = hatch_job(vec![line], Hatch::default());
     assert!((ink(&l) - 10.0).abs() < 1e-6);
@@ -573,7 +573,7 @@ fn open_lines_are_still_drawn_and_a_hatch_never_starts_the_spindle() {
 
 #[test]
 fn the_fill_settings_survive_saving_and_old_projects_have_none() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let mut f = pen_project();
     assert!(
         f.data.ops.iter().all(|o| o.p.hatch.is_none()),
@@ -600,7 +600,7 @@ fn plunges(l: &[String]) -> usize {
 
 #[test]
 fn the_lines_of_a_fill_are_joined_into_one_zigzag_without_lifting() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0);
     let l = hatch_job(
         vec![r.clone()],
@@ -619,7 +619,7 @@ fn the_lines_of_a_fill_are_joined_into_one_zigzag_without_lifting() {
 
 #[test]
 fn lines_with_a_hole_between_them_are_not_joined_across_it() {
-    use putiacnc_core::model::Hatch;
+    use patiocnc_core::model::Hatch;
     let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0);
     let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0);
     let l = hatch_job(
@@ -645,10 +645,10 @@ fn a_join_distance_keeps_the_pen_down_between_nearby_strokes() {
     let run = |join: Option<f64>| {
         let mut f = pen_project();
         f.data.loops = vec![a.clone(), b.clone(), c.clone()];
-        putiacnc_core::ids::normalize(&mut f.data);
+        patiocnc_core::ids::normalize(&mut f.data);
         let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
         f.data.ops.clear();
-        shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+        shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
         f.data.ops[0].p.join = join;
         generate(&f.data, Units::Metric).unwrap().lines
     };
@@ -681,10 +681,10 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     let r = shapes::new_rect([10.0, 0.0], [20.0, 10.0], 0.0, 0);
     let mut f = pen_project();
     f.data.loops = vec![l, r];
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     let lines = generate(&f.data, Units::Metric).unwrap().lines;
     // 2 squares of 40 mm round, minus the shared 10 mm
     assert!((ink(&lines) - 70.0).abs() < 1e-6, "{}", ink(&lines));
@@ -695,15 +695,15 @@ fn an_edge_two_shapes_share_is_drawn_once() {
         shapes::new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0),
     ];
     g.data.ops.clear();
-    putiacnc_core::ids::normalize(&mut g.data);
+    patiocnc_core::ids::normalize(&mut g.data);
     let sel: std::collections::BTreeSet<u64> = g.data.loops.iter().map(|l| l.id).collect();
-    shapes::add_operation(&mut g.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut g.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     assert!((ink(&generate(&g.data, Units::Metric).unwrap().lines) - 80.0).abs() < 1e-6);
 }
 
 #[test]
 fn a_pens_ink_colour_is_saved_read_back_and_does_not_change_the_gcode() {
-    use putiacnc_core::model::hex_rgb;
+    use patiocnc_core::model::hex_rgb;
     let mut f = pen_project();
     assert_eq!(f.data.tools[0].ink_rgb(), None, "no colour unless set");
     let before = generate(&f.data, Units::Metric).unwrap().lines;
@@ -723,7 +723,7 @@ fn a_pens_ink_colour_is_saved_read_back_and_does_not_change_the_gcode() {
     );
     // a duplicate keeps it
     assert_eq!(
-        putiacnc_core::toollib::new_tool_from(Some(&f.data.tools[0]), true, "mm").color,
+        patiocnc_core::toollib::new_tool_from(Some(&f.data.tools[0]), true, "mm").color,
         f.data.tools[0].color
     );
     // anything that is not #rrggbb is no colour
@@ -739,10 +739,10 @@ fn square_job(repeat: Option<u32>, dwell: Option<f64>) -> Vec<String> {
         shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
         shapes::new_poly(&[[40.0, 10.0], [60.0, 10.0]], false, 0).unwrap(),
     ];
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f.data.ops[0].p.repeat = repeat;
     f.data.ops[0].p.dwell = dwell;
     generate(&f.data, Units::Metric).unwrap().lines
@@ -797,11 +797,11 @@ fn the_pen_rests_after_going_down_when_asked_to() {
     // no rest when the pen stays down (a joined stroke): the zigzag of a fill has one rest, not one per line
     let mut f = pen_project();
     f.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0)];
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
-    f.data.ops[0].p.hatch = Some(putiacnc_core::model::Hatch {
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
+    f.data.ops[0].p.hatch = Some(patiocnc_core::model::Hatch {
         angle: 0.0,
         gap: Some(1.0),
         cross: false,
@@ -822,13 +822,13 @@ fn the_pen_rests_after_going_down_when_asked_to() {
 }
 
 /// The sample sketch (thick circle, bar, wave, two crossing strokes) traced into the given mode, 100 mm wide.
-fn sketch(mode: putiacnc_core::bitmap::Mode) -> putiacnc_core::svg::Imported {
+fn sketch(mode: patiocnc_core::bitmap::Mode) -> patiocnc_core::svg::Imported {
     let bytes = std::fs::read(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sketch.png"),
     )
     .unwrap();
-    let bmp = putiacnc_core::bitmap::Bitmap::load(&bytes).unwrap();
-    bmp.trace(&putiacnc_core::bitmap::Opts {
+    let bmp = patiocnc_core::bitmap::Bitmap::load(&bytes).unwrap();
+    bmp.trace(&patiocnc_core::bitmap::Opts {
         mode,
         width_mm: 100.0,
         ..Default::default()
@@ -837,7 +837,7 @@ fn sketch(mode: putiacnc_core::bitmap::Mode) -> putiacnc_core::svg::Imported {
 }
 
 /// Length of a shape's line in mm (a closed one comes back to its start).
-fn len_mm(l: &putiacnc_core::model::LoopData) -> f64 {
+fn len_mm(l: &patiocnc_core::model::LoopData) -> f64 {
     let p: Vec<[f64; 2]> = l
         .pts
         .chunks(2)
@@ -854,19 +854,19 @@ fn len_mm(l: &putiacnc_core::model::LoopData) -> f64 {
 }
 
 /// A pen drawing of the traced loops.
-fn sketch_job(loops: Vec<putiacnc_core::model::LoopData>) -> ProjectFile {
+fn sketch_job(loops: Vec<patiocnc_core::model::LoopData>) -> ProjectFile {
     let mut f = pen_project();
     f.data.loops = loops;
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Draw);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Draw);
     f
 }
 
 #[test]
 fn a_centre_line_trace_is_drawn_by_the_pen_one_line_per_stroke() {
-    use putiacnc_core::bitmap::Mode;
+    use patiocnc_core::bitmap::Mode;
     let c = sketch(Mode::Centerline);
     let o = sketch(Mode::Outline);
     // the thick circle is one closed line, not the two edges an outline trace makes
@@ -917,7 +917,7 @@ fn a_centre_line_trace_is_drawn_by_the_pen_one_line_per_stroke() {
 
 #[test]
 fn centre_lines_have_no_stray_stubs_and_the_pen_lifts_few_times() {
-    use putiacnc_core::bitmap::Mode;
+    use patiocnc_core::bitmap::Mode;
     let c = sketch(Mode::Centerline);
     let n = c.loops.len();
     assert!(

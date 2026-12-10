@@ -8,12 +8,12 @@ Companion to [`docs/testing.md`](../testing.md) and [`.github/ci/README.md`](../
 
 The authoritative workflow (one-time setup, focused loop, full gate, optional benchmarks, adding a test, worktrees) is
 "The agent loop" in [`AGENTS.md`](../../AGENTS.md); this section only summarises it. Run focused tests matching the subsystem
-you touched, from the repository root (see `AGENTS.md` for why not `-p putiacnc-core`, and the expected times):
+you touched, from the repository root (see `AGENTS.md` for why not `-p patiocnc-core`, and the expected times):
 
 ```bash
 cargo test --locked --lib <filter>
 cargo test --locked --test integration <suite>::
-cargo test --locked -p putiacnc-gui <filter>
+cargo test --locked -p patiocnc-gui <filter>
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
@@ -41,7 +41,7 @@ A new file in `tests/` must be registered in `tests/main.rs` (see "Adding a test
 
 For GUI changes, also build `putiacnc` and verify screenshots with `scripts/shot.sh` (or `scripts/shot-sweep.py` when layout across multiple panels/dialogs is affected) and inspect the PNG outputs visually.
 
-For CAM/CLI changes, run `putia-gcode` on representative real projects (`tests/data/outside_holes.project.json`, `tests/data/two_ops_toolchange.project.json`, `tests/data/tx35_two_tools.project.json`) and check exit status, `note:` output, and generated G-code.
+For CAM/CLI changes, run `patio-gcode` on representative real projects (`tests/data/outside_holes.project.json`, `tests/data/two_ops_toolchange.project.json`, `tests/data/tx35_two_tools.project.json`) and check exit status, `note:` output, and generated G-code.
 
 ## 2. Golden and immutable reference policy
 
@@ -75,7 +75,7 @@ Environment/flag controls:
 
 ### Existing targeted timing harnesses
 
-- **3D & 2D GUI frame times:** `cargo test --locked --release -p putiacnc-gui perf:: -- --nocapture` (add `--ignored` for the large-scale sweep).
+- **3D & 2D GUI frame times:** `cargo test --locked --release -p patiocnc-gui perf:: -- --nocapture` (add `--ignored` for the large-scale sweep).
 - **Single-case generation/clone timing:** `cargo run --locked --release --example gen_time` (or `BUSY=60` for the ~1M-move circle pocket).
 
 ### Measurement and regression rules

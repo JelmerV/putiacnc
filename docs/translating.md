@@ -21,7 +21,7 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
 
 1. Make the file, with every text empty:
    ```sh
-   cargo run -p putiacnc-core --bin putia-i18n -- sync de
+   cargo run -p patiocnc-core --bin patio-i18n -- sync de
    ```
    This writes `locales/de.json`.
 2. Add the language to the list in `src/i18n.rs`, with its code and its name in that language:
@@ -32,12 +32,12 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
 3. Translate. Either edit `locales/de.json` directly, or use a spreadsheet (next section).
 4. Check it:
    ```sh
-   cargo run -p putiacnc-core --bin putia-i18n -- check de
-   cargo test -p putiacnc-core --test i18n
+   cargo run -p patiocnc-core --bin patio-i18n -- check de
+   cargo test -p patiocnc-core --test i18n
    ```
 5. Look at it in the app:
    ```sh
-   PUTIACNC_LANG=de cargo run -p putiacnc-gui
+   PUTIACNC_LANG=de cargo run -p patiocnc-gui
    ```
 6. Open a pull request with `locales/de.json` and the line in `src/i18n.rs`.
 
@@ -46,14 +46,14 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
 For a whole language, a table is easier to read than the JSON file.
 
 ```sh
-cargo run -p putiacnc-core --bin putia-i18n -- review de de-review.csv
+cargo run -p patiocnc-core --bin patio-i18n -- review de de-review.csv
 ```
 
 This writes a CSV file with the columns Where (the source file the text is in), English, English (for one), Translation, Correction and Note. Open it in any spreadsheet program, type in the Correction column only where you want a change, save it as CSV again, and put the corrections back:
 
 ```sh
-cargo run -p putiacnc-core --bin putia-i18n -- apply de de-review.csv
-cargo run -p putiacnc-core --bin putia-i18n -- check de
+cargo run -p patiocnc-core --bin patio-i18n -- apply de de-review.csv
+cargo run -p patiocnc-core --bin patio-i18n -- check de
 ```
 
 ## Rules for a translation
@@ -82,8 +82,8 @@ translation is confirmed is taken out of the file. `locales/it-review.csv` lists
 After any change to the texts in the code, run:
 
 ```sh
-cargo run -p putiacnc-core --bin putia-i18n -- extract
-cargo run -p putiacnc-core --bin putia-i18n -- sync it
+cargo run -p patiocnc-core --bin patio-i18n -- extract
+cargo run -p patiocnc-core --bin patio-i18n -- sync it
 ```
 
 `extract` writes `locales/template.json` anew. `sync` keeps what is translated, adds the new texts empty and drops the ones no longer in the code. A changed English text is a new text: its old translation is dropped and it is shown in English until someone translates it. The test `tests/i18n.rs` fails when the template is out of date, when a translation has texts the code no longer has, or when braces or count forms are wrong.

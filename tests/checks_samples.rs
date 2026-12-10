@@ -1,6 +1,6 @@
 //! Runs the checks over project files named in PUTIA_SAMPLES (colon-separated) and prints what they find.
 //! `PUTIA_SAMPLES=a.json:b.json cargo test --test integration checks_samples:: -- --ignored --nocapture`
-use putiacnc_core::{checks, generate, load_project, Units};
+use patiocnc_core::{checks, generate, load_project, Units};
 
 #[test]
 #[ignore]

@@ -1,5 +1,5 @@
 //! Times V-carve generation on a big text sign (a profiling aid, not a test).
-use putiacnc_core::{generate, shapes, text, Units};
+use patiocnc_core::{generate, shapes, text, Units};
 fn main() {
     let font =
         std::fs::read("/usr/share/texmf/fonts/opentype/public/tex-gyre/texgyreheros-bold.otf")
@@ -25,7 +25,7 @@ fn main() {
         v.dia = 40.0;
         d.tools.push(v);
         let mut p = shapes::default_op_params("v90");
-        p.kind = putiacnc_core::opkind::OpKind::VCarve;
+        p.kind = patiocnc_core::opkind::OpKind::VCarve;
         p.depth = depth;
         p.flat = flat;
         if flat.is_some() {
@@ -35,7 +35,7 @@ fn main() {
                 .find(|t| t.shape == "flat" && t.dia < 3.5)
                 .map(|t| t.id.clone());
         }
-        d.ops.push(putiacnc_core::model::Operation {
+        d.ops.push(patiocnc_core::model::Operation {
             name: String::new(),
             id: 1,
             p,
@@ -55,7 +55,7 @@ fn main() {
         let t0 = std::time::Instant::now();
         let out = generate(&d, Units::Metric).unwrap();
         let t1 = std::time::Instant::now();
-        let mut sim = putiacnc_core::sim::Sim::new(&d, 800_000);
+        let mut sim = patiocnc_core::sim::Sim::new(&d, 800_000);
         sim.advance(&out.moves, out.moves.len());
         let sim_s = t1.elapsed().as_secs_f64();
         let sum: f64 = sim.z.iter().map(|v| *v as f64).sum();

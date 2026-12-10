@@ -1,9 +1,9 @@
 //! Saving keeps every tool an operation references: `tool`, `tool2` (here the V-carve clearing end mill) and `rest` (here the
 //! pocket rest tool). The saved file, read back on its own (no tool library), makes the same program as the project in memory,
-//! in core and through `putia-gcode`.
-use putiacnc_core::model::{Operation, ProjectData, ProjectFile};
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::{generate, load_project, project_for_save, save_project, setup, shapes, Units};
+//! in core and through `patio-gcode`.
+use patiocnc_core::model::{Operation, ProjectData, ProjectFile};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::{generate, load_project, project_for_save, save_project, setup, shapes, Units};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,7 +21,7 @@ fn tool_id(d: &ProjectData, name: &str) -> String {
 /// operation uses.
 fn project() -> ProjectFile {
     let mut f = shapes::blank_project();
-    f.data.machine = Some(putiacnc_core::model::Machine::default());
+    f.data.machine = Some(patiocnc_core::model::Machine::default());
     f.data.tools = setup::starter_tools(Default::default());
     f.data.stock.w = 200.0;
     f.data.stock.h = 100.0;
@@ -60,7 +60,7 @@ fn project() -> ProjectFile {
     f.data
         .loops
         .push(shapes::new_rect([110.0, 10.0], [190.0, 90.0], 0.0, 2));
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     f
 }
 
@@ -129,7 +129,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn cli(input: &Path, out: &Path, cfg: &Path) -> String {
-    let o = Command::new(env!("CARGO_BIN_EXE_putia-gcode"))
+    let o = Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
         .arg(input)
         .arg("-o")
         .arg(out)

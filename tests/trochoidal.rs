@@ -1,6 +1,6 @@
 //! Trochoidal clearing: the pocket is still cleared completely, and the tool never leaves the pocket.
-use putiacnc_core::shapes;
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::shapes;
+use patiocnc_core::{generate, load_project, Units};
 use std::collections::HashMap;
 use std::path::PathBuf;
 

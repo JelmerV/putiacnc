@@ -2,9 +2,9 @@
 //! unit and type. Typing narrows the list (all words must match the name, type or size); Enter takes the first match.
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::tr;
-use putiacnc_core::model::Tool;
-use putiacnc_core::toollib;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::model::Tool;
+use patiocnc_core::toollib;
 
 /// What the user chose in the panel.
 pub enum Picked {
@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn tool(name: &str, shape: &str, dia: f64, sys: &str) -> Tool {
-        let mut t = putiacnc_core::toollib::seed_tools()
+        let mut t = patiocnc_core::toollib::seed_tools()
             .into_iter()
             .next()
             .unwrap();

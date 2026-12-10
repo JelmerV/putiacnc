@@ -6807,7 +6807,7 @@ GNU General Public License v3.0 or later
 --------------------------------------------------------------------------------
 
 Used by:
-  - putiacnc-core 0.8.0
+  - patiocnc-core 0.8.0
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
@@ -7490,7 +7490,7 @@ GNU General Public License v3.0 or later
 --------------------------------------------------------------------------------
 
 Used by:
-  - putiacnc-gui 0.8.0
+  - patiocnc-gui 0.8.0
 
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007

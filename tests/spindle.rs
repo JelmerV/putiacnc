@@ -1,13 +1,13 @@
 //! Spindle waits, tool changes and the header: what the program says before and between the cuts.
-use putiacnc_core::model::{CustomFeeds, ProjectFile};
-use putiacnc_core::{generate, load_project, summary, verify, Units};
+use patiocnc_core::model::{CustomFeeds, ProjectFile};
+use patiocnc_core::{generate, load_project, summary, verify, Units};
 
 fn project(name: &str) -> ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/data/{name}.project.json"));
     load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
 }
-fn with_wait(name: &str, s: Option<f64>) -> putiacnc_core::Output {
+fn with_wait(name: &str, s: Option<f64>) -> patiocnc_core::Output {
     let mut p = project(name);
     let mut m = p.data.machine.clone().unwrap_or_default();
     m.spin_up = s;
@@ -132,7 +132,7 @@ fn every_program_ends_at_safe_z_over_x0_y0() {
 
 #[test]
 fn grblhal_and_fluidnc_write_what_grbl_writes_under_their_own_name() {
-    use putiacnc_core::{generate, load_project, Units};
+    use patiocnc_core::{generate, load_project, Units};
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/data/two_ops_toolchange.project.json");
     let mut d = load_project(&std::fs::read_to_string(path).unwrap())
@@ -140,8 +140,8 @@ fn grblhal_and_fluidnc_write_what_grbl_writes_under_their_own_name() {
         .data;
     let grbl = generate(&d, Units::Metric).unwrap().lines;
     for (post, name) in [
-        (putiacnc_core::post::Dialect::GrblHal, "grblHAL"),
-        (putiacnc_core::post::Dialect::FluidNc, "FluidNC"),
+        (patiocnc_core::post::Dialect::GrblHal, "grblHAL"),
+        (patiocnc_core::post::Dialect::FluidNc, "FluidNC"),
     ] {
         d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
         let l = generate(&d, Units::Metric).unwrap().lines;

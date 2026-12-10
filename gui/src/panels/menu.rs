@@ -1,7 +1,7 @@
 //! The menu bar. Every row is an action of the action list (`app::actions`), apart from the list of recent projects.
 use super::*;
 use crate::app::actions::ActionId as A;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// Roomier, rounded menu buttons like a GNOME header bar (`menu::bar` sets tight defaults).
 pub fn menu_style(ui: &mut Ui) {

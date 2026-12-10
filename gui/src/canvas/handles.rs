@@ -1,6 +1,6 @@
 //! Resize and rotate handles of the selection, and the selection bar.
 use super::*;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
 /// While a corner is being dragged it shows the angle turned so far.
@@ -251,7 +251,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut info = app.sel_info();
     if info.valid_sel_count != app.doc.selection().len() {
         // every id that still exists stays: shapes, placed instances and the features of Parts
-        let live: std::collections::HashSet<u64> = putiacnc_core::ids::all_ids(app.doc.data())
+        let live: std::collections::HashSet<u64> = patiocnc_core::ids::all_ids(app.doc.data())
             .into_iter()
             .collect();
         app.doc.sel_mut().retain(|id| live.contains(id));
@@ -268,7 +268,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
     let (zx, zy) = d.stock.work_zero_xy();
     let anchor = app.canvas.selection_anchor;
-    let point = putiacnc_core::selection::anchor_position(b, anchor);
+    let point = patiocnc_core::selection::anchor_position(b, anchor);
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut geom = false;
     let mut navigate = None;
@@ -327,12 +327,12 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         let sel = app.doc.selection().clone();
         app.edit_continuous(None, |d| {
             if geom {
-                let mut refs: Vec<&mut putiacnc_core::model::LoopData> =
+                let mut refs: Vec<&mut patiocnc_core::model::LoopData> =
                     d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
                 shapes::fit_to_bbox(
                     &mut refs,
                     b,
-                    putiacnc_core::selection::bbox_from_anchor(
+                    patiocnc_core::selection::bbox_from_anchor(
                         [x + zx, y + zy],
                         [w.max(0.01), h.max(0.01)],
                         anchor,
@@ -340,7 +340,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 );
             }
             if let Some((unit, name)) = &new_name {
-                putiacnc_core::objects::set_name(d, unit, name);
+                patiocnc_core::objects::set_name(d, unit, name);
             }
             if let Some(a) = action {
                 crate::usedby::apply(d, &sel, a);
@@ -762,8 +762,8 @@ mod aspect_field_tests {
             }
             let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
             assert_eq!(
-                putiacnc_core::selection::anchor_position(b, anchor),
-                putiacnc_core::selection::anchor_position([10.0, 20.0, 50.0, 40.0], anchor)
+                patiocnc_core::selection::anchor_position(b, anchor),
+                patiocnc_core::selection::anchor_position([10.0, 20.0, 50.0, 40.0], anchor)
             );
             assert!(
                 (b[2] - b[0]) > 40.0,

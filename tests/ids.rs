@@ -3,11 +3,11 @@
 //! - loading JSON with reserved or duplicate ids (`0`, `EXPANDED_ID`, `u64::MAX`, duplicates, `sid >= EXPANDED_ID`) normalizes cleanly;
 //! - every sample project and every file in `examples/projects/` round-trips preserving exact shape ids;
 //! - `tests/data/old_tab_anchors.project.json` drops its legacy index-anchored tabs on load, reports them via `machines::old_tab_note`,
-//!   and `putia-gcode` prints the `note:` line and exits 0.
+//!   and `patio-gcode` prints the `note:` line and exits 0.
 
-use putiacnc_core::ids::{self, EXPANDED_ID};
-use putiacnc_core::model::{GridArray, LoopData, ProjectData, ProjectFile};
-use putiacnc_core::{arrays, load_project, machines, sample, save_project, shapes};
+use patiocnc_core::ids::{self, EXPANDED_ID};
+use patiocnc_core::model::{GridArray, LoopData, ProjectData, ProjectFile};
+use patiocnc_core::{arrays, load_project, machines, sample, save_project, shapes};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::process::Command;
@@ -134,7 +134,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     shapes::add_operation(
                         &mut d,
                         &BTreeSet::from([id]),
-                        putiacnc_core::opkind::OpKind::Outside,
+                        patiocnc_core::opkind::OpKind::Outside,
                     );
                     if let Some(op) = d.ops.last_mut() {
                         op.p.tabs = true;
@@ -189,7 +189,7 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 }
                 // Expand live arrays and verify expanded ids are in the reserved range while project stays clean
                 _ => {
-                    let exp = putiacnc_core::expand::cutting(&d);
+                    let exp = patiocnc_core::expand::cutting(&d);
                     for l in &exp.loops[d.loops.len()..] {
                         assert!(
                             l.id >= EXPANDED_ID,
@@ -317,11 +317,11 @@ fn old_tab_anchors_fixture_falls_back_to_even_tabs_reports_note_and_cli_exits_ze
         "legacy index-anchored tabs cannot be kept: evenly spaced tabs hold the part instead"
     );
 
-    let bin = env!("CARGO_BIN_EXE_putia-gcode");
+    let bin = env!("CARGO_BIN_EXE_patio-gcode");
     let out = Command::new(bin).arg(&path).output().unwrap();
     assert!(
         out.status.success(),
-        "putia-gcode failed ({:?}): {}",
+        "patio-gcode failed ({:?}): {}",
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );

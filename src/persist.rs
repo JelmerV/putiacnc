@@ -1,4 +1,4 @@
-//! Atomic file writes: every file written by PutiaCNC or `putia-gcode` is staged in a temporary
+//! Atomic file writes: every file written by PutiaCNC or `patio-gcode` is staged in a temporary
 //! file in the same folder, flushed and synced to disk, and renamed over the target. A failed or
 //! interrupted write leaves the previous file intact and cleans up its temporary file.
 use std::fs::{self, File, OpenOptions};

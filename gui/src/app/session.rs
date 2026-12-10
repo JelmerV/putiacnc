@@ -93,11 +93,11 @@ impl App {
     }
 
     /// "Sample projects": a new project made to fit the machine and tools in use (a name plate, or a finger-joint box).
-    pub fn load_sample(&mut self, kind: putiacnc_core::sample::Kind) {
+    pub fn load_sample(&mut self, kind: patiocnc_core::sample::Kind) {
         self.new_project();
         let inches = self.ui.disp_in;
         let mut f = self.doc.file().clone();
-        match putiacnc_core::sample::fill_kind(&mut f.data, inches, kind) {
+        match patiocnc_core::sample::fill_kind(&mut f.data, inches, kind) {
             Ok(()) => {
                 f.name = kind.title().into();
                 // the sample is a new project: a new document, which counts as changed (it has never been saved)
@@ -154,7 +154,7 @@ impl App {
 
     pub(crate) fn apply_settings(&mut self, p: crate::prefs::Settings) {
         self.ui.updater.auto = p.update_check;
-        putiacnc_core::i18n::set_language(
+        patiocnc_core::i18n::set_language(
             self.scenes
                 .lang
                 .as_deref()
@@ -252,7 +252,7 @@ impl App {
             *self.tool_speed_slot() = i;
         }
         if let Some(v) = &p.export_split {
-            self.ui.export_split = putiacnc_core::split::Split::from_id(v);
+            self.ui.export_split = patiocnc_core::split::Split::from_id(v);
         }
         crate::colorpick::set_custom(&p.custom_colors);
         self.ui.prefs_saved = p.clone();

@@ -10,7 +10,7 @@
 //!   COUNT=500 SEED=1 cargo test --release fuzz -- --ignored --nocapture
 use crate::app::*;
 use eframe::egui;
-use putiacnc_core::{history::Kind, model::LoopData, shapes};
+use patiocnc_core::{history::Kind, model::LoopData, shapes};
 
 struct Rng(u64);
 impl Rng {
@@ -73,7 +73,7 @@ fn broken(a: &App) -> Vec<String> {
     let total = d.loops.len()
         + d.parts.iter().map(|p| 1 + p.loops.len()).sum::<usize>()
         + d.instances.len();
-    if putiacnc_core::ids::all_ids(d).len() != total {
+    if patiocnc_core::ids::all_ids(d).len() != total {
         bad.push(format!(
             "ids repeat across shapes, parts and instances ({total} things)"
         ));
@@ -105,12 +105,12 @@ fn broken(a: &App) -> Vec<String> {
             p.id
         ));
     }
-    if d.sid >= putiacnc_core::ids::EXPANDED_ID {
+    if d.sid >= patiocnc_core::ids::EXPANDED_ID {
         bad.push(format!("sid {} reached EXPANDED_ID", d.sid));
     }
     let mut seen_sids = std::collections::HashSet::with_capacity(n);
     for (i, l) in d.loops.iter().enumerate() {
-        if l.id == 0 || l.id >= putiacnc_core::ids::EXPANDED_ID {
+        if l.id == 0 || l.id >= patiocnc_core::ids::EXPANDED_ID {
             bad.push(format!("shape {i} has reserved id {}", l.id));
         } else if !seen_sids.insert(l.id) {
             bad.push(format!("shape id {} repeats at {i}", l.id));
@@ -199,7 +199,7 @@ pub(crate) fn settle(a: &mut App) -> Result<(), String> {
         );
         if let (Some(dir), Ok(j)) = (
             std::env::var_os("FUZZ_DUMP"),
-            putiacnc_core::save_project(a.doc.file()),
+            patiocnc_core::save_project(a.doc.file()),
         ) {
             let _ = std::fs::write(
                 std::path::Path::new(&dir).join(format!("slow-{}.json", t0.elapsed().as_secs())),
@@ -362,7 +362,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 "ungroup"
             }
             13 | 14 => {
-                let kinds: Vec<putiacnc_core::opkind::OpKind> = putiacnc_core::opkind::OpKind::ALL
+                let kinds: Vec<patiocnc_core::opkind::OpKind> = patiocnc_core::opkind::OpKind::ALL
                     .into_iter()
                     .filter(|k| !k.cuts_model())
                     .collect(); // not the 3D relief: it needs a model
@@ -525,7 +525,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 "break into shapes"
             }
             _ => {
-                a.ui.step = putiacnc_core::workflow::STEPS[r.below(3)];
+                a.ui.step = patiocnc_core::workflow::STEPS[r.below(3)];
                 a.ui.export_tab =
                     [ExportTab::Export, ExportTab::Gcode, ExportTab::Notes][r.below(3)];
                 a.ui.ops_split = r.below(2) == 0;
@@ -650,7 +650,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
 }
 
 /// The project as JSON without its view fields.
-fn content_json(d: &putiacnc_core::ProjectData) -> String {
+fn content_json(d: &patiocnc_core::ProjectData) -> String {
     let mut d = d.clone();
     d.act = 0;
     d.hidden_ops.clear();

@@ -4,9 +4,9 @@
 //! `cargo run --release --example gen_time [arcs]`: the sample-shaped-relief golden case (GRBL, metric, the fixed golden machine).
 //! `BUSY=60` instead: the pocket of 60 circles of gui/src/perf.rs (about a million moves). `N=` runs (default 7). Prints the
 //! time of each run, of cloning the output and of joining its text, then the minimum, median and maximum.
-use putiacnc_core::model::Machine;
-use putiacnc_core::sample::{fill_kind, Kind};
-use putiacnc_core::{generate, shapes, Units};
+use patiocnc_core::model::Machine;
+use patiocnc_core::sample::{fill_kind, Kind};
+use patiocnc_core::{generate, shapes, Units};
 use std::time::Instant;
 
 fn main() {
@@ -45,9 +45,9 @@ fn main() {
         d.tools[0].pd = 0.5;
         let tool = d.tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p.kind = patiocnc_core::opkind::OpKind::Pocket;
         p.depth = 6.0;
-        d.ops.push(putiacnc_core::model::Operation {
+        d.ops.push(patiocnc_core::model::Operation {
             name: String::new(),
             id: 1,
             p,
@@ -71,7 +71,7 @@ fn main() {
             .as_mut()
             .unwrap()
             .post_props
-            .insert("arcs".into(), putiacnc_core::post::PropValue::Bool(true));
+            .insert("arcs".into(), patiocnc_core::post::PropValue::Bool(true));
     }
     let n: usize = std::env::var("N")
         .ok()

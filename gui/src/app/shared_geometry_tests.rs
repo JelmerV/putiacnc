@@ -10,7 +10,7 @@ impl Rig {
     fn new() -> Self {
         let mut app = App::new(None);
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),

@@ -2,8 +2,8 @@
 use crate::app::{Action, App};
 use crate::jobs::{Job, Poll};
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::{load_project, model::ProjectFile, save_project};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::{load_project, model::ProjectFile, save_project};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -265,7 +265,7 @@ impl State {
                 }
                 let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
                 serde_json::from_slice::<Snapshot>(&bytes).map_err(|e| e.to_string())?;
-                putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
+                patiocnc_core::persist::write_atomic_checked(&destination, &bytes, || {
                     *guard.lock().unwrap_or_else(|e| e.into_inner()) == token
                 })
                 .map_err(|e| e.to_string())?;
@@ -398,7 +398,7 @@ mod tests {
         let original = directory.join("job.putia");
         fs::write(&original, "saved original").unwrap();
         let mut a = State::start(Some(directory.clone()), &ctx);
-        let mut project = putiacnc_core::shapes::blank_project();
+        let mut project = patiocnc_core::shapes::blank_project();
         project.name = "Unsaved design".into();
         a.queue(&ctx, &project, original.to_str().unwrap());
         finish(&mut a);
@@ -427,7 +427,7 @@ mod tests {
         let mut s = State::start(Some(directory.clone()), &ctx);
         assert_eq!(s.status(false, "example.putia", true), "Saved");
         assert!(s.status(true, "", true).contains("pending"));
-        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        s.queue(&ctx, &patiocnc_core::shapes::blank_project(), "");
         finish(&mut s);
         assert!(s.status(true, "", true).contains("Recovery copy"));
         assert!(s.status(true, "", false).contains("off"));
@@ -441,7 +441,7 @@ mod tests {
         let ctx = egui::Context::default();
         let directory = temp();
         let mut source = State::start(Some(directory.clone()), &ctx);
-        let mut project = putiacnc_core::shapes::blank_project();
+        let mut project = patiocnc_core::shapes::blank_project();
         project.name = "Recovered copy".into();
         source.queue(&ctx, &project, "/never-overwrite.putia");
         finish(&mut source);
@@ -471,7 +471,7 @@ mod tests {
         let ctx = egui::Context::default();
         let directory = temp();
         let mut s = State::start(Some(directory.clone()), &ctx);
-        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        s.queue(&ctx, &patiocnc_core::shapes::blank_project(), "");
         s.clear();
         std::thread::sleep(Duration::from_millis(100));
         assert!(

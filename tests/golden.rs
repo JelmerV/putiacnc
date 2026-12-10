@@ -8,7 +8,7 @@
 //! everything else (line count, words, feeds) must still match exactly.
 //!
 //! The `matrix` module below is the larger, byte-exact set in tests/golden/ (see tests/golden/README.md): `UPDATE_GOLDEN=1`.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::fs;
 use std::path::PathBuf;
 
@@ -216,15 +216,15 @@ fn the_first_rapid_starts_from_the_xy_zero() {
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
-    use putiacnc_core::model::{
+    use patiocnc_core::model::{
         CustomFeeds, GridArray, Machine, Operation, PlugPiece, ProjectData, Relief,
     };
-    use putiacnc_core::pieces::{default_piece, file_suffix, generate_parts};
-    use putiacnc_core::post::Dialect;
-    use putiacnc_core::post::PropValue;
-    use putiacnc_core::sample::{fill_kind, Kind};
-    use putiacnc_core::split::{generate_files, groups, Split};
-    use putiacnc_core::{load_project, setup, shapes, Units};
+    use patiocnc_core::pieces::{default_piece, file_suffix, generate_parts};
+    use patiocnc_core::post::Dialect;
+    use patiocnc_core::post::PropValue;
+    use patiocnc_core::sample::{fill_kind, Kind};
+    use patiocnc_core::split::{generate_files, groups, Split};
+    use patiocnc_core::{load_project, setup, shapes, Units};
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -316,7 +316,7 @@ mod matrix {
         if let Some(own) = &d.machine {
             m.tool_table = own.tool_table.clone();
         }
-        putiacnc_core::machines::apply_to_project(&mut d, &m);
+        patiocnc_core::machines::apply_to_project(&mut d, &m);
         if let Some(w) = o.wcs {
             d.job.wcs = w;
         }
@@ -371,13 +371,13 @@ mod matrix {
             units_slug(units),
             if arcs { "arcs" } else { "noarcs" }
         );
-        let notes = |n: &[putiacnc_core::toolpath::Note]| {
+        let notes = |n: &[patiocnc_core::toolpath::Note]| {
             n.iter()
                 .map(|x| format!("{}\n", x.text))
                 .collect::<String>()
         };
         let mut out = vec![];
-        // one file: what `putia-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
+        // one file: what `patio-gcode -o` and File → Export G-code write (the main job, then one file per plug piece)
         let parts = generate_parts(&d, units).unwrap_or_else(|e| panic!("{base}: {e}"));
         for (i, p) in parts.iter().enumerate() {
             let name = format!("{base}{}", file_suffix(&parts, i));
@@ -439,9 +439,9 @@ mod matrix {
 
     // ---------- big files: a digest instead of the text ----------
 
-    /// SHA-256 (the core's, `putiacnc_core::sha256`): only used for the few files over `BIG`.
+    /// SHA-256 (the core's, `patiocnc_core::sha256`): only used for the few files over `BIG`.
     pub(super) fn sha256(data: &[u8]) -> String {
-        putiacnc_core::sha256::hex(data)
+        patiocnc_core::sha256::hex(data)
     }
 
     const CUT: &str = "(... golden digest: middle lines left out ...)";
@@ -1151,23 +1151,23 @@ mod matrix {
     // ---------- the TX-35 package ----------
 
     /// `tests/data/tx35_two_tools.project.json` on the machine of `examples/machines/tx35` (its own post), with the post's
-    /// `stop_spindle_before_tool_change` on (its default) and off: the file exactly as `putia-gcode --machine examples/machines/tx35 -o`
+    /// `stop_spindle_before_tool_change` on (its default) and off: the file exactly as `patio-gcode --machine examples/machines/tx35 -o`
     /// writes it (`Output::program_text`: CRLF after every line), and its notes.
     fn tx35_files() -> Vec<(String, String)> {
         let dir = root().join("examples/machines/tx35");
-        let (m, notes) = putiacnc_core::machines::read_folder(&dir, "examples/machines/tx35")
+        let (m, notes) = patiocnc_core::machines::read_folder(&dir, "examples/machines/tx35")
             .unwrap_or_else(|e| panic!("{e}"));
         assert!(notes.is_empty(), "{notes:?}");
         let mut out = vec![];
         for on in [true, false] {
             let mut m = m.clone();
-            putiacnc_core::machines::set_prop(
+            patiocnc_core::machines::set_prop(
                 &mut m,
                 "stop_spindle_before_tool_change",
                 PropValue::Bool(on),
             );
             let mut d = load("tx35_two_tools");
-            putiacnc_core::machines::apply_to_project(&mut d, &m);
+            patiocnc_core::machines::apply_to_project(&mut d, &m);
             let parts = generate_parts(&d, Units::Metric).unwrap_or_else(|e| panic!("tx35: {e}"));
             assert_eq!(parts.len(), 1);
             let name = format!("tx35-stop-{}", if on { "on" } else { "off" });
@@ -1217,7 +1217,7 @@ mod matrix {
         };
         let op = |id: i64, tool: String, kind: &str| {
             let mut p = shapes::default_op_params(&tool);
-            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+            p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
             p.depth = 1.0;
             p.pass_depth = Some(1.0);
             p.ramp = false;
@@ -1268,7 +1268,7 @@ mod matrix {
                 .unwrap_or_else(|| panic!("no {n}"))
         };
         let mut p = shapes::default_op_params(&by(&d, "6 mm flat end mill"));
-        p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p.kind = patiocnc_core::opkind::OpKind::Pocket;
         p.depth = 4.0;
         p.rest = Some(by(&d, "2 mm flat end mill"));
         d.stock.w = 100.0;
@@ -1334,7 +1334,7 @@ mod matrix {
         shapes::add_operation(
             &mut d,
             &Default::default(),
-            putiacnc_core::opkind::OpKind::Photo,
+            patiocnc_core::opkind::OpKind::Photo,
         )
         .expect("a photo operation");
         d
@@ -1396,7 +1396,7 @@ mod matrix {
             .expect("the 3 mm end mill");
         let op = |id: i64| {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = putiacnc_core::opkind::OpKind::Outside;
+            p.kind = patiocnc_core::opkind::OpKind::Outside;
             p.depth = 1.0;
             p.pass_depth = Some(1.0);
             p.ramp = false;
@@ -1420,10 +1420,10 @@ mod matrix {
         let mut d = blank();
         d.loops
             .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(
-            shapes::add_operation(&mut d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none()
+            shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none()
         );
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
         let piece = PlugPiece {
@@ -1452,7 +1452,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind) in [(1, "outside"), (2, "inside")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+            p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
             p.depth = 3.0;
             p.pass_depth = Some(1.5);
             p.ramp = false;
@@ -1482,7 +1482,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind) in [(1, "outside"), (2, "pocket"), (3, "inside")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+            p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
             p.depth = 3.0;
             p.pass_depth = Some(1.5);
             p.ramp = false;
@@ -1526,14 +1526,14 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p1 = shapes::default_op_params(&t3);
-        p1.kind = putiacnc_core::opkind::OpKind::Outside;
+        p1.kind = patiocnc_core::opkind::OpKind::Outside;
         p1.depth = 6.0;
         p1.d_man = true;
         p1.pass_depth = Some(2.0);
         p1.w_leave = Some(0.3);
         p1.ramp = false;
         let mut p2 = shapes::default_op_params(&t3);
-        p2.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p2.kind = patiocnc_core::opkind::OpKind::Pocket;
         p2.depth = 6.0;
         p2.d_man = true;
         p2.pass_depth = Some(2.0);
@@ -1567,7 +1567,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t6 = tool_id(&d, "6 mm flat end mill");
         let mut p = shapes::default_op_params(&t6);
-        p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p.kind = patiocnc_core::opkind::OpKind::Pocket;
         p.depth = 3.0;
         p.pass_depth = Some(1.5);
         p.adaptive = true;
@@ -1589,7 +1589,7 @@ mod matrix {
     /// Manual tabs on `outside_holes`, placed on the rectangle outline (as `tests/tabs.rs` places them).
     fn manual_tabs(_: Units) -> ProjectData {
         let mut d = load("outside_holes");
-        let anchor = |loops: &[putiacnc_core::model::LoopData], pt: [f64; 2]| {
+        let anchor = |loops: &[patiocnc_core::model::LoopData], pt: [f64; 2]| {
             let li = (0..loops.len())
                 .min_by(|&a, &b| {
                     shapes::dist_to_loop(&loops[a], pt)
@@ -1622,7 +1622,7 @@ mod matrix {
         let t3 = tool_id(&d, "3 mm flat end mill");
         for (id, kind, dir) in [(1, "outside", "climb"), (2, "inside", "conv")] {
             let mut p = shapes::default_op_params(&t3);
-            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+            p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
             p.dir = dir.into();
             p.depth = 2.0;
             p.pass_depth = Some(1.0);
@@ -1652,7 +1652,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = putiacnc_core::opkind::OpKind::Online;
+        p.kind = patiocnc_core::opkind::OpKind::Online;
         p.depth = 3.0;
         p.pass_depth = Some(1.0);
         p.ramp = false;
@@ -1676,7 +1676,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = putiacnc_core::opkind::OpKind::Drill;
+        p.kind = patiocnc_core::opkind::OpKind::Drill;
         p.depth = 6.0;
         p.pass_depth = Some(2.0);
         d.ops.push(Operation {
@@ -1715,7 +1715,7 @@ mod matrix {
         d.tools.push(v);
         let flat_id = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params("v90");
-        p.kind = putiacnc_core::opkind::OpKind::VCarve;
+        p.kind = patiocnc_core::opkind::OpKind::VCarve;
         p.depth = 5.0;
         p.flat = Some(2.0);
         p.tool2 = Some(flat_id);
@@ -1739,7 +1739,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = putiacnc_core::opkind::OpKind::Outside;
+        p.kind = patiocnc_core::opkind::OpKind::Outside;
         p.depth = 3.0;
         p.pass_depth = Some(1.0);
         p.ramp = false;
@@ -1768,7 +1768,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = putiacnc_core::opkind::OpKind::Outside;
+        p.kind = patiocnc_core::opkind::OpKind::Outside;
         p.depth = 3.0;
         p.pass_depth = Some(1.0);
         p.ramp = false;
@@ -1814,7 +1814,7 @@ mod matrix {
         let t6 = tool_id(&d, "6 mm flat end mill");
         for (id, kind) in [(1, "pocket"), (2, "inside")] {
             let mut p = shapes::default_op_params(&t6);
-            p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+            p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
             p.depth = 4.0;
             p.pass_depth = Some(2.0);
             p.ramp = false;
@@ -1858,7 +1858,7 @@ mod matrix {
         d.stock.t = 6.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut p = shapes::default_op_params(&t3);
-        p.kind = putiacnc_core::opkind::OpKind::Outside;
+        p.kind = patiocnc_core::opkind::OpKind::Outside;
         p.depth = 1.0;
         p.pass_depth = Some(1.0);
         p.ramp = false;
@@ -1893,7 +1893,7 @@ mod matrix {
         d.stock.t = 12.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut prof = shapes::default_op_params(&t3);
-        prof.kind = putiacnc_core::opkind::OpKind::Outside;
+        prof.kind = patiocnc_core::opkind::OpKind::Outside;
         prof.depth = 3.0;
         prof.pass_depth = Some(1.5);
         prof.ramp = false;
@@ -1902,7 +1902,7 @@ mod matrix {
         prof.tab_w = Some(5.0);
         prof.tab_h = Some(2.0);
         let mut pocket = shapes::default_op_params(&t3);
-        pocket.kind = putiacnc_core::opkind::OpKind::Pocket;
+        pocket.kind = patiocnc_core::opkind::OpKind::Pocket;
         pocket.depth = 2.0;
         pocket.pass_depth = Some(2.0);
         pocket.ramp = false;
@@ -1920,7 +1920,7 @@ mod matrix {
         r.add_operation(2);
         r.start = Some(0.1);
         d.loops.push(r);
-        putiacnc_core::arrays::create(
+        patiocnc_core::arrays::create(
             &mut d,
             &[0],
             GridArray {
@@ -1947,12 +1947,12 @@ mod matrix {
         d.stock.t = 6.0;
         let t3 = tool_id(&d, "3 mm flat end mill");
         let mut prof = shapes::default_op_params(&t3);
-        prof.kind = putiacnc_core::opkind::OpKind::Outside;
+        prof.kind = patiocnc_core::opkind::OpKind::Outside;
         prof.depth = 2.0;
         prof.pass_depth = Some(2.0);
         prof.ramp = false;
         let mut pocket = shapes::default_op_params(&t3);
-        pocket.kind = putiacnc_core::opkind::OpKind::Pocket;
+        pocket.kind = patiocnc_core::opkind::OpKind::Pocket;
         pocket.depth = 1.0;
         pocket.pass_depth = Some(1.0);
         pocket.ramp = false;
@@ -1969,7 +1969,7 @@ mod matrix {
             id: 2,
             p: pocket,
         });
-        d.layers.push(putiacnc_core::model::Layer {
+        d.layers.push(patiocnc_core::model::Layer {
             id: 1,
             name: "Cut out".into(),
             color: String::new(),
@@ -1984,7 +1984,7 @@ mod matrix {
             d.loops.push(r);
         }
         d.loops.push(shapes::new_circle([60.0, 55.0], 10.0, 2));
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         d.oid = 2;
         d.act = 1;
         d

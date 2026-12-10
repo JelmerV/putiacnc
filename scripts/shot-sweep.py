@@ -165,7 +165,7 @@ def main():
     a = ap.parse_args()
     binary = a.binary or os.path.join(os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target")), "debug", "putiacnc")
     if not os.access(binary, os.X_OK):
-        sys.exit(f"No program at {binary}. Build it first: cargo build -p putiacnc-gui")
+        sys.exit(f"No program at {binary}. Build it first: cargo build -p patiocnc-gui")
     sizes = FULL_SIZES if a.full else QUICK_SIZES
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]

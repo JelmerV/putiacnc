@@ -1,5 +1,5 @@
 //! The program lifts the tool to safe Z before anything moves sideways, whatever the tool's height was after zeroing.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
 fn first_moves(lines: &[String]) -> (Option<usize>, Option<usize>) {
     let lift = lines.iter().position(|l| l.starts_with("G0 Z"));
@@ -9,7 +9,7 @@ fn first_moves(lines: &[String]) -> (Option<usize>, Option<usize>) {
     (lift, sideways)
 }
 
-fn project(name: &str) -> putiacnc_core::ProjectFile {
+fn project(name: &str) -> patiocnc_core::ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join(format!("tests/data/{name}.project.json"));
     load_project(&std::fs::read_to_string(p).unwrap()).unwrap()
@@ -49,7 +49,7 @@ fn every_program_lifts_before_its_first_sideways_move() {
 fn the_lift_comes_before_the_spindle_starts_and_follows_the_mach_header() {
     let mut f = project("outside_holes");
     f.data.machine.get_or_insert_with(Default::default).post =
-        Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
     let l = generate(&f.data, Units::Metric).unwrap().lines;
     let (lift, spindle) = (
         l.iter().position(|x| x.starts_with("G0 Z")).unwrap(),
