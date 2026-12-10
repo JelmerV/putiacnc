@@ -1,6 +1,6 @@
 //! One edit per field of `ProjectData`, so the history's two parts stay exhaustive: a new field does not compile until it is
 //! given a place here, and the drawing/rest fields make one undo step that restores them while the view fields (`act`,
-//! `hidden_ops`, `sid`) make none and are left alone by undo and redo.
+//! `hidden_ops`) and the id counters (`sid`, `oid`) make none and are left alone by undo and redo.
 use putiacnc_core::backdrop::Backdrop;
 use putiacnc_core::document::{Changed, Document};
 use putiacnc_core::history::{self, Kind, Scope};
@@ -11,6 +11,8 @@ fn project() -> ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops.clear();
     d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
+    // a second layer, so the active layer can be set to one that exists (`repair_refs` resets one that does not)
+    d.add_layer("Engrave");
     d
 }
 
@@ -75,7 +77,6 @@ fn one_field_edits() -> Vec<FieldEdit> {
         ("tools", Kind::Project, |d| d.tools[0].dia += 1.0),
         ("clamps", Kind::Project, |d| d.clamps.push(Clamp { x: 0.0, y: 0.0, w: 10.0, h: 10.0, height: 20.0 })),
         ("notes", Kind::Project, |d| d.notes = "Use the 6 mm cutter".into()),
-        ("oid", Kind::Project, |d| d.oid = 9),
     ]
 }
 
@@ -83,8 +84,8 @@ type ViewEdit = (&'static str, fn(&mut ProjectData));
 
 /// The view fields: changing one is not an undo step and undo leaves it as it is.
 fn view_edits() -> Vec<ViewEdit> {
-    // `sid` is the shape-id counter: it only ever grows, so undo never lowers it and it is not part of either scope.
-    vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1)]
+    // `sid` and `oid` are the id counters: they only ever grow, so undo never lowers them and they are not part of either scope.
+    vec![("act", |d| d.act = 7), ("hidden_ops", |d| d.hidden_ops = vec![1]), ("sid", |d| d.sid += 1), ("oid", |d| d.oid += 1)]
 }
 
 /// A document over `project()` with an operation of id 7, so the view fields can name a live operation (an edit's
@@ -101,8 +102,8 @@ fn doc() -> Document {
 #[test]
 fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_part() {
     let covered: Vec<&str> = one_field_edits().iter().map(|(n, _, _)| *n).collect();
-    assert_eq!(covered.len(), 17, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief, stock, job, machine, ops, tools, clamps, notes, oid");
-    assert_eq!(view_edits().len(), 3, "and one per view field: act, hidden_ops, sid");
+    assert_eq!(covered.len(), 16, "one edit per compared field: loops, groups, layers, active_layer, arrays, parts, instances, backdrop, relief, stock, job, machine, ops, tools, clamps, notes");
+    assert_eq!(view_edits().len(), 4, "and one per view field or id counter: act, hidden_ops, sid, oid");
 
     for (name, kind, edit) in one_field_edits() {
         let mut d = doc();
@@ -119,7 +120,7 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
         let s = if kind == Kind::Drawing { Scope::Drawing } else { Scope::All };
         assert!(d.undo(s).is_some(), "{name}: undone");
         // the shape-id counter is never lowered, so the new shape's id stays counted
-        let before = ProjectData { sid: d.data().sid, ..before.clone() };
+        let before = ProjectData { sid: d.data().sid, oid: d.data().oid, ..before.clone() };
         assert_eq!(d.data(), &before, "{name}: the drawing/rest field is put back");
         assert_eq!(d.history().redo[0].kind, Some(kind), "{name}: the redo entry carries the same part");
         assert!(d.redo(s).is_some(), "{name}: redone");
@@ -127,12 +128,13 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
     }
 }
 
-/// A view field set the way the app sets it: `act` and `hidden_ops` through their view methods, `sid` by an edit that only
-/// hands out an id.
+/// A view field set the way the app sets it: `act` and `hidden_ops` through their view methods, `sid` and `oid` by an edit
+/// that only hands out an id.
 fn set_view(d: &mut Document, name: &str) {
     match name {
         "act" => d.set_active_op(7),
         "hidden_ops" => d.set_hidden_ops(vec![7]),
+        "oid" => { d.edit(None, |p| p.oid += 1); }
         _ => { d.edit(None, |p| p.sid += 1); }
     }
 }
@@ -151,13 +153,13 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         let mut d = doc();
         set_view(&mut d, name);
         d.edit(None, |p| p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0)));
-        let view = (d.data().act, d.data().hidden_ops.clone(), d.data().sid);
+        let view = (d.data().act, d.data().hidden_ops.clone(), d.data().sid, d.data().oid);
         assert_eq!(d.history().undo.len(), 1, "{name}: only the drawing field is a step");
         assert!(d.undo(Scope::All).is_some());
-        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid), view, "{name}: undo does not touch a view field");
+        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid, d.data().oid), view, "{name}: undo does not touch a view field");
         assert_eq!(d.data().loops.len(), 1, "{name}: the drawing change goes back");
         assert!(d.redo(Scope::All).is_some());
-        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid), view, "{name}: redo does not touch it either");
+        assert_eq!((d.data().act, d.data().hidden_ops.clone(), d.data().sid, d.data().oid), view, "{name}: redo does not touch it either");
         assert_eq!(d.data().loops.len(), 2);
     }
 }
@@ -177,6 +179,7 @@ fn restore_puts_back_exactly_the_fields_of_its_part() {
         // The view fields are never restored: they stay as `cur` has them. `sid` is not restored either, but it only ever
         // grows: restoring never lowers the shape-id counter.
         want.sid = want.sid.max(snap.sid);
+        want.oid = want.oid.max(snap.oid);
         let mut got = cur.clone();
         history::restore(&mut got, snap.clone(), kind);
         assert_eq!(got, want, "{kind:?}");
@@ -187,4 +190,8 @@ fn restore_puts_back_exactly_the_fields_of_its_part() {
     got.sid = snap.sid + 3;
     history::restore(&mut got, snap.clone(), Kind::Both);
     assert_eq!(got.sid, snap.sid + 3, "restore never lowers the shape-id counter");
+    let mut got = cur.clone();
+    got.oid = snap.oid + 3;
+    history::restore(&mut got, snap.clone(), Kind::Both);
+    assert_eq!(got.oid, snap.oid + 3, "restore never lowers the operation-id counter");
 }

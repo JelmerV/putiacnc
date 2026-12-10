@@ -447,13 +447,18 @@ fn undo_labels_travel_and_a_mixed_drawing_undo_reports_its_label() {
     });
     d.edit(Some("Width"), |p| p.stock.w += 1.0);
     let h = d.history();
-    assert_eq!(
-        h.next_label(d.data(), Scope::Drawing, true).as_deref(),
-        Some("Mixed")
-    );
+    // the drawing scope refuses the mixed step under the later width step (phase-0 baseline F3), so it names no step
+    assert_eq!(h.next_label(d.data(), Scope::Drawing, true), None);
     assert_eq!(
         h.next_label(d.data(), Scope::All, true).as_deref(),
         Some("Width")
+    );
+    d.undo(Scope::All).unwrap();
+    assert_eq!(
+        d.history()
+            .next_label(d.data(), Scope::Drawing, true)
+            .as_deref(),
+        Some("Mixed")
     );
     d.undo(Scope::Drawing).unwrap();
     assert_eq!(
@@ -493,20 +498,21 @@ fn every_edit_runs_the_load_fix_ups() {
 fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_handed_out_again() {
     let mut d = doc();
     let sel: BTreeSet<u64> = [1].into_iter().collect();
-    let (first, _) = d.edit(Some("add"), |p| {
+    let new_op = |d: &Document| d.data().ops.last().map(|o| o.id);
+    d.edit(Some("add"), |p| {
         shapes::add_operation(p, &sel, putiacnc_core::opkind::OpKind::Pocket)
     });
-    let first = first.expect("an operation is added");
-    assert_eq!(d.data().oid, 2);
+    let first = new_op(&d);
+    assert_eq!((first, d.data().oid), (Some(2), 2));
     d.undo(Scope::All);
     // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
     assert_eq!(d.data().oid, 2);
-    let (second, _) = d.edit(Some("add"), |p| {
+    d.edit(Some("add"), |p| {
         shapes::add_operation(p, &sel, putiacnc_core::opkind::OpKind::Drill)
     });
-    assert_ne!(
-        second.expect("an operation is added"),
-        first,
+    assert_eq!(
+        new_op(&d),
+        Some(3),
         "an id once handed out is not handed out again"
     );
 }
