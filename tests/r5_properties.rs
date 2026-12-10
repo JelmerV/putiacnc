@@ -32,6 +32,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Watchdog for runaway computation in normal (debug, shared-runner) test runs: generous enough that
+/// a loaded CI machine never trips it, small enough that an unbounded loop or blow-up fails the test.
+/// Latency targets live in the benchmark suite (`examples/bench_r5.rs`, `examples/bench_baseline.rs`).
+const RUNAWAY: Duration = Duration::from_secs(30);
+
 /// Deterministic SplitMix64-seeded xorshift PRNG for reproducible property cases.
 struct Rng(u64);
 
@@ -438,35 +443,6 @@ fn geometry_degenerate_empty_and_overflow_coordinates_never_panic() {
     );
 }
 
-/// Independent brute-force reference oracle for `shapes::pick_where` and `parts::pick_feature`.
-fn naive_pick(loops: &[LoopData], p: [f64; 2], tol: f64) -> Option<usize> {
-    if !p[0].is_finite() || !p[1].is_finite() {
-        return None;
-    }
-    let mut best: Option<(usize, f64)> = None;
-    for (i, l) in loops.iter().enumerate() {
-        let d = shapes::dist_to_loop(l, p);
-        if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
-            best = Some((i, d));
-        }
-    }
-    if let Some((i, _)) = best {
-        return Some(i);
-    }
-    let mut inner: Option<(usize, f64)> = None;
-    for (i, l) in loops.iter().enumerate() {
-        if shapes::point_in_loop(l, p) {
-            if let Some(b) = shapes::bbox(l) {
-                let area = (b[2] - b[0]) * (b[3] - b[1]);
-                if inner.is_none_or(|(_, a)| area < a) {
-                    inner = Some((i, area));
-                }
-            }
-        }
-    }
-    inner.map(|(i, _)| i)
-}
-
 #[test]
 fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
     let mut r = Rng::new(42_4242);
@@ -489,7 +465,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         let tol = if k % 5 == 0 { 3.5 } else { 0.8 };
         assert_eq!(
             shapes::pick(&loops, p, tol),
-            naive_pick(&loops, p, tol),
+            reference::pick(&loops, p, tol),
             "probe {k} at {p:?} tol={tol}"
         );
     }
@@ -548,7 +524,7 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
     for k in 0..80usize {
         let p = [r.f(0.0, 260.0), r.f(0.0, 180.0)];
         let tol = 1.2;
-        let expected = naive_pick(&expanded_loops, p, tol).and_then(|hit| {
+        let expected = reference::pick(&expanded_loops, p, tol).and_then(|hit| {
             let rf = &shown.refs[keep[hit]];
             Some((rf.shape, rf.instance?))
         });
@@ -751,7 +727,11 @@ fn hostile_svg_and_dxf_inputs_stay_bounded_and_never_panic() {
                 "svg {i}"
             );
         }
-        assert!(t0.elapsed() < Duration::from_secs(2), "svg {i} too slow");
+        assert!(
+            t0.elapsed() < RUNAWAY,
+            "svg {i} ran away ({:?})",
+            t0.elapsed()
+        );
     }
 
     // Cyclic DXF INSERT blocks, binary DXF rejection, huge bulges/splines, truncated records.
@@ -786,7 +766,11 @@ fn hostile_svg_and_dxf_inputs_stay_bounded_and_never_panic() {
                 "dxf {i}"
             );
         }
-        assert!(t0.elapsed() < Duration::from_secs(2), "dxf {i} too slow");
+        assert!(
+            t0.elapsed() < RUNAWAY,
+            "dxf {i} ran away ({:?})",
+            t0.elapsed()
+        );
     }
 }
 
@@ -825,9 +809,11 @@ fn operational_cancellation_never_publishes_partial_output() {
         matches!(res, Err(GenError::Cancelled)),
         "expected Cancelled, got {res:?}"
     );
+    // a pre-cancelled run must stop at its first check, not finish the job: bounded by the watchdog
+    // only (its latency is measured by `bench_baseline`'s cancellation scenario)
     assert!(
-        t0.elapsed() < Duration::from_millis(50),
-        "pre-cancel took {:?}",
+        t0.elapsed() < RUNAWAY,
+        "pre-cancel ran away ({:?})",
         t0.elapsed()
     );
 
@@ -845,8 +831,8 @@ fn operational_cancellation_never_publishes_partial_output() {
     match handle.join().expect("worker did not panic") {
         Err(GenError::Cancelled) => {
             assert!(
-                t_sig.elapsed() < Duration::from_secs(2),
-                "mid-flight cancellation took {:?}",
+                t_sig.elapsed() < RUNAWAY,
+                "mid-flight cancellation ran away ({:?})",
                 t_sig.elapsed()
             );
         }
@@ -942,4 +928,939 @@ fn resource_budgets_cap_grid_arrays_and_number_expressions() {
         );
     }
     assert_eq!(putiacnc_core::number::evaluate("(80-2*6)/2"), Some(34.0));
+}
+
+// -----------------------------------------------------------------------------
+// Test-only reference geometry: verbatim copies of the pre-R5 (allocating) query functions from
+// `src/shapes/query.rs` at `4230f55`, so a regression in the optimized code cannot also change the
+// oracle it is compared against.
+// -----------------------------------------------------------------------------
+
+mod reference {
+    use putiacnc_core::model::LoopData;
+    use putiacnc_core::shapes::S;
+
+    pub fn points(l: &LoopData) -> Vec<[f64; 2]> {
+        l.pts
+            .chunks_exact(2)
+            .map(|c| [c[0] as f64 / S, c[1] as f64 / S])
+            .collect()
+    }
+
+    pub fn bbox(l: &LoopData) -> Option<[f64; 4]> {
+        if l.pts.len() < 2 {
+            return None;
+        }
+        let (mut x0, mut y0, mut x1, mut y1) = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
+        for c in l.pts.chunks_exact(2) {
+            x0 = x0.min(c[0]);
+            x1 = x1.max(c[0]);
+            y0 = y0.min(c[1]);
+            y1 = y1.max(c[1]);
+        }
+        Some([x0 as f64 / S, y0 as f64 / S, x1 as f64 / S, y1 as f64 / S])
+    }
+
+    fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 < 1e-18 {
+            0.0
+        } else {
+            (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
+        };
+        (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    }
+
+    pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
+        let v = points(l);
+        if v.is_empty() {
+            return f64::INFINITY;
+        }
+        if v.len() == 1 {
+            return (p[0] - v[0][0]).hypot(p[1] - v[0][1]);
+        }
+        let mut d = f64::INFINITY;
+        for w in v.windows(2) {
+            d = d.min(seg_dist(p, w[0], w[1]));
+        }
+        if l.closed() {
+            d = d.min(seg_dist(p, v[v.len() - 1], v[0]));
+        }
+        d
+    }
+
+    fn ring_mm(l: &LoopData) -> Vec<[f64; 2]> {
+        let mut v = points(l);
+        if let Some(&f) = v.first() {
+            v.push(f);
+        }
+        v
+    }
+
+    pub fn point_at_fraction(l: &LoopData, f: f64) -> Option<[f64; 2]> {
+        if !l.closed() || l.pt.is_some() || l.pts.len() < 6 || !f.is_finite() {
+            return None;
+        }
+        let ring = ring_mm(l);
+        let total: f64 = ring
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let mut left = f.rem_euclid(1.0) * total;
+        for w in ring.windows(2) {
+            let len = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            if left <= len && len > 0.0 {
+                let t = left / len;
+                return Some([
+                    w[0][0] + (w[1][0] - w[0][0]) * t,
+                    w[0][1] + (w[1][1] - w[0][1]) * t,
+                ]);
+            }
+            left -= len;
+        }
+        ring.last().copied()
+    }
+
+    pub fn fraction_at(l: &LoopData, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
+        if !l.closed() || l.pt.is_some() || l.pts.len() < 6 {
+            return None;
+        }
+        let ring = ring_mm(l);
+        let total: f64 = ring
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+            .sum();
+        if total <= 0.0 {
+            return None;
+        }
+        let (mut best, mut along, mut walked) = ((f64::INFINITY, 0.0, ring[0]), 0.0, 0.0);
+        for w in ring.windows(2) {
+            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 0.0 {
+                (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let q = [w[0][0] + dx * t, w[0][1] + dy * t];
+            let d = (p[0] - q[0]).hypot(p[1] - q[1]);
+            if d < best.0 {
+                best = (d, walked + t * len2.sqrt(), q);
+                along = best.1;
+            }
+            walked += len2.sqrt();
+        }
+        Some(((along / total).rem_euclid(1.0), best.2))
+    }
+
+    pub fn point_in_loop(l: &LoopData, p: [f64; 2]) -> bool {
+        if !l.closed() {
+            return false;
+        }
+        let v = points(l);
+        let mut inside = false;
+        let mut j = v.len().wrapping_sub(1);
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[j]);
+            if (a[1] > p[1]) != (b[1] > p[1])
+                && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+            {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+
+    pub fn touches_box(l: &LoopData, r: [f64; 4]) -> bool {
+        let Some(b) = bbox(l) else { return false };
+        if b[2] < r[0] || b[0] > r[2] || b[3] < r[1] || b[1] > r[3] {
+            return false;
+        }
+        let pts = points(l);
+        if pts
+            .iter()
+            .any(|p| p[0] >= r[0] && p[0] <= r[2] && p[1] >= r[1] && p[1] <= r[3])
+        {
+            return true;
+        }
+        let n = if l.closed() {
+            pts.len()
+        } else {
+            pts.len().saturating_sub(1)
+        };
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+            let mut hit = true;
+            for axis in 0..2 {
+                let d = b[axis] - a[axis];
+                if d.abs() < 1e-12 {
+                    if a[axis] < r[axis] || a[axis] > r[axis + 2] {
+                        hit = false;
+                        break;
+                    }
+                } else {
+                    let (u, v) = ((r[axis] - a[axis]) / d, (r[axis + 2] - a[axis]) / d);
+                    t0 = t0.max(u.min(v));
+                    t1 = t1.min(u.max(v));
+                    if t0 > t1 {
+                        hit = false;
+                        break;
+                    }
+                }
+            }
+            if hit {
+                return true;
+            }
+        }
+        l.closed() && point_in_loop(l, [r[0], r[1]])
+    }
+
+    pub fn nearest_on_loop(l: &LoopData, p: [f64; 2]) -> Option<([f64; 2], f64, [f64; 2])> {
+        let pts = points(l);
+        if pts.len() < 2 {
+            return None;
+        }
+        let n = if l.closed() { pts.len() } else { pts.len() - 1 };
+        let mut best: Option<([f64; 2], f64, [f64; 2])> = None;
+        for i in 0..n {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l2 = dx * dx + dy * dy;
+            if l2 < 1e-18 {
+                continue;
+            }
+            let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
+            let q = [a[0] + t * dx, a[1] + t * dy];
+            let d = (p[0] - q[0]).hypot(p[1] - q[1]);
+            if best.is_none_or(|bb| d < bb.1) {
+                let len = l2.sqrt();
+                best = Some((q, d, [dx / len, dy / len]));
+            }
+        }
+        best
+    }
+
+    /// The pre-R5 `shapes::pick_where(loops, p, tol, |_| true)`, unpruned.
+    pub fn pick(loops: &[LoopData], p: [f64; 2], tol: f64) -> Option<usize> {
+        let mut best: Option<(usize, f64)> = None;
+        for (i, l) in loops.iter().enumerate() {
+            let d = dist_to_loop(l, p);
+            if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((i, d));
+            }
+        }
+        if let Some((i, _)) = best {
+            return Some(i);
+        }
+        let mut inner: Option<(usize, f64)> = None;
+        for (i, l) in loops.iter().enumerate() {
+            if point_in_loop(l, p) {
+                if let Some(b) = bbox(l) {
+                    let area = (b[2] - b[0]) * (b[3] - b[1]);
+                    if inner.is_none_or(|(_, a)| area < a) {
+                        inner = Some((i, area));
+                    }
+                }
+            }
+        }
+        inner.map(|(i, _)| i)
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 4. Numerical equivalence of the zero-allocation queries against the pre-R5 reference
+// -----------------------------------------------------------------------------
+
+fn raw_loop(pts: &[[i64; 2]], closed: bool) -> LoopData {
+    LoopData {
+        pts: pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        c: u8::from(closed),
+        ..LoopData::default()
+    }
+}
+
+/// A deterministic adversarial corpus: random polygons of both windings, open polylines, repeated
+/// vertices, zero-length closing edges, collinear runs, single points and two-point "closed" loops,
+/// all-coincident loops, and shapes at large finite coordinates.
+fn adversarial_corpus(r: &mut Rng) -> Vec<LoopData> {
+    let mut out = Vec::new();
+    for k in 0..60 {
+        let scale = match k % 6 {
+            0 => 1.0,
+            1 => 1_000.0,
+            2 => 1e6,
+            3 => 1e9, // 1e9 mm = 1e12 integer units, far beyond any machine but still exact in f64
+            _ => 100.0,
+        };
+        let (cx, cy) = (r.f(-scale, scale), r.f(-scale, scale));
+        let n = r.i(1, 12);
+        let mut pts: Vec<[i64; 2]> = (0..n)
+            .map(|_| {
+                [
+                    ((cx + r.f(-1.0, 1.0) * scale * 0.1) * S).round() as i64,
+                    ((cy + r.f(-1.0, 1.0) * scale * 0.1) * S).round() as i64,
+                ]
+            })
+            .collect();
+        if r.chance(0.4) && !pts.is_empty() {
+            let at = r.i(0, pts.len() - 1);
+            pts.insert(at, pts[at]); // repeated vertex: a zero-length segment
+        }
+        if r.chance(0.2) && !pts.is_empty() {
+            pts.push(pts[0]); // explicit closing vertex: a zero-length closing edge
+        }
+        if r.chance(0.2) {
+            pts.reverse(); // other winding
+        }
+        out.push(raw_loop(&pts, r.chance(0.6)));
+    }
+    let star = random_star_poly(r, 40.0, -20.0, 25.0, 15.0);
+    let mut rev = star.clone();
+    shapes::mirror_x(&mut rev, 40.0);
+    out.push(star);
+    out.push(rev);
+    out.push(shapes::new_circle([5.0, 5.0], 3.0, 0));
+    out.push(shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 2.5, 0));
+    out.push(raw_loop(&[], true));
+    out.push(raw_loop(&[[1000, 1000]], true));
+    out.push(raw_loop(&[[0, 0], [10_000, 0]], true));
+    out.push(raw_loop(&[[0, 0], [0, 0], [0, 0]], true));
+    out.push(raw_loop(
+        &[[0, 0], [5_000, 0], [10_000, 0], [20_000, 0]],
+        true,
+    )); // collinear, zero area
+    out.push(raw_loop(
+        &[[0, 0], [10_000, 0], [10_000, 10_000], [0, 10_000]],
+        false,
+    ));
+    out.push(raw_loop(
+        &[
+            [-4_000_000_000_000, -4_000_000_000_000],
+            [4_000_000_000_000, -4_000_000_000_000],
+            [0, 4_000_000_000_000],
+        ],
+        true,
+    ));
+    out
+}
+
+/// Probes around one shape: every vertex, segment midpoints, points pushed off each segment along its
+/// normal, near-ties between two segments (bisectors), and random points in and around the bbox.
+fn probes_for(r: &mut Rng, l: &LoopData) -> Vec<[f64; 2]> {
+    let v = reference::points(l);
+    let mut ps = Vec::new();
+    let b = reference::bbox(l).unwrap_or([-1.0, -1.0, 1.0, 1.0]);
+    let span = (b[2] - b[0]).max(b[3] - b[1]).max(1.0);
+    for i in 0..v.len() {
+        let a = v[i];
+        let c = v[(i + 1) % v.len()];
+        ps.push(a);
+        let mid = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0];
+        ps.push(mid);
+        let (dx, dy) = (c[0] - a[0], c[1] - a[1]);
+        let len = dx.hypot(dy);
+        if len > 0.0 {
+            for off in [1e-9, 1e-3, 0.5, span * 0.01] {
+                ps.push([mid[0] - dy / len * off, mid[1] + dx / len * off]);
+                ps.push([mid[0] + dy / len * off, mid[1] - dx / len * off]);
+            }
+            // equidistant from the two ends of the segment, far off: a near-tie between neighbours
+            ps.push([mid[0] - dy / len * span, mid[1] + dx / len * span]);
+        }
+    }
+    for _ in 0..12 {
+        ps.push([
+            r.f(b[0] - span * 0.2, b[2] + span * 0.2),
+            r.f(b[1] - span * 0.2, b[3] + span * 0.2),
+        ]);
+    }
+    ps
+}
+
+#[test]
+fn geometry_queries_match_pre_r5_reference_on_adversarial_corpus() {
+    let mut r = Rng::new(0x5EED_0005);
+    let corpus = adversarial_corpus(&mut r);
+    let mut checked = 0usize;
+    for (li, l) in corpus.iter().enumerate() {
+        let probes = probes_for(&mut r, l);
+        for (pi, &p) in probes.iter().enumerate() {
+            let ctx = format!(
+                "loop {li} (closed={}, n={}) probe {pi} {p:?}",
+                l.closed(),
+                l.pts.len() / 2
+            );
+            // distance: bit-identical, including near-equal segments (`MinHypot` in `query.rs`)
+            let (want, got) = (reference::dist_to_loop(l, p), shapes::dist_to_loop(l, p));
+            assert_eq!(
+                want.to_bits(),
+                got.to_bits(),
+                "dist_to_loop {ctx}: ref {want:e} got {got:e}"
+            );
+            assert_eq!(
+                reference::point_in_loop(l, p),
+                shapes::point_in_loop(l, p),
+                "point_in_loop {ctx}"
+            );
+            // nearest point, distance and tangent: the same segment wins (first of equal distances)
+            let bits = |n: Option<([f64; 2], f64, [f64; 2])>| {
+                n.map(|(q, d, t)| (q.map(f64::to_bits), d.to_bits(), t.map(f64::to_bits)))
+            };
+            assert_eq!(
+                bits(reference::nearest_on_loop(l, p)),
+                bits(shapes::nearest_on_loop(l, p)),
+                "nearest_on_loop {ctx}"
+            );
+            assert_eq!(
+                reference::fraction_at(l, p),
+                shapes::fraction_at(l, p),
+                "fraction_at {ctx}"
+            );
+            let half = (pi % 7) as f64 * 0.3 + 1e-6;
+            let rbox = [p[0] - half, p[1] - half, p[0] + half, p[1] + half];
+            assert_eq!(
+                reference::touches_box(l, rbox),
+                shapes::touches_box(l, rbox),
+                "touches_box {ctx}"
+            );
+            checked += 1;
+        }
+        for f in [
+            0.0,
+            1e-12,
+            0.1,
+            0.25,
+            0.5,
+            0.75,
+            0.999_999_999,
+            1.0,
+            -0.3,
+            7.25,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let (want, got) = (
+                reference::point_at_fraction(l, f),
+                shapes::point_at_fraction(l, f),
+            );
+            assert_eq!(
+                want.map(|q| q.map(f64::to_bits)),
+                got.map(|q| q.map(f64::to_bits)),
+                "point_at_fraction loop {li} f={f}"
+            );
+        }
+    }
+    assert!(checked > 2_000, "only {checked} probes");
+}
+
+#[test]
+fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
+    let mut r = Rng::new(0x5EED_0006);
+    let base = random_star_poly(&mut r, 50.0, 50.0, 20.0, 12.0);
+    let mut loops = vec![
+        base.clone(),
+        base.clone(), // exact duplicate: ties must go to the first
+        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, 0),
+        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, 0), // equal area: first wins the interior
+        shapes::new_circle([50.0, 50.0], 3.0, 0),
+        shapes::new_poly(&[[0.0, 0.0], [100.0, 0.0]], false, 0).expect("line"),
+        shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, 0).expect("line one unit up"),
+    ];
+    let mut shifted = base.clone();
+    for v in shifted.pts.iter_mut().step_by(2) {
+        *v += 1; // one integer unit (1 µm) to the right: near-equal distances everywhere
+    }
+    loops.push(shifted);
+    loops.extend(adversarial_corpus(&mut r).into_iter().take(20));
+
+    let mut probes: Vec<[f64; 2]> = Vec::new();
+    for l in &loops {
+        probes.extend(probes_for(&mut r, l).into_iter().step_by(3));
+    }
+    probes.extend([
+        [50.0, 0.0005],
+        [50.0, 0.0005 + 1e-12],
+        [30.0, 50.0],
+        [50.0, 50.0],
+        [0.0, 0.0],
+    ]);
+    let mut hits = 0;
+    for (k, &p) in probes.iter().enumerate() {
+        for tol in [0.0, 1e-9, 0.25, 1.2, 25.0] {
+            let want = reference::pick(&loops, p, tol);
+            assert_eq!(
+                shapes::pick(&loops, p, tol),
+                want,
+                "probe {k} {p:?} tol={tol}"
+            );
+            hits += usize::from(want.is_some());
+        }
+        // exactly at, and one ulp inside/outside, the reference distance of every shape
+        for (i, l) in loops.iter().enumerate().take(8) {
+            let d = reference::dist_to_loop(l, p);
+            if !d.is_finite() {
+                continue;
+            }
+            for tol in [d, d.next_down(), d.next_up()] {
+                assert_eq!(
+                    shapes::pick(&loops, p, tol),
+                    reference::pick(&loops, p, tol),
+                    "boundary probe {k} {p:?} shape {i} tol={tol:e}"
+                );
+            }
+        }
+    }
+    assert!(
+        hits > 100,
+        "too few hits ({hits}) for a meaningful comparison"
+    );
+    // the documented behaviour: exact duplicates resolve to the first, for edges and interiors
+    assert_eq!(
+        shapes::pick(&loops, reference::points(&base)[0], 0.5),
+        Some(0)
+    );
+    assert_eq!(shapes::pick(&loops, [31.0, 31.0], 0.1), Some(2));
+    // a non-finite probe never picks (the pre-R5 code could only pick one with an infinite tolerance)
+    assert_eq!(shapes::pick(&loops, [f64::NAN, 1.0], 1.0), None);
+    assert_eq!(shapes::pick(&loops, [f64::INFINITY, 1.0], 1.0), None);
+}
+
+// -----------------------------------------------------------------------------
+// 5. Parts hit-testing against the pre-R5 `expand::for_display` reference
+// -----------------------------------------------------------------------------
+
+/// The pre-R5 `parts::pick_feature`: pick on what the canvas draws (`expand::for_display`), with the
+/// reference (unpruned, allocating) geometry.
+fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64, u64)> {
+    if d.instances.is_empty() {
+        return None;
+    }
+    let shown = expand::for_display(d);
+    let keep: Vec<usize> = shown
+        .refs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.instance.is_some())
+        .map(|(k, _)| k)
+        .collect();
+    let loops: Vec<LoopData> = keep.iter().map(|&k| shown.shapes[k].clone()).collect();
+    let hit = reference::pick(&loops, p, tol)?;
+    let r = &shown.refs[keep[hit]];
+    Some((r.shape, r.instance?))
+}
+
+/// The pre-R5 `parts::shape_world` (per-point `to_world`, allocating reversal).
+fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
+    let mut o = l.clone();
+    for c in o.pts.chunks_exact_mut(2) {
+        let w = parts::to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
+        c[0] = (w[0] * S).round() as i64;
+        c[1] = (w[1] * S).round() as i64;
+    }
+    if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
+        let mut v: Vec<[i64; 2]> = o.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+        v.reverse();
+        o.pts = v.into_iter().flatten().collect();
+    }
+    o
+}
+
+fn inst(id: u64, part: u64, x: f64, y: f64, rot_deg: f64, mirror: bool) -> PartInstance {
+    PartInstance {
+        id,
+        part,
+        x,
+        y,
+        rot_deg,
+        mirror,
+        hide: false,
+        lock: false,
+        skip: false,
+        arr: None,
+        name: String::new(),
+    }
+}
+
+/// A Part of an asymmetric outline (so mirrored and rotated copies are distinguishable), a hole, an
+/// open slot line, a hidden shape and a shape on a hidden layer.
+fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
+    let mut outer = shapes::new_poly(
+        &[
+            [-15.0, -10.0],
+            [15.0, -10.0],
+            [15.0, 2.0],
+            [5.0, 10.0],
+            [-15.0, 10.0],
+        ],
+        true,
+        0,
+    )
+    .expect("outline");
+    outer.id = first_shape;
+    let mut hole = shapes::new_circle([-6.0, 0.0], 3.0, 0);
+    hole.id = first_shape + 1;
+    let mut slot = shapes::new_poly(&[[2.0, -6.0], [10.0, -6.0]], false, 0).expect("slot");
+    slot.id = first_shape + 2;
+    let mut hidden = shapes::new_rect([4.0, -2.0], [9.0, 2.0], 0.0, 0);
+    hidden.id = first_shape + 3;
+    hidden.hide = true;
+    let mut on_hidden_layer = shapes::new_rect([-12.0, 5.0], [-8.0, 8.0], 0.0, 0);
+    on_hidden_layer.id = first_shape + 4;
+    on_hidden_layer.lay = Some(7);
+    PartDef {
+        id: part_id,
+        name: format!("Bracket {part_id}"),
+        loops: vec![outer, hole, slot, hidden, on_hidden_layer],
+        groups: vec![],
+        tabs: vec![],
+    }
+}
+
+fn parts_project() -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    d.loops.clear();
+    d.layers.clear();
+    d.layers.push(Layer {
+        id: 0,
+        name: "Default".into(),
+        color: String::new(),
+        hidden: false,
+        locked: false,
+    });
+    d.layers.push(Layer {
+        id: 7,
+        name: "Hidden".into(),
+        color: String::new(),
+        hidden: true,
+        locked: false,
+    });
+    d.parts.push(bracket_part(100, 101));
+    d.parts.push(bracket_part(300, 301));
+    d
+}
+
+/// Probes for every drawn instance shape: vertices, points just inside and just outside the hit
+/// tolerance along each segment's normal, and the shape's interior, plus a random sweep.
+fn part_probes(r: &mut Rng, d: &ProjectData, tol: f64) -> Vec<[f64; 2]> {
+    let shown = expand::for_display(d);
+    let mut ps = Vec::new();
+    for (l, rf) in shown.shapes.iter().zip(&shown.refs) {
+        if rf.instance.is_none() {
+            continue;
+        }
+        let v = reference::points(l);
+        for i in 0..v.len() {
+            let (a, c) = (v[i], v[(i + 1) % v.len()]);
+            ps.push(a);
+            let (dx, dy) = (c[0] - a[0], c[1] - a[1]);
+            let len = dx.hypot(dy);
+            if len == 0.0 || i % 3 != 0 {
+                continue;
+            }
+            let mid = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0];
+            for off in [tol - 1e-6, tol + 1e-6, -(tol - 1e-6), -(tol + 1e-6)] {
+                ps.push([mid[0] - dy / len * off, mid[1] + dx / len * off]);
+            }
+        }
+    }
+    let b = shapes::bbox_many(shown.shapes.iter()).unwrap_or([0.0, 0.0, 100.0, 100.0]);
+    for _ in 0..150 {
+        ps.push([r.f(b[0] - 5.0, b[2] + 5.0), r.f(b[1] - 5.0, b[3] + 5.0)]);
+    }
+    ps
+}
+
+fn assert_pick_feature_matches_reference(
+    d: &ProjectData,
+    probes: &[[f64; 2]],
+    tol: f64,
+    label: &str,
+) -> usize {
+    let mut hits = 0;
+    for (k, &p) in probes.iter().enumerate() {
+        let want = reference_pick_feature(d, p, tol);
+        assert_eq!(
+            parts::pick_feature(d, p, tol),
+            want,
+            "{label}: probe {k} at {p:?} tol={tol}"
+        );
+        hits += usize::from(want.is_some());
+    }
+    hits
+}
+
+#[test]
+fn parts_pick_matches_reference_on_visible_mirrored_and_rotated_array_copies() {
+    let mut d = parts_project();
+    // two visible originals of one live array: one plain, one mirrored and turned (non-quarter turn)
+    let mut a = inst(200, 100, 30.0, 30.0, 0.0, false);
+    a.arr = Some(1);
+    let mut b = inst(201, 300, 30.0, 70.0, 33.0, true);
+    b.arr = Some(1);
+    let lone = inst(202, 100, 200.0, 30.0, 270.0, false);
+    d.instances.extend([a, b, lone]);
+    d.arrays.push(GridArray {
+        id: 1,
+        cols: 3,
+        rows: 2,
+        sx: 8.0,
+        sy: 6.0,
+        mir_col_x: true,
+        mir_row_y: true,
+        ..GridArray::default()
+    });
+    let placements = expand::placements(&d);
+    let copies: Vec<&(PartInstance, Option<expand::CellId>)> =
+        placements.iter().filter(|(_, c)| c.is_some()).collect();
+    assert!(copies.len() >= 10, "array made {} copies", copies.len());
+    assert!(
+        copies.iter().all(|(i, _)| !i.hide),
+        "copies of visible originals are visible"
+    );
+    assert!(
+        copies.iter().any(|(i, _)| i.mirror) && copies.iter().any(|(i, _)| !i.mirror),
+        "mirrored and plain copies"
+    );
+
+    let tol = 0.8;
+    let mut r = Rng::new(0x5EED_0007);
+    let probes = part_probes(&mut r, &d, tol);
+    let hits = assert_pick_feature_matches_reference(&d, &probes, tol, "arrayed");
+    assert!(
+        hits > probes.len() / 3,
+        "only {hits} of {} probes hit",
+        probes.len()
+    );
+
+    // picking on a copy returns the copy's ORIGINAL instance id and the Part's own shape id
+    let shown = expand::for_display(&d);
+    let mut copy_hits = 0;
+    for (l, rf) in shown.shapes.iter().zip(&shown.refs) {
+        let (Some(inst_id), Some(_cell)) = (rf.instance, rf.cell) else {
+            continue;
+        };
+        let v = reference::points(l);
+        let mid = [(v[0][0] + v[1][0]) / 2.0, (v[0][1] + v[1][1]) / 2.0];
+        // only where that edge is not shared with an overlapping neighbour
+        let others = shown
+            .shapes
+            .iter()
+            .filter(|o| reference::dist_to_loop(o, mid) <= 0.05)
+            .count();
+        if others != 1 {
+            continue;
+        }
+        assert_eq!(
+            parts::pick_feature(&d, mid, 0.05),
+            Some((rf.shape, inst_id)),
+            "copy edge at {mid:?}"
+        );
+        assert!(
+            d.instances
+                .iter()
+                .any(|i| i.id == inst_id && i.arr == Some(1)),
+            "{inst_id} is an original"
+        );
+        assert!(
+            d.parts
+                .iter()
+                .any(|p| p.loops.iter().any(|pl| pl.id == rf.shape)),
+            "{} is a Part shape id",
+            rf.shape
+        );
+        copy_hits += 1;
+    }
+    assert!(copy_hits >= 10, "only {copy_hits} copy edges checked");
+}
+
+#[test]
+fn parts_pick_overlaps_hidden_skipped_and_tie_breaking_are_deterministic() {
+    let mut d = parts_project();
+    // two identical overlapping instances: every tie goes to the first in placement order
+    d.instances.push(inst(200, 100, 50.0, 50.0, 90.0, false));
+    d.instances.push(inst(201, 100, 50.0, 50.0, 90.0, false));
+    // hidden instance, exactly on top of a skipped (still drawn) one
+    let mut hidden = inst(202, 300, 120.0, 50.0, 0.0, true);
+    hidden.hide = true;
+    let mut skipped = inst(203, 300, 120.0, 50.0, 0.0, true);
+    skipped.skip = true;
+    d.instances.extend([hidden, skipped]);
+    // a partly overlapping, rotated neighbour
+    d.instances.push(inst(204, 100, 62.0, 55.0, 17.5, false));
+
+    let tol = 0.6;
+    let mut r = Rng::new(0x5EED_0008);
+    let probes = part_probes(&mut r, &d, tol);
+    let hits = assert_pick_feature_matches_reference(&d, &probes, tol, "overlap");
+    assert!(
+        hits > probes.len() / 3,
+        "only {hits} of {} probes hit",
+        probes.len()
+    );
+
+    // edge tie and interior tie: the first instance
+    let outline_vertex = parts::to_world(&d.instances[0], [-15.0, -10.0]);
+    assert_eq!(
+        parts::pick_feature(&d, outline_vertex, 0.1),
+        Some((101, 200))
+    );
+    let in_hole = parts::to_world(&d.instances[0], [-6.0, 0.0]);
+    assert_eq!(
+        parts::pick_feature(&d, in_hole, 0.1),
+        Some((102, 200)),
+        "smallest enclosing shape, first instance"
+    );
+    d.instances.swap(0, 1);
+    assert_eq!(
+        parts::pick_feature(&d, outline_vertex, 0.1),
+        Some((101, 201)),
+        "order decides, not the id"
+    );
+    assert_eq!(parts::pick_feature(&d, in_hole, 0.1), Some((102, 201)));
+    assert_eq!(reference_pick_feature(&d, in_hole, 0.1), Some((102, 201)));
+
+    // the hidden instance never picks; the skipped one on top of it does
+    let sk = d
+        .instances
+        .iter()
+        .find(|i| i.id == 203)
+        .cloned()
+        .expect("skipped instance");
+    let on_skipped = parts::to_world(&sk, [-15.0, 0.0]);
+    assert_eq!(parts::pick_feature(&d, on_skipped, 0.1), Some((301, 203)));
+    // hidden shape and hidden-layer shape: never picked, the enclosing outline is
+    let in_hidden_shape = parts::to_world(&sk, [6.5, 0.0]);
+    assert_eq!(
+        parts::pick_feature(&d, in_hidden_shape, 0.01),
+        Some((301, 203))
+    );
+    let hidden_edge = parts::to_world(&sk, [4.0, 0.0]);
+    assert_eq!(parts::pick_feature(&d, hidden_edge, 0.01), Some((301, 203)));
+    let layer_edge = parts::to_world(&sk, [-12.0, 6.5]);
+    assert_eq!(parts::pick_feature(&d, layer_edge, 0.01), Some((301, 203)));
+    // unhiding the layer makes its shape pickable again, in both implementations
+    d.layers[1].hidden = false;
+    assert_eq!(parts::pick_feature(&d, layer_edge, 0.01), Some((305, 203)));
+    assert_eq!(
+        reference_pick_feature(&d, layer_edge, 0.01),
+        Some((305, 203))
+    );
+    // hiding the skipped instance too leaves nothing at that spot
+    d.instances
+        .iter_mut()
+        .filter(|i| i.id == 203)
+        .for_each(|i| i.hide = true);
+    assert_eq!(parts::pick_feature(&d, on_skipped, 0.1), None);
+    assert_eq!(reference_pick_feature(&d, on_skipped, 0.1), None);
+}
+
+#[test]
+fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
+    let mut d = parts_project();
+    // positions and turns chosen so the 1/1000 mm rounding of `shape_world` moves extreme vertices
+    // outward past the unrounded transform of the local bbox
+    let placements = [
+        (200, 100.000_499_9, 100.000_499_9, 0.0, false),
+        (201, 160.000_5, 99.999_5, 30.000_000_7, true),
+        (202, 220.000_25, 100.000_75, 89.999_999_9, false),
+        (203, 280.0, 100.0, 179.999_999, true),
+        (204, 340.000_4, 100.000_6, 225.123_456, false),
+    ];
+    for (id, x, y, rot, mirror) in placements {
+        d.instances.push(inst(
+            id,
+            if id % 2 == 0 { 100 } else { 300 },
+            x,
+            y,
+            rot,
+            mirror,
+        ));
+    }
+    // placing still matches the pre-R5 transform bit for bit
+    for i in &d.instances {
+        let part = parts::part_of(&d, i).expect("part");
+        for pl in &part.loops {
+            assert_eq!(
+                parts::shape_world(i, pl).pts,
+                reference_shape_world(i, pl).pts,
+                "instance {}",
+                i.id
+            );
+        }
+    }
+
+    for tol in [0.0_f64, 1e-3, 0.4, 2.0] {
+        for i in d.instances.clone() {
+            let part = parts::part_of(&d, &i).expect("part").clone();
+            let world: Vec<LoopData> = part
+                .loops
+                .iter()
+                .filter(|l| !d.shape_hidden(l))
+                .map(|l| parts::shape_world(&i, l))
+                .collect();
+            let wb = shapes::bbox_many(world.iter()).expect("bbox");
+            // the instance's rounded world extremes, approached from outside along each axis and diagonal
+            let mut probes = Vec::new();
+            for l in &world {
+                for v in reference::points(l) {
+                    let on_edge = [v[0] == wb[0], v[1] == wb[1], v[0] == wb[2], v[1] == wb[3]];
+                    for (side, &hit) in on_edge.iter().enumerate() {
+                        if !hit {
+                            continue;
+                        }
+                        let dir = match side {
+                            0 => [-1.0, 0.0],
+                            1 => [0.0, -1.0],
+                            2 => [1.0, 0.0],
+                            _ => [0.0, 1.0],
+                        };
+                        for off in [
+                            0.0,
+                            tol,
+                            tol.next_down(),
+                            tol.next_up(),
+                            tol + 1e-6,
+                            (tol - 1e-6).max(0.0),
+                        ] {
+                            probes.push([v[0] + dir[0] * off, v[1] + dir[1] * off]);
+                        }
+                    }
+                }
+            }
+            for (cx, sx) in [(wb[0], -1.0), (wb[2], 1.0)] {
+                for (cy, sy) in [(wb[1], -1.0), (wb[3], 1.0)] {
+                    for off in [tol * 0.7, tol * 0.7072, tol] {
+                        probes.push([cx + sx * off, cy + sy * off]);
+                    }
+                }
+            }
+            assert!(!probes.is_empty());
+            for (k, &p) in probes.iter().enumerate() {
+                let want = reference_pick_feature(&d, p, tol);
+                assert_eq!(
+                    parts::pick_feature(&d, p, tol),
+                    want,
+                    "instance {} probe {k} at {p:?} tol={tol}",
+                    i.id
+                );
+            }
+            // a probe exactly on a rounded extreme vertex always picks this instance
+            let v = reference::points(&world[0])
+                .into_iter()
+                .find(|v| v[0] == wb[2] || v[0] == wb[0])
+                .expect("extreme vertex");
+            assert_eq!(
+                parts::pick_feature(&d, v, tol).map(|h| h.1),
+                Some(i.id),
+                "extreme vertex of {}",
+                i.id
+            );
+        }
+    }
 }

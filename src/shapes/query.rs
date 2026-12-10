@@ -123,8 +123,9 @@ fn seg_dist(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
 }
 
+/// The residual vector from the nearest point of segment `ab` to `p` (same arithmetic as [`seg_dist`]).
 #[inline]
-fn seg_dist_sq(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+fn seg_residual(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let t = if l2 < 1e-18 {
@@ -132,9 +133,52 @@ fn seg_dist_sq(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     } else {
         (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0)
     };
-    let rx = p[0] - a[0] - t * dx;
-    let ry = p[1] - a[1] - t * dy;
-    rx * rx + ry * ry
+    [p[0] - a[0] - t * dx, p[1] - a[1] - t * dy]
+}
+
+/// Relative band within which two squared distances may order differently from their `hypot`s
+/// (both are within a few ulps of the exact value; this is many orders of magnitude wider).
+const NEAR_TIE: f64 = 1e-12;
+
+/// Running minimum of `hypot` over segments, ranked by the cheaper squared distance.
+///
+/// `hypot` is evaluated only for a segment whose squared distance is a new best or ties the best
+/// within [`NEAR_TIE`], so the result is bit-identical to the minimum of `hypot` over every segment
+/// (the pre-R5 definition) while the inner loop stays square-root free. A segment outside the band
+/// cannot hold the minimum `hypot`, and one dropped by a later strict improvement cannot either.
+struct MinHypot {
+    best_sq: f64,
+    best: f64,
+}
+
+impl MinHypot {
+    fn new() -> Self {
+        Self {
+            best_sq: f64::INFINITY,
+            best: f64::INFINITY,
+        }
+    }
+
+    /// Offers a residual; true when it became (or tied below) the running minimum `hypot`.
+    #[inline]
+    fn offer(&mut self, r: [f64; 2]) -> bool {
+        let d2 = r[0] * r[0] + r[1] * r[1];
+        if d2 < self.best_sq * (1.0 - NEAR_TIE) {
+            self.best_sq = d2;
+            self.best = r[0].hypot(r[1]);
+            true
+        } else if d2 <= self.best_sq * (1.0 + NEAR_TIE) {
+            self.best_sq = self.best_sq.min(d2);
+            let h = r[0].hypot(r[1]);
+            if h < self.best {
+                self.best = h;
+                return true;
+            }
+            false
+        } else {
+            false
+        }
+    }
 }
 
 /// Distance in mm from a point to the outline.
@@ -148,24 +192,18 @@ pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
         return (p[0] - first[0]).hypot(p[1] - first[1]);
     }
     if p[0].is_finite() && p[1].is_finite() && p[0].abs().max(p[1].abs()) < 1e100 {
-        let mut best_sq = f64::INFINITY;
+        let mut m = MinHypot::new();
         let mut prev = first;
         for i in 1..n {
             let cur = pt_mm(&l.pts, i);
-            let d2 = seg_dist_sq(p, prev, cur);
-            if d2 < best_sq {
-                best_sq = d2;
-            }
+            m.offer(seg_residual(p, prev, cur));
             prev = cur;
         }
         if l.closed() {
-            let d2 = seg_dist_sq(p, prev, first);
-            if d2 < best_sq {
-                best_sq = d2;
-            }
+            m.offer(seg_residual(p, prev, first));
         }
-        if best_sq.is_finite() {
-            return best_sq.sqrt();
+        if m.best.is_finite() {
+            return m.best;
         }
     }
     let mut d = f64::INFINITY;
@@ -418,7 +456,7 @@ pub fn nearest_on_loop(l: &LoopData, p: [f64; 2]) -> Option<([f64; 2], f64, [f64
     }
     let n_segs = if l.closed() { n_pts } else { n_pts - 1 };
     let fast_sq = p[0].is_finite() && p[1].is_finite() && p[0].abs().max(p[1].abs()) < 1e100;
-    let mut best_sq = f64::INFINITY;
+    let mut m = MinHypot::new();
     let mut best: Option<([f64; 2], f64, [f64; 2])> = None;
     for i in 0..n_segs {
         let a = pt_mm(&l.pts, i);
@@ -431,13 +469,10 @@ pub fn nearest_on_loop(l: &LoopData, p: [f64; 2]) -> Option<([f64; 2], f64, [f64
         let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0);
         let q = [a[0] + t * dx, a[1] + t * dy];
         if fast_sq {
-            let rx = p[0] - q[0];
-            let ry = p[1] - q[1];
-            let d2 = rx * rx + ry * ry;
-            if d2 < best_sq {
-                best_sq = d2;
+            // the first segment with the smallest `hypot` wins, as before (see `MinHypot`)
+            if m.offer([p[0] - q[0], p[1] - q[1]]) {
                 let len = l2.sqrt();
-                best = Some((q, d2.sqrt(), [dx / len, dy / len]));
+                best = Some((q, m.best, [dx / len, dy / len]));
             }
         } else {
             let d = (p[0] - q[0]).hypot(p[1] - q[1]);
