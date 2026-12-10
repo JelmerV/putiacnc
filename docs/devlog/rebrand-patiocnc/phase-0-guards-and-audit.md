@@ -56,7 +56,10 @@ Decided here, within those answers (each recorded in the README's Decisions and 
 
 The vector logos are a redraw, not a trace: the mark was measured from `logo-transparent.webp` and put on a grid (45°
 chamfers, the triangle aligned with the P's top and right edges, a 34-unit gap); the wordmark is Manrope ExtraBold and the
-tagline Manrope Medium, outlined. Side by side with the supplied raster they match in proportion and weight.
+tagline Manrope Medium, outlined. Side by side with the supplied raster they match in proportion and weight. After review the
+maintainer asked to keep a detail the redraw had lost: the inside corners are filleted as a router would cut them
+(`reference/fillet-sketch.png`). The generator now rounds every inside corner (the counter's five and the stem/bowl corner) with
+one radius, `TOOL_R = 16` on the 401 × 478 grid, and leaves the outside corners and the triangle sharp.
 
 ## Gate: what was run
 
