@@ -1257,7 +1257,7 @@ mod matrix {
         d
     }
 
-    /// A pocket with a 6 mm cutter and a 2 mm Corners tool (rest machining), as `PUTIACNC_SHOW_REST` makes it.
+    /// A pocket with a 6 mm cutter and a 2 mm Corners tool (rest machining), as `PATIOCNC_SHOW_REST` makes it.
     fn rest_pocket(_: Units) -> ProjectData {
         let mut d = blank();
         let by = |d: &ProjectData, n: &str| {

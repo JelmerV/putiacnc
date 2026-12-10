@@ -556,7 +556,7 @@ fn submenu(
     let sub_id = egui::Id::new(("sub_open", key));
     let mut open =
         ctx.data(|d| d.get_temp::<bool>(sub_id)).unwrap_or(false) || m.hovered() || m.clicked();
-    if std::env::var("PUTIACNC_SUBMENU").is_ok_and(|v| v == key) {
+    if std::env::var("PATIOCNC_SUBMENU").is_ok_and(|v| v == key) {
         open = true;
     } // for screenshots
     let mut chosen = None;

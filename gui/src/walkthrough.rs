@@ -1,5 +1,5 @@
 //! The machine manager's walk-through, as a user would do it, by driving the `App` (the calls the buttons make, with frames of the whole window
-//! drawn in between): install the TX-35 by importing its `.putiamachine`, set its tool rack from the tool library, change `park_z`, open
+//! drawn in between): install the TX-35 by importing its `.patiomachine`, set its tool rack from the tool library, change `park_z`, open
 //! Test post, export `tests/data/tx35_two_tools.project.json`, and check that the file is, byte for byte (CR LF), what `patio-gcode`
 //! writes for the same machine folder.
 use crate::app::{App, DlgKind};
@@ -31,7 +31,7 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
 /// Cargo can place test executables under build/<package>/<hash>/out as well as under deps/.
 /// `--workspace` resolves the dependencies' features as `cargo test --workspace` does, so after a workspace test build this is
 /// already up to date; `-p patiocnc-core` selects fewer features and rebuilt part of the dependencies and the core.
-fn putia_gcode() -> PathBuf {
+fn patio_gcode() -> PathBuf {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
         .args([
@@ -65,7 +65,7 @@ fn putia_gcode() -> PathBuf {
 
 #[test]
 fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the_cli_does() {
-    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("patiocnc-walkthrough-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let mut a = App::new(None);
@@ -76,8 +76,8 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     let ctx = egui::Context::default();
     frames(&mut a, &ctx, 2);
 
-    // 1. File → Import machine…: the .putiamachine of examples/machines/tx35; the window shows what it holds, then Import
-    let file = tmp.join("tx35.putiamachine");
+    // 1. File → Import machine…: the .patiomachine of examples/machines/tx35; the window shows what it holds, then Import
+    let file = tmp.join("tx35.patiomachine");
     std::fs::write(
         &file,
         machs::export_folder(&root().join("examples/machines/tx35")).unwrap(),
@@ -250,7 +250,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
 
     // 7. patio-gcode with the installed folder: the same bytes
     let cli = tmp.join("cli.nc");
-    let out = std::process::Command::new(putia_gcode())
+    let out = std::process::Command::new(patio_gcode())
         .arg(root().join("tests/data/tx35_two_tools.project.json"))
         .arg("--machine")
         .arg(&folder)
@@ -302,7 +302,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     use crate::app::Step;
     use std::collections::BTreeSet;
     let tmp =
-        std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
+        std::env::temp_dir().join(format!("patiocnc-walkthrough-parts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let ctx = egui::Context::default();
@@ -362,7 +362,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     // 5. Save as, open again: the Part and both instances come back
     a.finish_dialog(DlgKind::SaveAs, tmp.join("parts"));
     let mut b = App::new(None);
-    b.open(tmp.join("parts.putia").to_str().unwrap());
+    b.open(tmp.join("parts.patio").to_str().unwrap());
     assert_eq!(
         (b.doc.data().parts.len(), b.doc.data().instances.len()),
         (1, 2)

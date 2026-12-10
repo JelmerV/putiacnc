@@ -179,11 +179,11 @@ fn relief_depth_follows_the_model_until_typed_in() {
     assert_eq!(patiocnc_core::toolpath::relief_depth(&d, &d.ops[0].p), 3.0);
 }
 
-/// Timing and size on a real model: PUTIA_STL=/path/model.stl cargo test --release -- --ignored real_model
+/// Timing and size on a real model: PATIO_STL=/path/model.stl cargo test --release -- --ignored real_model
 #[test]
 #[ignore]
 fn real_model() {
-    let Ok(path) = std::env::var("PUTIA_STL") else {
+    let Ok(path) = std::env::var("PATIO_STL") else {
         return;
     };
     let bytes = std::fs::read(path).unwrap();

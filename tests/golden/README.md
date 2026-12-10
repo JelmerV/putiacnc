@@ -57,7 +57,7 @@ than one tool.
 | `pause/` | `tests/data/hardware_m0_aircut.project.json` | an operation pause with the spindle running (`M5`, `M0` with the message), a pause that ends a per-tool file |
 | `pen/` | `tests/data/hardware_pen_test.project.json`, with a pen-down dwell of 0.125 s on operation 2 | pen drawing (`select_pen`, `draw_op`, `G4 P0.13` with 2 decimals; `G4 P130` on Marlin, in milliseconds), a pause with no spindle running; metric **and imperial** (the draw comment gives the pen heights in the output units) |
 | `pen-tool-change/` | small two-tool job with a pause (default message) after operation 1 and a pen drawing between the cutters | `select_pen` after a cutter, `select_tool` after the pen, the default pause message |
-| `rest-pocket/` | a 60 x 40 mm pocket, 6 mm cutter with a 2 mm Corners tool (as `PUTIACNC_SHOW_REST` makes it) | the pocket rest pass (`rest_pass`, "corners and narrow parts") |
+| `rest-pocket/` | a 60 x 40 mm pocket, 6 mm cutter with a 2 mm Corners tool (as `PATIOCNC_SHOW_REST` makes it) | the pocket rest pass (`rest_pass`, "corners and narrow parts") |
 | `trochoidal/` | `tests/data/pocket_island.project.json` with trochoidal clearing, as `tests/trochoidal.rs` sets it | with arcs off, only the loops are fitted as G2/G3 (the per-range fitter) |
 | `photo-vcarve/` | a gradient picture, as `tests/photo_vcarve.rs` makes it | photo V-carve |
 | `plug-piece/` | an inlay with its plug on a separate 8 mm piece, as the tests in `src/pieces.rs` make it | the `-plug` file of `pieces::generate_parts` |

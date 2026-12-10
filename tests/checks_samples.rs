@@ -1,11 +1,11 @@
-//! Runs the checks over project files named in PUTIA_SAMPLES (colon-separated) and prints what they find.
-//! `PUTIA_SAMPLES=a.json:b.json cargo test --test integration checks_samples:: -- --ignored --nocapture`
+//! Runs the checks over project files named in PATIO_SAMPLES (colon-separated) and prints what they find.
+//! `PATIO_SAMPLES=a.json:b.json cargo test --test integration checks_samples:: -- --ignored --nocapture`
 use patiocnc_core::{checks, generate, load_project, Units};
 
 #[test]
 #[ignore]
 fn samples() {
-    let Ok(list) = std::env::var("PUTIA_SAMPLES") else {
+    let Ok(list) = std::env::var("PATIO_SAMPLES") else {
         return;
     };
     for path in list.split(':').filter(|s| !s.is_empty()) {

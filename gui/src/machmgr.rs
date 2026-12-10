@@ -233,11 +233,14 @@ impl App {
         });
     }
 
-    /// File → Import machine…: a `.putiamachine`, shown in the import window before anything is imported.
+    /// File → Import machine…: a `.patiomachine`, shown in the import window before anything is imported.
     pub fn import_machine_dialog(&mut self) {
         let dir = self.machine_dir();
         self.spawn_dialog(crate::app::DlgKind::MachImport, move || {
-            let mut d = rfd::FileDialog::new().add_filter(tr("Machine"), &[machs::EXTENSION]);
+            let mut d = rfd::FileDialog::new().add_filter(
+                tr("Machine"),
+                &[machs::EXTENSION, patiocnc_core::legacy::MACHINE_EXTENSION],
+            );
             if let Some(dir) = dir {
                 d = d.set_directory(dir);
             }
@@ -245,7 +248,7 @@ impl App {
         });
     }
 
-    /// File → Export machine…: the project's machine as one `.putiamachine` file, its own post included.
+    /// File → Export machine…: the project's machine as one `.patiomachine` file, its own post included.
     pub fn export_machine_dialog(&mut self) {
         if let Some(id) = self
             .doc
@@ -263,7 +266,7 @@ impl App {
         self.spawn_mach_export();
     }
 
-    /// Writes the selected machine's folder as one `.putiamachine` file (its post included).
+    /// Writes the selected machine's folder as one `.patiomachine` file (its post included).
     pub fn finish_mach_export(&mut self, mut p: std::path::PathBuf) {
         if p.extension().is_none() {
             p.set_extension(machs::EXTENSION);
@@ -298,7 +301,7 @@ impl App {
         }
     }
 
-    /// A `.putiamachine` file goes to the import window first (what it holds, and whether it replaces a machine).
+    /// A `.patiomachine` file goes to the import window first (what it holds, and whether it replaces a machine).
     pub fn finish_mach_import(&mut self, p: std::path::PathBuf) {
         self.read_mach_import(p);
     }
@@ -1032,7 +1035,7 @@ mod tests {
     /// A list machine without a safe Z (saved before it moved onto the machine) has the documented default, not the open project's.
     #[test]
     fn a_machine_without_a_safe_z_does_not_take_the_open_projects() {
-        let tmp = std::env::temp_dir().join(format!("putiacnc-safez-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("patiocnc-safez-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("machines/old")).unwrap();
         std::fs::write(tmp.join("machines/old/machine.json"), r#"{"id":"old","name":"Old","rapid":3000,"tsc":1.1,"x":400,"y":300,"z":80,"post":"builtin:grbl"}"#).unwrap();

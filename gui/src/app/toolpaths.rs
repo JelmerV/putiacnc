@@ -431,7 +431,7 @@ mod setting_warning_tests {
     /// The child process of `the_generators_warnings_join_the_list_in_any_language`.
     #[test]
     fn setting_warnings_in_one_language() {
-        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else {
+        let Ok(code) = std::env::var("PATIOCNC_NOTES_LANG") else {
             return;
         };
         let mut a = App::new(None);
@@ -478,10 +478,10 @@ mod setting_warning_tests {
                     "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language",
                     "--nocapture",
                 ])
-                .env("PUTIACNC_NOTES_LANG", code)
+                .env("PATIOCNC_NOTES_LANG", code)
                 .env(
-                    "PUTIACNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("putiacnc-notes-{code}")),
+                    "PATIOCNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("patiocnc-notes-{code}")),
                 )
                 .output()
                 .unwrap();

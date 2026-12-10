@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_project_opens_the_way_it_was_left() {
-        let dir = std::env::temp_dir().join(format!("putiacnc-wsui-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patiocnc-wsui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sign.project.json");
         std::fs::copy(
@@ -198,7 +198,7 @@ mod tests {
     /// shows up as a difference here, and it keeps working when someone adds a field.
     #[test]
     fn capturing_what_was_applied_gives_the_same_workspace() {
-        let dir = std::env::temp_dir().join(format!("putiacnc-wsui-fixed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patiocnc-wsui-fixed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fixed.project.json");
         std::fs::copy(

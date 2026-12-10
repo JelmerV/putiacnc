@@ -3,7 +3,7 @@
   <mime-type type="application/x-putiacnc-project">
     <comment>PutiaCNC project</comment>
     <sub-class-of type="application/json"/>
-    <glob pattern="*.putia"/>
+    <glob pattern="*.patio"/>
     <glob pattern="*.putiacnc"/>
     <icon name="io.github.jelmerv.putiacnc"/>
   </mime-type>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module-level dependency graph of the putiacnc core crate (src/) and the GUI's use of core modules.
+"""Module-level dependency graph of the patiocnc core crate (src/) and the GUI's use of core modules.
 
 Method (reproducible):
   * Every .rs file under src/ (except src/bin) belongs to the top-level module named by its first path component

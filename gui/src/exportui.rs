@@ -336,7 +336,7 @@ mod tests {
     fn a_split_export_writes_every_file_complete() {
         let mut a = app("hardware_m0_aircut.project.json");
         a.ui.export_split = Split::PerOperation;
-        let dir = std::env::temp_dir().join(format!("putia-split-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patio-split-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("job.nc"));
         for _ in 0..200 {
@@ -393,7 +393,7 @@ mod tests {
             "one pen, one file"
         );
         a.ui.export_split = Split::PerOperation;
-        let dir = std::env::temp_dir().join(format!("putia-pen-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patio-pen-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         a.finish_dialog(crate::app::DlgKind::ExportGcode, dir.join("plot.nc"));
         for _ in 0..200 {

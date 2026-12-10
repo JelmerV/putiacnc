@@ -85,7 +85,7 @@ jobs:
           # a window must open and stay: a missing library makes the program exit within seconds
           sudo apt-get install -y xvfb
           chmod +x putiacnc-*-x86_64.AppImage
-          export PUTIACNC_CONFIG_DIR="$(mktemp -d)" PUTIACNC_SKIP_SETUP=1 DISPLAY=:99
+          export PATIOCNC_CONFIG_DIR="$(mktemp -d)" PATIOCNC_SKIP_SETUP=1 DISPLAY=:99
           Xvfb :99 -screen 0 1280x800x24 &
           sleep 2
           ./putiacnc-*-x86_64.AppImage --appimage-extract-and-run &

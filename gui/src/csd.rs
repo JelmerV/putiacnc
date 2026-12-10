@@ -560,7 +560,7 @@ mod header_tests {
             String::new(),
         );
         app.doc
-            .set_path("A sign with a rather long project name.putia".into());
+            .set_path("A sign with a rather long project name.patio".into());
         app.ui.step = step;
         for n in 0..3 {
             if step == Step::Operations {
@@ -653,7 +653,7 @@ mod header_tests {
     /// The child process of `the_header_fits_every_width_and_language`.
     #[test]
     fn header_in_one_language() {
-        if let Ok(code) = std::env::var("PUTIACNC_HEADER_LANG") {
+        if let Ok(code) = std::env::var("PATIOCNC_HEADER_LANG") {
             check_language(&code);
         }
     }
@@ -668,10 +668,10 @@ mod header_tests {
                     "csd::header_tests::header_in_one_language",
                     "--nocapture",
                 ])
-                .env("PUTIACNC_HEADER_LANG", code)
+                .env("PATIOCNC_HEADER_LANG", code)
                 .env(
-                    "PUTIACNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("putia-header-test-{code}")),
+                    "PATIOCNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("patio-header-test-{code}")),
                 )
                 .output()
                 .unwrap();

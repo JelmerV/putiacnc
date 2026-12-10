@@ -4,7 +4,7 @@ set -euo pipefail
 app=$1
 output=$2
 flatpak run --nosocket=wayland --socket=x11 \
-  --env=PUTIACNC_SKIP_SETUP=1 --env=LIBGL_ALWAYS_SOFTWARE=1 "$app" > "$output/launch.log" 2>&1 &
+  --env=PATIOCNC_SKIP_SETUP=1 --env=LIBGL_ALWAYS_SOFTWARE=1 "$app" > "$output/launch.log" 2>&1 &
 pid=$!
 trap 'flatpak kill "$app" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 

@@ -210,7 +210,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d = std::env::temp_dir().join(format!("putia-crash-{tag}-{}-{n}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("patio-crash-{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

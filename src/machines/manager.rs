@@ -343,7 +343,7 @@ pub fn apply_keeping_post(d: &mut ProjectData, m: &Machine, keep: &Machine) {
     apply_to_project(d, &c);
 }
 
-/// What a `.putiamachine` holds, read before anything is imported, for the import window: the machine, its post (and whether it loads), its
+/// What a `.patiomachine` holds, read before anything is imported, for the import window: the machine, its post (and whether it loads), its
 /// property values and its tool rack, and the machine of the list that has the same id (importing would replace it, if the person says so).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportPreview {
@@ -367,7 +367,7 @@ pub struct ImportPreview {
     pub notes: Vec<String>,
 }
 
-/// Reads a `.putiamachine` without importing it (the same checks as `Store::import`: a path outside the folder, not a machine, ...).
+/// Reads a `.patiomachine` without importing it (the same checks as `Store::import`: a path outside the folder, not a machine, ...).
 pub fn preview_import(bytes: &[u8], ms: &Machines) -> Result<ImportPreview, String> {
     let u = unzip_folder(bytes)?;
     let json = u.files.get(MACHINE_JSON).ok_or_else(|| {
@@ -428,7 +428,7 @@ pub fn preview_import(bytes: &[u8], ms: &Machines) -> Result<ImportPreview, Stri
 }
 
 impl Store {
-    /// Imports a `.putiamachine` in place of the machine of the list with the same id (the person said so): that machine's folder goes to
+    /// Imports a `.patiomachine` in place of the machine of the list with the same id (the person said so): that machine's folder goes to
     /// `machines/.deleted/` (as a deleted machine's does) and the imported one keeps the id. Without such a machine, a plain `import`.
     pub fn import_replacing(
         &mut self,
@@ -460,7 +460,7 @@ mod tests_4c {
 
     fn temp(name: &str) -> PathBuf {
         let d =
-            std::env::temp_dir().join(format!("putia-machines4c-{}-{name}", std::process::id()));
+            std::env::temp_dir().join(format!("patio-machines4c-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

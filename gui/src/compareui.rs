@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn the_comparison_is_against_the_project_as_it_was_last_saved() {
-        let dir = std::env::temp_dir().join(format!("putiacnc-compare-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patiocnc-compare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cmp.project.json").display().to_string();
         std::fs::copy(

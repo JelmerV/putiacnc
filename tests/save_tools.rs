@@ -122,7 +122,7 @@ fn second_and_rest_tools_survive_the_save_and_the_program_is_unchanged() {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("putia-save-tools-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("patio-save-tools-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -133,7 +133,7 @@ fn cli(input: &Path, out: &Path, cfg: &Path) -> String {
         .arg(input)
         .arg("-o")
         .arg(out)
-        .env("PUTIACNC_CONFIG_DIR", cfg)
+        .env("PATIOCNC_CONFIG_DIR", cfg)
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -146,7 +146,7 @@ fn cli_output_of_the_saved_file_equals_the_in_memory_project() {
     let cfg = t.join("config");
     fs::create_dir_all(&cfg).unwrap();
     let f = project();
-    let (whole, saved) = (t.join("whole.putia"), t.join("saved.putia"));
+    let (whole, saved) = (t.join("whole.patio"), t.join("saved.patio"));
     fs::write(&whole, save_project(&f).unwrap()).unwrap();
     fs::write(
         &saved,

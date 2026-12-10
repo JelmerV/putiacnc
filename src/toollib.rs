@@ -1,5 +1,5 @@
 //! Tool libraries: several named sets of tools, one of them current. Mirrors the browser app's
-//! tool manager (including its `putia-cnc-tools` export format).
+//! tool manager (including its `patio-cnc-tools` export format).
 use crate::i18n::{n_, tr, tr_f};
 use crate::model::{Operation, Tool};
 use serde::{Deserialize, Serialize};
@@ -16,7 +16,7 @@ pub const SHAPES: [(&str, &str); 8] = [
     ("pen", n_("Pen / marker")),
 ];
 
-/// Ready-made libraries shipped inside the app: (library name, `putia-cnc-tools` file). The same files are in `libraries/`.
+/// Ready-made libraries shipped inside the app: (library name, `patio-cnc-tools` file). The same files are in `libraries/`.
 pub const BUNDLED: &[(&str, &str)] = &[
     (
         "Amana Tool CNC bits",
@@ -362,7 +362,7 @@ impl Default for ToolLibs {
     fn default() -> Self {
         let id = new_id("l");
         ToolLibs {
-            app: "putia-cnc-toollibs".into(),
+            app: "patio-cnc-toollibs".into(),
             v: 1,
             cur: id.clone(),
             libs: vec![Library {
@@ -382,11 +382,13 @@ impl ToolLibs {
     }
 
     pub(crate) fn parse_json(s: &str) -> Result<Self, String> {
-        let t: ToolLibs = serde_json::from_str(s)
+        let mut t: ToolLibs = serde_json::from_str(s)
             .map_err(|e| tr_f("Not a valid tool library store: {e}", &[("e", &e)]))?;
-        if t.app != "putia-cnc-toollibs" {
-            return Err(tr("Not a PutiaCNC tool library store.").into());
+        // compat(L-PUTIA-04): PutiaCNC's store is read as PatioCNC's and saved as one
+        if crate::legacy::current_tag(&t.app) != "patio-cnc-toollibs" {
+            return Err(tr("Not a PatioCNC tool library store.").into());
         }
+        t.app = "patio-cnc-toollibs".into();
         Ok(t)
     }
 
@@ -498,13 +500,13 @@ impl ToolLibs {
         }
     }
 
-    /// JSON in the browser app's `putia-cnc-tools` format.
+    /// JSON in the browser app's `patio-cnc-tools` format.
     pub fn export_current(&self) -> String {
         let l = self.current();
-        serde_json::to_string_pretty(&serde_json::json!({ "app": "putia-cnc-tools", "v": 1, "name": l.name, "tools": l.tools })).unwrap_or_default()
+        serde_json::to_string_pretty(&serde_json::json!({ "app": "patio-cnc-tools", "v": 1, "name": l.name, "tools": l.tools })).unwrap_or_default()
     }
 
-    /// Import a `putia-cnc-tools` file as a new library (made current). Returns (name, tool count).
+    /// Import a `patio-cnc-tools` file as a new library (made current). Returns (name, tool count).
     pub fn import(&mut self, json: &str) -> Result<(String, usize), String> {
         #[derive(Deserialize)]
         struct File {
@@ -514,9 +516,10 @@ impl ToolLibs {
             tools: Vec<Tool>,
         }
         let f: File = serde_json::from_str(json)
-            .map_err(|_| "This is not a PutiaCNC tool library file.".to_string())?;
-        if f.app != "putia-cnc-tools" || f.tools.is_empty() {
-            return Err(tr("This is not a PutiaCNC tool library file.").into());
+            .map_err(|_| tr("This is not a PatioCNC tool library file.").to_string())?;
+        // compat(L-PUTIA-03): a library exported by PutiaCNC imports like one of PatioCNC's
+        if crate::legacy::current_tag(&f.app) != "patio-cnc-tools" || f.tools.is_empty() {
+            return Err(tr("This is not a PatioCNC tool library file.").into());
         }
         let mut tools: Vec<Tool> = f.tools.into_iter().take(500).collect();
         let mut seen = std::collections::HashSet::new();
@@ -787,7 +790,7 @@ mod tests {
         let mut l = ToolLibs::default();
         l.current_mut().tools[0].name = "Custom".into();
         let json = l.export_current();
-        assert!(json.contains("putia-cnc-tools"));
+        assert!(json.contains("patio-cnc-tools"));
         let (name, n) = l.import(&json).unwrap();
         assert_eq!((name.as_str(), n), ("My tools (2)", seed_tools().len()));
         assert_eq!(l.current().tools[0].name, "Custom");
@@ -800,7 +803,7 @@ mod tests {
         let l = ToolLibs::default();
         let back = ToolLibs::from_json(&l.to_json()).unwrap();
         assert_eq!(back.libs.len(), 1);
-        let broken = r#"{"app":"putia-cnc-toollibs","v":1,"cur":"nope","libs":[{"id":"a","name":"A","tools":[]}]}"#;
+        let broken = r#"{"app":"patio-cnc-toollibs","v":1,"cur":"nope","libs":[{"id":"a","name":"A","tools":[]}]}"#;
         let fixed = ToolLibs::from_json(broken).unwrap();
         assert_eq!(fixed.cur, "a");
         assert_eq!(fixed.libs[0].tools.len(), seed_tools().len()); // empty library gets the starter tools

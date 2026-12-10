@@ -286,7 +286,7 @@ type Setup = fn(&mut App);
 fn release(asset: bool) -> Release {
     Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/putiacnc/releases/tag/v0.9.0".into(),
         notes: "## What's new in 0.9.0 (a sample release for the screenshots)\n\n### New\n- **A long first entry.** It runs on past the width of the window, so that the screenshot shows how the notes wrap: two lines or more, with the bullet hanging.\n- **A second entry.** Short.\n\n### Fixed\n- A third entry, under its own heading.".into(),
-        asset: if asset { Some(("putiacnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/putiacnc-0.9.0-x86_64.AppImage".into())) } else { None } }
+        asset: if asset { Some(("patiocnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/putiacnc-0.9.0-x86_64.AppImage".into())) } else { None } }
 }
 
 /// The TX-35 of `examples/machines/tx35` in the app's machine list (read from its folder, kept in memory only: these apps never write
@@ -331,10 +331,10 @@ pub fn with_broken_post(a: &mut App) {
     a.libs.mach_sel = "broken".into();
 }
 
-/// The TX-35's own `.putiamachine`, written to the temp folder.
+/// The TX-35's own `.patiomachine`, written to the temp folder.
 pub fn tx35_file() -> std::path::PathBuf {
     let p = std::env::temp_dir().join(format!(
-        "putiacnc-audit-tx35-{}.putiamachine",
+        "patiocnc-audit-tx35-{}.patiomachine",
         std::process::id()
     ));
     std::fs::write(
@@ -357,7 +357,7 @@ fn setup_backup_pending() -> crate::backup::Pending {
         &Manifest::now("0.8.0").to_json(),
     );
     b.put(patiocnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
-    b.put(patiocnc_core::backup::TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+    b.put(patiocnc_core::backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
     b.put(patiocnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
     b.put(
         "machines/index.json",
@@ -371,7 +371,7 @@ fn setup_backup_pending() -> crate::backup::Pending {
     let manifest = Manifest::now("0.8.0");
     let summary = crate::backup::Summary::of(&b, &manifest);
     crate::backup::Pending {
-        path: std::path::PathBuf::from("setup.putiabackup"),
+        path: std::path::PathBuf::from("setup.patiobackup"),
         bundle: b,
         summary,
     }
@@ -594,7 +594,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
-            let p = std::env::temp_dir().join("putiacnc_audit_pyramid.stl");
+            let p = std::env::temp_dir().join("patiocnc_audit_pyramid.stl");
             let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
                 format!("facet normal 0 0 1\nouter loop\nvertex {} {} {}\nvertex {} {} {}\nvertex {} {} {}\nendloop\nendfacet\n", a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
             };
@@ -737,7 +737,7 @@ fn long_names_do_not_run_out_of_the_panels() {
             } else {
                 a.ui.show_export_tab(tab);
             }
-            a.doc.set_path(format!("{long}.putia"));
+            a.doc.set_path(format!("{long}.patio"));
             a.edit(None, |d| {
                 d.groups.push(patiocnc_core::model::ShapeGroup {
                     id: 77,
@@ -883,11 +883,11 @@ fn cards_fit_the_panel(code: &str, inches: bool) {
     let units = if inches { "in" } else { "mm" };
     let out = std::process::Command::new(&exe)
         .args(["--exact", "audit::cards_in_one_language", "--nocapture"])
-        .env("PUTIACNC_CARDS_LANG", code)
-        .env("PUTIACNC_CARDS_INCHES", if inches { "1" } else { "0" })
+        .env("PATIOCNC_CARDS_LANG", code)
+        .env("PATIOCNC_CARDS_INCHES", if inches { "1" } else { "0" })
         .env(
-            "PUTIACNC_CONFIG_DIR",
-            std::env::temp_dir().join(format!("putiacnc-cards-{code}-{units}")),
+            "PATIOCNC_CONFIG_DIR",
+            std::env::temp_dir().join(format!("patiocnc-cards-{code}-{units}")),
         )
         .output()
         .unwrap();
@@ -917,14 +917,14 @@ fn operation_cards_do_not_run_out_of_the_panel_it_in() {
 }
 
 /// The child process of `operation_cards_do_not_run_out_of_the_panel_*`: does nothing unless it is told which language to try.
-/// `PUTIACNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
+/// `PATIOCNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
 #[test]
 fn cards_in_one_language() {
-    let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else {
+    let Ok(code) = std::env::var("PATIOCNC_CARDS_LANG") else {
         return;
     };
     patiocnc_core::i18n::set_language(&code);
-    let units: &[bool] = match std::env::var("PUTIACNC_CARDS_INCHES").as_deref() {
+    let units: &[bool] = match std::env::var("PATIOCNC_CARDS_INCHES").as_deref() {
         Ok("0") => &[false],
         Ok("1") => &[true],
         _ => &[false, true],

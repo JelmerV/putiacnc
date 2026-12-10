@@ -29,7 +29,7 @@ fn project_files() -> Vec<PathBuf> {
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .filter(|p| {
                 let text = std::fs::read_to_string(p).unwrap();
-                serde_json::from_str::<Value>(&text).is_ok_and(|v| v["app"] == "putia-cnc")
+                serde_json::from_str::<Value>(&text).is_ok_and(|v| v["app"] == "patio-cnc")
             })
             .collect();
         v.sort();
@@ -253,7 +253,7 @@ fn a_file_of_another_app_or_without_data_is_refused() {
 
 #[test]
 fn a_minimal_file_loads_with_defaults() {
-    let text = r#"{"app":"putia-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
+    let text = r#"{"app":"patio-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();
     assert_eq!((f.v, f.name.as_str()), (0, ""));
     let d = &f.data;

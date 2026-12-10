@@ -25,7 +25,7 @@ struct Watch {
 
 /// After a frame: finds the window (once; the window handle is only given to `update`).
 pub fn find(frame: &eframe::Frame) {
-    if std::env::var_os("PUTIACNC_NO_WMSTATE").is_some() {
+    if std::env::var_os("PATIOCNC_NO_WMSTATE").is_some() {
         return;
     }
     STATE.with(|s| {

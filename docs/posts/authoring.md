@@ -383,7 +383,7 @@ The script can make up to 64 output requests per event and 250,000 per render, w
 ## A machine with its own post
 
 A machine is a folder under PutiaCNC's config folder (`~/.config/putiacnc/machines/<folder>/` on Linux, set
-`PUTIACNC_CONFIG_DIR` to use another): `machine.json` with the machine's settings, and for a post of its own the package
+`PATIOCNC_CONFIG_DIR` to use another): `machine.json` with the machine's settings, and for a post of its own the package
 beside it.
 
 ```
@@ -410,7 +410,7 @@ patio-gcode --check-post ~/.config/putiacnc/machines/tx35                       
 millimetres only: an inch program (`--imperial`, a machine set to inches) is refused with a message. To start from a
 built-in, copy its manifest from [`src/post/builtin/`](../../src/post/builtin) into the folder and set `"post": "local"`; the
 same project then writes the same bytes until you change it. File → Machines → Export writes the folder as one
-`.putiamachine` file (a zip of `machine.json` and the post files; a post that does not load is not exported), and "From a
+`.patiomachine` file (a zip of `machine.json` and the post files; a post that does not load is not exported), and "From a
 file…" imports one into a new folder.
 
 ## What the export checks in your text

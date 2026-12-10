@@ -6,8 +6,20 @@ use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
 use std::path::Path;
 
-const PROJECT_EXTENSION: &str = "putia";
-const PROJECT_EXTENSIONS: &[&str] = &[PROJECT_EXTENSION, "putiacnc", "json"];
+const PROJECT_EXTENSION: &str = "patio";
+/// What File → Open offers: PatioCNC's extension, `.json`, and PutiaCNC's (compat(L-PUTIA-01)).
+const PROJECT_EXTENSIONS: &[&str] = &[
+    PROJECT_EXTENSION,
+    "json",
+    patiocnc_core::legacy::PROJECT_EXTENSIONS[0],
+    patiocnc_core::legacy::PROJECT_EXTENSIONS[1],
+];
+
+/// Whether Save writes to `path` itself. Not when there is no file yet, and not when it is a PutiaCNC project (compat(L-PUTIA-01)):
+/// that file is never overwritten in the new format, so Save asks for a name, with `.patio` suggested beside it.
+fn save_in_place(path: &str) -> bool {
+    !path.is_empty() && !patiocnc_core::legacy::is_project_path(Path::new(path))
+}
 
 impl App {
     pub fn open(&mut self, path: &str) {
@@ -27,6 +39,14 @@ impl App {
                         None => note,
                     };
                     self.say(crate::app::Level::Warning, msg);
+                }
+                if patiocnc_core::legacy::is_project_path(Path::new(path)) {
+                    let note = tr("This project was saved by PutiaCNC. It is open as a PatioCNC project; Save writes it as a new .patio file and leaves this file as it is.");
+                    let msg = match &self.ui.error {
+                        Some(prev) => format!("{prev} {note}"),
+                        None => note.to_string(),
+                    };
+                    self.say(crate::app::Level::Info, msg);
                 }
                 crate::prefs::push_recent(&mut self.ui.prefs.recent, path);
                 self.restore_workspace(path);
@@ -278,7 +298,7 @@ impl App {
     pub fn save(&mut self) {
         // the file holds the whole project: an open Part editor is closed (and its changes kept) first
         self.finish_part_edit();
-        if self.doc.path().is_empty() {
+        if !save_in_place(self.doc.path()) {
             self.save_as_dialog();
         } else {
             let path = self.doc.path().to_owned();
@@ -994,8 +1014,8 @@ impl App {
     }
 }
 
-/// New saves use a recognizable project extension. Projects saved as `.putiacnc` or `.json` (as earlier versions named them) still
-/// open, and Save keeps their path.
+/// New saves use a recognizable project extension. Projects saved as `.json` still open, and Save keeps their path; PutiaCNC's
+/// `.putia` and `.putiacnc` open too, but Save asks for a new name (`save_in_place`).
 fn project_save_path(mut path: std::path::PathBuf) -> std::path::PathBuf {
     if !path
         .extension()
@@ -1011,15 +1031,21 @@ mod project_extension_tests {
     use super::*;
     #[test]
     fn new_project_extension_and_older_file_names_round_trip() {
-        for name in ["design", "design.json", "design.putiacnc", "design.putia"] {
+        for name in [
+            "design",
+            "design.json",
+            "design.putiacnc",
+            "design.putia",
+            "design.patio",
+        ] {
             assert_eq!(
                 project_save_path(name.into()),
-                std::path::PathBuf::from("design.putia")
+                std::path::PathBuf::from("design.patio")
             );
         }
         assert_eq!(
-            project_save_path("design.PUTIA".into()),
-            std::path::PathBuf::from("design.PUTIA")
+            project_save_path("design.PATIO".into()),
+            std::path::PathBuf::from("design.PATIO")
         );
         let text = include_str!("../../../tests/data/outside_holes.project.json");
         let p = load_project(text).unwrap();
@@ -1034,7 +1060,7 @@ mod project_extension_tests {
 mod saved_project_tests {
     use super::*;
     #[test]
-    fn save_as_writes_putia_and_older_file_names_still_open() {
+    fn save_as_writes_patio_and_older_file_names_still_open() {
         let mut a = App::new(None);
         a.doc.replace(
             load_project(include_str!(
@@ -1047,32 +1073,70 @@ mod saved_project_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("putia-save-{unique}"));
+        let path = std::env::temp_dir().join(format!("patio-save-{unique}"));
         a.finish_dialog(DlgKind::SaveAs, path.clone());
-        let saved = path.with_extension("putia");
+        let saved = path.with_extension("patio");
         assert_eq!(std::path::Path::new(a.doc.path()), saved);
-        assert_eq!(a.file_name(), format!("putia-save-{unique}.putia"));
+        assert_eq!(a.file_name(), format!("patio-save-{unique}.patio"));
         assert!(!a.doc.dirty());
         let mut reopened = App::new(None);
         reopened.open(saved.to_str().unwrap());
         assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
         assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
-        for extension in ["putiacnc", "json"] {
-            let older = path.with_extension(extension);
-            std::fs::copy(&saved, &older).unwrap();
-            reopened.perform(Action::Open(older.to_str().unwrap().to_string()));
-            assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
-            assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
-            reopened.save();
-            assert_eq!(
-                std::path::Path::new(reopened.doc.path()),
-                older,
-                "Save preserves the existing file name"
-            );
-            load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
-            std::fs::remove_file(older).unwrap();
-        }
+        // a `.json` project keeps its name on Save (PutiaCNC's `.putia`/`.putiacnc` do not: see the test below)
+        let older = path.with_extension("json");
+        std::fs::copy(&saved, &older).unwrap();
+        reopened.perform(Action::Open(older.to_str().unwrap().to_string()));
+        assert_eq!(reopened.doc.data().loops, a.doc.data().loops);
+        assert_eq!(reopened.doc.data().ops, a.doc.data().ops);
+        reopened.save();
+        assert_eq!(
+            std::path::Path::new(reopened.doc.path()),
+            older,
+            "Save preserves the existing file name"
+        );
+        load_project(&std::fs::read_to_string(&older).unwrap()).unwrap();
+        std::fs::remove_file(older).unwrap();
         std::fs::remove_file(saved).unwrap();
+    }
+
+    /// compat(L-PUTIA-01): a project PutiaCNC saved opens with its drawing and operations, says so, and Save never writes into it.
+    #[test]
+    fn a_putiacnc_project_opens_and_save_does_not_overwrite_it() {
+        let fixture = include_str!("../../../tests/fixtures/putiacnc/two_ops_toolchange.putia");
+        let twin = load_project(include_str!(
+            "../../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        for extension in ["putia", "putiacnc"] {
+            let old = std::env::temp_dir().join(format!("patio-legacy-{unique}.{extension}"));
+            std::fs::write(&old, fixture).unwrap();
+            let mut a = App::new(None);
+            a.open(old.to_str().unwrap());
+            assert_eq!(a.doc.data().loops, twin.data.loops);
+            assert_eq!(a.doc.data().ops, twin.data.ops);
+            assert!(
+                a.ui.error
+                    .as_deref()
+                    .is_some_and(|m| m.contains("PutiaCNC")),
+                "{:?}",
+                a.ui.error
+            );
+            assert!(!save_in_place(a.doc.path()));
+            assert!(
+                save_in_place("/a/b.patio") && save_in_place("/a/b.json") && !save_in_place("")
+            );
+            // what Save As writes carries the current tag only
+            assert!(save_project(a.doc.file())
+                .unwrap()
+                .contains(r#""app":"patio-cnc""#));
+            assert_eq!(std::fs::read_to_string(&old).unwrap(), fixture);
+            std::fs::remove_file(old).unwrap();
+        }
     }
 
     #[test]
@@ -1092,7 +1156,7 @@ mod saved_project_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("putia-no-gcode-{unique}.putia"));
+        let path = std::env::temp_dir().join(format!("patio-no-gcode-{unique}.patio"));
         a.doc.set_path(path.display().to_string());
         a.save();
         let json = std::fs::read_to_string(&path).unwrap();
@@ -1124,7 +1188,7 @@ mod saved_project_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("putia-fast-save-{unique}.putia"));
+        let path = std::env::temp_dir().join(format!("patio-fast-save-{unique}.patio"));
         a.doc.set_path(path.display().to_string());
         // Attach a pending generation job that never completes; Save must not block on it.
         let (_tx, pending) = crate::jobs::Job::pending();
@@ -1155,7 +1219,7 @@ mod project_name_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("putia-save-as-{unique}"));
+        let dir = std::env::temp_dir().join(format!("patio-save-as-{unique}"));
         std::fs::create_dir(&dir).unwrap();
         let original = dir.join("Garden sign.project.json");
         let legacy = include_str!("../../../tests/data/two_ops_toolchange.project.json");
@@ -1166,9 +1230,9 @@ mod project_name_tests {
         a.perform(Action::Open(original.display().to_string()));
         assert_eq!(a.file_name(), "Garden sign.project.json");
 
-        let copy = dir.join("Sign for Anna.putia");
+        let copy = dir.join("Sign for Anna.patio");
         a.finish_dialog(DlgKind::SaveAs, dir.join("Sign for Anna"));
-        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        assert_eq!(a.file_name(), "Sign for Anna.patio");
         assert_eq!(a.file_stem("output"), "Sign for Anna");
         assert!(!a.doc.dirty());
         a.edit(None, |d| d.stock.t += 2.0);
@@ -1181,12 +1245,12 @@ mod project_name_tests {
         a.edit(None, |d| d.stock.t += 2.0);
         a.finish_dialog(DlgKind::SaveAs, dir.join("missing").join("New name"));
         assert!(a.doc.dirty());
-        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        assert_eq!(a.file_name(), "Sign for Anna.patio");
         assert!(a.ui.error.is_some());
         a.perform(Action::Open(
-            dir.join("missing.putia").display().to_string(),
+            dir.join("missing.patio").display().to_string(),
         ));
-        assert_eq!(a.file_name(), "Sign for Anna.putia");
+        assert_eq!(a.file_name(), "Sign for Anna.patio");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

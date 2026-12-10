@@ -71,7 +71,7 @@ impl App {
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// If an older job is still running, sets its cancellation flag and starts the newer request at once.
     pub fn start_generation(&mut self) {
-        // Scene hook (`PUTIACNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
+        // Scene hook (`PATIOCNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
         if self.scenes.stale_demo.is_some() && self.tp.state.output.is_some() {
             return;
         }
@@ -311,7 +311,7 @@ impl App {
                     self.tp.add_setting_warnings();
                 }
                 self.tp.jobs.checks_job = None;
-                // Scene hook (`PUTIACNC_CHECK_SHOW`): press "Show in 3D" on this warning.
+                // Scene hook (`PATIOCNC_CHECK_SHOW`): press "Show in 3D" on this warning.
                 if let Some(i) = self.scenes.check_show {
                     if i < self.tp.state.checks.len() {
                         crate::checkui::show_in_3d(&self.tp, &mut self.ui, i);

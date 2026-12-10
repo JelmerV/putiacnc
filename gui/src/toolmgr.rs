@@ -44,6 +44,39 @@ pub fn config_dir() -> Option<PathBuf> {
     )
 }
 
+/// The first start imports PutiaCNC's config folder into PatioCNC's (rebrand decision D5). Tests never import: they have folders
+/// of their own.
+#[cfg(not(test))]
+pub fn import_legacy_config() -> Option<Result<patiocnc_core::legacy::ConfigImport, String>> {
+    patiocnc_core::legacy::import_config_on_first_start()
+}
+
+#[cfg(test)]
+pub fn import_legacy_config() -> Option<Result<patiocnc_core::legacy::ConfigImport, String>> {
+    None
+}
+
+/// What the banner says after the first start imported (or failed to import) PutiaCNC's config folder.
+pub fn legacy_import_message(
+    r: &Result<patiocnc_core::legacy::ConfigImport, String>,
+) -> (crate::app::Level, String) {
+    use patiocnc_core::i18n::tr_f;
+    match r {
+        Ok(i) if i.left_out.is_empty() => (
+            crate::app::Level::Info,
+            tr_f("Imported your setup from PutiaCNC ({folder}). The PutiaCNC folder was not changed.", &[("folder", &i.from.display())]),
+        ),
+        Ok(i) => (
+            crate::app::Level::Warning,
+            tr_f("Imported your setup from PutiaCNC ({folder}). The PutiaCNC folder was not changed. Not imported: {list}", &[("folder", &i.from.display()), ("list", &i.left_out.join(" "))]),
+        ),
+        Err(e) => (
+            crate::app::Level::Warning,
+            tr_f("Could not import your setup from PutiaCNC: {e} PatioCNC starts with a new setup; the PutiaCNC folder was not changed.", &[("e", e)]),
+        ),
+    }
+}
+
 pub fn libs_path() -> Option<PathBuf> {
     config_dir().map(|d| d.join("tool-libraries.json"))
 }

@@ -10,7 +10,7 @@ tool changer support. GPL-3.0-or-later.
 
 A CNC toolpath studio written in Rust. Draw or import shapes, assign operations (profile, pocket, V-carve, drill, inlay, 3D relief),
 preview the result in 2D and in a simulated 3D view of the machined stock, and export G-code through the post processor of your
-machine. Projects are saved as JSON files (`"app": "putia-cnc"`). There is no project page yet: this repository is the place for
+machine. Projects are saved as JSON files (`"app": "patio-cnc"`). There is no project page yet: this repository is the place for
 downloads, problems and the source.
 
 ## What this fork adds
@@ -24,7 +24,7 @@ downloads, problems and the source.
   offset) before anything is saved.
 - **The TX-35 tool changer** as a ready machine folder (`examples/machines/tx35/`), compared line by line with the G-code its VCarve
   post writes, with safe tool changes (`M5` before `M06`, the first move after a change across, then down).
-- **Machines as files.** A machine is a folder (`machine.json`, and `post.toml` for a post of its own); `.putiamachine` exports and
+- **Machines as files.** A machine is a folder (`machine.json`, and `post.toml` for a post of its own); `.patiomachine` exports and
   imports one, with a preview of what it holds before it is imported.
 - **Stronger export checks.** The G-code is read back independently of the generator and the post: the moves must be the program's
   (the motion cross-check), and a tool changer's program must change tools safely.
@@ -80,7 +80,7 @@ The workspace has two crates:
 
 **Tools and machines**
 - Tool libraries with imperial and metric bits, a chip-load estimate, search, and ready-made libraries (CMT, Amana, Bosch, Freud, Whiteside, Diablo, generic, and pens and markers for plotting) in `libraries/`.
-- Machines (File → Machines): work area, acceleration and top speeds, units, safe Z, spindle and feed limits; the **Post** tab picks the machine's post processor and sets its settings (line numbers, G2/G3 arcs, your own start and end G-code, and the post's own), and the **Tool rack** tab says which tool is in which slot. Export and import a machine as a `.putiamachine` file, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
+- Machines (File → Machines): work area, acceleration and top speeds, units, safe Z, spindle and feed limits; the **Post** tab picks the machine's post processor and sets its settings (line numbers, G2/G3 arcs, your own start and end G-code, and the post's own), and the **Tool rack** tab says which tool is in which slot. Export and import a machine as a `.patiomachine` file, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
 
 **Everything else**
 - A setup assistant on first run, a quick tour and five sample projects (Generate → Sample projects: name plate, finger-joint box, 3D relief, relief from shapes, oval sign); a printable setup sheet (File → Setup sheet) with the stock, tools in order, operations and a checklist.
@@ -96,11 +96,11 @@ The full list, with every option, is in [docs/features.md](docs/features.md).
 PutiaCNC needs Rust 1.89 or newer. The desktop app is Rust, but on Linux it links against OpenSSL, so the OpenSSL development files and `pkg-config` are needed; the core crate and the command-line tool need no C compiler. Install Rust from [rustup.rs](https://rustup.rs). Then, on any system:
 
     cargo run --release -p patiocnc-gui
-    cargo run --release -p patiocnc-gui -- path/to/project.putia
+    cargo run --release -p patiocnc-gui -- path/to/project.patio
 
-Projects save as `.putia` files. Existing `.putiacnc` and `.json` projects still open in the GUI and command-line tool.
+Projects save as `.patio` files. Existing `.putiacnc` and `.json` projects still open in the GUI and command-line tool.
 
-The program is called `putiacnc`. Your tool and machine libraries are stored per user (set `PUTIACNC_CONFIG_DIR` to use another folder).
+The program is called `putiacnc`. Your tool and machine libraries are stored per user (set `PATIOCNC_CONFIG_DIR` to use another folder).
 
 #### Linux
 
@@ -140,7 +140,7 @@ The interface is in English and Italian (File → Preferences → Language; it f
 
 ## Command line
 
-    cargo run --release --bin patio-gcode -- project.putia [--machine <folder>] [--imperial] [-o out.nc]
+    cargo run --release --bin patio-gcode -- project.patio [--machine <folder>] [--imperial] [-o out.nc]
     cargo run --release --bin patio-gcode -- --check-post <folder | post.toml | builtin:grbl>
 
 The project's machine decides the post (a built-in, or the machine's own `post.toml`, which the project carries). `--machine`
@@ -159,7 +159,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 
 | File | Purpose |
 |---|---|
-| `src/model.rs` | Data model (serde). Reads and writes the project files (`"app": "putia-cnc"`). |
+| `src/model.rs` | Data model (serde). Reads and writes the project files (`"app": "patio-cnc"`). |
 | `src/clip.rs` | Polygon geometry on `i_overlay` (pure Rust): even-odd union, booleans, round-join offset, thinning, area. |
 | `src/toolpath/` | Profile (outside / inside / on line), pocket, V-carve, drill, inlay pocket and plug, 3D relief, rest machining, tabs, ramping, tool shapes, tool changes, units, work zero / Z zero, time estimate. |
 | `src/svg.rs` | SVG import into closed and open shapes. |
@@ -170,9 +170,9 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/grblsettings.rs` | Reads a Grbl `$$` dump into a machine profile. |
 | `src/sim.rs` | Height-field material-removal simulation used by the 3D preview. |
 | `src/program.rs`, `src/post/` | The IR (`Program`, `Event`) and the post processors: the engine, the package format, the five built-ins. |
-| `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.putiamachine`; tool numbers and length offsets from the rack. |
+| `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
 | `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
-| `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.putia [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
+| `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
 | `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
 | `tests/data/` | The test projects, eight with their reference G-code and time estimate. |

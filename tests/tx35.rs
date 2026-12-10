@@ -979,19 +979,19 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
 // ---------- as a person runs it ----------
 
 fn run(args: &[&str]) -> std::process::Output {
-    let cfg = std::env::temp_dir().join(format!("putia-tx35-cfg-{}", std::process::id()));
+    let cfg = std::env::temp_dir().join(format!("patio-tx35-cfg-{}", std::process::id()));
     std::fs::create_dir_all(&cfg).unwrap();
     std::process::Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
         .args(args)
         .current_dir(root())
-        .env("PUTIACNC_CONFIG_DIR", &cfg)
+        .env("PATIOCNC_CONFIG_DIR", &cfg)
         .output()
         .unwrap()
 }
 
 #[test]
-fn putia_gcode_writes_the_tx35_file_with_crlf_on_every_line() {
-    let out = std::env::temp_dir().join(format!("putia-tx35-{}", std::process::id()));
+fn patio_gcode_writes_the_tx35_file_with_crlf_on_every_line() {
+    let out = std::env::temp_dir().join(format!("patio-tx35-{}", std::process::id()));
     let r = run(&[
         PROJECT,
         "--machine",

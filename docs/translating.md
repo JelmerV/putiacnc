@@ -37,7 +37,7 @@ You do not need to know Rust to translate. You edit one file, `locales/<code>.js
    ```
 5. Look at it in the app:
    ```sh
-   PUTIACNC_LANG=de cargo run -p patiocnc-gui
+   PATIOCNC_LANG=de cargo run -p patiocnc-gui
    ```
 6. Open a pull request with `locales/de.json` and the line in `src/i18n.rs`.
 
@@ -97,4 +97,4 @@ cargo run -p patiocnc-core --bin patio-i18n -- sync it
 - Text that goes into a G-code file is made inside `i18n::english(|| ...)`.
 - Do not recognise a message by its English words (`starts_with("Op ")`): ask the function that makes it.
 - Ids, file names, names saved in a project and anything compared in the code stay plain strings.
-- `PUTIACNC_LANG=pseudo` shows the test language: every text accented, 40% longer and wrapped in `[! !]`. What is still plain English on screen was never put through `tr`; what is cut off needs more room. `PUTIACNC_PSEUDO=1` adds it to File → Preferences → Language.
+- `PATIOCNC_LANG=pseudo` shows the test language: every text accented, 40% longer and wrapped in `[! !]`. What is still plain English on screen was never put through `tr`; what is cut off needs more room. `PATIOCNC_PSEUDO=1` adds it to File → Preferences → Language.

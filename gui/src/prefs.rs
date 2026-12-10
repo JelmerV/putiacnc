@@ -79,7 +79,7 @@ pub struct Settings {
     pub dir_project: Option<String>,
     pub dir_svg: Option<String>,
     pub dir_gcode: Option<String>,
-    /// The folder machine files (`.putiamachine`) were last exported to or imported from.
+    /// The folder machine files (`.patiomachine`) were last exported to or imported from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_machine: Option<String>,
     /// The last settings of the bitmap trace dialog (the width is not kept: it depends on the picture and the stock).

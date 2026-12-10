@@ -128,6 +128,9 @@ The Windows build and smoke job must pass too. `cargo test --workspace` runs the
   an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
   `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`, "After the sprint"). Do not add a reader that turns an
   old value into a current one; refuse it with a message that names it.
+  **One exception, the PutiaCNC names:** files and the config folder PutiaCNC wrote (`"putia-cnc"`, `.putia`, `.putiamachine`,
+  `.putiabackup`, `~/.config/putiacnc`, …) are read as PatioCNC's, translated in one step at load by the table in `src/legacy.rs`
+  (rows L-PUTIA-01 to 07 of `docs/legacy.md`). It translates names only; nothing ever writes an old name. Add no other rule there.
 - **No parity with the old browser app, no backwards compatibility.** Matching the browser (JavaScript) app is not a goal anywhere in
   the code, and compatibility with older versions may be dropped. Comments saying "like the browser app" describe history, not a requirement.
 - Phases of a sprint land in order, each only when the gate its spec gives passes.
@@ -148,7 +151,7 @@ Test efficiently, but to the level a user would hit it. In this order:
    G-code it writes, and for TX-35 work diff it against `tests/data/tx35/vcarve/*.nc`. Check the exit code and the
    `note:` lines, not just that a file appeared.
 3. **UI**: build the app (`cargo build -p patiocnc-gui`) and look at the affected window with `scripts/shot.sh`
-   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PUTIACNC_*` variables). Open the
+   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PATIOCNC_*` variables). Open the
    screenshot and check it. `shot.sh` exits non-zero and writes no picture when the app dies or the window never
    draws, so a missing picture is a failure, never a pass. Use `scripts/shot-sweep.py` when a change touches many windows.
 

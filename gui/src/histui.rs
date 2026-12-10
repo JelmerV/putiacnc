@@ -131,9 +131,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                             }
                         });
                     });
-                // PUTIACNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
+                // PATIOCNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
                 if hover.is_none() {
-                    if let Some(k) = std::env::var("PUTIACNC_HISTORY_HOVER")
+                    if let Some(k) = std::env::var("PATIOCNC_HISTORY_HOVER")
                         .ok()
                         .and_then(|v| v.parse::<usize>().ok())
                         .filter(|k| (1..=n_undo).contains(k))

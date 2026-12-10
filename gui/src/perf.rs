@@ -596,7 +596,7 @@ fn export_during_generation_keeps_frames_responsive_and_writes_snapshot() {
 
     // Finish the file dialog while the newer edit exists: the file must match the captured snapshot.
     let out_path = std::env::temp_dir().join(format!(
-        "putia-snap-export-{}.nc",
+        "patio-snap-export-{}.nc",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

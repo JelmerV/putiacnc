@@ -43,7 +43,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 egui::ComboBox::from_id_source("pref_lang").width(w).selected_text(name_of(&saved)).show_ui(ui, |ui| {
                     ui.horizontal(|ui| { crate::widgets::flag(ui, ""); if ui.selectable_label(saved == "auto", tr("Automatic")).clicked() { lang = Some("auto".into()); } });
                     for (code, name, _) in patiocnc_core::i18n::LANGUAGES { ui.horizontal(|ui| { crate::widgets::flag(ui, code); if ui.selectable_label(saved == *code, *name).clicked() { lang = Some(code.to_string()); } }); }
-                    if std::env::var_os("PUTIACNC_PSEUDO").is_some() && ui.selectable_label(saved == patiocnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(patiocnc_core::i18n::PSEUDO.into()); }
+                    if std::env::var_os("PATIOCNC_PSEUDO").is_some() && ui.selectable_label(saved == patiocnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(patiocnc_core::i18n::PSEUDO.into()); }
                 }).response.tip(tr("The language of the menus and windows. Automatic follows the system."));
                 ui.end_row();
                 // two switches, as asked for in issue #24: on a small screen with both views open the hints take room from the drawing

@@ -2,7 +2,7 @@
 //!
 //! Every project comes from a seed (a tiny xorshift generator, no dependency), so a failure can be repeated:
 //! `SEED=1234 cargo test --test integration random_projects::one_seed -- --nocapture` runs only that project and writes it to
-//! the temp folder as `putia-random-1234.project.json`, ready to open in the app.
+//! the temp folder as `patio-random-1234.project.json`, ready to open in the app.
 //! The normal run covers 20 seeds (a few seconds); `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
 //! runs 5000 (or `COUNT=...`).
 use crate::common;
@@ -600,7 +600,7 @@ fn run(seeds: std::ops::Range<u64>) {
     );
     if !failures.is_empty() {
         for (seed, bad) in failures.iter().take(15) {
-            let path = std::env::temp_dir().join(format!("putia-random-{seed}.project.json"));
+            let path = std::env::temp_dir().join(format!("patio-random-{seed}.project.json"));
             std::fs::write(
                 &path,
                 serde_json::to_string(&random_project(*seed)).unwrap(),
@@ -643,7 +643,7 @@ fn one_seed() {
         .and_then(|v| v.parse().ok())
         .expect("set SEED");
     let f = random_project(seed);
-    let path = std::env::temp_dir().join(format!("putia-random-{seed}.project.json"));
+    let path = std::env::temp_dir().join(format!("patio-random-{seed}.project.json"));
     std::fs::write(&path, serde_json::to_string(&f).unwrap()).unwrap();
     eprintln!("written to {}", path.display());
     let d = &f.data;

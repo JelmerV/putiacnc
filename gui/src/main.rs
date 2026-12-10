@@ -122,9 +122,11 @@ fn window_icon() -> Option<egui::IconData> {
 }
 
 /// The application id: the desktop file, the AppStream metainfo and the icons go by it (`packaging/`).
-pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
+pub const APP_ID: &str = "io.github.jelmerv.patiocnc";
 
 fn main() -> eframe::Result<()> {
+    // before anything reads the config folder: the first start imports PutiaCNC's (rebrand decision D5)
+    let imported = toolmgr::import_legacy_config();
     let config = toolmgr::config_dir();
     let recovered = match config
         .as_deref()
@@ -188,13 +190,17 @@ fn main() -> eframe::Result<()> {
             if !notes.is_empty() {
                 app.say(app::Level::Warning, notes.join(" "));
             }
+            if let Some(r) = &imported {
+                let (level, msg) = toolmgr::legacy_import_message(r);
+                app.say(level, msg);
+            }
             if let Some(q) = &scenes.obj_query {
                 objlist::set_query(&app.ctx, q.clone());
             }
             if scenes.win.is_none() {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
-            // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean
+            // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
@@ -890,7 +896,7 @@ mod layout_tests {
     /// The child process of `panels_keep_their_width`: does nothing unless it is told which language to try.
     #[test]
     fn panel_width_in_one_language() {
-        if let Ok(code) = std::env::var("PUTIACNC_LAYOUT_LANG") {
+        if let Ok(code) = std::env::var("PATIOCNC_LAYOUT_LANG") {
             run_language(&code);
         }
     }
@@ -905,10 +911,10 @@ mod layout_tests {
                     "layout_tests::panel_width_in_one_language",
                     "--nocapture",
                 ])
-                .env("PUTIACNC_LAYOUT_LANG", code)
+                .env("PATIOCNC_LAYOUT_LANG", code)
                 .env(
-                    "PUTIACNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("putia-layout-test-{code}")),
+                    "PATIOCNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("patio-layout-test-{code}")),
                 )
                 .output()
                 .unwrap();

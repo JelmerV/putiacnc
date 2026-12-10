@@ -1058,8 +1058,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if let Some(gid) = app.tools.text.edit_req {
         if begin_edit(app, gid) {
             app.tools.text.edit_req = None;
-            // PUTIACNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
-            if let Some(h) = std::env::var("PUTIACNC_EDIT_SIZE")
+            // PATIOCNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
+            if let Some(h) = std::env::var("PATIOCNC_EDIT_SIZE")
                 .ok()
                 .and_then(|v| v.parse::<f64>().ok())
             {
@@ -1115,8 +1115,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             // a long name is shortened, so the box keeps its width
             let cur = crate::widgets::combo_elide(ui, &cur, 190.0);
             let mut keep = false;
-            // PUTIACNC_FONT_LIST[=text]: the font list stays open, filtered by the text (for screenshots)
-            if let Ok(q) = std::env::var("PUTIACNC_FONT_LIST") { if t.filter.is_empty() && q != "1" { t.filter = q; } crate::widgets::reopen_combo(ui, "text_font"); }
+            // PATIOCNC_FONT_LIST[=text]: the font list stays open, filtered by the text (for screenshots)
+            if let Ok(q) = std::env::var("PATIOCNC_FONT_LIST") { if t.filter.is_empty() && q != "1" { t.filter = q; } crate::widgets::reopen_combo(ui, "text_font"); }
             egui::ComboBox::from_id_source("text_font").width(190.0).height(400.0).selected_text(cur).show_ui(ui, |ui| {
                 let mut picked = false;
                 ui.set_min_width(NAME_W as f32 + 40.0);
@@ -2116,7 +2116,7 @@ mod tests {
             d.clone()
         });
         let f = patiocnc_core::ProjectFile {
-            app: "putia-cnc".into(),
+            app: "patio-cnc".into(),
             v: 2,
             name: "V-carve flat floor".into(),
             data: d,

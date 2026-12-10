@@ -178,7 +178,7 @@ fn agent(read_secs: u64) -> Result<ureq::Agent, String> {
 }
 
 fn fetch_latest() -> Result<Option<Release>, String> {
-    let url = std::env::var("PUTIACNC_UPDATE_URL").unwrap_or_else(|_| latest_url());
+    let url = std::env::var("PATIOCNC_UPDATE_URL").unwrap_or_else(|_| latest_url());
     match agent(20)?
         .get(&url)
         .set("Accept", "application/vnd.github+json")
@@ -591,7 +591,7 @@ mod tests {
 
     #[test]
     fn install_replaces_the_file() {
-        let dir = std::env::temp_dir().join(format!("putia-upd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patio-upd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("PutiaCNC.AppImage");
         std::fs::write(&target, b"old").unwrap();

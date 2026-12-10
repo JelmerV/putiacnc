@@ -32,7 +32,7 @@ fn create_temp(dir: &Path, file_name: &str) -> io::Result<(PathBuf, File)> {
     let pid = std::process::id();
     for _ in 0..64 {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".{file_name}.putia-tmp-{pid}-{seq}"));
+        let tmp = dir.join(format!(".{file_name}.patio-tmp-{pid}-{seq}"));
         match OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(f) => return Ok((tmp, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -262,7 +262,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let d =
-            std::env::temp_dir().join(format!("putia-persist-{tag}-{}-{n}", std::process::id()));
+            std::env::temp_dir().join(format!("patio-persist-{tag}-{}-{n}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         d
     }
@@ -320,21 +320,21 @@ mod tests {
     #[test]
     fn write_atomic_replaces_and_leaves_no_temp_file() {
         let dir = temp_dir("replace");
-        let p = dir.join("project.putia");
+        let p = dir.join("project.patio");
         write_atomic(&p, b"first version").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"first version");
-        assert_eq!(entries(&dir), ["project.putia"]);
+        assert_eq!(entries(&dir), ["project.patio"]);
 
         write_atomic(&p, b"second version").unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"second version");
-        assert_eq!(entries(&dir), ["project.putia"]);
+        assert_eq!(entries(&dir), ["project.patio"]);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn failed_write_keeps_old_file_and_cleans_up_temp() {
         let dir = temp_dir("fail");
-        let p = dir.join("project.putia");
+        let p = dir.join("project.patio");
         write_atomic(&p, b"precious work").unwrap();
 
         let err: Result<(), io::Error> = write_atomic_with(&p, |f| {
@@ -345,7 +345,7 @@ mod tests {
         assert_eq!(fs::read(&p).unwrap(), b"precious work");
         assert_eq!(
             entries(&dir),
-            ["project.putia"],
+            ["project.patio"],
             "no temporary file left behind"
         );
         let _ = fs::remove_dir_all(&dir);
@@ -366,11 +366,11 @@ mod tests {
     #[test]
     fn write_atomic_checked_aborts_cleanly_when_stale() {
         let dir = temp_dir("checked");
-        let p = dir.join("recovery.putia-recovery");
+        let p = dir.join("recovery.patio-recovery");
         write_atomic(&p, b"original").unwrap();
         assert!(!write_atomic_checked(&p, b"stale", || false).unwrap());
         assert_eq!(fs::read(&p).unwrap(), b"original");
-        assert_eq!(entries(&dir), ["recovery.putia-recovery"]);
+        assert_eq!(entries(&dir), ["recovery.patio-recovery"]);
         assert!(write_atomic_checked(&p, b"fresh", || true).unwrap());
         assert_eq!(fs::read(&p).unwrap(), b"fresh");
         let _ = fs::remove_dir_all(&dir);

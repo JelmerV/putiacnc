@@ -167,7 +167,7 @@ fn checks_width(ui: &Ui, labels: &[&str]) -> f32 {
 pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce(&mut Ui)) {
     let id = ui.id().with(name);
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    if std::env::var("PUTIACNC_DROPUP").is_ok_and(|v| v == name) {
+    if std::env::var("PATIOCNC_DROPUP").is_ok_and(|v| v == name) {
         open = true;
     } // for screenshots
     let font = egui::TextStyle::Button.resolve(ui.style());

@@ -615,7 +615,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         }
     }
     // for recording the demo: the replay time (minutes) is read from a file, so every frame is exact whatever the machine's frame rate
-    if let Some(v) = std::env::var_os("PUTIACNC_T_FILE")
+    if let Some(v) = std::env::var_os("PATIOCNC_T_FILE")
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|t| t.trim().parse::<f64>().ok())
     {
@@ -624,7 +624,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
                            // Demo recording mode: re-read replay timestamp file while active.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
-    if st.playing && std::env::var_os("PUTIACNC_T_FILE").is_none() {
+    if st.playing && std::env::var_os("PATIOCNC_T_FILE").is_none() {
         let dt = ctx.input(|i| i.stable_dt).min(0.1) as f64;
         let next = st.t + dt * SPEEDS[st.speed_idx].0 / 60.0;
         // the program stops where it says M0, like the machine: playback waits there until Play is pressed again
@@ -683,7 +683,7 @@ pub(crate) fn frame(st: &mut State, stock: &patiocnc_core::model::Stock) {
     let diag = ((stock.w * stock.w + stock.h * stock.h + stock.t * stock.t) as f32).sqrt();
     st.dist = diag * 1.9;
     st.back = diag * 3.0 + 100.0;
-    if let Some(z) = std::env::var("PUTIACNC_ZOOM")
+    if let Some(z) = std::env::var("PATIOCNC_ZOOM")
         .ok()
         .and_then(|s| s.parse::<f32>().ok())
     {

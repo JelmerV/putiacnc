@@ -909,8 +909,8 @@ fn a_centre_line_trace_is_drawn_by_the_pen_one_line_per_stroke() {
         "outlines {ink_o} against centre lines {}",
         ink(&l)
     );
-    // for a dump to look at: PUTIA_DUMP=/tmp/sketch.project.json cargo test ...
-    if let Ok(p) = std::env::var("PUTIA_DUMP") {
+    // for a dump to look at: PATIO_DUMP=/tmp/sketch.project.json cargo test ...
+    if let Ok(p) = std::env::var("PATIO_DUMP") {
         std::fs::write(p, serde_json::to_string(&f).unwrap()).unwrap();
     }
 }

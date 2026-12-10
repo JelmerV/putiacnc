@@ -151,7 +151,10 @@ impl App {
     pub fn import_setup_dialog(&mut self) {
         let dir = self.setup_dir();
         self.spawn_dialog(crate::app::DlgKind::SetupImport, move || {
-            let mut d = rfd::FileDialog::new().add_filter(tr("Setup backup"), &[backup::EXTENSION]);
+            let mut d = rfd::FileDialog::new().add_filter(
+                tr("Setup backup"),
+                &[backup::EXTENSION, patiocnc_core::legacy::BACKUP_EXTENSION],
+            );
             if let Some(dir) = dir {
                 d = d.set_directory(dir);
             }
@@ -557,7 +560,7 @@ mod tests {
         let mut b = Bundle::new();
         b.put(backup::MANIFEST, &Manifest::now("0.8.0").to_json());
         b.put(backup::SETTINGS, "{}");
-        b.put(backup::TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+        b.put(backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
         b.put("machines/index.json", "{}");
         b.put("machines/shop/machine.json", r#"{"id":"m","name":"Shop","rapid":1000.0,"tsc":1.0,"x":300.0,"y":200.0,"z":50.0,"post":"builtin:grbl","toolTable":[{"tool_id":"t","number":1}]}"#);
         let m = Manifest::now("0.8.0");
@@ -572,7 +575,7 @@ mod tests {
 
     fn test_config(tag: &str) -> PathBuf {
         let path =
-            std::env::temp_dir().join(format!("putiacnc-setup-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("patiocnc-setup-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         path
@@ -603,15 +606,15 @@ mod tests {
             ..Default::default()
         };
         a.ui.workspaces
-            .remember("another-project.putia", layout.clone(), 42);
+            .remember("another-project.patio", layout.clone(), 42);
         a.ui.prefs.window = Some(crate::prefs::Win {
             w: 800.0,
             h: 600.0,
             ..Default::default()
         });
-        a.ui.prefs.recent = vec!["other-computer.putia".into()];
+        a.ui.prefs.recent = vec!["other-computer.patio".into()];
 
-        let output = config.join("shop.putiabackup");
+        let output = config.join("shop.patiobackup");
         a.export_setup_to(&config, &output).unwrap();
         a.read_setup_import(output);
         let Pending {
@@ -623,10 +626,10 @@ mod tests {
             "../../tests/data/two_ops_toolchange.project.json"
         ))
         .unwrap();
-        a.doc.replace(file, "open-project.putia".into());
+        a.doc.replace(file, "open-project.patio".into());
         let project = a.doc.data().clone();
         a.ui.prefs.number_step = Some(7.5);
-        a.ui.prefs.recent = vec!["local-project.putia".into()];
+        a.ui.prefs.recent = vec!["local-project.patio".into()];
         a.ui.prefs.window = Some(crate::prefs::Win {
             w: 1200.0,
             h: 900.0,
@@ -647,7 +650,7 @@ mod tests {
         assert_eq!(restored.post_package.as_ref().unwrap().files, package.files);
         assert!(patiocnc_core::post::for_machine(restored).is_ok());
         assert_eq!(
-            a.ui.workspaces.recall("another-project.putia"),
+            a.ui.workspaces.recall("another-project.patio"),
             Some(&layout)
         );
         assert_eq!(a.doc.data().tools, project.tools);
@@ -715,7 +718,7 @@ mod tests {
         let mut app = App::new(None);
         let old = app.ui.prefs.clone();
         let summary = Summary::of(&bundle, &manifest);
-        let input = config.join("malformed.putiabackup");
+        let input = config.join("malformed.patiobackup");
         std::fs::write(&input, bundle.to_zip().unwrap()).unwrap();
         app.read_setup_import(input);
         assert!(app.ui.setup_import.is_none());
@@ -732,7 +735,7 @@ mod tests {
         app.libs.mach_store = patiocnc_core::machines::Store::load(&config).store;
         app.libs.machines_dirty = true;
         std::fs::create_dir_all(config.join("machines/index.json")).unwrap();
-        let output = config.join("existing.putiabackup");
+        let output = config.join("existing.patiobackup");
         std::fs::write(&output, "original").unwrap();
         assert!(app
             .export_setup_to(&config, &output)

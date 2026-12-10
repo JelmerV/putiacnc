@@ -1,4 +1,4 @@
-//! The window of File → Import machine…: what a `.putiamachine` holds before anything is imported (the machine, its post and
+//! The window of File → Import machine…: what a `.patiomachine` holds before anything is imported (the machine, its post and
 //! whether it loads, its settings, its tool rack by tool name), and, when the list has a machine with the same id, whether to replace it
 //! or add the file's as a new machine. Reading and importing are the core's (`machines::preview_import`, `Store::import`,
 //! `Store::import_replacing`); a post that does not load is imported as it is and the machine is marked in the list.
@@ -16,7 +16,7 @@ pub struct Pending {
 }
 
 impl App {
-    /// Reads a `.putiamachine` for the import window (nothing is imported yet).
+    /// Reads a `.patiomachine` for the import window (nothing is imported yet).
     pub fn read_mach_import(&mut self, path: std::path::PathBuf) {
         match std::fs::read(&path)
             .map_err(|e| e.to_string())

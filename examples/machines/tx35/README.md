@@ -7,11 +7,11 @@ and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/
 (5000 mm/min). Set your machine's in File → Machines… before you rely on the "larger than the work area" warning or the time
 estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
 
-To install it in the app: make a `.putiamachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
+To install it in the app: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
 computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
 before anything is imported. Or put the folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux,
 `%APPDATA%\PutiaCNC\machines\tx35\` on Windows, `~/Library/Application Support/PutiaCNC/machines/tx35/` on a Mac, or
-`$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
+`$PATIOCNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
 
 ```bash
 patio-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings

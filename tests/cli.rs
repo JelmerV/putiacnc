@@ -20,7 +20,7 @@ fn project(name: &str) -> String {
 
 /// A fresh, empty folder of its own for one test.
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("putia-cli-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("patio-cli-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -30,7 +30,7 @@ fn temp(name: &str) -> PathBuf {
 fn run(args: &[&str], cfg: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
         .args(args)
-        .env("PUTIACNC_CONFIG_DIR", cfg)
+        .env("PATIOCNC_CONFIG_DIR", cfg)
         .output()
         .unwrap()
 }
