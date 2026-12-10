@@ -62,13 +62,11 @@ fn number_prefix(l: &str) -> &str {
     l
 }
 
-/// The most moves `replay` reserves room for before reading (see there).
-const REPLAY_RESERVE_CAP: usize = 1 << 16;
-
-/// Gives back the room a replay's vectors grew beyond what they hold when it is more than a quarter: the `Replay` is kept as long as
-/// the preview shows it, and doubling growth can leave up to half of it unused.
+/// Gives back the room a replay's vectors hold beyond what they use when it is more than an eighth: the `Replay` is kept as long as
+/// the preview shows it. Room reserved and never written was never resident, so this frees address space and the unused tail of a
+/// vector that doubled, at the cost of one `realloc` (shrinking in place, or `mremap` for a large block).
 fn trim<T>(v: &mut Vec<T>) {
-    if v.capacity() - v.len() > v.len() / 4 {
+    if v.capacity() - v.len() > v.len() / 8 {
         v.shrink_to_fit();
     }
 }
@@ -182,9 +180,10 @@ pub fn replay(lines: &[String], data: &ProjectData) -> Replay {
         (name(&o.p.tool), o.p.second_tool().map(name), o.p.detail_tool().map(name))
     }).collect();
 
-    // Most lines of a move-heavy program are one move each, so the line count is a good first size; it is capped, because a
-    // comment- or setup-heavy program makes far fewer moves than lines and an arc-heavy one far more, and the vectors grow as needed.
-    let first = lines.len().min(REPLAY_RESERVE_CAP);
+    // Room for a move per line, the common case (one move per line of a move-heavy program), so the vectors are not copied as they
+    // grow. A comment- or setup-heavy program makes far fewer moves than lines and an arc-heavy one more: `trim` at the end gives back
+    // what is left over. (Measured against a reservation capped at 65,536: the capped one was 20-30 % slower on 520k move lines.)
+    let first = lines.len();
     let mut r = Replay { moves: Vec::with_capacity(first), info: Vec::with_capacity(first), unknown: Vec::new() };
     let mut ku = 1.0; // mm per program unit
     let mut pos = [ox, oy, f64::NAN];
@@ -354,9 +353,8 @@ mod tests {
             let rp = replay(lines, &d);
             assert!(!rp.moves.is_empty(), "{name}");
             for (len, cap) in [(rp.moves.len(), rp.moves.capacity()), (rp.info.len(), rp.info.capacity())] {
-                assert!(cap - len <= len / 4, "{name}: {len} used of {cap} kept");
+                assert!(cap - len <= len / 8, "{name}: {len} used of {cap} kept");
             }
-            assert!(rp.moves.capacity() <= lines.len().max(REPLAY_RESERVE_CAP) * 2, "{name}: reserved for every line and more");
         }
     }
 
