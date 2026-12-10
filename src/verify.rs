@@ -16,36 +16,43 @@
 //! all three.
 
 use crate::i18n::{tr, tr_f};
-/// One word of a G-code line: a letter and its number ("X-1.5").
-fn words(line: &str) -> Vec<(char, f64)> {
-    // comments: (...) and everything after ; (most lines have none, and are read as they are)
-    let stripped;
-    let clean: &str = if line.contains(['(', ';']) {
-        let (mut depth, mut s) = (0u32, String::with_capacity(line.len()));
+/// Parse one G-code line's words (`X-1.5`, etc.) into `out`, reusing `stripped` when comments are present.
+fn parse_words(line: &str, has_comment: bool, out: &mut Vec<(char, f64)>, stripped: &mut String) {
+    out.clear();
+    let clean: &str = if has_comment {
+        stripped.clear();
+        let mut depth = 0u32;
         for c in line.chars() {
             match c {
                 '(' => depth += 1,
                 ')' => depth = depth.saturating_sub(1),
                 ';' if depth == 0 => break,
-                c if depth == 0 => s.push(c),
+                c if depth == 0 => stripped.push(c),
                 _ => {}
             }
         }
-        stripped = s;
-        &stripped
-    } else { line };
+        stripped.as_str()
+    } else {
+        line
+    };
     let b = clean.as_bytes();
-    let mut out = Vec::with_capacity(8);
     let mut i = 0;
     while i < b.len() {
         if b[i].is_ascii_alphabetic() {
             let mut j = i + 1;
-            while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'+' | b'-' | b'.')) { j += 1; }
-            if j > i + 1 { if let Ok(v) = clean[i + 1..j].parse::<f64>() { out.push((b[i].to_ascii_uppercase() as char, v)); } }
+            while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'+' | b'-' | b'.')) {
+                j += 1;
+            }
+            if j > i + 1 {
+                if let Ok(v) = clean[i + 1..j].parse::<f64>() {
+                    out.push((b[i].to_ascii_uppercase() as char, v));
+                }
+            }
             i = j.max(i + 1);
-        } else { i += 1; }
+        } else {
+            i += 1;
+        }
     }
-    out
 }
 
 /// How the post that wrote the text writes it: what [`read`] needs to know beyond plain G-code. Plain data, filled in by the post
@@ -183,53 +190,107 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
     let mut relative = false;
     let ms = match rb.dwell { Dwell::Milliseconds => 0.001, _ => 1.0 };
 
+    let mut w: Vec<(char, f64)> = Vec::with_capacity(16);
+    let mut stripped = String::new();
     for (n, raw) in lines.iter().enumerate() {
         let line_no = n + 1;
         let text = raw.as_str();
         // (the text of a comment may say anything, so only the part before one is looked at)
-        let code = raw.split(['(', ';']).next().unwrap_or("");
-        if raw.contains("(Pen:") || raw.contains("; Pen:") || raw.contains("Spindle: by hand") { pen = true; }
-        if code.len() >= 3 && (code.contains("NaN") || code.contains("nan") || code.contains("inf") || code.contains("Inf")) { flag("nan", line_no); continue; }
-        // the text of a Marlin stop is for the operator, not code
-        let raw = raw.find("M0 ").map_or(raw.as_str(), |i| &raw[..i + 2]);
-        let w = words(raw);
-        let has = |c: char| w.iter().find(|x| x.0 == c).map(|x| x.1);
-        let g: Vec<i64> = w.iter().filter(|x| x.0 == 'G').map(|x| x.1.round() as i64).collect();
-        let coded = w.iter().any(|x| x.0 == 'G' && x.1 >= 0.0 && x.1 <= 3.0 && x.1.fract() == 0.0);
-        if g.contains(&91) { relative = true; }
-        if g.contains(&90) { relative = false; }
-        if g.contains(&20) { k = 25.4; }
-        if g.contains(&21) { k = 1.0; }
-        for &c in &g { if (0..=3).contains(&c) { mode = c as u8; mode_set = true; } }
-        if g.contains(&4) { if let Some(p) = has('P') { t.dwell_s += p * ms; } }
-        let m: Vec<i64> = w.iter().filter(|x| x.0 == 'M').map(|x| x.1.round() as i64).collect();
-        for x in &w {
-            if x.0 == 'S' { spindle_s = Some(x.1); }
-            if x.0 == 'F' { feed = Some(x.1); }
-            if x.0 == 'T' { tool = Some(x.1); sink(&Fact::Tool { line: line_no, text, number: x.1 }); }
+        let comment_pos = text.as_bytes().iter().position(|&b| b == b'(' || b == b';');
+        let code = match comment_pos { Some(i) => &text[..i], None => text };
+        if comment_pos.is_some() {
+            if text.contains("(Pen:") || text.contains("; Pen:") || text.contains("Spindle: by hand") { pen = true; }
+        } else if text.as_bytes().contains(&b'S') && text.contains("Spindle: by hand") {
+            pen = true;
         }
-        if m.contains(&6) {
+        if code.len() >= 3
+            && code.as_bytes().iter().any(|&b| b == b'a' || b == b'f')
+            && (code.contains("NaN") || code.contains("nan") || code.contains("inf") || code.contains("Inf"))
+        {
+            flag("nan", line_no);
+            continue;
+        }
+        // the text of a Marlin stop is for the operator, not code
+        let parse_slice = if text.as_bytes().contains(&b'M') {
+            text.find("M0 ").map_or(text, |i| &text[..i + 2])
+        } else {
+            text
+        };
+        parse_words(parse_slice, comment_pos.is_some(), &mut w, &mut stripped);
+
+        let (mut has_g91, mut has_g90, mut has_g20, mut has_g21) = (false, false, false, false);
+        let (mut has_g4, mut has_g43, mut has_g53, mut has_g28, mut has_g30) = (false, false, false, false, false);
+        let (mut has_m6, mut has_m0_1, mut has_m3_4, mut has_m5_2_30) = (false, false, false, false);
+        let mut coded = false;
+        let mut last_motion: Option<u8> = None;
+        let (mut x, mut y, mut z, mut i_w, mut j_w, mut p_w, mut h_w) = (None, None, None, None, None, None, None);
+        for &(ch, v) in &w {
+            match ch {
+                'G' => {
+                    if (0.0..=3.0).contains(&v) && v.fract() == 0.0 { coded = true; }
+                    match v.round() as i64 {
+                        c @ 0..=3 => last_motion = Some(c as u8),
+                        4 => has_g4 = true,
+                        20 => has_g20 = true,
+                        21 => has_g21 = true,
+                        28 => has_g28 = true,
+                        30 => has_g30 = true,
+                        43 => has_g43 = true,
+                        53 => has_g53 = true,
+                        90 => has_g90 = true,
+                        91 => has_g91 = true,
+                        _ => {}
+                    }
+                }
+                'M' => match v.round() as i64 {
+                    0 | 1 => has_m0_1 = true,
+                    3 | 4 => has_m3_4 = true,
+                    2 | 5 | 30 => has_m5_2_30 = true,
+                    6 => has_m6 = true,
+                    _ => {}
+                },
+                'X' => { x.get_or_insert(v); }
+                'Y' => { y.get_or_insert(v); }
+                'Z' => { z.get_or_insert(v); }
+                'I' => { i_w.get_or_insert(v); }
+                'J' => { j_w.get_or_insert(v); }
+                'P' => { p_w.get_or_insert(v); }
+                'H' => { h_w.get_or_insert(v); }
+                _ => {}
+            }
+        }
+        if has_g91 { relative = true; }
+        if has_g90 { relative = false; }
+        if has_g20 { k = 25.4; }
+        if has_g21 { k = 1.0; }
+        if let Some(c) = last_motion { mode = c; mode_set = true; }
+        if has_g4 { if let Some(p) = p_w { t.dwell_s += p * ms; } }
+        for &(ch, v) in &w {
+            if ch == 'S' { spindle_s = Some(v); }
+            if ch == 'F' { feed = Some(v); }
+            if ch == 'T' { tool = Some(v); sink(&Fact::Tool { line: line_no, text, number: v }); }
+        }
+        if has_m6 {
             if tool.is_some_and(|t| t >= 0.0 && rb.pens.iter().any(|&p| p as f64 == t)) { pen = true; }
             if rb.m6_clears { cleared = true; }
             sink(&Fact::Change { line: line_no, text });
         }
-        if m.contains(&0) || m.contains(&1) { sink(&Fact::Pause { line: line_no }); }
-        if m.contains(&3) || m.contains(&4) {
+        if has_m0_1 { sink(&Fact::Pause { line: line_no }); }
+        if has_m3_4 {
             spindle = true;
             pen = false;
             if !spindle_s.is_some_and(|s| s > 0.0) { flag("s0", line_no); }
             sink(&Fact::Spindle { line: line_no, text, on: true, s: spindle_s });
         }
-        if m.contains(&5) || m.contains(&2) || m.contains(&30) { spindle = false; sink(&Fact::Spindle { line: line_no, text, on: false, s: spindle_s }); }
-        if g.contains(&43) { sink(&Fact::Offset { line: line_no, text, h: has('H') }); }
+        if has_m5_2_30 { spindle = false; sink(&Fact::Spindle { line: line_no, text, on: false, s: spindle_s }); }
+        if has_g43 { sink(&Fact::Offset { line: line_no, text, h: h_w }); }
 
-        let (x, y, z) = (has('X'), has('Y'), has('Z'));
         let written = x.is_some() as u8 | (y.is_some() as u8) << 1 | (z.is_some() as u8) << 2;
         // a line in machine coordinates (G53), a move home (G28, G30) or a relative move says nothing about the work position, which is
         // then not known any more
-        if g.contains(&53) || g.contains(&28) || g.contains(&30) || relative {
+        if has_g53 || has_g28 || has_g30 || relative {
             for (a, v) in [x, y, z].iter().enumerate() { if v.is_some() { pos[a] = None; } }
-            if g.contains(&28) || g.contains(&30) { pos = [None; 3]; sink(&Fact::Lost { line: line_no, axes: 7 }); } else if written != 0 { sink(&Fact::Lost { line: line_no, axes: written }); }
+            if has_g28 || has_g30 { pos = [None; 3]; sink(&Fact::Lost { line: line_no, axes: 7 }); } else if written != 0 { sink(&Fact::Lost { line: line_no, axes: written }); }
             continue;
         }
         if !mode_set || written == 0 { continue; }
@@ -246,7 +307,7 @@ pub fn read(lines: &[String], rb: &ReadBack, sink: &mut dyn FnMut(&Fact)) -> Tra
         let to = [x.map(|v| v * k).or(pos[0]), y.map(|v| v * k).or(pos[1]), z.map(|v| v * k).or(pos[2])];
         let mut center = None;
         if mode >= 2 {
-            if let (Some(i), Some(j)) = (has('I'), has('J')) {
+            if let (Some(i), Some(j)) = (i_w, j_w) {
                 center = if rb.ij_incremental { pos[0].zip(pos[1]).map(|(a, b)| [a + i * k, b + j * k]) } else { Some([i * k, j * k]) };
             }
         }
@@ -750,5 +811,33 @@ mod tests {
         assert!(e.contains("2 tool changes") && e.contains("3 times"), "{e}");
         let e = atc(GOOD, exp(true, true, &[(5, 5)])).unwrap_err();
         assert!(e.contains("T7 is not a tool"), "{e}");
+    }
+
+    #[test]
+    fn scratch_buffer_read_preserves_comments_nan_precedence_and_m0_text() {
+        // Mixed comments, nested parens, Marlin M0 text, G20+G21 on one line, G91+G90 on one line,
+        // repeated axis words (first wins), and NaN/Inf detection outside comments.
+        let prog = l(concat!(
+            "(Pen: marker with NaN in comment)\n",
+            "G20 G21 G91 G90 G0 Z5\n",
+            "G0 X0 Y0\n",
+            "G1 X10 X99 Y0 Z-1 F500 ; comment with inf\n",
+            "M0 Change tool X999 Y999\n",
+            "G1 X10 Y10\n",
+            "G1 XNaN Y0\n",
+            "G1 X0 YInf\n",
+        ));
+        let mut moves = Vec::new();
+        let tr = read(&prog, &ReadBack::default(), &mut |f| {
+            if let Fact::Move(m) = f {
+                moves.push((m.line, m.to));
+            }
+        });
+        assert_eq!(tr.cut_moves, 2, "only the two finite G1 lines are cuts");
+        // Line 4: first X (10.0) wins over second X (99.0); G21 overrides G20 -> mm.
+        assert_eq!(moves[2], (4, [Some(10.0), Some(0.0), Some(-1.0)]));
+        // Line 5 (M0 ...) must not emit a move from its operator message.
+        assert_eq!(moves[3], (6, [Some(10.0), Some(10.0), Some(-1.0)]));
+        assert!(tr.hazards.iter().any(|h| h.contains("line 7") && h.contains("not a number")), "{:?}", tr.hazards);
     }
 }
