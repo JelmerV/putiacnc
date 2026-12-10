@@ -9,13 +9,11 @@ persistence boundary, and one required crate boundary (`putia-verify` reading G-
 dependency graph. It builds on the strategy/post registries, `Job<T>`, `ToolWindows` and the three-step `Document`, and
 replaces none of them.
 
-**Status: proposed; not started.** Every phase is blocked on its P0 prerequisite. Three-step phases 0–4 are on `main`:
-- phases 0–1 (`54b9401`, #50);
-- phase 2, `Document` in the core (#55);
-- phases 3–4, the three-step shell, the action list and stage ergonomics (#59).
-
-Phases 5 onward are open, so this sprint starts only after the three-step sprint is finished. See the spec's §2 and §12: one phase per session, no concurrent agents on `Document`,
-history, the model or settings serialization.
+**Status: phase 0 done (2026-12-10), together with R2.0 and R3.0;** see [phase-0-baseline.md](phase-0-baseline.md). The P0
+prerequisites are met: three-step 0–11, app-architecture 0–6 and toolpath-pipeline 0–5 are all on `main`. The order of the
+phases, and which R2 typed-id slices they need, is in the [phase ledger §3](../rust-modernization/phase-ledger.md#3-architecture-roadmap-r2--r3--extensible-after-phase-0).
+Phase 7 is the same assignment as R2.3, phase 8 is R2.4 and phase 9 is R3.4. See the spec's §2 and §12: one phase per session, no
+concurrent agents on `Document`, history, the model or settings serialization.
 
 Prerequisites (see [spec §2](spec.md#2-preconditions-and-sequencing)):
 - [three-step-workflow](../three-step-workflow/README.md) phases 5–11 (**open**; phases 0–4 done: #50, #55, #59);
@@ -25,7 +23,7 @@ Prerequisites (see [spec §2](spec.md#2-preconditions-and-sequencing)):
 
 | Phase | What it does | PR | Gate | Status |
 |---|---|---|---|---|
-| 0: baseline | verify P0 on merged main, inventory every edit/history/tool/generator/importer/setting path, baseline fixtures and history benchmarks, dependency cycle audit, this folder | | existing CI green, measurements reproducible, no production behavior change | open |
+| 0: baseline | verify P0 on merged main, inventory every edit/history/tool/generator/importer/setting path, baseline fixtures and history benchmarks, dependency cycle audit, this folder | this PR ([log](phase-0-baseline.md)) | existing CI green, measurements reproducible, no production behavior change | done (outstanding: screenshots, repeated benchmark runs, `docs/legacy.md`, see log §8) |
 | 1: edit engine | `src/edit.rs`: typed changes, preconditions, inverse construction, validation and rollback; journal entries, scope conflicts, budget, redo rules; gesture coalescing and save/sync semantics | | new core engine tested, no change to GUI history yet, no public raw mutable document API | open |
 | 2: migrate writers | journal behind `Document`; migrate shapes, operations, tabs, tools/machine, layers/groups, arrays, Parts, generators, imports, presets and gestures; delete retained snapshots and the temporary adapter | | existing scope/gesture/GUI tests and G-code goldens pass; release budget met; no whole-project snapshots in history | open |
 | 3: settings pilot | typed `FieldSpec`/values with a common egui renderer beside phase 5's `Setting` table; object-safe tool contract and ordered registry; Offset as pilot | | Offset identical in GUI and headless; no new `App` field or frame/menu branch | open |
@@ -37,8 +35,12 @@ Prerequisites (see [spec §2](spec.md#2-preconditions-and-sequencing)):
 | 9: crates | neutral reader types and a `putia-verify` crate; metadata-graph rules with negative tests; measured build times | | `putia-verify` cannot compile against post/CAM/facade; read-back and goldens pass | open |
 | 10: proof | slotfit pilot as a fixture-based, opt-in extension; `docs/extensions.md` with one example per extension point; remove transition shims | | pilot added by modules and registrations only; full CI, CLI smoke and UI verification pass | open |
 
-Next: phase 0, which changes no production behaviour — start with its "Verify all P0 gates" item and record the SHA it
-verified.
+Next:
+- phase 1a, after R2.1a and R2.1b-core ([kickoff](../rust-modernization/prompts/next-extensible-1a-edit-engine.md));
+- in parallel with it, the test-only slices 7a ([kickoff](../rust-modernization/prompts/next-extensible-7a-settings-audit.md)) and
+  8.0 ([kickoff](../rust-modernization/prompts/next-extensible-8.0-persistence-tests.md)).
+
+Decisions M1–M15 are in [phase-0-baseline.md §7](phase-0-baseline.md#7-maintainer-decisions-needed).
 
 ## Decisions
 
@@ -70,7 +72,7 @@ The paths below are the planned locations named in the spec; phase 0 confirms th
 
 ## Open problems carried forward
 
-- The three-step sprint is not finished (phase 2 onward), so no phase here may start; re-check `docs/devlog/README.md`
-  before starting phase 0.
-- The spec's baseline refs predate #50; phase 0 must record the SHA it actually verified.
-- Phase 7 leaves the question of inactive-setting retention on a kind switch to review before implementation.
+- Phase 0 verified `4230f55` (the spec's baseline refs predate #50).
+- Inactive-setting retention on a kind switch: today only the three profile sides switch kind, and only `p.kind` is written, so
+  every other value is kept. Values leak instead through `add_operation`, which clones the last operation's params (M13). Phase 7
+  keeps the flat store as the retained draft (K4).
