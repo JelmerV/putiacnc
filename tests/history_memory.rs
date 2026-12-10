@@ -7,7 +7,7 @@
 //! - `snapshot_history_is_capped_and_whole_project` (runs in CI): the cap and the whole-project snapshot.
 //! - `history_baseline` (`#[ignore]`, release only): apply/undo/redo/continuous-frame latency and estimated retained
 //!   bytes at 1k, 10k and 100k simple shapes. Run it with
-//!   `cargo test --locked --release -p putiacnc-core --test history_memory -- --ignored --nocapture`
+//!   `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`
 //!   and copy the table into the phase log. It is a measurement, not a gate: it asserts nothing about time.
 //!
 //! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.

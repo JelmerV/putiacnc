@@ -43,7 +43,7 @@ The kickoff prompts for the next phases are in [`../rust-modernization/prompts/`
 
 ## 2. Measurements (extensible phase 0 / acceptance row H4)
 
-Run with `cargo test --locked --release -p putiacnc-core --test history_memory -- --ignored --nocapture`, release profile. The project is N
+Run with `cargo test --locked --release --test integration history_memory:: -- --ignored --nocapture`. The project is N
 separate 4-point rectangles. Single-shape nudge through `Document::edit` (60 samples, 20 at 100k), then the same number of
 `undo(All)` and `redo(All)`, then single-shape `edit_continuous` frames.
 
