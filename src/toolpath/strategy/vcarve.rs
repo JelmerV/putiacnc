@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::input::PlanEnv;
-use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
+use super::super::oppath::{Cancel, GenError, Item, MoveKind, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, run_jobs_checked, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
 use super::{
@@ -725,8 +725,19 @@ impl Strategy for VCarve {
                 fc.tool.dia * 0.5,
             );
             b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
+            let flat_obs = stock::ObstacleChecker::new(env, &fc.tool, ready.z0, ready.sz);
+            check_clamp_path(
+                &flat_obs,
+                &b.items[flat_item_start..],
+                flat_start,
+                k,
+                tr("flat clearing"),
+                cancel,
+            )?;
         }
 
+        let bit_start = b.cur;
+        let bit_item_start = b.items.len();
         b.tool(0, ready.sz);
         b.op_comment(op_header_comment(
             k,
@@ -758,6 +769,14 @@ impl Strategy for VCarve {
         b.rapid(None, None, Some(ready.sz), MoveKind::Retract);
 
         b.pause(o, k, ready.sz);
+        check_clamp_path(
+            &obs,
+            &b.items[bit_item_start..],
+            bit_start,
+            k,
+            tr("V-bit machining"),
+            cancel,
+        )?;
         let (path, marks, lead_skipped, helix_skipped) = b.finish();
         let mut notes = Vec::new();
         if let stock::MachineKnowledge::Unknown(why) = obs.knowledge() {
@@ -782,6 +801,53 @@ impl Strategy for VCarve {
             produced: true,
         })
     }
+}
+
+/// Prove clamp clearance for the actual planned moves, including feeds that the transition
+/// planner never sees. Each phase supplies its own cutter and holder envelope.
+fn check_clamp_path(
+    obs: &stock::ObstacleChecker<'_>,
+    items: &[Item],
+    from: [f64; 3],
+    k: usize,
+    stage: &str,
+    cancel: &Cancel,
+) -> Result<(), GenError> {
+    if !obs.has_clamps() {
+        return Ok(());
+    }
+    let mut at = from;
+    for (i, item) in items.iter().enumerate() {
+        if i.is_multiple_of(256) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
+        let Item::Move(m) = item else { continue };
+        let to = [
+            m.x().unwrap_or(at[0]),
+            m.y().unwrap_or(at[1]),
+            m.z().unwrap_or(at[2]),
+        ];
+        if let Some((clamp, part)) = obs.clamp_contact(at, to) {
+            let part = match part {
+                crate::checks::Part::Cutter => tr("the tool or shank"),
+                crate::checks::Part::Holder => tr("the tool holder"),
+            };
+            return Err(tr_f(
+                "Op {n}: {part} would hit clamp {clamp} during {stage} between {from} and {to} (stock coordinates in mm).",
+                &[
+                    ("n", &(k + 1)),
+                    ("part", &part),
+                    ("clamp", &(clamp + 1)),
+                    ("stage", &stage),
+                    ("from", &format!("{at:.3?}")),
+                    ("to", &format!("{to:.3?}")),
+                ],
+            )
+            .into());
+        }
+        at = to;
+    }
+    Ok(())
 }
 
 /// With the machine's holder check on, refuse an operation whose V-bit or flat end mill would cut

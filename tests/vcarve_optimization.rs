@@ -4240,11 +4240,12 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
         "the base machine is known: {:?}",
         first.notes
     );
+    // Keep this clamp clear of the cutter envelope even after the geometry edits below.
     let clamp = Clamp {
         x: 0.0,
-        y: 50.0,
+        y: 55.0,
         w: 10.0,
-        h: 8.0,
+        h: 3.0,
         height: 10.0,
     };
     type E = Box<dyn Fn(&mut ProjectData)>;
@@ -4326,16 +4327,20 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
         ("clamp width", Box::new(|d| d.clamps[0].w += 2.0)),
         ("clamp depth", Box::new(|d| d.clamps[0].h += 2.0)),
         ("clamp height", Box::new(|d| d.clamps[0].height += 2.0)),
-        (
-            "clamp with an invalid size",
-            Box::new(|d| d.clamps[0].w = -1.0),
-        ),
     ];
     for (what, edit) in &clamp_edits {
         if let Err(e) = check_edit(&clamped, Units::Metric, what, edit, (0, 1)) {
             panic!("expected a program: {e}");
         }
     }
+    let invalid = check_edit(
+        &clamped,
+        Units::Metric,
+        "clamp with an invalid size",
+        &|d| d.clamps[0].w = -1.0,
+        (0, 1),
+    );
+    assert!(invalid.is_err_and(|e| e.contains("clamp 1") && e.contains("invalid")));
     // inputs of the V-carve's prepare: its prepare and plan run again, the pocket stays cached
     let vcarve_prep: Vec<(&str, E)> = vec![
         (

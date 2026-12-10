@@ -189,6 +189,23 @@ impl<'a> ObstacleChecker<'a> {
         self.invalid_clamp
     }
 
+    pub(in crate::toolpath::strategy::vcarve) fn has_clamps(&self) -> bool {
+        !self.clamps.is_empty()
+    }
+
+    /// Check a planned segment in stock coordinates, allowing for the post's coordinate rounding.
+    pub(in crate::toolpath::strategy::vcarve) fn clamp_contact(
+        &self,
+        mut a: [f64; 3],
+        mut b: [f64; 3],
+    ) -> Option<(usize, checks::Part)> {
+        a[2] -= Z_CLEAR_MARGIN;
+        b[2] -= Z_CLEAR_MARGIN;
+        self.clamps.iter().enumerate().find_map(|(i, c)| {
+            checks::clamp_contact_seg(c, a, b, self.body_r, self.holder).map(|part| (i, part))
+        })
+    }
+
     /// What is known about the machine (travel, holder and clamp data).
     pub(in crate::toolpath::strategy::vcarve) fn knowledge(&self) -> MachineKnowledge {
         self.knowledge
@@ -236,18 +253,10 @@ impl<'a> ObstacleChecker<'a> {
             }
         }
         // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
-        for (ci, c) in self.clamps.iter().enumerate() {
-            match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
-                Some(checks::Part::Cutter) => {
-                    return Some(RetractHazard::ClampCutter { clamp: ci })
-                }
-                Some(checks::Part::Holder) => {
-                    return Some(RetractHazard::ClampHolder { clamp: ci })
-                }
-                None => {}
-            }
-        }
-        None
+        self.clamp_contact(a, b).map(|(clamp, part)| match part {
+            checks::Part::Cutter => RetractHazard::ClampCutter { clamp },
+            checks::Part::Holder => RetractHazard::ClampHolder { clamp },
+        })
     }
 
     /// True if the straight 3D move `a -> b` stays clear of configured clamps (cutter + holder).
@@ -258,9 +267,7 @@ impl<'a> ObstacleChecker<'a> {
         if !self.obstacles_known {
             return false;
         }
-        self.clamps
-            .iter()
-            .all(|c| checks::clamp_contact_seg(c, a, b, self.body_r, self.holder).is_none())
+        self.clamp_contact(a, b).is_none()
     }
 
     /// True if the enabled tool holder stays strictly above the stock surface `z0` along `a -> b`.

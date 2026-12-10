@@ -1,5 +1,7 @@
 //! Shared by the tests: does the replay of the G-code text agree with what the generator says it wrote?
 #![allow(dead_code)]
+pub mod vcarve_clamps;
+
 use putiacnc_core::model::ProjectData;
 use putiacnc_core::model::{Operation, Relief};
 use putiacnc_core::replay::{replay, Kind};

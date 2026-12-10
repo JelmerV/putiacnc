@@ -8,6 +8,9 @@ use putiacnc_core::machines::{self as machs, Store};
 use putiacnc_core::post::{props, PropValue};
 use std::path::{Path, PathBuf};
 
+#[path = "../../tests/common/vcarve_clamps.rs"]
+mod vcarve_clamps;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
@@ -295,6 +298,61 @@ fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     std::fs::read(path).expect("the app wrote the file")
+}
+
+#[test]
+fn vcarve_clamps_prevent_gui_export_after_a_successful_export() {
+    let tmp = std::env::temp_dir().join(format!(
+        "putiacnc-walkthrough-clamps-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let input = tmp.join("vcarve.project.json");
+    let mut a = App::new(None);
+    let ctx = egui::Context::default();
+    for flat in [false, true] {
+        let project = vcarve_clamps::project(flat);
+        std::fs::write(&input, putiacnc_core::save_project(&project).unwrap()).unwrap();
+        a.open(input.to_str().unwrap());
+        let baseline = export_bytes(&mut a, &tmp.join(format!("baseline-{flat}.nc")));
+        assert!(!baseline.is_empty());
+        frames(&mut a, &ctx, 1);
+
+        let mut blocked = project.clone();
+        vcarve_clamps::block_lateral_cut(&mut blocked, flat);
+        assert_clamp_export_is_blocked(&mut a, &tmp, &blocked, &format!("cut-{flat}"), "clamp 1");
+
+        if !flat {
+            let mut mixed = project;
+            vcarve_clamps::block_entry(&mut mixed);
+            assert_clamp_export_is_blocked(&mut a, &tmp, &mixed, "entry", "clamp 1");
+            vcarve_clamps::append_invalid(&mut mixed);
+            assert_clamp_export_is_blocked(&mut a, &tmp, &mixed, "mixed", "clamp 2");
+        }
+    }
+}
+
+fn assert_clamp_export_is_blocked(
+    a: &mut App,
+    dir: &Path,
+    project: &putiacnc_core::model::ProjectFile,
+    name: &str,
+    diagnostic: &str,
+) {
+    a.edit(None, |d| d.clamps.clone_from(&project.data.clamps));
+    a.start_generation();
+    a.finish_generation();
+    let path = dir.join(format!("blocked-{name}.nc"));
+    let _ = std::fs::remove_file(&path);
+    a.export_gcode_dialog();
+    assert!(!a.ui.win.export);
+    assert!(!a.ui.win.export_warn);
+    a.finish_dialog(DlgKind::ExportGcode, path.clone());
+    assert!(a.tp.export.export_job.is_none());
+    assert!(a.capture_export_snapshot().is_none());
+    let error = a.tp.state.gen_error.as_deref().unwrap_or_default();
+    assert!(error.contains(diagnostic), "{error}");
+    assert!(!path.exists());
 }
 
 #[test]
